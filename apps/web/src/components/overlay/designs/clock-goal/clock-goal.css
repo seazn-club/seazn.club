@@ -100,27 +100,34 @@
 }
 
 /* ---- the clock cell: the reading large with the period small beneath it — or one interval word ------------------------- */
+/* I1 (G4a review): the cell is as wide as its text. es / fr / nl words run past the English 264 px (fr "APRES PROL." 323 px at 60 px),
+   and a fixed cell WRAPPED them into 120 px of text in an 84 px cell, spilling onto the video and the lockup. It never wraps, and
+   `clock-cell-fit.test.ts` measures every word the dictionaries can put here against this box with the face's own advances.
+   I4: every size is at least TEXT_FLOOR_PX (30, D9) - `clock-goal-css.test.ts` holds each `.cg-` font-size to it. */
 .cg-clock {
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4.5px;
-  width: 264px;
+  gap: 3px;
+  width: max-content;
+  min-width: 264px;
   height: 84px;
+  padding: 0 18px;
   margin-left: 12px;
+  white-space: nowrap;
   background: #fb923c;
   color: #150b36;
 }
 .cg-clock b {
-  font-size: 54px;
-  line-height: 54px;
+  font-size: 48px;
+  line-height: 48px;
   font-weight: 700;
 }
 .cg-clock small {
-  font-size: 27px;
-  line-height: 24px;
+  font-size: 30px;
+  line-height: 30px;
   letter-spacing: 4.5px;
   font-weight: 700;
   text-transform: uppercase;
@@ -151,18 +158,20 @@
   display: none;
 }
 .cg-lockup-slot .ovl-lockup-label {
-  font-size: 21px;
+  font-size: 30px;
   letter-spacing: 3px;
   color: #b7aede;
 }
 .cg-lockup-slot .ovl-lockup-logo,
 .cg-lockup-slot .ovl-lockup-mono {
-  width: 27px;
-  height: 27px;
+  flex: none;
+  width: 36px;
+  height: 36px;
   border-radius: 4.5px;
 }
 .cg-lockup-slot .ovl-lockup-mono {
-  font-size: 18px;
+  font-size: 30px;
+  line-height: 36px;
   background: #9ae600;
   color: #150b36;
 }

@@ -24,13 +24,13 @@ import { ClockGoalMoment } from "./moments";
 const CANVAS_W = 1920;
 
 /** The bug's pinned placement (plan G4a, 1920 canvas; mock v2 `.bug` 60 px × 1.5): flush left, top 36, 90 tall under a 6 px
- *  lime rule; the presented-by lockup attached beneath it, 42 tall. */
+ *  lime rule; the presented-by lockup attached beneath it, 42 tall and 720 wide (its 30 px words, D9, need the room). */
 export const BUG_TOP = 36;
 export const BUG_BODY_H = 90;
 export const BUG_RULE_H = 6;
 export const LOCKUP_H = 42;
 const LOCKUP_TOP = BUG_TOP + BUG_RULE_H + BUG_BODY_H;
-const LOCKUP_W = 560;
+const LOCKUP_W = 720;
 
 /** The box scene and match cards keep clear: the bug and its lockup, as a full-width band (the match tag and the core's
  *  watermark sit inside it). Its bottom, 174, plus the card clearance, is where a break card starts: 198 (plan G4b). */
@@ -51,7 +51,7 @@ const SPONSOR_SLOTS: SportDesign["sponsorSlots"] = {
 function ClockGoalDesign({ frame }: { frame: OverlayFrame }): ReactNode {
   const { onAir, phase, titleSponsor, msg } = frame;
   return (
-    <div data-testid="clock-goal-design" data-sport={frame.sportKey} className={`cg${frame.reducedMotion ? " cg-frozen" : ""}`}>
+    <div data-testid="ovl-design-clock-goal" data-sport={frame.sportKey} className={`cg${frame.reducedMotion ? " cg-frozen" : ""}`}>
       <ClockGoalBug frame={frame} />
       <ClockGoalMoment frame={frame} />
       {/* R10 / §6.5: the title sponsor's "presented by" lockup is ALWAYS on, attached under the bug. Draws only — not an airing. */}
@@ -104,6 +104,8 @@ export function clockGoalDesign(sport: ClockGoalSport): SportDesign {
     sceneCardSafeArea: SAFE_AREA,
     sponsorSlots: SPONSOR_SLOTS,
     lockupBox: LOCKUP_BOX,
+    // The lockup hangs under the bug and is the bottom of the band the design reserves (`SAFE_AREA`), so it lies inside it.
+    lockupInsideSafeArea: true,
   };
   BY_SPORT.set(sport, design);
   return design;

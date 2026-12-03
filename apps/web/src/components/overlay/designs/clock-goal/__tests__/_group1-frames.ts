@@ -20,7 +20,8 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { projectOverlayLiveData } from "@/server/overlay/project";
 import { group1FoldOf, group1WireOf } from "@/server/overlay/clock-sport";
 import { buildOverlayRecent, correctionRootOf, replayDerived } from "@/server/overlay/recent";
-import { HOME, AWAY, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import { SIM_CONFIGS } from "@seazn/engine/testkit";
+import { HOME, AWAY, moduleOf, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { onAirOf } from "../../../core/on-air";
 import type { Phase } from "../../../moment-queue";
 import { frameOf } from "../../__tests__/_frame";
@@ -122,4 +123,21 @@ export function withMoment(frame: OverlayFrame, moment: OverlayMoment, phase: Ph
   const item = onAirOf(moment, frame.faces.plan);
   if (item === null) throw new Error("premise: the core maps the moment to an on-air item");
   return { ...frame, onAir: item, phase };
+}
+
+/** Each sport's cfgs: every variant the module declares, plus the shapes the period kernel can take (two periods -> halves,
+ *  periods-mode overtime -> OT1..OTk, sudden death) and football's extra time. Inputs only: the plans, phases and intervals
+ *  a test reads off them are the ENGINE's (`periodPlanOf`, the replay). */
+export function reachableCfgs(sport: ClockGoalSport): [name: string, cfg: unknown][] {
+  const mod = moduleOf(sport);
+  const base = (SIM_CONFIGS[sport] ?? {}) as Record<string, unknown>;
+  const out: [string, unknown][] = Object.entries((mod.variants ?? {}) as Record<string, unknown>).map(([k, v]) => [`variant ${k}`, v]);
+  out.push(["default", base]);
+  if (sport === "football") out.push(["extra time", { ...base, extraTime: { enabled: true, halfMinutes: 15 } }]);
+  if (sport !== "football") {
+    out.push(["two periods", { ...base, periods: { count: 2, minutes: 30 } }]);
+    out.push(["periods overtime x2", { ...base, overtime: { kind: "periods", count: 2, minutes: 5 } }]);
+    out.push(["sudden-death overtime", { ...base, overtime: { kind: "sudden_death", minutes: 5 } }]);
+  }
+  return out;
 }

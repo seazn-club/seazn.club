@@ -17,7 +17,7 @@ import { CLOCK_GOAL_BREAK_CARDS } from "../break-cards";
 import { clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
 import { intervalLabel, periodLabel, shootoutWord, ORDINAL_NUMBERS } from "../labels";
 import { clockCellOf } from "../clock-cell";
-import { SIDES, dictOf, group1Frame, msgOf } from "./_group1-frames";
+import { SIDES, dictOf, group1Frame, msgOf, reachableCfgs } from "./_group1-frames";
 
 const SPORTS = Object.keys(CLOCK_GOAL_BREAK_CARDS) as ClockGoalSport[];
 const en = msgOf("en");
@@ -87,22 +87,38 @@ describe("the side labels (R49 / R51): the bug carries `OverlaySide.short`, neve
   });
 });
 
-describe("the period beside a running clock — every phase each module's cfgs can reach", () => {
-  /** Each sport's cfgs: every variant the module declares, plus the shapes the period kernel can take (two periods → halves,
-   *  periods-mode overtime → OT1..OTk) and football's extra time. */
-  function cfgsOf(sport: ClockGoalSport): [name: string, cfg: unknown][] {
-    const mod = moduleOf(sport);
-    const base = (SIM_CONFIGS[sport] ?? {}) as Record<string, unknown>;
-    const out: [string, unknown][] = Object.entries((mod.variants ?? {}) as Record<string, unknown>).map(([k, v]) => [`variant ${k}`, v]);
-    out.push(["default", base]);
-    if (sport === "football") out.push(["extra time", { ...base, extraTime: { enabled: true, halfMinutes: 15 } }]);
-    if (sport !== "football") {
-      out.push(["two periods", { ...base, periods: { count: 2, minutes: 30 } }]);
-      out.push(["periods overtime x2", { ...base, overtime: { kind: "periods", count: 2, minutes: 5 } }]);
-      out.push(["sudden-death overtime", { ...base, overtime: { kind: "sudden_death", minutes: 5 } }]);
+describe("the plan's testids (C11, Batch B intro, G4b Step 4): the anchors the sponsor and stream specs read", () => {
+  it("every sport: ONE design root, the two side rows home then away each holding its own label and score, ONE clock cell - and the design's own cg-* ids stay beside them", () => {
+    const once = (html: string, id: string): number => html.split(`data-testid="${id}"`).length - 1;
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const frame = group1Frame(started(sport), { clockAfterS: 100 });
+      const html = draw(sport, frame);
+      expect(once(html, "ovl-design-clock-goal"), `${sport}: the design root`).toBe(1);
+      expect(html, `${sport}: the root names its sport`).toContain(`data-sport="${sport}"`);
+      expect(once(html, "ovl-side-home"), `${sport}: home row`).toBe(1);
+      expect(once(html, "ovl-side-away"), `${sport}: away row`).toBe(1);
+      expect(once(html, "ovl-clock"), `${sport}: the clock cell`).toBe(1);
+      const home = html.indexOf('data-testid="ovl-side-home"');
+      const away = html.indexOf('data-testid="ovl-side-away"');
+      const cell = html.indexOf('data-testid="ovl-clock"');
+      expect(home, `${sport}: home first`).toBeLessThan(away);
+      expect(away, `${sport}: the cell ends the bug`).toBeLessThan(cell);
+      // Each row holds ITS OWN side: the label and the score the model carries for that side, not the other's.
+      const rows = [html.slice(home, away), html.slice(away, cell)];
+      frame.model.sides.forEach((side, i) => {
+        expect(rows[i], `${sport}: row ${i} holds its label`).toContain(`>${side.short}<`);
+        expect(rows[i], `${sport}: row ${i} holds its score`).toContain(`>${side.big}<`);
+        expect(rows[1 - i], `${sport}: row ${1 - i} does not hold row ${i}'s label`).not.toContain(`>${side.short}<`);
+      });
+      for (const extra of ["cg-bug", "cg-code-0", "cg-code-1", "cg-score-0", "cg-score-1", "cg-clock-reading"]) expect(once(html, extra), `${sport}: extra ${extra}`).toBe(1);
+      checked++;
     }
-    return out;
-  }
+    expect(checked, "sports").toBe(SPORTS.length);
+  });
+});
+
+describe("the period beside a running clock — every phase each module's cfgs can reach", () => {
   /** The ruling's form of each phase's label (plan G4a "New keys"): a half, a quarter, an ordinal, overtime. */
   const expectedLabel = (phase: string, plan: readonly string[]): string => {
     const quarters = plan.includes("Q2");
@@ -122,7 +138,7 @@ describe("the period beside a running clock — every phase each module's cfgs c
     let plans = 0;
     const seen = new Set<string>();
     for (const sport of SPORTS) {
-      for (const [name, cfg] of cfgsOf(sport)) {
+      for (const [name, cfg] of reachableCfgs(sport)) {
         const rig = newLedger(sport, { cfg });
         const plan = periodPlanOf(rig.module, rig.cfg);
         expect(plan, `${sport} ${name}: the engine declares its play periods`).toBeDefined();
@@ -170,7 +186,7 @@ describe("the clock cell", () => {
       bare.add("core.start", {});
       const none = group1Frame(bare);
       expect(none.clock.label, `${sport}: premise — no clock event, no clock`).toBeNull();
-      expect(draw(sport, none), `${sport}: no cell`).not.toContain('data-testid="cg-clock"');
+      expect(draw(sport, none), `${sport}: no cell`).not.toContain('data-testid="ovl-clock"');
       expect(clockCellOf(none)).toBeNull();
       checked++;
     }
@@ -204,7 +220,7 @@ describe("the clock cell", () => {
     const frame = group1Frame(rig, { clockAfterS: 30 });
     expect(frame.live.clock?.unevenPeriods, "premise: the wire flags the uneven period").toBe(true);
     expect(frame.clock.label, "the countdown has nothing to count from").toBeNull();
-    expect(draw("icehockey", frame)).not.toContain('data-testid="cg-clock"');
+    expect(draw("icehockey", frame)).not.toContain('data-testid="ovl-clock"');
   });
 });
 
@@ -333,6 +349,43 @@ describe("the shoot-out word, and its precedence at the whistle (review-2 m5)", 
       checked++;
     }
     expect(checked).toBe(SPORTS.length);
+  });
+
+  it("an undecided shoot-out keeps its word kick after kick; once the engine decides it the cell is GONE - never PENS forever (review m4)", () => {
+    const rig = newLedger("football", { cfg: { ...((SIM_CONFIGS.football ?? {}) as object), shootout: true, extraTime: { enabled: false, halfMinutes: 15 } } });
+    rig.add("core.start", {});
+    rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    rig.add("football.period", { phase: "HT" });
+    rig.add("football.period", { phase: "FT" });
+    let undecided = 0;
+    let decided = 0;
+    // Home scores every kick, away misses every kick: the engine decides it after three each (the away side cannot catch up).
+    for (let round = 1; round <= 3; round++) {
+      for (const [by, who, scored] of [[HOME, `H-p${8 + round}`, true], [AWAY, `A-p${8 + round}`, false]] as const) {
+        rig.add("football.shootout.kick", { by, person: who, scored });
+        const frame = group1Frame(rig);
+        const so = frame.live.shootout!;
+        if (frame.live.outcome === null) {
+          // PREMISE: kicks are in, it is the engine's own `next` that says whose turn it is, and nobody has won.
+          expect(so.kicks.length, `round ${round}: kicks are in`).toBeGreaterThan(0);
+          expect(so.next, `round ${round}: someone is up`).not.toBeNull();
+          expect(clockCellOf(frame), `round ${round}: the word holds mid-shoot-out`).toEqual({ kind: "word", word: "PENS", source: "shootout" });
+          undecided++;
+        } else {
+          // PREMISE: the engine decided it by the shoot-out, and nobody is up.
+          expect(frame.live.outcome, "decided by the shoot-out").toMatchObject({ kind: "win", method: "shootout" });
+          expect(so.next, "nobody is up").toBeNull();
+          expect(frame.live.intermission, "no interval is open").toBeNull();
+          expect(frame.clock.label, "the clock is stopped").toBeNull();
+          expect(clockCellOf(frame), "decided: no cell").toBeNull();
+          expect(draw("football", frame)).not.toContain('data-testid="ovl-clock"');
+          decided++;
+        }
+      }
+    }
+    console.log(`shoot-out cell: ${undecided} undecided frames, ${decided} decided`);
+    expect(undecided, "anti-vacuity: undecided frames").toBe(5);
+    expect(decided, "anti-vacuity: the decided frame").toBe(1);
   });
 });
 

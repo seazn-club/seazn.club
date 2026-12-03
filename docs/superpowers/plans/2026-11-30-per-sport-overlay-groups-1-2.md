@@ -255,6 +255,10 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
 - **C11. The new designs keep `data-testid="ovl-side-home"` / `"ovl-side-away"` on their two side rows**, and T4's
   `ovl-sponsor-card`, so the sponsor specs' "the overlay drew the match" anchors hold. `.ovl-bug` and `.ovl-bar` stay
   the legacy bug's; a spec that reads them moves to a sport still on it.
+  **Pinned names (G4a review I2; the clock-and-goal design carries them from its first commit):** side rows
+  `ovl-side-home` / `ovl-side-away` (home first, each holding its own label and score), design root
+  `ovl-design-clock-goal`, clock cell `ovl-clock`; the design's own `cg-*` ids stay beside them as extras. The set
+  design pins `ovl-design-set` the same way in G5a.
 - **C12. The title banner at a major break names the break**, through one optional caption on T4's banner; cricket
   passes none. Both mocks draw `<span class="tier">TITLE SPONSOR · HALF-TIME</span><b>NORTHSTAR</b>`: the prefix is
   the TIER label and the break, and the sponsor's name is separate (review-2 m4). So the caption is
@@ -1932,7 +1936,7 @@ class"). Strings: reuse G3's keys and every existing moment key; new keys listed
 design test asserts one rendered string per mock caption it draws, counted (review I7). Sponsor cards are T4's
 components in this design's `sponsorSlots`; the title lockup is T4's `TitleLockup` in `lockupBox`. CSS: a delimited
 `/* clock-goal design */` / `/* set design */` section, as cricket's. Testids (C11): the two side rows carry
-`ovl-side-home` / `ovl-side-away`; the design root carries `ovl-design-clock-goal` / `ovl-design-set`.
+`ovl-side-home` / `ovl-side-away`; the design root carries `ovl-design-clock-goal` / `ovl-design-set`. (Pinned in G4a for the first, `bug.test.tsx` row "the plan's testids"; G5a pins the second the same way.)
 
 **R50 (the designs import boundary).** Every file under `designs/clock-goal/**`, `designs/set/**` and
 `designs/shared/**` imports only `designs/types.ts`, overlay styles/tokens, React and pure `lib/` helpers that import
@@ -2152,7 +2156,8 @@ chip 516 × 77, same corner (cricket's sizes); match tag beside the bug, top 42,
   `DESIGN_BY_SPORT`; `design-lookup.test.ts` rows; T1's (amended, G1) `design-contract.test.tsx` covers the three; T2
   Step 8's backdrop sweep asserts these rows now render `data-testid="ovl-design-clock-goal"`. Update every owed e2e
   above; the football clock walkthrough reads the new clock cell (`data-testid="ovl-clock"`), keeping its assertions'
-  strength.
+  strength. G4a already draws `ovl-design-clock-goal`, `ovl-side-home|away` and `ovl-clock` (review I2), so this step
+  changes no testid: it re-points the specs and proves them.
 - [ ] **Step 5: E2E singly**, every spec in the owed list, passed/total each (CI runs e2e only after merge — a spec not
   run here reds `main`).
 - [ ] **Step 6: Visual** on the real page (`host=phone` first, then the browser host; the compositor as the second

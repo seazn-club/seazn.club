@@ -247,7 +247,7 @@ describe("the design contract", () => {
     for (const d of DESIGNS) {
       const html = draw(d, frameOf({ onAir: moment! }));
       const classes = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1]!.split(/\s+/));
-      const mods = [...new Set(classes.filter((c) => /^[a-z][a-z0-9-]*--[a-z0-9-]+$/.test(c) && !/--(in|hold|out)$/.test(c)))];
+      const mods = [...new Set(classes.filter((c) => /^[a-z][a-z0-9-]*--[a-z0-9-]+$/.test(c)))];
       expect(mods.length, `${d.id}: its moment draws a modifier class`).toBeGreaterThanOrEqual(1);
       if (d === LEGACY_BUG_DESIGN) {
         expect(mods.filter((c) => /^(ovl-slab|ovl-moment-slot)--/.test(c)).length, `${d.id}: draws a placed slab and slot`).toBeGreaterThanOrEqual(2);

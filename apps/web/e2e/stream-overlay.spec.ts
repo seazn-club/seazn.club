@@ -1573,6 +1573,8 @@ test.describe("moments (W2)", () => {
       // 3 x CYCLE_MS and then be GONE, so a single late assertion passes too.
       // Polling every 250 ms across that whole span is what actually kills the
       // mutant: a 4.5 s slab cannot hide between two samples.
+      // `ovl-side-home` is the plan's C11 anchor: the legacy bug carries it, and so does the clock-and-goal design (G4a), so
+      // this read holds on whichever design the fixture's sport draws.
       await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible();
       const watchUntil = Date.now() + CYCLE_MS * 3;
       while (Date.now() < watchUntil) {

@@ -102,4 +102,8 @@ export interface SportDesign {
   /** T4 (R10): where the title sponsor's "presented by" lockup draws. It stays up while a break card airs, so it keeps
    *  clear of every sponsor slot and of the core's watermark (`sponsor-slots.test.ts`). */
   lockupBox: CanvasBox;
+  /** Opt-in (default false): the lockup lies wholly INSIDE `sceneCardSafeArea` instead of floating clear of it or docking on its
+   *  top edge. The clock-and-goal design's lockup hangs under its bug and is part of the band the design reserves, so only it says
+   *  true; `sponsor-slots.test.ts` gives the looser "inside" rule to designs that declare it and to no other. */
+  lockupInsideSafeArea?: boolean;
 }

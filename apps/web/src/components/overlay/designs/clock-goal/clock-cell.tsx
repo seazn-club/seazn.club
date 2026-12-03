@@ -44,13 +44,13 @@ export function clockCellOf(frame: OverlayFrame): ClockCellState | null {
 export function ClockCell({ cell }: { cell: ClockCellState }): ReactNode {
   if (cell.kind === "word") {
     return (
-      <div data-testid="cg-clock" data-cell={cell.source} className="cg-clock cg-clock--word">
+      <div data-testid="ovl-clock" data-cell={cell.source} className="cg-clock cg-clock--word">
         <b data-testid="cg-clock-word">{cell.word}</b>
       </div>
     );
   }
   return (
-    <div data-testid="cg-clock" data-cell="reading" className="cg-clock">
+    <div data-testid="ovl-clock" data-cell="reading" className="cg-clock">
       <b data-testid="cg-clock-reading">{cell.reading}</b>
       {cell.period !== null ? <small data-testid="cg-clock-period">{cell.period}</small> : null}
     </div>

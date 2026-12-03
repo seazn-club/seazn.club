@@ -182,21 +182,35 @@ describe("lockupBox — every design", () => {
   // clearance and the floor lift (both rules for a box that floats) do not apply; anything in between is neither.
   // Groups 1-2 G4a: the clock-and-goal design's lockup hangs UNDER its bug and is part of the safe band the design reserves (the
   // band's bottom is the lockup's bottom, so a scene or break card keeps 24 px clear of the lockup, not just of the bug). It
-  // lies INSIDE the safe area — the third arm: a box wholly inside the strip. It must still be in the canvas and clear of every
-  // slot and the watermark (the two rules below), so "inside" is not a licence to overlap anything else.
-  const dockedOn = (box: CanvasBox, strip: CanvasBox): boolean =>
-    (box.y + box.height === strip.y && box.x >= strip.x && box.x + box.width <= strip.x + strip.width) || inside(box, strip);
-  it("PREMISE: docked means the bottom edge exactly on the box, inside its width — or wholly inside the box (the clock-and-goal bug's lockup)", () => {
+  // lies INSIDE the safe area — the third arm: a box wholly inside the strip. The arm is an OPT-IN, per design
+  // (`lockupInsideSafeArea`, default false; review m1): a design that does not declare it gets the two original rules only. It
+  // must still be in the canvas and clear of every slot and the watermark (the two rules below), so "inside" is not a licence
+  // to overlap anything else.
+  const dockedOn = (box: CanvasBox, strip: CanvasBox, insideOptedIn: boolean): boolean =>
+    (box.y + box.height === strip.y && box.x >= strip.x && box.x + box.width <= strip.x + strip.width) || (insideOptedIn && inside(box, strip));
+  it("PREMISE: docked means the bottom edge exactly on the box, inside its width — or, for a design that opts in, wholly inside the box (the clock-and-goal bug's lockup)", () => {
     const strip: CanvasBox = { x: 0, y: 936, width: 1920, height: 144 };
-    expect(dockedOn({ x: 1312, y: 895, width: 560, height: 41 }, strip)).toBe(true);
-    expect(dockedOn({ x: 1312, y: 894, width: 560, height: 41 }, strip), "a pixel above floats").toBe(false);
-    expect(dockedOn({ x: 1312, y: 896, width: 560, height: 41 }, strip), "a pixel into the strip overlaps").toBe(false);
-    expect(dockedOn({ x: 1400, y: 895, width: 560, height: 41 }, strip), "past the strip's right edge").toBe(false);
-    // The inside arm, both ways: wholly inside is docked; straddling any edge is not.
-    expect(dockedOn({ x: 0, y: 1000, width: 560, height: 41 }, strip), "wholly inside the strip").toBe(true);
-    expect(dockedOn({ x: 0, y: 1060, width: 560, height: 41 }, strip), "straddles the strip's bottom edge").toBe(false);
-    expect(dockedOn({ x: 1500, y: 1000, width: 560, height: 41 }, strip), "straddles the strip's right edge").toBe(false);
-    expect(dockedOn({ x: 0, y: 920, width: 560, height: 41 }, strip), "straddles the strip's top edge").toBe(false);
+    expect(dockedOn({ x: 1312, y: 895, width: 560, height: 41 }, strip, false)).toBe(true);
+    expect(dockedOn({ x: 1312, y: 894, width: 560, height: 41 }, strip, false), "a pixel above floats").toBe(false);
+    expect(dockedOn({ x: 1312, y: 896, width: 560, height: 41 }, strip, false), "a pixel into the strip overlaps").toBe(false);
+    expect(dockedOn({ x: 1400, y: 895, width: 560, height: 41 }, strip, false), "past the strip's right edge").toBe(false);
+    // The inside arm, both ways: wholly inside is docked for an opted-in design and NOT for one that did not opt in;
+    // straddling any edge is not docked either way.
+    expect(dockedOn({ x: 0, y: 1000, width: 560, height: 41 }, strip, true), "wholly inside the strip, opted in").toBe(true);
+    expect(dockedOn({ x: 0, y: 1000, width: 560, height: 41 }, strip, false), "wholly inside the strip, NOT opted in").toBe(false);
+    expect(dockedOn({ x: 0, y: 1060, width: 560, height: 41 }, strip, true), "straddles the strip's bottom edge").toBe(false);
+    expect(dockedOn({ x: 1500, y: 1000, width: 560, height: 41 }, strip, true), "straddles the strip's right edge").toBe(false);
+    expect(dockedOn({ x: 0, y: 920, width: 560, height: 41 }, strip, true), "straddles the strip's top edge").toBe(false);
+  });
+
+  it("only the clock-and-goal designs opt into the inside rule; every other design in the table keeps the two original rules (count reported)", () => {
+    const optedIn = ENTRIES.filter((d) => d.lockupInsideSafeArea === true);
+    expect(optedIn.length, "anti-vacuity: some design opts in").toBeGreaterThan(0);
+    for (const def of ENTRIES) {
+      const clockGoal = CLOCK_GOAL_DESIGNS.includes(def);
+      expect(def.lockupInsideSafeArea === true, `${def.id}: opts in iff it is a clock-and-goal design`).toBe(clockGoal);
+    }
+    expect(ENTRIES.length - optedIn.length, "anti-vacuity: designs held to the original rules").toBeGreaterThan(0);
   });
 
   it("the clock-and-goal lockup is INSIDE its safe area and stays 24 px above every slot (the case the inside arm exists for)", () => {
@@ -219,7 +233,7 @@ describe("lockupBox — every design", () => {
     for (const def of ENTRIES) {
       const box = def.lockupBox;
       checked++;
-      const onStrip = dockedOn(box, def.sceneCardSafeArea);
+      const onStrip = dockedOn(box, def.sceneCardSafeArea, def.lockupInsideSafeArea === true);
       if (onStrip) docked++;
       if (!onStrip && !apart(box, def.sceneCardSafeArea, CARD_CLEARANCE_PX)) bad.push(`${def.id}: ${fmt(box)} within ${CARD_CLEARANCE_PX}px of the scorebug box`);
       if (!inside(box, canvas)) bad.push(`${def.id}: ${fmt(box)} leaves the canvas`);
