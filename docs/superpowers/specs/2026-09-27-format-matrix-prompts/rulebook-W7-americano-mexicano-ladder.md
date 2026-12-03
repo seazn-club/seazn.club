@@ -63,6 +63,7 @@
 | RB7-E5 | **Mexicano, all players withdrawn or left** mid-session: Draw next round is refused ("no players left"). The table freezes, and Finish stays offered | R13, OWNER 314 | OWNER 321 (designer's call) |
 | RB7-E6 | **Mexicano, fewer than 4 active players remain** after leavers: Draw next round is refused with the reason. Finish is offered | OWNER 314 | OWNER 321 (designer's call) |
 | RB7-E13 | **Americano drops below 4 present players** (leavers, withdrawals): the remaining unplayed rounds are cancelled and the stage can be completed. Nothing is refused retroactively, and played results stand | OWNER 314 | OWNER 321 (designer's call) |
+| RB7-E15 | A mexicano court **cancelled** by the organiser counts as finished: nobody is credited, it is not a sit-out, and the next round draws | A1 | OWNER 327 |
 | RB7-E14 | **More than 32 players** in an americano/mexicano session: refused at setup with guidance | supported field | OWNER 321 (designer's call) |
 | RB7-E7 | **A mexicano round where every match was forfeited or abandoned**: every present player gets the bye credit and every absent player 0 (RB7-O1–O3). The next round draws normally | OWNER 314 | OWNER 314 |
 | RB7-E8 | **Americano, R = 0** rounds requested: refused at setup. Mexicano has no round count (it is open-ended, RB7-M5), so the row does not apply to it | R13 | OWNER 321 (designer's call) |
@@ -78,7 +79,7 @@
 | RB7-S1 | An americano/mexicano match is scored on the sport's normal scorer: pad or console, remote scoring, stream | Q1 | OWNER 307 |
 | RB7-S2 | Personal points = the smallest unit the pair won. Badminton: rally points. Table tennis: points. Tennis: **games**. Carrom: points. Generic `score`: the score. Both players of a pair bank the pair's points | Q1 | OWNER 307 |
 | RB7-S3 | Points come from an engine **per-sport points table**, keyed by sport, one entry per offered sport. A sport with no entry is refused for americano/mexicano at the builder and the server | R28 | OWNER 321 (designer's call) |
-| RB7-S4 | Each offered sport's default is its short variant: badminton one game to 21, table tennis one game to 11, tennis the shortest declared variant, carrom the shortest declared variant | Q1; Rnkd pickleball/badminton presets | OWNER 307 |
+| RB7-S4 | **No default or new variant** (OWNER 329, amends 307, withdraws 324): the division's sport and variant are chosen before the format and stand. Match length for an americano/mexicano stage is set in the stage's rules (match-scope keys: badminton/table tennis `bestOf`, `setTo`; tennis `bestOf`, `set`; carrom `bestOf`, `gameTo`). Personal points sum across every game or set played | owner, 2026-12-03 | OWNER 329 |
 | RB7-S5 | Generic `win_loss` has no points unit, so americano/mexicano is refused on it, with "choose Score" | trap 2 | OWNER 321 (designer's call) |
 | RB7-S6 | The panel never posts `generic.result` for a non-generic sport, and never prints a raw server error to the organiser | D1 | OWNER 307 |
 | RB7-S7 | Every offered sport is proved by scoring a row **through the panel** and seeing the table move, not only through the reducer | blog P2 carry | OWNER (carry) |
@@ -92,7 +93,8 @@
 | RB7-A2 | **Exact case.** If n ≡ 0 or 1 (mod 4) and c ≥ ⌊n/4⌋, the full schedule is a **whist** schedule: every unordered pair of players partners **exactly once**. Each pair of players also opposes exactly twice (the whist property) | Finney whist, via Rnkd | OWNER 310 |
 | RB7-A3 | Full length, exact case. n ≡ 0 (mod 4): **R = n − 1**, no byes. n ≡ 1 (mod 4): **R = n**, one bye per round, each player sits exactly once. Distinct partner pairs at full length = **n(n−1)/2**. Derivation: per round, 2c\* = n/2 pairs (≡0) or (n−1)/2 pairs (≡1), times R | derived | OWNER 310 |
 | RB7-A4 | Worked counts (exact case, full length): n=4: 3 rounds, 6 pairs. n=5: 5 rounds, 10. n=8: 7 rounds, **28**. n=9: 9 rounds, 36. n=12: 11 rounds, 66. n=13: 13 rounds, 78. n=16: 15 rounds, 120. n=17: 17 rounds, 136. Today: 8 → 21/28, 12 → 33/66, 16 → 45/120 | derived; today's sim | OWNER 310 |
-| RB7-A5 | **Other cases** (any n outside RB7-A10's table, or c < ⌊n/4⌋): a **deterministic heuristic**. Fewest repeat partners, then most distinct opponents, bye gap ≤ 1, and the same draw for the same seed. Bound: repeats after R rounds ≤ max(0, 2c\*·R − n(n−1)/2) whenever that bound is achievable. The **reference agent derives** the maximum no-repeat round count per (n, c) and asserts: **zero** repeat partners whenever R ≤ it; otherwise legality plus the bound. It is **not** checked against an exact optimum | derived bound; R8 | OWNER 310 (heuristic: OWNER 321 (designer's call)) |
+| RB7-A5 | **Other cases** (any n outside RB7-A10's table, or c < ⌊n/4⌋): a **deterministic heuristic**. Fewest repeat partners, then most distinct opponents, bye gap ≤ 1, and the same draw for the same seed. Bound: repeats after R rounds ≤ max(0, 2c\*·R − n(n−1)/2) whenever that bound is achievable. The **reference agent derives** the maximum no-repeat round count per (n, c) and asserts: **zero** repeat partners whenever R ≤ it; otherwise legality plus the bound. It is **not** checked against an exact optimum | derived bound; R8 | OWNER 321, **amended by OWNER 325** |
+| RB7-A5a | **The bar (ruling 325, amends A5):** for n with no exact whist schedule, zero repeat partners for every R ≤ min(⌊n(n−1)/(4c)⌋, n−1), then fewest repeats. The reference checks this bar, not the theoretical optimum | engine plan T5; E3 | OWNER 325 |
 | RB7-A10 | Exact whist **lookup tables** for n ∈ {4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24} (with c ≥ ⌊n/4⌋) | Finney whist | OWNER 321 (designer's call) |
 | RB7-A11 | Supported field: **up to 32 players** (RB7-E14 refuses more) | — | OWNER 321 (designer's call) |
 | RB7-A12 | Redraws (late join, early leave) run the RB7-A5 heuristic from the played history. The reference asserts legality plus the bound, not an optimum | OWNER 314 | OWNER 321 (designer's call) |
@@ -110,7 +112,7 @@
 | RB7-B3 | Today: the pivot (player 0) never sits. 5 players → 4,3,3,3,3 games; 6 → 5,3,3,3,3,3. Each violates B1 | sim | — (today) |
 | RB7-B4 | The bye credit setting is chosen before round 1 and **locked** once round 1 starts. **Own average** (default) or **nothing** | Q3 | OWNER 309 |
 | RB7-B5 | Own average = the player's points ÷ games played, at read time. Credit = byes × that average. It is derived on read and never stored. With 0 games played the average is 0 | Q3 | OWNER 321 (designer's call) |
-| RB7-B6 | Mexicano sitters are chosen by **bye count first** (fewest byes play), then the order (RB7-L1). Rank alone never picks sitters | Q3 | OWNER 309 |
+| RB7-B6 | Mexicano sitters follow RB7-B1: those with the **fewest sit-outs so far sit** first (nobody sits twice before everyone has sat once). Among players tied on sit-outs, the **lowest placed** (RB7-L1 order) sits. Rank alone never picks sitters | Q3; E4 | OWNER 309, 326 (corrects the drafted "fewest byes play") |
 | RB7-B7 | A missed round (absent before joining, RB7-O5) is not a bye. It earns 0 and is not credited | Q8 | OWNER 321 (designer's call) |
 | RB7-B9 | A late joiner's bye count starts at the **present field's minimum bye count** at the moment of joining, so B1 holds among present players every round | B1 with O5 | OWNER 321 (designer's call) |
 | RB7-B10 | A no-show credit or a game-out abandoned credit (RB7-O1, O3) **counts as a sit-out** for rotation, **is not a game** in the own-average denominator, and awards **no match won** to anyone | Q8 | OWNER 321 (designer's call) |
@@ -122,7 +124,8 @@
 |---|---|---|---|
 | RB7-T1 | Match length is a session setting, locked at round 1: **Play the game out** or **Timed rounds** (minutes) | Q6 | OWNER 312 |
 | RB7-T2 | In timed mode the scorer taps **Time**, and the score as recorded stands | Q6; tennisconnected timed plan | OWNER 312 |
-| RB7-T7 | In timed mode a game ends at **the sport's short-game target or when Time is called, whichever comes first**. There is no open-ended, no-target mode | Q13 | OWNER 319 |
+| RB7-T7 | In timed mode a game ends at **the match's target under the stage's rules or when Time is called, whichever comes first**. There is no open-ended, no-target mode | Q13 | OWNER 319 |
+| RB7-T8 | "Time called" is a ledger event (`core.time_called`) for generic, carrom, badminton, table tennis and tennis. It raises their fold epoch: a capture client below the new epoch is refused scoring writes in those sports until it updates | E1 | OWNER 323 |
 | RB7-T3 | A level score at Time is valid. It is neither a win nor a loss for "matches won" (RB7-L1) | Q6 | OWNER 312 |
 | RB7-T4 | Time at 0–0 is valid: both pairs score 0 points and the diff is 0 | R13 | OWNER 321 (designer's call) |
 | RB7-T5 | In game-out mode, Time is not offered | Q6 | OWNER 312 |
@@ -136,6 +139,7 @@
 | RB7-L2 | Point difference = points won − points conceded, over counted matches. A bye adds 0 to the difference | Q5 | OWNER 311 |
 | RB7-L3 | Counted matches = decided + finalized, plus the off-script credits (RB7-O1–O3). The same predicate is used for the table and the draw | today's mismatch `generators.ts:155` vs `americano.ts:59` | OWNER 321 (designer's call) |
 | RB7-L4 | Shared places get the same rank number (2=, 2=, 4). Within a shared place the display order is by name. Display order is not rank | Q5 | OWNER 311 |
+| RB7-L4a | An own-average bye credit is shown and ranked to **one decimal** (10.5); totals show a decimal only when a credit is in them | A2 | OWNER 328 |
 | RB7-L5 | Head-to-head is not in the chain | Q5 | OWNER 311 |
 | RB7-L6 | The mexicano draw uses the same order. A place still shared when seating a court is split by the stage's stored draw seed and labelled "split by draw seed" | Q5 | OWNER 311 |
 | RB7-L7 | The tie line is printed under the table | Q5; organisers publish tiebreaks before play | OWNER 311 |

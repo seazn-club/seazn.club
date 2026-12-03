@@ -121,8 +121,8 @@ Each rule is stated once. The rulebook carries the rows (`RB7-…`) and the deri
 
   - Each player of the pair banks the pair's points.
 - **Per-sport points table.** The table is a **strategy table keyed by sport** in the engine, beside each sport module, never an if/else chain in the app. That is the AGENTS.md pattern rule: a real, present need across four sports plus generic. A sport without an entry is **refused** for americano/mexicano at the builder and the server (R28: the assumption becomes a guard).
-- **Default variant.** Each sport's default is its **short variant**: badminton one game to 21, table tennis one game to 11, tennis its shortest declared variant (§5.4, OWNER 308), carrom its shortest declared variant.
-  - **Left to the builder / verify at re-pin:** which short variants each module declares today. If a sport has none, the engine release adds one.
+- **Match length (OWNER 329, amends 307; withdraws 324).** No default variant and no new variant: the sport and variant are chosen on the division before any format, and the organiser's variant stands. A shorter match is set in the americano/mexicano **stage's rules**, through the existing stage-rules editor: the engine already declares match length as `match`-scope rule keys any stage may set (`bestOf`/`setTo` for badminton and table tennis, `bestOf`/`set` for tennis, `bestOf`/`gameTo` for carrom). Personal points are summed across every game or set played.
+  - **Verify at re-pin and drive in the truth run:** the stage-rules editor opens on an americano and a mexicano stage for each offered sport, and a stage `bestOf: 1` reaches the scorer (by read nothing excludes these kinds; a read is not a run).
 - **Generic `win_loss` has no points unit.** americano/mexicano on a generic division whose variant is `win_loss` is refused with guidance ("choose Score"). This is a designer's call: the alternative of counting matches won breaks OWNER 311's point difference.
 - **The panel** stops posting `generic.result`. A court's row opens the sport's own scorer. The panel's dead `PAYMENT_REQUIRED` branch (`americano-panel.tsx:72-73`; the GET has no gate) is removed.
 
@@ -168,7 +168,7 @@ Each rule is stated once. The rulebook carries the rows (`RB7-…`) and the deri
 
 - **Rule.** A per-session setting, locked at round 1:
   - **Play the game out:** the sport's short game, played to its end.
-  - **Timed rounds:** a round length in minutes. The game ends at **the sport's short-game target or when Time is called, whichever comes first** (**OWNER 319**). There is no open-ended, no-target mode.
+  - **Timed rounds:** a round length in minutes. The game ends at **the match's target under the stage's rules, or when Time is called, whichever comes first** (**OWNER 319**). There is no open-ended, no-target mode.
     - At Time the score stands, a level score included. Points count as recorded.
     - A level score is neither a win nor a loss, for matches won (§5.5).
 - **Left to the builder / verify at re-pin:** whether each offered sport's module can express a "time called" ending today. If not, the engine release adds it per sport: badminton, table tennis, tennis, carrom and generic `score`.
@@ -299,8 +299,8 @@ These are defaults the organiser can change before the ladder starts, and they l
 
 ### 5.10 The `americano-night` template (OWNER 308)
 
-- The template stays tennis, moved from `doubles-noad-mtb10` to the **shortest declared tennis variant** (one short set if declared, else one set). Points are games won (OWNER 307).
-- **Verify at re-pin:** which variant that is. 12 players, 3 courts and 7 rounds stay unless the variant's length makes 7 rounds unrealistic for one evening, in which case the plan proposes a round count to the owner.
+- The template stays tennis on its variant (`doubles-noad-mtb10`) and carries **stage rules for one short set** (first to 4 games, tie-break at 4–4: `bestOf: 1` plus the `set` keys) (OWNER 329, amends 308). Points are games won (OWNER 307).
+- 12 players, 3 courts, 7 rounds, match slot 20 → 25 minutes (about 3½ hours with changeovers) (designer's call, 2026-12-03).
 - 12 ≡ 0 (mod 4), so with 3 courts a full whist is 11 rounds. 7 rounds is a short night with zero repeat partners (§5.2).
 
 ## 5A. House rules and agent roles (owner addition, 2026-12-03)
@@ -446,7 +446,7 @@ Each PR's plan re-pins first (§3). These are the pieces and what each owns; the
 - **Timed rounds:** enabled.
 - **Rotation, byes and redraw:** whist and fewest-repeats draws, even byes, and the late-arrival and early-leaver redraw through the engine.
 - **Mexicano:** repeat-avoid pairing. The draw uses the engine comparator, and the app table swaps to it behind a parity test.
-- **Template:** `americano-night` moved to the tennis short variant and driven to a recorded result.
+- **Template:** `americano-night` carries one-short-set stage rules (OWNER 329) and is driven to a recorded result.
 - **Placement:** americano's placement re-proved on the new generator.
 - **Blog:** the D1 tripwire (`blog-held-posts.test.ts:47`) flips. Tell the blog session that post #22 (`how-americano-works`) can be re-proved.
 
@@ -553,7 +553,7 @@ Sports are in registry order. "Build" means the cell is made to work under this 
 | 6 | americano × volleyball | ⛔ refused, with guidance | C9 option 2 |
 | 7 | americano × badminton | build | OWNER 307; rally points, game to 21 |
 | 8 | americano × tabletennis | build | OWNER 307; points, game to 11 |
-| 9 | americano × tennis | build | OWNER 307, 308; games, short variant |
+| 9 | americano × tennis | build | OWNER 307, 308, 329; games won |
 | 10 | americano × icehockey | ⛔ refused, with guidance | C9 option 2 |
 | 11 | americano × hockey | ⛔ refused, with guidance | C9 option 2 |
 | 12 | mexicano × football | ⛔ refused, with guidance | C9 option 2 |
@@ -615,9 +615,9 @@ The brief counts "20 unfit americano/mexicano cells": every sport but generic, �
 ## 11. Left to the builder (verify at each re-pin)
 
 - **Sport modules:**
-  - which short variants each offered sport module declares (badminton, table tennis, tennis, carrom);
+  - that the stage-rules editor and a stage `bestOf: 1` reach the scorer for every offered sport on an americano/mexicano stage (OWNER 329);
   - whether each can express "time called", and what the engine adds if not.
-- **Tennis:** the shortest declared tennis variant for `americano-night`, and whether 7 rounds still fits an evening on it (§5.10).
+- **Tennis:** the exact `set` keys that give a short set (first to 4, tie-break at 4–4) for `americano-night` (§5.10).
 - **Redraw:** how a redraw replaces unplayed positional-key rows (update in place versus retire and mint) without a stale seat (FX-G12).
 - **Ladder storage:** whether the ladder keeps a cached order beside the event log.
 - **Ladder self-serve infrastructure:**
