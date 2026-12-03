@@ -24,14 +24,10 @@ import { OverlayPreview, type OverlayPreviewProps } from "../overlay-preview";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { DESIGN_BY_SPORT, designFor } from "../designs";
 import { readOverlay, type ChannelEvents, type OverlayLiveTarget } from "../live/overlay-live-transport";
-import { SPORTS as CLOCK_GOAL_SPORTS } from "../designs/clock-goal/__tests__/_break-frames";
-import { SET_SPORTS } from "../designs/set/__tests__/_set-frames";
 
 /** Per-sport overlay T1: the preview takes no template — the sport picks the design. Swept over every sport the design
  *  table declares, so a sport added there is previewed here with no edit. */
 const SPORTS = Object.keys(DESIGN_BY_SPORT);
-/** Groups 1-2 G6: the clock-and-goal and set designs draw their Reconnecting card for the compositor only (the phone / browser's stale score is the core's marker, G10). */
-const NO_SCORE_FEED_CARD: ReadonlySet<string> = new Set<string>([...CLOCK_GOAL_SPORTS, ...SET_SPORTS]);
 
 type LiveOverrides = Partial<import("../live/use-overlay-live").OverlayLiveDeps> | undefined;
 const hookCalls = vi.hoisted(() => [] as { target: OverlayLiveTarget; overrides: unknown }[]);
@@ -198,18 +194,13 @@ describe("OverlayPreview", () => {
     } as const;
     expect(expected.phone.line, "the two lines differ, so the test can tell them apart").not.toBe(expected.compositor.line);
     let checked = 0;
-    let owed = 0;
     for (const sportKey of SPORTS) {
       for (const host of ["phone", "browser", "compositor"] as const) {
         const html = renderToStaticMarkup(<OverlayPreview {...props({ sportKey, scene: "reconnecting", host })} />);
         expect(html, `${sportKey} × ${host}: the root names its host`).toMatch(new RegExp(`data-testid="ovl-preview"[^>]*data-host="${host}"`));
         expect(html, `${sportKey} × ${host}: backdrop`).toContain(`data-backdrop="${expected[host].backdrop}"`);
-        // Groups 1-2 G6: these designs draw their Reconnecting card for the compositor only; a phone / browser preview carries no card line (the core's
-        // stale marker is G10's). The root and the backdrop above are the CORE's and are still checked for them.
-        if (host !== "compositor" && NO_SCORE_FEED_CARD.has(sportKey)) {
-          owed++;
-          continue;
-        }
+        // Every sport, every host: the compositor's card carries the camera line, and the phone / browser's stale SCORE is the core's own marker
+        // (`ovl-stale`, groups 1-2 G10) carrying the score line — the clock-and-goal and set designs draw no card of their own for it.
         expect(html, `${sportKey} × ${host}: line`).toContain(expected[host].line);
         const other = host === "compositor" ? expected.phone.line : expected.compositor.line;
         expect(html, `${sportKey} × ${host}: never the other host's line`).not.toContain(other);
@@ -217,8 +208,7 @@ describe("OverlayPreview", () => {
       }
     }
     console.log(`sport × host combinations checked: ${checked}`);
-    expect(checked + owed, "anti-vacuity").toBe(SPORTS.length * 3);
-    expect(owed, "the carve-out is exactly the group 1-2 sports on the two score-feed hosts").toBe(NO_SCORE_FEED_CARD.size * 2);
+    expect(checked, "every sport × host row is checked, none carved out").toBe(SPORTS.length * 3);
     expect(checked).toBeGreaterThan(0);
   });
 

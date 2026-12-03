@@ -14,7 +14,8 @@
 //    stream uses (`endOfOverMoment`), the sponsor from the planner's own plan (`gallerySponsorPlan`, which the gallery pins
 //    its cells with); the title sponsor's lockup rides every chip, as on air.
 //  - The frame's host is `browser` on the OBS tab and `phone` on the club page, over a fixed stand-in camera (a CSS
-//    gradient): the see-through scenes read as see-through, and Reconnecting carries the score line on both (R20, R28).
+//    gradient): the see-through scenes read as see-through, and Reconnecting carries the score line on both (R20, R28) — in every
+//    sport's own frame, the core's stale-score marker (groups 1-2 G10), since no design draws a centred card for a stale feed.
 //  - Keyboard: the chip group is ONE tab stop (the checked chip is tabbable); the arrows and Home/End move and select,
 //    wrapping — the WAI-ARIA radio group pattern, moved here from the picker it replaces.
 //  - Layout: chips are 44 px tall on a phone and 36 from 768, and WRAP onto a second row below 768 — never a sideways rail
