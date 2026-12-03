@@ -47,6 +47,11 @@ export interface SetFrameOpts {
   names?: Readonly<Record<string, string>>;
   masked?: ReadonlySet<string>;
   matchElapsed?: string | null;
+  /** The row's verdict, replacing the one the engine folded (a forfeit's award, a double walkover, a decided method): the model words it
+   *  through the page's own templates. Left out, the wire's own. */
+  outcome?: unknown;
+  /** The UI dictionary's words for the decided sentences (default English): the page hands the model `decidedOutcomeTemplates(ui)`. */
+  ui?: OverlayMsg;
   /** The row's `last_seq`: the fold (and the 8-event recent window) is bounded at it - the page's view at that moment of the match. */
   lastSeq?: number;
   over?: Partial<OverlayFrame>;
@@ -58,7 +63,8 @@ export function liveOf(rig: LedgerRig, opts: SetFrameOpts = {}): OverlayLiveData
   // Every person id the ledger names reads as a made-up name (the loader's consent read is a DB read): the table's, else `Player <id>`.
   const personOf = (id: unknown): RecentPerson | undefined =>
     typeof id === "string" ? { name: names[id] ?? `Player ${id}`, masked: opts.masked?.has(id) ?? false } : undefined;
-  return wireOf(rig, { personOf, ...(opts.status === undefined ? {} : { status: opts.status }), ...(opts.lastSeq === undefined ? {} : { lastSeq: opts.lastSeq }) });
+  const wire = wireOf(rig, { personOf, ...(opts.status === undefined ? {} : { status: opts.status }), ...(opts.lastSeq === undefined ? {} : { lastSeq: opts.lastSeq }) });
+  return opts.outcome === undefined ? wire : { ...wire, outcome: opts.outcome as OverlayLiveData["outcome"] };
 }
 
 /** The page's frame for `rig`: the model over the wire, in the reader's words. */
@@ -72,7 +78,7 @@ export function setFrame(rig: LedgerRig, opts: SetFrameOpts = {}): OverlayFrame 
     startLabel: null,
     clockLabel: null,
     msg,
-    decidedTemplates: decidedOutcomeTemplates(uiMsgOf("en")),
+    decidedTemplates: decidedOutcomeTemplates(opts.ui ?? uiMsgOf("en")),
     forfeitCopy: forfeitCopyOf((key) => msg(key)),
   });
   return frameOf({ sportKey: rig.key, live, model, msg, matchElapsed: opts.matchElapsed ?? null, ...opts.over });
@@ -160,4 +166,39 @@ export const winSet = (rig: LedgerRig, side: 0 | 1): void => points(rig, setScri
 export function winMatch(rig: LedgerRig, side: 0 | 1): void {
   const need = Math.ceil((rig.cfg as SetCfg).bestOf / 2);
   for (let i = 0; i < need; i++) winSet(rig, side);
+}
+
+/** One point-state moment (`point.break|set|game|match`) the REAL rules raise on a REAL ledger, with the page's view at that moment. */
+export interface PointMoment {
+  sport: SetSport;
+  rig: LedgerRig;
+  /** The event that raised it. */
+  seq: number;
+  kind: string;
+  moment: OverlayMoment;
+  /** The frame as the page held it when `seq` was the tip (the recent window holds the event, as it did live). */
+  frame: OverlayFrame;
+}
+
+/** Every point-state moment the rules raise while `sport` plays: a serve to break (tennis: the away side three points up on HOME's serve),
+ *  and a match with a set each way and then the deciding stretch (set / game / match point). The first of each KIND is kept per ledger. */
+export function pointMomentsOf(sport: SetSport, opts: SetFrameOpts = {}): PointMoment[] {
+  const breaker = startedLedger(sport);
+  if (sport === "tennis") points(breaker, "AAA");
+  const played = startedLedger(sport);
+  winSet(played, 1);
+  winMatch(played, 0);
+  const out: PointMoment[] = [];
+  for (const rig of [breaker, played]) {
+    const seen = new Set<string>();
+    for (let seq = 1; seq <= rig.events.length; seq++) {
+      const frame = setFrame(rig, { ...opts, lastSeq: seq });
+      for (const moment of momentsAt(frame, seq).filter((m) => m.kind.startsWith("point."))) {
+        if (seen.has(moment.kind)) continue;
+        seen.add(moment.kind);
+        out.push({ sport, rig, seq, kind: moment.kind, moment, frame });
+      }
+    }
+  }
+  return out;
 }

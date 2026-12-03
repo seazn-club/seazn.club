@@ -11,13 +11,13 @@
 //     box's columns read. An event the recent window no longer holds draws the producer's own line (`{short} {home}–{away}`, the 8-code-point
 //     labels G2b built), fitted — the moment still airs, less the side's full name;
 //   - BREAK / SET / GAME / MATCH POINT: the orange word alone (the rule's `point.<kind>`; the unit word is the rule's, `GAME_UNIT_SPORTS`);
-//   - MATCH WON (`graphic "matchWon"`, `outcomeMoments`): the big lime slab, the winner, and the match's score — the sets' scores, or
-//     volleyball's sets won. A CARD FACE (Batch B): it reads the moment and the frame's ROW fields only (`summary`, `outcome`), never a
-//     fold- or window-sourced field, so it keeps its face across a fold fallback.
+//   - MATCH WON (`graphic "matchWon"`, `outcomeMoments`): the big lime slab, the winner, and the match's SETS TALLY, the winner's figure first
+//     ("3-1": one rule for all four sports, never a per-set list, which a long locale's MATCH WON word would squeeze the name out of). A CARD
+//     FACE (Batch B): it reads the moment and the frame's ROW fields only (`summary`, `outcome`), never a fold- or window-sourced field, so it
+//     keeps its face across a fold fallback.
 //
 // Hookless: the queue's phase arrives as `frame.phase`, reduced motion as `frame.reducedMotion` (one class on the root).
 import type { CSSProperties, ReactNode } from "react";
-import { setBreakdown } from "@/lib/public-site";
 import { scoreLevels } from "@/lib/score/levels";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
@@ -63,24 +63,28 @@ export function slabOf(frame: OverlayFrame, moment: OverlayMoment): SetSlab {
     if (won === undefined) return { word: moment.headline, colour, text: moment.line ?? null, score: null, fallback: true };
     return { word: moment.headline, colour, text: sideName(frame.model.sides[won.winner]), score: `${won.home}–${won.away}`, fallback: false };
   }
-  // A kind this design has no layout for (a slab another rule raised): the producer's word and line, as the legacy slab draws them.
-  return { word: moment.headline, colour, text: moment.line ?? null, score: null, fallback: true };
+  // A kind this design has NO LAYOUT for (a slab another rule raised): the word alone. The producer's own `line` is never drawn here - a
+  // line is the rule's free text (an ace's is the SCORER'S NAME, R36/R37), and only a layout above has validated what it may carry. A rule
+  // that wants its line on this design adds a case above, with the side's name through `sideName`.
+  return { word: moment.headline, colour, text: null, score: null, fallback: true };
 }
 
-/** The most per-set scores MATCH WON lists: three sets of two-digit games still leave the winner's name its room in the widest locale's word
- *  (nl "WEDSTRIJD GEWONNEN", 716 px of the slot: `set-css.test.ts` measures it). A match that played more tells the tally instead. */
-export const MATCH_SCORE_LIST_MAX = 3;
+/** The side the model names the winner, or null: ONLY once the match is decided (`model.led` is the SERVING side while it is not, so a
+ *  MATCH WON read before the status says so must not name the server as the winner - never a winner on a guess). */
+function winnerOf(frame: OverlayFrame): 0 | 1 | null {
+  if (!frame.model.decided) return null;
+  const i = frame.model.sides.findIndex((s) => s.led);
+  return i === 0 || i === 1 ? i : null;
+}
 
-/** The match's score as MATCH WON draws it: each finished set's score, home first ("4-6 6-4 6-4"), or - volleyball's, and a match that
- *  played more than `MATCH_SCORE_LIST_MAX` sets - the sets won ("3-1", the engine's own tally off `perSide`). Row fields only. Null when the
- *  summary holds neither. */
+/** The match's score as MATCH WON draws it: the sets TALLY (`scoreLevels`' `won`, the engine's own `perSide` lines), the winner's figure
+ *  first ("3\u20131" whoever the home side is) - home first when no winner is known to put first. The same line for every set sport (a
+ *  volleyball match and a five-set tennis match alike). Row fields only. Null when the summary holds no tally. */
 export function matchScoreOf(frame: OverlayFrame): string | null {
   const levels = scoreLevels(frame.live.summary);
-  const tally = levels === null ? null : `${levels.won[0]}\u2013${levels.won[1]}`;
-  if (frame.sportKey === "volleyball") return tally;
-  const sets = setBreakdown(frame.live.summary, frame.sportKey)?.sets.filter((s) => s.closed) ?? [];
-  if (sets.length === 0) return tally;
-  return sets.length > MATCH_SCORE_LIST_MAX ? tally : sets.map((s) => `${s.home}\u2013${s.away}`).join(" ");
+  if (levels === null) return null;
+  const [first, second] = winnerOf(frame) === 1 ? [1, 0] : [0, 1];
+  return `${levels.won[first]}\u2013${levels.won[second]}`;
 }
 
 export function SetMoment({ frame }: { frame: OverlayFrame }): ReactNode {
@@ -127,9 +131,7 @@ function SlabView({ frame, moment, phase }: { frame: OverlayFrame; moment: Overl
 
 function MatchWonView({ frame, moment }: { frame: OverlayFrame; moment: OverlayMoment }): ReactNode {
   const { model, phase } = frame;
-  // The winner is the model's `led` side ONLY once the match is decided (`led` is the serving side while it is not, and a MATCH WON read
-  // before the status says so must not name the server as the winner): never a winner line on a guess.
-  const winner = model.decided ? model.sides.findIndex((s) => s.led) : -1;
+  const winner = winnerOf(frame);
   const score = matchScoreOf(frame);
   return (
     <div
@@ -143,9 +145,9 @@ function MatchWonView({ frame, moment }: { frame: OverlayFrame; moment: OverlayM
       <b data-testid="overlay-moment-word" className="st-slab-word">
         {moment.headline}
       </b>
-      {winner !== -1 ? (
+      {winner !== null ? (
         <Fit className="st-slab-text" testId="overlay-moment-side">
-          {sideName(model.sides[winner]!)}
+          {sideName(model.sides[winner])}
         </Fit>
       ) : null}
       {score !== null ? (

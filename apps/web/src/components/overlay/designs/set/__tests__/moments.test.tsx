@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { matchWonMoment } from "@/lib/overlay-match-won";
 import { momentsFor } from "@/lib/overlay-moments";
 import { moduleOf, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
-import { HOME, AWAY, SET_SPORTS, SIDES, engineOf, msgOf, point, points, setFrame, setScript, startedLedger, withMoment, winMatch, winSet, momentsAt } from "./_set-frames";
+import { HOME, AWAY, SET_SPORTS, SIDES, engineOf, msgOf, point, pointMomentsOf, points, setFrame, setScript, startedLedger, withMoment, winMatch, winSet, momentsAt } from "./_set-frames";
 import { englishRunsIn, forbiddenIn } from "../../clock-goal/__tests__/_english-runs";
 import { slabOf, matchScoreOf } from "../moments";
 import { setDesign } from "../set-design";
@@ -101,6 +101,31 @@ describe("ACE (tennis): the lime word and the SIDE that won the point", () => {
   });
 });
 
+describe("a kind this design has no layout for draws its WORD ALONE - never the producer's own line (it can carry a person's name)", () => {
+  it("an ace's line IS the scorer's name: the same moment under a kind with no layout shows the word and nothing else; the real ace layout still names the SIDE", () => {
+    const rig = startedLedger("tennis");
+    rig.add("tennis.point", { by: HOME, scorer: "H-p1", server: "H-p1", meta: { kind: "ace" } });
+    const frame = setFrame(rig);
+    const real = momentsAt(frame, 2).find((m) => m.kind === "ace")!;
+    expect(real.line, "premise: the producer's line is the scorer's full name").toBe("Nkechi Okonkwo");
+    // The refusal is reached: a kind the design has no case for (another rule's slab) carries the same line.
+    const unlaid = { ...real, kind: "tennis.unlaid" };
+    const slab = slabOf(frame, unlaid);
+    expect(slab.fallback, "the refusal is the named fallback").toBe(true);
+    expect(slab.text, "no line").toBeNull();
+    const html = draw(withMoment(frame, unlaid), "tennis");
+    expect(html, "the scorer's name is nowhere in the markup").not.toContain("Nkechi");
+    expect(textsOf(html, "overlay-moment-word"), "the word still airs").toEqual([real.headline]);
+    expect(textsOf(html, "overlay-moment-side")).toEqual([]);
+    expect(slabClass(html)).toContain("st-slab--solo");
+    // And the layout that IS validated still names the side, never the person.
+    const laid = draw(withMoment(frame, real), "tennis");
+    expect(textsOf(laid, "overlay-moment-side")).toEqual(["Harbour Hawks"]);
+    expect(laid).not.toContain("Nkechi");
+    seen.slabs += 2;
+  });
+});
+
 describe("SET / GAME WON: the word, the winning side, the set's own score", () => {
   it("every sport: the engine's closed set, the winner's name, home-first score", () => {
     let checked = 0;
@@ -179,7 +204,7 @@ describe("BREAK / SET / GAME / MATCH POINT: the orange word alone, off the engin
 });
 
 describe("MATCH WON (G3's producer, drawn here)", () => {
-  it("every sport, both winners: the big lime slab, the winner, and the engine's own match score", () => {
+  it("every sport, both winners: the big lime slab, the winner, and the engine's SETS TALLY with the winner's figure first", () => {
     let checked = 0;
     for (const sport of SET_SPORTS) {
       for (const winner of [0, 1] as const) {
@@ -190,13 +215,14 @@ describe("MATCH WON (G3's producer, drawn here)", () => {
         expect(moment, `${sport}/${winner}: the producer raises MATCH WON`).not.toBeNull();
         const html = draw(withMoment(frame, moment!), sport);
         const eng = engineOf(rig);
-        const expected =
-          sport === "volleyball"
-            ? `${eng.perSide[0]!.line}–${eng.perSide[1]!.line}`
-            : eng.detail.sets.filter((s) => s.closed).map((s) => `${s.home}–${s.away}`).join(" ");
+        // The engine's own tally (`perSide[].line`: the sets each side won), the winner's first: "3-1" whoever's the home side, one rule for
+        // all four sports (never a per-set list: a long locale's MATCH WON word would squeeze the name).
+        const won = eng.perSide[winner]!.line;
+        const lost = eng.perSide[winner === 0 ? 1 : 0]!.line;
+        expect(Number(won), `${sport}/${winner}: premise: the winner has more sets`).toBeGreaterThan(Number(lost));
         expect(textsOf(html, "overlay-moment-word"), `${sport}: the word`).toEqual([en("overlay.moment.matchWon")]);
         expect(textsOf(html, "overlay-moment-side"), `${sport}/${winner}: the winner`).toEqual([winner === 0 ? "Harbour Hawks" : "Riverside Royals"]);
-        expect(textsOf(html, "overlay-moment-score"), `${sport}: the score`).toEqual([expected]);
+        expect(textsOf(html, "overlay-moment-score"), `${sport}/${winner}: the tally, winner first`).toEqual([`${won}\u2013${lost}`]);
         expect(slabClass(html)).toContain("st-slab--big");
         checked++;
         seen.slabs++;
@@ -205,18 +231,31 @@ describe("MATCH WON (G3's producer, drawn here)", () => {
     expect(checked).toBe(8);
   });
 
-  it("a match that played more than three sets tells the tally, not a list (table tennis best of seven: 4-0 in four games)", () => {
+  it("a match that played more sets tells the same one tally (table tennis best of seven: 4-0 in four games; and 4-3 after a full seven)", () => {
     const tt = moduleOf("tabletennis");
     const variant = Object.entries((tt.variants ?? {}) as Record<string, unknown>).find(([, raw]) => (tt.configSchema.parse(raw) as { bestOf: number }).bestOf === 7)?.[0];
     expect(variant, "premise: the engine declares a best-of-seven table tennis variant").toBeDefined();
-    const rig = startedLedger("tabletennis", { variant });
-    winMatch(rig, 0);
-    const eng = engineOf(rig);
+    const sweep = startedLedger("tabletennis", { variant });
+    winMatch(sweep, 0);
+    const eng = engineOf(sweep);
     expect(eng.detail.sets.filter((s) => s.closed), "premise: four games were played").toHaveLength(4);
-    const frame = setFrame(rig, { status: "finalized" });
+    const frame = setFrame(sweep, { status: "finalized" });
     const moment = matchWonMoment({ live: frame.live, baselineSeq: 0, departed: false, msg: frame.msg })!;
-    const html = draw(withMoment(frame, moment), "tabletennis");
-    expect(textsOf(html, "overlay-moment-score")).toEqual([`${eng.perSide[0]!.line}\u2013${eng.perSide[1]!.line}`]);
+    expect(textsOf(draw(withMoment(frame, moment), "tabletennis"), "overlay-moment-score")).toEqual([`${eng.perSide[0]!.line}\u2013${eng.perSide[1]!.line}`]);
+    // The full distance: three games each way, the away side takes the seventh.
+    const full = startedLedger("tabletennis", { variant });
+    for (let i = 0; i < 3; i++) {
+      winSet(full, 0);
+      winSet(full, 1);
+    }
+    winSet(full, 1);
+    const long = engineOf(full);
+    expect(long.detail.sets.filter((s) => s.closed), "premise: seven games were played").toHaveLength(7);
+    const seventh = setFrame(full, { status: "finalized" });
+    const won = matchWonMoment({ live: seventh.live, baselineSeq: 0, departed: false, msg: seventh.msg })!;
+    expect(textsOf(draw(withMoment(seventh, won), "tabletennis"), "overlay-moment-score"), "away won 4-3: its figure is first").toEqual([
+      `${long.perSide[1]!.line}\u2013${long.perSide[0]!.line}`,
+    ]);
   });
 
   it("a CARD FACE: it keeps its face when the recent window and the fold's live fields are gone (row fields only)", () => {
@@ -239,6 +278,9 @@ describe("MATCH WON (G3's producer, drawn here)", () => {
     const moment = matchWonMoment({ live: stillOpen.live, baselineSeq: 0, departed: false, msg: stillOpen.msg })!;
     const html = draw(withMoment(stillOpen, moment), "tennis");
     expect(textsOf(html, "overlay-moment-side")).toEqual([]);
+    // No winner to put first: the tally keeps the box's order (home first).
+    const eng = engineOf(rig);
+    expect(textsOf(html, "overlay-moment-score")).toEqual([`${eng.perSide[0]!.line}\u2013${eng.perSide[1]!.line}`]);
     expect(textsOf(html, "overlay-moment-word")).toEqual([en("overlay.moment.matchWon")]);
     // The same wire once the status says it: the winner is named.
     const done = setFrame(rig, { status: "finalized" });
@@ -270,12 +312,13 @@ describe("MATCH WON (G3's producer, drawn here)", () => {
 });
 
 describe("the language kit (R62): no English run in es / fr / nl on any slab or box word", () => {
-  it("scans every slab word and the box's own words in each non-English locale", () => {
+  it("scans every slab word the REAL rules raise and the design DRAWS (ace, set / game won, break / set / game / match point, MATCH WON) and the box's own words, in each non-English locale", () => {
     let scanned = 0;
     for (const locale of ["es", "fr", "nl"] as const) {
       const msg = msgOf(locale);
       const forbidden = forbiddenIn(locale);
       const texts: string[] = [];
+      const kinds = new Set<string>();
       for (const sport of SET_SPORTS) {
         const rig = startedLedger(sport);
         winSet(rig, 0);
@@ -286,13 +329,25 @@ describe("the language kit (R62): no English run in es / fr / nl on any slab or 
         const frame = setFrame(done, { status: "finalized", msg });
         const won = matchWonMoment({ live: frame.live, baselineSeq: 0, departed: false, msg })!;
         texts.push(...textsOf(draw(withMoment(frame, won), sport), "overlay-moment-word"));
+        // The point-state slabs, rendered through the design from the moments the rules raise in this locale (not a dictionary lookup).
+        for (const pm of pointMomentsOf(sport, { msg })) {
+          texts.push(...textsOf(draw(withMoment(pm.frame, pm.moment), sport), "overlay-moment-word"));
+          kinds.add(`${sport}:${pm.kind}`);
+        }
       }
-      texts.push(msg("overlay.box.tiebreak"), msg("overlay.toss.servesFirstLine"), msg("overlay.moment.ace"), msg("overlay.moment.breakPoint"), msg("overlay.moment.setPoint"), msg("overlay.moment.gamePoint"), msg("overlay.moment.matchPoint"));
+      const ace = startedLedger("tennis");
+      ace.add("tennis.point", { by: HOME, meta: { kind: "ace" } });
+      const aceFrame = setFrame(ace, { msg });
+      texts.push(...textsOf(draw(withMoment(aceFrame, momentsAt(aceFrame, 2).find((m) => m.kind === "ace")!), "tennis"), "overlay-moment-word"));
+      for (const k of ["tennis:point.break", "tennis:point.match", "badminton:point.match", "tabletennis:point.match", "volleyball:point.match"]) {
+        expect(kinds, `${locale}: ${k} was rendered`).toContain(k);
+      }
+      texts.push(msg("overlay.box.tiebreak"), msg("overlay.toss.servesFirstLine"));
       const found = englishRunsIn(texts, forbidden, ["Harbour Hawks", "Riverside Royals"]);
       expect(found.hits, `${locale}: English runs`).toEqual([]);
       scanned += found.scanned;
     }
-    expect(scanned, "texts scanned").toBeGreaterThan(30);
+    expect(scanned, "texts scanned").toBeGreaterThan(60);
   });
 });
 
