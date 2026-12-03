@@ -509,7 +509,8 @@ type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
 
 /**
  * The decided-match card each sport's design draws, and how a test knows it is UP. The legacy bug's is the slate
- * (`ovl-slate`, `data-slate-state="ended"`; the set design - badminton since groups 1-2 G5b - draws the same slate); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
+ * (`ovl-slate`, `data-slate-state="ended"`; carrom, boardgame and generic only); the clock-and-goal and set designs (badminton since groups 1-2 G5b) draw the signed Result
+ * card since G6 (`gs-scene`, `data-scene-card="result"`, `designs/shared/scene-card.tsx`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
  * `data-scene-card="result"`, `designs/cricket/result-card.tsx`) — a decided cricket match draws no slate at all, so a
  * test that waits on the slate waits for a card this design never raises. DOWN is the same for both: no such element.
  */
@@ -517,6 +518,10 @@ const END_CARD = {
   bug: {
     locate: (page: Page) => page.getByTestId("ovl-slate"),
     expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-slate-state", "ended", { timeout }),
+  },
+  group: {
+    locate: (page: Page) => page.getByTestId("gs-scene"),
+    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
   },
   cricket: {
     locate: (page: Page) => page.getByTestId("cricket-scene"),
@@ -528,7 +533,7 @@ const UNDO_CASES = [
   {
     // `short`: to 11, best of three — 21 unanswered rallies leave home one rally from the match.
     sportKey: "badminton",
-    endCard: END_CARD.bug,
+    endCard: END_CARD.group,
     variantKey: "short",
     entrantKind: "individual" as const,
     approach: async (request: Page["request"], r: OverlayRig) => {

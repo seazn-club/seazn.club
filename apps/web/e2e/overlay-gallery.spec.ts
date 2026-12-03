@@ -412,7 +412,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
                   )
                 : toCanvas(union(tpl ? [...tpl.children].map((c) => c.getBoundingClientRect()) : []));
         const plateBox = drawn === "cricket" && plate ? toCanvas(plate.getBoundingClientRect()) : null;
-        const card = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"]');
+        const card = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"], [data-testid="gs-scene-card"]');
         const cardBox = card ? toCanvas(card.getBoundingClientRect()) : null;
         const scene = drawn === "cricket" ? root.querySelector<HTMLElement>('[data-testid="cricket-scene"]') : null;
         const sceneBox = scene ? toCanvas(scene.getBoundingClientRect()) : null;
@@ -1098,7 +1098,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
             const card = cards[0];
             const slot = card?.closest<HTMLElement>('[data-testid="ovl-sponsor-slot"]') ?? null;
             // The scene's match card: the bug sports' slate card, cricket's scene plate.
-            const match = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"]');
+            const match = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"], [data-testid="gs-scene-card"]');
             const plate = root.querySelector<HTMLElement>('[data-testid="cricket-plate"]');
             // R14: the core's one Seazn mark (the bottom-right badge before T1 Step 9b).
             const brand = root.querySelector<HTMLElement>('[data-testid="ovl-watermark"]');
@@ -1411,7 +1411,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
           () =>
             page
               .locator(
-                '[data-testid="ovl-slate-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
+                '[data-testid="ovl-slate-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="gs-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
               )
               .count(),
           { message: `${locale} ${key}: every Result headline measured` },
@@ -1647,7 +1647,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
         () =>
           page
             .locator(
-              '[data-testid="ovl-slate-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
+              '[data-testid="ovl-slate-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="gs-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
             )
             .count(),
         { message: "every Result headline measured" },

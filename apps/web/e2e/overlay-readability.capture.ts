@@ -73,9 +73,9 @@ async function expectDesign(page: Page, design: Design, state: "live" | "ended")
     await expect(page.getByTestId("ovl-design-set"), "the set design is drawn").toHaveCount(1);
     await expect(page.getByTestId("st-box"), "its box is the scorebug").toHaveCount(1);
     await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
-    // The ended card is the shared slate, drawn by the core's own match card (the legacy bug and the set design draw the same one).
-    if (state === "ended") await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
-    else await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
+    // The ended card is the set design's own signed Result card (groups 1-2 G6: `gs-scene`, the kind in `data-scene-card`).
+    if (state === "ended") await expect(page.getByTestId("gs-scene")).toHaveAttribute("data-scene-card", "result", { timeout: 40_000 });
+    else await expect(page.getByTestId("gs-scene")).toHaveCount(0);
   } else {
     await expect(page.locator(".ovl-bug"), "the legacy bug is drawn").toHaveCount(1);
     await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
