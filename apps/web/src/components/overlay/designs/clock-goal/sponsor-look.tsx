@@ -85,7 +85,7 @@ export function ClockGoalSponsor({ frame }: { frame: OverlayFrame }): ReactNode 
   }
   // A break's sponsor, in the declared slot for its look (R4 S7); the slot clips so the card slides out from under its edge.
   return (
-    <div data-testid="ovl-sponsor-slot" data-slot={onAir.style} className="ovl-sponsor-slot" style={sponsorSlotVars(SPONSOR_SLOTS[onAir.style])}>
+    <div data-testid="ovl-sponsor-slot" data-slot={onAir.style} className="ovl-sponsor-slot cg-bslot" style={sponsorSlotVars(SPONSOR_SLOTS[onAir.style])}>
       <SponsorCardView card={onAir.card} style={onAir.style} phase={phase} />
     </div>
   );
