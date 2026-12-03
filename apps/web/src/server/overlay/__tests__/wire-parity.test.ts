@@ -3,7 +3,9 @@
 // tennis all read a serve, yet the wire the tests drove never carried one, so no row could fail on it).
 //
 // This reads BOTH sources with the TypeScript parser and compares what each hands `projectOverlayLiveData`, plus what the loader adds
-// after it. A key the loader passes that `wireOf` omits fails here unless it is named in `LEFT_OUT` with its reason; and an entry of
+// after it. It compares KEYS only, never values: a `serve: null` mutant (the key passed, the value dropped) survives here, and the
+// serve VALUE is pinned in `components/overlay/__tests__/group12-undo-state.test.tsx` (its `serve` row, against the engine's own
+// serve context). A key the loader passes that `wireOf` omits fails here unless it is named in `LEFT_OUT` with its reason; and an entry of
 // `LEFT_OUT` the loader no longer passes (or `wireOf` now passes) fails too, so the allow-list cannot go stale.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
+import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { breakSizeOf } from "@seazn/engine/sport";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -26,6 +27,7 @@ import { HOME, AWAY, newLedger, type LedgerRig } from "@/server/overlay/__tests_
 import { wireOf } from "@/server/overlay/__tests__/_wire";
 import { expandDesigns, frameOf } from "./_design-tree";
 import { manualChannel, type ManualChannel } from "./_live-harness";
+import { fellBackSnapshot } from "./_reads";
 
 const live = vi.hoisted(() => ({ snapshot: null as unknown }));
 vi.mock("@/components/public-site/live-score-data", async () => {
@@ -53,7 +55,9 @@ vi.mock("../designs", async (importOriginal) => {
     breakCards: CLOCK_GOAL_BREAK_CARDS.football!,
     outcomeMoments: ["matchWon"],
   };
-  const table: Readonly<Record<string, SportDesign>> = { ...orig.DESIGN_BY_SPORT, football: probe };
+  // Ice hockey too (the Correct rows need a plain win whose DECIDING event can be corrected: a sudden-death goal).
+  const probeIceHockey: SportDesign = { ...probe, sports: ["icehockey"], breakCards: CLOCK_GOAL_BREAK_CARDS.icehockey! };
+  const table: Readonly<Record<string, SportDesign>> = { ...orig.DESIGN_BY_SPORT, football: probe, icehockey: probeIceHockey };
   return {
     ...orig,
     DESIGN_BY_SPORT: table,
@@ -61,7 +65,7 @@ vi.mock("../designs", async (importOriginal) => {
   };
 });
 
-import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
+import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const dict = en as Record<string, string>;
@@ -126,6 +130,13 @@ async function mountThenRead(sportKey: string, mount: OverlayLiveData, next: Ove
   await vi.advanceTimersByTimeAsync(0);
   return island;
 }
+/** The period kernel's phases either side of the event at `seq` — the ENGINE's own folds, never typed here. */
+function enginePhases(rig: LedgerRig, seq: number) {
+  const events = rig.fold().active as EventEnvelope[];
+  const i = events.findIndex((e) => e.seq === seq);
+  const phase = (n: number) => (foldMatch(rig.module as never, rig.cfg as never, rig.lineups, events.slice(0, n)) as unknown as { phase: string }).phase;
+  return { closed: phase(i), next: phase(i + 1) };
+}
 const started = (): LedgerRig => {
   const rig = newLedger("football");
   rig.add("core.start", {});
@@ -143,7 +154,8 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
     const aired = await onAirOver(island, 12_000);
     expect(aired.map((a) => a.id), "the break card is the only moment: the goal was before the mount").toEqual([`${ht.seq}:breakCard`]);
     expect(aired[0]!.kind, "an item of the design's break-card kind reached frame.onAir").toBe("break-card");
-    expect(aired[0]!.moment.breakCard).toEqual({ kind: "half_time", size: breakSizeOf(rig.module.naturalBreaks as never, "half_time") });
+    const { closed, next } = enginePhases(rig, ht.seq);
+    expect(aired[0]!.moment.breakCard).toEqual({ kind: "half_time", size: breakSizeOf(rig.module.naturalBreaks as never, "half_time"), closedPhase: closed, nextPhase: next });
   });
 
   it("a page mounted AFTER the whistle (the mount snapshot already holds it) airs nothing for it", async () => {
@@ -165,6 +177,88 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
     expect(after.recent?.some((e) => e.derived?.breaksOpened !== undefined), "premise: the wire carries the break").toBe(true);
     const island = await mountThenRead("hockey", before, after);
     expect(await airedIds(island, 12_000)).toEqual([]);
+  });
+});
+
+// Batch A review I-1: the card titles itself from its OWN payload. A design that read the live `intermission` / `periodPlan`
+// would lose the title the moment the second half starts (`intermission` → null) or a fold falls back (every group 1 field
+// emptied) while the card is still held; the moment carries the phases the whistle closed and opened instead.
+/** One host's page: the phone's door (`PhoneOverlayStage`) or the OBS browser source (`OverlayStage`). */
+function hostDriver(host: "phone" | "browser", sportKey: string) {
+  const Stage = host === "phone" ? PhoneOverlayStage : OverlayStage;
+  return {
+    async mount(mounted: OverlayLiveData) {
+      live.snapshot = mounted;
+      const island = renderIsland<OverlayStageProps>(
+        Stage,
+        props(mounted, { sportKey, overlayKey: "g3-key", ...(host === "phone" ? { host: "phone" as const } : {}) }),
+        expandDesigns,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      return island;
+    },
+    async readThen(next: OverlayLiveData, ms: number) {
+      live.snapshot = next;
+      channel.changed();
+      await vi.advanceTimersByTimeAsync(ms);
+    },
+  };
+}
+
+describe.each(["phone", "browser"] as const)("the break card keeps its title from its own payload — host=%s", (host) => {
+  const { mount, readThen } = hostDriver(host, "football");
+
+  const cardOf = (island: { tree: () => ReactElement[] }) => {
+    const onAir = frameOf(island.tree())?.onAir ?? null;
+    return onAir !== null && onAir.kind === "break-card" ? onAir.moment : null;
+  };
+  /** A started match, a goal, the page mounted, then the half-time whistle's wire and the card on air at it. */
+  async function halfTime() {
+    const rig = started();
+    rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 100 } });
+    const mounted = wireOf(rig);
+    const island = await mount(mounted);
+    const whistle = rig.add("football.period", { phase: "HT" });
+    const atHt = wireOf(rig);
+    await readThen(atHt, 1_000);
+    const card = cardOf(island);
+    expect(card, "premise: the half-time card is on air").not.toBeNull();
+    const { closed, next } = enginePhases(rig, whistle.seq);
+    expect(card!.breakCard, "the card carries the ENGINE's phases either side of the whistle").toEqual({
+      kind: "half_time",
+      size: breakSizeOf(rig.module.naturalBreaks as never, "half_time"),
+      closedPhase: closed,
+      nextPhase: next,
+    });
+    expect(closed, "premise: the whistle moved the period").not.toBe(next);
+    return { rig, island, atHt, card: card! };
+  }
+
+  it("the second half starts (the live `intermission` goes null): the held card keeps its id, its phases and its headline", async () => {
+    const { rig, island, atHt, card } = await halfTime();
+    expect(atHt.intermission, "premise: the wire's interval is open at the whistle").toMatchObject({ kind: "half_time" });
+    rig.add("football.clock", { running: true, at: { period: "H2", elapsed: 2_700 } });
+    const resumed = wireOf(rig);
+    expect(resumed.intermission ?? null, "premise: the second half's start clears the interval").toBeNull();
+    await readThen(resumed, 1_000);
+    const held = cardOf(island);
+    expect(held, "still on air within its hold").not.toBeNull();
+    expect(momentIdOf(held!), "the same card").toBe(momentIdOf(card));
+    expect(held!.breakCard).toEqual(card.breakCard);
+    expect(held!.headline).toBe(card.headline);
+  });
+
+  it.each([["fold"], ["window"]] as const)("a read that falls back (%s): the held card keeps its phases and headline — the group 1 fields are gone, the card's own are not", async (source) => {
+    const { island, atHt, card } = await halfTime();
+    const fell = fellBackSnapshot(atHt, [source]);
+    if (source === "fold") expect(fell.intermission, "premise: a fold fallback empties the interval").toBeUndefined();
+    expect(fell.recent, "premise: and the window").toEqual([]);
+    await readThen(fell, 1_000);
+    const held = cardOf(island);
+    expect(held, "still on air through the fallback").not.toBeNull();
+    expect(momentIdOf(held!)).toBe(momentIdOf(card));
+    expect(held!.breakCard).toEqual(card.breakCard);
+    expect(held!.headline).toBe(card.headline);
   });
 });
 
@@ -253,5 +347,107 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed �
       checked++;
     }
     expect(checked, "anti-vacuity: a decided hockey win was driven").toBe(1);
+  });
+});
+
+describe.each(["phone", "browser"] as const)("MATCH WON under a Correct of the deciding event — host=%s (owner ruled 2026-12-02)", (host) => {
+  // OWNER RULED 2026-12-02: a winner-flipping Correct re-airs MATCH WON; supersedes plan G5c R58 for MATCH WON (the plan row is
+  // amended in G5c). A Correct that keeps the winner keeps the id and the face. The deciding event is ice hockey's sudden-death
+  // goal: the engine refuses an append after a decision, so only the deciding event itself can be corrected into a flip.
+  const { mount, readThen } = hostDriver(host, "icehockey");
+  const wonIds = (ids: string[]) => ids.filter((id) => id.includes(":matchWon"));
+
+  /** Ice hockey to overtime, the page mounted before the sudden-death goal; `decide` is the wire with home's goal. */
+  function overtime() {
+    const rig = newLedger("icehockey", { variant: "iihf" });
+    rig.add("core.start", {});
+    rig.add("icehockey.clock", { running: true, at: { period: "P1", elapsed: 0 } });
+    for (let i = 0; i < 3; i++) rig.add("icehockey.period.advance", { to: (rig.summary().detail as { nextAdvance: string }).nextAdvance });
+    const mounted = wireOf(rig);
+    const goal = rig.add("icehockey.goal", { by: HOME, person: "H-p4", at: { period: "OT", elapsed: 60 } });
+    return { rig, goal, mounted, decided: wireOf(rig) };
+  }
+  const correct = (rig: LedgerRig, goal: { id: string }, by: string, person: string) => {
+    rig.voidOf(goal as never);
+    rig.add("icehockey.goal", { by, person, at: { period: "OT", elapsed: 60 } }, { replaces: goal.id });
+    return wireOf(rig);
+  };
+  const onAirNow = (island: { tree: () => ReactElement[] }) => {
+    const a = frameOf(island.tree())?.onAir ?? null;
+    return a !== null && a.kind !== "sponsor" ? momentIdOf(a.moment) : null;
+  };
+
+  /** Each airing of a MATCH WON over `ms`: a card on air at the first look counts once, and the SAME id returning after a gap counts
+   *  again (`onAirOver` folds consecutive repeats, which would hide a re-air behind an idle gap). */
+  async function airings(island: { tree: () => ReactElement[] }, ms: number): Promise<{ id: string; atMs: number }[]> {
+    const out: { id: string; atMs: number }[] = [];
+    let prev: string | null = null;
+    for (let t = 0; t <= ms; t += 250) {
+      const id = onAirNow(island);
+      if (id !== null && id !== prev && id.includes(":matchWon")) out.push({ id, atMs: t });
+      prev = id;
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    return out;
+  }
+
+  /** The goal's own slab airs first; plays the page until `id` is the card on air (a bounded wait, never a fixed guess). */
+  async function untilOnAir(island: { tree: () => ReactElement[] }, id: string): Promise<void> {
+    for (let t = 0; t <= 20_000 && onAirNow(island) !== id; t += 250) await vi.advanceTimersByTimeAsync(250);
+    expect(onAirNow(island), `premise: ${id} is on air`).toBe(id);
+  }
+
+  it("flipped while the first card is ON AIR: the old card is pulled and the new winner's airs (two cards, the second the other side's)", async () => {
+    const { rig, goal, mounted, decided } = overtime();
+    const island = await mount(mounted);
+    await readThen(decided, 0);
+    await untilOnAir(island, `${goal.seq}:matchWon:${HOME}`);
+    const flipped = correct(rig, goal, AWAY, "A-p4");
+    expect(flipped.outcome, "premise: the engine reads away's win").toMatchObject({ kind: "win", winner: AWAY });
+    live.snapshot = flipped;
+    channel.changed();
+    await vi.advanceTimersByTimeAsync(0);
+    const aired = await airings(island, 20_000);
+    expect(aired.map((a) => a.id), "home's card was on air, then the corrected winner's: each once").toEqual([`${goal.seq}:matchWon:${HOME}`, `${goal.seq}:matchWon:${AWAY}`]);
+    // The old card was PULLED, not played out: the other side's card airs within a beat of the Correct, not after home's full hold.
+    expect(aired[1]!.atMs, "the corrected winner is on air within two seconds of the Correct (the old card's remaining hold is seven)").toBeLessThanOrEqual(2_000);
+  });
+
+  it("flipped AFTER the first card finished: the new winner's airs ONCE, and a same-winner Correct after that airs nothing", async () => {
+    const { rig, goal, mounted, decided } = overtime();
+    const island = await mount(mounted);
+    await readThen(decided, 0);
+    expect(wonIds(await airedIds(island, 20_000)), "the first card aired").toEqual([`${goal.seq}:matchWon:${HOME}`]);
+    expect(onAirNow(island), "premise: it has finished").toBeNull();
+    live.snapshot = correct(rig, goal, AWAY, "A-p4");
+    channel.changed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wonIds(await airedIds(island, 20_000)), "a second MATCH WON, for the other side").toEqual([`${goal.seq}:matchWon:${AWAY}`]);
+    // Same winner, another scorer: the id is the one already aired.
+    live.snapshot = correct(rig, rig.events.at(-1)!, AWAY, "A-p5");
+    channel.changed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wonIds(await airedIds(island, 20_000)), "a same-winner Correct re-airs nothing").toEqual([]);
+  });
+
+  it("a Correct that keeps the winner while the card is ON AIR: the same id, the same face, ONE airing", async () => {
+    const { rig, goal, mounted, decided } = overtime();
+    const island = await mount(mounted);
+    await readThen(decided, 0);
+    const id = `${goal.seq}:matchWon:${HOME}`;
+    await untilOnAir(island, id);
+    const headlineOn = () => {
+      const a = frameOf(island.tree())?.onAir ?? null;
+      return a !== null && a.kind !== "sponsor" ? a.moment.headline : null;
+    };
+    const face = headlineOn();
+    expect(face, "premise: the face is the dictionary's MATCH WON word").toBe(dict["overlay.moment.matchWon"]);
+    live.snapshot = correct(rig, goal, HOME, "H-p5");
+    channel.changed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onAirNow(island), "the same card, not swapped").toBe(id);
+    expect(headlineOn(), "the same face").toBe(face);
+    const rest = await airings(island, 20_000);
+    expect(rest.map((a) => a.id), "no second airing: the one on air keeps playing out, ONCE").toEqual([id]);
   });
 });

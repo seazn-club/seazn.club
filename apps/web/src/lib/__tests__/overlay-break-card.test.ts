@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { breakSizeOf } from "@seazn/engine/sport";
-import type { RecentEvent } from "@/lib/overlay-recent-types";
+import type { RecentBreakOpened, RecentEvent } from "@/lib/overlay-recent-types";
 import { BREAK_CARD_HOLD_MS, BREAK_CARD_KEYS, breakCardMoment } from "../overlay-break-card";
 import { momentIdOf } from "@/components/overlay/moment-queue";
 import { CLOCK_GOAL_BREAK_CARDS } from "@/components/overlay/designs/clock-goal/break-cards";
@@ -26,7 +26,7 @@ const TABLES: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREA
 const VARIANTS: Record<string, string | undefined> = { volleyball: "indoor", badminton: "bwf", tabletennis: "bo5", tennis: "tour", hockey: "fih-shootout", icehockey: "iihf" };
 
 /** A window event, as the wire carries it, with the breaks it opened. */
-const evt = (seq: number, opened: { kind: string; size: "minor" | "major" }[] | undefined, extra: Partial<RecentEvent> = {}): RecentEvent => ({
+const evt = (seq: number, opened: RecentBreakOpened[] | undefined, extra: Partial<RecentEvent> = {}): RecentEvent => ({
   seq,
   type: "football.period",
   at: "2026-12-01T12:00:00.000Z",
@@ -46,6 +46,13 @@ function engineKinds(rig: LedgerRig, seq: number): string[] {
   return [...rig.module.naturalBreaks!.opensAt(events[i] as never, fold(i), fold(i + 1))];
 }
 const declaredSize = (rig: LedgerRig, kind: string) => breakSizeOf(rig.module.naturalBreaks as never, kind);
+/** The period kernel's `state.phase` either side of the event at `seq`: the ENGINE's own folds, never a table typed here. */
+function enginePhases(rig: LedgerRig, seq: number): { closed: unknown; next: unknown } {
+  const events = rig.fold().active as EventEnvelope[];
+  const i = events.findIndex((e) => e.seq === seq);
+  const fold = (n: number) => foldMatch(rig.module as never, rig.cfg as never, rig.lineups, events.slice(0, n)) as unknown as { phase?: unknown };
+  return { closed: fold(i).phase, next: fold(i + 1).phase };
+}
 
 describe("the empty cases first", () => {
   it("no window, an empty window, a window that opened nothing, and a minor break the design draws no card for → none", () => {
@@ -115,6 +122,18 @@ describe("one moment per carded break, behind the baseline, stable", () => {
     expect(breakCardMoment({ recent: [evt(10, both)], baselineSeq: 0, breakCards: ["period_end"], msg }).map((m) => m.breakCard?.kind), "a kind outside breakCards").toEqual(["period_end"]);
   });
 
+  it("the opener's phases ride the card (batch A review I-1): carried when the window names them, absent keys (never `undefined`) when it does not", () => {
+    const named = { ...HT, closedPhase: "H1", nextPhase: "H2" };
+    const [withPhases] = breakCardMoment({ recent: [evt(10, [named])], baselineSeq: 0, breakCards: FOOTBALL, msg });
+    expect(withPhases!.breakCard).toEqual({ kind: "half_time", size: "major", closedPhase: "H1", nextPhase: "H2" });
+    const [without] = breakCardMoment({ recent: [evt(10, [HT])], baselineSeq: 0, breakCards: FOOTBALL, msg });
+    expect(without!.breakCard, "a sport whose state names no phase").toEqual({ kind: "half_time", size: "major" });
+    expect(Object.keys(without!.breakCard!), "no `closedPhase: undefined` key").toEqual(["kind", "size"]);
+    // One authority, both halves: a lone phase is no pair, so neither rides.
+    const [lone] = breakCardMoment({ recent: [evt(10, [{ ...HT, closedPhase: "H1" }])], baselineSeq: 0, breakCards: FOOTBALL, msg });
+    expect(lone!.breakCard).toEqual({ kind: "half_time", size: "major" });
+  });
+
   it("a break kind with no headline word is skipped rather than aired blank (the tables below hold every carded kind to a key)", () => {
     expect(breakCardMoment({ recent: [evt(10, [{ kind: "mystery", size: "major" }])], baselineSeq: 0, breakCards: ["mystery"], msg })).toEqual([]);
   });
@@ -181,6 +200,7 @@ describe("every group 1 and 2 sport: the real window's cards are the ENGINE's br
   };
 
   /** Checks every event of `rig` that the engine says opened a carded break, on the REAL window at that tip. */
+  const phaseTally = { carried: 0, changed: 0 };
   function checkRig(sportKey: string, rig: LedgerRig, reached: Map<string, number>): number {
     const carded = TABLES[sportKey]!;
     let checks = 0;
@@ -200,6 +220,17 @@ describe("every group 1 and 2 sport: the real window's cards are the ENGINE's br
         expect(m.breakCard!.size, `${sportKey}/${m.breakCard!.kind}: the size is the module's declaration`).toBe(declaredSize(rig, m.breakCard!.kind));
         expect(m.headline, `${sportKey}/${m.breakCard!.kind}: a headline key of its own`).toBe(BREAK_CARD_KEYS[m.breakCard!.kind]);
         expect(m.seq).toBe(target.seq);
+        // I-1: the card carries the phases the opener closed and opened — the engine's own state either side of the event.
+        const { closed, next } = enginePhases(rig, target.seq);
+        expect(typeof closed, `${sportKey}/${m.breakCard!.kind}: premise: the engine's state holds a phase`).toBe("string");
+        expect(m.breakCard, `${sportKey}/${m.breakCard!.kind}: the card's own phases`).toEqual({
+          kind: m.breakCard!.kind,
+          size: declaredSize(rig, m.breakCard!.kind),
+          closedPhase: closed,
+          nextPhase: next,
+        });
+        phaseTally.carried++;
+        if (closed !== next) phaseTally.changed++;
         const id = `${sportKey}/${m.breakCard!.kind}`;
         reached.set(id, (reached.get(id) ?? 0) + 1);
         checks++;
@@ -237,6 +268,8 @@ describe("every group 1 and 2 sport: the real window's cards are the ENGINE's br
     expect(expected.length, "the seven sports' declared card kinds").toBe(Object.values(TABLES).reduce((n, k) => n + k.length, 0));
     expect(expected.filter((k) => !reached.has(k)), "carded (sport, kind) pairs no ledger reached").toEqual([]);
     expect(checks, "cards checked").toBeGreaterThanOrEqual(expected.length);
+    expect(phaseTally.carried, "every card checked carried its phases (counted, none skipped)").toBe(checks);
+    expect(phaseTally.changed, "anti-vacuity: some card closed one phase and opened ANOTHER (the period sports' whistles)").toBeGreaterThan(0);
     expect(new Set(expected).size, "every pair distinct").toBe(expected.length);
   });
 });

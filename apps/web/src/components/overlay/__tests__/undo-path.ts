@@ -9,7 +9,7 @@
 // `live.snapshot` (a test's hoisted `vi.mock`), so each read hands the page the next `wireOf` answer.
 //
 // WHAT IS NOT (see the task report): the database. The sponsor plan (`sponsor_assignments` rows), the cricket bundle and the
-// write path's HTTP envelope are DB-gated; the rows that need them are named in the test file's `DB_OWED` list.
+// write path's HTTP envelope are DB-gated; the rows that need them are the `OWED` list in `undo-rows.ts` (each with its reason and owner).
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";

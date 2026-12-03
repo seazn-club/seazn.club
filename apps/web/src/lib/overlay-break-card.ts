@@ -72,7 +72,14 @@ export function breakCardMoment(a: {
         tone: "led",
         headline: a.msg(key),
         holdMs: BREAK_CARD_HOLD_MS,
-        breakCard: { kind: opened.kind, size: opened.size },
+        // The opener's own phases ride the card (I-1); absent for a sport whose state carries none.
+        breakCard: {
+          kind: opened.kind,
+          size: opened.size,
+          ...(opened.closedPhase !== undefined && opened.nextPhase !== undefined
+            ? { closedPhase: opened.closedPhase, nextPhase: opened.nextPhase }
+            : {}),
+        },
         slot: slotIndex === 0 ? "breakCard" : `breakCard.${slotIndex}`,
       });
       slotIndex++;

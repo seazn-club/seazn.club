@@ -133,7 +133,18 @@ export interface RecentDerived {
   suspensionMinutes?: number | null;
   /** Groups 1-2 G2 — the natural breaks THIS event opened (`naturalBreaks.opensAt`, each sized by the sport's own
    *  declaration), every sport that declares breaks. Absent on an event that opened none — never `[]`. */
-  breaksOpened?: { kind: string; size: "minor" | "major" }[];
+  breaksOpened?: RecentBreakOpened[];
+}
+
+/** One natural break an event opened: the engine's kind, its declared size and — so a card can title itself from the card alone
+ *  (batch A review I-1) — the period kernel's phase the opener CLOSED and the one it OPENED (`state.phase` either side of the
+ *  event: football `H1` → `H2`, hockey `Q2` → `Q3`, ice hockey `P3` → `OT`). Both are absent for a sport whose state carries no
+ *  phase; a set sport's is `live` → `live`. Never read from the live fold's `intermission` or `periodPlan`, which move on. */
+export interface RecentBreakOpened {
+  kind: string;
+  size: "minor" | "major";
+  closedPhase?: string;
+  nextPhase?: string;
 }
 
 /** One surviving ledger event, projected. `type` is the ENGINE'S OWN recorded

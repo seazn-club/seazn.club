@@ -356,7 +356,9 @@ export function nameScorers(ids: ScorerIds | null | undefined, personOf: PersonR
 // intermission (reviews I4, I5, M2; P3, P15, C10)
 // ---------------------------------------------------------------------------------------------------------------------
 
-const phaseOf = (state: unknown): string | undefined =>
+/** The period kernel's own phase on a module state (`state.phase`), or undefined for a sport whose state carries none. The ONE
+ *  reader: the interval machine and `derived.breaksOpened` (the phases a break closed and opened) both read it. */
+export const phaseOf = (state: unknown): string | undefined =>
   isRecord(state) && typeof state.phase === "string" ? state.phase : undefined;
 
 /** The play events that show the NEXT period under way, whatever its clock says: a goal, a penalty or a shot; a period

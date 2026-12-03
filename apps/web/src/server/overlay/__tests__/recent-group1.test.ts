@@ -57,6 +57,15 @@ function endFirstPeriod(rig: LedgerRig): FoldEnvelope {
 }
 
 /** The kinds the engine says `seq` opened: its OWN `opensAt` over its own folds either side of that event. */
+/** The phases the ENGINE's own state held either side of the event at `seq` (the period kernel's `state.phase`), or undefined
+ *  for a sport whose state carries none. */
+function enginePhases(rig: LedgerRig, seq: number): { closed: string | undefined; next: string | undefined } {
+  const events = rig.fold().active as EventEnvelope[];
+  const i = events.findIndex((e) => e.seq === seq);
+  const fold = (n: number) => foldMatch(rig.module as never, rig.cfg as never, rig.lineups, events.slice(0, n)) as unknown as { phase?: unknown };
+  const phase = (f: { phase?: unknown }) => (typeof f.phase === "string" ? f.phase : undefined);
+  return { closed: phase(fold(i)), next: phase(fold(i + 1)) };
+}
 function engineKinds(rig: LedgerRig, seq: number): string[] {
   const events = rig.fold().active as EventEnvelope[];
   const i = events.findIndex((e) => e.seq === seq);
@@ -781,7 +790,15 @@ describe("derived per event — the event's own time, awarded minutes and opened
       const r = replayOf(rig);
       const kinds = engineKinds(rig, whistle.seq);
       expect(kinds.length, `${key}: premise`).toBeGreaterThan(0);
-      expect(r.bySeq.get(whistle.seq)?.breaksOpened).toEqual(kinds.map((kind) => ({ kind, size: breakSizeOf(rig.module.naturalBreaks as never, kind) })));
+      // I-1 (batch A review): each entry names the phase the whistle CLOSED and the one it OPENED, read off the engine's own
+      // folds either side of the event — so a break card titles itself from its own payload, never from the live `intermission`.
+      const { closed, next } = enginePhases(rig, whistle.seq);
+      expect(typeof closed, `${key}: premise: the engine's state holds a phase before the whistle`).toBe("string");
+      expect(typeof next, `${key}: premise: and after it`).toBe("string");
+      expect(closed, `${key}: premise: the whistle changed the phase`).not.toBe(next);
+      expect(r.bySeq.get(whistle.seq)?.breaksOpened).toEqual(
+        kinds.map((kind) => ({ kind, size: breakSizeOf(rig.module.naturalBreaks as never, kind), closedPhase: closed, nextPhase: next })),
+      );
       expect(r.bySeq.get(plain.seq)?.breaksOpened, `${key}: no key, never []`).toBeUndefined();
       checked++;
     }

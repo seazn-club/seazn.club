@@ -115,7 +115,8 @@ export function stripSummaryPersonIds<S extends object | null>(
   if (summary === null || typeof summary !== "object") return summary;
   const detail = (summary as { detail?: unknown }).detail;
   if (!isRecord(detail)) return summary;
-  const row = sportKey === null ? undefined : SUMMARY_PERSON_PATHS[sportKey];
+  // `Object.hasOwn`: a prototype key (`constructor`, `__proto__`) is no sport's row — a plain index would hand back a function.
+  const row = sportKey === null || !Object.hasOwn(SUMMARY_PERSON_PATHS, sportKey) ? undefined : SUMMARY_PERSON_PATHS[sportKey];
   if (row === undefined) {
     log.warn({ sportKey }, "overlay: no R38 person-id row for this sport, dropping summary.detail from the wire");
     return without(summary as Record<string, unknown>, "detail") as S;

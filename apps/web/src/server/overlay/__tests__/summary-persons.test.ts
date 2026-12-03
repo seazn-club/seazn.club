@@ -191,6 +191,25 @@ describe("R38 strip — the walker", () => {
     }
   });
 
+  it("a PROTOTYPE key is no sport's row: `detail` goes whole and nothing throws (an index would hand back Object's own function)", () => {
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    try {
+      const { rig } = personLedger("hockey");
+      let checked = 0;
+      for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
+        expect(Object.hasOwn(SUMMARY_PERSON_PATHS, key), `premise: ${key} is no registered sport`).toBe(false);
+        expect(key in SUMMARY_PERSON_PATHS, `premise: but the object HAS it on its prototype (the trap)`).toBe(true);
+        const out = stripSummaryPersonIds(key, rig.summary()) as Record<string, unknown>;
+        expect("detail" in out, `${key}: fail closed`).toBe(false);
+        expect(out.headline, `${key}: the rest of the summary is kept`).toEqual(expect.any(String));
+        checked++;
+      }
+      expect(checked, "anti-vacuity: every prototype key was driven").toBe(5);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("the nested member walks every level: an id two deep goes and its siblings stay", () => {
     // The walker's own row (review-3 M1): group 3's carrom row `games[].boards[]` reuses this member.
     const nested: PersonPath = { list: "games", each: [{ list: "boards", keys: ["p"] }] };

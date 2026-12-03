@@ -371,6 +371,71 @@ describe("REAL chain — a settled draw keys on the OUTCOME KIND, not only decid
   });
 });
 
+describe("REAL chain — a Correct of a PLAIN win's deciding event (owner ruled 2026-12-02)", () => {
+  // OWNER RULED 2026-12-02: a winner-flipping Correct re-airs MATCH WON; this supersedes plan G5c R58 for MATCH WON (the plan row
+  // is amended in G5c). The id carries the winner (G3 I-4), and a Correct of the DECIDING event keeps the deciding seq (the
+  // correction ROOT's, R56) while the winner flips — so the corrected result is a NEW id and the old card names the wrong winner.
+  // A Correct that keeps the winner keeps the id (the card is the same moment, so the same face).
+  //
+  // Why ice hockey's overtime goal: the engine refuses ANY append after a decision ("match outcome already decided"), so a
+  // Correct of an EARLIER event (football's goal after the full-time whistle) cannot be written at all. The winner can flip only
+  // when the corrected event is the deciding one — here a sudden-death goal, replaced by the other side's.
+  const plain = () => {
+    const rig = newLedger("icehockey", { variant: "iihf" });
+    rig.add("core.start", {});
+    const start = rig.add("icehockey.clock", { running: true, at: { period: "P1", elapsed: 0 } });
+    for (let i = 0; i < 3; i++) rig.add("icehockey.period.advance", { to: (rig.summary().detail as { nextAdvance: string }).nextAdvance });
+    const goal = rig.add("icehockey.goal", { by: HOME, person: "H-p4", at: { period: "OT", elapsed: 60 } });
+    return { rig, goal, start };
+  };
+  const correctGoal = (rig: LedgerRig, goal: { id: string }, payload: Record<string, unknown>) => {
+    rig.voidOf(goal as never);
+    return rig.add("icehockey.goal", payload, { replaces: goal.id });
+  };
+
+  it("a Correct that FLIPS the winner airs a second MATCH WON for the new winner (a new id on the same deciding seq)", () => {
+    const { rig, goal, start } = plain();
+    expect(wireOf(rig).outcome, "premise: home won in overtime").toMatchObject({ kind: "win", winner: HOME, method: "extra_time" });
+    const first = won(wireOf(rig), start.seq)!;
+    expect(momentIdOf(first)).toBe(`${goal.seq}:matchWon:${HOME}`);
+    correctGoal(rig, goal, { by: AWAY, person: "A-p4", at: { period: "OT", elapsed: 60 } });
+    const flipped = wireOf(rig);
+    expect(flipped.outcome, "premise: the engine reads the corrected result, the other side's win").toMatchObject({ kind: "win", winner: AWAY });
+    expect(flipped.decidedSeq, "premise: the deciding seq is the ROOT's — the replacement's own seq is later").toBe(goal.seq);
+    const second = won(flipped, start.seq)!;
+    expect(second, "the corrected winner is raised").not.toBeNull();
+    expect(second.seq, "the same deciding seq").toBe(first.seq);
+    expect(momentIdOf(second), "a different id from the first card").toBe(`${goal.seq}:matchWon:${AWAY}`);
+    expect(momentIdOf(second)).not.toBe(momentIdOf(first));
+    // The old card is no longer among what the page is handed, so a card still on air is retracted by the stage's own "no longer
+    // incoming" read — proved through the queue in overlay-stage-group1-producers.
+  });
+
+  it("a Correct that KEEPS the winner (the scorer named, not the side) keeps the id: nothing airs twice", () => {
+    const { rig, goal, start } = plain();
+    const before = won(wireOf(rig), start.seq)!;
+    correctGoal(rig, goal, { by: HOME, person: "H-p5", at: { period: "OT", elapsed: 60 } });
+    const after = wireOf(rig);
+    expect(after.outcome, "premise: still home's win").toMatchObject({ kind: "win", winner: HOME });
+    expect(after.decidedSeq).toBe(goal.seq);
+    const kept = won(after, start.seq)!;
+    expect(momentIdOf(kept)).toBe(momentIdOf(before));
+    expect(momentIdOf(kept)).toBe(`${goal.seq}:matchWon:${HOME}`);
+  });
+
+  it("the Correct of an EARLIER event after the decision cannot be written at all (the engine refuses it): no flip is reachable that way", () => {
+    const rig = newLedger("football");
+    rig.add("core.start", {});
+    rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    const goal = rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 100 } });
+    rig.add("football.period", { phase: "HT" });
+    rig.add("football.period", { phase: "FT" });
+    expect(wireOf(rig).outcome, "premise: a decided 1-0").toMatchObject({ kind: "win", winner: HOME });
+    rig.voidOf(goal);
+    expect(() => rig.add("football.goal", { by: AWAY, scorer: "A-p4", at: { period: "H1", elapsed: 100 } }, { replaces: goal.id })).toThrow(/already decided/);
+  });
+});
+
 describe("the wire's decided fields, read as the type declares them", () => {
   it("OverlayLiveData's decidedSeq / decidedType are optional: a frame with neither stages nothing, whatever its outcome", () => {
     const live: Pick<OverlayLiveData, "outcome" | "decidedSeq" | "decidedType"> = { outcome: { kind: "win", winner: "H" } };

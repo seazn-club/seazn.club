@@ -69,6 +69,7 @@ import {
   minuteOf,
   periodPlanOf,
   periodTimeOf,
+  phaseOf,
   scorerOfGoal,
   stepIntermission,
   suspensionMinutesOf,
@@ -76,6 +77,7 @@ import {
 } from "./clock-sport";
 import {
   OVERLAY_RECENT_WINDOW,
+  type RecentBreakOpened,
   type RecentDerived,
   type RecentEvent,
   type RecentPayload,
@@ -685,15 +687,19 @@ export function replayDerived(args: {
       if (event.type === "core.abandon") expunged = (event.payload as { expunge?: unknown } | null)?.expunge === true;
       // The breaks THIS event opened, as `opensAt` answered them (groups 1-2 G2: `derived.breaksOpened` and the interval
       // read the same call the sponsor planner's list does).
-      const opened: { kind: string; size: "minor" | "major" }[] = [];
+      const opened: RecentBreakOpened[] = [];
       if (natural !== undefined && !breaksFailed) {
         // The REAL envelope and the states either side of `apply` (cricket reads `ev.type`). Isolated: a throw here (an
         // engine bug, or a kind the sport never declared — `breakSizeOf` refuses it) stops the BREAKS, not the replay.
         try {
           const root = rootOf(event.seq);
+          // The phases either side of THIS event (batch A review I-1): the card's own title, whatever the interval does next.
+          const closedPhase = phaseOf(before);
+          const nextPhase = phaseOf(state);
+          const phases = closedPhase !== undefined && nextPhase !== undefined ? { closedPhase, nextPhase } : {};
           for (const kind of natural.opensAt(event as never, before as never, state as never)) {
             const size = breakSizeOf(natural as never, kind);
-            opened.push({ kind, size });
+            opened.push({ kind, size, ...phases });
             breaks.push({
               seq: root,
               at: event.recordedAt,

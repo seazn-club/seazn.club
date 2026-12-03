@@ -156,8 +156,8 @@ const UNFOLDED: CachedOverlay = {
  *
  *  The key is `overlay-fold-v7` (groups 1-2 G2, over T3's `-v6`): the VALUE's shape changed again — `group1`, `intermission`,
  *  `scorerIds` (person IDS, named per read), `decidedSeq`, `decidedType`, and every window event's `derived` gained `minute`,
- *  `periodTime`, `suspensionMinutes` and `breaksOpened` — so a `-v6` entry served against this reader would answer none of
- *  them. T3's own note, kept: the VALUE's shape changed (`fellBack`, `roots`, `breakKinds`)
+ *  `periodTime`, `suspensionMinutes` and `breaksOpened` (each entry also names the `closedPhase` / `nextPhase` its opener
+ *  closed and opened, batch A review I-1) — so a `-v6` entry served against this reader would answer none of them. T3's own note, kept: the VALUE's shape changed (`fellBack`, `roots`, `breakKinds`)
  *  and so did its MEANING — the fold is now BOUNDED at its key (R40 rule 6, r8-I3): it folds only the envelopes at or
  *  below the row's `last_seq` it is keyed on, so every machine serves the same window, positions and breaks for one
  *  `last_seq`, including the public door reading a row that lags the ledger. A v5 entry folded the live ledger.

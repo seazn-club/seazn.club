@@ -65,8 +65,10 @@ export interface OverlayMoment extends W1OverlayMoment {
   /** Payload for `graphic: "endOfOver"`. */
   endOfOver?: import("@/lib/overlay-cricket").OverlayClosedOver;
   /** Groups 1-2 (G1): the payload for `graphic: "breakCard"` — the engine's own break (`naturalBreaks` kind and size) the
-   *  card marks; the design words and draws it. The producer is G3's. */
-  breakCard?: { kind: string; size: "minor" | "major" };
+   *  card marks; the design words and draws it. The producer is G3's. `closedPhase` / `nextPhase` (batch A review I-1) are the
+   *  period kernel's phases the opening event closed and opened — the card titles itself from THESE and never from the live
+   *  `intermission` / `periodPlan`, which move on (the second half starts; a fold falls back) while the card is still held. */
+  breakCard?: { kind: string; size: "minor" | "major"; closedPhase?: string; nextPhase?: string };
   /** Groups 1-2 (G1): the side a toss names (the one that won it, serves first or breaks first), set by EVERY toss arm. A
    *  design names that side from `frame.model.sides` (R37), never from the headline string. */
   tossSide?: 0 | 1;
