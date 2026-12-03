@@ -364,7 +364,7 @@ export const phoneOverlayPath = (fixtureId: string, key: string): string =>
 /** The phone's session: the organiser's QR, a real claim through the beat route, the page's key off the descriptor's `overlayUrl`,
  *  and a PASSTHROUGH session SQL-seeded `live` for half an hour through the claim's pairing (a session going live needs a phone
  *  publishing to the fake ingest's pool; its rules are proved in vitest - sponsor-airtime-emitter.spec.ts does the same). */
-export async function pairedPhoneSession(page: Page, s: SeamRig): Promise<{ sid: string; key: string; code: string }> {
+export async function pairedPhoneSession(page: Page, s: Pick<SeamRig, "rig" | "ownerUserId">): Promise<{ sid: string; key: string; code: string }> {
   const origin = new URL(page.url()).origin;
   const minted = await apiJson<{ qr: CaptureQr }>(page.request, `/api/v1/fixtures/${s.rig.fixtureId}/stream-code`, "POST");
   expect(minted.status, JSON.stringify(minted.error)).toBe(200);

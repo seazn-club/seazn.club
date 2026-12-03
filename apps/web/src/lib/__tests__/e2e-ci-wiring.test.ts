@@ -326,6 +326,12 @@ const WALKTHROUGH_SPECS: string[] = [
   // compositor half (the chip's heartbeat airing, R40 on that host, an aired-then-undone card); it holds the stream-slot pool.
   "cricket-overlay-seam.spec.ts",
   "cricket-overlay-seam-compositor.spec.ts",
+  // Per-sport overlay groups 1-2, G8: the clock-and-goal design (football, ice hockey) and the set design (badminton, volleyball, tennis) on the
+  // hosts a stream really has, PHONE FIRST then the browser host (a seeded paired passthrough session; needs no stream slot): goal / half-time /
+  // period-end / interval / set-end / changeover / toss cards in the page, the bug and the box equal to the engine's fold, R40 on air (a goal, a
+  // period end, a set-winning point), the pad's atomic Correct on air, one assignment per break and the host's airing-row contract, the shoot-out
+  // tracker, and the stale marker on a cut channel (bridge builds only). The compositor's ice hockey half is in cricket-overlay-seam-compositor.
+  "group12-overlay-seam.spec.ts",
   // Title sponsor poster: an organiser picks and saves a poster (the crop warning, the stored url), a visitor sees it in the hero panel
   // and, at 320, the band, taps it and is counted, a second Title sponsor rotates in on the page's driven clock, Remove falls back to the
   // logo card, and a downgrade takes the placement away. Storage is stood in for at the browser's boundary (helpers/poster-art.ts).
