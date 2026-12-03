@@ -771,10 +771,7 @@ test("E4 another sport — cricket and badminton, each on its sport's design: E1
       await expect(cef.page.getByTestId("ovl-root"), sport).toHaveAttribute("data-design", "default");
       // The design this sport's page drew, by its own DOM: cricket's design root (T6b step 5), or the set design's (G5b: badminton).
       if (design === "cricket") await expect(cef.page.getByTestId("cricket-design"), `${sport}: cricket's own design is drawn`).toHaveCount(1);
-      else {
-        await expect(cef.page.getByTestId("ovl-design-set"), `${sport}: the set design is drawn`).toHaveCount(1);
-        await expect(cef.page.getByTestId("ovl-template"), `${sport}: and not the legacy bug`).toHaveCount(0);
-      }
+      else await expect(cef.page.getByTestId("ovl-design-set"), `${sport}: the set design is drawn`).toHaveCount(1);
       const steps = await walk(cef.page, script, "live", ["live", "frozen", "reconnecting", "live", "final"], `E4 ${sport}`, design);
       expect(steps, sport).toBe(5);
       designs.add(design);

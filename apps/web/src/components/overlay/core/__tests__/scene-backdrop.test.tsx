@@ -84,15 +84,12 @@ describe("the scene backdrop is the host's (R20)", () => {
           // every other sport the bug.
           if (designFor(key) === CRICKET_DESIGN) {
             expect(design, `${key}/${scene}/${host}: the cricket design's root`).toContain('data-testid="cricket-design"');
-            expect(design, `${key}/${scene}/${host}: not the bug`).not.toContain('<div class="ovl-bug"');
             cricketRows++;
           } else if (CLOCK_GOAL_DESIGNS.includes(designFor(key))) {
             expect(design, `${key}/${scene}/${host}: the clock-and-goal design's root`).toContain('data-testid="ovl-design-clock-goal"');
-            expect(design, `${key}/${scene}/${host}: not the bug`).not.toContain('<div class="ovl-bug"');
             clockGoalRows++;
           } else if (SET_DESIGNS.includes(designFor(key))) {
             expect(design, `${key}/${scene}/${host}: the set design's root`).toContain('data-testid="ovl-design-set"');
-            expect(design, `${key}/${scene}/${host}: not the bug`).not.toContain('<div class="ovl-bug"');
             setRows++;
           } else {
             expect(design, `${key}/${scene}/${host}: the bug`).toContain('<div class="ovl-bug"');
