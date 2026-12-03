@@ -195,9 +195,16 @@ test.describe("the Overlay preview card", () => {
 
       await expectSixDistinctChips(page, "panel");
 
-      // Reconnecting carries the score line (R28), in the overlay dictionary's words.
+      // Reconnecting on this host (a browser source: the video is live, the SCORE is stale - R28 as G10 settled it, owner 2026-12-03) is the core's
+      // small stale marker (`ovl-stale`, role=status) carrying the score line in the overlay dictionary's words - and no centred card over the picture.
+      // Needs G10's marker (branch feat/per-sport-overlay-g10): red on a tree without it, green once it is merged.
       await card.getByTestId("overlay-preview-chip-reconnecting").click();
-      await expect(card.getByTestId("overlay-preview-frame").getByText(dict(EN_PUBLIC, "overlay.scene.reconnecting.scoreLine"), { exact: false }), "Reconnecting shows the score line").toBeVisible();
+      const marker = card.getByTestId("overlay-preview-frame").getByTestId("ovl-stale");
+      await expect(marker, "Reconnecting draws the stale marker").toHaveCount(1);
+      await expect(marker).toHaveAttribute("data-stale", "score");
+      await expect(marker).toHaveAttribute("role", "status");
+      await expect(marker, "Reconnecting shows the score line").toHaveText(dict(EN_PUBLIC, "overlay.scene.reconnecting.scoreLine"));
+      await expect(card.getByTestId("overlay-preview-frame").locator('[data-testid="gs-scene-card"], [data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"]'), "no centred card over the live picture").toHaveCount(0);
       // Break draws the org's own sponsor — the first on-stream card that is not the title — in its tier's card.
       await card.getByTestId("overlay-preview-chip-break").click();
       await expect(card.getByTestId("overlay-preview-frame").getByTestId("ovl-sponsor-card").filter({ hasText: goldName }), "Break draws the gold sponsor, not the title").toBeVisible({ timeout: 30_000 });
