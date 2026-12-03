@@ -28,7 +28,9 @@ const msg: OverlayMsg = (key, vars) => {
 const SIDES: readonly [string, string] = ["HOM", "AWY"];
 const FIRST: Record<string, string> = { football: "H1", hockey: "Q1", icehockey: "P1" };
 const VARIANT: Record<string, string | undefined> = { football: undefined, hockey: "fih-shootout", icehockey: "iihf" };
-const who = (id: string) => `Player ${id}`;
+/** The name a producer's line carries for an id: the consent stand-in names it `Player <id>`, unmasked (`_wire.ts`), and R22 draws a person
+ *  as initial + surname - "Player H-p9" reads "P. H-p9" (whole-branch review M1: the line was the raw name before). */
+const who = (id: string) => `P. ${id}`;
 
 function started(key: string, cfg?: unknown): LedgerRig {
   const rig = cfg === undefined ? newLedger(key, { variant: VARIANT[key] }) : newLedger(key, { cfg });

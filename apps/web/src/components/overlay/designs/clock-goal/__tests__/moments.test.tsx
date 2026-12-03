@@ -344,6 +344,33 @@ describe("the slab as a whole", () => {
     drawnSlabs += 2;
   });
 
+  // Whole-branch review M1 (R22): the fallback airs the PRODUCER's line, which was built from the raw person name - an unmasked scorer aired as
+  // a full name when the event had left the window, and as initial + surname when it had not. Both read the one rule now.
+  it("the fallback line is in R22 form: an unmasked scorer reads initial + surname, a masked one as it came - the same words the in-window slab draws", () => {
+    let checked = 0;
+    for (const [what, scorer, masked, want] of [
+      ["unmasked", "Ollie Pellow", false, "O. Pellow"],
+      ["masked", "Ollie P.", true, "Ollie P."],
+    ] as const) {
+      const opts: Group1FrameOpts = { names: { ...NAMES, "H-p4": scorer }, masked: masked ? new Set(["H-p4"]) : new Set<string>() };
+      const rig = started("football");
+      const goal = rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 600 } });
+      const moment = momentsAt(group1Frame(rig, opts), goal.seq)[0] as OverlayMoment;
+      const live = slabOf(withMoment(group1Frame(rig, opts), moment), moment);
+      expect(live, `${what}: premise - in the window the slab names the scorer`).toMatchObject({ fallback: false, detail: want });
+      for (let i = 1; i <= 9; i++) rig.add("football.card", { by: AWAY, person: `A-p${i}`, color: "yellow", at: { period: "H1", elapsed: 700 + i } });
+      const later = group1Frame(rig, opts);
+      expect(later.live.recent!.some((e) => (e.rootSeq ?? e.seq) === goal.seq), `${what}: premise - the goal left the window`).toBe(false);
+      const out = slabOf(withMoment(later, moment), moment);
+      expect(out.fallback, `${what}: the producer's line stands in`).toBe(true);
+      expect(out.detail, `${what}: the fallback names the scorer in R22 form`).toBe(want);
+      expect(textsOf(draw("football", withMoment(later, moment)), "overlay-moment-line"), `${what}: and that is what is drawn`).toEqual([want]);
+      drawnSlabs += 2;
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both cases read").toBe(2);
+  });
+
   it("the slot draws nothing with no moment on air, and no slab for a sponsor that IS on air (the slot stays, empty)", () => {
     const rig = started("football");
     const idle = draw("football", group1Frame(rig));

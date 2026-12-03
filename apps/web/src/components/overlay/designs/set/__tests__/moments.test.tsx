@@ -107,21 +107,22 @@ describe("a kind this design has no layout for draws its WORD ALONE - never the 
     rig.add("tennis.point", { by: HOME, scorer: "H-p1", server: "H-p1", meta: { kind: "ace" } });
     const frame = setFrame(rig);
     const real = momentsAt(frame, 2).find((m) => m.kind === "ace")!;
-    expect(real.line, "premise: the producer's line is the scorer's full name").toBe("Nkechi Okonkwo");
+    expect(real.line, "premise: the producer's line is the scorer's name (R22: initial + surname)").toBe("N. Okonkwo");
     // The refusal is reached: a kind the design has no case for (another rule's slab) carries the same line.
     const unlaid = { ...real, kind: "tennis.unlaid" };
     const slab = slabOf(frame, unlaid);
     expect(slab.fallback, "the refusal is the named fallback").toBe(true);
     expect(slab.text, "no line").toBeNull();
     const html = draw(withMoment(frame, unlaid), "tennis");
-    expect(html, "the scorer's name is nowhere in the markup").not.toContain("Nkechi");
+    // The surname is what survives R22, so it is the word the markup must not hold (the first name never reaches the line any more).
+    expect(html, "the scorer's name is nowhere in the markup").not.toContain("Okonkwo");
     expect(textsOf(html, "overlay-moment-word"), "the word still airs").toEqual([real.headline]);
     expect(textsOf(html, "overlay-moment-side")).toEqual([]);
     expect(slabClass(html)).toContain("st-slab--solo");
     // And the layout that IS validated still names the side, never the person.
     const laid = draw(withMoment(frame, real), "tennis");
     expect(textsOf(laid, "overlay-moment-side")).toEqual(["Harbour Hawks"]);
-    expect(laid).not.toContain("Nkechi");
+    expect(laid).not.toContain("Okonkwo");
     seen.slabs += 2;
   });
 });

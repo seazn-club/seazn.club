@@ -27,6 +27,7 @@
 // the keys it exists to hold. `DISCIPLINE_LABEL_KEYS` states the same rule for
 // the same reason.
 import { GAME_UNIT_SPORTS, disciplineLabel } from "@/lib/public-site";
+import { drawnName } from "@/components/overlay/designs/shared/names";
 import type { OverlayMoment as W1OverlayMoment, OverlayMsg } from "@/lib/overlay-model";
 import type { OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentEvent } from "@/lib/overlay-recent-types";
@@ -172,7 +173,10 @@ export function momentRule(slot: string, fn: MomentRuleFn): MomentRule {
   return { slot, fn };
 }
 
-const name = (ev: RecentEvent): string | undefined => ev.payload.person?.name;
+/** The person on the event, drawn the way every overlay surface draws a PERSON (R22, `shared/names.ts`'s ONE rule): initial + surname,
+ *  a masked name (a youth division's "Kit M.", an opted-out player) as it came, a blank one - nobody. This is the line a design airs
+ *  when the event has left the recent window and it can only fall back on the producer's own text. */
+const name = (ev: RecentEvent): string | undefined => drawnName(ev.payload.person) || undefined;
 
 /** Every `CricketWicket.kind` member. Stated rather than templated (see the
  *  header); the test holds this table against the engine's own enum, so a

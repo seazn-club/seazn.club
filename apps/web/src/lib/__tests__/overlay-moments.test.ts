@@ -47,6 +47,7 @@ function recentOf(
   key: string,
   stream: readonly (readonly [string, unknown])[],
   window = 40,
+  people: (id: unknown) => RecentPerson | undefined = personOf,
 ): RecentEvent[] {
   const mod = moduleFor(key);
   const cfg = cfgFor(key);
@@ -66,7 +67,7 @@ function recentOf(
     active: events,
     window,
   });
-  return buildOverlayRecent({ active: events, sides: ENTRANTS, personOf, window, derived: bySeq });
+  return buildOverlayRecent({ active: events, sides: ENTRANTS, personOf: people, window, derived: bySeq });
 }
 
 const of = (key: string, recent: readonly RecentEvent[], since = 0) =>
@@ -675,5 +676,43 @@ describe("the wicket line degrades without trailing punctuation", () => {
     expect(of("cricket", [ev])[0]!.line).toBe(
       `overlay.moment.batterLine${JSON.stringify({ name: "H. One", runs: 4, balls: 2, kind: "overlay.moment.wicket.bowled" })}`,
     );
+  });
+});
+
+// Whole-branch review M1 (R22): the PRODUCER's own line is what a design airs when the event has left the recent window (the slab's
+// fallback), and the producer built it from the raw `person.name` - so an unmasked person aired as a full name while the same slab,
+// event in the window, drew initial + surname. The line now ends in the one R22 rule (`shared/names.ts`): an unmasked name reads
+// initial + surname, a masked one (a youth division's "Kit M.", an opted-out player) is drawn as it came.
+describe("R22 on the producer's line (the slab's fallback when the event has left the window)", () => {
+  const UNMASKED: Record<string, RecentPerson> = { "H-p1": { name: "Ravi Okafor", masked: false }, "A-p1": { name: "Ivo Strand", masked: false } };
+  const MASKED: Record<string, RecentPerson> = { "H-p1": { name: "Kit M.", masked: true }, "A-p1": { name: "Ana B.", masked: true } };
+  const peopleOf = (table: Record<string, RecentPerson>) => (id: unknown) => (typeof id === "string" ? table[id] : undefined);
+  /** One rule per family that puts a person on its line (cricket's wicket, a goal, a card, an ice hockey penalty, an ace), every sport that has one. */
+  const CASES: readonly (readonly [string, string, readonly (readonly [string, unknown])[]])[] = [
+    ["cricket wicket", "cricket", [["cricket.toss", { wonBy: "H", elected: "bat" }], ["core.start", {}], ball(0, 1, "H-p1", "A-p1", 0, { wicket: { kind: "bowled", out: "H-p1", bowlerCredited: true } })]],
+    ["football goal", "football", [["core.start", {}], ["football.goal", { by: "H", scorer: "H-p1" }]]],
+    ["football card", "football", [["core.start", {}], ["football.card", { by: "H", person: "H-p1", color: "yellow" }]]],
+    ["ice hockey penalty", "icehockey", [["core.start", {}], ["icehockey.suspension.start", { by: "H", person: "H-p1", class: "minor" }]]],
+    ["tennis ace", "tennis", [["core.start", {}], ["tennis.point", { by: "H", scorer: "H-p1", meta: { kind: "ace" } }]]],
+  ];
+
+  it("an unmasked person's line is initial + surname, a masked person's is the name as it came (every rule that names a person; counted)", () => {
+    let checked = 0;
+    for (const [what, sport, stream] of CASES) {
+      const lineOf = (table: Record<string, RecentPerson>): string => {
+        const moments = of(sport, recentOf(sport, stream, 40, peopleOf(table)));
+        const line = moments.map((m) => m.line).find((l) => l !== undefined);
+        expect(line, `${what}: the rule raises a line`).toBeDefined();
+        return line!;
+      };
+      const open = lineOf(UNMASKED);
+      expect(open, `${what}: the unmasked person is initial + surname`).toContain("R. Okafor");
+      expect(open, `${what}: and never the full first name`).not.toContain("Ravi");
+      const youth = lineOf(MASKED);
+      expect(youth, `${what}: a masked name is drawn as it came`).toContain("Kit M.");
+      expect(youth, `${what}: and is not initialled a second time`).not.toContain("K. M.");
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: every case read both ways").toBe(CASES.length * 2);
   });
 });
