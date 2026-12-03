@@ -7,17 +7,55 @@
 //     restarts it at 0:00.
 //   - `reconnecting` (R64, a live only): the same line the hls.js player lays over its picture while the server says the live input
 //     is disconnected (seazn-video-reconnecting.ts), so a viewer on this player is told too.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CF_FAILURE, loadStreamSdk } from "./seazn-cf-sdk";
 import { cfIframeSrc } from "./seazn-cf-trial";
+import type { PlaybackFailure } from "./seazn-playback";
 import { SEAZN_PLAYER_FRAME } from "./seazn-player";
 
-export function SeaznCfPlayer({ src, title, follow = false, reconnecting }: { src: string; title: string; follow?: boolean; reconnecting?: string }) {
-  const [first] = useState(() => cfIframeSrc(src));
-  const shown = follow ? cfIframeSrc(src) : first;
+export function SeaznCfPlayer({ src, title, follow = false, reconnecting, accent, onFatal }: {
+  src: string;
+  title: string;
+  follow?: boolean;
+  reconnecting?: string;
+  /** The org's brand colour (hex), for the player's controls. */
+  accent?: string;
+  /** Cloudflare's player raised its SDK `error` (seazn-cf-sdk.ts): the island reports it and reads the route again. `address` is the
+   *  address the player was on, for the island's once-per-address report. */
+  onFatal?: (failure: PlaybackFailure, address: string) => void;
+}) {
+  const [first] = useState(() => cfIframeSrc(src, accent));
+  const shown = follow ? cfIframeSrc(src, accent) : first;
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const onFatalRef = useRef(onFatal);
+  const srcRef = useRef(src);
+  useEffect(() => {
+    onFatalRef.current = onFatal;
+    srcRef.current = src;
+  });
+  // The SDK attaches to the element once; a followed token swap reloads the SAME element, which the SDK keeps listening to.
+  useEffect(() => {
+    const el = frame.current;
+    if (el === null) return;
+    let off: (() => void) | null = null;
+    let gone = false;
+    void loadStreamSdk().then((Stream) => {
+      if (Stream === null || gone) return;
+      const player = Stream(el);
+      const onError = () => onFatalRef.current?.(CF_FAILURE, srcRef.current);
+      player.addEventListener("error", onError);
+      off = () => player.removeEventListener("error", onError);
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
   if (shown === null) return null;
   return (
     <div data-testid="seazn-cf-player" className={`ph-no-capture ${SEAZN_PLAYER_FRAME}`}>
       <iframe
+        ref={frame}
         src={shown}
         title={title}
         allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"

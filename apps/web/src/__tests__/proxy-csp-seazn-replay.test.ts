@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 import { cspHeader, proxy } from "../proxy";
 import { BunnyReplayHost } from "@/server/video/replay-bunny";
 import { FakeReplayHost } from "@/server/video/replay-fake";
+import { streamPlaybackHost } from "@/server/relay/config";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -32,16 +33,23 @@ function bunnyOrigin(): string {
   return new URL(host.signedEmbed("3f1c2a9e-0b7d-4c55-9a61-2d8e4f7b1c03", NOW, 3600).src).origin;
 }
 
+/** The Cloudflare Stream Player's iframe (2026-12-02): frame-src also names the playback host, wherever the config declares one
+ *  (derived from `streamPlaybackHost`, never typed here). The replay host's origins keep their place before it. */
+const PLAYBACK = (): string[] => {
+  const host = streamPlaybackHost();
+  return host ? [`https://${host}`] : [];
+};
+
 describe("CSP for the Seazn replay frame (Task 25)", () => {
   it("a real deployment (REPLAY_DRIVER=bunny): frame-src gains exactly the host's embed origin, and no fake one", () => {
     vi.stubEnv("REPLAY_DRIVER", "bunny");
-    expect(policy().get("frame-src")).toEqual([...BEFORE, BUNNY]);
+    expect(policy().get("frame-src")).toEqual([...BEFORE, BUNNY, ...PLAYBACK()]);
   });
 
   it("the fake driver (local and CI): frame-src also names the fake's embed origin", () => {
     vi.stubEnv("REPLAY_DRIVER", "fake");
     vi.stubEnv("ENV_NAME", "ci");
-    expect(policy().get("frame-src")).toEqual([...BEFORE, BUNNY, FAKE]);
+    expect(policy().get("frame-src")).toEqual([...BEFORE, BUNNY, FAKE, ...PLAYBACK()]);
   });
 
   it("a replay driver setting that throws (unset under a live relay, a typo) never takes the page down: the real origin stays, no fake one", () => {
@@ -50,7 +58,7 @@ describe("CSP for the Seazn replay frame (Task 25)", () => {
       vi.unstubAllEnvs();
       for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
       expect(() => cspHeader("n"), JSON.stringify(env)).not.toThrow();
-      expect(policy().get("frame-src"), JSON.stringify(env)).toEqual([...BEFORE, BUNNY]);
+      expect(policy().get("frame-src"), JSON.stringify(env)).toEqual([...BEFORE, BUNNY, ...PLAYBACK()]);
       checked++;
     }
     expect(checked).toBe(3);

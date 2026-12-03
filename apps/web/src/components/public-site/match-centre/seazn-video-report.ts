@@ -36,7 +36,7 @@ export interface PlayerFatal {
   source: "live" | "replay";
   /** The part's number; null for the live. */
   partNo: number | null;
-  player: "hls" | "embed";
+  player: "hls" | "embed" | "cf";
   failure: PlaybackFailure;
 }
 

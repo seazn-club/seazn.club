@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { cspHeader, proxy } from "../proxy";
 import { youtubeEmbedUrl, youtubeThumbnailUrl } from "../lib/youtube";
+import { streamPlaybackHost } from "@/server/relay/config";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -20,12 +21,13 @@ const directives = (csp: string): Map<string, string[]> =>
 const policy = () => directives(cspHeader("n").value);
 
 describe("CSP for the replay player", () => {
-  it("frame-src is exactly the existing origins plus the two privacy-enhanced embed hosts (and Turnstile's, proxy-csp-turnstile.test.ts, and the Seazn replay host's, proxy-csp-seazn-replay.test.ts)", () => {
+  it("frame-src is exactly the existing origins plus the two privacy-enhanced embed hosts (and Turnstile's, proxy-csp-turnstile.test.ts, the Seazn replay host's, proxy-csp-seazn-replay.test.ts, and the Stream playback host's for Cloudflare's player iframe, proxy-csp-seazn-video.test.ts)", () => {
     vi.stubEnv("REPLAY_DRIVER", "bunny"); // a real deployment: the fake replay host's origin is that test's
     expect(policy().get("frame-src")).toEqual([
       "'self'", "https://js.stripe.com", "https://*.stripe.com", "https://hooks.stripe.com",
       "https://www.youtube-nocookie.com", "https://youtube-nocookie.com", "https://challenges.cloudflare.com",
       "https://iframe.mediadelivery.net",
+      ...(streamPlaybackHost() ? [`https://${streamPlaybackHost()}`] : []),
     ]);
   });
 

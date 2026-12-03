@@ -18,7 +18,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getPublicFixture, type PublicFixture } from "@/server/public-site/data";
 import { sportsEventJsonLd } from "@/lib/public-site";
-import { publicThemeStyle } from "@/lib/public-theme";
+import { publicAccent, publicThemeStyle } from "@/lib/public-theme";
 import { MatchCentreWithTabParam } from "@/components/public-site/match-centre/match-centre-with-tab-param";
 import { ReplayEmbed } from "@/components/public-site/match-centre/replay-embed";
 import { SeaznVideoIsland } from "@/components/public-site/match-centre/seazn-video-island";
@@ -520,6 +520,7 @@ export default async function FixturePage({ params }: Props) {
                 holdUntil={seaznPlan.holdUntil?.toISOString() ?? null}
                 replayParts={seaznPlan.replayParts}
                 cfPlayer
+                accent={publicAccent(competition.branding)}
               />
             ) : plan.parts.length > 0 ? (
               <ReplayEmbed parts={plan.parts} />

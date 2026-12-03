@@ -18,8 +18,10 @@ export function wantsCfPlayer(search: string, preferred = false): boolean {
 }
 
 /** The Cloudflare Stream Player address for a signed manifest address, or null when the address is not `https://<host>/<token>/...`. */
-export function cfIframeSrc(manifestSrc: string): string | null {
+export function cfIframeSrc(manifestSrc: string, accent?: string): string | null {
   const signed = parseSignedAddress(manifestSrc);
   if (signed === null) return null;
-  return `${signed.origin}/${signed.token}/iframe`;
+  // The org's brand colour for the player's controls (`primaryColor`, Cloudflare's own setting); only a plain hex is passed on.
+  const colour = accent !== undefined && /^#[0-9a-f]{3,8}$/i.test(accent) ? `?primaryColor=${encodeURIComponent(accent)}` : "";
+  return `${signed.origin}/${signed.token}/iframe${colour}`;
 }

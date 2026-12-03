@@ -185,13 +185,13 @@ function HeldBox({ starting, labels, picker, liveNext }: { starting: boolean; la
 const noSubscribe = () => () => {};
 
 /** Everything the island draws for one answer. Exported for its test (the wiring of its callbacks). */
-export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false, cfTrial = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[]; cfTrial?: boolean }) {
+export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false, cfTrial = false, accent }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[]; cfTrial?: boolean; accent?: string }) {
   if (video !== null && showsPlayer(video)) {
     if (video.live !== null) {
       return (
         <section data-testid="seazn-video" aria-label={labels.live} className={REGION}>
           {cfTrial ? (
-            <SeaznCfPlayer key={playerKey("live", epoch, video.live.id)} src={video.live.src} title={labels.live} follow reconnecting={reconnecting ? labels.reconnecting : undefined} />
+            <SeaznCfPlayer key={playerKey("live", epoch, video.live.id)} src={video.live.src} title={labels.live} follow accent={accent} reconnecting={reconnecting ? labels.reconnecting : undefined} onFatal={(failure, address) => onFatal({ address, source: "live", partNo: null, player: "cf", failure })} />
           ) : (
             <SeaznPlayer
               key={playerKey("live", epoch, video.live.id)}
@@ -212,7 +212,7 @@ export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserv
       );
     }
     const parts = [...video.replay].sort((a, b) => a.partNo - b.partNo);
-    return <ReplayParts parts={parts} epoch={epoch} labels={labels} onFatal={onFatal} onStale={onStale} cfTrial={cfTrial} />;
+    return <ReplayParts parts={parts} epoch={epoch} labels={labels} onFatal={onFatal} onStale={onStale} cfTrial={cfTrial} accent={accent} />;
   }
   // Nothing to play. A wait on (warming, or just stopped): the box holds. Before the first answer, where a player is expected (D1):
   // the box, empty. Otherwise it is nothing, and the island keeps looking. The picker's row is held only before the answer: an answer
@@ -222,7 +222,7 @@ export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserv
 }
 
 /** The replay: its picker and the picked part's player. Exported for its test (the wiring of its callbacks). */
-export function ReplayParts({ parts, epoch, labels, onFatal, onStale, cfTrial = false }: { parts: PublicFixtureVideo["replay"]; epoch: number; labels: SeaznVideoLabels; onFatal: (fatal: PlayerFatal) => void; onStale: () => void; cfTrial?: boolean }) {
+export function ReplayParts({ parts, epoch, labels, onFatal, onStale, cfTrial = false, accent }: { parts: PublicFixtureVideo["replay"]; epoch: number; labels: SeaznVideoLabels; onFatal: (fatal: PlayerFatal) => void; onStale: () => void; cfTrial?: boolean; accent?: string }) {
   const base = useId();
   // The viewer's pick is a part NUMBER, which a later read keeps stable; a part that is gone from the list falls back to the first.
   const [picked, setPicked] = useState<number | null>(null);
@@ -245,7 +245,7 @@ export function ReplayParts({ parts, epoch, labels, onFatal, onStale, cfTrial = 
     active.player === "embed" ? (
       <SeaznReplayFrame key={frameKey(active.partNo, epoch)} src={active.src} expiresAt={active.expiresAt} title={title} onStale={onStale} />
     ) : cfTrial ? (
-      <SeaznCfPlayer key={playerKey(active.partNo, epoch, active.id)} src={active.src} title={title} />
+      <SeaznCfPlayer key={playerKey(active.partNo, epoch, active.id)} src={active.src} title={title} accent={accent} onFatal={(failure, address) => onFatal({ address, source: "replay", partNo: active.partNo, player: "cf", failure })} />
     ) : (
       <SeaznPlayer
         key={playerKey(active.partNo, epoch, active.id)}
@@ -296,6 +296,8 @@ export interface SeaznVideoIslandProps {
   /** The page's default player (seazn-cf-trial.ts): Cloudflare's own Stream Player for the live and the interim recording, `?player=hls`
    *  / `?player=cf` overriding it for a visit. Absent: our hls.js player (Match Day's preview). */
   cfPlayer?: boolean;
+  /** The org's brand colour (hex) for the Cloudflare player's controls (the page's `publicAccent`). */
+  accent?: string;
   /** `public` (default): the match page's route. `org`: the organiser's (Match Day, Task 17). */
   endpoint?: SeaznVideoEndpoint;
   labels: SeaznVideoLabels;
@@ -328,7 +330,7 @@ export interface SeaznVideoIslandProps {
 
 export function SeaznVideoIsland({
   fixtureId, endpoint = "public", labels, initial, settledAt = null, kickoffAt = null, activeUntil = null, reserve = false, holdUntil: holdFromPlan = null, replayParts = [],
-  liveExpected = false, cfPlayer = false,
+  liveExpected = false, cfPlayer = false, accent,
 }: SeaznVideoIslandProps) {
   const [video, setVideo] = useState<PublicFixtureVideo | null>(initial ?? null);
   // The answer the players were last handed, for `holdAddresses`: the next answer is compared with this one, never with a raw read.
@@ -399,5 +401,5 @@ export function SeaznVideoIsland({
   const readSoon = useCallback(() => pollRef.current?.readSoon(), []);
   // `?player=cf` (seazn-cf-trial.ts): read after mount, so the server render and hydration are the default player's, never a mismatch.
   const cfTrial = useSyncExternalStore(noSubscribe, () => wantsCfPlayer(window.location.search, cfPlayer), () => cfPlayer);
-  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} cfTrial={cfTrial} />;
+  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} cfTrial={cfTrial} accent={accent} />;
 }

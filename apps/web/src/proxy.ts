@@ -125,6 +125,11 @@ function posthogApiOrigin(): string {
  * plus the root layout's external script origins: Next's documented policy for pages without nonces
  * (next/dist/docs/01-app/02-guides/content-security-policy.md, "Without Nonces"). Every other directive is the same.
  */
+/** Cloudflare's Stream Player SDK (components/public-site/match-centre/seazn-cf-sdk.ts), a script the match page's own code appends so
+ *  the Cloudflare player's `error` reaches our failure report. Named in BOTH script-src forms: the nonce one trusts it through
+ *  'strict-dynamic' already (the declaration is for a browser that ignores that), the nonce-free one has no such trust. */
+const CF_STREAM_SDK_ORIGIN = "https://embed.cloudflarestream.com";
+
 export function cspHeader(
   nonce: string | null,
   opts: { forceReportOnly?: boolean; pathname?: string } = {},
@@ -137,8 +142,8 @@ export function cspHeader(
     // lib/turnstile-client.ts (a script this page's own nonced code appends, so 'strict-dynamic' already trusts it; the origin is the
     // declaration for a browser that ignores 'strict-dynamic').
     nonce === null
-      ? `script-src 'self' 'unsafe-inline'${rootLayoutScriptOrigins()}${isDev ? " 'unsafe-eval'" : ""}`
-      : `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://challenges.cloudflare.com${isDev ? " 'unsafe-eval'" : ""}`,
+      ? `script-src 'self' 'unsafe-inline' ${CF_STREAM_SDK_ORIGIN}${rootLayoutScriptOrigins()}${isDev ? " 'unsafe-eval'" : ""}`
+      : `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://challenges.cloudflare.com ${CF_STREAM_SDK_ORIGIN}${isDev ? " 'unsafe-eval'" : ""}`,
     // Tailwind ships an external stylesheet; 'unsafe-inline' covers the small
     // inline styles Next injects. Styles are low-risk vs script injection.
     `style-src 'self' 'unsafe-inline'`,
@@ -163,7 +168,7 @@ export function cspHeader(
     // (Safari's native HLS) from the Stream customer host. A directive of its own, so it restates 'self' (default-src covered media).
     `media-src 'self' blob:${playbackOrigin()}`,
     // Seazn-hosted video (Task 25): a replay host's copy plays in the host's own embed page (`replayEmbedOrigins`; proxy-csp-seazn-replay.test.ts).
-    `frame-src 'self' https://js.stripe.com https://*.stripe.com https://hooks.stripe.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://challenges.cloudflare.com${replayEmbedOrigins()}`,
+    `frame-src 'self' https://js.stripe.com https://*.stripe.com https://hooks.stripe.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://challenges.cloudflare.com${replayEmbedOrigins()}${playbackOrigin()}`,
     `object-src 'none'`,
     `base-uri 'self'`,
     `form-action 'self'`,

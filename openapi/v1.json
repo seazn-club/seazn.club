@@ -114681,7 +114681,8 @@
                             "type": "string",
                             "enum": [
                               "hls",
-                              "embed"
+                              "embed",
+                              "cf"
                             ]
                           },
                           {
@@ -114697,6 +114698,7 @@
                           "bundle",
                           "element",
                           "unsigned",
+                          "cf",
                           "http",
                           "network",
                           "timeout",
@@ -114881,7 +114883,8 @@
                             "type": "string",
                             "enum": [
                               "hls",
-                              "embed"
+                              "embed",
+                              "cf"
                             ]
                           },
                           {
@@ -114897,6 +114900,7 @@
                           "bundle",
                           "element",
                           "unsigned",
+                          "cf",
                           "http",
                           "network",
                           "timeout",
