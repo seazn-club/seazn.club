@@ -31,7 +31,7 @@ import { overlayTossOf } from "@/lib/overlay-toss";
 // Per-sport overlay T1: the core knows the design TABLE, never a design. A new design is one row in `designs/index.ts`
 // and never an edit here.
 import { designFor } from "../designs";
-import { cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
+import { cardRegionBeside, cardRegionFor, staleMarkerBoxFor, type CanvasBox } from "../canvas-geometry";
 import { sponsorSlotVars } from "../sponsor-slot-vars";
 import { buildFrame } from "./build-frame";
 import { useSponsorLogoPreload } from "./use-sponsor-logo-preload";
@@ -44,7 +44,8 @@ import type { SlateState } from "../overlay-slate";
 import type { HealthState } from "../live/overlay-health";
 import type { OverlayChannelState } from "../live/use-overlay-live";
 import type { OverlayHost } from "../live/overlay-live-transport";
-import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor, sceneBackdropFor } from "./phase";
+import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor, reconnectingFeedFor, sceneBackdropFor, staleScoreDecision } from "./phase";
+import { OverlayStaleMarker } from "./stale-marker";
 import { useProgrammePhase } from "../use-programme-phase";
 import { useCompositorSignals } from "../use-compositor-signals";
 import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
@@ -306,7 +307,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     ? null
     : overlayPhaseFor({ host: overlayHostOf(props.host), programmePhase: programme.phase, slate, health, channel, endedForMs });
   const scenePhase = props.sceneOverride !== undefined ? phaseForScene(props.sceneOverride) : hostPhase;
-  const decision = sceneFor(scenePhase, slate);
+  // G10 F2: on a host with live video and a stale SCORE (the phone, a browser source) the Reconnecting card is not drawn — the
+  // design keeps the last panel and the core marks it stale (`staleScoreDecision`); the compositor keeps its card.
+  const { decision, stale } = staleScoreDecision(sceneFor(scenePhase, slate), reconnectingFeedFor(overlayHostOf(props.host)));
   const showMatchCard = decision.card !== null && cardRegion !== null;
 
   // R4 S7 — the sponsor plan (S5's, on the payload). The carousel shows the TICKED cards only: `plan.cards` also carries
@@ -493,6 +496,10 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
         <OverlayWatermark alt={msg("overlay.watermark.alt")} />
         {/* The sport's design draws the frame: the match card, the scorebug, the item on air (per-sport overlay T1). */}
         <design.Component frame={frame} />
+        {/* G10 F2: the stale marker — the score is old, the picture is not (see `stale-marker.tsx`). */}
+        {stale ? (
+          <OverlayStaleMarker box={staleMarkerBoxFor(design.sceneCardSafeArea)} text={msg("overlay.scene.reconnecting.scoreLine")} />
+        ) : null}
         {/* R4 S7 (spec §3.4): the scene carousel, in the banner slot. It steps aside while any moment is on air — one
             card at a time — and logs its showings only at the compositor host. */}
         {showCarousel && carouselScene !== null ? (

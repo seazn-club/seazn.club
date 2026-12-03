@@ -96,3 +96,43 @@ describe("the card's type fits its boxes at the floor", () => {
     expect(lastOf(".ovl-ball-glyph", "min-width")).toBe(lastOf(".ovl-ball-glyph", "height"));
   });
 });
+
+// G10 F2: the stale marker (`core/stale-marker.tsx`) is a new overlay surface, so it owes its own CSS teeth: it is declared, its
+// type is AT the floor (the floor scan above reads it only if it is declared — pinned here by name, so a rename cannot leave it
+// unchecked), it is one ellipsised line, never a hit target, and its lamp holds still under reduced motion.
+describe("the stale marker's CSS (G10 F2)", () => {
+  const lastOf = (selector: string, prop: string): string | undefined => {
+    const rules = RULES.filter((r) => r.selector === selector);
+    expect(rules.length, `anti-vacuity: ${selector} is declared`).toBeGreaterThan(0);
+    let found: string | undefined;
+    for (const r of rules) found = declaredValue(r, prop) ?? found;
+    return found;
+  };
+
+  it(".ovl-stale-line is 30px (the floor, no exemption), one line, ellipsised at its end", () => {
+    expect(lastOf(".ovl-stale-line", "font-size")).toBe("30px");
+    expect(lastOf(".ovl-stale-line", "white-space")).toBe("nowrap");
+    expect(lastOf(".ovl-stale-line", "text-overflow")).toBe("ellipsis");
+    expect(lastOf(".ovl-stale-line", "overflow")).toBe("hidden");
+    // The inline box is 56px tall for one 30px line: the line height cannot grow past it.
+    expect(lastOf(".ovl-stale-line", "line-height")).toBe("1");
+  });
+
+  it(".ovl-stale is an absolute, click-through layer above the design's bug (z-index 3), its box set inline", () => {
+    expect(lastOf(".ovl-stale", "position")).toBe("absolute");
+    expect(lastOf(".ovl-stale", "pointer-events")).toBe("none");
+    expect(Number(lastOf(".ovl-stale", "z-index"))).toBeGreaterThan(3);
+    for (const r of RULES.filter((x) => x.selector === ".ovl-stale")) {
+      for (const prop of ["left", "top", "width", "height"]) {
+        expect(declaredValue(r, prop), `${prop} comes from \`staleMarkerBoxFor\` inline, never the stylesheet`).toBeUndefined();
+      }
+    }
+  });
+
+  it("the lamp holds still on a static render and under reduced motion", () => {
+    expect(RULES.some((r) => r.selector === ".ovl-static .ovl-stale-dot" && declaredValue(r, "animation") === "none")).toBe(true);
+    const dot = RULES.filter((r) => r.selector === ".ovl-stale-dot").map((r) => declaredValue(r, "animation"));
+    expect(dot.some((a) => a !== undefined && /^ovl-breathe /.test(a)), "the live lamp breathes").toBe(true);
+    expect(dot.at(-1), "and the last word (reduced motion) is stillness").toBe("none");
+  });
+});

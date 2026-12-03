@@ -2522,6 +2522,26 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-watermark { position: absolute; display: block; z-index: 1; pointer-events: none;
                  filter: drop-shadow(0 1.5px 4.5px rgba(0, 0, 0, 0.6)); }
 
+/* G10 F2 (capture finding 2, owner 2026-12-03): the stale marker (`core/stale-marker.tsx`). The phone's and a browser source's
+   Reconnecting no longer draws a centred match card over live video; the design keeps its last panel and the core draws this
+   ONE pill beside it, in the panel's own house look (the slate pill's board tint and led ring). Its box is inline, from
+   `staleMarkerBoxFor`; 30px is the overlay's text floor with no exemption, and one line: it ellipsises, never wraps. Above the
+   design's panel layers (z-index 4: the bug is 3), never a hit target; its lamp breathes like the Reconnecting card's and holds
+   still on a static render (`.ovl-static`, reduced motion) like every lamp here. */
+.ovl-stale { position: absolute; z-index: 4; pointer-events: none; box-sizing: border-box;
+             display: flex; align-items: center; gap: 14px; padding: 0 24px; border-radius: 9999px;
+             background: color-mix(in srgb, var(--sport-board-2) 62%, #000);
+             border: 1px solid color-mix(in srgb, var(--sport-led) 40%, transparent);
+             color: color-mix(in srgb, var(--sport-ink) 90%, transparent); }
+.ovl-stale-dot { flex: none; width: 14px; height: 14px; border-radius: 9999px; background: var(--sport-led);
+                 animation: ovl-breathe 1.6s ease-in-out infinite; }
+.ovl-static .ovl-stale-dot { animation: none; opacity: 1; }
+.ovl-stale-line { display: block; min-width: 0; font-size: 30px; font-weight: 600; line-height: 1;
+                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .ovl-stale-dot { animation: none; opacity: 1; }
+}
+
 .ovl-sponsor-slot {
   position: absolute;
   left: var(--ovl-sponsor-x);

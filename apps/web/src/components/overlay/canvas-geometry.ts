@@ -87,3 +87,32 @@ export function cardRegionBeside(region: CanvasBox, slot: CanvasBox): CanvasBox 
   }
   return best;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// G10 F2 (capture finding 2, 2026-12-02): the stale marker. On the phone and a browser source a Reconnecting score no longer
+// draws the centred match card over the picture; the design keeps the last panel and the core adds ONE small line beside it.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The stale marker's box: wide enough for the longest Reconnecting line in the four locales at the 30 px floor (it ellipsises
+ *  past it, never wraps), one line tall. */
+export const STALE_MARKER_SIZE = { width: 720, height: 56 } as const;
+
+/**
+ * Where the stale marker sits, beside the design's declared `sceneCardSafeArea` `box`: hung just BELOW the panel it describes
+ * (kept `CARD_CLEARANCE_PX` clear of it), else just ABOVE it, else the inset canvas's top-left corner. Always wholly inside the
+ * inset canvas (the card frame's `CARD_INSET`), so it never reaches the watermark's row; never over the box. Its left edge follows
+ * the box's, pulled in when the box starts too far right for the marker's width.
+ */
+export function staleMarkerBoxFor(box: CanvasBox): CanvasBox {
+  const { width, height } = STALE_MARKER_SIZE;
+  const left = CARD_INSET.left;
+  const top = CARD_INSET.top;
+  const right = CANVAS_W - CARD_INSET.right;
+  const bottom = CANVAS_H - CARD_INSET.bottom;
+  const x = Math.min(Math.max(box.x, left), right - width);
+  const below = box.y + box.height + CARD_CLEARANCE_PX;
+  if (below + height <= bottom) return { x, y: below, width, height };
+  const above = box.y - CARD_CLEARANCE_PX - height;
+  if (above >= top) return { x, y: above, width, height };
+  return { x: left, y: top, width, height };
+}

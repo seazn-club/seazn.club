@@ -17,12 +17,25 @@ import type { HealthState } from "../live/overlay-health";
 import type { OverlayChannelState } from "../live/use-overlay-live";
 import type { OverlayHost } from "../live/overlay-live-transport";
 import type { SlateState } from "../overlay-slate";
+import type { SceneDecision } from "../overlay-scene";
 
 /** Which feed a Reconnecting card says dropped (Step 8b; R28 as amended by R63): the phone and a browser host keep their
  *  video and lose the SCORE; the compositor loses the camera or the stream. */
 export type ReconnectingFeed = "camera" | "score";
 export function reconnectingFeedFor(host: OverlayHost): ReconnectingFeed {
   return host === "compositor" ? "camera" : "score";
+}
+
+/**
+ * G10 F2 (capture finding 2): on a host whose VIDEO is live and whose SCORE is stale (`reconnectingFeed` "score": the phone, a
+ * browser source) the Reconnecting scene draws no centred match card — it would cover the play — and the core marks the score
+ * stale instead (`stale`), beside the panel the design keeps drawing. Only the Reconnecting CARD is dropped: a decided match's
+ * Result card, every other scene and the compositor's card ("camera", where the camera is what is lost) pass through unchanged,
+ * and the scene (its see-through backdrop, its carousel, `data-scene`) stays as `sceneFor` decided it.
+ */
+export function staleScoreDecision(decision: SceneDecision, feed: ReconnectingFeed): { decision: SceneDecision; stale: boolean } {
+  if (feed === "score" && decision.card === "reconnecting") return { decision: { ...decision, card: null }, stale: true };
+  return { decision, stale: false };
 }
 
 /** A scene's backdrop (Step 8; R20, owner 2026-11-29): the compositor lost its camera, so its scenes keep the opaque
