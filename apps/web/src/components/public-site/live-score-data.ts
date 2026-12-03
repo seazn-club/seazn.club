@@ -132,6 +132,10 @@ export interface OverlayLiveData extends LiveFixtureData {
     anchorSeconds: number;
     anchorAtWallMs: number;
     nominalSeconds?: number;
+    /** G4a (P17): the cfg's per-label `periodSeconds` gives THIS phase a length differing from `nominalSeconds` — periods
+     *  of unequal length, which the scalar cannot express. A COUNTDOWN reads `null` rather than a wrong number; the `up`
+     *  clock is unchanged. ABSENT otherwise (`server/overlay/project.ts` `periodLengthMayDiffer`). */
+    unevenPeriods?: true;
     /** Absent/true = tick; false = hold at anchorSeconds (pad Pause). */
     running?: boolean;
     /** S2-5 ruling 110 — FOOTBALL ONLY: the cfg match time reads (`matchClock`), so its clock is shown in match time

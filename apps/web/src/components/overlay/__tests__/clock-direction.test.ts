@@ -31,9 +31,8 @@ const moduleFor = (key: string) => {
 const cfgFor = (key: string) => moduleFor(key).configSchema.parse(SIM_CONFIGS[key] ?? {});
 
 /** Folds `stream` through the real module and wraps it as the loader's `FoldedFixture` — every envelope recorded at WALL. */
-function folded(key: string, stream: readonly (readonly [string, unknown])[]): FoldedFixture {
+function folded(key: string, stream: readonly (readonly [string, unknown])[], cfg: unknown = cfgFor(key)): FoldedFixture {
   const mod = moduleFor(key);
-  const cfg = cfgFor(key);
   const lineups = defaultLineupPair(mod.positions);
   const events: EventEnvelope[] = stream.map(([type, payload], i) => ({
     ...makeEnvelope(i, { type, payload } as never),
@@ -171,6 +170,66 @@ describe("the DOWN clock — remaining in the period (R15; spec §11)", () => {
   });
 });
 
+// ── periods of UNEQUAL length (G4a, P17's countdown half) ─────────────────────────────────────────────────────────────
+// The cfg's per-label `periodSeconds` overrides the scalar `periods.minutes` for periods of unequal length, which the wire's
+// `nominalSeconds` (the scalar) cannot express — so a countdown from it would be WRONG. The projector flags such a phase
+// (`unevenPeriods`) and the countdown reads null; the `up` clock is unchanged. The cfg is the module's own parse of a
+// real override; the lengths are derived from the scalar the engine resolved, never typed.
+describe("an unequal-period cfg reads NO countdown (P17), and leaves the up clock alone", () => {
+  const scalar = PERIOD_SECONDS;
+  /** The wire clock of a real ice hockey ledger in `period`, under a cfg whose `periodSeconds` is `overrides`. */
+  const clockIn = (period: string, overrides: Record<string, number> | undefined, elapsed = 300): Clock => {
+    const cfg = moduleFor("icehockey").configSchema.parse({ ...(SIM_CONFIGS.icehockey ?? {}), ...(overrides ? { periodSeconds: overrides } : {}) });
+    const stream: [string, unknown][] = [["core.start", {}]];
+    if (period !== "P1") stream.push(["icehockey.period.advance", { to: period }]);
+    stream.push(["icehockey.clock", { at: { period, elapsed }, running: false }]);
+    const out = projectOverlayLiveData({ sportKey: null, row: { status: "in_play", summary: null, outcome: null, last_seq: stream.length }, folded: folded("icehockey", stream, cfg), venueTz: "UTC" });
+    if (out.clock === undefined) throw new Error(`premise: a ${period} ledger projects a clock`);
+    return out.clock;
+  };
+  const down = (c: Clock) => clockLabelAt(c, c.anchorAtWallMs, 0, 0, "down");
+  const up = (c: Clock) => clockLabelAt(c, c.anchorAtWallMs, 0, 0, "up");
+
+  it("a period whose override differs from the scalar is flagged: the countdown is null, the up clock still reads", () => {
+    const shorter = scalar - 300;
+    expect(shorter, "premise: a real override that differs").not.toBe(scalar);
+    const c = clockIn("P1", { P1: scalar, P2: shorter, P3: scalar }, 300);
+    expect(c.unevenPeriods, "P1's own override equals the scalar: not flagged").toBeUndefined();
+    expect(down(c), "P1 counts down from the scalar, correctly").toBe(spell(scalar - 300));
+    // P2 is the uneven one (the fold needs P2 reached: a period marker first).
+    const two = clockIn("P2", { P1: scalar, P2: shorter, P3: scalar }, 300);
+    expect(two.unevenPeriods).toBe(true);
+    expect(two.nominalSeconds, "the wire still carries the scalar ceiling the up clock holds against").toBe(scalar);
+    expect(down(two), "no countdown from a length that may be wrong").toBeNull();
+    expect(up(two), "the up clock is unchanged").toBe("05:00");
+  });
+
+  it("no override, an override equal to the scalar for every period, or an override for ANOTHER label: nothing is flagged and the countdown reads", () => {
+    const cases: [string, Record<string, number> | undefined][] = [
+      ["no periodSeconds", undefined],
+      ["every period equals the scalar", { P1: scalar, P2: scalar, P3: scalar }],
+      ["only P3 overridden, clock in P1", { P3: scalar - 300 }],
+    ];
+    let checked = 0;
+    for (const [name, overrides] of cases) {
+      const c = clockIn("P1", overrides, 300);
+      expect(c.unevenPeriods, name).toBeUndefined();
+      expect("unevenPeriods" in c, `${name}: the key is absent, not undefined`).toBe(false);
+      expect(down(c), name).toBe(spell(scalar - 300));
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+  });
+
+  it("the SAME clock without the flag counts down: the null is the flag's, not the clock's", () => {
+    const flagged = clockIn("P2", { P1: scalar, P2: scalar - 300, P3: scalar });
+    const plain: Clock = { ...flagged };
+    delete plain.unevenPeriods;
+    expect(down(plain), "premise: without the flag the same clock counts down").toBe(spell(scalar - 300));
+    expect(down(flagged)).toBeNull();
+  });
+});
+
 // ── the reading ───────────────────────────────────────────────────────────────────────────────────────────────────────
 describe("clockReadingAt — the ONE ticking arithmetic", () => {
   it("no clock → no reading (the empty case)", () => {
@@ -266,6 +325,25 @@ describe("useOverlayClockReading — one 1 Hz timer hands the core its reading, 
       { clock },
     );
     expect(read().modelLabel).toBe(plain);
+  });
+
+  it("a poll that only ADDS the unequal-period flag is a NEW clock: the HOLD that follows keeps the flagged one (sameClock sees the flag)", () => {
+    // A poll hands over a fresh object with identical values and must not count as a push — but a clock that differs ONLY in
+    // `unevenPeriods` is a different clock. `shown` is what the HOLD (a later poll with no clock: half-time) re-reads, so a
+    // stale `shown` would put the old numeric countdown back on air.
+    let latest: ReturnType<typeof useOverlayClockReading> | null = null;
+    const island = renderIsland(
+      (p: { clock: Clock | undefined }) => {
+        latest = useOverlayClockReading(p.clock, "in_play", 0, () => 0, "down");
+        return null;
+      },
+      { clock: clock as Clock | undefined },
+    );
+    expect(latest!.label, "premise: the plain clock counts down").toBe(spell(PERIOD_SECONDS - 10));
+    island.rerender({ clock: { ...clock, unevenPeriods: true } });
+    expect(latest!.label, "the flagged poll: no countdown").toBeNull();
+    island.rerender({ clock: undefined });
+    expect(latest!.label, "the HOLD keeps the flagged clock, not the plain one it replaced").toBeNull();
   });
 
   it("no clock: nothing at all (the empty case) — null reading, null labels", () => {

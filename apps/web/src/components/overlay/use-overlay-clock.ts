@@ -160,6 +160,7 @@ function sameClock(a: Clock | null, b: Clock | null): boolean {
     a.anchorSeconds === b.anchorSeconds &&
     a.anchorAtWallMs === b.anchorAtWallMs &&
     a.nominalSeconds === b.nominalSeconds &&
+    a.unevenPeriods === b.unevenPeriods &&
     a.running === b.running &&
     sameMatchTime(a.matchTime, b.matchTime)
   );
@@ -204,13 +205,15 @@ function readingOf(clock: Clock, nowMs: number, presentationNowOffsetMs: number,
  * its declared length (`formatClockCapped`: `45+`), or — `down` — the time REMAINING in it: `formatClock` of the seconds
  * left, rounded UP (so the full length reads at the whistle and 0.4 s in, and `0:00` only when the time is up), clamped at
  * `00:00` (by `formatClock` itself, which never spells a negative). A countdown with no declared length has nothing to
- * count down from: `null`, never an invented number.
+ * count down from (or whose length the cfg says is uneven): `null`, never an invented number.
  */
 function labelFromReading(clock: Clock, reading: ClockReading, direction: ClockDirection): string | null {
   if (clock.matchTime !== undefined) return matchClock({ period: reading.period, elapsed: reading.elapsed }, clock.matchTime);
   if (direction === "down") {
     const length = clock.nominalSeconds;
-    if (length === undefined || !Number.isFinite(length)) return null;
+    // Periods of unequal length (`unevenPeriods`): the scalar length may not be this period's, so a countdown from it
+    // would be wrong — read nothing (P17).
+    if (length === undefined || !Number.isFinite(length) || clock.unevenPeriods === true) return null;
     return formatClock(Math.ceil(length - reading.elapsed));
   }
   return formatClockCapped(reading.elapsed, clock.nominalSeconds);

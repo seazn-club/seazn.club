@@ -86,6 +86,27 @@ export function nominalSecondsOf(state: unknown, phase: string): number | undefi
   return minutes === undefined ? undefined : Math.round(minutes * 60);
 }
 
+/**
+ * Groups 1-2 G4a (P17, the countdown's half): true when the cfg's per-label `periodSeconds` gives `phase` a length that
+ * DIFFERS from the scalar `nominalSecondsOf` answers with — the one case the scalar may be wrong. The engine's own
+ * `phaseLengths` lets the override win for periods of unequal length and ignores a uniform map (the required scalar wins),
+ * and the app cannot tell the two apart without the kernel's label lists, so a differing override is read as "this length
+ * may be wrong". The `up` clock keeps counting against the scalar ceiling (a wrong ceiling there only moves where `15+`
+ * appears); a COUNTDOWN reads `null` instead of a wrong number (`use-overlay-clock.ts` `labelFromReading`). An override
+ * equal to the scalar, no override for this label, or no `periodSeconds` at all: the scalar is right, false.
+ */
+export function periodLengthMayDiffer(state: unknown, phase: string): boolean {
+  if (typeof state !== "object" || state === null) return false;
+  const cfg = (state as { cfg?: unknown }).cfg;
+  if (typeof cfg !== "object" || cfg === null) return false;
+  const overrides = (cfg as { periodSeconds?: unknown }).periodSeconds;
+  if (typeof overrides !== "object" || overrides === null) return false;
+  const own = (overrides as Record<string, unknown>)[phase];
+  if (typeof own !== "number" || !Number.isFinite(own) || own <= 0) return false;
+  const scalar = nominalSecondsOf(state, phase);
+  return scalar !== undefined && own !== scalar;
+}
+
 /** A clock event's type, whatever the sport: the pad builds it as `${module.key}.clock` (`pad-host.tsx` `publishClock`),
  *  and `FoldedFixture` names no sport, so the stream is the authority. */
 const CLOCK_SUFFIX = ".clock";
@@ -167,7 +188,14 @@ function clockOf(state: unknown, active: FoldedFixture["active"]): OverlayLiveDa
     if (then < 0 || then > now) return undefined;
     return { ...base, anchorSeconds: 0, running: false };
   }
-  const base = { phase: s.phase, anchorAtWallMs: anchor.recordedAtMs, ...length };
+  // G4a (P17): an unequal-period cfg may make the scalar length wrong; the countdown then reads nothing (see
+  // `periodLengthMayDiffer`). Football (above) is never a countdown and never carries this.
+  const base = {
+    phase: s.phase,
+    anchorAtWallMs: anchor.recordedAtMs,
+    ...length,
+    ...(periodLengthMayDiffer(state, s.phase) ? { unevenPeriods: true as const } : {}),
+  };
   if (anchor.period === s.phase) return { ...base, anchorSeconds: anchor.elapsed, running: anchor.running };
   if (!PLAY_PERIOD.test(s.phase)) return undefined;
   // Only an anchor in an EARLIER period leaves this one standing at its start. One in a later period (a voided
