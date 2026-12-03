@@ -136,7 +136,8 @@ import { GET as tokenRoute } from "@/app/api/v1/public/fixtures/[id]/realtime-to
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { broadcast, publishFixtureUpdate, sponsorsMessage } from "@/lib/realtime";
-import { momentsFor, MOMENT_RULES, sponsorMoments } from "@/lib/overlay-moments";
+import { momentsFor, MOMENT_RULES, sponsorMoments, type OverlayMoment } from "@/lib/overlay-moments";
+import { breakCardMoment } from "@/lib/overlay-break-card";
 import { BATTER_CARD_HOLD_MS, INNINGS_CARD_HOLD_MS, endOfOverSeq } from "@/lib/overlay-end-of-over";
 import { batterCardPosition } from "@/lib/overlay-cricket-cards";
 import { ballGlyphText } from "@/lib/overlay-cricket";
@@ -734,17 +735,19 @@ function expectCutShort(o: Overlay, id: string, holdMs: number, why: string) {
   expect(holdMsOf(o, id), `${why}: ${id} was pulled, so its hold ran short of ${holdMs} ms`).toBeLessThan(holdMs - 4 * AIR_STEP_MS);
 }
 
-/** The moments the moment rules raise for the event at `seq`, over the route's own window (the declared rules, not a typed
- *  count): how many beats the page owes it. */
+/** The moments the page owes the event at `seq`, over the route's own window: the moment rules' (the declared rules, not a typed count)
+ *  and, since the group 1-2 switches (G4b, G5b), the DESIGN's own break card for a whistle or a set / game won (`breakCards` is the
+ *  design's declaration, `[]` for cricket and the legacy bug). A set-winning write therefore brings [SET WON, its break card], the
+ *  rules' moments first and the card last (the queue's own order). */
 const MSG = (key: string): string => key;
-function raisedAt(sportKey: string, data: OverlayLiveData, seq: number): number {
-  return momentsFor(sportKey, data.recent ?? [], 0, MSG, ["HOM", "AWY"]).filter((m) => m.seq === seq).length;
+function owedAt(sportKey: string, data: OverlayLiveData, seq: number): OverlayMoment[] {
+  const rules = momentsFor(sportKey, data.recent ?? [], 0, MSG, ["HOM", "AWY"]).filter((m) => m.seq === seq);
+  const cards = breakCardMoment({ recent: data.recent, baselineSeq: 0, breakCards: designFor(sportKey).breakCards, msg: MSG }).filter((m) => m.seq === seq);
+  return [...rules, ...cards];
 }
-/** The moment ids the rules raise for the event at `seq`: `${seq}:<slot or kind>`. */
-const slabIdsAt = (sportKey: string, data: OverlayLiveData, seq: number): string[] =>
-  momentsFor(sportKey, data.recent ?? [], 0, MSG, ["HOM", "AWY"])
-    .filter((m) => m.seq === seq)
-    .map((m) => `${m.seq}:${m.slot ?? m.kind}`);
+const raisedAt = (sportKey: string, data: OverlayLiveData, seq: number): number => owedAt(sportKey, data, seq).length;
+/** The moment ids the page owes the event at `seq`: `${seq}:<slot or kind>`, the rules' slabs first and the break card last. */
+const slabIdsAt = (sportKey: string, data: OverlayLiveData, seq: number): string[] => owedAt(sportKey, data, seq).map((m) => `${m.seq}:${m.slot ?? m.kind}`);
 
 /** The over card's id seq for the over the answer says is the last closed (innings, over), read off the answer. */
 function lastClosed(data: OverlayLiveData): { over: number; inningsIndex: number; seq: number } {
@@ -1122,8 +1125,11 @@ async function p17a(host: Host, sportKey: string) {
   expect(n1, `${sportKey}: premise: M1's write raises a moment`).toBeGreaterThan(0);
   expect(recentSeqs(lastData()), "M1 is in the window while it is the newest").toContain(m1.seq);
   await o.idle();
-  expect(holdsOf(o), `${sportKey}: M1 held, once per beat it raises`).toHaveLength(n1);
-  const m1Holds = holdsOf(o).length;
+  // M1's OWN moments: `play.first()` walks a set sport to its set point, and the writes on the way may raise breaks of their own (badminton's
+  // interval card at half the target, since G5b), so "everything that aired" is more than M1's.
+  const ofM1 = (e: Entry): boolean => seqOf(e.id) === m1.seq;
+  expect(holdsOf(o, ofM1), `${sportKey}: M1 held, once per beat it raises`).toHaveLength(n1);
+  const m1Holds = holdsOf(o, ofM1).length;
 
   for (let i = 0; i < OVERLAY_RECENT_WINDOW - 1; i++) {
     await play.filler();

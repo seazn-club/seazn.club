@@ -74,8 +74,8 @@ import { insertStreamCode } from "@/server/relay/secret-columns";
 import { rigUser } from "@/server/relay/__tests__/_session-rig";
 import { ensureRelaySecret } from "@/server/overlay/__tests__/_relay-overlay-rig";
 import { PhoneOverlayStage, type OverlayStageProps } from "../../overlay-stage";
-import { SponsorCardView } from "../../sponsor-card";
-import { expandDesigns } from "../../__tests__/_design-tree";
+import { SetSponsor } from "../../designs/set/sponsor-look";
+import { expandDesigns, frameOf } from "../../__tests__/_design-tree";
 import { realPathHarness, type RealPath } from "../../__tests__/_live-harness";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -295,7 +295,10 @@ async function phoneKeyFor(r: Rig): Promise<string> {
   return key;
 }
 
-interface Page { tree(): ReactElement[]; initial: OverlayLiveData; sponsorCard(): ReactElement | null }
+/** `sponsorCard`: the sponsor card on air as the sport's design draws it (volleyball is on the set design since G5b, which draws a break's
+ *  sponsor through its own `SetSponsor`, a child the stage never expands): the card's id read off the frame the core handed the design, and
+ *  the design's own element, whose markup holds the shared `SponsorCardView` in its slot. */
+interface Page { tree(): ReactElement[]; initial: OverlayLiveData; sponsorCard(): { id: string; element: ReactElement } | null }
 /** The phone's page, mounted as its route mounts it: the server render on the phone's door, then the stage on a fake clock. */
 async function mountPhone(r: Rig): Promise<Page> {
   const key = await phoneKeyFor(r);
@@ -325,7 +328,12 @@ async function mountPhone(r: Rig): Promise<Page> {
   return {
     tree: () => island.tree(),
     initial,
-    sponsorCard: () => island.tree().find((e) => e.type === SponsorCardView) ?? null,
+    sponsorCard: () => {
+      const tree = island.tree();
+      const onAir = frameOf(tree)?.onAir;
+      const element = tree.find((e) => e.type === SetSponsor);
+      return onAir?.kind === "sponsor" && element !== undefined ? { id: onAir.card.id, element } : null;
+    },
   };
 }
 /** `sponsors_changed` (the organiser's tick), through the real producer and the fake socket: ONE read. */
@@ -436,14 +444,14 @@ describe.skipIf(!HAS_DB)("R57: the overlay page preloads every on-stream logo, o
     await pumped(scoreEvent(r.auth, r.fixtureId, { expected_seq: started.seq, type: "volleyball.timeout", payload: { by: r.home } } as never));
     await settle();
     let walked = 0;
-    while ((page.sponsorCard()?.props as { card?: { id: string } } | undefined)?.card?.id !== goldId) {
+    while (page.sponsorCard()?.id !== goldId) {
       expect(walked, "premise: the gold card goes on air within 30 s of page time").toBeLessThan(30_000);
       await vi.advanceTimersByTimeAsync(100);
       await settle();
       walked += 100;
       if (walked % 20_000 === 0) await keepPoolOpen();
     }
-    const markup = renderToStaticMarkup(page.sponsorCard()!);
+    const markup = renderToStaticMarkup(page.sponsorCard()!.element);
     expect(markup, "the letter plate").toMatch(/class="ovl-sponsor-mono"[^>]*>R</);
     expect(markup, "no image element").not.toContain("<img");
     expect(tally(requested), "and drawing it asked for nothing").toEqual(once(want));
