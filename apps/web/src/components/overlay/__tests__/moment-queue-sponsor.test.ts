@@ -30,7 +30,7 @@ import {
   type SponsorCard,
 } from "@/lib/sponsor-plan";
 import { INITIAL, momentIdOf, momentQueueReducer as reduce, type MomentQueueState, type QueueAction } from "../moment-queue";
-import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
+import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS, OVERLAY_STALL_MS } from "../moment-timing";
 import type { OverlayClosedOver } from "@/lib/overlay-cricket";
 import { LEGACY_BREAK_ORDER, readOf } from "./_reads";
 
@@ -626,6 +626,7 @@ describe("model — a sponsor never delays, covers or eats a score moment", () =
       sponsorAired: 0,
       scoreAired: 0,
       reoffered: 0,
+      stallSkips: 0,
     };
 
     type Step =
@@ -711,8 +712,17 @@ describe("model — a sponsor never delays, covers or eats a score moment", () =
             }
           }
           // I4 — no score moment is eaten: outside undo and Final's flush, every queued one is still queued or on air.
+          // G10 F1: the ONE other exception — a STALLED page (the slab on air is overdue by more than `OVERLAY_STALL_MS`, so the
+          // page was not running) skips to the latest score moment on its next tick or enqueue. Only then may a queued score moment
+          // go, and one is always left to air (the latest); the skipped ones stay seen, so nothing replays them.
+          const stalledPrev = prev.current !== null && prev.deadline !== null && now - prev.deadline > OVERLAY_STALL_MS;
           if (action.type !== "sync" && action.type !== "flush") {
-            for (const x of prev.queue) if (!isSponsor(x)) expect(s.queue.includes(x) || s.current === x, "eaten").toBe(true);
+            const eaten = prev.queue.filter((x) => !isSponsor(x) && !(s.queue.includes(x) || s.current === x));
+            if (eaten.length > 0) {
+              expect(stalledPrev && (action.type === "tick" || action.type === "enqueue"), "a score moment eaten by anything but a stalled page").toBe(true);
+              expect(s.queue.some((x) => !isSponsor(x)) || (s.current !== null && !isSponsor(s.current)), "a stalled page keeps the latest").toBe(true);
+              counts.stallSkips++;
+            }
           }
           // I5 — a card reaching air waited no longer than the stale cut since it was accepted.
           const promoted = s.current !== null && s.phase === "in" && !(prev.current === s.current && prev.phase === "in");
