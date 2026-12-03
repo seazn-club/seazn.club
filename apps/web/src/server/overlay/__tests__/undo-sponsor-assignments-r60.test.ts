@@ -6,7 +6,8 @@
 // The ledgers are `undo-opens.ts`'s (shared with the page-side rows in `group12-undo-cards.test.tsx`): the last point of a game or a set is
 // recorded to the side that leaves it open, then corrected to the side that closes it. The break the replacement opens is keyed at the
 // ORIGINAL's seq (R56: the root), its kind is the one the engine declares for it, and the plan names the replacement's own seq as the opener
-// (`openedSeq`, cricket's T3 shape) so a page mounted between the two still airs the SPONSOR once.
+// (`openedSeq`, cricket's T3 shape): the datum a page mounted between the two needs to air the SPONSOR once. THIS file proves the plan carries it; the
+// page's own airing of it is driven in `group12-undo-cards.test.tsx` (R60: "the SPONSOR half of the same shape"), not here.
 //
 // Per row, on each host, on a fresh fixture (sponsors on, `busy`, so a minor break takes a card as well):
 //   1. before the Correct: the table holds NO row at the original's seq (the original opened nothing);

@@ -69,6 +69,8 @@ export interface Owed {
   check?: string;
 }
 export const OWED: readonly Owed[] = [
+  { id: "design-markup twin for a suspension ENDED EARLY / the end voided (clock-and-goal)", why: "the harness clock is two days past the ledger, so every suspension has expired and the timer pill is drawn in neither twin: a markup comparison would be vacuous (its 'the event had an effect' guard fails); the timer and strength state across the void is group12-undo-state.test.tsx's summary-level twin", owner: "G5c follow-up" },
+  { id: "the break SPONSOR rows for the MINOR break kinds (tennis changeover, badminton interval, table tennis / volleyball timeout)", why: "the page rows drive the MAJOR kinds, whose sponsor the planner never withholds on its 90 s cooldown; the airing path is kind-independent (`<seq>:sponsor.<kind>`) and the minor kinds' persisted rows are the DB half (undo-sponsor-assignments.test.ts)", owner: "G5c follow-up" },
   { id: "an AIRED-then-undone break sponsor on the compositor (cut_short)", why: "the compositor is the second host; this suite drives the phone and browser pages", owner: "G8 (c)" },
   { id: "tennis toss voided while QUEUED", why: "nothing airs ahead of a pre-match toss, so it can never queue behind anything", owner: "unreachable", check: "the QUEUED timing is unreachable on tennis" },
   { id: "ACE for volleyball, badminton, table tennis", why: "their rally schemas carry no `meta`, so no payload can be an ace", owner: "unreachable", check: "ACE across the group 2 registry" },
@@ -80,7 +82,7 @@ const A = (n: number) => `A-p${n}`;
 /** Monotone per period, and never past the period's length: a counter off the SURVIVING ledger (so a voided event leaves no gap:
  *  the twin that never had it stamps its events the same elapsed time, and the two answers compare equal). */
 export const at = (rig: LedgerRig, period: string) => ({ period, elapsed: 60 + (rig.fold().active as unknown[]).length * 5 });
-const activeCount = (rig: LedgerRig, type: string): number => (rig.fold().active as readonly { type: string }[]).filter((e) => e.type === type).length;
+export const activeCount = (rig: LedgerRig, type: string): number => (rig.fold().active as readonly { type: string }[]).filter((e) => e.type === type).length;
 /** The side that kicks next: the shoot-out alternates home, away, home... over the surviving attempts. */
 const nextSide = (rig: LedgerRig, type: string): string => (activeCount(rig, type) % 2 === 0 ? rig.home : rig.away);
 
@@ -91,8 +93,8 @@ const footballStarted = (cfg?: unknown): LedgerRig => {
   rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
   return rig;
 };
-const fbGoal = (rig: LedgerRig) => rig.add("football.goal", { by: rig.away, scorer: A(4), at: at(rig, "H1") });
-const fbCard = (color: "yellow" | "red") => (rig: LedgerRig) =>
+export const fbGoal = (rig: LedgerRig) => rig.add("football.goal", { by: rig.away, scorer: A(4), at: at(rig, "H1") });
+export const fbCard = (color: "yellow" | "red") => (rig: LedgerRig) =>
   rig.add("football.card", { by: rig.home, person: H(2 + activeCount(rig, "football.card")), color, at: at(rig, "H1") });
 const fbPenalty = (rig: LedgerRig) =>
   rig.add("football.penalty", { by: rig.away, taker: A(9), goalkeeper: H(1), outcome: activeCount(rig, "football.penalty") % 2 === 0 ? "saved" : "missed", at: at(rig, "H1") });
@@ -104,11 +106,11 @@ const footballShootout = (): LedgerRig => {
   rig.add("football.period", { phase: "FT" });
   return rig;
 };
-const fbKick = (rig: LedgerRig) => rig.add("football.shootout.kick", { by: nextSide(rig, "football.shootout.kick"), scored: true });
+export const fbKick = (rig: LedgerRig) => rig.add("football.shootout.kick", { by: nextSide(rig, "football.shootout.kick"), scored: true });
 
 // --- the period sports -------------------------------------------------------------------------------------------------------
-const FIRST = { hockey: "Q1", icehockey: "P1" } as const;
-type Period = keyof typeof FIRST;
+export const FIRST = { hockey: "Q1", icehockey: "P1" } as const;
+export type Period = keyof typeof FIRST;
 const periodStarted = (key: Period): LedgerRig => {
   const rig = key === "hockey" ? newLedger("hockey", { variant: "fih-shootout" }) : newLedger("icehockey", { variant: "iihf" });
   rig.add("core.start", {});
@@ -125,11 +127,11 @@ const periodShootout = (key: Period): LedgerRig => {
   }
   throw new Error(`premise: ${key} never reached its shoot-out`);
 };
-const periodGoal = (key: Period) => (rig: LedgerRig) =>
+export const periodGoal = (key: Period) => (rig: LedgerRig) =>
   key === "hockey"
     ? rig.add("hockey.goal", { by: rig.away, person: A(4), kind: "fg", at: at(rig, FIRST[key]) })
     : rig.add("icehockey.goal", { by: rig.away, person: A(4), at: at(rig, FIRST[key]) });
-const periodSuspension = (key: Period) => (rig: LedgerRig) => {
+export const periodSuspension = (key: Period) => (rig: LedgerRig) => {
   const person = A(3 + activeCount(rig, `${key}.suspension.start`));
   return key === "hockey"
     ? rig.add("hockey.suspension.start", { by: rig.away, person, class: "green", at: at(rig, FIRST[key]) })
@@ -139,7 +141,7 @@ const periodSetPiece = (key: Period) => (rig: LedgerRig) =>
   key === "hockey"
     ? rig.add("hockey.set_piece", { by: rig.home, person: H(7), kind: "pc", outcome: "scored", at: at(rig, FIRST[key]) })
     : rig.add("icehockey.set_piece", { by: rig.home, person: H(7), kind: "ps", outcome: "saved", at: at(rig, FIRST[key]) });
-const periodAttempt = (key: Period) => (rig: LedgerRig) => {
+export const periodAttempt = (key: Period) => (rig: LedgerRig) => {
   const type = `${key}.shootout.attempt`;
   const by = nextSide(rig, type);
   return rig.add(type, { by, person: by === rig.home ? H(5 + activeCount(rig, type)) : A(5 + activeCount(rig, type)), scored: true });
