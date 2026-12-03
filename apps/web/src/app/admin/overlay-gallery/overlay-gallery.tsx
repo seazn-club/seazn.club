@@ -60,6 +60,7 @@ const CARD_LABEL: Readonly<Record<GalleryCardKind, string>> = {
   "batter-card": "admin.overlayGallery.card.batterCard",
   "innings-card": "admin.overlayGallery.card.inningsCard",
   toss: "admin.overlayGallery.card.toss",
+  "break-card": "admin.overlayGallery.card.breakCard",
 };
 
 const FRAME_LABEL: Readonly<Record<GalleryFrame, string>> = {
@@ -91,6 +92,7 @@ function cellData(
       msg,
       sideNames: [props.sides[0].name, props.sides[1].name],
       overCard: designFor(cell.sportKey).overCard,
+      breakCards: designFor(cell.sportKey).breakCards,
     });
     if (moment === null) throw new Error(`overlay gallery: sample ${sample.id} raises no card`);
     return { snapshot, moment };

@@ -392,7 +392,7 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
     for (const sample of GALLERY_CARD_SAMPLES) {
       const snapshot = cards[sample.id];
       expect(snapshot, `${sample.id}: no snapshot`).toBeDefined();
-      const moment = galleryCardMoment(sample, snapshot!, { msg, sideNames, overCard: designFor(sample.sportKey).overCard });
+      const moment = galleryCardMoment(sample, snapshot!, { msg, sideNames, overCard: designFor(sample.sportKey).overCard, breakCards: designFor(sample.sportKey).breakCards });
       expect(moment, `${sample.id}: its producer raised nothing`).not.toBeNull();
       expect(onAirKindOf(moment!), sample.id).toBe(sample.kind);
       raised++;
@@ -414,6 +414,15 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
         expect(snapshot.cricketToss, `${sample.id}: the toss is recorded`).toBeTruthy();
         expect(snapshot.scoringStarted, `${sample.id}: no ball bowled yet`).toBe(false);
         expect(snapshot.status, sample.id).toBe("in_play");
+      } else if (sample.state === "break") {
+        // G4b: the match at its FIRST break its design cards — an engine break open on the wire, in play, and the window holds the
+        // whistle that opened a carded kind (the producer raising the card is asserted above; here the OTHER half of the state).
+        expect(snapshot.intermission, `${sample.id}: the engine's break is open`).toBeTruthy();
+        expect(snapshot.status, sample.id).toBe("in_play");
+        const opened = (snapshot.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);
+        expect(opened.some((k) => designFor(sample.sportKey).breakCards.includes(k)), `${sample.id}: the window opened a carded break (${opened.join(",")})`).toBe(true);
+        // The FIRST such break: the walk is cut at the earliest prefix that shows it, so it holds exactly one carded opening.
+        expect(opened.filter((k) => designFor(sample.sportKey).breakCards.includes(k)), `${sample.id}: the first carded break only`).toHaveLength(1);
       } else {
         expect(snapshot.cricketInningsBreak, `${sample.id}: the interval between innings`).toBeTruthy();
         expect(snapshot.cricketLive ?? null, `${sample.id}: nobody at the crease at the break`).toBeNull();
@@ -424,9 +433,9 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
     expect(checked, "anti-vacuity").toBe(GALLERY_CARD_SAMPLES.length);
     // The states are distinct: no two samples share a snapshot by accident (a toss that is the live frame proves nothing).
     const states = new Set(GALLERY_CARD_SAMPLES.map((s) => s.state));
-    expect(states.size, "premise: the samples cover three different states").toBe(3);
+    expect(states.size, "premise: the samples cover four different states").toBe(4);
     const frames = [...states].map((st) => JSON.stringify(cards[GALLERY_CARD_SAMPLES.find((s) => s.state === st)!.id]));
-    expect(new Set(frames).size).toBe(3);
+    expect(new Set(frames).size).toBe(4);
   });
 
   it("the live and ended samples of every sport carry no innings break — the break is its own state, never a leak into them", () => {
@@ -487,7 +496,7 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
           if (/never reaches the/.test(String(e))) continue; // the walk never shows the state: the stage cannot raise this card here
           throw e;
         }
-        const moment = galleryCardMoment(probe, snapshot, { msg, sideNames, overCard: designFor(sport).overCard });
+        const moment = galleryCardMoment(probe, snapshot, { msg, sideNames, overCard: designFor(sport).overCard, breakCards: designFor(sport).breakCards });
         if (moment === null) continue;
         raisable++;
         expect(
@@ -524,15 +533,15 @@ describe("gallerySnapshots(now, sportKeys): the walk narrows to the named sports
 // WBR I2 + m5: the Overlay preview card's states. The gallery's three plus ABANDONED (the Stream ended chip draws a state every
 // host can reach: on a phone or a browser source `final` is only ever reached once the match is DECIDED or ABANDONED, mock cms29c01
 // section 5), and cricket's Result sample closes its first innings on a WHOLE over so the N.0 path is on the card.
-describe("galleryPreviewStates — the card's four states, in every overlay sport", () => {
+describe("galleryPreviewStates — the card's five states, in every overlay sport", () => {
   const NOW = 1_800_000_000_000;
   const states = galleryPreviewStates(NOW);
 
-  it("every overlay sport carries warming, live, ended AND abandoned, each the state it names (counted)", () => {
+  it("every overlay sport carries warming, live, ended, abandoned AND break, each the state it names (counted)", () => {
     let checked = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const s = states[sport];
-      expect(Object.keys(s ?? {}).sort(), sport).toEqual(["abandoned", "ended", "live", "warming"]);
+      expect(Object.keys(s ?? {}).sort(), sport).toEqual(["abandoned", "break", "ended", "live", "warming"]);
       const abandoned = s!.abandoned;
       const model = modelOf(sport, abandoned);
       // The model's own reading (the card layer's authority): an ENDED fixture with NO verdict. It is not "decided" - a decided one

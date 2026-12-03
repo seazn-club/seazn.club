@@ -11,6 +11,7 @@
 // `draws`, no toss under a match card, the delay — are not applied here either; the matrix applies `draws` itself. A
 // producer that raises nothing returns null and the caller refuses by name: a blank cell would read as a design defect.
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import { breakCardMoment } from "@/lib/overlay-break-card";
 import { BATTER_CARD_BASELINE_NONE, batterCardMoment, inningsCardMoment } from "@/lib/overlay-cricket-cards";
 import { CLOSED_OVER_BASELINE_NONE, endOfOverMoment } from "@/lib/overlay-end-of-over";
 import type { OverlayMoment } from "@/lib/overlay-moments";
@@ -25,6 +26,8 @@ export interface CardMomentInput {
   sideNames: readonly [string, string];
   /** The design's over-card beat (`SportDesign.overCard`): the first beat is the card. */
   overCard: { holdMs: number; beats: 1 | 2 };
+  /** The design's carded break kinds (`SportDesign.breakCards`): the break card's producer raises only these. */
+  breakCards: readonly string[];
 }
 
 export function galleryCardMoment(sample: CardSample, snapshot: OverlayLiveData, i: CardMomentInput): OverlayMoment | null {
@@ -37,6 +40,9 @@ export function galleryCardMoment(sample: CardSample, snapshot: OverlayLiveData,
       return batterCardMoment({ live: snapshot.cricketLive, baseline: BATTER_CARD_BASELINE_NONE, msg: i.msg });
     case "innings-card":
       return inningsCardMoment({ brk: snapshot.cricketInningsBreak, baselineSeq: 0, atMount: null, msg: i.msg });
+    case "break-card":
+      // The FIRST carded break the window holds: a cell is one card, and the first is the one a page open at that whistle airs.
+      return breakCardMoment({ recent: snapshot.recent, baselineSeq: 0, breakCards: i.breakCards, msg: i.msg })[0] ?? null;
     case "toss":
       return tossMoment({ toss: overlayTossOf(snapshot), sideNames: i.sideNames, scoringStarted: snapshot.scoringStarted === true, msg: i.msg });
   }

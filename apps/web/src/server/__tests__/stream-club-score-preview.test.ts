@@ -4,6 +4,7 @@
 //
 // Real gallery snapshots (the engine folds); only the failure is injected, at the one external call (`captureError`).
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { designFor } from "@/components/overlay/designs";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 
@@ -15,22 +16,27 @@ import { CLUB_PREVIEW_SPONSORS, forgetPreviewStatesMemo, previewStatesOf } from 
 beforeEach(() => { reported.length = 0; forgetPreviewStatesMemo(); });
 
 describe("previewStatesOf", () => {
-  it("every overlay sport yields its four real states (the gallery's three and an abandoned one), and a sport the overlay cannot render yields the scheduled card in all four — reported, not thrown", () => {
+  it("every overlay sport yields its five real states (the gallery's three, an abandoned one and the first carded break), and a sport the overlay cannot render yields the scheduled card in all five — reported, not thrown", () => {
     let checked = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const states = previewStatesOf(sport, "org-1");
-      expect(Object.keys(states).sort(), sport).toEqual(["abandoned", "ended", "live", "warming"]);
+      expect(Object.keys(states).sort(), sport).toEqual(["abandoned", "break", "ended", "live", "warming"]);
       expect(states.live.status, sport).toBe("in_play");
       expect(states.warming.status, sport).toBe("scheduled");
       expect(states.ended.status, sport).toBe("decided");
       expect(states.abandoned.status, sport).toBe("abandoned");
+      // The break state: in play, and for a sport whose design cards a break (G4b) the engine's break is open on the wire; for any other
+      // sport it is the live state itself (nothing to card).
+      expect(states.break.status, sport).toBe("in_play");
+      if (designFor(sport).breakCards.length > 0) expect(states.break.intermission, `${sport}: the carded break is open`).toBeTruthy();
+      else expect(states.break, `${sport}: no carded break: the live state`).toEqual(states.live);
       checked++;
     }
     expect(reported, "no real sport is reported").toHaveLength(0);
     expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
     expect(checked).toBeGreaterThan(0);
     const unknown = previewStatesOf("zz_not_an_overlay_sport", "org-9");
-    expect(Object.values(unknown).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled", "scheduled"]);
+    expect(Object.values(unknown).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled", "scheduled", "scheduled"]);
     expect(unknown.live.summary).toBeNull();
     expect(reported).toHaveLength(1);
     expect(reported[0]![1]).toMatchObject({ orgId: "org-9", route: "streaming.club_score_preview", extra: { sport: "zz_not_an_overlay_sport" } });

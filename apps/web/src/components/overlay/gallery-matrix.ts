@@ -23,13 +23,14 @@ export type GalleryDesign = { id: string; draws: SportDesign["draws"] };
 
 /** Per-sport overlay T8: the break and opener cards a design can draw — the `OnAirItem` kinds that are neither a slab nor a
  *  sponsor. A card cell draws one of them through the REAL producer (`endOfOverMoment`, `batterCardMoment`,
- *  `inningsCardMoment`, `tossMoment`), over the snapshot state that producer reads. */
-export const GALLERY_CARD_KINDS = ["over-card", "batter-card", "innings-card", "toss"] as const satisfies readonly OnAirItem["kind"][];
+ *  `inningsCardMoment`, `tossMoment`, and since groups 1-2 G4b `breakCardMoment`), over the snapshot state that producer reads. */
+export const GALLERY_CARD_KINDS = ["over-card", "batter-card", "innings-card", "toss", "break-card"] as const satisfies readonly OnAirItem["kind"][];
 export type GalleryCardKind = (typeof GALLERY_CARD_KINDS)[number];
 
 /** The match state a card's producer reads: `live` is the sport's live sample; `toss` is the match with its toss recorded
- *  and no ball bowled; `innings-break` is the interval between innings (`gallery-snapshots.ts` `galleryCardSnapshots`). */
-export type GalleryCardState = "live" | "toss" | "innings-break";
+ *  and no ball bowled; `innings-break` is the interval between innings; `break` is the match at its FIRST break its design
+ *  cards (half-time, the end of a quarter or a period) — `gallery-snapshots.ts` `galleryCardSnapshots`. */
+export type GalleryCardState = "live" | "toss" | "innings-break" | "break";
 
 export interface CardSample {
   id: string;
@@ -38,23 +39,29 @@ export interface CardSample {
   state: GalleryCardState;
 }
 
-/** Cricket's four cards, one sample each. A cell exists only where the sport's design DRAWS the kind (`SportDesign.draws`),
+/** Cricket's four cards and the group 1 sports' break card, one sample each. A cell exists only where the sport's design DRAWS the kind (`SportDesign.draws`),
  *  so a sport's next design that leaves one out gets no cell for it, never a blank one. */
 export const GALLERY_CARD_SAMPLES: readonly CardSample[] = [
   { id: "cricket-over-card", sportKey: "cricket", kind: "over-card", state: "live" },
   { id: "cricket-batter-card", sportKey: "cricket", kind: "batter-card", state: "live" },
   { id: "cricket-innings-card", sportKey: "cricket", kind: "innings-card", state: "innings-break" },
   { id: "cricket-toss", sportKey: "cricket", kind: "toss", state: "toss" },
+  // Groups 1-2 G4b: the break card of the clock-and-goal design's three sports, one sample each, at the sport's first carded break.
+  // G7 owes the rest of the matrix for them (every carded kind, every locale, long names, the shoot-out break).
+  { id: "football-break-card", sportKey: "football", kind: "break-card", state: "break" },
+  { id: "hockey-break-card", sportKey: "hockey", kind: "break-card", state: "break" },
+  { id: "icehockey-break-card", sportKey: "icehockey", kind: "break-card", state: "break" },
 ];
 
 export type GallerySnapshotKind = "warming" | "live" | "ended";
 export const GALLERY_SNAPSHOT_KINDS: readonly GallerySnapshotKind[] = ["warming", "live", "ended"];
 
-/** The states the Overlay preview card draws (WBR I2): the gallery's three plus an ABANDONED fixture. The gallery's own cells stay
+/** The states the Overlay preview card draws (WBR I2): the gallery's three plus an ABANDONED fixture and (groups 1-2 G4b) the match at
+ *  its first carded BREAK — the picture the Break chip's break card is drawn over; for a sport whose design cards no break it is the live state, unused. The gallery's own cells stay
  *  on `GallerySnapshotKind` — a phone or a browser source reaches `final` only for a match that is decided or abandoned, so the
  *  card's Stream ended chip needs the second of those, and no gallery cell does. */
-export type PreviewStateKind = GallerySnapshotKind | "abandoned";
-export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAPSHOT_KINDS, "abandoned"];
+export type PreviewStateKind = GallerySnapshotKind | "abandoned" | "break";
+export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAPSHOT_KINDS, "abandoned", "break"];
 
 export interface MomentSample {
   id: string;

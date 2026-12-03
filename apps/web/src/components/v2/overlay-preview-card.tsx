@@ -34,6 +34,7 @@ import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-mot
 import Link from "@/components/ui/console-link";
 import { t } from "@/lib/i18n-runtime";
 import type { MessageKey } from "@/lib/messages";
+import { BREAK_CARD_HOLD_MS, breakCardMoment } from "@/lib/overlay-break-card";
 import { CLOSED_OVER_BASELINE_NONE, endOfOverMoment } from "@/lib/overlay-end-of-over";
 import type { OverlayMsg, OverlaySideInput } from "@/lib/overlay-model";
 import type { OverlayMoment } from "@/lib/overlay-moments";
@@ -136,9 +137,10 @@ function useBoxWidth(): [(el: HTMLElement | null) => (() => void) | undefined, n
   return [ref, w];
 }
 
-/** One item of a break, as the stage draws it: the over card (a pinned moment) or the sponsor (a pinned plan). */
+/** One item of a break, as the stage draws it: the over card or the break card (a pinned moment) or the sponsor (a pinned plan). */
 type BreakStep =
   | { kind: "over-card"; moment: OverlayMoment; holdMs: number }
+  | { kind: "break-card"; moment: OverlayMoment; holdMs: number }
   | { kind: "sponsor"; plan: NonNullable<SponsorPlan>; cardId: string; holdMs: number };
 
 /** The break's sponsor: the first on-stream card that is NOT the title sponsor — the title already rides every chip as its
@@ -153,6 +155,8 @@ export function breakSponsorOf(cards: readonly SponsorCard[]): SponsorCard | nul
 function breakStepsOf(args: {
   sportKey: string;
   live: OverlayLiveData;
+  /** The match at its first carded break (`PreviewStateKind` "break"): the window the break card's producer reads. */
+  breakLive: OverlayLiveData;
   sponsors: readonly SponsorCard[];
   msg: OverlayMsg;
 }): BreakStep[] {
@@ -169,6 +173,11 @@ function breakStepsOf(args: {
         beats: design.overCard.beats,
       })?.[0];
       if (moment !== undefined) out.push({ kind, moment, holdMs: design.overCard.holdMs });
+    } else if (kind === "break-card") {
+      // Groups 1-2 G4b: the break card of the clock-and-goal design, from the REAL producer over the window of the match at its first
+      // carded break. A design that cards no break (`breakCards` empty) raises none; a sport whose break state is its live one holds none.
+      const moment = breakCardMoment({ recent: args.breakLive.recent, baselineSeq: 0, breakCards: design.breakCards, msg: args.msg })[0];
+      if (moment !== undefined) out.push({ kind, moment, holdMs: moment.holdMs ?? BREAK_CARD_HOLD_MS });
     } else if (kind === "sponsor" && card !== null) {
       // The planner's own airing for this card, in the look its tier gives (`SPONSOR_STYLE_BY_TIER`); the plan then carries
       // the REAL cards, so the card draws in its own tier's look and the title lockup rides it as on air.
@@ -212,8 +221,8 @@ export function OverlayPreviewCard(p: OverlayPreviewCardProps) {
   const chipAt = PREVIEW_CHIPS.findIndex((c) => c.id === chip);
   const live = p.states.live;
   const steps = useMemo(
-    () => breakStepsOf({ sportKey: p.sportKey, live, sponsors: p.sponsors, msg: overlayMsg }),
-    [p.sportKey, live, p.sponsors, overlayMsg],
+    () => breakStepsOf({ sportKey: p.sportKey, live, breakLive: p.states.break, sponsors: p.sponsors, msg: overlayMsg }),
+    [p.sportKey, live, p.states.break, p.sponsors, overlayMsg],
   );
   // The plan every non-sponsor frame carries: the cards, no airing — what a real stream's snapshot holds between breaks, so
   // the title lockup is on and the scenes' carousel has its cards. With nobody on stream there is no plan at all.
@@ -221,13 +230,16 @@ export function OverlayPreviewCard(p: OverlayPreviewCardProps) {
     () => (p.sponsors.length === 0 ? null : gallerySponsorPlan(null, p.sponsors[0]!.id, p.sponsors)),
     [p.sponsors],
   );
-  const snapshot = useMemo<OverlayLiveData>(() => {
-    const base = p.states[def.state];
-    return carousel === null ? base : { ...base, sponsorPlan: carousel };
-  }, [p.states, def.state, carousel]);
-
   // Break: one item at a time, each for its declared hold, looping; reduced motion holds the first.
   const current = chip === "break" && steps.length > 0 ? steps[step % steps.length]! : null;
+  // The break card is drawn over the match AT its break (the engine's own half-time / end of a quarter, with its clock word and
+  // score); every other item, and every other chip, over the chip's own state.
+  const stateOf = current?.kind === "break-card" ? "break" : def.state;
+  const baseState = p.states[stateOf];
+  const snapshot = useMemo<OverlayLiveData>(
+    () => (carousel === null ? baseState : { ...baseState, sponsorPlan: carousel }),
+    [baseState, carousel],
+  );
   useEffect(() => {
     if (chip !== "break" || steps.length < 2 || reduced) return;
     const at = steps[step % steps.length]!;
@@ -297,7 +309,7 @@ export function OverlayPreviewCard(p: OverlayPreviewCardProps) {
           decidedTemplates={decidedOutcomeTemplates(msg, p.sportKey)}
           host={p.host}
           frameWidth={boxW ?? FRAME_FALLBACK_W_PX}
-          {...(current?.kind === "over-card" ? { moment: current.moment } : {})}
+          {...(current?.kind === "over-card" || current?.kind === "break-card" ? { moment: current.moment } : {})}
           {...(current?.kind === "sponsor" ? { sponsor: { plan: current.plan, cardId: current.cardId } } : {})}
         />
       </div>

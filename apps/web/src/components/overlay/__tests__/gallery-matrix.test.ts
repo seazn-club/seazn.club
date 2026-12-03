@@ -430,12 +430,29 @@ describe("T8 — design × sport × scene × state", () => {
     expect(checked, "anti-vacuity").toBe(builtinModules.length);
   });
 
+  it("the clock-and-goal design's three sports each get ONE break-card cell (G4b), and no other sport does", () => {
+    const cells = galleryCells(designFor, []).filter((c) => c.cardSampleId !== null && c.cardSampleId.endsWith("-break-card"));
+    const sports = cells.map((c) => c.sportKey).sort();
+    // The expected sports are the designs' own declaration: every sport whose design draws a break card.
+    const drawing = builtinModules.map((m) => m.key).filter((key) => designFor(key).draws.includes("break-card")).sort();
+    expect(drawing, "premise: football, hockey and ice hockey draw break cards").toEqual(["football", "hockey", "icehockey"]);
+    expect(sports).toEqual(drawing);
+    for (const cell of cells) {
+      expect(cell.designId, cell.key).toBe(designFor(cell.sportKey).id);
+      expect(cell.scene, `${cell.key}: over the live scene`).toBe("live");
+    }
+    console.log(`break-card cells: ${cells.length}`);
+    expect(cells.length, "anti-vacuity").toBe(3);
+  });
+
   it("cricket cells include over card, batter card, innings card, toss, each sponsor style and each match-screen case", () => {
     const cells = galleryCells(designFor, []).filter((c) => c.sportKey === "cricket");
     expect(cells.length, "anti-vacuity: cricket has cells").toBeGreaterThan(0);
     // The cards: one cell per card the cricket design DRAWS (its own declaration), named by the sample's kind.
+    // Every card kind but the break card (the clock-and-goal design's, groups 1-2 G4b: cricket's design does not draw it).
+    const cricketKinds = GALLERY_CARD_KINDS.filter((kind) => kind !== "break-card");
     const drawn = GALLERY_CARD_KINDS.filter((kind) => designFor("cricket").draws.includes(kind));
-    expect(drawn, "premise: cricket's design draws every card").toEqual([...GALLERY_CARD_KINDS]);
+    expect(drawn, "premise: cricket's design draws every card but the break card").toEqual([...cricketKinds]);
     for (const kind of drawn) {
       const sample = GALLERY_CARD_SAMPLES.find((s) => s.sportKey === "cricket" && s.kind === kind);
       expect(sample, `a card sample for cricket's ${kind}`).toBeDefined();

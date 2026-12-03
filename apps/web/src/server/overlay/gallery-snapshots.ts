@@ -13,6 +13,8 @@ import { resolvePositions, type AnySportModule, type PositionCatalog } from "@se
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
+import { designFor } from "@/components/overlay/designs";
+import { breakCardMoment } from "@/lib/overlay-break-card";
 import {
   GALLERY_CARD_SAMPLES,
   GALLERY_RESULT_VARIANT_SPORTS,
@@ -28,7 +30,7 @@ import { nextStatus } from "@/server/engine-db/append-event";
 import { buildOverlayRecent, nameCricketBundle, overlayCricketBundleIds, replayDerived } from "./recent";
 import { wireScoringStarted } from "@/lib/overlay-toss";
 import { projectOverlayLiveData } from "./project";
-import { group1FoldOf, group1WireOf } from "./clock-sport";
+import { group1FoldOf, group1WireOf, periodPlanOf } from "./clock-sport";
 
 /** The two sides every gallery cell shows. The second name is 43 characters: a realistic long club name is what
  *  exposed the `truncate`/`min-w-0` defect (AGENTS.md, the phone composition), so the gallery always carries one. */
@@ -393,9 +395,35 @@ export function galleryPreviewStates(
       refuseUnless(whole.derivedStatus === "decided", `${sportKey}'s whole-over sample folds to ${whole.derivedStatus}`);
       ended = whole.data;
     }
-    out[sportKey] = { ...three, ended, abandoned: abandoned.data };
+    // The Break chip's break-card picture: the match at its first carded break; a design that cards none has no such picture, so the
+    // state is the live one (the preview card draws no break-card step for it — `breakStepsOf`).
+    out[sportKey] = { ...three, ended, abandoned: abandoned.data, break: firstCardedBreakOf(sample, now) ?? three.live };
   }
   return out;
+}
+
+/** The match at the FIRST break its design cards: the earliest prefix of the seeded walk whose recent window holds a break the design's
+ *  `breakCards` names, judged by the card's OWN producer (`breakCardMoment`) over the real window — never a hand-set field. Null when the
+ *  design cards no break or the walk never opens one (the caller refuses by name). A card drawn from the wrong state would read as a
+ *  design defect. */
+function firstCardedBreakOf(sample: Sample, now: number): OverlayLiveData | null {
+  const breakCards = designFor(sample.sportKey).breakCards;
+  if (breakCards.length === 0) return null;
+  // A real match's scorer starts the clock before the whistle: the replay opens the interval (the bug's HT / END Q1 cell) only when the
+  // ledger BEFORE the break held a `.clock` event (`stepIntermission`, C10) and the seeded walk holds none, so the clock is started at
+  // the plan's first period right after the match starts — the same event the scorer's pad writes.
+  const clockType = `${sample.sportKey}.clock`;
+  const firstPeriod = periodPlanOf(sample.module, sample.cfg)?.[0];
+  const hasClock = (sample.module.eventSchemas as Record<string, unknown> | undefined)?.[clockType] !== undefined && firstPeriod !== undefined;
+  for (let n = 1; n < sample.played.length; n++) {
+    const played = sample.played.slice(0, n).map(({ type, payload }) => ({ type, payload }));
+    const at = played[0]?.type === "core.start" ? 1 : 0; // the engine refuses a clock before the match has started
+    const prefix = hasClock ? [...played.slice(0, at), { type: clockType, payload: { at: { period: firstPeriod, elapsed: 0 }, running: true } }, ...played.slice(at)] : played;
+    const made = project(sample, stamp(prefix, now));
+    if (made.derivedStatus !== "in_play") continue;
+    if (breakCardMoment({ recent: made.data.recent, baselineSeq: 0, breakCards, msg: (key) => key }).length > 0) return made.data;
+  }
+  return null;
 }
 
 /**
@@ -422,6 +450,12 @@ export function galleryCardSnapshots(
     }
     if (card.state === "live") {
       out[card.id] = project(sample, stamp(withHeldClock(sample, livePrefix(sample)), now)).data;
+      continue;
+    }
+    if (card.state === "break") {
+      const brk = firstCardedBreakOf(sample, now);
+      if (brk === null) throw new Error(`overlay gallery: ${card.sportKey}'s walk never reaches the ${card.state} state for ${card.id}`);
+      out[card.id] = brk;
       continue;
     }
     // A toss card airs over a match that has STARTED (a scheduled fixture shows the warming card, which owns the canvas and

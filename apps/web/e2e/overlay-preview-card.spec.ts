@@ -16,15 +16,19 @@ import { fileURLToPath } from "node:url";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, seedRosteredFixture, withDb } from "./helpers";
 import { seedOverlayFixture, signInAs, type OverlayRig } from "./overlay-kit";
-import { designFor } from "../src/components/overlay/designs";
+import { LEGACY_BUG_DESIGN, designFor } from "../src/components/overlay/designs";
 import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
 
 test.describe.configure({ mode: "serial" });
 
-/** The design a sport's frame DRAWS, from the engine's own table: cricket's own, or the shared bug. Not `data-design`: every design's
- *  id reads "default" (the registry is keyed by sport), so that attribute cannot tell the two apart (overlay-gallery.spec.ts, same note). */
-type DrawnDesign = "bug" | "cricket";
-const drawnDesignOf = (sport: string): DrawnDesign => (designFor(sport) === CRICKET_DESIGN ? "cricket" : "bug");
+/** The design a sport's frame DRAWS, from the engine's own table: cricket's own, the clock-and-goal design (football, hockey, ice hockey
+ *  since groups 1-2 G4b), or the legacy bug. Not `data-design`: every design's id reads "default" (the registry is keyed by sport), so
+ *  that attribute cannot tell them apart (overlay-gallery.spec.ts, same note). */
+type DrawnDesign = "bug" | "cricket" | "clock-goal";
+const drawnDesignOf = (sport: string): DrawnDesign =>
+  designFor(sport) === CRICKET_DESIGN ? "cricket" : designFor(sport) === LEGACY_BUG_DESIGN ? "bug" : "clock-goal";
+/** Each design's own root, by testid. */
+const ROOT_OF: Readonly<Record<DrawnDesign, string>> = { bug: "ovl-template", cricket: "cricket-design", "clock-goal": "ovl-design-clock-goal" };
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const EN_UI = JSON.parse(read("../src/dictionaries/en/ui.json")) as Record<string, string>;
@@ -252,14 +256,15 @@ test.describe("the Overlay preview card", () => {
         // table says this sport draws — never `data-design`, which reads "default" for both.
         const sportKey = (await sport.getAttribute("data-testid"))!.replace("club-score-sport-", "");
         const expected = drawnDesignOf(sportKey);
-        const [own, shared] = expected === "cricket" ? (["cricket-design", "ovl-template"] as const) : (["ovl-template", "cricket-design"] as const);
-        await expect(frame.getByTestId(own), `${sportKey}: draws ${expected}'s own design`).toHaveCount(1);
-        await expect(frame.getByTestId(shared), `${sportKey}: and not the other one's`).toHaveCount(0);
+        await expect(frame.getByTestId(ROOT_OF[expected]), `${sportKey}: draws ${expected}'s own design`).toHaveCount(1);
+        for (const other of (Object.keys(ROOT_OF) as DrawnDesign[]).filter((d) => d !== expected)) {
+          await expect(frame.getByTestId(ROOT_OF[other]), `${sportKey}: and not ${other}'s`).toHaveCount(0);
+        }
         designs.add(expected);
         walked++;
       }
       expect(walked, "every sport walked").toBe(count);
-      expect(designs.size, `${count} sports, ${designs.size} designs: cricket draws its own, hockey the shared one`).toBeGreaterThanOrEqual(2);
+      expect(designs.size, `${count} sports, ${designs.size} designs: cricket draws its own, hockey the clock-and-goal one`).toBeGreaterThanOrEqual(2);
       await expectNoHorizontalScroll(page);
     } finally {
       await close();

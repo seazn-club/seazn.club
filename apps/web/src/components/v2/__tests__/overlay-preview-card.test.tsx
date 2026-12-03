@@ -28,6 +28,7 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { t } from "@/lib/i18n-runtime";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
+import { BREAK_CARD_HOLD_MS } from "@/lib/overlay-break-card";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { Dict } from "@/lib/i18n-constants";
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type SponsorCard } from "@/lib/sponsor-plan";
@@ -447,26 +448,56 @@ describe("Break", () => {
 
   it("each sport's break draws the items its design declares, in its order, each real: a sweep", () => {
     let checked = 0;
+    let breakCards = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const design = designFor(sport);
       const i = island(sport);
       pick(i, "break");
       const p = stageProps(i);
-      // What a break CAN show for this sport: the over card only when the sport's live state closed an over, the sponsor
-      // while a card is on stream. The first item on air is the first of the design's order that has something to show.
+      // What a break CAN show for this sport: the break card where the design draws one (G4b: football, hockey, ice hockey — and
+      // the engine's break state really opened a carded kind), the over card only when the sport's live state closed an over, the
+      // sponsor while a card is on stream. The first item on air is the first of the design's order that has something to show.
       const hasOver = statesOf(sport).live.lastClosedOver != null;
-      const first = design.breakOrder.find((k) => (k === "over-card" && hasOver) || k === "sponsor");
+      const opened = (statesOf(sport).break.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);
+      const hasBreakCard = design.draws.includes("break-card") && opened.some((k) => design.breakCards.includes(k));
+      const first = design.breakOrder.find((k) => (k === "break-card" && hasBreakCard) || (k === "over-card" && hasOver) || k === "sponsor");
       expect(first, `${sport}: the design offers something at a break`).toBeDefined();
-      if (first === "over-card") expect(p.moment?.graphic, `${sport}`).toBe("endOfOver");
+      if (first === "break-card") {
+        expect(p.moment?.graphic, `${sport}`).toBe("breakCard");
+        // The card is drawn over the match AT its break: the snapshot is the break state's (the engine's break open on the wire).
+        expect(p.snapshot.intermission, `${sport}: the break card's frame holds the engine's open break`).toBeTruthy();
+        breakCards++;
+      } else if (first === "over-card") expect(p.moment?.graphic, `${sport}`).toBe("endOfOver");
       else expect(p.sponsor?.cardId, `${sport}`).toBe(breakSponsorOf(CLUB_PREVIEW_SPONSORS)!.id);
       expect(p.moment !== undefined && p.sponsor !== undefined, `${sport}: never two`).toBe(false);
       checked++;
     }
-    console.log(`sports whose break was checked: ${checked}`);
+    console.log(`sports whose break was checked: ${checked} (${breakCards} open on a break card)`);
     expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
+    expect(breakCards, "football, hockey and ice hockey open on their break card").toBe(["football", "hockey", "icehockey"].length);
   });
 
-  it("the empty case: nobody on stream → the break draws the over card alone (cricket) and nothing extra elsewhere", async () => {
+  it("a break-card sport's break steps break card -> sponsor -> break card, each for its own hold, and never two at once", async () => {
+    vi.useFakeTimers();
+    let checked = 0;
+    for (const sport of ["football", "hockey", "icehockey"]) {
+      const i = island(sport);
+      pick(i, "break");
+      expect(stageProps(i).moment?.graphic, `${sport}: the break card first`).toBe("breakCard");
+      expect(stageProps(i).sponsor, `${sport}: no sponsor beside the break card`).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(BREAK_CARD_HOLD_MS - 1);
+      expect(stageProps(i).moment?.graphic, `${sport}: still the card just before its hold ends`).toBe("breakCard");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stageProps(i).sponsor?.cardId, `${sport}: the sponsor after the card`).toBe(breakSponsorOf(CLUB_PREVIEW_SPONSORS)!.id);
+      expect(stageProps(i).moment, `${sport}: no card beside the sponsor`).toBeUndefined();
+      // The sponsor draws on the LIVE frame, not the break's (the card's window is the break state's alone).
+      expect(stageProps(i).snapshot.intermission ?? null, `${sport}: the sponsor's frame is the chip's own live state`).toEqual(statesOf(sport).live.intermission ?? null);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+  });
+
+  it("the empty case: nobody on stream → the break draws the over card alone (cricket), the break card alone (football), nothing extra elsewhere", async () => {
     vi.useFakeTimers();
     const cricket = island("cricket", { sponsors: [] });
     pick(cricket, "break");
@@ -474,11 +505,19 @@ describe("Break", () => {
     await vi.advanceTimersByTimeAsync(10 * OVER_CARD_HOLD_MS);
     expect(onFrame(cricket).over, "one item is no loop").toBe(true);
     expect(stageProps(cricket).sponsor).toBeUndefined();
+    // G4b: football draws a break card whoever sponsors; with nobody on stream it is the break's one item (no loop, no sponsor).
     const football = island("football", { sponsors: [] });
     pick(football, "break");
-    expect(stageProps(football).moment, "no over closed, no sponsor: a plain frame").toBeUndefined();
+    expect(stageProps(football).moment?.graphic, "the break card, sponsors or not").toBe("breakCard");
+    await vi.advanceTimersByTimeAsync(10 * BREAK_CARD_HOLD_MS);
+    expect(stageProps(football).moment?.graphic, "one item is no loop").toBe("breakCard");
     expect(stageProps(football).sponsor).toBeUndefined();
-    expect(frameHtml(football), "the stage still draws").toContain('data-testid="ovl-root"');
+    // A sport on the legacy bug (tennis): no over closed, no break card, no sponsor — a plain frame.
+    const tennis = island("tennis", { sponsors: [] });
+    pick(tennis, "break");
+    expect(stageProps(tennis).moment, "no over closed, no sponsor: a plain frame").toBeUndefined();
+    expect(stageProps(tennis).sponsor).toBeUndefined();
+    expect(frameHtml(tennis), "the stage still draws").toContain('data-testid="ovl-root"');
   });
 });
 
@@ -502,8 +541,11 @@ describe("the break's sponsor", () => {
         const only = cardOf(tier, `Sponsor ${tier}`);
         const i = island(sport, { sponsors: [only] });
         pick(i, "break");
-        // A sport whose live state closed an over opens on the over card; the sponsor comes after its declared hold.
-        if (stageProps(i).sponsor === undefined) await vi.advanceTimersByTimeAsync(OVER_CARD_HOLD_MS);
+        // A sport whose live state closed an over opens on the over card, a break-card sport on its break card; the sponsor comes
+        // after that first item's declared hold.
+        if (stageProps(i).sponsor === undefined) {
+          await vi.advanceTimersByTimeAsync(stageProps(i).moment?.graphic === "breakCard" ? BREAK_CARD_HOLD_MS : OVER_CARD_HOLD_MS);
+        }
         const p = stageProps(i);
         expect(p.sponsor?.cardId, `${sport} × ${tier}: the sponsor is on air`).toBe(only.id);
         const html = frameHtml(i);
