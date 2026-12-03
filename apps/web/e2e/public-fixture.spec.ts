@@ -296,6 +296,8 @@ const samePlace = (label: string, a: Box | null, b: Box | null, o: { height: boo
   if (o.height) expect(Math.abs(a!.height - b!.height), `${label}: height ${a!.height} vs ${b!.height}`).toBeLessThanOrEqual(1);
 };
 
+// The match page's default live/recording player is Cloudflare's iframe; every case below drives OUR hls.js player (its <video>, its stage, its
+// notes), so each page is opened with `?player=hls`. The default itself is pinned in mobile/public-pages.spec.ts.
 for (const width of [320, 768, 1280] as const) {
   test.describe(`the Seazn player on the match page at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
@@ -305,7 +307,7 @@ for (const width of [320, 768, 1280] as const) {
       const m = await seedSeaznMatch(page, { name: `Seazn Player ${width} ${TAG}`, live: true });
       try {
         const stub = await stubFakePlaybackHost(page);
-        await page.goto(m.publicPath);
+        await page.goto(`${m.publicPath}?player=hls`);
         await dismissCookieBanner(page);
         const video = seaznPlayer(page);
         await expect(video, "the island read the route and the player is on the page").toBeVisible({ timeout: ONE_RE_READ_MS });
@@ -353,7 +355,7 @@ for (const width of [320, 768, 1280] as const) {
         await observeSeaznShifts(page);
         await delayFirstRead(page, FIRST_READ_DELAY_MS);
         const firstRead = page.waitForResponse((r) => VIDEO_ROUTE.test(r.url()));
-        await page.goto(m.publicPath);
+        await page.goto(`${m.publicPath}?player=hls`);
         // BEFORE any answer is in: the row, the box and the Summary below them.
         const held = await seaznGeometry(page);
         expect(held.line, "the line, in the owner's words: the replay is coming (T33f)").toBe(REPLAY_COMING);
@@ -393,7 +395,7 @@ for (const width of [320, 768, 1280] as const) {
           await observeSeaznShifts(page);
           await delayFirstRead(page, FIRST_READ_DELAY_MS);
           const firstRead = page.waitForResponse((r) => VIDEO_ROUTE.test(r.url()));
-          await page.goto(m.publicPath);
+          await page.goto(`${m.publicPath}?player=hls`);
           const before = await seaznGeometry(page);
           expect(before.line, "before any answer: the line, the replay's (T33f: the stream has stopped)").toBe(REPLAY_COMING);
           expect(before.lineFits, `T33f: the replay line fits its frame at ${width}`).toBe(true);
@@ -438,7 +440,7 @@ for (const [width, deviceScaleFactor] of [[320, 3], [768, 1], [1280, 3]] as cons
       try {
         await forceHlsJs(page);
         const stub = await stubFakePlaybackHost(page, { ladder: STUB_LADDER_HEIGHTS });
-        await page.goto(m.publicPath);
+        await page.goto(`${m.publicPath}?player=hls`);
         await dismissCookieBanner(page);
         const video = seaznPlayer(page);
         await expect(video).toBeVisible({ timeout: ONE_RE_READ_MS });
@@ -484,7 +486,7 @@ test.describe("the Seazn player over time (1280)", () => {
     const m = await seedSeaznMatch(page, { name: `Seazn Reconnect ${TAG}`, live: true });
     try {
       await stubFakePlaybackHost(page);
-      await page.goto(m.publicPath);
+      await page.goto(`${m.publicPath}?player=hls`);
       await dismissCookieBanner(page);
       const video = seaznPlayer(page);
       const line = page.getByTestId("seazn-player-reconnecting");
@@ -545,7 +547,7 @@ test.describe("the Seazn player over time (1280)", () => {
       expect(server, "re-capture R2: the warming session's box and line are in the server markup").toContain('data-testid="seazn-video-starting"');
       expect(heldLinesIn(server), "T33f: warming, so the box says the LIVE video is coming, and only that").toEqual([LIVE_COMING]);
       const firstRead = page.waitForResponse((r) => VIDEO_ROUTE.test(r.url()));
-      await page.goto(m.publicPath);
+      await page.goto(`${m.publicPath}?player=hls`);
       await dismissCookieBanner(page);
       const first = (await (await firstRead).json()) as { data: { live: unknown } };
       expect(first.data.live, "warming: the route answers no live").toBeNull();
@@ -617,7 +619,7 @@ test.describe("the Seazn player over time (1280)", () => {
     try {
       const server = await (await page.request.get(m.publicPath)).text();
       expect(heldLinesIn(server), "the page is drawn while warming: the LIVE video is coming, and only that").toEqual([LIVE_COMING]);
-      await page.goto(m.publicPath);
+      await page.goto(`${m.publicPath}?player=hls`);
       await dismissCookieBanner(page);
       const starting = page.getByTestId("seazn-video-starting");
       await expect(starting, "the open page holds the box for the live").toBeVisible();
@@ -645,7 +647,7 @@ test.describe("the Seazn player over time (1280)", () => {
     const m = await seedSeaznMatch(page, { name: `Seazn Missed ${TAG}` });
     try {
       await stubFakePlaybackHost(page);
-      await page.goto(m.publicPath);
+      await page.goto(`${m.publicPath}?player=hls`);
       await dismissCookieBanner(page);
       const starting = page.getByTestId("seazn-video-starting");
       await expect(starting.getByRole("status"), "drawn while warming: the live line").toHaveText(LIVE_COMING);
@@ -691,7 +693,7 @@ test.describe("the Seazn player over time (1280)", () => {
         }
         await route.fulfill({ response: real, json: body });
       });
-      await page.goto(m.publicPath);
+      await page.goto(`${m.publicPath}?player=hls`);
       await dismissCookieBanner(page);
       const video = seaznPlayer(page);
       await expect(video).toBeVisible({ timeout: ONE_RE_READ_MS });
@@ -740,7 +742,7 @@ test.describe("the Seazn player over time (1280)", () => {
         }
         await route.fulfill({ response: real, json: body });
       });
-      await page.goto(m.publicPath);
+      await page.goto(`${m.publicPath}?player=hls`);
       await dismissCookieBanner(page);
       const video = seaznPlayer(page);
       await expect(video).toBeVisible({ timeout: ONE_RE_READ_MS });
@@ -767,7 +769,7 @@ test.describe("the Seazn player over time (1280)", () => {
     const m = await seedSeaznMatch(page, { name: `Seazn Rebuild ${TAG}`, live: true });
     try {
       const stub = await stubFakePlaybackHost(page, { healthy: false });
-      await page.goto(m.publicPath);
+      await page.goto(`${m.publicPath}?player=hls`);
       await dismissCookieBanner(page);
       const video = seaznPlayer(page);
       await expect(video).toBeVisible({ timeout: ONE_RE_READ_MS });
