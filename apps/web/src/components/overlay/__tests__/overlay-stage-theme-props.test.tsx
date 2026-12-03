@@ -49,7 +49,9 @@ function props(over: Partial<OverlayStageProps>): OverlayStageProps {
     fixtureId: "f1",
     initial: SCHEDULED,
     realtime: false,
-    sportKey: "football",
+    // A sport still on the legacy bug (carrom): the slate's headline / line / pill words these tests read are the LEGACY card's; the clock-and-goal and
+    // set sports drew it as an interim until G6 and now draw their own (`designs/shared/scene-card.tsx`, `scenes.test.tsx`).
+    sportKey: "carrom",
     sides: [
       { id: "home", name: "Milton Keynes Rovers" },
       { id: "away", name: "Northbridge Athletic" },
@@ -166,15 +168,15 @@ describe("OverlayStage mounts scorebug + match card when scheduled", () => {
   const DRAWS = new Map<SportDesign, { scorebug: string; card: string }>([
     [LEGACY_BUG_DESIGN, { scorebug: '<div class="ovl-bug"', card: 'data-testid="ovl-slate-card"' }],
     [CRICKET_DESIGN, { scorebug: 'data-testid="cricket-strip"', card: 'data-testid="cricket-scene-card"' }],
-    // Groups 1-2 G4b: the clock-and-goal design's bug, and (interim until G6) the same match card the legacy bug draws.
-    [CLOCK_GOAL_FOOTBALL, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="ovl-slate-card"' }],
-    [CLOCK_GOAL_HOCKEY, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="ovl-slate-card"' }],
-    [CLOCK_GOAL_ICEHOCKEY, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="ovl-slate-card"' }],
-    // Groups 1-2 G5b: the set design's box (`st-box`), and (interim until G6) the same match card the legacy bug draws.
-    [SET_TENNIS, { scorebug: 'data-testid="st-box"', card: 'data-testid="ovl-slate-card"' }],
-    [SET_BADMINTON, { scorebug: 'data-testid="st-box"', card: 'data-testid="ovl-slate-card"' }],
-    [SET_TABLETENNIS, { scorebug: 'data-testid="st-box"', card: 'data-testid="ovl-slate-card"' }],
-    [SET_VOLLEYBALL, { scorebug: 'data-testid="st-box"', card: 'data-testid="ovl-slate-card"' }],
+    // Groups 1-2 G4b / G6: the clock-and-goal design's bug, and its own match card (the signed scene cards, `gs-scene-card`).
+    [CLOCK_GOAL_FOOTBALL, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
+    [CLOCK_GOAL_HOCKEY, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
+    [CLOCK_GOAL_ICEHOCKEY, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
+    // Groups 1-2 G5b / G6: the set design's box (`st-box`), and its own match card (the signed scene cards, `gs-scene-card`).
+    [SET_TENNIS, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
+    [SET_BADMINTON, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
+    [SET_TABLETENNIS, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
+    [SET_VOLLEYBALL, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
   ]);
 
   it("PREMISE: the sweep is the design table's own sports — a sport added there and not here reds", () => {

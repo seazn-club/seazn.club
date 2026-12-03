@@ -26,7 +26,8 @@ const render = (outcome: OverlayLiveData["outcome"]): string =>
       fixtureId="f1"
       initial={{ status: "forfeited", summary: { perSide: [] }, outcome, lastSeq: 2, venueTz: "UTC" } as unknown as OverlayLiveData}
       realtime={false}
-      sportKey="football"
+      // A sport still on the legacy bug (carrom): the sentence is drawn by its result band.
+      sportKey="carrom"
       sides={[
         { id: "home", name: "Milton Keynes Rovers" },
         { id: "away", name: "Northbridge Athletic" },
@@ -51,7 +52,8 @@ describe("the console stream preview's sliced dictionary carries the forfeit wor
     const stray = Object.keys(PREVIEW_DICT).filter((k) => !k.startsWith("overlay.") && !copyKeys.has(k));
     expect(stray).toEqual([]);
     expect(Object.keys(PREVIEW_DICT).filter((k) => k.startsWith("overlay.")).length, "the overlay's own words still ship").toBeGreaterThan(0);
-    expect(Object.keys(PREVIEW_DICT).length).toBeLessThan(Object.keys(PUBLIC).length / 4);
+    // A slice, not the catalogue: under a THIRD of the public dictionary (the overlay namespace grows with each design: G6's result words took it past a quarter).
+    expect(Object.keys(PREVIEW_DICT).length).toBeLessThan(Object.keys(PUBLIC).length / 3);
   });
 
   it("a walkover and a double walkover read their sentences on air, and no raw `forfeit.` key, in the bug", () => {

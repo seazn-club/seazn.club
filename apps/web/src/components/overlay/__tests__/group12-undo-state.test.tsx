@@ -16,7 +16,7 @@ import { readsServe } from "@/server/engine-db/serving";
 import { moduleOf, newLedger, recordedAtOf, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { STALE_AFTER_MS } from "../live/overlay-health";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
-import { sceneCardDrawn } from "./_design-tree";
+import { sceneIs } from "./_design-tree";
 import { fellBackSnapshot } from "./_reads";
 import { FOLD_MS, HOSTS, QUIET_MS, TOLERANCE_MS, canon, idsAt, momentsAt, mountPage, neverAnswering, route, type Host, type LiveBag, type Page } from "./undo-path";
 import { SET_SPORTS, homePoint, pointsUntil, setWinPoints } from "./undo-rows";
@@ -573,13 +573,14 @@ describe.each(HOSTS)("R40 G3u tennis toss — host=%s", (host) => {
     page.channel.mute();
     await page.watch(STALE_AFTER_MS + 5_000);
     expect(page.channel.titles, "premise: the page went stale (the phone's contract word)").toContain("seazn-overlay:stale");
-    expect(sceneCardDrawn(page.tree()), "premise: the Reconnecting scene is on the screen").toBe(true);
+    // The scene is the core's decision (the set design draws no Reconnecting card on the score feed; the core marks the stale score), so the premise reads it.
+    expect(sceneIs(page.tree(), "reconnecting"), "premise: the Reconnecting scene is on the screen").toBe(true);
     await page.read(known); // a read WHILE stale draws but does not lift it
     page.channel.unmute();
     await page.read(known); // a change message: proof of life
     await page.watch(QUIET_MS);
     expect(page.channel.titles, "premise: the page recovered").toContain("seazn-overlay:fresh");
-    expect(sceneCardDrawn(page.tree()), "premise: the scene is down").toBe(false);
+    expect(sceneIs(page.tree(), "reconnecting"), "premise: the scene is down").toBe(false);
     expect(page.holds(TOSS_ID), "the scene hid the toss but never undid it: not aired again").toBe(1);
     TOSS_DRIVEN.set(`${host} reconnecting`, 1);
   });

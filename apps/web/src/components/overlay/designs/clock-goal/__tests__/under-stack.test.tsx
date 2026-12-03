@@ -77,7 +77,7 @@ describe("the state stack steps aside for the item on air, and only for it (I-D,
       const { frame: base } = baseFrame(sport);
       for (const decision of SCENES) {
         const html = draw(sport, { ...base, scene: decision });
-        expect(html, `${sport}/${decision.card}: the match card is drawn`).toContain('data-testid="ovl-slate"');
+        expect(html, `${sport}/${decision.card}: the match card is drawn`).toContain('data-testid="gs-scene"');
         expect(html, `${sport}/${decision.scene}/${decision.card}: a scene card hides the state stack`).not.toContain(STACK);
         checked++;
       }

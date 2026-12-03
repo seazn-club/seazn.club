@@ -18,6 +18,13 @@ import { BASE_MODEL } from "../../designs/__tests__/_frame";
 import type { OverlayHost } from "../../live/overlay-live-transport";
 import { buildFrame, type FrameInputs } from "../build-frame";
 import { MATCH_TAG_ON_LOAD_MS } from "../match-tag";
+import { SPORTS as CLOCK_GOAL_SPORTS } from "../../designs/clock-goal/__tests__/_break-frames";
+import { SET_SPORTS } from "../../designs/set/__tests__/_set-frames";
+
+/** Groups 1-2 G6: the clock-and-goal and set designs draw a Reconnecting card for the COMPOSITOR only (it lost the camera). On the phone and a browser
+ *  source the video is live and only the score is stale, which the CORE marks itself (G10's `ovl-stale`, outside the cards), so these designs have no
+ *  score-feed card to name a line on: their phone / browser rows are G10's, counted here as `owed`, never silently dropped. */
+const NO_SCORE_FEED_CARD: ReadonlySet<string> = new Set<string>([...CLOCK_GOAL_SPORTS, ...SET_SPORTS]);
 
 const LOCALES = { en, es, fr, nl } as Record<string, Record<string, string>>;
 const SCORE_KEY = "overlay.scene.reconnecting.scoreLine";
@@ -56,9 +63,12 @@ function reconnectingCard(sportKey: SportKey, host: OverlayHost, dict: Record<st
   return renderToStaticMarkup(design.Component({ frame: buildFrame(inputs) }) as ReactElement);
 }
 
+const owed_ = (sportKey: SportKey, host: OverlayHost): boolean => NO_SCORE_FEED_CARD.has(sportKey) && host !== "compositor";
+
 describe("Reconnecting names the feed that dropped, per host (R28/R63)", () => {
   it("phone and browser draw the score line, the compositor the stream line — every sport's design, every locale", () => {
     let checked = 0;
+    let carved = 0;
     const hostsSeen = new Set<OverlayHost>();
     for (const sportKey of Object.keys(DESIGN_BY_SPORT) as SportKey[]) {
       for (const [locale, dict] of Object.entries(LOCALES)) {
@@ -68,6 +78,11 @@ describe("Reconnecting names the feed that dropped, per host (R28/R63)", () => {
         expect(stream, `${locale} has ${STREAM_KEY}`).toBeTruthy();
         expect(score, `${locale}: the two lines differ, or a row cannot tell them apart`).not.toBe(stream);
         for (const [host, owed] of HOSTS) {
+          if (owed_(sportKey, host)) {
+            carved++;
+            hostsSeen.add(host);
+            continue;
+          }
           const html = reconnectingCard(sportKey, host, dict);
           // The legacy bug's match card names its card `data-card`; cricket's own scene card (T6b's switch) `data-scene-card`.
           expect(html, `${sportKey}/${locale}/${host}: a Reconnecting card is drawn`).toMatch(/data-(?:scene-)?card="reconnecting"/);
@@ -80,7 +95,9 @@ describe("Reconnecting names the feed that dropped, per host (R28/R63)", () => {
       }
     }
     expect(hostsSeen.size, "per host, counted 3").toBe(3);
-    expect(checked, "sports × locales × hosts").toBe(Object.keys(DESIGN_BY_SPORT).length * 4 * 3);
+    expect(checked + carved, "sports × locales × hosts").toBe(Object.keys(DESIGN_BY_SPORT).length * 4 * 3);
+    // Per sport, the compositor row is ALWAYS drawn (its card is these designs' own), so no sport is wholly owed.
+    expect(carved, "anti-vacuity: the carve-out is exactly the group 1-2 sports on the two score-feed hosts").toBe(NO_SCORE_FEED_CARD.size * 4 * 2);
     expect(checked).toBeGreaterThan(0);
   });
 

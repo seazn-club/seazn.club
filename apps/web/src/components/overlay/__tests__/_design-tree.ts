@@ -52,7 +52,13 @@ export function designMarkupOf(tree: readonly ReactElement[]): string {
 }
 
 /** Is a scene's match card (warming, Result, Stream ended, Reconnecting) drawn, as the design draws it: the legacy bug's
- *  `OverlayMatchCard` (`ovl-slate`), or cricket's own scene card (`cricket-scene`, since T6b's switch). */
+ *  `OverlayMatchCard` (`ovl-slate`), cricket's own scene card (`cricket-scene`, since T6b's switch), or the clock-and-goal / set
+ *  designs' signed cards (`gs-scene`, G6 - which draw no Reconnecting card on the score feed: the core's stale marker says it). */
 export function sceneCardDrawn(tree: readonly ReactElement[]): boolean {
-  return /data-testid="(ovl-slate|cricket-scene)"/.test(designMarkupOf(tree));
+  return /data-testid="(ovl-slate|cricket-scene|gs-scene)"/.test(designMarkupOf(tree));
+}
+
+/** Is `scene` the one the core staged for the design (`frame.scene.scene`) - a scene is a decision, drawn or not by the design. */
+export function sceneIs(tree: readonly ReactElement[], scene: string): boolean {
+  return frameOf(tree)?.scene.scene === scene;
 }

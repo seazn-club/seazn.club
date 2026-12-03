@@ -39,7 +39,9 @@ const props = (over: Partial<OverlayStageProps>): OverlayStageProps => ({
   fixtureId: "f1",
   initial: live(),
   realtime: false,
-  sportKey: "badminton",
+  // A sport still on the legacy bug (carrom): these tests read the LEGACY match card (`ovl-slate`, `data-slate-state`) and its Reconnecting score line; badminton drew
+  // it as an interim until G6 and now draws its own signed cards, with no Reconnecting card on the phone / browser (the core's stale marker, G10).
+  sportKey: "carrom",
   sides: [
     { id: "home", name: "Ines Varga" },
     { id: "away", name: "Kofi Mensah" },
