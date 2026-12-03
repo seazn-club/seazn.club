@@ -809,6 +809,8 @@
   "overlay.scene.matchNotFinished": "Match non terminé",
   "overlay.toss.breaksFirst": "{team} casse en premier",
   "overlay.toss.servesFirst": "{team} sert en premier",
+  "overlay.toss.servesFirstLine": "SERT EN PREMIER",
+  "overlay.box.tiebreak": "JEU DÉCISIF",
   "overlay.endOfOver.title": "Fin de l'over {over}",
   "overlay.endOfOver.runsScore": "{runs} courses · {score}",
   "overlay.moment.six": "SIX",
