@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { BUG_BODY_H, BUG_RULE_H, BUG_TOP, LOCKUP_BOX, LOCKUP_H, clockGoalDesign } from "../clock-goal-design";
+import { BREAK_CARD_BOX, SLOT_LEFT, SLOT_TOP, SPONSOR_SLOTS, TITLE_BANNER_MAX_W } from "../sponsor-slots";
 import { CLOCK_GOAL_RULES, pxOf, valueOf } from "./_clock-goal-css";
 
 const TEXT_FLOOR_PX = 30; // spec 2026-10-15 §4.5 (D9): no overlay text below 30 px at 1920x1080 (overlay-gallery.spec.ts:69)
@@ -29,7 +30,9 @@ describe("the 30 px text floor (D9) over the design's own sheet", () => {
       if (Number(px[1]) < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size}`);
     }
     console.log(`clock-goal.css font-size declarations checked: ${checked}`);
-    expect(checked, "anti-vacuity: the sheet declares its sizes (12 today)").toBeGreaterThanOrEqual(12);
+    // G4b added the break card, tracker, timers, match tag and title banner: 12 sizes grew to 31 (measured). A floor, so a later trim of
+    // an unused rule does not red this; a sheet that lost its new sections (the scan reading a stale file) does.
+    expect(checked, "anti-vacuity: the sheet declares its sizes (31 since G4b)").toBeGreaterThanOrEqual(30);
     expect(unparsed, "font-size forms the scan cannot read").toEqual([]);
     expect(below, `rules below ${TEXT_FLOOR_PX}px`).toEqual([]);
   });
@@ -39,13 +42,44 @@ describe("the 30 px text floor (D9) over the design's own sheet", () => {
       expect(pxOf(selector, "font-size"), selector).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
     }
   });
+
+  // G4b: the floor reaches every NEW text selector by name — no exemptions (D9). The smallest text each new item draws.
+  it("every text selector G4b added is read, and none is exempt", () => {
+    const selectors = [
+      ".cg-mt",
+      ".cg-bc-caption",
+      ".cg-bc-teams",
+      ".cg-bc-teams--two",
+      ".cg-bc-cell-label",
+      ".cg-bc-cell-value",
+      ".cg-tm-side",
+      ".cg-tm-label",
+      ".cg-tm-strength",
+      ".cg-tk-title",
+      ".cg-tk-label",
+      ".cg-tk-tally",
+      ".cg-tk-kick",
+      ".cg-tk-foot",
+      ".cg-tb-mono",
+      ".cg-tb-caption",
+      ".cg-tb-name",
+      ".cg-tb-link",
+    ];
+    let checked = 0;
+    for (const selector of selectors) {
+      expect(pxOf(selector, "font-size"), selector).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
+      checked++;
+    }
+    expect(checked).toBe(selectors.length);
+  });
 });
 
 describe("the sheet agrees with the design's own boxes (m9)", () => {
   const design = clockGoalDesign("football");
 
   it("the bug is placed and sized by the exports the safe area and the lockup are derived from", () => {
-    expect(pxOf(".cg-bug", "top")).toBe(BUG_TOP);
+    // The bug sits in the top row (`.cg-top`, G4b) which owns the offset; the bug itself is in flow.
+    expect(pxOf(".cg-top", "top")).toBe(BUG_TOP);
     const rule = /^(\d+)px solid /.exec(valueOf(".cg-bug", "border-top") ?? "");
     expect(rule, "premise: the lime rule is `<n>px solid <colour>`").not.toBeNull();
     expect(Number(rule![1])).toBe(BUG_RULE_H);
@@ -59,6 +93,27 @@ describe("the sheet agrees with the design's own boxes (m9)", () => {
     expect(pxOf(".cg-moment-slot", "top"), "below the lockup").toBeGreaterThanOrEqual(design.sceneCardSafeArea.y + design.sceneCardSafeArea.height);
     expect(valueOf(".cg-moment-slot", "overflow")).toBe("hidden");
     expect(valueOf(".cg-moment-slot", "position")).toBe("absolute");
+  });
+
+  // G4b: every break item shares ONE corner and the sheet agrees with the declared slot boxes it is drawn in.
+  it("the break card, the title banner and the slot boxes share one corner, read off the sheet", () => {
+    for (const selector of [".cg-bc", ".cg-tb"]) {
+      expect(pxOf(selector, "left"), `${selector} left`).toBe(SLOT_LEFT);
+      expect(pxOf(selector, "top"), `${selector} top`).toBe(SLOT_TOP);
+    }
+    expect(pxOf(".cg-bc", "width")).toBe(BREAK_CARD_BOX.width);
+    expect(pxOf(".cg-bc", "width"), "the card is the banner slot's width").toBe(SPONSOR_SLOTS.banner.width);
+    expect(pxOf(".cg-tb", "max-width")).toBe(TITLE_BANNER_MAX_W);
+    for (const [style, box] of Object.entries(SPONSOR_SLOTS)) {
+      expect(box.x, `${style} slot left`).toBe(SLOT_LEFT);
+      expect(box.y, `${style} slot top`).toBe(SLOT_TOP);
+    }
+    expect(SLOT_TOP, "below the lockup").toBeGreaterThanOrEqual(LOCKUP_BOX.y + LOCKUP_BOX.height);
+  });
+
+  it("the timers and tracker stack starts below the slab slot, which ends the item's own band", () => {
+    const slabBottom = pxOf(".cg-moment-slot", "top") + pxOf(".cg-moment-slot", "height");
+    expect(pxOf(".cg-under", "top"), "clear of the slab slot").toBeGreaterThanOrEqual(slabBottom);
   });
 
   it("reduced motion is ONE class that stops every animation and transition on the design's whole tree", () => {

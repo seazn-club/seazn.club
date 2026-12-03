@@ -65,6 +65,8 @@ export interface Group1FrameOpts {
   /** Seconds after the clock's anchor the page reads it at (the core's one timer). Default 0. */
   clockAfterS?: number;
   over?: Partial<OverlayFrame>;
+  /** The fixture row's status as the write path would have stored it (default `in_play`); `decided` for a finished match. */
+  status?: string;
 }
 
 /** The live wire of `rig` as the loader would assemble it. */
@@ -79,7 +81,7 @@ export function liveOf(rig: LedgerRig, opts: Group1FrameOpts = {}): OverlayLiveD
   const group1 = group1WireOf({ fold: group1FoldOf(rig.module, folded), replay, personOf });
   return projectOverlayLiveData({
     sportKey: rig.key,
-    row: { status: "in_play", summary: folded.summary as never, outcome: folded.outcome as never, last_seq: rig.events.length },
+    row: { status: opts.status ?? "in_play", summary: folded.summary as never, outcome: folded.outcome as never, last_seq: rig.events.length },
     folded,
     venueTz: "UTC",
     recent,

@@ -28,17 +28,26 @@
 }
 
 /* ---- the bug: flush left, top 36, 6 px lime rule + 90 body ---------------------------------------------------------- */
-.cg-bug {
+/* The top row (G4b): the bug and, beside it, the match tag - in flow, so the tag starts where the bug's own width ends. */
+.cg-top {
   position: absolute;
   left: 0;
   top: 36px;
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  max-width: calc(100% - 360px);
+  z-index: 3;
+}
+.cg-bug {
+  position: relative;
+  flex: none;
   display: flex;
   align-items: center;
   height: 96px;
   width: max-content;
   max-width: 100%;
   padding-left: 48px;
-  z-index: 3;
   background: linear-gradient(#2c1a68, #1d1145);
   border-top: 6px solid #9ae600;
   filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
@@ -137,6 +146,13 @@
   line-height: 60px;
   letter-spacing: 4.5px;
   text-transform: uppercase;
+}
+/* An ended match's status word ("Awaiting decision" is 640 px at 60 px in French — it would push the bug across the frame): the period
+   line's own 30 px (D9's floor) in the cell's one-word shape. */
+.cg-clock--status b {
+  font-size: 30px;
+  line-height: 30px;
+  letter-spacing: 4.5px;
 }
 
 /* ---- the title lockup (R10), attached under the bug ------------------------------------------------------------------ */
@@ -319,5 +335,473 @@
   }
   to {
     transform: translateX(-100%);
+  }
+}
+
+/* ---- the match tag (G4b; mock `.tag.mt.A`): beside the bug, clear of the core's watermark (top-right) ------------------------- */
+.cg-mt {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 660px;
+  margin-top: 6px;
+  padding: 9px 24px 9px 21px;
+  background: rgba(21, 11, 54, 0.94);
+  border-left: 6px solid #fb923c;
+  color: #f5f0e8;
+  font-size: 33px;
+  line-height: 39px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cg-mt-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- the break card (G4b; mock `.bcard.A`): left 48 / top 198 / 1200 wide, a lime top rule ---------------------------------- */
+.cg-bc {
+  position: absolute;
+  left: 48px;
+  top: 198px;
+  width: 1200px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.cg-bc-head {
+  padding: 18px 42px 21px;
+  background: linear-gradient(#2c1a68, #241650);
+}
+.cg-bc-caption {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 9px;
+  font-size: 33px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+.cg-bc-next {
+  color: #b7aede;
+}
+.cg-bc-teams {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  margin: 0;
+  font-size: 60px;
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-bc-teams b {
+  flex: none;
+  font-weight: 800;
+  color: #9ae600;
+}
+.cg-bc-teams i {
+  flex: none;
+  font-style: normal;
+  color: #b7aede;
+}
+.cg-bc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A long pair of names: one side per line, its score at the line's end (mock `.bcard.lx h3.two`). */
+.cg-bc-teams--two {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  font-size: 54px;
+  line-height: 60px;
+}
+.cg-bc-row {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  min-width: 0;
+}
+.cg-bc-row .cg-bc-name {
+  flex: 1 1 0;
+}
+.cg-bc-row b {
+  min-width: 66px;
+  text-align: right;
+}
+.cg-bc-cells {
+  display: grid;
+  border-top: 1.5px solid #3a2a6e;
+}
+.cg-bc-cell {
+  min-width: 0;
+  padding: 12px 24px 15px;
+  border-left: 1.5px solid #3a2a6e;
+}
+.cg-bc-cell:first-child {
+  border-left: 0;
+  padding-left: 42px;
+}
+.cg-bc-cell-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-bc-cell-value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 54px;
+  line-height: 60px;
+  font-weight: 700;
+}
+.cg-bc--in {
+  animation: cg-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.cg-bc--hold {
+  transform: none;
+}
+.cg-bc--out {
+  animation: cg-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes cg-bc-in {
+  from {
+    transform: translateX(-1300px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes cg-bc-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-1300px);
+  }
+}
+
+/* ---- timers and the shoot-out tracker (G4b): stacked under the lockup and clear of the slab's slot (it ends at 276) ---------- */
+.cg-under {
+  position: absolute;
+  left: 0;
+  top: 288px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  z-index: 3;
+}
+.cg-tm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+}
+.cg-tm-pill {
+  --cg-tm-c: #fb923c;
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  height: 66px;
+  padding: 0 30px 0 48px;
+  background: rgba(21, 11, 54, 0.97);
+  border-left: 12px solid var(--cg-tm-c);
+  color: #f5f0e8;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35));
+  white-space: nowrap;
+}
+.cg-tm-pill--green {
+  --cg-tm-c: #22c55e;
+}
+.cg-tm-pill--yellow {
+  --cg-tm-c: #facc15;
+}
+.cg-tm-pill--red {
+  --cg-tm-c: #ef4444;
+}
+.cg-tm-pill--pp {
+  --cg-tm-c: #9ae600;
+}
+.cg-tm-side {
+  font-size: 39px;
+  line-height: 66px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-tm-label {
+  font-size: 45px;
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-tm-strength,
+.cg-tm-time {
+  font-size: 45px;
+  line-height: 66px;
+  font-weight: 700;
+  color: #9ae600;
+}
+.cg-tk {
+  min-width: 780px;
+  padding: 12px 36px 15px 48px;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 15px rgba(0, 0, 0, 0.35));
+}
+.cg-tk-title {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  font-size: 30px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-tk-sd {
+  padding: 0 12px;
+  font-weight: 800;
+  background: #fb923c;
+  color: #150b36;
+}
+.cg-tk-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 63px;
+}
+.cg-tk-label {
+  flex: none;
+  min-width: 150px;
+  font-size: 42px;
+  line-height: 63px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-tk-dots {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cg-tk-dot {
+  flex: none;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  border: 3px solid #b7aede;
+  background: transparent;
+}
+.cg-tk-dot--scored {
+  border-color: #9ae600;
+  background: #9ae600;
+}
+.cg-tk-dot--missed {
+  border-color: #ef4444;
+  background: #ef4444;
+}
+.cg-tk-dot--sd {
+  outline: 3px solid #fb923c;
+  outline-offset: 3px;
+}
+.cg-tk-tally {
+  flex: none;
+  min-width: 48px;
+  font-size: 54px;
+  line-height: 63px;
+  font-weight: 800;
+  text-align: right;
+}
+.cg-tk-kick {
+  flex: none;
+  font-size: 30px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-tk-foot {
+  display: flex;
+  align-items: center;
+  gap: 33px;
+  margin-top: 6px;
+  font-size: 33px;
+  line-height: 39px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-tk-next {
+  color: #fb923c;
+}
+.cg-tk-last {
+  color: #b7aede;
+}
+
+/* ---- the title banner (G4b; mock `.ttl`): the title sponsor at a MAJOR break - content-sized up to 1440, the caption names the tier
+        and the break --------------------------------------------------------------------------------------------------------- */
+.cg-tb {
+  position: absolute;
+  left: 48px;
+  top: 198px;
+  width: max-content;
+  max-width: 1440px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.96);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.cg-tb-card {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  padding: 24px 42px;
+}
+.cg-tb-logo,
+.cg-tb-mono {
+  flex: none;
+  width: 156px;
+  height: 156px;
+  border-radius: 15px;
+  object-fit: contain;
+}
+.cg-tb-mono {
+  display: grid;
+  place-items: center;
+  font-size: 108px;
+  line-height: 156px;
+  font-weight: 800;
+  background: #9ae600;
+  color: #150b36;
+}
+.cg-tb-text {
+  min-width: 0;
+}
+.cg-tb-caption {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 4.5px;
+  font-weight: 700;
+  color: #9ae600;
+  text-transform: uppercase;
+}
+.cg-tb-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 96px;
+  line-height: 102px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+}
+.cg-tb-link {
+  display: block;
+  margin-top: 6px;
+  font-size: 39px;
+  line-height: 45px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.cg-tb--in {
+  animation: cg-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.cg-tb--out {
+  animation: cg-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+
+/* ---- the core's scene carousel in this design's banner slot (groups 1-2 G4b; spec R4 S7) ------------------------------------
+   On Starting soon and Reconnecting the CORE draws its carousel card (`SponsorCardView`, style `banner`) in the banner slot this design
+   declares (1200 x 142, the gold banner's box). The core's banner style is a column panel sized for a tall slot (~455 px stack), so
+   here it clipped to its plate: the card takes the gold banner's one-row arrangement instead — the plate, then the name over the link,
+   the rail on its leading edge: 10 + 112 + 10 = 132 tall, the name on one line with an ellipsis. Cricket's own sheet does the same in
+   its 142-tall slot (`cricket.css`, "the core's scene carousel"); the slot is the core's, placed after this root, so the sibling
+   selector reaches it and nothing else. `sponsor-card.test.tsx` reads this cascade for every design. */
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 10px 32px 10px 40px;
+  text-align: left;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"]::before {
+  right: auto;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  font-size: 64px;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  width: auto;
+  gap: 2px;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+/* THE ENTRY. The core's fold-in slides the card in from under the slot's left edge, so its RIGHT end leads, and this card fills the slot
+   with its plate and name at the LEFT: every instant of that slide before the plate arrives paints an empty dark bar. The card enters as
+   one piece instead (the plate, the initial and the name rise and fade together); the slot still clips. */
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in {
+  animation: cg-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+@keyframes cg-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in {
+    animation: none;
   }
 }

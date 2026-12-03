@@ -7796,6 +7796,7 @@
   "admin.overlayGallery.card.batterCard": "Kaart slagman",
   "admin.overlayGallery.card.inningsCard": "Kaart innings-pauze",
   "admin.overlayGallery.card.toss": "Kaart muntworp",
+  "admin.overlayGallery.card.breakCard": "Pauzekaart",
   "admin.overlayGallery.lockup": "Titelsponsor-balk",
   "externalPlay.openRound.invited.one": "{count} speler uitgenodigd.",
   "externalPlay.openRound.invited.other": "{count} spelers uitgenodigd.",

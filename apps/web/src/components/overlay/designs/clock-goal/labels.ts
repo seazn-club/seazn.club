@@ -22,7 +22,7 @@ const ORDINAL_KEYS: Readonly<Record<number, string>> = {
 /** The period numbers a group 1 cfg can reach through a `P<n>` label (the kernel's `periods.count` max). */
 export const ORDINAL_NUMBERS: readonly number[] = Object.keys(ORDINAL_KEYS).map(Number);
 
-const ordinalOf = (n: number, msg: OverlayMsg): string | null => (Object.hasOwn(ORDINAL_KEYS, n) ? msg(ORDINAL_KEYS[n]!) : null);
+export const ordinalOf = (n: number, msg: OverlayMsg): string | null => (Object.hasOwn(ORDINAL_KEYS, n) ? msg(ORDINAL_KEYS[n]!) : null);
 
 /** Football's quarters are `["H1","Q2","Q3","Q4"]`: a plan holding `Q2` reads `H1` as quarter 1. */
 export const isQuarterPlan = (plan: readonly string[] | undefined): boolean => plan?.includes("Q2") === true;

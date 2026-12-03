@@ -24,6 +24,7 @@ import { disciplineLabel } from "@/lib/public-site";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
 import type { OverlayFrame } from "../types";
 import { drawnName, sideName } from "../shared/names";
+import { MatchWonView } from "./match-won";
 
 /** The slab's colour family — one class per family, all defined in `clock-goal.css`. */
 export type SlabColour = "lime" | "orange" | "yellow" | "green" | "red";
@@ -195,7 +196,7 @@ export function ClockGoalMoment({ frame }: { frame: OverlayFrame }): ReactNode {
       className="ovl-moment-slot cg-moment-slot"
       style={{ "--ovl-slab-fold": `${OVERLAY_MOMENT_FOLD_MS}ms` } as CSSProperties}
     >
-      {moment === null ? null : <SlabView frame={frame} moment={moment} phase={phase} />}
+      {moment === null ? null : moment.graphic === "matchWon" ? <MatchWonView frame={frame} moment={moment} /> : <SlabView frame={frame} moment={moment} phase={phase} />}
     </div>
   );
 }

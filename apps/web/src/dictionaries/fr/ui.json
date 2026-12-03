@@ -7796,6 +7796,7 @@
   "admin.overlayGallery.card.batterCard": "Carte du batteur",
   "admin.overlayGallery.card.inningsCard": "Carte de la pause entre les manches",
   "admin.overlayGallery.card.toss": "Carte du tirage au sort",
+  "admin.overlayGallery.card.breakCard": "Carte de pause",
   "admin.overlayGallery.lockup": "Bandeau du sponsor principal",
   "externalPlay.openRound.invited.one": "{count} joueur invité.",
   "externalPlay.openRound.invited.other": "{count} joueurs invités.",

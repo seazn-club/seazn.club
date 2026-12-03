@@ -3,9 +3,9 @@
 // design per sport, because the three differ in exactly two declarations — the direction the clock counts (ice hockey counts
 // DOWN) and the break kinds a card airs for (`CLOCK_GOAL_BREAK_CARDS`, G4b) — and share every pixel.
 //
-// G4a draws what it declares and nothing more: the bug, the slabs, the title sponsor's lockup under the bug and the break
-// sponsor's card in its slot. The break cards, the shoot-out tracker, the timers and the match tag are G4b's, which also
-// switches `designs/index.ts` to this factory — until then these designs are in no table and no sport airs them.
+// G4a drew the bug, the slabs, the title sponsor's lockup under the bug and the break sponsor's card in its slot. G4b adds the break
+// CARDS (`break-card.tsx`), MATCH WON, the shoot-out tracker, the suspension / power-play timers, the match tag and the sponsor looks,
+// and switches `designs/index.ts` to this factory: football, hockey and ice hockey draw this design from that row on.
 //
 // R14 / R25: the core draws the one Seazn mark (its watermark, top-right); this design draws no "SEAZN LIVE" and no match timer.
 // The stylesheet (`clock-goal.css`) reaches the page through `core/design-sheets.ts`, never from this module (the designs table
@@ -15,13 +15,18 @@
 import type { ReactNode } from "react";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
 import type { CanvasBox } from "../../canvas-geometry";
-import { SponsorCardView, TitleLockup } from "../../sponsor-card";
-import { sponsorSlotVars } from "../../sponsor-slot-vars";
+import { OverlayMatchCard } from "../../overlay-slate";
+import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
+import { ClockGoalBreakCard } from "./break-card";
+import { CLOCK_GOAL_BREAK_CARDS } from "./break-cards";
 import { ClockGoalBug } from "./bug";
+import { ClockGoalMatchTag } from "./match-tag";
 import { ClockGoalMoment } from "./moments";
-
-const CANVAS_W = 1920;
+import { ClockGoalSponsor } from "./sponsor-look";
+import { SPONSOR_SLOTS } from "./sponsor-slots";
+import { ClockGoalTimers } from "./timers";
+import { ClockGoalTracker } from "./tracker";
 
 /** The bug's pinned placement (plan G4a, 1920 canvas; mock v2 `.bug` 60 px × 1.5): flush left, top 36, 90 tall under a 6 px
  *  lime rule; the presented-by lockup attached beneath it, 42 tall and 720 wide (its 30 px words, D9, need the room). */
@@ -32,28 +37,50 @@ export const LOCKUP_H = 42;
 const LOCKUP_TOP = BUG_TOP + BUG_RULE_H + BUG_BODY_H;
 const LOCKUP_W = 720;
 
-/** The box scene and match cards keep clear: the bug and its lockup, as a full-width band (the match tag and the core's
- *  watermark sit inside it). Its bottom, 174, plus the card clearance, is where a break card starts: 198 (plan G4b). */
-const SAFE_AREA: CanvasBox = { x: 0, y: BUG_TOP, width: CANVAS_W, height: BUG_RULE_H + BUG_BODY_H + LOCKUP_H };
+/** The scorebug box scene and match cards keep clear: the bug and its lockup, as a band from the canvas's left edge to the core's
+ *  watermark less the card clearance (the match tag sits inside it; the watermark does NOT: `core/__tests__/watermark.test.tsx` holds
+ *  every design's scorebug box CARD_CLEARANCE_PX clear of it — 1920 − 48 − 130 = 1742, less 24). Its bottom, 174, plus the card
+ *  clearance, is where a break card starts: 198 (plan G4b). Narrowing it from the full width changes no card region: the strip beside
+ *  it is under CARD_MIN_W, and the one below is unchanged. */
+const SAFE_AREA: CanvasBox = { x: 0, y: BUG_TOP, width: 1718, height: BUG_RULE_H + BUG_BODY_H + LOCKUP_H };
 export const LOCKUP_BOX: CanvasBox = { x: 0, y: LOCKUP_TOP, width: LOCKUP_W, height: LOCKUP_H };
 
-/** G4b pins these (plan): every break card left 48, top 198 — the banner 1200 wide (mock `.bcard.A` 800 × 1.5), the lower third
- *  648 × 101 and the partner chip 516 × 77 (cricket's sizes). Declared here so the contract and the slot invariants cover the
- *  design from its first commit. */
-const SLOT_LEFT = 48;
-const SLOT_TOP = 198;
-const SPONSOR_SLOTS: SportDesign["sponsorSlots"] = {
-  banner: { x: SLOT_LEFT, y: SLOT_TOP, width: 1200, height: 142 },
-  lower_third: { x: SLOT_LEFT, y: SLOT_TOP, width: 648, height: 101 },
-  chip: { x: SLOT_LEFT, y: SLOT_TOP, width: 516, height: 77 },
-};
-
 function ClockGoalDesign({ frame }: { frame: OverlayFrame }): ReactNode {
-  const { onAir, phase, titleSponsor, msg } = frame;
+  const { titleSponsor, msg, scene, model } = frame;
   return (
     <div data-testid="ovl-design-clock-goal" data-sport={frame.sportKey} className={`cg${frame.reducedMotion ? " cg-frozen" : ""}`}>
-      <ClockGoalBug frame={frame} />
+      {/* The scene's match card (Starting soon, Result, Reconnecting, Stream ended), the way the legacy bug draws it: INTERIM. Task G6
+          draws the signed scene cards for these sports; until it lands the switch must not take a sport's scenes off air, so the
+          existing card component stays here and G6 replaces it. The core names a card only when it has a region to lay it out in. */}
+      {scene.card !== null ? (
+        <OverlayMatchCard
+          model={model}
+          msg={msg}
+          sportKey={frame.sportKey}
+          cricketToss={frame.live.cricketToss}
+          carromToss={frame.live.carromToss}
+          tennisToss={frame.live.tennisToss}
+          {...(scene.scene !== null ? { card: scene.card } : {})}
+          reconnectingFeed={frame.reconnectingFeed}
+        />
+      ) : null}
+      {/* The top row: the bug, and the match tag beside it (G4b) — in flow, so the tag starts where the bug's own width ends. */}
+      <div className="cg-top">
+        <ClockGoalBug frame={frame} />
+        <ClockGoalMatchTag frame={frame} />
+      </div>
       <ClockGoalMoment frame={frame} />
+      {/* The break card (G4b), left 48 / top 198: the one item a break airs before its sponsor (R11). */}
+      <ClockGoalBreakCard frame={frame} />
+      {/* Under the lockup and the slab's slot: the timers (hockey, ice hockey) and the shoot-out tracker — state, not items. They
+          start at top 288, inside the band a break card or a sponsor card fills from 198, so they step aside while one is on air
+          (the card is the item; the state is back the moment it leaves) and show under a slab, whose slot ends at 276. */}
+      {frame.onAir?.kind === "break-card" || frame.onAir?.kind === "sponsor" ? null : (
+        <div className="cg-under">
+          <ClockGoalTimers frame={frame} />
+          <ClockGoalTracker frame={frame} />
+        </div>
+      )}
       {/* R10 / §6.5: the title sponsor's "presented by" lockup is ALWAYS on, attached under the bug. Draws only — not an airing. */}
       {titleSponsor !== null ? (
         <div
@@ -64,17 +91,13 @@ function ClockGoalDesign({ frame }: { frame: OverlayFrame }): ReactNode {
           <TitleLockup card={titleSponsor} msg={msg} />
         </div>
       ) : null}
-      {/* A break's sponsor, in the declared slot for its look (R4 S7); the slot clips so the card slides out from under its edge. */}
-      {onAir?.kind === "sponsor" ? (
-        <div data-testid="ovl-sponsor-slot" data-slot={onAir.style} className="ovl-sponsor-slot" style={sponsorSlotVars(SPONSOR_SLOTS[onAir.style])}>
-          <SponsorCardView card={onAir.card} style={onAir.style} phase={phase} />
-        </div>
-      ) : null}
+      {/* A break's sponsor after its card: the title banner at a major break, else T4's card in its declared slot (`sponsor-look.tsx`). */}
+      <ClockGoalSponsor frame={frame} />
     </div>
   );
 }
 
-/** The clock-and-goal sports and the break kinds each airs a card for are G4b's (`CLOCK_GOAL_BREAK_CARDS`); G4a declares no card. */
+/** The clock-and-goal sports; the break kinds each airs a card for are `CLOCK_GOAL_BREAK_CARDS`'. */
 export type ClockGoalSport = "football" | "hockey" | "icehockey";
 
 const BY_SPORT = new Map<ClockGoalSport, SportDesign>();
@@ -90,15 +113,17 @@ export function clockGoalDesign(sport: ClockGoalSport): SportDesign {
     id: "default",
     sports: [sport],
     Component: ClockGoalDesign,
-    // G4a: the slabs and the sponsor. `break-card` (and its `breakCards`) arrive with G4b's cards.
-    draws: ["moment", "sponsor"],
+    // The slabs (and MATCH WON, which arrives as a `moment`), the break card and the break's sponsor. No `toss`: none of the three
+    // has a toss arm in `overlayTossOf` (P11).
+    draws: ["moment", "break-card", "sponsor"],
     // A sponsor never airs while a break card of the same break is queued (R11); neither sport has an over or innings card.
     breakOrder: ["break-card", "sponsor", "over-card", "innings-card"],
-    breakCards: [],
+    // The engine's own declared kinds this design airs a card for — every one but `after_goal` (a goal is a slab, not a break card).
+    breakCards: CLOCK_GOAL_BREAK_CARDS[sport]!,
     // Ice hockey counts DOWN (R15, P6); football and hockey count up. No engine module declares a direction.
     clock: sport === "icehockey" ? "down" : "up",
-    // MATCH WON is staged by G4b (C14); declared there with the card that draws it.
-    outcomeMoments: [],
+    // MATCH WON (C14): the core stages it for this design; `match-won.tsx` draws it.
+    outcomeMoments: ["matchWon"],
     // None of the three sports has an end-of-over card; the field is required, its hold unused (no `over-card` in `draws`).
     overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 },
     sceneCardSafeArea: SAFE_AREA,
@@ -110,3 +135,9 @@ export function clockGoalDesign(sport: ClockGoalSport): SportDesign {
   BY_SPORT.set(sport, design);
   return design;
 }
+
+/** One design per sport as a NAMED CONSTANT: `designs/index.ts` spells each table row `<sport>: CONSTANT,` (the smoke suite reads the row as
+ *  text, `scripts/smoke/suites/streamOverlay.ts`), never a call. The factory memoises, so each is the same object `clockGoalDesign` returns. */
+export const CLOCK_GOAL_FOOTBALL: SportDesign = clockGoalDesign("football");
+export const CLOCK_GOAL_HOCKEY: SportDesign = clockGoalDesign("hockey");
+export const CLOCK_GOAL_ICEHOCKEY: SportDesign = clockGoalDesign("icehockey");

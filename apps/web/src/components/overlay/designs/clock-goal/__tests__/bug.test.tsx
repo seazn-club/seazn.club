@@ -16,7 +16,7 @@ import type { OverlayIntermission } from "@/components/public-site/live-score-da
 import { CLOCK_GOAL_BREAK_CARDS } from "../break-cards";
 import { clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
 import { intervalLabel, periodLabel, shootoutWord, ORDINAL_NUMBERS } from "../labels";
-import { clockCellOf } from "../clock-cell";
+import { STATUS_WORD_KEYS, clockCellOf } from "../clock-cell";
 import { SIDES, dictOf, group1Frame, msgOf, reachableCfgs } from "./_group1-frames";
 
 const SPORTS = Object.keys(CLOCK_GOAL_BREAK_CARDS) as ClockGoalSport[];
@@ -386,6 +386,59 @@ describe("the shoot-out word, and its precedence at the whistle (review-2 m5)", 
     console.log(`shoot-out cell: ${undecided} undecided frames, ${decided} decided`);
     expect(undecided, "anti-vacuity: undecided frames").toBe(5);
     expect(decided, "anti-vacuity: the decided frame").toBe(1);
+  });
+});
+
+// G4b (found at the switch by the Stream ended preview chip): a match that ENDED under a status word drew NOTHING in this design — the
+// legacy bug named it in its header, and the clock cell has no clock and no interval left to answer. Expected words are the dictionary's
+// own `overlay.status.*` values per locale, never the model's output.
+describe("a match that ended under a status word says it in the cell (not a silent bug)", () => {
+  const STATUS: { status: string; key: string }[] = [
+    { status: "abandoned", key: "overlay.status.abandoned" },
+    { status: "cancelled", key: "overlay.status.cancelled" },
+    { status: "forfeited", key: "overlay.status.forfeited" },
+    { status: "needs_decision", key: "overlay.status.held" },
+  ];
+
+  it("the cell's declared status words are exactly the four the rows below drive (the width measure reads that list)", () => {
+    expect([...STATUS_WORD_KEYS].sort()).toEqual(STATUS.map((r) => r.key).sort());
+  });
+
+  it("every status x sport x locale: the cell is the status word, source `status`; the same match IN PLAY says no status word", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const rig = started(sport);
+      for (const locale of ["en", "es", "fr", "nl"] as const) {
+        const msg = msgOf(locale);
+        const word = (key: string) => dictOf(locale)[key]!;
+        for (const { status, key } of STATUS) {
+          const frame = group1Frame(rig, { status, msg });
+          const cell = clockCellOf(frame);
+          expect(cell, `${sport}/${locale}/${status}`).toEqual({ kind: "word", word: word(key), source: "status" });
+          const html = draw(sport, frame);
+          expect(textsOf(html, "cg-clock-word"), `${sport}/${locale}/${status}: drawn`).toEqual([word(key)]);
+          expect(html).toContain('data-cell="status"');
+          checked++;
+        }
+        // The negative pair: in play, the cell is the reading, never a status word.
+        const live = clockCellOf(group1Frame(rig, { msg }));
+        expect(live?.kind === "word" && live.source === "status", `${sport}/${locale}: no status word while live`).toBe(false);
+      }
+    }
+    console.log(`status cells checked: ${checked}`);
+    expect(checked, "sports x locales x statuses").toBe(SPORTS.length * 4 * STATUS.length);
+  });
+
+  it("a plain decided match (context \"\": the result sits in the period line) draws no status word", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const frame = group1Frame(started(sport), { status: "decided" });
+      const cell = clockCellOf(frame);
+      expect(frame.model.header.context, `${sport}: premise — decided carries no status word`).toBe("");
+      expect(cell === null || cell.kind !== "word" || cell.source !== "status", `${sport}: not a status cell`).toBe(true);
+      checked++;
+    }
+    expect(checked).toBe(SPORTS.length);
   });
 });
 

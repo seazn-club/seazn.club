@@ -7796,6 +7796,7 @@
   "admin.overlayGallery.card.batterCard": "Batter card",
   "admin.overlayGallery.card.inningsCard": "Innings break card",
   "admin.overlayGallery.card.toss": "Toss card",
+  "admin.overlayGallery.card.breakCard": "Break card",
   "admin.overlayGallery.lockup": "Title sponsor lockup",
   "externalPlay.openRound.invited.one": "{count} player invited.",
   "externalPlay.openRound.invited.other": "{count} players invited.",

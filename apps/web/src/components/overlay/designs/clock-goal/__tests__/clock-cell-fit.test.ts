@@ -18,6 +18,7 @@ import { moduleOf, newLedger } from "@/server/overlay/__tests__/_ledgers";
 import { WATERMARK_BOX } from "../../../core/watermark";
 import { BUG_BODY_H, BUG_RULE_H, BUG_TOP, LOCKUP_BOX, clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
 import { CLOCK_GOAL_BREAK_CARDS } from "../break-cards";
+import { STATUS_WORD_KEYS } from "../clock-cell";
 import { intervalLabel, periodLabel, shootoutWord } from "../labels";
 import { barlowBold } from "./_font-measure";
 import { pxOf, valueOf } from "./_clock-goal-css";
@@ -37,6 +38,7 @@ const parts = (v: string | undefined, what: string): number[] => (v ?? "").trim(
 
 const WORD = { size: pxOf(".cg-clock--word b", "font-size"), spacing: pxOf(".cg-clock--word b", "letter-spacing") };
 const SMALL = { size: pxOf(".cg-clock small", "font-size"), spacing: pxOf(".cg-clock small", "letter-spacing") };
+const STATUS = { size: pxOf(".cg-clock--status b", "font-size"), spacing: pxOf(".cg-clock--status b", "letter-spacing") };
 const READING = { size: pxOf(".cg-clock b", "font-size") };
 
 /** The numbers and ordinals the engine's own plans reach: every digit group of every phase of every cfg of every sport. */
@@ -57,7 +59,7 @@ function planNumbers(): { n: number[]; phases: number; plans: number } {
   return { n: [...n].sort((a, b) => a - b), phases, plans };
 }
 
-type Role = "word" | "small";
+type Role = "word" | "small" | "status";
 interface Measured {
   locale: string;
   role: Role;
@@ -72,8 +74,9 @@ function keyWords(locale: string, numbers: readonly number[]): Measured[] {
   const dict = dictOf(locale);
   const ordinals = Object.keys(dict).filter((k) => /^overlay\.ordinal\.\d+$/.test(k)).map((k) => dict[k]!);
   const out: Measured[] = [];
-  for (const [prefix, role] of [["overlay.clock.", "word"], ["overlay.period.", "small"]] as const) {
-    for (const key of Object.keys(dict).filter((k) => k.startsWith(prefix))) {
+  // The status words an ended match's cell says (`clock-cell.tsx`'s own list) are set at the status size, by key.
+  for (const [match, role] of [[(k: string) => k.startsWith("overlay.clock."), "word"], [(k: string) => (STATUS_WORD_KEYS as readonly string[]).includes(k), "status"], [(k: string) => k.startsWith("overlay.period."), "small"]] as const) {
+    for (const key of Object.keys(dict).filter(match)) {
       const template = dict[key]!;
       const holes = [...new Set([...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!))];
       for (const h of holes) if (h !== "n" && h !== "ordinal") throw new Error(`premise: ${key} has a placeholder {${h}} the measure has no values for`);
@@ -89,7 +92,7 @@ function keyWords(locale: string, numbers: readonly number[]): Measured[] {
       for (const text of texts) {
         const shown = text.toUpperCase();
         expect(barlowBold.missing(shown), `${locale} ${key}: a glyph the face lacks would be set in a fallback face`).toEqual([]);
-        const f = role === "word" ? WORD : SMALL;
+        const f = role === "word" ? WORD : role === "status" ? STATUS : SMALL;
         out.push({ locale, role, from: key, text: shown, width: barlowBold.width(shown, f.size, f.spacing) });
       }
     }

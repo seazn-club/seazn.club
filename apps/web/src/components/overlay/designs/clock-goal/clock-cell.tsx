@@ -2,6 +2,9 @@
 // right end says, decided in ONE place from the frame.
 //
 // PRECEDENCE (the cell never shows two things, and the most specific fact wins):
+//   0. a match that has ENDED under a status word (Abandoned, Cancelled, Forfeited, Awaiting decision): that word, from the model's own
+//      `header.context` — the one place the projection names it. The legacy bug drew it in its header; with no clock and no interval
+//      left to answer, this design drew NOTHING for such a match (found at G4b's switch by the Stream ended preview chip);
 //   1. an UNDECIDED shoot-out — from the whistle that enters it (the `shootout_break` interval, `kicks: []`) to the last kick:
 //      the shoot-out's own word (PENS / SO / GWS). The interval table's `FT` would otherwise answer at that instant;
 //   2. an open interval — the engine's own break (HT, FT, ET HT, AET, END Q1, END 2ND, END OT);
@@ -14,11 +17,17 @@ import { intervalLabel, periodLabel, shootoutWord } from "./labels";
 
 export type ClockCellState =
   | { kind: "reading"; reading: string; period: string | null }
-  | { kind: "word"; word: string; source: "interval" | "shootout" };
+  | { kind: "word"; word: string; source: "interval" | "shootout" | "status" };
+
+/** The dictionary words the model's `header.context` can be once a match has ended (`statusLabel`, `lib/overlay-model.ts`) — the status
+ *  words the cell may say. The width measure (`clock-cell-fit.test.ts`) reads this list, so a word added there is measured. */
+export const STATUS_WORD_KEYS = ["overlay.status.cancelled", "overlay.status.abandoned", "overlay.status.forfeited", "overlay.status.held"] as const;
 
 /** What the cell says for `frame`, or null for no cell. Pure — a function of the frame and nothing else. */
 export function clockCellOf(frame: OverlayFrame): ClockCellState | null {
-  const { live, msg } = frame;
+  const { live, msg, model } = frame;
+  // 0. an ended match's status word. A plain decided match has none (`context` is "": the result sits in the period line).
+  if ((model.decided || model.voided) && model.header.context !== "") return { kind: "word", word: model.header.context, source: "status" };
   // 1. an undecided shoot-out: its word beats whatever interval is still open. `next === null` is the DECIDED one — except
   //    football's reader (`footballNextKicker`), which also answers null before the first kick (nobody has kicked first yet),
   //    so a shoot-out with no kicks is undecided whatever `next` says.
@@ -44,7 +53,7 @@ export function clockCellOf(frame: OverlayFrame): ClockCellState | null {
 export function ClockCell({ cell }: { cell: ClockCellState }): ReactNode {
   if (cell.kind === "word") {
     return (
-      <div data-testid="ovl-clock" data-cell={cell.source} className="cg-clock cg-clock--word">
+      <div data-testid="ovl-clock" data-cell={cell.source} className={`cg-clock cg-clock--word${cell.source === "status" ? " cg-clock--status" : ""}`}>
         <b data-testid="cg-clock-word">{cell.word}</b>
       </div>
     );
