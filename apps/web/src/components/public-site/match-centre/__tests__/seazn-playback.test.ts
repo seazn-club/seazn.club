@@ -450,6 +450,28 @@ describe("createPlayback: hls.js (a browser that does not play HLS itself)", () 
       playback.dispose();
     });
 
+    it("a MANIFEST failure is fatal at once, whatever its status: startLoad has nothing to resume before the first playlist, so a retry would sit black and silent", async () => {
+      const kinds = ["manifestLoadError", "manifestLoadTimeOut", "manifestParsingError"];
+      expect(kinds.length, "anti-vacuity").toBeGreaterThan(0);
+      for (const details of kinds) {
+        for (const code of [undefined, 503, 404]) {
+          hls.instances.length = 0;
+          const { playback, onFatal, h, raise } = await setup();
+          raise("hlsError", { fatal: true, type: "networkError", details, response: code === undefined ? undefined : { code } });
+          expect(onFatal, `${details} ${code ?? "no status"}`).toHaveBeenCalledTimes(1);
+          expect(recovered(h), `${details} ${code ?? "no status"}: nothing retried`).toEqual([]);
+          playback.dispose();
+        }
+      }
+      // The pair: the same 503 on a FRAGMENT is still retried in place.
+      hls.instances.length = 0;
+      const { playback, onFatal, h, raise } = await setup();
+      raise("hlsError", net(503));
+      expect(recovered(h)).toEqual(["startLoad:-1"]);
+      expect(onFatal).not.toHaveBeenCalled();
+      playback.dispose();
+    });
+
     it("a fragment that loads refills the tries", async () => {
       const { playback, onFatal, h, raise, frag } = await setup();
       for (let i = 0; i < 3; i++) {
