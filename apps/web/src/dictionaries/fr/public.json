@@ -1001,7 +1001,7 @@
   "overlay.clock.endOt": "FIN PROL.",
   "overlay.clock.shootout.football": "TAB",
   "overlay.clock.shootout.hockey": "TAB",
-  "overlay.clock.shootout.icehockey": "TIRS",
+  "overlay.clock.shootout.icehockey": "BARRAGE",
   "overlay.time.periodElapsed": "{period} {clock}",
   "overlay.timer.offForMatch": "EXCLU POUR LE MATCH",
   "overlay.timer.outFor": "SORTI {time}",
