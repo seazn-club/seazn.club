@@ -230,6 +230,7 @@ describe("the set sports: sets won, the open set's points, the serve", () => {
 
   it("the serve marker names the SIDE only: no player's name reaches the box, in a pair or a single", () => {
     let checked = 0;
+    let named_ = 0;
     for (const sport of SET_SPORTS) {
       const rig = startedLedger(sport);
       points(rig, "HAH");
@@ -237,12 +238,17 @@ describe("the set sports: sets won, the open set's points, the serve", () => {
       const html = draw(frame, sport);
       expect(html, `${sport}: a serve marker is drawn`).toContain("<svg");
       for (const name of ["Nkechi", "Okonkwo", "Ashdown", "Varga", "Penn"]) expect(html, `${sport}: ${name} stays off the box`).not.toContain(name);
-      // The wire's serve may carry a person (`serve.name`, R36: never drawn): the premise that makes the check above non-vacuous.
-      const serve = frame.live.serve as { name?: string; personId?: string } | undefined | null;
-      if (serve?.name !== undefined) expect(html).not.toContain(serve.name);
+      // The wire's `serve` MAY carry the serving person's name (`serve.name`, R36: never drawn). Hand it one, and the markup must not move
+      // by a character: the design reads the side and nothing else. (The default line-ups name nobody; the shape is the producer's own.)
+      const side = sport === "tennis" ? engineOf(rig).detail.serving! : frame.live.serve!.side;
+      const named = { ...frame, live: { ...frame.live, serve: { side, name: "Nkechi Okonkwo" } } } as OverlayFrame;
+      expect(draw(named, sport), `${sport}: a named server draws the SAME box`).toBe(html);
+      expect(draw(named, sport)).not.toContain("Okonkwo");
+      named_++;
       checked++;
     }
     expect(checked).toBe(4);
+    expect(named_, "every sport was handed a named server").toBe(4);
   });
 });
 

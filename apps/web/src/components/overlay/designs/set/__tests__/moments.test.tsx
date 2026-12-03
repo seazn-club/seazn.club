@@ -245,6 +245,18 @@ describe("MATCH WON (G3's producer, drawn here)", () => {
     expect(textsOf(draw(withMoment(done, moment), "tennis"), "overlay-moment-side")).toEqual(["Riverside Royals"]);
   });
 
+  it("the same guard with a SERVER on the frame: a MATCH WON handed a mid-match frame (led = the server) names nobody", () => {
+    const decidedRig = startedLedger("tennis");
+    winMatch(decidedRig, 1);
+    const decidedFrame = setFrame(decidedRig, { status: "finalized" });
+    const moment = matchWonMoment({ live: decidedFrame.live, baselineSeq: 0, departed: false, msg: decidedFrame.msg })!;
+    const midRig = startedLedger("tennis");
+    points(midRig, "HH");
+    const mid = setFrame(midRig, { status: "in_play" });
+    expect(mid.model.sides.map((s) => s.led), "premise: the model's led side is the server (home)").toEqual([true, false]);
+    expect(textsOf(draw(withMoment(mid, moment), "tennis"), "overlay-moment-side"), "no winner on a guess").toEqual([]);
+  });
+
   it("a match decided on a side with no led winner draws no winner line (never a blank name)", () => {
     const rig = startedLedger("volleyball");
     winMatch(rig, 0);

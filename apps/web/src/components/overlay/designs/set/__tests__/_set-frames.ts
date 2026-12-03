@@ -55,8 +55,9 @@ export interface SetFrameOpts {
 /** The wire of `rig` as the loader would assemble it. */
 export function liveOf(rig: LedgerRig, opts: SetFrameOpts = {}): OverlayLiveData {
   const names = opts.names ?? NAMES;
+  // Every person id the ledger names reads as a made-up name (the loader's consent read is a DB read): the table's, else `Player <id>`.
   const personOf = (id: unknown): RecentPerson | undefined =>
-    typeof id === "string" && names[id] !== undefined ? { name: names[id], masked: opts.masked?.has(id) ?? false } : undefined;
+    typeof id === "string" ? { name: names[id] ?? `Player ${id}`, masked: opts.masked?.has(id) ?? false } : undefined;
   return wireOf(rig, { personOf, ...(opts.status === undefined ? {} : { status: opts.status }), ...(opts.lastSeq === undefined ? {} : { lastSeq: opts.lastSeq }) });
 }
 
