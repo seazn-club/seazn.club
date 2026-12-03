@@ -1,0 +1,187 @@
+// Groups 1-2 G5a — the SET design (tennis, badminton, table tennis, volleyball; mock g2 option A, "TV score box"): the box flush left in
+// the corner the sport's picture leaves free, its columns and live cell, the serve marker, the header timer, the slabs, MATCH WON and
+// (tennis only) the toss card. One FACTORY (`setDesign(sport)`), one design per sport, because the four differ in exactly the things
+// declared per sport — the corner, whether the sport has a toss arm, and the break kinds a card airs for (`SET_BREAK_CARDS`, G5b) —
+// and share every pixel.
+//
+// G5a draws what it declares and nothing more: the box, the slabs, MATCH WON, the toss, the title sponsor's lockup under the box and
+// a break sponsor's card in its slot. The break cards, the match tag and the sponsor looks are G5b's, which also switches
+// `designs/index.ts` to this factory — until then these designs are in no table and no sport airs them. `breakCards` is therefore
+// EMPTY here (a design that declared a card it cannot draw would be an inert seam, and the contract test refuses it); G5b fills it
+// from `SET_BREAK_CARDS` together with the component that draws them.
+//
+// The corner is the sport's (mock): tennis and table tennis bottom-left (the picture's floor is the empty part), badminton and
+// volleyball top-left (filmed from behind the baseline / the net and the rally fill the lower frame). Pinned placements, 1920 canvas
+// (mock px × 1.5): flush left, 36 off the edge, lime top rule 6, header 42, two rows of 78, the lockup 42 under the box. Everything
+// else the screen draws (the core's watermark top-right, the scene's card) keeps clear of the box through `sceneCardSafeArea`.
+//
+// R14 / R25: the core draws the one Seazn mark; this design draws no logo. The match timer is the box header's (the sports have no
+// game clock: `clock: "up"` is inert, and no clock cell is ever drawn). The top component is HOOKLESS — a pure function of the
+// frame — and `prefers-reduced-motion` reaches it as `frame.reducedMotion`, one class, the same DOM.
+import type { ReactNode } from "react";
+import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
+import { declaresToss } from "@/lib/overlay-toss";
+import type { CanvasBox } from "../../canvas-geometry";
+import { OverlayMatchCard } from "../../overlay-slate";
+import { SponsorCardView, TitleLockup } from "../../sponsor-card";
+import { sponsorSlotVars } from "../../sponsor-slot-vars";
+import type { OverlayFrame, SportDesign } from "../types";
+import { SetBox, type SetSport } from "./box";
+import { SetMoment } from "./moments";
+import { SetToss } from "./toss";
+
+const CANVAS_H = 1080;
+
+/** The box's pinned geometry (px, 1920 canvas; mock px × 1.5). The stylesheet's `--st-*` values and `set.css` are held to these by
+ *  `set-css.test.ts`, which reads the sheet. */
+export const EDGE_INSET = 36;
+export const BOX_RULE_H = 6;
+export const BOX_HEAD_H = 42;
+export const BOX_ROW_H = 78;
+export const LOCKUP_H = 42;
+export const LOCKUP_W = 720;
+export const BOX_H = BOX_RULE_H + BOX_HEAD_H + 2 * BOX_ROW_H;
+/** The box and the lockup under it. */
+export const STACK_H = BOX_H + LOCKUP_H;
+/** The widest the box draws (the label cap, five columns, the tab and the lime cell): `set-css.test.ts` measures it against the face. */
+export const SAFE_W = 1250;
+/** A break item's gap to the box (`CARD_CLEARANCE_PX`) and a slab's (a slab rises from the box's edge: 6). */
+export const ITEM_GAP = 24;
+export const SLAB_GAP = 6;
+export const SLAB_H = 96;
+/** The toss card's height: the coin (114) with 21 px above and below. It rises from the same edge a slab does. */
+export const TOSS_H = 156;
+
+export type SetCorner = "top" | "bottom";
+/** The corner each sport's picture leaves free (mock). */
+export const SET_CORNER: Readonly<Record<SetSport, SetCorner>> = { tennis: "bottom", tabletennis: "bottom", badminton: "top", volleyball: "top" };
+
+/** The stack (box + lockup) top edge on the canvas. */
+const stackTop = (corner: SetCorner): number => (corner === "top" ? EDGE_INSET : CANVAS_H - EDGE_INSET - STACK_H);
+
+/** The box scene and match cards keep clear: the box and the lockup under it. */
+export const safeAreaOf = (corner: SetCorner): CanvasBox => ({ x: 0, y: stackTop(corner), width: SAFE_W, height: STACK_H });
+/** The presented-by lockup, attached under the box. */
+export const lockupBoxOf = (corner: SetCorner): CanvasBox => ({ x: 0, y: stackTop(corner) + BOX_H, width: LOCKUP_W, height: LOCKUP_H });
+/** Where a slab or the toss card sits: flush against the stack's free edge. */
+export const slabSlotOf = (corner: SetCorner): CanvasBox => ({
+  x: 0,
+  y: corner === "top" ? stackTop(corner) + STACK_H + SLAB_GAP : stackTop(corner) - SLAB_GAP - SLAB_H,
+  width: 1344,
+  height: SLAB_H,
+});
+
+/** Where the toss card sits: one slab-gap off the stack's free edge. */
+export const tossBoxOf = (corner: SetCorner): CanvasBox => ({
+  x: 48,
+  y: corner === "top" ? stackTop(corner) + STACK_H + SLAB_GAP : stackTop(corner) - SLAB_GAP - TOSS_H,
+  width: 1050,
+  height: TOSS_H,
+});
+
+const SLOT_LEFT = 48;
+const SLOT_SIZE: Readonly<Record<keyof SportDesign["sponsorSlots"], { width: number; height: number }>> = {
+  // The shared card's own fit (`sponsor-card.test.tsx`; G4b's measured slots): a 43-character name needs the 1000 and the 142.
+  banner: { width: 1200, height: 142 },
+  lower_third: { width: 1000, height: 120 },
+  chip: { width: 560, height: 96 },
+};
+/** A break item's box: one clearance off the stack's free edge, left 48. */
+export function sponsorSlotsOf(corner: SetCorner): SportDesign["sponsorSlots"] {
+  const at = (height: number): number => (corner === "top" ? stackTop(corner) + STACK_H + ITEM_GAP : stackTop(corner) - ITEM_GAP - height);
+  const slot = (k: keyof typeof SLOT_SIZE): CanvasBox => ({ x: SLOT_LEFT, y: at(SLOT_SIZE[k].height), ...SLOT_SIZE[k] });
+  return { banner: slot("banner"), lower_third: slot("lower_third"), chip: slot("chip") };
+}
+
+function drawSet(frame: OverlayFrame, sport: SetSport, drawsToss: boolean): ReactNode {
+  const { titleSponsor, msg, scene, model, onAir, phase } = frame;
+  const corner = SET_CORNER[sport];
+  const lockup = lockupBoxOf(corner);
+  const slots = sponsorSlotsOf(corner);
+  return (
+    <div data-testid="ovl-design-set" data-sport={frame.sportKey} className={`st st--${corner}${frame.reducedMotion ? " st-frozen" : ""}`}>
+      {/* The scene's match card (Starting soon, Result, Reconnecting, Stream ended), the way the clock-and-goal design draws it: INTERIM.
+          Task G6 draws the signed scene cards for these sports; until it lands the switch must not take a sport's scenes off air. */}
+      {scene.card !== null ? (
+        <OverlayMatchCard
+          model={model}
+          msg={msg}
+          sportKey={frame.sportKey}
+          cricketToss={frame.live.cricketToss}
+          carromToss={frame.live.carromToss}
+          tennisToss={frame.live.tennisToss}
+          {...(scene.scene !== null ? { card: scene.card } : {})}
+          reconnectingFeed={frame.reconnectingFeed}
+        />
+      ) : null}
+      <div className="st-stack">
+        <SetBox frame={frame} sport={sport} />
+      </div>
+      <SetMoment frame={frame} />
+      <SetToss frame={frame} drawsToss={drawsToss} />
+      {/* R10 / §6.5: the title sponsor's "presented by" lockup is ALWAYS on, attached under the box. Draws only — not an airing. */}
+      {titleSponsor !== null ? (
+        <div
+          data-testid="ovl-lockup-slot"
+          className="ovl-lockup-slot st-lockup-slot"
+          style={{ left: lockup.x, top: lockup.y, width: lockup.width, height: lockup.height }}
+        >
+          <TitleLockup card={titleSponsor} msg={msg} />
+        </div>
+      ) : null}
+      {/* A break's sponsor, in the declared slot for its look (R4 S7); the slot clips so the card slides out from under its edge. */}
+      {onAir?.kind === "sponsor" ? (
+        <div data-testid="ovl-sponsor-slot" data-slot={onAir.style} className="ovl-sponsor-slot" style={sponsorSlotVars(slots[onAir.style])}>
+          <SponsorCardView card={onAir.card} style={onAir.style} phase={phase} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const BY_SPORT = new Map<SetSport, SportDesign>();
+
+/**
+ * The design for one set sport. Memoised per sport, so `DESIGN_BY_SPORT` (G5b) and the contract sweep hold ONE object per sport — the
+ * same identity every call, never a copy that drifts. The Component is a per-sport closure over `drawSet` (a plain function that returns
+ * the tree, not a child component, so a stage test reads the box and the slab where the design draws them).
+ */
+export function setDesign(sport: SetSport): SportDesign {
+  const cached = BY_SPORT.get(sport);
+  if (cached !== undefined) return cached;
+  const corner = SET_CORNER[sport];
+  // The kinds this design draws: slabs (and MATCH WON, which arrives as a `moment`) and the break's sponsor; `toss` iff the ENGINE
+  // declares a toss for the sport (`declaresToss`: tennis only, P11) — the contract holds it to the engine's own list.
+  const drawsToss = declaresToss(sport);
+  const Component: SportDesign["Component"] = ({ frame }) => drawSet(frame, sport, drawsToss);
+  const design: SportDesign = {
+    id: "default",
+    sports: [sport],
+    Component,
+    draws: drawsToss ? ["moment", "toss", "sponsor"] : ["moment", "sponsor"],
+    // A sponsor never airs while a break card of the same break is queued (R11); no set sport has an over or innings card.
+    breakOrder: ["break-card", "sponsor", "over-card", "innings-card"],
+    // G5b: `SET_BREAK_CARDS[sport]` with the component that draws them (a card declared and undrawn is an inert seam).
+    breakCards: [],
+    // The set sports have no game clock; the field is required and inert (no clock cell is ever drawn, `frame.clock` unread).
+    clock: "up",
+    // MATCH WON (C14): the core stages it for this design; `moments.tsx` draws it.
+    outcomeMoments: ["matchWon"],
+    // No set sport has an end-of-over card; the field is required, its hold unused (no `over-card` in `draws`).
+    overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 },
+    sceneCardSafeArea: safeAreaOf(corner),
+    sponsorSlots: sponsorSlotsOf(corner),
+    lockupBox: lockupBoxOf(corner),
+    // The lockup hangs under the box and is the bottom (or top) of the band the design reserves, so it lies inside it.
+    lockupInsideSafeArea: true,
+  };
+  BY_SPORT.set(sport, design);
+  return design;
+}
+
+/** One design per sport as a NAMED CONSTANT: `designs/index.ts` spells each table row `<sport>: CONSTANT,` (the smoke suite reads the row
+ *  as text), never a call. The factory memoises, so each is the same object `setDesign` returns. */
+export const SET_TENNIS: SportDesign = setDesign("tennis");
+export const SET_BADMINTON: SportDesign = setDesign("badminton");
+export const SET_TABLETENNIS: SportDesign = setDesign("tabletennis");
+export const SET_VOLLEYBALL: SportDesign = setDesign("volleyball");

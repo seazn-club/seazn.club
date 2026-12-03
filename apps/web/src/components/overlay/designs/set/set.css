@@ -1,0 +1,478 @@
+/* Groups 1-2 G5a - the set design (tennis, badminton, table tennis, volleyball), the "TV score box" (mock g2 option A,
+   `~/seazn-artifacts/2026-11-29_overlay-group2-sets_*`; layout reference only, the build uses the house theme the cricket and the
+   clock-and-goal designs set: Barlow Condensed, indigo #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede, orange
+   #fb923c, ink #150b36).
+
+   Canvas px (1920 x 1080). The mock draws at 1280 x 720, so its px x 1.5: the rows 52 -> 78, the lime rule 4 -> 6, the header 28 -> 42,
+   the cell figures 38 -> 57, the live points 44 -> 66. EVERY TEXT IS 30 px OR MORE, the tab's and the header's included (the floor
+   the page holds on a TV across a room): `set-css.test.ts` reads each `font-size` below. A name that may be fitted (R23) is written
+   `calc(N px * var(--cx-fit, 1))` and N x 0.75 is still 30 or more.
+
+   The box sits in the corner the sport's picture leaves free: `.st--bottom` (tennis, table tennis) or `.st--top` (badminton,
+   volleyball). The numbers per corner (the stack is 6 + 42 + 2 x 78 = 204 px of box and 42 of lockup) are pinned to `set-design.tsx`'s
+   constants by the test.
+
+   Animation is transforms and opacity only, and one class (`.st-frozen`, the LAST rule) stops every one for reduced motion - the
+   same DOM. No `!important`: the animated selectors are one class, the frozen rule is two. */
+
+.st {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f5f0e8;
+  --st-sv-w: 51px;
+  --st-bar-col: 33px;
+  --st-name-max: 350px;
+  --st-set-w: 81px;
+  --st-won-w: 96px;
+  --st-pts-w: 138px;
+  --st-row-h: 78px;
+}
+.st *,
+.st *::before,
+.st *::after {
+  box-sizing: border-box;
+}
+
+/* ---- the box: flush left, a 6 px lime rule, the header, two rows -------------------------------------------------------- */
+.st-stack {
+  position: absolute;
+  left: 0;
+  z-index: 3;
+}
+.st--top .st-stack {
+  top: 36px;
+}
+.st--bottom .st-stack {
+  top: 798px;
+}
+.st-box {
+  width: max-content;
+  max-width: 1250px;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-top: 6px solid #9ae600;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.st-head {
+  display: block;
+  height: 42px;
+  max-width: 1000px;
+  padding: 0 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #150b36;
+  color: #b7aede;
+  font-size: 30px;
+  line-height: 42px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.st-grid {
+  display: grid;
+  grid-template-rows: var(--st-row-h) var(--st-row-h);
+  padding: 0 24px;
+}
+/* A row is a real box (`ovl-side-home|away`) that borrows the box's column tracks, so the two rows' columns line up whatever the
+   names' widths. A browser without subgrid lays the cells straight into the box's grid instead (the rows still align; only their
+   own boxes are lost). */
+.st-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: var(--st-row-h);
+  grid-column: 1 / -1;
+  align-items: center;
+  height: var(--st-row-h);
+}
+@supports not (grid-template-columns: subgrid) {
+  .st-row {
+    display: contents;
+  }
+}
+.st-row--away {
+  background: rgba(21, 11, 54, 0.35);
+}
+.st-sv {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--st-row-h);
+}
+.st-sv svg {
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+/* The decided match's winner: a lime tick in the serve marker's place. */
+.st-tick {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  border-radius: 9999px;
+  background: #9ae600;
+}
+.st-tick svg {
+  width: 24px;
+  height: 24px;
+}
+.st-bar-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Volleyball's kit bar: the side's colour, or the house lime when the organiser set none. */
+.st-bar {
+  display: block;
+  width: 12px;
+  height: 45px;
+  border-radius: 6px;
+  background: #9ae600;
+}
+.st-nm {
+  min-width: 0;
+  padding-right: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 51px;
+  line-height: var(--st-row-h);
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.st-nm--win {
+  color: #9ae600;
+}
+
+/* ---- the columns: finished sets or games, tennis's games in the set, volleyball's sets won, the live points ----------------- */
+.st-c {
+  min-width: 0;
+  height: var(--st-row-h);
+  text-align: center;
+  font-size: 57px;
+  line-height: var(--st-row-h);
+  font-weight: 700;
+  color: #f5f0e8;
+  white-space: nowrap;
+}
+.st-c--w {
+  color: #f5f0e8;
+}
+.st-c--d,
+.st-c--open {
+  color: #b7aede;
+}
+.st-c--live {
+  background: #150b36;
+}
+.st-c--won {
+  background: #150b36;
+  font-size: 66px;
+}
+.st-c--points {
+  background: #9ae600;
+  color: #150b36;
+  font-size: 66px;
+  font-weight: 800;
+}
+.st-c--pop {
+  animation: st-pop 300ms ease-out;
+}
+@keyframes st-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* The tie-break tab: one orange block across both rows, in its own track just before the live points. The first row's cell carries it
+   and lets it run on into the second row's (an empty spacer). */
+.st-gap {
+  position: relative;
+  height: var(--st-row-h);
+}
+.st-tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: calc(var(--st-row-h) * 2);
+  padding: 0 18px;
+  background: #fb923c;
+  color: #150b36;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ---- the title lockup (R10), attached under the box ------------------------------------------------------------------- */
+.st-lockup-slot {
+  z-index: 4;
+  justify-content: flex-start;
+  height: 42px;
+}
+.st-lockup-slot .ovl-lockup {
+  height: 42px;
+  gap: 12px;
+  padding: 0 18px 0 48px;
+  border-radius: 0;
+  background: #150b36;
+  color: #f5f0e8;
+  box-shadow: none;
+}
+.st-lockup-slot .ovl-lockup::before {
+  display: none;
+}
+.st-lockup-slot .ovl-lockup-label {
+  font-size: 30px;
+  letter-spacing: 3px;
+  color: #b7aede;
+}
+.st-lockup-slot .ovl-lockup-logo,
+.st-lockup-slot .ovl-lockup-mono {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 4.5px;
+}
+.st-lockup-slot .ovl-lockup-mono {
+  font-size: 30px;
+  line-height: 36px;
+  background: #9ae600;
+  color: #150b36;
+}
+.st-lockup-slot .ovl-lockup-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  letter-spacing: 3px;
+  color: #f5f0e8;
+}
+
+/* ---- the moment slabs: a coloured word block, the side, the set's score ------------------------------------------------------- */
+/* The slot CLIPS: the slab slides out from under the box's edge rather than appearing beside it. Six px off the box, on the side the
+   picture leaves free. */
+.st-moment-slot {
+  position: absolute;
+  left: 0;
+  width: 1344px;
+  height: 96px;
+  overflow: hidden;
+  z-index: 3;
+}
+.st--top .st-moment-slot {
+  top: 288px;
+}
+.st--bottom .st-moment-slot {
+  top: 696px;
+}
+.st-slab {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  height: 96px;
+  padding-right: 39px;
+  background: rgba(21, 11, 54, 0.97);
+  filter: drop-shadow(0 9px 15px rgba(0, 0, 0, 0.35));
+  --st-c: #9ae600;
+  --st-ink: #150b36;
+}
+.st-slab--lime {
+  --st-c: #9ae600;
+  --st-ink: #150b36;
+}
+.st-slab--orange {
+  --st-c: #fb923c;
+}
+.st-slab--solo {
+  padding-right: 0;
+}
+/* MATCH WON: the whole slab lime, the word on ink. */
+.st-slab--big {
+  background: #9ae600;
+  color: #150b36;
+}
+.st-slab--big .st-slab-word {
+  background: #150b36;
+  color: #9ae600;
+}
+.st-slab--big .st-slab-score {
+  color: #150b36;
+  font-size: 51px;
+}
+.st-slab-word {
+  flex: none;
+  display: block;
+  height: 96px;
+  padding: 0 33px 0 48px;
+  background: var(--st-c);
+  color: var(--st-ink);
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.st-slab-text {
+  min-width: 0;
+  max-width: 780px;
+  padding-left: 30px;
+  font-size: calc(51px * var(--cx-fit, 1));
+  line-height: 96px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.st-slab-score {
+  flex: none;
+  margin-left: 33px;
+  font-style: normal;
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  color: #9ae600;
+  white-space: nowrap;
+}
+.st-slab--in {
+  animation: st-slab-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.st-slab--hold {
+  transform: none;
+}
+.st-slab--out {
+  animation: st-slab-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes st-slab-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes st-slab-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* ---- the toss card (tennis): raised from the box on the free side ------------------------------------------------------------- */
+.st-toss {
+  position: absolute;
+  left: 48px;
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  height: 156px;
+  max-width: 1050px;
+  padding: 0 48px 0 21px;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-left: 6px solid #9ae600;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+  z-index: 3;
+}
+.st--top .st-toss {
+  top: 288px;
+}
+.st--bottom .st-toss {
+  top: 636px;
+}
+.st-toss-coin {
+  flex: none;
+  width: 114px;
+  height: 114px;
+  border-radius: 9999px;
+  background: #9ae600;
+  color: #150b36;
+  font-size: 66px;
+  line-height: 114px;
+  text-align: center;
+  font-weight: 800;
+}
+.st-toss-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.st-toss-kicker {
+  display: block;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.st-toss-name {
+  max-width: 720px;
+  font-size: calc(57px * var(--cx-fit, 1));
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.st-toss-line {
+  display: block;
+  font-size: 33px;
+  line-height: 39px;
+  font-weight: 700;
+  letter-spacing: 4.5px;
+  color: #9ae600;
+  text-transform: uppercase;
+}
+.st-toss--hold {
+  transform: none;
+}
+.st-toss--in {
+  animation: st-toss-in 300ms ease-out both;
+}
+.st-toss--out {
+  animation: st-toss-out 300ms ease-in both;
+}
+@keyframes st-toss-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes st-toss-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+/* ---- reduced motion: the LAST rule, two classes so it outranks every one-class animated selector above ----------------------- */
+.st.st-frozen * {
+  animation: none;
+  transition: none;
+}

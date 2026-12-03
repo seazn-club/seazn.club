@@ -45,7 +45,7 @@ export function frameOf(over: Partial<OverlayFrame> = {}): OverlayFrame {
 }
 
 const slab: OverlayMoment = { seq: 41, kind: "football.goal", headline: "GOAL", tone: "led" };
-const toss: OverlayMoment = { seq: 0, kind: "toss", graphic: "toss", holdMs: 8000, tone: "led", headline: "Rovers won the toss" };
+const toss: OverlayMoment = { seq: 0, kind: "toss", graphic: "toss", holdMs: 8000, tone: "led", headline: "Rovers won the toss", tossSide: 0 };
 const overCard: OverlayMoment = {
   seq: 1001,
   kind: "endOfOver",

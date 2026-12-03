@@ -17,14 +17,19 @@ import { CARD_CLEARANCE_PX, CARD_MIN_H, CARD_MIN_W, cardRegionBeside, cardRegion
 import type { SportDesign } from "../designs/types";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
 import { clockGoalDesign } from "../designs/clock-goal/clock-goal-design";
+import { setDesign } from "../designs/set/set-design";
 
 /** Groups 1-2 G4a: the clock-and-goal designs, which G4b switches the table to. They are swept from their own factory until then
  *  (and after: the factory memoises, so the table holds the SAME objects and the set below dedupes them). */
 const CLOCK_GOAL_DESIGNS = (["football", "hockey", "icehockey"] as const).map(clockGoalDesign);
 
+/** Groups 1-2 G5a: the set designs (tennis, badminton, table tennis, volleyball), swept from their own factory until G5b switches the table. */
 /** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
- *  the template registry onto the designs) — and the clock-and-goal designs. */
-const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN, ...CLOCK_GOAL_DESIGNS])];
+ *  the template registry onto the designs) — and the clock-and-goal and set designs. */
+const SET_DESIGNS = (["tennis", "badminton", "tabletennis", "volleyball"] as const).map(setDesign);
+/** The designs whose lockup hangs under their own bug or box, inside the band the design reserves: the only ones that opt into the inside rule. */
+const UNDER_BAND_DESIGNS = [...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS];
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN, ...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS])];
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
@@ -203,19 +208,19 @@ describe("lockupBox — every design", () => {
     expect(dockedOn({ x: 0, y: 920, width: 560, height: 41 }, strip, true), "straddles the strip's top edge").toBe(false);
   });
 
-  it("only the clock-and-goal designs opt into the inside rule; every other design in the table keeps the two original rules (count reported)", () => {
+  it("only the clock-and-goal and set designs opt into the inside rule; every other design in the table keeps the two original rules (count reported)", () => {
     const optedIn = ENTRIES.filter((d) => d.lockupInsideSafeArea === true);
     expect(optedIn.length, "anti-vacuity: some design opts in").toBeGreaterThan(0);
     for (const def of ENTRIES) {
-      const clockGoal = CLOCK_GOAL_DESIGNS.includes(def);
-      expect(def.lockupInsideSafeArea === true, `${def.id}: opts in iff it is a clock-and-goal design`).toBe(clockGoal);
+      const underBand = UNDER_BAND_DESIGNS.includes(def);
+      expect(def.lockupInsideSafeArea === true, `${def.id}: opts in iff it is a clock-and-goal or set design`).toBe(underBand);
     }
     expect(ENTRIES.length - optedIn.length, "anti-vacuity: designs held to the original rules").toBeGreaterThan(0);
   });
 
-  it("the clock-and-goal lockup is INSIDE its safe area and stays 24 px above every slot (the case the inside arm exists for)", () => {
+  it("the clock-and-goal and set lockups are INSIDE their safe area and stays 24 px above every slot (the case the inside arm exists for)", () => {
     let checked = 0;
-    for (const def of CLOCK_GOAL_DESIGNS) {
+    for (const def of UNDER_BAND_DESIGNS) {
       expect(inside(def.lockupBox, def.sceneCardSafeArea), `${def.sports.join(",")}: inside its safe area`).toBe(true);
       expect(def.lockupBox.y + def.lockupBox.height, `${def.sports.join(",")}: the band ends where the lockup does`).toBe(def.sceneCardSafeArea.y + def.sceneCardSafeArea.height);
       for (const style of STYLES) {
@@ -223,7 +228,7 @@ describe("lockupBox — every design", () => {
         checked++;
       }
     }
-    expect(checked, "anti-vacuity: designs x looks").toBe(CLOCK_GOAL_DESIGNS.length * STYLES.length);
+    expect(checked, "anti-vacuity: designs x looks").toBe(UNDER_BAND_DESIGNS.length * STYLES.length);
   });
 
   it("the four slot rules: clear of the scorebug box, inside the canvas, 150 px off the floor, non-empty — or docked on the scorebug box (count reported)", () => {

@@ -1,0 +1,377 @@
+// Groups 1-2 G5a - the set design's SCORE BOX, driven through the REAL chain: a ledger the engine's own schemas parsed and its write
+// gate folded, the loader's assembly (`_wire.ts`), the overlay model, then `setDesign(sport).Component`. Every expected value is the
+// ENGINE's own summary (`rig.summary()`), the wire's serve, or the dictionary - never the design's reading of them.
+//
+// Sweeps report what they checked; zero checked is a failure (TEST-STRATEGY). Sports: all four set sports, every case.
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { HOME, SET_SPORTS, SIDES, engineOf, msgOf, point, points, setFrame, setScript, startedLedger, winMatch, winSet } from "./_set-frames";
+import { boxOf, type BoxCell } from "../box";
+import { setDesign } from "../set-design";
+import type { OverlayFrame } from "../../types";
+import type { LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import type { SetSport } from "../box";
+
+const draw = (frame: OverlayFrame, sport: SetSport): string => renderToStaticMarkup(createElement(setDesign(sport).Component, { frame }));
+const en = msgOf("en");
+const LOCALES = ["en", "es", "fr", "nl"] as const;
+
+/** The engine's `detail.game` ("40–30", "Ad–40", "TB 3–2") as each side's figure, `Ad` in the reader's word. */
+function enginePoints(rig: LedgerRig, adWord: string): [string, string] {
+  const d = engineOf(rig).detail;
+  const open = d.sets.find((s) => !s.closed);
+  if (rig.key !== "tennis") return open === undefined ? ["0", "0"] : [String(open.home), String(open.away)];
+  if (d.gameKind === "matchTiebreak") return open === undefined ? ["0", "0"] : [String(open.home), String(open.away)];
+  const m = /^(?:TB )?(\w+)–(\w+)$/.exec(d.game ?? "0–0");
+  if (m === null) throw new Error(`premise: the engine's game line is a pair, got ${d.game}`);
+  const word = (v: string): string => (v === "Ad" ? adWord : v);
+  return [word(m[1]!), word(m[2]!)];
+}
+
+const cellOf = (cells: BoxCell[], kind: BoxCell["kind"]): BoxCell | undefined => cells.find((c) => c.kind === kind);
+
+/** The box against the engine's own summary, for one frame; returns how many facts it checked. */
+function expectBoxMatchesEngine(rig: LedgerRig, sport: SetSport, frame: OverlayFrame, why: string): number {
+  const view = boxOf(frame, sport);
+  const eng = engineOf(rig);
+  const adWord = en("matchCentre.level.advantage");
+  let checked = 0;
+  for (const side of [0, 1] as const) {
+    const cells = view.rows[side].cells;
+    if (sport === "volleyball") {
+      expect(cellOf(cells, "won")?.value, `${why}: ${sport} sets won, side ${side}`).toBe(eng.perSide[side]!.line);
+      expect(cells.filter((c) => c.kind === "set"), `${why}: volleyball keeps no per-set columns`).toHaveLength(0);
+      checked++;
+    } else {
+      const closed = eng.detail.sets.filter((s) => s.closed);
+      const shown = cells.filter((c) => c.kind === "set");
+      expect(shown.map((c) => c.value), `${why}: ${sport} finished columns, side ${side}`).toEqual(closed.map((s) => String(side === 0 ? s.home : s.away)));
+      closed.forEach((s, i) => {
+        expect(shown[i]!.won, `${why}: column ${i} won flag, side ${side}`).toBe(side === 0 ? s.home > s.away : s.away > s.home);
+        checked++;
+      });
+      checked++;
+    }
+    if (sport === "tennis") {
+      if (eng.detail.gameKind === "matchTiebreak") expect(cellOf(cells, "live"), `${why}: a match tie-break has no games cell`).toBeUndefined();
+      else {
+        expect(cellOf(cells, "live")?.value, `${why}: tennis games in the set, side ${side}`).toBe(String(side === 0 ? eng.detail.games!.home : eng.detail.games!.away));
+      }
+      checked++;
+    }
+    expect(cellOf(cells, "points")?.value, `${why}: ${sport} live points, side ${side}`).toBe(enginePoints(rig, adWord)[side]);
+    checked++;
+  }
+  // The serve: tennis's own `detail.serving`, the set-based sports' wire `serve` - the engine's declarations, side only.
+  const served = sport === "tennis" ? eng.detail.serving : frame.live.serve?.side;
+  expect(view.rows.map((r) => r.serving), `${why}: serve marker`).toEqual([served === "home", served === "away"]);
+  checked++;
+  return checked;
+}
+
+describe("the score box: every point of a played match equals the engine's own summary", () => {
+  it("PREMISE: the sweep has the four set sports", () => {
+    expect(SET_SPORTS).toEqual(["tennis", "badminton", "tabletennis", "volleyball"]);
+  });
+
+  for (const sport of SET_SPORTS) {
+    it(`${sport}: after the empty ledger and after each of the played points, sets, the whole match`, () => {
+      const rig = startedLedger(sport);
+      let checked = expectBoxMatchesEngine(rig, sport, setFrame(rig), "empty");
+      let steps = 1;
+      const play = (script: string) => {
+        for (const ch of script) {
+          point(rig, ch === "H" ? 0 : 1);
+          checked += expectBoxMatchesEngine(rig, sport, setFrame(rig), `after ${steps} points`);
+          steps++;
+        }
+      };
+      // Mixed points first (deuce-free), a whole set each way, more mixed points, then the match.
+      play("HAHHAAH");
+      play(setScript(rig, 0));
+      play("AAHAH");
+      play(setScript(rig, 1));
+      const need = Math.ceil((rig.cfg as { bestOf: number }).bestOf / 2);
+      let guard = 0;
+      while (!engineDecided(rig) && guard++ < need * 2) play(setScript(rig, 0));
+      console.log(`${sport}: ${steps} frames, ${checked} facts checked against the engine`);
+      expect(steps, `${sport}: points played`).toBeGreaterThan(40);
+      expect(checked, `${sport}: facts checked`).toBeGreaterThan(steps * 3);
+    });
+  }
+});
+
+const engineDecided = (rig: LedgerRig): boolean => {
+  const eng = engineOf(rig);
+  const need = Math.ceil((rig.cfg as { bestOf: number }).bestOf / 2);
+  return eng.perSide.some((p) => Number(p.line) >= need);
+};
+
+describe("tennis: the game, the tie-break and the match tie-break (pinned values)", () => {
+  it("40-0 reads 40 / 0; deuce reads 40 / 40; advantage reads the reader's word on the right side, in every locale", () => {
+    const rig = startedLedger("tennis");
+    points(rig, "HHH");
+    let view = boxOf(setFrame(rig), "tennis");
+    expect(view.rows.map((r) => cellOf(r.cells, "points")!.value)).toEqual(["40", "0"]);
+    points(rig, "AAA");
+    view = boxOf(setFrame(rig), "tennis");
+    expect(view.rows.map((r) => cellOf(r.cells, "points")!.value), "deuce").toEqual(["40", "40"]);
+    points(rig, "H");
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      const v = boxOf(setFrame(rig, { msg }), "tennis");
+      const word = msg("matchCentre.level.advantage");
+      expect(v.rows.map((r) => cellOf(r.cells, "points")!.value), `${locale}: Ad-40`).toEqual([word, "40"]);
+      expect(cellOf(v.rows[0].cells, "points")!.advantage, `${locale}: the ad cell is flagged`).toBe(true);
+      expect(cellOf(v.rows[1].cells, "points")!.advantage, `${locale}: the 40 cell is not`).toBeUndefined();
+      checked++;
+    }
+    // The word is the locale's own, not English: es and nl write V (a value that differs from "Ad").
+    expect(msgOf("es")("matchCentre.level.advantage")).not.toBe(en("matchCentre.level.advantage"));
+    expect(checked).toBe(4);
+  });
+
+  it("a no-ad format reaches 40-40 and the box never says the advantage word, over a long deuce", () => {
+    const rig = startedLedger("tennis", { variant: "doubles-noad-mtb10" });
+    const adWords = LOCALES.map((l) => msgOf(l)("matchCentre.level.advantage"));
+    points(rig, "HHHAAA");
+    let checked = 0;
+    for (const ch of "HAAHHAHA") {
+      // The engine's own game line must itself never read Ad here (the premise the box relies on), and the box shows exactly its halves.
+      const game = engineOf(rig).detail.game ?? "";
+      if (!engineOf(rig).detail.sets.some((s) => s.closed)) expect(game, "premise: no Ad in a no-ad game").not.toMatch(/Ad/);
+      const view = boxOf(setFrame(rig), "tennis");
+      for (const row of view.rows) for (const cell of row.cells) expect(adWords, `no ad word in ${cell.kind}`).not.toContain(cell.value);
+      checked++;
+      point(rig, ch === "H" ? 0 : 1);
+    }
+    expect(checked).toBe(8);
+  });
+
+  it("at six games all: the games cell reads 6 / 6, the tab shows, the points are the tie-break's own; the tab words are the locale's", () => {
+    const rig = startedLedger("tennis");
+    for (const s of [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1] as const) points(rig, s === 0 ? "HHHH" : "AAAA");
+    expect(engineOf(rig).detail.gameKind, "premise: the engine is in a tie-break").toBe("tiebreak");
+    points(rig, "HHAH");
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      const frame = setFrame(rig, { msg });
+      const view = boxOf(frame, "tennis");
+      expect(view.tiebreak, `${locale}: tie-break flagged`).toBe(true);
+      expect(view.rows.map((r) => cellOf(r.cells, "live")!.value), `${locale}: games 6-6`).toEqual(["6", "6"]);
+      expect(view.rows.map((r) => cellOf(r.cells, "points")!.value), `${locale}: tie-break points`).toEqual(["3", "1"]);
+      const html = draw(frame, "tennis");
+      // The tab: once, on the FIRST row's cell, the locale's words one per line.
+      expect(html.match(/data-testid="st-tiebreak"/g), `${locale}: one tab`).toHaveLength(1);
+      for (const word of msg("overlay.box.tiebreak").split(" ")) expect(html, `${locale}: tab word ${word}`).toContain(`<span>${word}</span>`);
+      checked++;
+    }
+    expect(checked).toBe(4);
+    // The words differ by locale (a value that differs from English, so a literal would be caught).
+    expect(new Set(LOCALES.map((l) => msgOf(l)("overlay.box.tiebreak"))).size).toBeGreaterThan(2);
+  });
+
+  it("a match tie-break has no games cell and still shows the tab; its points fill the live cell", () => {
+    const rig = startedLedger("tennis", { variant: "doubles-noad-mtb10" });
+    winSet(rig, 0);
+    winSet(rig, 1);
+    points(rig, "HHAH");
+    expect(engineOf(rig).detail.gameKind, "premise").toBe("matchTiebreak");
+    const frame = setFrame(rig);
+    const view = boxOf(frame, "tennis");
+    expect(view.tiebreak).toBe(true);
+    expect(view.rows.map((r) => r.cells.map((c) => c.kind))).toEqual([["set", "set", "points"], ["set", "set", "points"]]);
+    expect(view.rows.map((r) => cellOf(r.cells, "points")!.value)).toEqual(["3", "1"]);
+    expect(draw(frame, "tennis")).toContain('data-testid="st-tiebreak"');
+  });
+
+  it("the serve marker follows the engine: home serves the first game, away the second; a won game moves it", () => {
+    const rig = startedLedger("tennis");
+    const marked = (): number[] => boxOf(setFrame(rig), "tennis").rows.flatMap((r, i) => (r.serving ? [i] : []));
+    expect(marked(), "first game: home").toEqual([0]);
+    points(rig, "HHHH");
+    expect(engineOf(rig).detail.serving, "premise").toBe("away");
+    expect(marked(), "second game: away").toEqual([1]);
+    const html = draw(setFrame(rig), "tennis");
+    // One ball, in the serving row's marker cell only.
+    expect(html.match(/<svg/g)?.length, "one marker svg").toBe(1);
+    expect(html.indexOf('data-testid="st-sv-1"')).toBeLessThan(html.indexOf("<svg"));
+  });
+});
+
+describe("the set sports: sets won, the open set's points, the serve", () => {
+  it("volleyball shows sets won in its own cell and the open set's points beside it", () => {
+    const rig = startedLedger("volleyball");
+    winSet(rig, 0);
+    winSet(rig, 1);
+    winSet(rig, 0);
+    points(rig, "HHA");
+    const view = boxOf(setFrame(rig), "volleyball");
+    expect(view.rows.map((r) => r.cells.map((c) => [c.kind, c.value]))).toEqual([
+      [["won", "2"], ["points", "2"]],
+      [["won", "1"], ["points", "1"]],
+    ]);
+  });
+
+  it("badminton and table tennis show each finished game as a column, winner bright and loser dim", () => {
+    for (const sport of ["badminton", "tabletennis"] as const) {
+      const rig = startedLedger(sport);
+      winSet(rig, 0);
+      winSet(rig, 1);
+      const view = boxOf(setFrame(rig), sport);
+      const [h, a] = view.rows.map((r) => r.cells.filter((c) => c.kind === "set"));
+      expect(h!.map((c) => c.won), `${sport}: home won the first game only`).toEqual([true, false]);
+      expect(a!.map((c) => c.won), `${sport}: away won the second only`).toEqual([false, true]);
+    }
+  });
+
+  it("the serve marker names the SIDE only: no player's name reaches the box, in a pair or a single", () => {
+    let checked = 0;
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      points(rig, "HAH");
+      const frame = setFrame(rig);
+      const html = draw(frame, sport);
+      expect(html, `${sport}: a serve marker is drawn`).toContain("<svg");
+      for (const name of ["Nkechi", "Okonkwo", "Ashdown", "Varga", "Penn"]) expect(html, `${sport}: ${name} stays off the box`).not.toContain(name);
+      // The wire's serve may carry a person (`serve.name`, R36: never drawn): the premise that makes the check above non-vacuous.
+      const serve = frame.live.serve as { name?: string; personId?: string } | undefined | null;
+      if (serve?.name !== undefined) expect(html).not.toContain(serve.name);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
+
+describe("the empty ledger, ended and void matches, the sequence", () => {
+  it("empty (started, no point): two rows, zero figures, no tab, no tick; tennis's first server is the engine's", () => {
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      const frame = setFrame(rig);
+      const html = draw(frame, sport);
+      expect(html, `${sport}: both rows`).toContain('data-testid="ovl-side-home"');
+      expect(html).toContain('data-testid="ovl-side-away"');
+      expect(html.match(/data-testid="st-tiebreak"/g) ?? [], `${sport}: no tab`).toHaveLength(0);
+      expect(html.match(/data-testid="st-tick"/g) ?? [], `${sport}: no tick`).toHaveLength(0);
+      const view = boxOf(frame, sport);
+      for (const row of view.rows) for (const cell of row.cells) if (cell.kind !== "won") expect(cell.value, `${sport}: ${cell.kind} is 0`).toBe("0");
+      expect(view.head, `${sport}: the header says which set or game`).toBe(en(sport === "tabletennis" || sport === "badminton" ? "overlay.header.game" : "overlay.header.set", { n: 1 }));
+    }
+  });
+
+  it("a decided match: a tick on the winner's row only, no live cells, no serve marker, the result in the header", () => {
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      winMatch(rig, 1);
+      const frame = setFrame(rig, { status: "finalized" });
+      expect(frame.model.decided, `${sport}: premise, the model reads it decided`).toBe(true);
+      const view = boxOf(frame, sport);
+      expect(view.rows.map((r) => r.winner), `${sport}: the winner`).toEqual([false, true]);
+      expect(view.rows.flatMap((r) => r.cells.filter((c) => c.kind === "points" || c.kind === "live")), `${sport}: no live cells`).toHaveLength(0);
+      expect(view.rows.map((r) => r.serving), `${sport}: nobody serves`).toEqual([false, false]);
+      expect(view.head, `${sport}: the model's result`).toBe(frame.model.header.period);
+      const html = draw(frame, sport);
+      expect(html.match(/data-testid="st-tick"/g), `${sport}: one tick`).toHaveLength(1);
+    }
+  });
+
+  it("a void match (abandoned mid-set): no tick, the open set stays as a column neither side is credited with", () => {
+    let checked = 0;
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      winSet(rig, 0);
+      points(rig, "HAH");
+      const frame = setFrame(rig, { status: "cancelled" });
+      expect(frame.model.voided, `${sport}: premise, the model reads it void`).toBe(true);
+      const view = boxOf(frame, sport);
+      expect(view.rows.map((r) => r.winner), `${sport}: no winner`).toEqual([false, false]);
+      expect(view.head, `${sport}: the status word, never blank`).toBe(frame.model.header.context);
+      expect(view.head).not.toBe("");
+      if (sport !== "volleyball") {
+        const open = view.rows.map((r) => r.cells.filter((c) => c.kind === "set").at(-1)!);
+        expect(open.every((c) => c.open === true), `${sport}: the open set is marked stopped`).toBe(true);
+      }
+      expect(draw(frame, sport)).not.toContain('data-testid="st-tick"');
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("scheduled (before the start): zeros, no marker, the model's scheduled label or nothing", () => {
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      const frame = setFrame(rig, { status: "scheduled" });
+      const view = boxOf(frame, sport);
+      expect(view.rows.map((r) => r.serving), `${sport}`).toEqual([false, false]);
+      // Before the start the live cells still show, at zero (a box with no cells would read as a broken one).
+      for (const row of view.rows) expect(cellOf(row.cells, "points")?.value, `${sport}: points at zero`).toBe("0");
+      expect(view.head).toBe(frame.model.header.context === "" ? (frame.model.header.period ?? null) : frame.model.header.context);
+    }
+  });
+
+  it("the header timer: the match elapsed after the period while in play; no timer, no separator without one; none once decided", () => {
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      points(rig, "HA");
+      const withTimer = boxOf(setFrame(rig, { matchElapsed: "24:12" }), sport).head!;
+      expect(withTimer, `${sport}`).toMatch(/ · 24:12$/);
+      const without = boxOf(setFrame(rig, { matchElapsed: null }), sport).head!;
+      expect(without, `${sport}: no dangling separator`).not.toContain("·");
+      expect(withTimer.startsWith(without), `${sport}: the period leads`).toBe(true);
+      const done = startedLedger(sport);
+      winMatch(done, 0);
+      const ended = boxOf(setFrame(done, { status: "finalized", matchElapsed: "1:30:00" }), sport).head!;
+      expect(ended, `${sport}: decided shows no timer`).not.toContain("1:30:00");
+    }
+  });
+
+  it("after a void: the box returns to exactly what it showed before the voided point (second call, undo)", () => {
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      points(rig, "HAH");
+      const before = JSON.stringify(boxOf(setFrame(rig), sport));
+      const last = point(rig, 0);
+      expect(JSON.stringify(boxOf(setFrame(rig), sport)), `${sport}: the point moved the box`).not.toBe(before);
+      rig.voidOf(last);
+      expect(JSON.stringify(boxOf(setFrame(rig), sport)), `${sport}: voided -> as before`).toBe(before);
+    }
+  });
+
+  it("another sport, same frame shape: a frame is drawn by ITS sport's design (the box keeps the sport's columns)", () => {
+    const tennis = startedLedger("tennis");
+    const vb = startedLedger("volleyball");
+    expect(boxOf(setFrame(tennis), "tennis").rows[0].cells.map((c) => c.kind)).toEqual(["live", "points"]);
+    expect(boxOf(setFrame(vb), "volleyball").rows[0].cells.map((c) => c.kind)).toEqual(["won", "points"]);
+  });
+});
+
+describe("privacy (R37 / R49 / R51): the box draws the side's CODE, never a name", () => {
+  const NAMED = "Nkechi Okonkwo";
+  it("a person, a masked youth, a pair and a letterless name: the label is `short` (8 code points at most), the full name never appears", () => {
+    const cases: { what: string; sides: typeof SIDES }[] = [
+      { what: "person", sides: [{ id: HOME, name: NAMED, kind: "person", masked: false, short: "OKONKWO" }, SIDES[1]] },
+      { what: "masked youth", sides: [{ id: HOME, name: "Arun K.", kind: "person", masked: true, short: "ARUN K." }, SIDES[1]] },
+      { what: "pair", sides: [{ id: HOME, name: `${NAMED} / Tom Ashdown`, kind: "pair", masked: false, short: "O/A" }, SIDES[1]] },
+      { what: "letterless", sides: [{ id: HOME, name: "1234", kind: "person", masked: false }, SIDES[1]] },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      for (const sport of SET_SPORTS) {
+        const rig = startedLedger(sport);
+        points(rig, "HA");
+        const frame = setFrame(rig, { sides: c.sides });
+        const html = draw(frame, sport);
+        const label = boxOf(frame, sport).rows[0].label;
+        expect(label, `${c.what}/${sport}: never blank`).not.toBe("");
+        expect(Array.from(label).length, `${c.what}/${sport}: at most 8 code points`).toBeLessThanOrEqual(8);
+        expect(label, `${c.what}/${sport}: the model's own code`).toBe(frame.model.sides[0].short);
+        for (const part of [NAMED, "Okonkwo", "Ashdown"]) if (c.what !== "person" || part === NAMED) expect(html, `${c.what}/${sport}: ${part} stays off`).not.toContain(part);
+        checked++;
+      }
+    }
+    expect(checked).toBe(16);
+  });
+});

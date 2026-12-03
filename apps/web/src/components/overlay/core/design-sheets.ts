@@ -10,3 +10,4 @@
 // line here; a design added with its own sheet reds there until the sheet is wired.
 import "../designs/cricket/cricket.css";
 import "../designs/clock-goal/clock-goal.css";
+import "../designs/set/set.css";
