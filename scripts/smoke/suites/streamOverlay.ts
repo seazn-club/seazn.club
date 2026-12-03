@@ -12,6 +12,7 @@ import {
 } from "../../../apps/web/src/components/v2/scorepad/v3/sport-theme.ts";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { newSession, call, check, signIn, tag, ledger, timedFixture, html, v1, v1data } from "../harness.ts";
+import { designRootFromSource, otherRootMarkups } from "../design-roots.ts";
 
 /** Override a BOOLEAN entitlement for one org, directly. Same SQL-flip convention
  *  as `setStaff`/`setConnect` above, and the same one `e2e/helpers.ts`'s
@@ -94,27 +95,10 @@ async function seedOverlayOrg(label: string, cards: boolean): Promise<{
   return { orgId: orgs[0].id, fixtureId: fx.fixtureId };
 }
 
-/** The design root each shipped design draws, as its markup spells it (anchored on `data-testid="`: a bare probe would pass on
- *  React's `$undefined`). A design not named here fails BY NAME in `designRootOf`, so a new design owes its row. */
-const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
-  CRICKET_DESIGN: 'data-testid="cricket-design"',
-  LEGACY_BUG_DESIGN: 'data-testid="ovl-template"',
-  // Groups 1-2 G4b: football, hockey and ice hockey draw the clock-and-goal design (its root, `ovl-design-clock-goal`).
-  CLOCK_GOAL_FOOTBALL: 'data-testid="ovl-design-clock-goal"',
-  CLOCK_GOAL_HOCKEY: 'data-testid="ovl-design-clock-goal"',
-  CLOCK_GOAL_ICEHOCKEY: 'data-testid="ovl-design-clock-goal"',
-};
-
-/** The design the sport's page draws, READ THROUGH THE DECLARATION: `designs/index.ts`'s `DESIGN_BY_SPORT` row, parsed as
- *  text because this script runs under `node --experimental-strip-types` and cannot import the design's JSX. The expected
- *  root follows the table, so football's switch off the TEMPORARY legacy bug (R65) moves this check with it. */
+/** The design the sport's page draws, read through the declaration (`designs/index.ts`'s `DESIGN_BY_SPORT` row; `design-roots.ts`). */
 function designRootOf(sportKey: string): { constant: string; markup: string } {
   const src = readFileSync(new URL("../../../apps/web/src/components/overlay/designs/index.ts", import.meta.url), "utf8");
-  const row = new RegExp(`^\\s*${sportKey}:\\s*([A-Z_]+),\\s*$`, "m").exec(src);
-  if (row === null) throw new Error(`designs/index.ts has no DESIGN_BY_SPORT row for "${sportKey}"`);
-  const markup = DESIGN_ROOT_MARKUP[row[1]];
-  if (markup === undefined) throw new Error(`smoke: ${row[1]} (the ${sportKey} row) has no root markup in DESIGN_ROOT_MARKUP`);
-  return { constant: row[1], markup };
+  return designRootFromSource(src, sportKey);
 }
 
 /** A started cricket or football fixture in an org of its own (the sport's own design is what the page draws; the HTTP checks
@@ -276,7 +260,7 @@ export async function streamOverlaySuite(): Promise<void> {
   );
 
   // Per-sport overlay T9 Step 3: a cricket and a football page over HTTP — 200, `data-design="default"` on the root, and the
-  // design root the sport's DECLARED row draws (cricket its own; football the legacy bug until its switch, R65). Two sports
+  // design root the sport's DECLARED row draws (cricket its own; football the clock-and-goal design since G4b). Two sports
   // whose rows must differ today, or the loop would pass on one design drawn twice.
   const drawn = new Set<string>();
   for (const sport of [
@@ -296,11 +280,12 @@ export async function streamOverlaySuite(): Promise<void> {
       `overlay smoke (${sport.key}): the page draws ${want.constant}'s root (${want.markup}), read off its DESIGN_BY_SPORT row`,
       page.body.includes(want.markup),
     );
-    // The negative half: the OTHER designs' roots are absent, so a page drawing the wrong one (or both) cannot pass.
-    const others = Object.entries(DESIGN_ROOT_MARKUP).filter(([constant]) => constant !== want.constant);
+    // The negative half: the OTHER designs' roots are absent, so a page drawing the wrong one (or both) cannot pass. Compared by MARKUP:
+    // football, hockey and ice hockey share one root string, so a by-constant filter kept the page's own root in this set.
+    const others = otherRootMarkups(want.markup);
     check(
-      `overlay smoke (${sport.key}): none of the other designs' roots is drawn (${others.map(([c]) => c).join(", ")})`,
-      others.length > 0 && others.every(([, markup]) => !page.body.includes(markup)),
+      `overlay smoke (${sport.key}): none of the other designs' roots is drawn (${others.map((o) => o.names.join("/")).join(", ")})`,
+      others.length > 0 && others.every((o) => !page.body.includes(o.markup)),
     );
   }
   check(`overlay smoke: cricket and football resolve to different design rows today (${[...drawn].join(", ")})`, drawn.size === 2);

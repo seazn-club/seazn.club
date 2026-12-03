@@ -1955,6 +1955,12 @@ kept cards; they may read any live field and simply follow the latest read. Each
 card kind: the frame's fold- and window-sourced fields are emptied (`fellBack: ["fold"]`) while the card is `hold`,
 and its rendered text is unchanged (counted per kind).
 
+*Deviation, accepted (G4b review I-C, owner 2026-12-03): the clock-and-goal break card's FOLD-sourced stat cells — football yellow
+and red cards (`footballCards`), ice hockey penalty minutes (`penaltyMinutes`) and the shoot-out's attempts (`shootout`) — are not
+kept across a fold fallback: on a fallback they VANISH, so the card is a smaller one (title, size, sides, goals and the period rows
+stay: the moment's payload and the summary are row fields). A cell is omitted rather than drawn stale or as an invented zero. The
+test says so by name (`cards.test.tsx`, "ACCEPTED DEGRADATION"); the PR body lists it.*
+
 **R53 in Batch B.** Each owed e2e spec and each visual step runs `host=phone` first, then the browser host. The
 compositor appears only where a spec already drives it, as the second host; no step adds a compositor-only capture.
 

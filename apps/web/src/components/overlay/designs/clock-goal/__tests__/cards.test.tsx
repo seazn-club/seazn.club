@@ -148,17 +148,30 @@ describe("the stat cells — the engine's own numbers", () => {
     expect(cells.redCards).toBe(`${en("overlay.stat.redCards")}|${red[0]} – ${red[1]}`);
   });
 
-  it("the empty case is 0 – 0, not an absent card; a fold that fell back drops the FOLD-sourced cells and keeps the row-sourced ones", () => {
+  it("the empty case is 0 – 0, not an absent card; ACCEPTED DEGRADATION: a fold that fell back drops the FOLD-sourced cells (a smaller card, never a false one) and keeps the card's title, size, sides and row-sourced cells", () => {
+    // G4b review I-C (owner 2026-12-03, ACCEPTED): the plan's "Card faces" rule says a kept card is drawn only from the moment's payload and
+    // the row fields. The football cards, penalty minutes and shoot-out attempts are FOLD-sourced, so on a fallback their cells VANISH. This
+    // test states that on purpose (the plan's note names the deviation): the card stays, with everything the payload and the row carry.
     const rig = started("football");
     rig.add("football.period", { phase: "HT" });
     const frame = breakFrame(rig);
-    const cells = cellsOf(draw("football", frame));
+    const html = draw("football", frame);
+    const cells = cellsOf(html);
     expect(cells.goals).toBe(`${en("overlay.stat.goals")}|0 – 0`);
     expect(cells.yellowCards).toBe(`${en("overlay.stat.yellowCards")}|0 – 0`);
     expect(cells.redCards).toBe(`${en("overlay.stat.redCards")}|0 – 0`);
     const fellBack = { ...frame, live: { ...frame.live, footballCards: undefined } };
-    const after = cellsOf(draw("football", fellBack));
-    expect(Object.keys(after), "goals stay (a row field); the cards go (a fold field) — never a zero invented").toEqual(["goals"]);
+    const afterHtml = draw("football", fellBack);
+    const after = cellsOf(afterHtml);
+    expect(Object.keys(after), "goals stay (a row field); the cards go (a fold field) - never a zero invented").toEqual(["goals"]);
+    // What the fallback must NOT take: the card itself - its caption, its size, both sides and both scores.
+    const keep = (h: string, id: string) => textsOf(h, id);
+    expect(afterHtml, "the card is still on air").toContain('data-testid="ovl-break-card"');
+    expect(afterHtml.match(/data-size="[^"]*"/)?.[0], "its size is the payload's").toBe(html.match(/data-size="[^"]*"/)?.[0]);
+    for (const id of ["ovl-break-title", "ovl-break-side-0", "ovl-break-side-1", "ovl-break-score-0", "ovl-break-score-1"]) {
+      expect(keep(afterHtml, id), `${id} survives the fallback`).toEqual(keep(html, id));
+      expect(keep(afterHtml, id).length, `${id} is drawn`).toBeGreaterThan(0);
+    }
   });
 
   it("a voided goal leaves the cell: after the void the card says 0 – 0 (the summary is the engine's, void-resolved)", () => {
