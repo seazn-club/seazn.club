@@ -173,16 +173,19 @@ export interface AmericanoRow {
 }
 export interface CreditedPoints { creditTenths: number; pointsTenths: number } // integers, in tenths of a point
 export function creditedPoints(row: AmericanoRow, credit: ByeCredit): CreditedPoints;
+//   throws CONFIG_INVALID { reason: "row_invalid", playerId } for a non-integer or negative field (NaN included)
 //   RB7-L4a / 328: the credit is SHOWN AND RANKED to one decimal, rounded half-up, in integer arithmetic:
 //   average and gamesPlayed > 0: creditTenths = floor((20·byes·pointsWon + gamesPlayed) / (2·gamesPlayed));
 //   otherwise 0. pointsTenths = 10·pointsWon + creditTenths. pointsWon is an integer, so rounding the credit and
 //   rounding the total are one rounding. The exact fraction is never compared (it would split 26.25 from 26.2857…).
 export function compareAmericanoRows(a: AmericanoRow, b: AmericanoRow, credit: ByeCredit): number;
+//   throws CONFIG_INVALID { reason: "row_invalid", playerId } for a non-integer or negative field (NaN included)
 //   < 0 a first. pointsTenths desc, then pointDiff (= pointsWon − pointsConceded) desc, then matchesWon desc;
 //   0 = a shared place. Never reads playerId (RB7-L4, L5).
 export interface AmericanoPlace { playerId: EntrantId; rank: number; pointsTenths: number; creditTenths: number;
   pointDiff: number; matchesWon: number } // the app displays these tenths and never re-rounds
 export function rankAmericano(rows: readonly AmericanoRow[], credit: ByeCredit): AmericanoPlace[];
+//   throws CONFIG_INVALID { reason: "row_invalid", playerId } for a non-integer or negative field (NaN included)
 //   competition ranking (1, 2, 2, 4); list order rank asc, then playerId — the app re-sorts a shared place by name.
 
 // mexicano.ts (NEW). REMOVED: pairMexicanoRound, AmericanoStanding.
