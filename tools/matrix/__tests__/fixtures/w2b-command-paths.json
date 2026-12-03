@@ -54,6 +54,18 @@
       "Score(0,0)",
       "Complete(0,0)",
       "Void(2,0)"
+    ],
+    "MB-012": [
+      "Start(0,0)",
+      "Walkover(0,0)",
+      "Score(0,0)",
+      "Score(0,0)",
+      "Score(0,0)",
+      "Score(0,0)",
+      "Score(0,0)",
+      "Complete(0,0)",
+      "Correct(9,0)",
+      "DeclareJoint(0,0)"
     ]
   },
   "draws": {

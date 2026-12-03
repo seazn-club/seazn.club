@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "runId": "w6-followup2-joint-red",
+  "harnessCommit": "9fa1d74ab1-dirty",
+  "settings": {
+    "maxCommands": 30,
+    "timeLimitMs": 300000,
+    "regressions": false
+  },
+  "cells": [
+    {
+      "cell": "double_elim|tabletennis",
+      "variant": "bo5",
+      "seed": 1006,
+      "runs": 1,
+      "maxCommands": 30,
+      "fences": true,
+      "bias": {
+        "Start": 3,
+        "Score": 10,
+        "Walkover": 2,
+        "Complete": 2,
+        "DeclareJoint": 4,
+        "UndoJoint": 3
+      },
+      "numRuns": 1,
+      "executions": 30,
+      "interrupted": false,
+      "counts": {
+        "Start": {
+          "ran": 26,
+          "accepted": 26,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "AddEntrant": {
+          "ran": 0,
+          "accepted": 0,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "Withdraw": {
+          "ran": 0,
+          "accepted": 0,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "Score": {
+          "ran": 91,
+          "accepted": 91,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "Walkover": {
+          "ran": 22,
+          "accepted": 22,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "Void": {
+          "ran": 0,
+          "accepted": 0,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "Correct": {
+          "ran": 18,
+          "accepted": 6,
+          "refused": 0,
+          "expected": 12,
+          "unexpected": 0
+        },
+        "Generate": {
+          "ran": 0,
+          "accepted": 0,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "Rebuild": {
+          "ran": 0,
+          "accepted": 0,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        },
+        "Complete": {
+          "ran": 18,
+          "accepted": 18,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        }
+      },
+      "optInCounts": {
+        "DeclareJoint": {
+          "ran": 9,
+          "accepted": 9,
+          "refused": 0,
+          "expected": 0,
+          "unexpected": 0
+        }
+      },
+      "doubleElim": {
+        "runs": 30,
+        "gf1": 15,
+        "owedReset": 2,
+        "completed": 14,
+        "joint": 9,
+        "resetOff": 0,
+        "abstained": 0,
+        "steps": 184,
+        "datedRowSteps": 1259,
+        "datedRuns": 30,
+        "states": {
+          "unsettled": 26,
+          "wb_won": 8,
+          "lb_won": 2,
+          "joint": 7,
+          "vacant": 0,
+          "walkover_over_out_finalist": 0,
+          "bye_no_wb_champion": 0
+        },
+        "rulingCompletions": 8,
+        "rulingJudged": 8,
+        "rulingUnserved": 0,
+        "midCorrection": 1,
+        "midSteps": 1,
+        "midJudged": 1,
+        "midUnread": 0,
+        "redecided": 1,
+        "redecidedSteps": 1,
+        "redecidedUnserved": 0
+      },
+      "stepChecks": {
+        "I6-swiss-no-rematch": 0,
+        "I7-rr-no-pair-over-legs": 0,
+        "I8-generate-named": 0,
+        "model-rr-orientation": 0,
+        "model-bracket-never-decided-level": 557,
+        "model-held-seats-nobody": 0,
+        "model-settle-seats-winner": 0,
+        "model-double-walkover-advances-nobody": 0,
+        "model-one-result-per-active-forfeit": 140,
+        "model-table-counts-one-result-per-forfeit": 0,
+        "model-de-seats-agree-with-ranks": 217,
+        "model-de-lb-seat-fed-once": 479,
+        "model-de-dead-line-holds-no-slot": 25,
+        "model-de-reset-row-form": 184,
+        "model-de-title-once-complete": 20,
+        "model-de-ranks-cover-every-entrant-once": 80,
+        "model-de-stored-bracket-is-the-reference": 184
+      },
+      "foldParity": 557,
+      "fenced": {},
+      "unknowns": {
+        "retried": 0,
+        "tip-moved": 0,
+        "next-match-unverified": 0
+      },
+      "findings": {},
+      "informativeSteps": 171,
+      "masked": {},
+      "maskedNew": {},
+      "vacuous": [],
+      "failure": {
+        "check": "model-de-seats-agree-with-ranks",
+        "seed": 1006,
+        "path": "114:16:23:25:25:25:25:25:25:25:25:25:25:25:29",
+        "replayPath": "AEBAABABABF//M:qqD",
+        "commands": [
+          "Start(0,0)",
+          "Walkover(0,0)",
+          "Score(0,0)",
+          "Score(0,0)",
+          "Score(0,0)",
+          "Score(0,0)",
+          "Score(0,0)",
+          "Complete(0,0)",
+          "Correct(9,0)",
+          "DeclareJoint(0,0)"
+        ],
+        "evidence": [
+          "e7559aeb-ba5c-4f0d-8338-f4bb48e31a18: is ranked 2nd, the exit rounds place them 1st"
+        ],
+        "said": null,
+        "known": null,
+        "ambiguous": []
+      },
+      "timeout": null,
+      "replayOf": null,
+      "verdict": "new-failure"
+    }
+  ],
+  "skipped": []
+}

@@ -187,6 +187,26 @@
       "status": "fixed",
       "found": "2026-12-02",
       "runId": "w6-followup2-boardgame-red"
+    },
+    {
+      "id": "MB-012",
+      "title": "double elim: Complete, a take-back of GF1 (the reset is owed), then a JOINT ruling on the reset - the stage stays complete and the door keeps serving the OLD ranks, so the finalists are not level on 1st (the ranks refresh only from scoring.ts; the joint path ends in completeStage, which answers already_complete). Product finding, not fixed",
+      "issue": null,
+      "cell": "double_elim|tabletennis",
+      "variant": "bo5",
+      "check": "model-de-seats-agree-with-ranks",
+      "seed": 1006,
+      "path": "114:16:23:25:25:25:25:25:25:25:25:25:25:25:29",
+      "replayPath": "AEBAABABABF//M:qqD",
+      "maxCommands": 30,
+      "fencesOn": true,
+      "fence": null,
+      "doubleElim": true,
+      "match": null,
+      "wave": "W6",
+      "status": "open",
+      "found": "2026-12-03",
+      "runId": "w6-followup2-joint-red"
     }
   ]
 }
