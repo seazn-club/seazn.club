@@ -68,6 +68,7 @@ interface FixtureRow {
 interface HubDoc {
   tabs: string[];
   divisions: { slug: string; title?: { kind: string } }[];
+  matches: { fixtureId: string; bucket: string; scheduledAt: string | null }[];
 }
 interface Seeded {
   compSlug: string;
@@ -287,6 +288,14 @@ test.describe("competition hub: Champions panel", () => {
       [menSlug, "champion"],
       [womenSlug, null],
     ]);
+    // Premise of the "decided title LEADS" assertion below, read off the same document: it holds only while nothing in this competition is live or
+    // has a start time (`landingStatus`: a live match is the `live` rung, a future scheduled one is `next` - both put a section above the panel).
+    // `/start` does not schedule anything, so this is true today; if a change makes `/start` give fixtures a time, this names why the assertion moved.
+    expect(mixed.doc.matches.length, "premise: the competition has fixtures at all").toBeGreaterThan(0);
+    expect(
+      mixed.doc.matches.filter((x) => x.bucket === "live" || x.scheduledAt !== null).map((x) => x.fixtureId),
+      "premise: no fixture is live or scheduled, so Live now / Next up cannot precede the Champions panel",
+    ).toEqual([]);
     await openOverview(page, hubUrl(orgSlug, mixed));
     const panel = page.getByTestId("mh-champions");
     await expect(panel).toBeVisible();
@@ -301,6 +310,12 @@ test.describe("competition hub: Champions panel", () => {
     // decided title still LEADS (nothing live precedes it). The status line is not a section; `mh-sec-*` order is.
     const firstSection = await page.locator('[data-testid^="mh-sec-"]').first().getAttribute("data-testid");
     expect(firstSection).toBe("mh-sec-champions");
+    // And it is the ONLY section (no table, no registration): with nothing for a rail to hold there is no rail, so the panel spans the whole
+    // Overview column instead of sitting in 648px beside an empty 20rem.
+    await expect(page.locator('[data-testid^="mh-sec-"]'), "premise: the panel is the only section").toHaveCount(1);
+    await expect(page.getByTestId("mh-overview")).toHaveAttribute("data-split", "false");
+    const widths = { panel: (await panel.boundingBox())!.width, overview: (await page.getByTestId("mh-overview").boundingBox())!.width };
+    expect(Math.abs(widths.panel - widths.overview), `the panel (${widths.panel}px) fills the Overview (${widths.overview}px)`).toBeLessThanOrEqual(1);
   });
 
   test("nothing decided: no panel at all, on the same tab that shows it elsewhere", async ({ page }) => {
