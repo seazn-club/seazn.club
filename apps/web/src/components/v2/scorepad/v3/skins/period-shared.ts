@@ -39,6 +39,7 @@ import { POST_PHASES, type PeriodPadRules } from "@seazn/engine/pad";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
+import { laterAsOf, type GameTimeShape } from "@/lib/period-clock";
 import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
@@ -207,11 +208,6 @@ export interface PeriodSkinSpec {
 // ---------------------------------------------------------------------------
 // Structural readers — `PadHostView` hands `cfg`/`state`/`summary` as `unknown`
 // ---------------------------------------------------------------------------
-
-interface GameTimeShape {
-  period: string;
-  elapsed: number;
-}
 
 interface SuspensionShape {
   side?: string;
@@ -516,40 +512,8 @@ export function refusedEventTypesFor(spec: PeriodSkinSpec, view: PadHostView): s
 // The penalty box — the one thing that makes these two sports their own shape
 // ---------------------------------------------------------------------------
 
-/**
- * R6 fix pass 4, finding 3. The LATER of the host's live clock and the
- * fold's own stamp, WITHIN THE SAME PERIOD — never the pad clock
- * unconditionally, which is what `view.clockAt ?? state.asOf` used to do.
- *
- * `view.clockAt` is right only while the clock is RUNNING (or was seated
- * fresh from this exact stamp): mount mid-Q2 paused at 5:00, never start it,
- * let another device push `state.asOf` to 10:00 — the pad clock still reads
- * 5:00, five minutes stale, and `clockAt ?? asOf` reported the STALE number
- * as the truth because a value merely being PRESENT beat one that had moved
- * on. The fold's own stamp can never be behind reality (every accepted `at`
- * is monotonic, `core/events.ts`'s NON_MONOTONIC_TIME guard — see
- * `../clock.ts`'s `adjustClock` doc for the other half of that guarantee),
- * so taking the LATER elapsed of the two can only ever correct a stale
- * reading, never invent a wrong one.
- *
- * DIFFERENT PERIODS are not "earlier or later", they are INCOMPARABLE — the
- * pad clock is scoped to the CURRENT phase the moment it exists at all
- * (`buildClock` always returns `{period: currentPhase}`), so a same-render
- * mismatch means the fold has no stamp in this period yet. `clockAt` is kept
- * in that case, exactly as it was before this fix: `boxOf`'s own
- * `expires.period !== asOf.period` guard already turns a genuine cross-period
- * comparison into `null` rather than a number, so this only has to pick WHICH
- * same-period reading a scorer sees, not referee a period boundary.
- */
-export function laterAsOf(
-  clockAt: GameTimeShape | undefined,
-  asOf: GameTimeShape | undefined,
-): GameTimeShape | undefined {
-  if (clockAt === undefined) return asOf;
-  if (asOf === undefined) return clockAt;
-  if (clockAt.period !== asOf.period) return clockAt;
-  return asOf.elapsed > clockAt.elapsed ? asOf : clockAt;
-}
+// R50 (groups 1-2 G4b): `laterAsOf` lives in `lib/period-clock.ts` (a design may not import this module); re-exported unchanged.
+export { laterAsOf };
 
 export interface BoxEntry {
   readonly index: number;
