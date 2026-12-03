@@ -10,6 +10,7 @@ import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
 import { GALLERY_CARD_SAMPLES, GALLERY_SPONSOR_FACE_SPORTS, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
 import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
 import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
+import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../src/components/overlay/designs/clock-goal/clock-goal-design";
 import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../src/components/overlay/designs/cricket/cricket-design";
 import { FIT_FLOOR } from "../src/components/overlay/designs/cricket/fit";
 import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
@@ -71,9 +72,10 @@ const BAR_BOTTOM_MIN_PX = 150; // spec §4.5 (D9) — the bar's lift once; check
 /** Sub-pixel rounding of a box scaled ×0.5 and read back. */
 const TOL = 1.5;
 
-// PER-SPORT OVERLAY T6b STEP 5 (the switch): `designs/index.ts` maps cricket to CRICKET_DESIGN; every other sport still
-// draws LEGACY_BUG_DESIGN. `data-design` is "default" for BOTH, so a design is told apart by SPORT (`designFor`) and by the
-// DOM it draws (`cricket-design` against `ovl-template`) — and the two must agree, or the switch is inert. Every check below
+// PER-SPORT OVERLAY T6b STEP 5 (the switch): `designs/index.ts` maps cricket to CRICKET_DESIGN; groups 1-2 G4b maps football,
+// hockey and ice hockey to the clock-and-goal design (CLOCK_GOAL_*); every other sport still draws LEGACY_BUG_DESIGN.
+// `data-design` is "default" for ALL THREE, so a design is told apart by SPORT (`designFor`) and by the DOM it draws
+// (`cricket-design`, `ovl-design-clock-goal` or `ovl-template`) — and the two must agree, or the switch is inert. Every check below
 // keeps its legacy-bug reads for the bug sports (unchanged) and reads cricket through CRICKET_DESIGN's own DOM, counted
 // APART: a sweep that reaches zero cricket rows fails, so the bug's rows can never stand in for cricket's.
 const ENGINE_SPORTS = builtinModules.map((m) => m.key);
@@ -88,7 +90,10 @@ const BALLS_PER_OVER = ((): number => {
 const CRICKET_SPORTS = ENGINE_SPORTS.filter((k) => designFor(k) === CRICKET_DESIGN);
 const BUG_SPORTS = ENGINE_SPORTS.filter((k) => designFor(k) === LEGACY_BUG_DESIGN);
 /** A sport drawn by a design this spec reads neither as the bug nor as cricket: it owes checks written for it. */
-const UNREAD_DESIGN_SPORTS = ENGINE_SPORTS.filter((k) => designFor(k) !== CRICKET_DESIGN && designFor(k) !== LEGACY_BUG_DESIGN);
+/** The sports the clock-and-goal design draws (groups 1-2 G4b), read off the registry, never listed here. */
+const CLOCK_GOAL_DESIGNS = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
+const CLOCK_GOAL_SPORTS = ENGINE_SPORTS.filter((k) => CLOCK_GOAL_DESIGNS.includes(designFor(k)));
+const UNREAD_DESIGN_SPORTS = ENGINE_SPORTS.filter((k) => designFor(k) !== CRICKET_DESIGN && designFor(k) !== LEGACY_BUG_DESIGN && !CLOCK_GOAL_DESIGNS.includes(designFor(k)));
 
 /**
  * D9 for cricket (plan T6b "Carried from T6a", orchestrator decision 2026-12-01; the plan's line: "the floor stays 30 px
@@ -211,7 +216,7 @@ interface CellProbe {
   design: string;
   /** The cell's sport (`data-sport`), and the DOM it actually drew: the cricket design's, the legacy bug's, or neither. */
   sport: string;
-  drawn: "cricket" | "bug" | "none";
+  drawn: "cricket" | "bug" | "clock-goal" | "none";
   snapshot: string;
   moment: string;
   resultStatus: string;
@@ -244,8 +249,10 @@ interface CellProbe {
   pillsChecked: number;
   /** 5 — every moment slot's class list, for the message. */
   slotClasses: string[];
-  /** 5 — `.ovl-moment-slot--bug` boxes holding a slab, and slabs anywhere in the root. */
+  /** 5 — `.ovl-moment-slot--bug` boxes holding a slab, the clock-and-goal design's `.cg-moment-slot` boxes holding one, and slabs
+   *  anywhere in the root. */
   bugSlotsWithSlab: number;
+  clockGoalSlotsWithSlab: number;
   slabs: number;
   /** 5 — cricket's moment: `cricket-moment` elements, its stage (`.cx-event`) holding one, its id and kind, the root's
    *  on-air id, and any legacy slab drawn beside it. */
@@ -317,6 +324,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           pillsChecked: 0,
           slotClasses: [] as string[],
           bugSlotsWithSlab: 0,
+          clockGoalSlotsWithSlab: 0,
           slabs: 0,
           cricketMoments: 0,
           cricketStages: 0,
@@ -335,7 +343,8 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
         // Which design the cell actually drew — by its DOM, not by the registry the caller will hold it to.
         const cricketRoot = root.querySelector<HTMLElement>('[data-testid="cricket-design"]');
         const tpl = root.querySelector<HTMLElement>('[data-testid="ovl-template"]');
-        const drawn = cricketRoot !== null ? ("cricket" as const) : tpl !== null ? ("bug" as const) : ("none" as const);
+        const clockGoalRoot = root.querySelector<HTMLElement>('[data-testid="ovl-design-clock-goal"]');
+        const drawn = cricketRoot !== null ? ("cricket" as const) : tpl !== null ? ("bug" as const) : clockGoalRoot !== null ? ("clock-goal" as const) : ("none" as const);
 
         // 2b — §4: a chase or result line "takes priority". It may ellipsise only when it alone fills its row; cut while
         // an entry beside it still holds width is the floor bought at the sentence's expense ("N…" beside two names).
@@ -358,10 +367,20 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
         // strip (the declared `sceneCardSafeArea` IS the strip's box) and, apart, the raised plate that stands above it.
         const strip = root.querySelector<HTMLElement>('[data-testid="cricket-strip"]');
         const plate = root.querySelector<HTMLElement>('[data-testid="cricket-plate"]');
+        // The clock-and-goal design's scorebug box is what its declared `sceneCardSafeArea` holds: the bug, the match tag beside it and
+        // the title lockup under it. The break card, the timers, the tracker and the slab live below that band, by design.
         const templateBox =
           drawn === "cricket"
             ? toCanvas(strip ? strip.getBoundingClientRect() : null)
-            : toCanvas(union(tpl ? [...tpl.children].map((c) => c.getBoundingClientRect()) : []));
+            : drawn === "clock-goal"
+              ? toCanvas(
+                  union(
+                    ['[data-testid="cg-bug"]', '[data-testid="ovl-match-tag"]', '[data-testid="ovl-lockup-slot"]']
+                      .flatMap((sel) => [...clockGoalRoot!.querySelectorAll<HTMLElement>(sel)])
+                      .map((el) => el.getBoundingClientRect()),
+                  ),
+                )
+              : toCanvas(union(tpl ? [...tpl.children].map((c) => c.getBoundingClientRect()) : []));
         const plateBox = drawn === "cricket" && plate ? toCanvas(plate.getBoundingClientRect()) : null;
         const card = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"]');
         const cardBox = card ? toCanvas(card.getBoundingClientRect()) : null;
@@ -416,6 +435,9 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
         const bugSlotsWithSlab = [...root.querySelectorAll<HTMLElement>(".ovl-moment-slot.ovl-moment-slot--bug")].filter(
           (el) => el.querySelector('[data-testid="overlay-moment"]') !== null,
         ).length;
+        const clockGoalSlotsWithSlab = [...root.querySelectorAll<HTMLElement>(".cg-moment-slot")].filter(
+          (el) => el.querySelector('[data-testid="overlay-moment"]') !== null,
+        ).length;
         const slabs = root.querySelectorAll('[data-testid="overlay-moment"]').length;
         const moments = [...root.querySelectorAll<HTMLElement>('[data-testid="cricket-moment"]')];
         // Cricket's stage IS the moment's element (`cx-event cx-event--<look> cx-phase-<phase>`, `designs/cricket/moments.tsx`):
@@ -442,6 +464,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           pillsChecked,
           slotClasses,
           bugSlotsWithSlab,
+          clockGoalSlotsWithSlab,
           slabs,
           cricketMoments: moments.length,
           cricketStages: onStage ? stages.length : -1,
@@ -792,12 +815,18 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(UNREAD_DESIGN_SPORTS, "a sport on a per-sport design this spec reads no checks for").toEqual([]);
     const cricketCells = cells.filter((c) => CRICKET_SPORTS.includes(c.sport));
     const bugCells = cells.filter((c) => BUG_SPORTS.includes(c.sport));
-    console.log(`[1] cricket-design cells: ${cricketCells.length} (sports ${CRICKET_SPORTS.join(", ")}), legacy-bug cells: ${bugCells.length} (sports ${BUG_SPORTS.length})`);
+    const clockGoalCells = cells.filter((c) => CLOCK_GOAL_SPORTS.includes(c.sport));
+    console.log(`[1] cricket-design cells: ${cricketCells.length} (sports ${CRICKET_SPORTS.join(", ")}), clock-and-goal cells: ${clockGoalCells.length} (sports ${CLOCK_GOAL_SPORTS.join(", ")}), legacy-bug cells: ${bugCells.length} (sports ${BUG_SPORTS.length})`);
     expect(cricketCells.length, "anti-vacuity: the gallery draws cricket-design cells").toBeGreaterThan(0);
+    expect(clockGoalCells.length, "anti-vacuity: the gallery draws clock-and-goal cells").toBeGreaterThan(0);
     expect(bugCells.length, "anti-vacuity: the gallery draws legacy-bug cells").toBeGreaterThan(0);
-    expect(cricketCells.length + bugCells.length, "every cell belongs to exactly one design").toBe(cells.length);
+    expect(cricketCells.length + clockGoalCells.length + bugCells.length, "every cell belongs to exactly one design").toBe(cells.length);
     expect(
-      [...cricketCells.filter((c) => c.drawn !== "cricket"), ...bugCells.filter((c) => c.drawn !== "bug")].map((c) => `${c.key}: drew ${c.drawn}`),
+      [
+        ...cricketCells.filter((c) => c.drawn !== "cricket"),
+        ...clockGoalCells.filter((c) => c.drawn !== "clock-goal"),
+        ...bugCells.filter((c) => c.drawn !== "bug"),
+      ].map((c) => `${c.key}: drew ${c.drawn}`),
       "every cell draws the design its sport's registry entry names",
     ).toEqual([]);
     // Review (PR #974): the caption read "Broadcast bar Live Live" — the snapshot's state and the scene's name are two
@@ -815,16 +844,20 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const textChecked = cells.reduce((n, c) => n + c.textChecked, 0);
     const bugText = bugCells.reduce((n, c) => n + c.textChecked, 0);
     const cricketText = cricketCells.reduce((n, c) => n + c.textChecked, 0);
+    const clockGoalText = clockGoalCells.reduce((n, c) => n + c.textChecked, 0);
     const below = cells.flatMap((c) => c.violators.map((v) => `${c.key}: ${v}`));
     const exemptReads: Record<string, number> = {};
     for (const c of cricketCells) for (const [k, n] of Object.entries(c.exempt)) exemptReads[k] = (exemptReads[k] ?? 0) + n;
     const cricketFit = cricketCells.reduce((n, c) => n + c.fit, 0);
     const cricketAtFloor = cricketCells.reduce((n, c) => n + c.atFloor, 0);
-    console.log(`[2] cells: ${cells.length}, text elements checked: ${textChecked} (bug ${bugText}, cricket ${cricketText}), below ${TEXT_FLOOR_PX}px: ${below.length}`);
+    console.log(`[2] cells: ${cells.length}, text elements checked: ${textChecked} (bug ${bugText}, clock-and-goal ${clockGoalText}, cricket ${cricketText}), below ${TEXT_FLOOR_PX}px: ${below.length}`);
     console.log(`[2] cricket: at or over the floor ${cricketAtFloor}, FIT-shrunk (unshrunk base ≥ ${TEXT_FLOOR_PX}, shrink ≥ ${FIT_FLOOR}) ${cricketFit}, named marks ${JSON.stringify(exemptReads)}`);
     expect(textChecked, "anti-vacuity: no text element was checked").toBeGreaterThan(0);
     expect(bugText, "anti-vacuity: no legacy-bug text element was checked").toBeGreaterThan(0);
     expect(cricketText, "anti-vacuity: no cricket-design text element was checked").toBeGreaterThan(0);
+    // The clock-and-goal design owes the SAME flat floor as the bug (D9, no named exemptions: the plan's G4a/G4b rule), read by the
+    // same probe — its sports are not cricket's, so the flat branch reads them.
+    expect(clockGoalText, "anti-vacuity: no clock-and-goal text element was checked").toBeGreaterThan(0);
     expect(cells.filter((c) => c.textChecked === 0).map((c) => c.key), "a cell with no text read is a blank cell").toEqual([]);
     expect(cricketAtFloor, "anti-vacuity: no cricket text computed at or over the floor").toBeGreaterThan(0);
     expect(cricketFit, "anti-vacuity: no cricket text was read as FIT-shrunk").toBeGreaterThan(0);
@@ -864,7 +897,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     );
     // Information only (review m1): the measured union box per design, beside the declared one. Per DRAWN design — every
     // `data-design` reads "default", so grouping on it would fold the bug and cricket into one box.
-    for (const [label, group] of [["legacy bug", bugCells], ["cricket strip", cricketCells]] as const) {
+    for (const [label, group] of [["legacy bug", bugCells], ["clock-and-goal bug", clockGoalCells], ["cricket strip", cricketCells]] as const) {
       const boxes = group.filter((c) => c.templateBox).map((c) => c.templateBox!);
       expect(boxes.length, `anti-vacuity: ${label} boxes measured`).toBeGreaterThan(0);
       const x = Math.min(...boxes.map((b) => b.x));
@@ -946,6 +979,14 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const momentCells = cells.filter((c) => c.moment !== "");
     const bugMomentCells = momentCells.filter((c) => c.drawn === "bug");
     const cricketMomentCells = momentCells.filter((c) => c.drawn === "cricket");
+    const clockGoalMomentCells = momentCells.filter((c) => c.drawn === "clock-goal");
+    // The clock-and-goal design's slot is its own (`.cg-moment-slot`, no `--bug` modifier): the same claim, read where it draws.
+    const clockGoalMisplaced = clockGoalMomentCells
+      .filter((c) => c.clockGoalSlotsWithSlab !== 1 || c.slabs !== 1)
+      .map((c) => `${c.key}: slots [${c.slotClasses.join(" | ")}], ${c.clockGoalSlotsWithSlab} .cg-moment-slot(s) holding a slab, ${c.slabs} slab(s)`);
+    console.log(`[5] clock-and-goal moment cells: ${clockGoalMomentCells.length}, slab in exactly one .cg-moment-slot: ${clockGoalMomentCells.length - clockGoalMisplaced.length}`);
+    expect(clockGoalMomentCells.length, "anti-vacuity: no clock-and-goal moment cell").toBeGreaterThan(0);
+    expect.soft(clockGoalMisplaced, "clock-and-goal moment cells whose slab is not drawn once, in one .cg-moment-slot").toEqual([]);
     const misplaced = bugMomentCells
       .filter((c) => c.bugSlotsWithSlab !== 1 || c.slabs !== 1)
       .map((c) => `${c.key}: slots [${c.slotClasses.join(" | ")}], ${c.bugSlotsWithSlab} --bug slot(s) holding a slab, ${c.slabs} slab(s)`);
@@ -1596,7 +1637,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
             if (home === "" || away === "" || home === away) out.same.push(`${where} ${surface}: "${home}" / "${away}"`);
           };
           // The bug's code column — both rows, where both are drawn (cricket's bug carries one hero row).
-          const bug = [...cell.querySelectorAll(".ovl-bug-code")].map(text);
+          // The clock-and-goal bug's code column (`cg-code-0` / `cg-code-1`) is the same surface for football, hockey and ice hockey.
+          const bug = [...cell.querySelectorAll(".ovl-bug-code, .cg-code")].map(text);
           if (bug.length === 2) pair("bug", bug[0]!, bug[1]!);
           // The scene and Result cards' tiles.
           const tile = (i: number) => cell.querySelector(`[data-testid="ovl-slate-tile-${i}"] .ovl-slate-tile-code`);
@@ -1734,6 +1776,33 @@ test.describe("the staff overlay gallery (R2007)", () => {
         }
         expect(wrongWiden, `bug columns that widened wrongly, or failed to, at ${at}`).toEqual([]);
         expect(own.filter((b) => painted(b) < CODE_TEXT_FLOOR_PX - 0.5).map((b) => `${b.code} ${painted(b).toFixed(1)}px`), `bug codes painted under the ${CODE_TEXT_FLOOR_PX}px text floor at ${at}`).toEqual([]);
+        // Groups 1-2 G4b: football, hockey and ice hockey draw the clock-and-goal bug, which has NO widening machinery to prove
+        // (`.cg-code` is a content-sized box with a floor, not a declared column). The equivalent claim, read off the page: the widest
+        // codes the ladder mints cannot push the bug out of the box its design declares (`sceneCardSafeArea`, on the cell).
+        const clockGoalBugs = await page.evaluate((canvasW) => {
+          const out: { where: string; codes: string[]; right: number; areaRight: number }[] = [];
+          for (const cell of document.querySelectorAll<HTMLElement>("[data-gallery-cell]")) {
+            const root = cell.querySelector<HTMLElement>('[data-testid="ovl-root"]');
+            const bug = cell.querySelector<HTMLElement>('[data-testid="ovl-design-clock-goal"] [data-testid="cg-bug"]');
+            if (!root || !bug) continue;
+            const rootBox = root.getBoundingClientRect();
+            const scale = rootBox.width / canvasW;
+            const area = JSON.parse(cell.dataset.safeArea ?? "null") as { x: number; width: number } | null;
+            out.push({
+              where: cell.dataset.galleryCell ?? "?",
+              codes: [...bug.querySelectorAll<HTMLElement>(".cg-code")].map((el) => (el.textContent ?? "").trim()),
+              right: (bug.getBoundingClientRect().right - rootBox.left) / scale,
+              areaRight: area === null ? Number.NaN : area.x + area.width,
+            });
+          }
+          return out;
+        }, CANVAS_W);
+        expect(clockGoalBugs.length, `anti-vacuity: clock-and-goal bugs measured at ${at}`).toBeGreaterThan(0);
+        expect(clockGoalBugs.filter((b) => !(b.areaRight > 0) || b.codes.length !== 2 || b.codes.some((c) => c === "")).map((b) => b.where), `premise: every clock-and-goal bug read its declared box and both codes at ${at}`).toEqual([]);
+        expect.soft(
+          clockGoalBugs.filter((b) => b.right > b.areaRight + TOL).map((b) => `${b.where}: "${b.codes.join("/")}" bug ends at ${b.right.toFixed(1)}px, declared box ends at ${b.areaRight}px`),
+          `clock-and-goal bugs pushed out of their declared box by the widest codes at ${at}`,
+        ).toEqual([]);
         const widest = (xs: CodeFit[]) => xs.reduce((m, x) => (x.ink > m.ink ? x : m), { ink: 0, room: 0, code: "", where: "" });
         const surfaces = ["bug", "tiles", "scene", "strip"] as const;
         const summary = surfaces.map((s) => {
@@ -1777,6 +1846,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
       "batter-card": "cricket-batter-card",
       "innings-card": "cricket-innings-card",
       toss: "cricket-toss-card",
+      // The clock-and-goal design's break card (groups 1-2 G4b): football, hockey and ice hockey cell kinds, raised by `breakCardMoment`.
+      "break-card": "ovl-break-card",
     };
     const expectedCards = GALLERY_CARD_SAMPLES.filter((s) => designFor(s.sportKey).draws.includes(s.kind));
     const lockupBoxes = Object.fromEntries(ENGINE_SPORTS.map((k) => [k, designFor(k).lockupBox]));
@@ -1818,6 +1889,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     );
     console.log(`[10] card cells: ${probe.cards.length} (${probe.cards.join(", ")}), lockup cells: ${probe.lockups}, wrong: ${probe.wrong.length}`);
     expect(expectedCards.length, "anti-vacuity: the cricket design draws cards").toBeGreaterThan(0);
+    expect(expectedCards.filter((s) => s.kind === "break-card").length, "anti-vacuity: the clock-and-goal design's break-card cells are expected").toBeGreaterThan(0);
     expect(probe.cards.slice().sort(), "exactly the cards the design draws").toEqual(expectedCards.map((s) => s.kind).sort());
     expect(probe.lockups, "one lockup cell per sport").toBe(ENGINE_SPORTS.length);
     expect(probe.sports, "every sport has its lockup cell").toEqual([...ENGINE_SPORTS].sort());
@@ -1850,7 +1922,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
     for (const frame of ["full", "844", "390"]) {
       await openGallery(page, `?sport=football&clock=ET_H2.1800&frame=${frame}`);
       const probe = await page.evaluate(() => {
-        const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell] .ovl-bug-clock")];
+        // Football draws the clock-and-goal design since groups 1-2 G4b: its reading is `cg-clock-reading`, inside the cell
+        // (`ovl-clock`) at the bug's right end. Both boxes are held: the reading inside its cell, the cell inside the bug.
+        const cells = [...document.querySelectorAll<HTMLElement>('[data-gallery-cell] [data-testid="cg-clock-reading"]')];
         const misfit: string[] = [];
         const texts = new Set<string>();
         for (const el of cells) {
@@ -1859,6 +1933,15 @@ test.describe("the staff overlay gallery (R2007)", () => {
           texts.add(text);
           if (el.scrollWidth > el.clientWidth + 1) misfit.push(`${key}: "${text}" overflows its own box`);
           const r = el.getBoundingClientRect();
+          // The reading is a flow box inside its cell: a reading wider than the cell reds here whether or not a clip catches it.
+          const cell = el.closest<HTMLElement>('[data-testid="ovl-clock"]');
+          if (cell === null) misfit.push(`${key}: "${text}" is not inside the clock cell`);
+          else {
+            const c = cell.getBoundingClientRect();
+            if (r.left < c.left - 1 || r.right > c.right + 1) misfit.push(`${key}: "${text}" sticks out of the clock cell`);
+            const bug = cell.closest<HTMLElement>('[data-testid="cg-bug"]')?.getBoundingClientRect();
+            if (bug === undefined || c.left < bug.left - 1 || c.right > bug.right + 1) misfit.push(`${key}: the clock cell sticks out of the bug`);
+          }
           // Every ancestor that clips, up to the overlay root, must hold the whole cell.
           for (let a = el.parentElement; a !== null; a = a.parentElement) {
             const style = getComputedStyle(a);

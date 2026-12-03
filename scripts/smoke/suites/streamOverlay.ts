@@ -79,6 +79,9 @@ async function seedOverlayOrg(label: string, cards: boolean): Promise<{
     if (res.status !== 201) refused.push(`${type} -> ${res.status}`);
   };
   await send("core.start", {});
+  // A PAUSED clock at 1:30 of the first quarter (groups 1-2 G4b): the clock-and-goal design draws its clock cell and its timers only
+  // from a clock reading — a started match with no clock event draws neither — and a paused one reads the same on every render.
+  await send("hockey.clock", { running: false, at: { period: "Q1", elapsed: 90 } });
   if (cards) {
     // `person` is OPTIONAL on the suspension payload (period/kernel.ts), so no
     // roster is needed: the chip is painted off `classKey` alone.
@@ -171,19 +174,23 @@ export async function streamOverlaySuite(): Promise<void> {
   );
 
   // Per-sport overlay T1: the page reads no `?style=`/`?template=` — every sport draws its ONE design — so the page is
-  // fetched plain. The bar (which drew one chip per card) is gone; the design's corner bug caps its footer at the two
-  // most recent entries (§4, "a corner bug is not a log"), so on the seed's three cards the cap must BITE.
+  // fetched plain. Groups 1-2 G4b: hockey draws the clock-and-goal design, which has no card-chip footer (so no footer cap to
+  // bite) and no live dot (the clock cell carries liveness). What it draws from the seed's three suspensions is its TIMER STACK:
+  // one pill per suspension still running, from the paused clock's reading — so the proof that the cards reach the picture is one
+  // `ovl-timer` per seeded card, beside the clock cell and both sides' rows.
   const SEEDED_CARDS = 3; // the three `hockey.suspension.start` events `seedOverlayOrg` records (recent[] below counts them)
-  const BUG_FOOTER_CAP = 2; // spec 2026-10-15 §4 rule 1: a corner footer carries at most TWO entries
   const plain = await html(anon, `/overlay/fixtures/${entitled.fixtureId}`);
   check(
     `overlay smoke: with no override the plan's own grant (V426) answers 200 (got ${plain.status})`,
     plain.status === 200,
   );
-  const chips = plain.body.split('data-testid="ovl-chip"').length - 1;
+  const timers = plain.body.split('data-testid="ovl-timer"').length - 1;
   check(
-    `overlay smoke: the bug renders the live dot, and its footer cap bites on the seeded cards (${chips} chips for ${SEEDED_CARDS} cards, cap ${BUG_FOOTER_CAP})`,
-    plain.body.includes('data-testid="ovl-live-dot"') && chips === Math.min(BUG_FOOTER_CAP, SEEDED_CARDS) && chips < SEEDED_CARDS,
+    `overlay smoke: the design draws both sides, the clock cell and one timer per seeded suspension (${timers} timers for ${SEEDED_CARDS} cards)`,
+    plain.body.includes('data-testid="ovl-side-home"') &&
+      plain.body.includes('data-testid="ovl-side-away"') &&
+      plain.body.includes('data-testid="ovl-clock"') &&
+      timers === SEEDED_CARDS,
   );
   check(
     "overlay smoke: the segment renders no consent banner (OBS composites whatever is painted)",
@@ -244,17 +251,28 @@ export async function streamOverlaySuite(): Promise<void> {
   // reaches the server-rendered DOM — `data-design` on the root AND on the design's own wrapper, and the design's bug.
   // Anchored on `="` (AGENTS.md: React serialises an omitted prop as "$undefined", so a bare attribute probe passes in
   // both states).
+  // G4b: the clock-and-goal design carries no `data-design` of its own (the core's root does), so the design is read as the root
+  // its DECLARED row draws (`designRootOf`, the same table the football and cricket rows below read) plus its bug.
+  const hockeyRoot = designRootOf("hockey").markup;
   const drawsTheDesign = (body: string): boolean =>
-    body.split('data-design="default"').length - 1 >= 2 && body.includes('class="ovl-bug"');
+    body.includes('data-testid="ovl-root"') && body.includes('data-design="default"') && body.includes(hockeyRoot) && body.includes('data-testid="cg-bug"');
   check(
-    "overlay smoke: the page draws the sport's one design server-side (data-design on the root and its wrapper, the bug)",
+    "overlay smoke: the page draws the sport's one design server-side (data-design on the core's root, the design's declared root, its bug)",
     plain.status === 200 && drawsTheDesign(plain.body),
   );
 
+  // The design's own copy, in the dictionaries' words: the period beside the clock reading (`overlay.period.Q`, quarter 1) — read
+  // from the dictionaries, never retyped, so a reworded key moves this check with it.
+  const periodWord = (locale: string): string => {
+    const dict = JSON.parse(readFileSync(new URL(`../../../apps/web/src/dictionaries/${locale}/public.json`, import.meta.url), "utf8")) as Record<string, string>;
+    const template = dict["overlay.period.Q"];
+    if (template === undefined) throw new Error(`smoke: ${locale} public.json has no overlay.period.Q`);
+    return template.replace("{n}", "1");
+  };
   const fr = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?lang=fr`);
   check(
     "overlay smoke: ?lang= reaches the design's own copy",
-    fr.status === 200 && fr.body.includes("En direct") && plain.body.includes(">Live<"),
+    fr.status === 200 && periodWord("fr") !== periodWord("en") && fr.body.includes(`>${periodWord("fr")}<`) && plain.body.includes(`>${periodWord("en")}<`),
   );
 
   // Per-sport overlay T9 Step 3: a cricket and a football page over HTTP — 200, `data-design="default"` on the root, and the

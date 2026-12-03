@@ -13,7 +13,7 @@
 // provide fails in seconds, not in Playwright.
 import type { APIRequestContext, Page } from "@playwright/test";
 import { activeOrg, apiJson, seedRosteredFixture, TAG } from "../helpers";
-import { seedOverlayFixture } from "../overlay-kit";
+import { seedOverlayFixture, sendEvent } from "../overlay-kit";
 import type { SeedKind } from "./manifest";
 
 // SEED_KINDS / SEED_PARAMS are declared in ./manifest (pure); this file holds
@@ -128,9 +128,13 @@ async function postEvent(
  *  a period-kernel sport, so its `summary().detail` never carries
  *  `discipline` and NO chip renders for it however many cards the ledger
  *  holds (`overlay-model.ts`'s own note). Hockey alone reaches advisory,
- *  caution and dismissal in one fixture. */
+ *  caution and dismissal in one fixture — now as three timer pills. */
 async function overlayFixture(page: Page): Promise<Record<string, string>> {
   const rig = await seedOverlayFixture(page);
+  // Groups 1-2 G4b: hockey draws the clock-and-goal design, whose timer pills (the three seeded cards, the rows' `awaitSelector`)
+  // draw only from a clock reading. A PAUSED clock one minute into the first quarter reads the same on every render, so the
+  // photographs are deterministic. (`seedOverlayFixture` left the page signed in as the rig's owner.)
+  await sendEvent(page.request, rig.fixtureId, "hockey.clock", { running: false, at: { period: "Q1", elapsed: 60 } });
   return {
     orgSlug: rig.orgSlug,
     compSlug: rig.compSlug,

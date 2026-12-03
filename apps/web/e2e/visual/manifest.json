@@ -187,7 +187,7 @@
             "height": 1080
           },
           "backdrop": "dark",
-          "awaitSelector": "[data-testid=ovl-chip]",
+          "awaitSelector": "[data-testid=ovl-timer]",
           "controlRoot": null,
           "checks": [
             "no-horizontal-scroll",
@@ -208,7 +208,7 @@
             "height": 1024
           },
           "backdrop": "dark",
-          "awaitSelector": "[data-testid=ovl-chip]",
+          "awaitSelector": "[data-testid=ovl-timer]",
           "controlRoot": null,
           "checks": [
             "no-horizontal-scroll",
@@ -229,7 +229,7 @@
             "height": 1080
           },
           "backdrop": "light",
-          "awaitSelector": "[data-testid=ovl-chip]",
+          "awaitSelector": "[data-testid=ovl-timer]",
           "controlRoot": null,
           "checks": [
             "no-horizontal-scroll",
