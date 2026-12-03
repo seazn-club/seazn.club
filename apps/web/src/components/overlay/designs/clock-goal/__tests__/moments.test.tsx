@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AttemptOutcome } from "@seazn/engine/core";
 import { SIM_CONFIGS } from "@seazn/engine/testkit";
 import { hockeyPadRules, icehockeyPadRules } from "@seazn/engine/pad";
+import type { OverlayMsg } from "@/lib/overlay-model";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { AWAY, HOME, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { periodPlanOf } from "@/server/overlay/clock-sport";
@@ -389,6 +390,49 @@ describe("a Correct, and a reason the table does not name", () => {
     expect(slabAt(rig, free.seq).line!.startsWith("tripping the keeper"), "the recorded text, as typed").toBe(true);
     expect(slabAt(rig, named.seq).line!.startsWith(uiMsgOf("en")("reason.tripping")), "a named reason: its label").toBe(true);
     drawnSlabs += 2;
+  });
+});
+
+describe("the slab composes its lines through the dictionary's templates (R62)", () => {
+  it("a locale that reorders the pieces reorders the slab: goal kind, outcome and period time follow the template, never a fixed order (counted)", () => {
+    const base = msgOf("en");
+    // A made-up locale that puts the second piece first and marks the join, so a fixed order (or a literal " · ") cannot pass:
+    // every real locale today writes these templates in the same order as English, which hides a hard-coded join.
+    const flipped: OverlayMsg = (key, vars) => {
+      switch (key) {
+        case "overlay.moment.goalKindLine":
+          return `${String(vars?.kind)} // ${String(vars?.name)}`;
+        case "overlay.moment.outcomeLine":
+          return `${String(vars?.outcome)} // ${String(vars?.name)}`;
+        case "overlay.time.periodElapsed":
+          return `${String(vars?.clock)} @ ${String(vars?.period)}`;
+        default:
+          return base(key, vars);
+      }
+    };
+    // PREMISE: the made-up locale really differs from English for each template (else the rows below prove nothing).
+    for (const [key, vars] of [
+      ["overlay.moment.goalKindLine", { name: "N", kind: "K" }],
+      ["overlay.moment.outcomeLine", { name: "N", outcome: "O" }],
+      ["overlay.time.periodElapsed", { period: "P1", clock: "07:23" }],
+    ] as const) {
+      expect(flipped(key, vars), `premise: ${key} is reordered`).not.toBe(base(key, vars));
+    }
+    let checked = 0;
+    const goal = started("football");
+    const pen = goal.add("football.goal", { by: HOME, scorer: "H-p4", penalty: true, at: { period: "H1", elapsed: 300 } });
+    expect(slabAt(goal, pen.seq, { msg: flipped }).line, "goal kind").toBe(`${base("overlay.moment.goalKind.penalty")} // O. Pellow`);
+    checked++;
+    const kick = started("football");
+    const saved = kick.add("football.penalty", { by: AWAY, taker: "A-p9", goalkeeper: "H-p1", outcome: "saved", at: { period: "H1", elapsed: 120 } });
+    expect(slabAt(kick, saved.seq, { msg: flipped }).line, "outcome").toBe(`${base("overlay.outcome.saved")} // L. Okoro`);
+    checked++;
+    const ice = started("icehockey");
+    const minor = ice.add("icehockey.suspension.start", { by: AWAY, person: "A-p5", class: "minor", reason: "tripping", at: { period: "P1", elapsed: 443 } });
+    expect(slabAt(ice, minor.seq, { msg: flipped }).time, "period time").toBe("07:23 @ P1");
+    checked++;
+    expect(checked, "anti-vacuity").toBe(3);
+    drawnSlabs += 3;
   });
 });
 
