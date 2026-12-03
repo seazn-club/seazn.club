@@ -757,7 +757,9 @@ test("R64 one message at a time: a player that gives up DURING a drop says only 
   test.skip(vp?.width !== 320, "one width: the rule is width-free, and 320 is where the line and the note collided (review I1)");
   const LOGIN_MS = 30_000;
   const SEED_MS = 60_000;
-  const FATAL_MS = 20_000;
+  // A refused address is retried before the player gives up (seazn-recovery.ts: two startLoad tries after hls.js's own retries), so the note
+  // comes later than the single immediate failure it once was.
+  const FATAL_MS = 60_000;
   const ONE_RE_READ_MS = SEAZN_VIDEO_POLL_FLOOR_MS + 15_000;
   test.setTimeout(Math.max(FLOOR_MS, LOGIN_MS + SEED_MS + SEAZN_VIDEO_POLL_FLOOR_MS + 2 * (FATAL_MS + ONE_RE_READ_MS) + 6 * ROUTE_CHECK_MS));
 
