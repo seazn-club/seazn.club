@@ -41,9 +41,24 @@ const loser = SIDES[1].name;
 
 /** A ledger the forfeit is recorded on: a walkover (a side that did not turn up) is recorded BEFORE the whistle - the engine refuses it
  *  mid-play ("allowed here: retired, disqualified, withdrew") - so it goes on a ledger that never started; the others go on a live one. */
-function forfeitRig(sport: ClockGoalSport, reason: string, by: string) {
+function forfeitRig(sport: ClockGoalSport, reason: (typeof REASONS)[number]["reason"], by: string) {
   const rig = reason === "walkover" ? newLedger(sport, { variant: VARIANT[sport] }) : started(sport);
-  rig.add("core.forfeit", { by, reason });
+  // One literal per reason, so the closed-vocabulary scan (`forfeit-vocabulary-scan.test.ts`, X-RS-1) reads every payload it writes: a
+  // `{ by, reason }` built from a variable is a write that scan cannot see.
+  switch (reason) {
+    case "walkover":
+      rig.add("core.forfeit", { by, reason: "walkover" });
+      break;
+    case "withdrew":
+      rig.add("core.forfeit", { by, reason: "withdrew" });
+      break;
+    case "retired":
+      rig.add("core.forfeit", { by, reason: "retired" });
+      break;
+    case "disqualified":
+      rig.add("core.forfeit", { by, reason: "disqualified" });
+      break;
+  }
   return rig;
 }
 
