@@ -1734,7 +1734,7 @@ describe("OverviewTab — the Champions panel", () => {
       expect(text, locale).toContain(d["landing.championsAll"]!);
       expect(text, locale).toContain(d["title.joint"]!);
       expect(text, locale).toContain(d["title.vacant"]!);
-      expect(text, locale).toContain(d["landing.championsDecided.other"]!.replace("{count}", "3").replace("{total}", "4"));
+      expect(text, locale).toContain((d["landing.championsDecided.other"] as string).replace("{count}", "3").replace("{total}", "4"));
       if (locale !== "en") {
         expect(d["landing.championsAll"], locale).not.toBe(en["landing.championsAll"]);
         expect(d["landing.championsDecided.other"], locale).not.toBe(en["landing.championsDecided.other"]);
