@@ -9,8 +9,10 @@ import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-cs
 import { CARD_CLEARANCE_PX } from "../../../canvas-geometry";
 import { WATERMARK_BOX } from "../../../core/watermark";
 import { CLOCK_GOAL_CSS_PATH } from "../../clock-goal/__tests__/_clock-goal-css";
+import { FIT_FLOOR, fitScale } from "../../cricket/fit";
 import { SET_CORNER, STACK_H, safeAreaOf, setDesign } from "../set-design";
-import { cardFrame, setWalks, sponsorOnSet } from "./_set-card-frames";
+import { SET_MAJOR_BREAKS } from "../sponsor-look";
+import { cardFrame, loadedSetWalks, setWalks, sponsorOnSet } from "./_set-card-frames";
 import { SET_CARDS_CSS_TEXT, SET_CARDS_RULES, pxOf, valueOf } from "./_set-cards-css";
 import { SET_CSS_TEXT } from "./_set-css";
 import { SET_SPORTS, setFrame, startedLedger } from "./_set-frames";
@@ -34,13 +36,54 @@ describe("the 30 px text floor (D9), no exemptions", () => {
         unparsed.push(`${rule.selector} { font-size: ${size} }`);
         continue;
       }
-      const shown = m !== null ? Number(m[1]) : Number(fit![1]) * 0.75;
+      const shown = m !== null ? Number(m[1]) : Number(fit![1]) * FIT_FLOOR;
       if (shown < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size} -> ${shown}`);
     }
     console.log(`set-cards.css font-size declarations checked: ${checked}`);
     expect(checked, "anti-vacuity: the sheet declares its sizes").toBeGreaterThanOrEqual(15);
     expect(unparsed).toEqual([]);
     expect(below, `rules below ${TEXT_FLOOR_PX}px`).toEqual([]);
+  });
+});
+
+/** Every class the cards draw THROUGH `Fit` (the second class of `class="cx-fit <x>"`), from every surface the design raises that fits a text:
+ *  the break card of every walk (default and loaded: the names, the cells, a timeout's caller), the match tag and the title banner. */
+function fitClassesDrawn(): { classes: Set<string>; drawn: number } {
+  const classes = new Set<string>();
+  let drawn = 0;
+  const add = (html: string): void => {
+    for (const m of html.matchAll(/class="cx-fit ([^"]+)"/g)) {
+      classes.add(m[1]!);
+      drawn++;
+    }
+  };
+  for (const w of [...setWalks(), ...loadedSetWalks()]) add(renderToStaticMarkup(createElement(setDesign(w.sport).Component, { frame: { ...cardFrame(w), matchTag: { text: "", visible: true } } })));
+  for (const sport of SET_SPORTS) for (const kind of SET_MAJOR_BREAKS[sport]!) add(renderToStaticMarkup(createElement(setDesign(sport).Component, { frame: sponsorOnSet(sport, "title", kind) })));
+  return { classes, drawn };
+}
+
+describe("R23 - every FIT text is wired to the fit variable, and its shrunk size holds the floor (counted)", () => {
+  it("each class drawn through Fit is sized as calc(Npx * var(--cx-fit, 1)) by EVERY rule that sizes it, and N x the engine's floor is still 30 px", () => {
+    const { classes, drawn } = fitClassesDrawn();
+    // The five fitted texts of the sheet: the card's names, its cells' values, a timeout's calling side, the tag's line, the banner's name.
+    expect([...classes].sort(), "the Fit classes the cards draw").toEqual(["st-bc-by-name", "st-bc-cell-value", "st-bc-name", "st-mt-sides", "st-tb-name"]);
+    expect(drawn, "anti-vacuity: fitted texts drawn").toBeGreaterThanOrEqual(50);
+    const clamp = fitScale(1, 1e9); // the real clamp: a text a billion times too wide is held at the floor, never below
+    expect(clamp).toBe(FIT_FLOOR);
+    let rules = 0;
+    for (const c of classes) {
+      const sized = SET_CARDS_RULES.filter((r) => new RegExp(`\\.${c}(?![\\w-])`).test(r.selector.split(/\s+/).at(-1)!) && declaredValue(r, "font-size") !== undefined);
+      expect(sized.length, `${c}: the sheet sizes it`).toBeGreaterThanOrEqual(1);
+      for (const r of sized) {
+        const size = declaredValue(r, "font-size")!;
+        const m = /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
+        expect(m, `${r.selector} { font-size: ${size} } must scale with --cx-fit (R23), or the fit measure moves nothing`).not.toBeNull();
+        expect(Number(m![1]) * clamp, `${r.selector}: the shrunk size`).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
+        rules++;
+      }
+    }
+    console.log(`fit rules checked: ${rules} over ${drawn} drawn fitted texts`);
+    expect(rules, "anti-vacuity: rules checked").toBeGreaterThanOrEqual(6);
   });
 });
 
