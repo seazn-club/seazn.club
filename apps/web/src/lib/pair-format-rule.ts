@@ -25,13 +25,30 @@ export type PairFormatRefusal = typeof CHESS_INDIVIDUAL_ONLY | typeof PAIR_FORMA
 /** Every code `pairFormatRefusal` can answer, in the order it asks them. */
 export const PAIR_FORMAT_REFUSALS: readonly PairFormatRefusal[] = Object.freeze([CHESS_INDIVIDUAL_ONLY, PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE]);
 
-/** The organiser UI's message key for each refusal (`dictionaries/<locale>/ui.json`): the division settings save and the
- *  americano panel say the CODE in the reader's language, never the server's English (RB7-R4). */
-export const PAIR_FORMAT_REFUSAL_KEYS: Readonly<Record<PairFormatRefusal, string>> = Object.freeze({
-  CHESS_INDIVIDUAL_ONLY: "divset.err.chessIndividualOnly",
-  PAIR_FORMAT_NEEDS_INDIVIDUALS: "divset.err.pairFormatNeedsIndividuals",
-  PAIR_FORMAT_NEEDS_SCORE: "divset.err.pairFormatNeedsScore",
-});
+/** What a division refused PAIR_FORMAT_NEEDS_INDIVIDUALS takes instead of individual players, so the refusal names it (RB7-R4:
+ *  a Pairs division is not told it "takes teams"). Rides on the refusal as `extra.takes`. */
+export type PairFormatTakes = "teams" | "pairs" | "teamsPairs" | "none";
+export const PAIR_FORMAT_TAKES: readonly PairFormatTakes[] = Object.freeze(["teams", "pairs", "teamsPairs", "none"]);
+
+/** The division's non-individual kinds as one of `PAIR_FORMAT_TAKES`; `none` when it holds neither teams nor pairs (an empty
+ *  model). */
+export function pairFormatTakes(entrantKinds: readonly string[]): PairFormatTakes {
+  const team = entrantKinds.includes("team");
+  const pair = entrantKinds.includes("pair");
+  return team && pair ? "teamsPairs" : team ? "teams" : pair ? "pairs" : "none";
+}
+
+/** The organiser UI's message key for a refusal (`dictionaries/<locale>/ui.json`), from its code and, for the individuals one,
+ *  `extra.takes`: every save surface says the CODE in the reader's language, never the server's English (RB7-R4;
+ *  lib/config-issue-copy.ts `settingsSaveErrorText`). Null for any other code. A missing or unknown `takes` reads `none`. */
+export function pairFormatRefusalKey(code: unknown, extra?: unknown): string | null {
+  if (code === CHESS_INDIVIDUAL_ONLY) return "divset.err.chessIndividualOnly";
+  if (code === PAIR_FORMAT_NEEDS_SCORE) return "divset.err.pairFormatNeedsScore";
+  if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS) return null;
+  const takes = isObj(extra) ? extra.takes : undefined;
+  const known = PAIR_FORMAT_TAKES.find((t) => t === takes) ?? "none";
+  return `divset.err.pairFormatNeedsIndividuals.${known}`;
+}
 
 /** The one sport whose matches can record a winner and no score: the engine's generic module declares `resultMode`
  *  `win_loss | score` (its `win_loss` variant refuses `{p1Score, p2Score}`, generic.ts). pair-format-rule.test.ts pins

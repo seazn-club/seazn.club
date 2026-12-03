@@ -39,7 +39,6 @@ import { OnlinePriceLine } from "../online-chess/price-line";
 import { OnlineSizeSelect } from "../online-chess/size-select";
 import type { MessageKey } from "@/lib/messages";
 import { CHESS_INDIVIDUAL_ONLY, isChessSport } from "@/lib/chess-individual-only";
-import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, PAIR_FORMAT_REFUSAL_KEYS } from "@/lib/pair-format-rule";
 import { LICHESS_CLOCK_FIELD_KEYS, selectedTimeControlKey, timeControlOptions, timeControlRuleValues } from "@/lib/online-time-control";
 import { hasLinkGaps, linkGapSentence, type LinkGapsSummary } from "@/lib/online-link-gaps";
 import { keptPinnedOf, refusedFieldsOf, type KeptPinnedStage, type RefusedField } from "@/lib/rule-errors";
@@ -424,11 +423,6 @@ export function DivisionRulesStrip({
     // A chess division stored with a legacy entrants override that names teams: the format save re-sends the config, and the
     // server refuses it (owner ruling 2026-10-26). Server English otherwise: localise the code.
     if (err instanceof ApiV1Error && err.code === CHESS_INDIVIDUAL_ONLY) return msg("divset.err.chessIndividualOnly");
-    // W7a (RB7-R1, S5): a save that would leave an americano or mexicano stage unplayable (Who plays narrowed to no individual
-    // players, or a generic division switched to winner-only results): the code, said in the reader's language with what to do.
-    if (err instanceof ApiV1Error && (err.code === PAIR_FORMAT_NEEDS_INDIVIDUALS || err.code === PAIR_FORMAT_NEEDS_SCORE)) {
-      return msg(PAIR_FORMAT_REFUSAL_KEYS[err.code] as MessageKey);
-    }
     if (err instanceof Error && err.name === "FormProblem") return err.message;
     // A refused rules save names its problem (CONFIG_INVALID `issues`) in the reader's language (W2c P-5), and the package doors' four
     // (a format Online Chess does not run, rounds the size does not include, a camera not paid for) off their codes.

@@ -31,7 +31,7 @@ import { refuseStageTableSave } from "./table-rule-guards";
 // The format-lock predicate lives in rule-locks.ts (moved from here, W2c Task 2): the division PATCH asks the same
 // question per stage, and both halves must read one definition of "started".
 import { lockedStageIdsAmong } from "./rule-locks";
-import { pairFormatError, pairFormatRefusalOf } from "@/lib/pair-format-refusal";
+import { pairFormatErrorFor, pairFormatRefusalOf } from "@/lib/pair-format-refusal";
 
 /**
  * The stages of one division whose match format is locked — the READ half of
@@ -213,7 +213,7 @@ export async function putStageRules(
       const division = { sport_key: stage.sport_key, module_version: stage.module_version, config: stage.division_config };
       const after = pairFormatRefusalOf(division, [{ kind: stage.stage_kind, config: { rules: nextRules } }]);
       if (after !== null && pairFormatRefusalOf(division, [{ kind: stage.stage_kind, config: { rules: stage.stored_rules } }]) !== after) {
-        throw pairFormatError(after);
+        throw pairFormatErrorFor(division, after);
       }
     }
 

@@ -16,6 +16,7 @@ import { isUnreachable } from "@/lib/is-server-answer";
 import { ruleRefusalSentence } from "@/lib/rule-errors";
 import { divisionKindRefusalText } from "@/lib/entrant-kind-refusal";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatRefusalKey } from "@/lib/pair-format-rule";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
@@ -88,6 +89,11 @@ export function configIssueText(issue: ConfigIssue, msg: Msg): string {
  *  Neither client wrapper catches a fetch rejection, so offline / DNS / a dropped connection arrives as the browser's bare
  *  TypeError ("Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."). */
 export function settingsSaveErrorText(err: unknown, msg: Msg, fallback: string): string {
+  // W7a (RB7-R1, S5, R4): a save that would leave an americano or mexicano stage unplayable - Who plays narrowed to no individual
+  // players, a generic division (or a stage's own rules) switched to winner-only results, a stage the division cannot play - is
+  // said off its CODE and what the division takes (`extra.takes`), at every surface that saves a division or its rules.
+  const pairFormat = pairFormatRefusalText(err, msg);
+  if (pairFormat !== null) return pairFormat;
   // W2c Task 19: a rule-lock refusal (a walkover that no longer fits the format, a locked stage or match...) is said in the
   // reader's language off its CODE and facts, never as the server's English message.
   if (err instanceof Error) {
@@ -123,4 +129,14 @@ export function settingsSaveErrorText(err: unknown, msg: Msg, fallback: string):
  *  fit) is said in the reader's language off its code at every one of them - never the wire's English (W2c Task 19). */
 export function rulesWriteErrorText(err: unknown, msg: Msg): string {
   return settingsSaveErrorText(err, msg, msg("schedule.error.failed"));
+}
+
+/** A pair-format refusal (PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE) in the reader's language, or null for any
+ *  other error. Chess's own code keeps the readers it already has. */
+export function pairFormatRefusalText(err: unknown, msg: Msg): string | null {
+  if (typeof err !== "object" || err === null) return null;
+  const { code, extra } = err as { code?: unknown; extra?: unknown };
+  if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS && code !== PAIR_FORMAT_NEEDS_SCORE) return null;
+  const key = pairFormatRefusalKey(code, extra);
+  return key === null ? null : msg(key as MessageKey);
 }

@@ -2,7 +2,7 @@ import "server-only";
 // The REFUSAL half of the pair-format rule (pair-format-rule.ts, re-exported below): the HttpError every door throws, with a
 // sentence that names the reason and what to do instead (RB7-R4), and the two askers - one over a division row the caller
 // already read, one that reads it inside the caller's transaction. The organiser UI localises the CODE
-// (`divset.err.pairFormatNeedsIndividuals`, `divset.err.pairFormatNeedsScore`, `divset.err.chessIndividualOnly`); the English
+// (`pairFormatRefusalKey`: `divset.err.pairFormatNeedsIndividuals.<takes>`, `divset.err.pairFormatNeedsScore`, `divset.err.chessIndividualOnly`); the English
 // here is the API client's.
 import type postgres from "postgres";
 import { HttpError } from "@/lib/errors";
@@ -10,15 +10,26 @@ import { CHESS_INDIVIDUAL_ONLY, chessIndividualOnlyError } from "@/lib/chess-ind
 import { entrantShapeOf, type EntrantShapeSource } from "@/server/usecases/entrant-shape";
 import {
   PAIR_FORMAT_NEEDS_INDIVIDUALS,
+  PAIR_FORMAT_TAKES,
   pairFormatRefusal,
+  pairFormatTakes,
   stageResultConfig,
   type PairFormatRefusal,
+  type PairFormatTakes,
 } from "@/lib/pair-format-rule";
 
 export * from "@/lib/pair-format-rule";
 
-export const PAIR_FORMAT_NEEDS_INDIVIDUALS_MESSAGE =
-  "Americano and Mexicano rotate individual players into pairs; this division takes teams. Choose another format, or a division of individual players.";
+/** What the division takes instead, in the individuals sentence (`extra.takes`). */
+const TAKES_EN: Readonly<Record<PairFormatTakes, string>> = {
+  teams: "this division takes teams",
+  pairs: "this division takes pairs",
+  teamsPairs: "this division takes teams and pairs",
+  none: "this division takes no individual players",
+};
+/** The individuals sentence for what the division takes (the brief's sentence is the `teams` one). */
+export const pairFormatNeedsIndividualsMessage = (takes: PairFormatTakes): string =>
+  `Americano and Mexicano rotate individual players into pairs; ${TAKES_EN[takes]}. Choose another format, or a division of individual players.`;
 export const PAIR_FORMAT_NEEDS_SCORE_MESSAGE =
   "Americano and Mexicano rank by points; this division records only a winner. Choose the Score rules.";
 /** Chess's own sentence names the reason; this says what to do instead (RB7-R4). */
@@ -31,8 +42,17 @@ export function pairFormatError(code: PairFormatRefusal, extra?: Record<string, 
     const chess = chessIndividualOnlyError(extra);
     return new HttpError(chess.status, `${chess.message}. ${CHESS_PAIR_FORMAT_ADVICE}`, chess.code, chess.extra);
   }
-  const message = code === PAIR_FORMAT_NEEDS_INDIVIDUALS ? PAIR_FORMAT_NEEDS_INDIVIDUALS_MESSAGE : PAIR_FORMAT_NEEDS_SCORE_MESSAGE;
-  return new HttpError(422, message, code, extra);
+  if (code === PAIR_FORMAT_NEEDS_INDIVIDUALS) {
+    const takes = PAIR_FORMAT_TAKES.find((t) => t === extra?.takes) ?? "none";
+    return new HttpError(422, pairFormatNeedsIndividualsMessage(takes), code, { ...extra, takes });
+  }
+  return new HttpError(422, PAIR_FORMAT_NEEDS_SCORE_MESSAGE, code, extra);
+}
+
+/** The refusal for `code` in this division: the individuals one names what the division takes (`extra.takes`). */
+export function pairFormatErrorFor(division: PairFormatDivision, code: PairFormatRefusal, extra?: Record<string, unknown>): HttpError {
+  if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS) return pairFormatError(code, extra);
+  return pairFormatError(code, { ...extra, takes: pairFormatTakes(entrantShapeOf(division).kinds) });
 }
 
 /** A division row, as the doors read it: its sport, its pinned module and its config (entrant override and result mode). */
@@ -64,7 +84,7 @@ export function pairFormatRefusalOf(division: PairFormatDivision, stages: readon
 /** Throw the refusal any of these stages earns in this division. */
 export function refusePairFormatOf(division: PairFormatDivision, stages: readonly PairFormatStage[], extra?: Record<string, unknown>): void {
   const refusal = pairFormatRefusalOf(division, stages);
-  if (refusal !== null) throw pairFormatError(refusal, extra);
+  if (refusal !== null) throw pairFormatErrorFor(division, refusal, extra);
 }
 
 /** Read the division inside the caller's transaction and throw the refusal these stage kinds earn in it (Generate's

@@ -9,7 +9,7 @@ import {
 } from "@/lib/chess-individual-only";
 import { requireFeature } from "@/lib/entitlements";
 import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
-import { pairFormatError, pairFormatRefusalOf } from "@/lib/pair-format-refusal";
+import { pairFormatErrorFor, pairFormatRefusalOf } from "@/lib/pair-format-refusal";
 import { EngineError, type StageKind } from "@seazn/engine/core";
 import { effectiveEntrantModel, fixtureKeysFor, type TiebreakerKey } from "@seazn/engine/sport";
 import { divisionTakesKind } from "@/lib/division-entrant-kinds";
@@ -1011,8 +1011,9 @@ async function refusePairFormatChange(
   const stages = await tx<{ kind: string; config: unknown }[]>`
     select kind, config from stages where division_id = ${divisionId} and kind = any(${[...PAIR_MINTING_STAGE_KINDS]}::text[])`;
   if (stages.length === 0) return;
-  const after = pairFormatRefusalOf({ ...current, config: nextConfig }, stages);
+  const next = { ...current, config: nextConfig };
+  const after = pairFormatRefusalOf(next, stages);
   if (after === null) return;
   if (pairFormatRefusalOf(current, stages) === after) return;
-  throw pairFormatError(after);
+  throw pairFormatErrorFor(next, after);
 }

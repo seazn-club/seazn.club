@@ -67,12 +67,12 @@ const league = (seq = 1) => ({ seq, kind: "league" as const, name: `L${seq}`, co
 const stagesOf = async (divisionId: string) =>
   sql<{ id: string; kind: string }[]>`select id, kind from stages where division_id = ${divisionId} order by seq`;
 
-async function refusal(p: Promise<unknown>): Promise<{ status?: number; code?: string; featureKey?: string; message: string }> {
+async function refusal(p: Promise<unknown>): Promise<{ status?: number; code?: string; featureKey?: string; takes?: unknown; message: string }> {
   try {
     await p;
   } catch (e) {
-    const err = e as { status?: number; code?: string; featureKey?: string; message: string };
-    return { status: err.status, code: err.code, featureKey: err.featureKey, message: err.message };
+    const err = e as { status?: number; code?: string; featureKey?: string; extra?: { takes?: unknown }; message: string };
+    return { status: err.status, code: err.code, featureKey: err.featureKey, takes: err.extra?.takes, message: err.message };
   }
   throw new Error("expected a refusal, the call succeeded");
 }
@@ -300,6 +300,56 @@ describe("RB7 pair-format refusals (W7a Task 3)", () => {
     expect(r).toMatchObject({ status: 422, code: PAIR_FORMAT_NEEDS_INDIVIDUALS });
     const [d] = await sql<{ entrants: unknown }[]>`select config -> 'entrants' as entrants from divisions where id = ${divisionId}`;
     expect(d!.entrants, "the override is not written").toBeNull();
+  });
+
+  it.skipIf(!HAS_DB)("RB7-R1 a division already holding a refused americano stage still saves: a rename with its config re-sent lands; narrowing a playable one is refused", async () => {
+    // Class 13: Settings re-sends the whole config on every save, so a division stored before the refusal (task-1 obs 4: team
+    // americano stages could be created) must not be refused for what it already is - only a save that CHANGES the answer is.
+    const auth = await org();
+    const [{ key, variant }] = await teamOnlySports();
+    const legacy: { label: string; divisionId: string }[] = [
+      { label: `${key} (team-only)`, divisionId: await division(auth, key!, variant!) },
+      { label: "badminton Pairs", divisionId: await division(auth, "badminton", "short", { entrants: { kinds: ["pair"], defaultKind: "pair" } }) },
+    ];
+    for (const { label, divisionId } of legacy) {
+      await rawAmericano(divisionId);
+      const [before] = await sql<{ config: Record<string, unknown> }[]>`select config from divisions where id = ${divisionId}`;
+      await patchDivision(auth, divisionId, { name: "Renamed " + label, config: before!.config } as never);
+      const [after] = await sql<{ name: string; config: Record<string, unknown> }[]>`select name, config from divisions where id = ${divisionId}`;
+      expect(after!.name, `${label}: the save landed`).toBe("Renamed " + label);
+      expect(after!.config.entrants ?? null, `${label}: Who plays as stored`).toEqual(before!.config.entrants ?? null);
+    }
+    // The positive pair: the same kind of save that NARROWS a playable division to pairs is refused.
+    const playable = await division(auth, "badminton", "short");
+    await createStages(auth, playable, americano());
+    expect(await refusal(patchDivision(auth, playable, { name: "Narrowed", config: { entrants: { kinds: ["pair"], defaultKind: "pair" } } } as never))).toMatchObject({ status: 422, code: PAIR_FORMAT_NEEDS_INDIVIDUALS });
+  });
+
+  it.skipIf(!HAS_DB)("RB7-S5 a winner-only americano stage stored before the refusal still saves its other rules; a switch to win_loss is refused", async () => {
+    const { winLoss, score } = await genericVariants();
+    const auth = await org();
+    const legacy = await division(auth, "generic", winLoss, WIN_LOSS);
+    const stageId = await rawAmericano(legacy);
+    await putStageRules(auth, stageId, { rules: { allowDraws: true } });
+    const [{ rules }] = await sql<{ rules: { allowDraws?: unknown } | null }[]>`select config -> 'rules' as rules from stages where id = ${stageId}`;
+    expect(rules?.allowDraws, "the save landed").toBe(true);
+    // The positive pair: a playable stage switched to win_loss by its own rules is refused.
+    const playable = await division(auth, "generic", score, GENERIC_CONFIG);
+    const [st] = await createStages(auth, playable, americano());
+    expect(await refusal(putStageRules(auth, st!.id, { rules: { resultMode: "win_loss" } }))).toMatchObject({ status: 422, code: PAIR_FORMAT_NEEDS_SCORE });
+  });
+
+  it.skipIf(!HAS_DB)("RB7-R4 the individuals refusal names what the division takes: teams, or pairs", async () => {
+    // Controller ruling (fix round 1): a Pairs division is never told it "takes teams".
+    const auth = await org();
+    const [{ key, variant }] = await teamOnlySports();
+    const team = await refusal(createStages(auth, await division(auth, key!, variant!), americano()));
+    const pairs = await refusal(createStages(auth, await division(auth, "badminton", "short", { entrants: { kinds: ["pair"], defaultKind: "pair" } }), americano()));
+    expect(team).toMatchObject({ code: PAIR_FORMAT_NEEDS_INDIVIDUALS, takes: "teams" });
+    expect(team.message).toMatch(/takes teams/);
+    expect(pairs).toMatchObject({ code: PAIR_FORMAT_NEEDS_INDIVIDUALS, takes: "pairs" });
+    expect(pairs.message).toMatch(/takes pairs/);
+    expect(pairs.message).not.toMatch(/takes teams/);
   });
 
   it.skipIf(!HAS_DB)("RB7-S5 a PATCH to win_loss racing an americano create: one wins, never both", async () => {

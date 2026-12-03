@@ -13,8 +13,10 @@ import {
   PAIR_FORMAT_NEEDS_INDIVIDUALS,
   PAIR_FORMAT_NEEDS_SCORE,
   PAIR_FORMAT_REFUSALS,
-  PAIR_FORMAT_REFUSAL_KEYS,
+  PAIR_FORMAT_TAKES,
   pairFormatNeedsScore,
+  pairFormatRefusalKey,
+  pairFormatTakes,
   pairFormatRefusal,
   stageResultConfig,
 } from "@/lib/pair-format-rule";
@@ -101,19 +103,45 @@ describe("pair-format rule (pure)", () => {
     expect(stageResultConfig(null, undefined)).toBeNull();
   });
 
-  it("RB7-R4 each refusal code is keyed in all 4 locales, and the two new sentences say what to choose", () => {
+  it("RB7-R4 each refusal code, and each thing a division can take instead of individuals, is keyed in all 4 locales; the new sentences say what to choose", () => {
     const dicts = { en, es, fr, nl } as Record<string, Record<string, string>>;
+    const keys = [
+      pairFormatRefusalKey(CHESS_INDIVIDUAL_ONLY),
+      pairFormatRefusalKey(PAIR_FORMAT_NEEDS_SCORE),
+      ...PAIR_FORMAT_TAKES.map((takes) => pairFormatRefusalKey(PAIR_FORMAT_NEEDS_INDIVIDUALS, { takes })),
+    ];
+    expect(new Set(keys).size, "one key per code and per takes").toBe(2 + PAIR_FORMAT_TAKES.length);
     let checked = 0;
-    for (const code of PAIR_FORMAT_REFUSALS) {
-      const key = PAIR_FORMAT_REFUSAL_KEYS[code];
+    for (const key of keys) {
       for (const [loc, d] of Object.entries(dicts)) {
-        expect(typeof d[key], `${loc} ${key}`).toBe("string");
-        expect(d[key]!.length, `${loc} ${key}`).toBeGreaterThan(0);
+        expect(typeof d[key!], `${loc} ${key}`).toBe("string");
+        expect(d[key!]!.length, `${loc} ${key}`).toBeGreaterThan(0);
         checked++;
       }
     }
-    expect(checked).toBe(PAIR_FORMAT_REFUSALS.length * 4);
-    expect(en[PAIR_FORMAT_REFUSAL_KEYS[PAIR_FORMAT_NEEDS_INDIVIDUALS] as keyof typeof en]).toMatch(/Choose/);
-    expect(en[PAIR_FORMAT_REFUSAL_KEYS[PAIR_FORMAT_NEEDS_SCORE] as keyof typeof en]).toMatch(/Choose/);
+    expect(checked).toBe(keys.length * 4);
+    for (const key of keys.slice(1)) expect(en[key as keyof typeof en], key!).toMatch(/Choose/);
+    // An unknown or missing `takes` reads `none`; an unknown code has no key.
+    expect(pairFormatRefusalKey(PAIR_FORMAT_NEEDS_INDIVIDUALS)).toBe(pairFormatRefusalKey(PAIR_FORMAT_NEEDS_INDIVIDUALS, { takes: "none" }));
+    expect(pairFormatRefusalKey(PAIR_FORMAT_NEEDS_INDIVIDUALS, { takes: "squads" })).toBe(pairFormatRefusalKey(PAIR_FORMAT_NEEDS_INDIVIDUALS, { takes: "none" }));
+    expect(pairFormatRefusalKey("INVALID_EVENT")).toBeNull();
+  });
+
+  it("RB7-R4 what a refused division takes is read off its kinds: teams, pairs, both, or neither", () => {
+    expect(pairFormatTakes(["team"])).toBe("teams");
+    expect(pairFormatTakes(["pair"])).toBe("pairs");
+    expect(pairFormatTakes(["team", "pair"])).toBe("teamsPairs");
+    expect(pairFormatTakes([])).toBe("none");
+    // Every team-only sport of the registry names what it really takes (volleyball: teams and pairs; the rest: teams).
+    const named: string[] = [];
+    const checked = forEachSport(({ key, module }) => {
+      const kinds = effectiveEntrantModel(module.entrantModel ?? null, null).kinds;
+      if (key === CHESS_SPORT_KEY || kinds.includes("individual")) return;
+      const takes = pairFormatTakes(kinds);
+      expect(takes, `${key} names what it takes (never the empty-model sentence)`).not.toBe("none");
+      named.push(`${key}:${takes}`);
+    });
+    expect(checked).toBeGreaterThan(0);
+    expect(named.length, named.join(", ")).toBeGreaterThan(0);
   });
 });
