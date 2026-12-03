@@ -20,10 +20,11 @@
 // read back off the reducer.
 import { describe, expect, it } from "vitest";
 import { INITIAL, compressedHoldMs, momentIdOf, momentQueueReducer as reduce } from "../moment-queue";
+import { matchWonMoment } from "@/lib/overlay-match-won";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_FLOOR_MS, OVERLAY_MOMENT_HOLD_MS, OVERLAY_STALL_MS } from "../moment-timing";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { QueueDrive } from "./_queue-drive";
-import { LEGACY_BREAK_ORDER } from "./_reads";
+import { LEGACY_BREAK_ORDER, readOf } from "./_reads";
 
 const F = OVERLAY_MOMENT_FOLD_MS;
 const H = OVERLAY_MOMENT_HOLD_MS;
@@ -375,5 +376,59 @@ describe("the real wake orders (a locked phone with 20 events behind it) — tim
     enqueueAt(d, [slab(1)], 0);
     d.step({ type: "tick", now: d.state.deadline!, ...T });
     expect(d.state.stallUntil).toBeNull();
+  });
+});
+
+// G10 x G5c review I-4: a Correct that flips the winner (H -> A -> H) on a page that was ASLEEP. The queue forgets the older winners' ids of
+// the decision when a different winner's card is accepted (`withoutSupersededWinners`), so the flip back is a fresh id; the stalled-page
+// catch-up skips score slabs only, never MATCH WON (review owner call 3). Both must hold at once: the decisive card for the CURRENT winner
+// airs, in full, and only the older score slabs collapse. The cards come from the real producer (`matchWonMoment`), never a typed shape.
+describe("a flip-back (H -> A -> H) on a stalled page airs the current winner's MATCH WON", () => {
+  const DECISION = 40;
+  const ONE_SIDE = "H";
+  const OTHER = "A";
+  const cardFor = (winner: string): OverlayMoment =>
+    matchWonMoment({ live: { outcome: { kind: "win", winner }, decidedSeq: DECISION, decidedType: "core.test" }, baselineSeq: 0, departed: false, msg: (k) => k })!;
+  const backlog = [slab(31), slab(32), slab(33), slab(34), slab(35)];
+  const KNOWN = readOf();
+  const wonId = (w: string) => `${DECISION}:matchWon:${w}`;
+  /** The scorer's Correct as one read: the live window now lists only `winner`'s card (the sync drops a queued card the read no longer lists),
+   *  then the enqueue of what is new. */
+  function read(d: QueueDrive, winner: string, now: number, extra: OverlayMoment[] = []): void {
+    d.step({ type: "sync", live: [slab(30), ...backlog, cardFor(winner)], read: KNOWN, now, ...T }); // the window still lists slab 30, on air
+    enqueueAt(d, [...extra, cardFor(winner)], now);
+  }
+
+  it.each([
+    ["the reads land BEFORE the late tick (the slab on air is overdue, every enqueue jumps)", "read-first"],
+    ["the late tick lands FIRST and remembers the stall (only the first read jumps)", "tick-first"],
+  ] as const)("%s", (_why, order) => {
+    const d = new QueueDrive(INITIAL, 0);
+    enqueueAt(d, [slab(30)], 0);
+    d.fire(F, H); // slab 30 holds when the phone locks
+    const wake = d.state.deadline! + 50_000; // its timer never fired: 50 s overdue
+    if (order === "tick-first") d.step({ type: "tick", now: wake, ...T });
+    // The first read after the wake: the backlog and H's MATCH WON (the decision), all at once.
+    read(d, ONE_SIDE, wake + 10, backlog);
+    expect(d.state.queue.map(momentIdOf), "the backlog collapsed to its latest event; the decisive card stayed").toEqual(["35:goal", wonId(ONE_SIDE)]);
+    // The Correct flips the winner, then flips it BACK, each one a read on the same stalled page.
+    read(d, OTHER, wake + 20);
+    expect(d.state.queue.map(momentIdOf), "the flip: H's queued card is replaced by A's").toEqual(["35:goal", wonId(OTHER)]);
+    read(d, ONE_SIDE, wake + 30);
+    expect(d.state.queue.map(momentIdOf), "the flip BACK: A's card is dropped and H's is queued again, not eaten by `seen`").toEqual(["35:goal", wonId(ONE_SIDE)]);
+    expect(d.state.seen.filter((id) => id.startsWith(`${DECISION}:matchWon`)), "one id of the decision stays seen: the winner now standing").toEqual([wonId(ONE_SIDE)]);
+    if (order === "read-first") d.step({ type: "tick", now: wake + 40, ...T });
+    d.runOut(F, H);
+    expect(d.airings.map((a) => a.id), "slab 30 finishes, the latest event airs, then the CURRENT winner's card — the flip's A card never reached the air").toEqual([
+      "30:goal",
+      "35:goal",
+      wonId(ONE_SIDE),
+    ]);
+    const card = d.airings.at(-1)!;
+    expect(card.outAt! - card.holdAt!, "MATCH WON holds in full, uncompressed").toBe(card.face.holdMs);
+    // A re-sent window (the poll) changes nothing: nothing replays, and H's card is the id the queue now holds.
+    read(d, ONE_SIDE, d.now + 1, backlog);
+    d.runOut(F, H);
+    expect(d.airings.length, "nothing replays").toBe(3);
   });
 });
