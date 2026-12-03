@@ -530,7 +530,7 @@ describe.skipIf(!HAS_DB)("seaznVideoPlan: the wait the island holds its box thro
     const second = await live(r, f, r.pasted);
     await stamp(second, { created: ago(N, 2000) });
     expect(await kindOf(second), "PREMISE: a YouTube session follows").not.toBe("seazn");
-    expect(await holdOf(f, N), "a later session of another kind: nothing for Seazn to wait for").toBeNull();
+    expect(await playerOf(f), "a later session of another kind in flight: the page is YouTube's, so Seazn holds no box at all").toBe("external");
     await stopAndSettle(r, f, second);
     await stamp(second, { ending: ago(N, 50), ended: ago(N, 40) });
     expect(await stateOf(second), "PREMISE: the YouTube session completed, a moment ago").toBe("completed");
@@ -788,8 +788,9 @@ describe.skipIf(!HAS_DB)("seaznVideoPlan: whether a live is what the page expect
     expect(await liveExpectedOf(f), "stopped: a recording comes next, not a live").toBe(false);
     const second = await live(r, f, r.pasted);
     expect(await kindOf(second), "PREMISE: a YouTube session follows").not.toBe("seazn");
-    expect(await liveExpectedOf(f), "the latest is YouTube's: the Seazn player expects no live").toBe(false);
+    expect(await playerOf(f), "the latest is YouTube's and in flight: the page is YouTube's, no Seazn player expects a live").toBe("external");
     await stopAndSettle(r, f, second);
+    expect(await liveExpectedOf(f), "the YouTube session ended with nothing to play: the Seazn player is back, and expects no live").toBe(false);
     const third = await goLive(r, f, r.seazn);
     expect(await stateOf(third), "PREMISE: the second Seazn Go live is warming").toBe("warming");
     expect(await liveExpectedOf(f), "warming again: a live comes next").toBe(true);
