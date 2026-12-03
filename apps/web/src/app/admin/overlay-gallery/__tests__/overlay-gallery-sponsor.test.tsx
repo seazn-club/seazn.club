@@ -15,7 +15,7 @@ import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "@/co
 import type { SportDesign } from "@/components/overlay/designs/types";
 import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
 import { builtinModules } from "@seazn/engine/sports";
-import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, type GalleryCell } from "@/components/overlay/gallery-matrix";
+import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, GROUP12_SPORTS, type GalleryCell } from "@/components/overlay/gallery-matrix";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 
@@ -198,6 +198,49 @@ describe("G7 — the sponsor-at-break cells draw each tier's look, the title's c
     expect(captioned, "anti-vacuity: some title cell is at a major break").toBeGreaterThan(0);
     expect(bare, "anti-vacuity: some cell is not").toBeGreaterThan(0);
     expect(checked).toBe(captioned + bare);
+  });
+
+  it("a sponsor-at-break cell is drawn over the match AT that break (the break-card snapshot), never the live sample: its bug reads what the interval cell reads, nothing the plain live cell reads (M4)", async () => {
+    const { cells, html } = await renderGallery(
+      (c) => c.sponsorTier !== null || c.stateSampleId?.includes("-interval-") === true || c.key === `${c.designId}|${c.sportKey}|live|live`,
+    );
+    const byKey = figures(html);
+    // The text the design draws on its canvas (the caption above it is the cell's own label), one token per text node.
+    const tokensOf = (key: string): string[] => {
+      const fig = byKey.get(key);
+      expect(fig, `${key} is drawn`).toBeDefined();
+      const root = fig!.indexOf('data-testid="ovl-root"');
+      expect(root, `${key}: the canvas is drawn`).toBeGreaterThan(-1);
+      return fig!.slice(fig!.indexOf(">", root) + 1).replace(/<[^>]+>/g, "|").split("|").map((x) => x.trim()).filter((x) => x !== "");
+    };
+    let checked = 0;
+    let alike = 0;
+    const sports = new Set<string>();
+    for (const cell of cells.filter((c) => c.sponsorTier !== null)) {
+      const interval = cells.find((c) => c.stateSampleId === `${cell.sportKey}-interval-${cell.sponsorBreakKind}`);
+      const live = cells.find((c) => c.sportKey === cell.sportKey && c.key === `${c.designId}|${c.sportKey}|live|live`);
+      expect(interval, `${cell.key}: the break's interval cell`).toBeDefined();
+      expect(live, `${cell.key}: the sport's plain live cell`).toBeDefined();
+      const atBreak = new Set(tokensOf(interval!.key));
+      const atLive = new Set(tokensOf(live!.key));
+      const mine = new Set(tokensOf(cell.key));
+      const onlyBreak = [...atBreak].filter((x) => !atLive.has(x));
+      const onlyLive = [...atLive].filter((x) => !atBreak.has(x));
+      // Where the two frames read alike on a sport's screen the difference cannot be seen; counted, and every sport must still be seen somewhere.
+      if (onlyBreak.length === 0 || onlyLive.length === 0) {
+        alike++;
+        continue;
+      }
+      const missing = onlyBreak.filter((x) => !mine.has(x));
+      const leaked = onlyLive.filter((x) => mine.has(x));
+      expect(missing, `${cell.key}: what the break reads (and the live sample does not) is on the cell; missing ${JSON.stringify(missing)}`).toEqual([]);
+      expect(leaked, `${cell.key}: what only the live sample reads is not on the cell; leaked ${JSON.stringify(leaked)}`).toEqual([]);
+      sports.add(cell.sportKey);
+      checked++;
+    }
+    console.log(`sponsor-at-break cells over their break's snapshot: ${checked} (frames alike: ${alike}); sports ${[...sports].sort().join(",")}`);
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    expect([...sports].sort(), "every groups 1-2 sport has a cell that tells its two frames apart").toEqual([...GROUP12_SPORTS].sort());
   });
 
   it("state, side-variant and break-card cells all render through the real page (a cell that lost its snapshot would throw by name)", async () => {

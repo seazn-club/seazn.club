@@ -527,20 +527,21 @@ export const GALLERY_SPONSOR_FACE_SPORTS: readonly string[] = ["cricket", "badmi
  *  `cards` (per-sport overlay T7, m6-6): the cards the plan is made of and `cardId` is found among — the gallery's own by
  *  default, or the Overlay preview card's (a club's SAMPLE sponsors, an org's real ones).
  *  `at` (groups 1-2 G7): the card's TIER (default: the first that airs in `style`; refused when its look is another) and the
- *  break the airing is at (default: an over's end, a minor) — a group 1/2 sport's own break kind, so the title banner's caption
- *  (C12) and each tier's look at a carded break are what a broadcast would draw. */
+ *  break the airing is at (default: an over's end) — a group 1/2 sport's own break kind, so the title banner's caption
+ *  (C12, read off the airing's moment id) and each tier's look at a carded break are what a broadcast would draw. The break's SIZE is not
+ *  an input: it moves only the hold and the airing's source, which no static cell draws. */
 export function gallerySponsorPlan(
   style: SponsorStyle | null,
   cardId: string = GALLERY_SPONSOR_CARDS[0]!.id,
   cards: readonly SponsorCard[] = GALLERY_SPONSOR_CARDS,
-  at: { tier?: SponsorTier; breakKind?: string; size?: "minor" | "major" } = {},
+  at: { tier?: SponsorTier; breakKind?: string } = {},
 ): SponsorPlan {
   const tier = style === null ? undefined : (at.tier ?? SPONSOR_TIERS.find((t) => SPONSOR_STYLE_BY_TIER[t] === style));
   if (style !== null && (tier === undefined || SPONSOR_STYLE_BY_TIER[tier] !== style)) throw new Error(`overlay gallery: no tier airs in ${style}`);
   const face = cards.find((c) => c.id === cardId);
   if (face === undefined) throw new Error(`overlay gallery: no gallery card ${cardId}`);
   const plan = planSponsors({
-    breaks: tier === undefined ? [] : [{ seq: 41, at: AT, kind: at.breakKind ?? "over_end", size: at.size ?? "minor" }],
+    breaks: tier === undefined ? [] : [{ seq: 41, at: AT, kind: at.breakKind ?? "over_end", size: "minor" }],
     windowSeqs: tier === undefined ? [] : [41],
     settings: { enabled: true, frequency: "busy" },
     cards: tier === undefined ? cards : [{ ...face, tier }],

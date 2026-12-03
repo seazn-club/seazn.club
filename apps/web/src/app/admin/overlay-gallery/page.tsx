@@ -12,7 +12,6 @@ import { galleryCells } from "@/components/overlay/gallery-matrix";
 import {
   GALLERY_SIDES,
   GALLERY_SLATE_META,
-  galleryBreakSizes,
   galleryCardSnapshots,
   galleryResultVariants,
   galleryStateSnapshots,
@@ -45,7 +44,6 @@ function galleryData() {
     snapshots: gallerySnapshots(now),
     cardSnapshots: galleryCardSnapshots(now),
     stateSnapshots: galleryStateSnapshots(now),
-    breakSizes: galleryBreakSizes(),
     variants: galleryResultVariants(now),
     startIso: new Date(now + 90 * 60_000).toISOString(),
   };
@@ -93,7 +91,7 @@ export default async function AdminOverlayGalleryPage({
   );
   const templates = decidedOutcomeTemplates((k, v) => msgFor(locale, k, v));
 
-  const { now, snapshots: sampled, cardSnapshots, stateSnapshots, breakSizes, variants, startIso } = galleryData();
+  const { now, snapshots: sampled, cardSnapshots, stateSnapshots, variants, startIso } = galleryData();
   // S2-5 ruling 110: `?clock=` holds football's live sample at a match-time reading (`gallery-stress.ts`).
   // R25 (T1 Step 9a): `?elapsed=` starts every sample that long ago, so the bug header's match timer has a reading.
   const snapshots = stressMatchStart(stressFootballClock(sampled, parseStressClock(one(query.clock)), now), parseStressElapsed(one(query.elapsed)), now);
@@ -111,7 +109,6 @@ export default async function AdminOverlayGalleryPage({
       snapshots={snapshots}
       cardSnapshots={cardSnapshots}
       stateSnapshots={stateSnapshots}
-      breakSizes={breakSizes}
       variantSnapshots={variantSnapshots}
       sides={stressSides([{ ...GALLERY_SIDES[0] }, { ...GALLERY_SIDES[1] }], stress)}
       slateMeta={{ ...GALLERY_SLATE_META }}

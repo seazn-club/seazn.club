@@ -43,8 +43,6 @@ export interface OverlayGalleryProps {
   cardSnapshots: Record<string, OverlayLiveData>;
   /** G7: the state each state sample is drawn from, keyed by sample id (`galleryStateSnapshots`). */
   stateSnapshots: Record<string, OverlayLiveData>;
-  /** G7: the engine's declared size of each carded break, keyed `${sportKey}|${breakKind}` (`galleryBreakSizes`) — the sponsor planner's input. */
-  breakSizes: Record<string, "minor" | "major">;
   /** Keyed `${status}:${sportKey}`. */
   variantSnapshots: Record<string, OverlayLiveData>;
   sides: [OverlaySideInput, OverlaySideInput];
@@ -160,15 +158,12 @@ function cellData(
     }
     return { snapshot, moment: undefined };
   }
-  // G7: a sponsor-at-break cell is the REAL planner's airing for the tier's look at the break's own kind and engine-declared size, over the match
-  // standing at that break; the title banner's caption (C12) rides that kind.
+  // G7: a sponsor-at-break cell is the REAL planner's airing for the tier's look at the break's own kind, over the match standing at that break; the
+  // title banner's caption (C12) rides that kind (the airing's moment id), never the break's size, so none is passed.
   if (cell.sponsorTier !== null && cell.sponsorBreakKind !== null) {
-    const size = props.breakSizes[`${cell.sportKey}|${cell.sponsorBreakKind}`];
-    if (size === undefined) throw new Error(`overlay gallery: no declared size for ${cell.sportKey}|${cell.sponsorBreakKind}`);
     const plan = gallerySponsorPlan(SPONSOR_STYLE_BY_TIER[cell.sponsorTier], undefined, undefined, {
       tier: cell.sponsorTier,
       breakKind: cell.sponsorBreakKind,
-      size,
     });
     const moment = sponsorMoments(plan)[0];
     if (moment === undefined) throw new Error(`overlay gallery: no sponsor moment for cell ${cell.key}`);

@@ -15,7 +15,7 @@ import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { slateStateOf } from "@/components/overlay/overlay-slate";
-import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, GALLERY_STATE_SAMPLES, GROUP12_SPORTS, type CardSample } from "@/components/overlay/gallery-matrix";
+import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, GALLERY_STATE_SAMPLES, GROUP12_SPORTS, stateSnapshotKind, type CardSample } from "@/components/overlay/gallery-matrix";
 import { declaresToss } from "@/lib/overlay-openers";
 import { overlayTossOf } from "@/lib/overlay-toss";
 import { galleryCardMoment } from "@/components/overlay/gallery-cards";
@@ -27,8 +27,10 @@ import { CORE_EVENT_SCHEMAS, isKernelOwnedEventType, kernelOwnsEvent } from "@se
 import { defaultLineupPair } from "@seazn/engine/testkit";
 import { resolvePositions } from "@seazn/engine/sport";
 import { resolveLatestModule } from "@/server/engine-db/registry";
-import { GALLERY_SIDES, galleryBreakSizes, galleryCardSnapshots, galleryPreviewStates, galleryResultVariants, galleryStateSnapshots, gallerySnapshots, walkToDecision, wholeOverSampleFor } from "../gallery-snapshots";
+import { GALLERY_SIDES, galleryCardSnapshots, galleryPreviewStates, galleryResultVariants, galleryStateSnapshots, gallerySnapshots, walkToDecision, wholeOverSampleFor } from "../gallery-snapshots";
 import { matchWonMoment } from "@/lib/overlay-match-won";
+import { scoreLevels } from "@/lib/score/levels";
+import { tennisPadRules } from "@seazn/engine/pad";
 import { builtinModules } from "@seazn/engine/sports";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -706,6 +708,63 @@ describe("galleryStateSnapshots (G7) — every state sample is the state it name
     expect(frames).not.toContain(JSON.stringify(gallerySnapshots(NOW, ["tennis"]).tennis!.live));
   });
 
+  it("tennis's level states ARE the levels they name: the engine's own summary of each cell, against the engine's declared calls and tie-break trigger (I-3)", () => {
+    // The engine's declarations, never a score typed here: the last call of a standard game (`tennisPadRules.pointCalls`: 0, 15, 30, 40), and the
+    // set score at which its own rules open the tie-break (the lowest level score g whose next game, g+1 to g, `setScoreTakesTiebreak` calls a tie-break set).
+    const top = tennisPadRules.pointCalls.at(-1)!;
+    expect(top, "premise: the engine's calls end in 40").toBe("40");
+    const tiebreakAt = Array.from({ length: 30 }, (_, g) => g).find((g) => tennisPadRules.setScoreTakesTiebreak({}, {}, g + 1, g));
+    expect(tiebreakAt, "premise: the engine's set rules name a tie-break score").toBeDefined();
+    type Detail = { game: string; gameKind: string; games: { home: number; away: number }; serving: string | null; sets: { home: number; away: number; closed: boolean }[] };
+    const detailOf = (kind: string): Detail => (states[`tennis-${kind}`]!.summary as unknown as { detail: Detail }).detail;
+    const levelOf = (kind: string) => scoreLevels(states[`tennis-${kind}`]!.summary as never)?.live ?? null;
+
+    const deuce = detailOf("deuce");
+    expect([deuce.gameKind, deuce.game], "deuce: a standard game level on the top call").toEqual(["standard", `${top}–${top}`]);
+    expect(levelOf("deuce")?.kind, "deuce is read as a game level").toBe("game");
+
+    const advantage = detailOf("advantage");
+    expect(advantage.gameKind, "advantage: a standard game").toBe("standard");
+    expect(advantage.game, "advantage: one side on Ad, the other on the top call").toMatch(new RegExp(`^(Ad–${top}|${top}–Ad)$`));
+    expect(levelOf("advantage")?.kind, "advantage is read as a game level").toBe("game");
+
+    const tiebreak = detailOf("tiebreak");
+    expect(tiebreak.gameKind, "tiebreak: the engine says a tie-break is being played").toBe("tiebreak");
+    expect(tiebreak.games, "tiebreak: the games are level at the engine's trigger").toEqual({ home: tiebreakAt, away: tiebreakAt });
+    expect(tiebreak.game, "tiebreak: the engine's own tie-break line").toMatch(/^TB \d+–\d+$/);
+    expect(levelOf("tiebreak")?.kind, "the tie-break is read as a tie-break level").toBe("tiebreak");
+
+    // The three differ on the engine's own line, and each names a server (a cell with no server shows no serve marker).
+    expect(new Set([deuce.game, advantage.game, tiebreak.game]).size).toBe(3);
+    let checked = 0;
+    for (const d of [deuce, advantage, tiebreak]) {
+      expect(["home", "away"], `${d.game}: the engine names the server`).toContain(d.serving);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+  });
+
+  it("each state cell's snapshot kind follows the engine's own status for its ledger: ended iff the match is no longer in play (M2)", () => {
+    // The cell's `snapshot` is what the slate and the Result card key on, so a decided / credited / drawn state labelled `live` would draw the
+    // wrong screen. Expected from the fold's own status, never from `stateSnapshotKind`'s table.
+    let ended = 0;
+    let live = 0;
+    const endedKinds = new Set<string>();
+    for (const sample of GALLERY_STATE_SAMPLES) {
+      const inPlay = states[sample.id]!.status === "in_play";
+      expect(stateSnapshotKind(sample.kind), `${sample.id} (${states[sample.id]!.status})`).toBe(inPlay ? "live" : "ended");
+      if (inPlay) live++;
+      else {
+        ended++;
+        endedKinds.add(sample.kind);
+      }
+    }
+    expect(ended + live, "anti-vacuity: every sample was read").toBe(GALLERY_STATE_SAMPLES.length);
+    expect(live, "anti-vacuity").toBeGreaterThan(0);
+    // The ended side carries every kind that ends a match: MATCH WON (both ways), the shoot-out's decision, a draw, a credited result.
+    expect([...endedKinds].sort()).toEqual(["credited", "draw", "match-won", "match-won-away", "match-won-shootout", "shootout-decided"]);
+  });
+
   it("draw: a league match the engine lets end level is a draw; credited: a forfeit after play, the score on the board", () => {
     let draws = 0;
     for (const sport of ["football", "hockey", "icehockey"]) {
@@ -738,21 +797,5 @@ describe("galleryStateSnapshots (G7) — every state sample is the state it name
     expect(() => galleryStateSnapshots(NOW, [{ id: "b", sportKey: "icehockey", kind: "draw" }])).toThrow(/b: folds to in_play, expected decided/);
     // Badminton has no suspension events: the script cannot even start.
     expect(() => galleryStateSnapshots(NOW, [{ id: "c", sportKey: "badminton", kind: "suspension" }])).toThrow();
-  });
-
-  it("break sizes: the engine's own declared size for every carded break kind of the groups 1-2 sports", () => {
-    const sizes = galleryBreakSizes();
-    let checked = 0;
-    for (const sport of GROUP12_SPORTS) {
-      for (const kind of designFor(sport).breakCards) {
-        const declared = builtinModules.find((m) => m.key === sport)!.naturalBreaks!.kinds.find((k) => k.kind === kind)!;
-        expect(sizes[`${sport}|${kind}`], `${sport}|${kind}`).toBe(declared.size);
-        checked++;
-      }
-    }
-    expect(Object.keys(sizes)).toHaveLength(checked);
-    expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    // A size of each kind is exercised: the title caption needs a major break and a minor one to tell them apart.
-    expect(new Set(Object.values(sizes))).toEqual(new Set(["minor", "major"]));
   });
 });

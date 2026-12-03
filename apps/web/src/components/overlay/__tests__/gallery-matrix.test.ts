@@ -112,7 +112,7 @@ describe("galleryMatrix — the size, from the declarations", () => {
     { status: "abandoned", sportKey },
   ]);
 
-  it("plain + moment + variant + sponsor + carousel cells, keys unique", () => {
+  it("plain + moment + variant + sponsor + carousel + (G7) state, side-variant and sponsor-at-break cells: the total is the sum of the declarations, keys unique", () => {
     const cells = galleryMatrix(
       designFor,
       OVERLAY_SPORT_KEYS,
@@ -122,6 +122,9 @@ describe("galleryMatrix — the size, from the declarations", () => {
       GALLERY_CAROUSEL_SPORTS,
       GALLERY_SPONSOR_FACE_SPORTS,
       GALLERY_CARD_SAMPLES,
+      GALLERY_STATE_SAMPLES,
+      GALLERY_SIDE_VARIANTS,
+      SPONSOR_TIERS,
     );
     const firing = OVERLAY_SCENES.filter((s) => s.momentsFire).length;
     const carouselScenes = OVERLAY_SCENES.filter((s) => SPONSOR_CAROUSEL_SCENES.includes(s.id)).length;
@@ -143,6 +146,17 @@ describe("galleryMatrix — the size, from the declarations", () => {
     for (const v of VARIANTS) expected += designsOf(v.sportKey).length;
     for (const sport of GALLERY_CAROUSEL_SPORTS) expected += designsOf(sport).length * carouselScenes;
     expect(carouselScenes, "premise: the shipped scenes carry the carousel somewhere").toBeGreaterThan(0);
+    // G7: a state cell exists iff its design draws that state (`designDrawsState`, pinned apart below); a side-variant cell per sport the
+    // variant declares (`sports`, tied to the engine's entrant kinds below); a sponsor-at-break cell per carded break kind × tier.
+    let stateCells = 0;
+    let sideCells = 0;
+    let breakSponsorCells = 0;
+    for (const s of GALLERY_STATE_SAMPLES) for (const def of designsOf(s.sportKey)) if (designDrawsState(def, s)) stateCells++;
+    for (const v of GALLERY_SIDE_VARIANTS) for (const sport of OVERLAY_SPORT_KEYS) if (v.sports.includes(sport)) sideCells += designsOf(sport).length;
+    for (const sport of OVERLAY_SPORT_KEYS) for (const def of designsOf(sport)) breakSponsorCells += def.breakCards.length * SPONSOR_TIERS.length;
+    expected += stateCells + sideCells + breakSponsorCells;
+    console.log(`G7 cells: state ${stateCells}, side-variant ${sideCells}, sponsor-at-break ${breakSponsorCells}`);
+    expect(Math.min(stateCells, sideCells, breakSponsorCells), "anti-vacuity: every G7 family has cells").toBeGreaterThan(0);
     console.log(`cells: ${cells.length}, expected from the declarations: ${expected}`);
     expect(expected, "anti-vacuity").toBeGreaterThan(0);
     expect(cells).toHaveLength(expected);
@@ -676,13 +690,14 @@ describe("G7 — groups 1-2 gallery cells", () => {
     expect(none.length, "premise: the plain family is still there").toBeGreaterThan(0);
   });
 
-  it("gallerySponsorPlan with a tier and a break: the planner's airing carries the tier's look, the break's kind and size; a tier in another look is refused", () => {
+  it("gallerySponsorPlan with a tier and a break: the planner's airing carries the tier's look and the break's kind; a tier in another look is refused", () => {
     let checked = 0;
     for (const tier of SPONSOR_TIERS) {
       const style = SPONSOR_STYLE_BY_TIER[tier];
-      const plan = gallerySponsorPlan(style, undefined, undefined, { tier, breakKind: "half_time", size: "major" });
+      const plan = gallerySponsorPlan(style, undefined, undefined, { tier, breakKind: "half_time" });
       expect(plan!.airings, tier).toHaveLength(1);
       expect(plan!.airings[0]!.style, tier).toBe(style);
+      expect(plan!.airings[0]!.breakKind, tier).toBe("half_time");
       expect(plan!.cards[0]!.tier, tier).toBe(tier);
       checked++;
       const other = SPONSOR_TIERS.find((t) => SPONSOR_STYLE_BY_TIER[t] !== style)!;

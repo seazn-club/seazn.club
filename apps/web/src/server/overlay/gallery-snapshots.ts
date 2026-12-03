@@ -19,7 +19,6 @@ import {
   GALLERY_CARD_SAMPLES,
   GALLERY_RESULT_VARIANT_SPORTS,
   GALLERY_STATE_SAMPLES,
-  GROUP12_SPORTS,
   type CardSample,
   type GallerySnapshotKind,
   type PreviewStateKind,
@@ -918,22 +917,6 @@ export function galleryStateSnapshots(
     const refusal = stateRefusal(sample, made);
     if (refusal !== null) throw new Error(`overlay gallery: ${sample.id}: ${refusal}`);
     out[sample.id] = made.data;
-  }
-  return out;
-}
-
-/** The size (`minor` | `major`) the ENGINE declares for each carded break kind of the groups 1-2 sports, keyed `${sportKey}|${kind}` — what the sponsor
- *  planner's break carries (the title banner's caption airs only at a major break). Read off `naturalBreaks`, never typed; a kind the engine does
- *  not declare is refused by name. */
-export function galleryBreakSizes(): Record<string, "minor" | "major"> {
-  const out: Record<string, "minor" | "major"> = {};
-  for (const sportKey of GROUP12_SPORTS) {
-    const kinds = (resolveLatestModule(sportKey).naturalBreaks?.kinds ?? []) as readonly { kind: string; size: "minor" | "major" }[];
-    for (const breakKind of designFor(sportKey).breakCards) {
-      const declared = kinds.find((k) => k.kind === breakKind);
-      if (declared === undefined) throw new Error(`overlay gallery: ${sportKey} declares no ${breakKind} break`);
-      out[`${sportKey}|${breakKind}`] = declared.size;
-    }
   }
   return out;
 }
