@@ -363,7 +363,8 @@ async function cefBrowser(browser: Browser): Promise<Cef> {
     console.info = (...args: unknown[]) => {
       if (args[0] === "seazn:ready") {
         const root = document.querySelector('[data-testid="ovl-root"]');
-        const tpl = document.querySelector('[data-testid="ovl-template"]');
+        // The design's own root: the legacy bug's template wrapper, or the clock-and-goal design's (hockey, football, ice hockey).
+        const tpl = document.querySelector('[data-testid="ovl-template"], [data-testid="ovl-design-clock-goal"]');
         (window as unknown as { __seaznReadyDom?: unknown }).__seaznReadyDom = {
           awaiting: root?.getAttribute("data-awaiting-delay") === "1",
           template: tpl ? tpl.children.length : 0,
@@ -495,22 +496,25 @@ async function expectCardFits(page: Page, step: string, design: DrawnDesign = "b
  *  wrapper's CHILDREN, the box `overlay-gallery.spec.ts` check 4 measures. */
 async function expectBugOnTop(page: Page, step: string, design: DrawnDesign = "bug"): Promise<void> {
   const r = await page.evaluate((design) => {
-    // The bug's template, or — cricket (T6b) — its strip: the design's scorebug, whose raised plate is part of it.
-    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : '[data-testid="ovl-template"]');
+    // The bug's template, or — cricket (T6b) — its strip, or — the clock-and-goal design (G4b: hockey, football, ice hockey) — its bug:
+    // the design's scorebug, whose raised plate is part of it. The clock-and-goal bug is found by its own DOM, so a rig of any sport
+    // reads the design it drew, not the one the caller named.
+    const clockGoal = design !== "cricket" && document.querySelector('[data-testid="cg-bug"]') !== null;
+    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : clockGoal ? '[data-testid="cg-bug"]' : '[data-testid="ovl-template"]');
     if (!tpl) return { error: "no template" };
-    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : [...tpl.children])
+    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : clockGoal ? [tpl] : [...tpl.children])
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     if (boxes.length === 0) return { error: "the template painted nothing" };
     // Cricket's design root is `pointer-events: none` (`.cx`, inherited by everything in it), so a plain hit-test answers
     // the canvas for ANY point of it and proves nothing. Hit-test its PLATE (the opaque element at the strip's end — a
     // gap between batters is transparent), with pointer events switched on for the read alone: what is painted on top.
-    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
+    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : clockGoal ? (tpl as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
     const cx = root.left + root.width / 2;
     const cy = root.top + root.height / 2;
     const pe = document.createElement("style");
     pe.textContent = "*{pointer-events:auto !important}";
-    if (design === "cricket") document.head.append(pe);
+    if (design === "cricket" || clockGoal) document.head.append(pe);
     const hit = document.elementFromPoint(cx, cy);
     pe.remove();
     const union = boxes.reduce(

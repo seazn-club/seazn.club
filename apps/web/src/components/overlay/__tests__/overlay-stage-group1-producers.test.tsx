@@ -3,9 +3,9 @@
 //
 // What this proves, which `overlay-incoming.test.ts` cannot: the core hands `stageIncoming` the DESIGN's `breakCards` and
 // `outcomeMoments`, the presented snapshot's decision and the departed flag, and the staged moment travels the REAL queue
-// (`useMomentQueue`) to `frame.onAir` — the item the design draws. No design draws either moment until G4b / G5b, so the
-// stage is mounted under a PROBE design (the `design-extensibility.test.ts` pattern: mock the designs module, the probe is
-// football's row) that declares both and records the frame it is handed.
+// (`useMomentQueue`) to `frame.onAir` — the item the design draws. Since G4b's switch football, hockey and ice hockey draw the REAL
+// clock-and-goal design (no probe design any more); a sport still on the legacy bug (tennis here, until G5b) declares neither, so
+// it is the negative: the same wire raises nothing under it.
 //
 // The wire is the REAL one: a ledger built through the engine's own schemas → the loader's own pure body (`wireOf`) → the
 // stage's `fetchOverlayFixture` (the network hop, stubbed — the channel is `_live-harness.ts`'s manual one). Expected values
@@ -19,13 +19,12 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import en from "@/dictionaries/en/public.json";
-import type * as DesignsModule from "../designs";
-import type { SportDesign } from "../designs/types";
 import { momentIdOf } from "../moment-queue";
 import { walkToDecision } from "@/server/overlay/gallery-snapshots";
 import { HOME, AWAY, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
-import { expandDesigns, frameOf } from "./_design-tree";
+import { designFor } from "../designs";
+import { designMarkupOf, expandDesigns, frameOf } from "./_design-tree";
 import { manualChannel, type ManualChannel } from "./_live-harness";
 import { fellBackSnapshot } from "./_reads";
 
@@ -38,30 +37,6 @@ vi.mock("@/components/public-site/live-score-data", async () => {
       if (live.snapshot === null) throw new Error("test: no snapshot scripted");
       return live.snapshot;
     }),
-  };
-});
-
-// football's row is the probe: the legacy bug's declarations, plus the break card, MATCH WON and the clock-goal break kinds.
-// Its component draws nothing — the test reads the FRAME the stage handed it (`frameOf`), which is what a design draws from.
-vi.mock("../designs", async (importOriginal) => {
-  const orig = await importOriginal<typeof DesignsModule>();
-  const { CLOCK_GOAL_BREAK_CARDS } = await import("../designs/clock-goal/break-cards");
-  const probe: SportDesign = {
-    ...orig.LEGACY_BUG_DESIGN,
-    id: "probe" as SportDesign["id"],
-    sports: ["football"],
-    Component: () => null,
-    draws: [...orig.LEGACY_BUG_DESIGN.draws, "break-card"],
-    breakCards: CLOCK_GOAL_BREAK_CARDS.football!,
-    outcomeMoments: ["matchWon"],
-  };
-  // Ice hockey too (the Correct rows need a plain win whose DECIDING event can be corrected: a sudden-death goal).
-  const probeIceHockey: SportDesign = { ...probe, sports: ["icehockey"], breakCards: CLOCK_GOAL_BREAK_CARDS.icehockey! };
-  const table: Readonly<Record<string, SportDesign>> = { ...orig.DESIGN_BY_SPORT, football: probe, icehockey: probeIceHockey };
-  return {
-    ...orig,
-    DESIGN_BY_SPORT: table,
-    designFor: (sportKey: string): SportDesign => (Object.hasOwn(table, sportKey) ? table[sportKey]! : orig.LEGACY_BUG_DESIGN),
   };
 });
 
@@ -166,7 +141,8 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
     expect(await airedIds(island, 12_000)).toEqual([]);
   });
 
-  it("hockey keeps the legacy bug: the SAME kind of whistle raises no card (its design declares no break card), whatever the wire carries", async () => {
+  it("a sport still on the legacy bug raises no card (its design declares no break card), whatever the wire carries", async () => {
+    // Hockey's wire (a real quarter whistle) mounted under tennis's design: the design's `breakCards` is the gate, not the wire.
     const rig = newLedger("hockey", { variant: "fih-shootout" });
     rig.add("core.start", {});
     rig.add("hockey.clock", { running: true, at: { period: "Q1", elapsed: 0 } });
@@ -175,8 +151,12 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
     rig.add("hockey.period.advance", { to: d.nextAdvance });
     const after = wireOf(rig);
     expect(after.recent?.some((e) => e.derived?.breaksOpened !== undefined), "premise: the wire carries the break").toBe(true);
-    const island = await mountThenRead("hockey", before, after);
+    expect(designFor("tennis").breakCards, "premise: tennis is on the legacy bug").toEqual([]);
+    const island = await mountThenRead("tennis", before, after);
     expect(await airedIds(island, 12_000)).toEqual([]);
+    // The positive pair: the SAME wire under hockey's own design airs the card.
+    const own = await mountThenRead("hockey", before, after);
+    expect((await airedIds(own, 12_000)).length, "hockey draws the card from the same wire").toBe(1);
   });
 });
 
@@ -231,6 +211,11 @@ describe.each(["phone", "browser"] as const)("the break card keeps its title fro
       nextPhase: next,
     });
     expect(closed, "premise: the whistle moved the period").not.toBe(next);
+    // The seam's far end (AGENTS.md class 1): the REAL design DRAWS the card from the item the stage handed it — the title is the
+    // dictionary's word for the engine's break kind, in the markup a browser receives.
+    const markup = designMarkupOf(island.tree());
+    expect(markup, `${host}: the clock-and-goal design drew the break card`).toContain('data-testid="ovl-break-card"');
+    expect(markup, `${host}: its title`).toContain(`>${dict["overlay.break.half_time"]}<`);
     return { rig, island, atHt, card: card! };
   }
 
@@ -286,6 +271,21 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed �
     expect(aired.filter((id) => id === `${seq}:matchWon:${winner}`), "MATCH WON aired exactly once").toHaveLength(1);
   });
 
+  it.each(["phone", "browser"] as const)("host=%s: the REAL design DRAWS the MATCH WON the stage handed it (the seam's far end), over the winner's side", async (host) => {
+    const { before, after, seq, winner } = decided();
+    const { mount, readThen } = hostDriver(host, "football");
+    const island = await mount(before);
+    await readThen(after, 0);
+    let drawn = "";
+    for (let t = 0; t <= 20_000 && !drawn.includes('data-kind="matchWon"'); t += 250) {
+      const onAir = frameOf(island.tree())?.onAir ?? null;
+      if (onAir?.kind === "moment" && momentIdOf(onAir.moment) === `${seq}:matchWon:${winner}`) drawn = designMarkupOf(island.tree());
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    expect(drawn, `${host}: MATCH WON is drawn by the design`).toContain('data-kind="matchWon"');
+    expect(drawn, `${host}: the word is the dictionary's`).toContain(`>${dict["overlay.moment.matchWon"]}<`);
+  });
+
   it("a departed side (the page's own `sides[].departed`) airs no MATCH WON, with the SAME wire", async () => {
     const { before, after, seq, winner } = decided();
     const island = await mountThenRead("football", before, after, {
@@ -333,7 +333,7 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed �
     expect(await read(island, wireOf(rig)), "AWAY again: the id already aired, so no third MATCH WON").toEqual([]);
   });
 
-  it("hockey (the legacy bug: outcomeMoments is empty) airs no MATCH WON for the same kind of decision", async () => {
+  it("a sport still on the legacy bug (outcomeMoments is empty) airs no MATCH WON for the same kind of decision", async () => {
     let checked = 0;
     for (let seed = 1; seed <= 24 && checked === 0; seed++) {
       const probe = newLedger("hockey", { variant: "fih-shootout" });
@@ -341,9 +341,13 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed �
       for (const ev of walkToDecision("hockey", probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
       if ((rig.fold().outcome as { kind?: string } | null)?.kind !== "win") continue;
       const seq = rig.events.at(-1)!.seq;
-      const island = await mountThenRead("hockey", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
+      // Hockey's decided wire under tennis's design (still the legacy bug): the design's `outcomeMoments` is the gate.
+      const island = await mountThenRead("tennis", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
       // The id carries the winner (`<seq>:matchWon:<winner>`), so assert on the KIND's id prefix: no MATCH WON at all.
-      expect((await airedIds(island, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)), `hockey seed ${seed}`).toEqual([]);
+      expect((await airedIds(island, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)), `hockey wire under tennis, seed ${seed}`).toEqual([]);
+      // The positive pair: the SAME wire under hockey's own design airs MATCH WON.
+      const own = await mountThenRead("hockey", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
+      expect((await airedIds(own, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)).length, `hockey seed ${seed}: its own design airs it`).toBe(1);
       checked++;
     }
     expect(checked, "anti-vacuity: a decided hockey win was driven").toBe(1);

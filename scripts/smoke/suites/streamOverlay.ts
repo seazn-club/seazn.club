@@ -96,6 +96,10 @@ async function seedOverlayOrg(label: string, cards: boolean): Promise<{
 const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
   CRICKET_DESIGN: 'data-testid="cricket-design"',
   LEGACY_BUG_DESIGN: 'data-testid="ovl-template"',
+  // Groups 1-2 G4b: football, hockey and ice hockey draw the clock-and-goal design (its root, `ovl-design-clock-goal`).
+  CLOCK_GOAL_FOOTBALL: 'data-testid="ovl-design-clock-goal"',
+  CLOCK_GOAL_HOCKEY: 'data-testid="ovl-design-clock-goal"',
+  CLOCK_GOAL_ICEHOCKEY: 'data-testid="ovl-design-clock-goal"',
 };
 
 /** The design the sport's page draws, READ THROUGH THE DECLARATION: `designs/index.ts`'s `DESIGN_BY_SPORT` row, parsed as

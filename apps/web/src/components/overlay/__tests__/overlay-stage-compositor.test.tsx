@@ -113,7 +113,8 @@ const byTestId = (tree: ReactElement[], id: string) => tree.filter((el) => props
 const scenesOf = (tree: ReactElement[]) => tree.filter((el) => el.type === OverlaySceneBackdrop).map((el) => propsOf(el).scene);
 const backdropIndex = (tree: ReactElement[]) => tree.findIndex((el) => el.type === OverlaySceneBackdrop);
 const cardOf = (tree: ReactElement[]) => tree.find((el) => el.type === OverlayMatchCard);
-const indexOfTestId = (tree: ReactElement[], id: string) => tree.findIndex((el) => propsOf(el)["data-testid"] === id);
+/** The design's own root: the legacy bug's `ovl-template` wrapper, or the clock-and-goal design's root (football, hockey, ice hockey). */
+const templateIndex = (tree: ReactElement[]) => tree.findIndex((el) => ["ovl-template", "ovl-design-clock-goal"].includes(propsOf(el)["data-testid"] as string));
 
 describe("the scene layer", () => {
   it("no host and no override: no scene in any slate state — the OBS page's tree carries no backdrop", () => {
@@ -148,7 +149,7 @@ describe("the scene layer", () => {
         } else {
           expect(scenes, `${def.id} × ${slate}`).toEqual([def.id]);
           expect(backdropIndex(tree), "the backdrop precedes the template").toBeGreaterThan(-1);
-          expect(backdropIndex(tree), "the backdrop precedes the template").toBeLessThan(indexOfTestId(tree, "ovl-template"));
+          expect(backdropIndex(tree), "the backdrop precedes the template").toBeLessThan(templateIndex(tree));
         }
         const card = cardOf(tree);
         const want = EXPECTED_CARD[def.id][slate]!;

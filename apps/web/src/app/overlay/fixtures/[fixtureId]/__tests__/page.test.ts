@@ -53,6 +53,8 @@ const baseFixtureData = () => ({
   division: { sport_key: "football", name: "Open Division" },
   fixture: { id: "f1", home_entrant_id: "home", away_entrant_id: "away", scheduled_at: null },
   entrantNames: { home: "Home XI", away: "Away XI" },
+  // `public_entrants_v.kind` per entrant (groups 1-2 G4a, R37): the door reads each side's kind from the same read that names it.
+  entrantKinds: { home: "team", away: "team" },
   realtime: false,
   venueTz: "UTC",
   // stages.name — the slate pill's third segment. Distinct from division.name

@@ -243,8 +243,9 @@ describe.skipIf(!HAS_DB)("the overlay page's relay access (R2005 change 1)", () 
     const BEFORE = ["decidedTemplates", "delayMs", "dict", "fit", "fixtureId", "initial", "realtime", "sides", "slateMeta", "sportKey", "startLabel"];
     // The bug header's match timer (R25) reads the wall clock (owner, 2026-11-17), and this fixture is started: five renders
     // a DB round-trip apart can straddle a second. Its READING is masked; that it is there (or not) still compares.
+    // The clock-and-goal design (football, hockey, ice hockey since groups 1-2 G4b) draws its reading in `cg-clock-reading`: masked too.
     const render = (el: ReactElement) =>
-      renderToStaticMarkup(el).replace(/(data-testid="ovl-bug-timer"[^>]*>)[^<]*/g, "$1#");
+      renderToStaticMarkup(el).replace(/(data-testid="(?:ovl-bug-timer|cg-clock-reading)"[^>]*>)[^<]*/g, "$1#");
     const plain = await visit(pub.fixtureId);
     const html = render((plain as { el: ReactElement }).el);
     expect(html, "the positive pair: the overlay rendered").toContain('data-testid="ovl-root"');

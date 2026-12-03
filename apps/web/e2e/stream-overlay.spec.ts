@@ -1699,13 +1699,15 @@ test.describe("overlay clock holds when paused (*.clock)", () => {
     }
   });
 
-  test("a paused stamp freezes .ovl-bug-clock; resume lets it advance again", async ({ browser }) => {
+  test("a paused stamp freezes the bug's clock reading; resume lets it advance again", async ({ browser }) => {
     test.setTimeout(120_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     await signInAs(ownerPage, clockRig.ownerEmail);
     const anon = await anonPage(browser);
-    const clockCell = anon.locator(".ovl-bug-clock");
+    // The hockey rig draws the clock-and-goal design since groups 1-2 G4b: the reading is `cg-clock-reading` (the cell, `ovl-clock`, also
+    // carries the period word beside it).
+    const clockCell = anon.locator('[data-testid="cg-clock-reading"]');
 
     const parseFace = (text: string): number => {
       const m = /^(\d+):(\d{2})$/.exec(text.trim());
