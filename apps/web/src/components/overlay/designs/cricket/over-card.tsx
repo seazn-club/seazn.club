@@ -15,7 +15,7 @@ import { ballGlyphText, type OverlayCricketBowler } from "@/lib/overlay-cricket"
 import { chaseTargetSource } from "@/lib/public-site";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
-import { drawnName } from "./names";
+import { drawnName } from "../shared/names";
 import { Cell, CellSub, CellValue, CardShell, Kicker, momentKeyOf } from "./card-parts";
 import { chipTone, filled, rate } from "./strip";
 

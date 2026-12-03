@@ -9,7 +9,7 @@
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
-import { drawnName } from "./names";
+import { drawnName } from "../shared/names";
 import { Cell, CellValue, CardShell, Kicker, momentKeyOf } from "./card-parts";
 
 export function CricketBatterCard({ frame }: { frame: OverlayFrame }): ReactNode {

@@ -21,7 +21,7 @@ import { chaseTargetSource } from "@/lib/public-site";
 import type { BallGlyph } from "@seazn/engine/sports/cricket";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
-import { drawnName } from "./names";
+import { drawnName } from "../shared/names";
 import { pillOversOf } from "./overs";
 
 /** Each glyph's look (spec §6.3): a dot ball, a run, FOUR lime, SIX orange, W red, and every extra an outlined chip. */

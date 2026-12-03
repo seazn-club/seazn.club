@@ -12,7 +12,7 @@ import type { OverlayMsg } from "@/lib/overlay-model";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
-import { drawnName } from "./names";
+import { drawnName } from "../shared/names";
 
 /** The banner's word per cricket moment kind — the dictionary's (spec §6.9: FOUR, SIX, WICKET). */
 const WORD_KEY = {

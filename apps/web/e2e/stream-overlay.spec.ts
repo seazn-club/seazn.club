@@ -1834,7 +1834,7 @@ test.describe("cricket crease band (W2 Task 3)", () => {
 
       // A NAME REACHED AIR. Deliberately NOT "the name is masked": this rig's division sets no youth flag and no display
       // policy, so the consent resolver's correct answer here IS the full name, and a test asserting a mask would assert a
-      // policy this fixture does not have. The design draws it initial + surname (R22, `designs/cricket/names.ts`): the
+      // policy this fixture does not have. The design draws it initial + surname (R22, `designs/shared/names.ts`): the
       // seed's "Bat 3 <tag>" reads "B. 3 <tag>". What the strip owes is that people appear at all — the resolver being the
       // route is pinned by `recent.test.ts`, which drives it against the real one.
       await expect(striker.getByTestId("cricket-batter-name")).toHaveText(/^B\. \d+ /);

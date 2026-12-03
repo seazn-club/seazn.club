@@ -320,7 +320,7 @@ describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards, sce
 
   it.each(others)("%s: every cricket state draws none (count reported)", async (locale) => {
     const f = await import("@/components/overlay/designs/cricket/__tests__/_cricket-frame");
-    const { initialSurname } = await import("@/components/overlay/designs/cricket/names");
+    const { initialSurname } = await import("@/components/overlay/designs/shared/names");
     const people = [...new Set([...Object.values(f.NAMES), ...Object.values(f.STRESS_NAMES)])];
     // The match tag draws the slate label and both side names UPPER-CASED (T6b slice 1), so each declared name is lifted
     // in both its cases: data the gallery declares is no dictionary value in either.
