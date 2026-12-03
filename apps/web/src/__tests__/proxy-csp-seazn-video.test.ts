@@ -31,12 +31,12 @@ describe("CSP for the Seazn player", () => {
     expect(policy().get("connect-src")).toContain(`https://${HOST}`);
   });
 
-  it("Cloudflare's Stream Player: the playback host is in frame-src (the iframe), and the SDK origin in script-src under BOTH policies", () => {
+  it("Cloudflare's Stream Player: the playback host is in frame-src (the iframe), and the SDK origin in the nonce script-src; the static-content policy has no SDK origin", () => {
     vi.stubEnv("STREAM_PLAYBACK_HOST", HOST);
     expect(policy().get("frame-src")).toContain(`https://${HOST}`);
     expect(policy().get("script-src")).toContain("https://embed.cloudflarestream.com");
     const fixed = directives(cspHeader(null).value);
-    expect(fixed.get("script-src"), "the nonce-free policy has no 'strict-dynamic' to trust it through").toContain("https://embed.cloudflarestream.com");
+    expect(fixed.get("script-src"), "static content never mounts the player: no SDK origin there").not.toContain("https://embed.cloudflarestream.com");
     expect(fixed.get("frame-src")).toContain(`https://${HOST}`);
   });
 

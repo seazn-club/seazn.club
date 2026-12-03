@@ -189,7 +189,8 @@ async function openViewer(browser: Browser, rig: Rig): Promise<Viewer> {
   page.on("request", (r) => {
     if (new URL(r.url()).pathname === videoRoute) reads++;
   });
-  await page.goto(rig.publicPath);
+  // `?player=hls`: the live and interim-recording players this walk drives are our hls.js ones (the page default is Cloudflare's iframe).
+  await page.goto(`${rig.publicPath}?player=hls`);
   await dismissCookieBanner(page);
   await page.evaluate(() => {
     const w = window as unknown as { __seaznSameDocument: boolean; __seaznUnavailableSeen: boolean };
