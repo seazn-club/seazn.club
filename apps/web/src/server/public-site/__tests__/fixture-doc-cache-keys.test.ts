@@ -92,7 +92,7 @@ describe("the public fixture document's cache names (v3/v4, W2b T13 M-1)", () =>
   it("publicFixture reads Redis under pub:v1:fixture:v4:{id}, never a pre-W2b name", async () => {
     await expect(publicFixture(FIXTURE_ID)).resolves.toEqual({ cached: true });
     expect(probe.gets).toEqual([`pub:v1:fixture:v4:${FIXTURE_ID}`]);
-    for (const old of [`pub:v1:fixture:${FIXTURE_ID}`, `pub:v1:fixture:v2:${FIXTURE_ID}`, `pub:v1:fixture:v3:${FIXTURE_ID}`]) expect(probe.gets).not.toContain(old);
+    for (const old of [`pub:v1:fixture:${FIXTURE_ID}`, `pub:v1:fixture:v2:${FIXTURE_ID}`]) expect(probe.gets).not.toContain(old);
   });
 
   it("getPublicFixture caches the page's document under [pub-fixture-v11, id]", async () => {

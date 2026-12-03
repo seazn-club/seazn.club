@@ -197,7 +197,7 @@ test.describe("the Overlay preview card", () => {
 
       // Reconnecting on this host (a browser source: the video is live, the SCORE is stale - R28 as G10 settled it, owner 2026-12-03) is the core's
       // small stale marker (`ovl-stale`, role=status) carrying the score line in the overlay dictionary's words - and no centred card over the picture.
-      // Needs G10's marker (branch feat/per-sport-overlay-g10): red on a tree without it, green once it is merged.
+      // The marker is G10 F2's (`core/stale-marker.tsx`, on this branch): this card is red on a tree without it.
       await card.getByTestId("overlay-preview-chip-reconnecting").click();
       const marker = card.getByTestId("overlay-preview-frame").getByTestId("ovl-stale");
       await expect(marker, "Reconnecting draws the stale marker").toHaveCount(1);

@@ -524,19 +524,24 @@ test.describe("product pages: the working demo", () => {
       ["a wicket", "live", ["out"], 13, '[data-testid="chase-out"]'],
       ["the over ends", "live", ["2", "0", "0", "1", "2"], 14, '[data-testid="chase-over-card"]'],
       ["starting soon", "soon", [], 4, '[data-scene="upcoming"]'],
+      // Reconnecting keeps the strip and adds ONE small pill under the top chips (the phone/browser-source design, G10 F2): `.mkp-cx-stale`, its
+      // lamp and its line. The floor is the strip's own (the Live case's count, read below) PLUS those three, so a pill nobody measures fails.
       ["reconnecting", "recon", [], 14, '[data-scene="reconnecting"]'],
       // Final is the Result card and needs a decided chase: from 27, four sixes make 51 against a target of 49
       ["final", "final", ["6", "6", "6", "6"], 14, '[data-scene="result"]'],
     ] as const;
     let checked = 0;
+    let reconChecked = 0;
     for (const width of [320, 360, 375] as const) {
       await page.setViewportSize({ width, height: 800 });
+      // The strip alone, measured in the first case (Live, nothing tapped): Reconnecting draws the same strip, so its count owes this + the pill.
+      let stripBoxes = 0;
       for (const [label, state, keys, minBoxes, must] of CASES) {
         for (const k of keys) await tapKey(page, k);
         await page.getByTestId(`chase-seg-state-${state}`).click();
         await expect(page.getByTestId("chase-stream")).toHaveAttribute("data-stream-state", state);
         if (must !== null) await expect(page.locator(must)).toBeVisible();
-        const { shown, clippers, out, fonts } = await page.evaluate(() => {
+        const { shown, clippers, out, fonts, stale } = await page.evaluate(() => {
           const pic = document.querySelector('[data-testid="chase-stream"]') as HTMLElement;
           const frame = pic.getBoundingClientRect();
           const out: string[] = [];
@@ -554,9 +559,9 @@ test.describe("product pages: the working demo", () => {
             if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`${tag(el)} (${Math.round(r.left - box.left)}..${Math.round(r.right - box.left)}, ${Math.round(r.top - box.top)}..${Math.round(r.bottom - box.top)}) leaves ${what} (${Math.round(box.width)}x${Math.round(box.height)})`);
           };
           // everything the design draws stays inside the picture, and the picture itself holds nothing that leaves it
-          for (const el of pic.querySelectorAll(".mkp-cx-strip, .mkp-cx-plate, .mkp-cx-sn, .mkp-cx-event, .mkp-cx-out, .mkp-cx-card")) within(el, frame, "the picture");
+          for (const el of pic.querySelectorAll(".mkp-cx-strip, .mkp-cx-plate, .mkp-cx-sn, .mkp-cx-stale, .mkp-cx-event, .mkp-cx-out, .mkp-cx-card")) within(el, frame, "the picture");
           // each panel holds its own parts
-          for (const panel of pic.querySelectorAll<HTMLElement>(".mkp-cx-bat, .mkp-cx-bowl, .mkp-cx-plate, .mkp-cx-sn, .mkp-cx-out, .mkp-cx-card")) {
+          for (const panel of pic.querySelectorAll<HTMLElement>(".mkp-cx-bat, .mkp-cx-bowl, .mkp-cx-plate, .mkp-cx-sn, .mkp-cx-stale, .mkp-cx-out, .mkp-cx-card")) {
             const box = drawn(panel);
             if (!box) continue;
             for (const el of panel.querySelectorAll("*")) within(el, box, tag(panel));
@@ -570,7 +575,7 @@ test.describe("product pages: the working demo", () => {
           // the cards that float over the picture keep clear of the two chips at its top, and end above the raised plate
           const chips = [...pic.querySelectorAll(".mkp-yt, .mkp-cx-badge")].map((c) => c.getBoundingClientRect());
           const plate = pic.querySelector(".mkp-cx-plate")!.getBoundingClientRect();
-          for (const el of pic.querySelectorAll(".mkp-cx-sn, .mkp-cx-out, .mkp-cx-card")) {
+          for (const el of pic.querySelectorAll(".mkp-cx-sn, .mkp-cx-stale, .mkp-cx-out, .mkp-cx-card")) {
             const r = drawn(el);
             if (!r) continue;
             for (const c of chips) if (r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top) out.push(`${tag(el)} covers a chip at the top of the picture`);
@@ -586,10 +591,20 @@ test.describe("product pages: the working demo", () => {
           // the real size of the three small texts a phone reads (PR 2 review M3): the chase note, the ball chips, the names
           const sizes = (sel: string) => [...pic.querySelectorAll(sel)].filter((el) => drawn(el)).map((el) => parseFloat(getComputedStyle(el).fontSize));
           const fonts = { note: sizes(".mkp-cx-note"), chip: sizes(".mkp-cx-chip"), nm: sizes(".mkp-cx-nm") };
-          return { shown, clippers, out, fonts };
+          // The Reconnecting pill's own three boxes (the pill, its lamp, its line), counted as DRAWN: three in that state, none in any other
+          const stale = [...pic.querySelectorAll(".mkp-cx-stale, .mkp-cx-stale-dot, .mkp-cx-stale-line")].filter((el) => drawn(el)).length;
+          return { shown, clippers, out, fonts, stale };
         });
         expect(out, `${width}px, ${label}: nothing is cut or covered`).toEqual([]);
         expect(shown, `${width}px, ${label}: boxes measured`).toBeGreaterThanOrEqual(minBoxes);
+        if (label === "live") stripBoxes = shown;
+        // The pill is drawn in Reconnecting and nowhere else, and it was MEASURED: the count owes the strip's own boxes plus the pill's three.
+        expect(stale, `${width}px, ${label}: the Reconnecting pill's boxes drawn`).toBe(state === "recon" ? 3 : 0);
+        if (state === "recon") {
+          expect(stripBoxes, `${width}px, ${label}: premise - the Live case measured the strip first`).toBeGreaterThan(0);
+          expect(shown, `${width}px, ${label}: the strip's ${stripBoxes} boxes plus the pill's 3 were measured`).toBeGreaterThanOrEqual(stripBoxes + 3);
+          reconChecked++;
+        }
         // The strip's name and chip boxes clip (overflow hidden) and are all measured above; Starting soon draws none of them, only its
         // scene card, whose boxes the `shown` floor already counts.
         expect(clippers, `${width}px, ${label}: clipping boxes examined`).toBeGreaterThanOrEqual(state === "soon" ? 0 : 4);
@@ -606,6 +621,7 @@ test.describe("product pages: the working demo", () => {
       }
     }
     expect(checked, "widths x cases").toBe(3 * CASES.length);
+    expect(reconChecked, "the Reconnecting pill was measured at every width").toBe(3);
   });
 
   test("a tap flashes the screens it changed, and never under reduced motion", async ({ browser }) => {
