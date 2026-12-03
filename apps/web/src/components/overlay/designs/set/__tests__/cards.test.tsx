@@ -182,8 +182,8 @@ describe("a frame with no set table draws the producer's own headline and the mo
   });
 });
 
-describe("names: a team in full, a person initial + surname, a long pair on two lines (R37, R23)", () => {
-  it("two short names share one line; both sides' names together past the limit take two lines, one per side with its score", () => {
+describe("layout of the names: team sides on one line, or two lines past the limit (R23; WHO is named - person, pair, masked - is `cards-names.test.tsx`)", () => {
+  it("two short TEAM names share one line; both sides' names together past the limit take two lines, one per side with its score", () => {
     const w = setWalks().find((x) => x.kind === "set_end" && x.sport === "tennis")!;
     const short = draw(cardFrame(w));
     expect(short).toContain('data-lines="1"');

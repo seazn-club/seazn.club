@@ -2,7 +2,7 @@
 // or game end, the change of ends, the badminton interval or a timeout raises, held `BREAK_CARD_HOLD_MS`, then the break's sponsor after it
 // (R11: the sequencer's `breakOrder` puts the card first; a card and that break's sponsor are never on air together).
 //
-//   caption ─ the break's own name and the set or game it is in    END OF SET 1 · CHANGE OF ENDS, SET 2 · TIMEOUT, GAME 3
+//   caption ─ the break's own name and the set or game it is in    END OF SET 1 · CHANGE OF ENDS, SET 2 · TIMEOUT, GAME 3  CALLED BY E. MARSH
 //   title ─── HARBOUR HAWKS  1 – 0  RIVERSIDE ROYALS               (R37: a team in full, a person initial + surname; a long pair wraps)
 //   cells ─── SET 1 25 – 21 │ TO PLAY SET 2                         (`break-rows.ts`: every figure the engine's)
 //
@@ -35,7 +35,7 @@ export function SetBreakCard({ frame }: { frame: OverlayFrame }): ReactNode {
   const moment = onAir.moment;
   const card = moment.breakCard;
   if (card === undefined) return null;
-  const view = setCardOf(frame, card);
+  const view = setCardOf(frame, card, moment);
   const title = view?.title ?? moment.headline;
   const [home, away] = model.sides;
   const names: [string, string] = [sideName(home), sideName(away)];
@@ -52,8 +52,18 @@ export function SetBreakCard({ frame }: { frame: OverlayFrame }): ReactNode {
       style={{ "--ovl-slab-fold": `${OVERLAY_MOMENT_FOLD_MS}ms` } as CSSProperties}
     >
       <div className="st-bc-head">
-        <small className="st-bc-caption">
+        <small className={view?.by === undefined ? "st-bc-caption" : "st-bc-caption st-bc-caption--by"}>
           <span data-testid="ovl-break-title">{title}</span>
+          {view?.by === undefined ? null : (
+            // A timeout names the side that called it, the name a fitted text (R23) between the dictionary's own words around it.
+            <span data-testid="ovl-break-by" className="st-bc-by">
+              {view.by.before === "" ? null : <span>{view.by.before}</span>}
+              <Fit className="st-bc-by-name" testId="ovl-break-by-side">
+                {view.by.name}
+              </Fit>
+              {view.by.after === "" ? null : <span>{view.by.after}</span>}
+            </span>
+          )}
         </small>
         {two ? (
           <h3 data-testid="ovl-break-teams" data-lines="2" className="st-bc-teams st-bc-teams--two">

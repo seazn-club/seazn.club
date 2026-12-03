@@ -5253,6 +5253,7 @@ export type DictionaryKey =
   | "overlay.break.set_end"
   | "overlay.break.shootout_break"
   | "overlay.break.timeout"
+  | "overlay.break.timeoutBy"
   | "overlay.break.timeoutGameN"
   | "overlay.break.timeoutSetN"
   | "overlay.breakCaption.game_end"

@@ -1011,6 +1011,7 @@
   "overlay.break.intervalN": "INTERVAL, GAME {n}",
   "overlay.break.timeoutSetN": "TIMEOUT, SET {n}",
   "overlay.break.timeoutGameN": "TIMEOUT, GAME {n}",
+  "overlay.break.timeoutBy": "CALLED BY {side}",
   "overlay.box.toPlay": "TO PLAY",
   "overlay.box.serving": "SERVING",
   "overlay.box.live": "LIVE",

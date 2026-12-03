@@ -1011,6 +1011,7 @@
   "overlay.break.intervalN": "PAUSA, JUEGO {n}",
   "overlay.break.timeoutSetN": "TIEMPO MUERTO, SET {n}",
   "overlay.break.timeoutGameN": "TIEMPO MUERTO, JUEGO {n}",
+  "overlay.break.timeoutBy": "PEDIDO POR {side}",
   "overlay.box.toPlay": "A JUGAR",
   "overlay.box.serving": "SACA",
   "overlay.box.live": "EN VIVO",

@@ -195,6 +195,11 @@ const point: Project = (p, ctx) => {
 const rally: Project = (p, ctx) =>
   strip({ side: ctx.sideOf(p.wonBy), person: ctx.personOf(p.scorer) });
 
+/** `SetBasedTimeout` — the side that CALLED it (`by`, an entrant). Groups 1-2 G5b I-1: the set design's timeout card names it. The FIVB
+ *  TECHNICAL timeout (`technical: true`, automatic at 8 and 16) is no side's call: the pad still attributes it to a side, and naming that
+ *  side on air would credit a side with a stoppage the rules took, so it carries no side. */
+const timeout: Project = (p, ctx) => strip({ side: p.technical === true ? undefined : ctx.sideOf(p.by) });
+
 /**
  * Keyed by the ENGINE'S OWN recorded type string, never by a module's declared
  * `eventSchemas` — only eight of the eleven modules declare that record at all,
@@ -223,6 +228,9 @@ export const RECENT_PROJECT: Readonly<Record<string, Project>> = {
   "badminton.rally": rally,
   "tabletennis.rally": rally,
   "volleyball.rally": rally,
+  "badminton.timeout": timeout,
+  "tabletennis.timeout": timeout,
+  "volleyball.timeout": timeout,
 };
 
 /**

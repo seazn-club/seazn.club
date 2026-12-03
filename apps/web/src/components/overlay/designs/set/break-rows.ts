@@ -17,30 +17,60 @@
 //   - the sets won are `scoreLevels(summary).won` (each side's own `perSide` line — a forfeit's credited sets read as the engine
 //     credits them); tennis's games in the set are its `mid`; a set sport's points in the open set are its `live`;
 //   - the server at a change of ends is `serveOf` (the SIDE only, R36: a doubles pair names no partner). It is a fold-sourced fact for the
-//     set-based sports, so on a fold fallback the cell is OMITTED rather than drawn wrong (the accepted G4b degradation, the same one).
+//     set-based sports, so on a fold fallback the cell is OMITTED rather than drawn wrong (the accepted G4b degradation, the same one);
+//   - the side that CALLED a timeout is the opening event's own `by` (`payload.side` of the recent window's timeout row, `server/overlay/
+//     recent.ts`), found by the moment's seq like every window-sourced fact. A window that no longer holds the event, or a technical
+//     timeout (no side's call), names nobody: the sentence is OMITTED, never a guessed side.
 //
 // The card names its own words from dictionary keys that are LITERALS (the gate scans for them; a template would excuse a prefix).
+import type { OverlayMoment } from "@/lib/overlay-moments";
 import { serveOf } from "@/lib/overlay-serve";
 import { GAME_UNIT_SPORTS, setBreakdown } from "@/lib/public-site";
 import { scoreLevels } from "@/lib/score/levels";
 import { sideName } from "../shared/names";
 import type { OverlayFrame } from "../types";
 import type { StatCell } from "../clock-goal/break-rows";
+import { eventOfMoment } from "../clock-goal/moments";
 
 /** The card's facts as its payload carries them (`OverlayMoment.breakCard`). */
 export interface SetCardFacts {
   kind: string;
 }
 
+/** The called-by sentence split around the side's name (R23: the name is a fitted text, the words around it are the dictionary's). */
+export interface SetCardBy {
+  /** The words before the name (empty where the locale puts the name first). */
+  before: string;
+  /** The calling side, as `sideName` draws it (R37: a team in full, a person initial + surname, a pair each partner). */
+  name: string;
+  /** The words after the name (empty where the locale ends on it). */
+  after: string;
+}
+
 export interface SetCardView {
   /** The caption over the sides: the break's own name and the set or game it is in. */
   title: string;
+  /** A timeout's calling side, or absent: only a timeout card whose window still holds its event names one. */
+  by?: SetCardBy;
   /** The figure between the two names, home then away (the sets or games won; the games in the set; the live points). */
   score: [string, string];
   cells: StatCell[];
 }
 
 const pair = (home: number, away: number): string => `${home} – ${away}`;
+
+/** Where the called-by sentence's `{side}` sits in a locale's word order: the sentence is translated with this in the slot, then cut at it
+ *  (a private-use character no dictionary word holds), so a locale that puts the side first or last needs no code. */
+const SIDE_SLOT = "\uE000";
+
+/** The timeout's calling side from the window event the card's moment names, or undefined (no moment, no event, no side). */
+function calledBy(frame: OverlayFrame, moment: OverlayMoment | undefined): SetCardBy | undefined {
+  if (moment === undefined) return undefined;
+  const side = eventOfMoment(frame, moment)?.payload.side;
+  if (side === undefined) return undefined;
+  const [before = "", after = ""] = frame.msg("overlay.break.timeoutBy", { side: SIDE_SLOT }).split(SIDE_SLOT);
+  return { before: before.trim(), name: sideName(frame.model.sides[side]), after: after.trim() };
+}
 
 /** The unit's label key: a set sport's sets or a game sport's games (`GAME_UNIT_SPORTS`, the engine-facing list the box uses too). */
 const unitKey = (sportKey: string): "overlay.header.game" | "overlay.header.set" => (GAME_UNIT_SPORTS.has(sportKey) ? "overlay.header.game" : "overlay.header.set");
@@ -49,7 +79,7 @@ const unitKey = (sportKey: string): "overlay.header.game" | "overlay.header.set"
  * The card for `card` over `frame`, or null when the frame holds no set table at all (a wire with no summary): the caller then draws the
  * break's own headline word (`overlay.break.<kind>`, the producer's) with the model's own figures, never an invented set number.
  */
-export function setCardOf(frame: OverlayFrame, card: SetCardFacts): SetCardView | null {
+export function setCardOf(frame: OverlayFrame, card: SetCardFacts, moment?: OverlayMoment): SetCardView | null {
   const { live, msg, sportKey, model } = frame;
   const table = setBreakdown(live.summary, sportKey);
   const levels = scoreLevels(live.summary);
@@ -90,7 +120,8 @@ export function setCardOf(frame: OverlayFrame, card: SetCardFacts): SetCardView 
       cells.push(liveCell("live", [points[0], points[1]]));
       const title =
         card.kind === "interval" ? msg("overlay.break.intervalN", { n: inPlay }) : GAME_UNIT_SPORTS.has(sportKey) ? msg("overlay.break.timeoutGameN", { n: inPlay }) : msg("overlay.break.timeoutSetN", { n: inPlay });
-      return { title, score: [String(points[0]), String(points[1])], cells };
+      const by = card.kind === "timeout" ? calledBy(frame, moment) : undefined;
+      return { title, score: [String(points[0]), String(points[1])], cells, ...(by === undefined ? {} : { by }) };
     }
     default:
       return null;

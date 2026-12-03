@@ -6,9 +6,12 @@
 import { expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { OverlaySideInput } from "@/lib/overlay-model";
 import { barlowBold, barlowSemiBold } from "../../clock-goal/__tests__/_font-measure";
+import { FIT_FLOOR } from "../../cricket/fit";
+import { setCardOf } from "../break-rows";
 import { setDesign } from "../set-design";
-import { cardFrame, loadedSetWalks } from "./_set-card-frames";
+import { cardFrame, loadedSetWalks, setWalks } from "./_set-card-frames";
 import { pxOf, valueOf } from "./_set-cards-css";
 import { msgOf } from "./_set-frames";
 
@@ -75,6 +78,80 @@ export function measureAll(): CellFit[] {
             valuePx: barlowBold.width(value.toUpperCase(), VALUE.size * (fitted ? 0.75 : 1), 0),
             box: contentWidth(k, cols),
           });
+        });
+      }
+    }
+  }
+  return out;
+}
+
+// ---- a timeout's CALLING SIDE (review I-1): the caption row's room for the name -----------------------------------------------------------
+const CAPTION = { size: pxOf(".st-bc-caption", "font-size"), spacing: pxOf(".st-bc-caption", "letter-spacing") };
+const NAME = { size: pxOf(".st-bc-by-name", "font-size"), spacing: CAPTION.spacing };
+const HEAD_PAD = parts(valueOf(".st-bc-head", "padding"), ".st-bc-head padding");
+const CAPTION_W = CARD_W - 2 * (HEAD_PAD[1] ?? HEAD_PAD[0]!);
+const GAP_TITLE_BY = pxOf(".st-bc-caption--by", "gap");
+const GAP_WORDS_NAME = pxOf(".st-bc-by", "gap");
+
+export interface CallerFit {
+  locale: string;
+  walk: string;
+  names: string;
+  name: string;
+  title: string;
+  words: string;
+  /** The name's width at the R23 floor (the engine's `FIT_FLOOR` of the sheet's size): the most the Fit can shrink it to. */
+  namePx: number;
+  /** The name's width at full size (what the Fit starts from). */
+  fullPx: number;
+  room: number;
+}
+
+/** The side-name sets a timeout can be drawn for: the fixture's teams, persons, a doubles pair - each the caller of both walks' sides. */
+export const CALLER_NAME_SETS: Readonly<Record<string, [OverlaySideInput, OverlaySideInput]>> = {
+  teams: [
+    { id: "H", name: "Harbour Hawks", kind: "team", masked: false },
+    { id: "A", name: "Riverside Royals", kind: "team", masked: false },
+  ],
+  persons: [
+    { id: "H", name: "Nadira Okonkwo", kind: "person", masked: false },
+    { id: "A", name: "Elin Marsh", kind: "person", masked: false },
+  ],
+  pairs: [
+    { id: "H", name: "Nadira Okonkwo / Tom Ashdown", kind: "pair", masked: false },
+    { id: "A", name: "Elin Marsh & Rory Penn", kind: "pair", masked: false },
+  ],
+};
+
+/** Every timeout card (default and loaded walks) x locale x name set: the room the caption row leaves the calling side's name, and the
+ *  width the name takes at the floor. The caption's words and the title are measured in the caption's own face (Barlow Bold, 33 px). */
+export function measureCallers(): CallerFit[] {
+  const out: CallerFit[] = [];
+  for (const locale of LOCALES) {
+    const msg = msgOf(locale);
+    for (const w of [...setWalks(), ...loadedSetWalks()].filter((x) => x.kind === "timeout")) {
+      for (const [names, sides] of Object.entries(CALLER_NAME_SETS)) {
+        // The walk's own sides are the engine's entrant ids; the sets above only name them.
+        const frame = cardFrame(w, { msg, sides: [{ ...sides[0], id: w.rig.home }, { ...sides[1], id: w.rig.away }] });
+        if (frame.onAir?.kind !== "break-card") throw new Error("premise: a break card is on air");
+        const view = setCardOf(frame, frame.onAir.moment.breakCard!, frame.onAir.moment);
+        expect(view?.by, `${locale} ${w.name}: the card names its caller`).toBeDefined();
+        const { before, name, after } = view!.by!;
+        const title = view!.title;
+        const words = [before, after].filter((t) => t !== "");
+        expect(barlowBold.missing(`${title}${words.join("")}${name}`.toUpperCase()), `${locale} ${w.name}: a glyph the face lacks`).toEqual([]);
+        const wordsPx = words.reduce((sum, t) => sum + barlowBold.width(t.toUpperCase(), CAPTION.size, CAPTION.spacing) + GAP_WORDS_NAME, 0);
+        const titlePx = barlowBold.width(title.toUpperCase(), CAPTION.size, CAPTION.spacing);
+        out.push({
+          locale,
+          walk: w.name,
+          names,
+          name,
+          title,
+          words: words.join(" "),
+          namePx: barlowBold.width(name.toUpperCase(), NAME.size * FIT_FLOOR, NAME.spacing),
+          fullPx: barlowBold.width(name.toUpperCase(), NAME.size, NAME.spacing),
+          room: CAPTION_W - titlePx - GAP_TITLE_BY - wordsPx,
         });
       }
     }

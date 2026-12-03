@@ -44,6 +44,32 @@
   color: #fb923c;
   text-transform: uppercase;
 }
+/* A timeout names the side that called it, to the right of the break's own words: the words are the caption's (33 px), the name a fitted text in
+   the house cream (`.st-bc-by-name`: 40 px x 0.75 is still 30 - the floor). The caption becomes a row; the title keeps its width. */
+.st-bc-caption--by {
+  display: flex;
+  align-items: baseline;
+  gap: 27px;
+}
+.st-bc-caption--by > [data-testid="ovl-break-title"] {
+  flex: none;
+}
+.st-bc-by {
+  display: flex;
+  align-items: baseline;
+  gap: 15px;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: #b7aede;
+}
+.st-bc-by-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(40px * var(--cx-fit, 1));
+  color: #f5f0e8;
+}
 .st-bc-teams {
   display: flex;
   align-items: center;

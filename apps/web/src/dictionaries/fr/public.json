@@ -1011,6 +1011,7 @@
   "overlay.break.intervalN": "PAUSE, JEU {n}",
   "overlay.break.timeoutSetN": "TEMPS MORT, SET {n}",
   "overlay.break.timeoutGameN": "TEMPS MORT, JEU {n}",
+  "overlay.break.timeoutBy": "DEMANDÉ PAR {side}",
   "overlay.box.toPlay": "À JOUER",
   "overlay.box.serving": "AU SERVICE",
   "overlay.box.live": "EN COURS",

@@ -139,11 +139,18 @@ describe("R62 - every word the cards draw in es / fr / nl is translated (English
       expect(forbidden.size, `${locale}: premise - the forbidden set is not empty`).toBeGreaterThan(100);
       const msg = msgOf(locale);
       const texts: string[] = [];
+      let bySentences = 0;
       for (const w of setWalks()) {
         const html = draw(w.sport, { ...cardFrame(w, { msg }), matchTag: { text: "", visible: true } });
         for (const id of ["ovl-break-title", "ovl-match-tag-text"]) texts.push(...textsOf(html, id));
         texts.push(...[...html.matchAll(/class="st-bc-cell-(?:label|value)">([^<]*)</g)].map((m) => m[1]!));
         texts.push(...[...html.matchAll(/class="cx-fit st-bc-cell-value"[^>]*>([^<]*)</g)].map((m) => m[1]!));
+        // A timeout's called-by sentence (review I-1): the words round the name, name included (a team in the allowed list).
+        const at = html.indexOf('data-testid="ovl-break-by"');
+        if (at >= 0) {
+          texts.push(html.slice(at, html.indexOf("</small>", at)).replace(/<[^>]*>/g, " ").replace(/^[^>]*>/, ""));
+          bySentences++;
+        }
       }
       for (const sport of SET_SPORTS) {
         for (const kind of SET_MAJOR_BREAKS[sport]!) {
@@ -151,6 +158,7 @@ describe("R62 - every word the cards draw in es / fr / nl is translated (English
           texts.push(...textsOf(draw(sport, { ...f, msg }), "ovl-sponsor-caption"));
         }
       }
+      expect(bySentences, `${locale}: the two timeout cards' called-by sentences were scanned`).toBe(2);
       const { hits, scanned: n } = englishRunsIn(texts, forbidden, ["Harbour Hawks", "Riverside Royals", "Kestrel & Finch Roofing"]);
       expect(hits, `${locale}: English words on a card`).toEqual([]);
       scanned += n;

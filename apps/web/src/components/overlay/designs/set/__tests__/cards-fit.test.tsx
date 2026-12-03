@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { SET_MAX_CELLS_PER_ROW } from "../break-card";
 import { SET_SPORTS } from "./_set-frames";
 import { loadedSetWalks } from "./_set-card-frames";
-import { CARD_W, FIRST_PAD_LEFT, LABEL, LOCALES, VALUE, contentWidth, measureAll, padRight } from "./_set-card-fit";
+import { CARD_W, FIRST_PAD_LEFT, LABEL, LOCALES, VALUE, contentWidth, measureAll, measureCallers, padRight } from "./_set-card-fit";
 import { valueOf } from "./_set-cards-css";
 
 /** Browser rounding the measure cannot see: a word must clear its box by this much. */
@@ -44,5 +44,20 @@ describe("every set break-card label and value fits its cell, in en / es / fr / 
     ]);
     console.log(`set cards cells measured: ${all.length} (${JSON.stringify(perLocale)})`);
     expect(over.join("\n"), `cells cut by the ellipsis (of ${all.length} measured)`).toBe("");
+  });
+
+  it("a timeout's calling side fits the caption row (measured: names, title and words in the house face, in every locale; counted; the worst fits are printed)", () => {
+    const all = measureCallers();
+    const perLocale = Object.fromEntries(LOCALES.map((l) => [l, all.filter((f) => f.locale === l).length]));
+    expect(new Set(Object.values(perLocale)).size, `every locale draws the same cards (${JSON.stringify(perLocale)})`).toBe(1);
+    // 4 timeout walks (2 default, 2 loaded) x 3 name sets x 4 locales.
+    expect(all.length, "caller rows measured").toBe(4 * 3 * LOCALES.length);
+    const worst = (names: string) => all.filter((f) => f.names === names).reduce((a, b) => (b.room - b.namePx < a.room - a.namePx ? b : a));
+    for (const names of ["teams", "persons", "pairs"]) {
+      const w = worst(names);
+      console.log(`caller fit [${names}] worst: ${w.locale} ${w.walk}: "${w.name}" ${w.namePx.toFixed(1)}px at the floor (${w.fullPx.toFixed(1)}px full) in ${w.room.toFixed(1)}px (${w.title} + ${w.words})`);
+    }
+    const over = all.filter((f) => f.namePx + SLACK_PX > f.room);
+    expect(over.map((f) => `${f.locale} ${f.walk} ${f.names}: "${f.name}" ${f.namePx.toFixed(1)}px in ${f.room.toFixed(1)}px`).join("\n"), "a calling side cut by the ellipsis at the floor").toBe("");
   });
 });
