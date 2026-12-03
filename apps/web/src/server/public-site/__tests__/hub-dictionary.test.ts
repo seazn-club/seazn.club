@@ -57,6 +57,9 @@ export const W2_KEYS = [
   // now, which is the same gap in the same file that let `matchDay` ship
   // missing from four locales.
   "landing.today",
+  // The Overview's Champions panel (owner ruling 2026-12-02): heading, the plural "{count} of {total} decided"
+  // (participle agreement in es/fr, so two forms) and the Knockout-tab link. The row words are `title.*` / `knockout.*`.
+  "landing.champions", "landing.championsDecided.one", "landing.championsDecided.other", "landing.championsAll",
   "landing.liveNow", "landing.nextUp", "landing.tables", "landing.register", "landing.present", "landing.divisions.one", "landing.divisions.other",
   "landing.entrants.one", "landing.entrants.other", "landing.liveCount.one", "landing.liveCount.other", "landing.sponsors", "landing.presentedBy", "landing.partners", "landing.noDivisions",
   // The competition page's `<meta name="description">` fallback (Task 12).
@@ -223,6 +226,10 @@ describe("W2 public dictionary coverage", () => {
       // both, so a locale that drops one ships a sentence with a hole in it
       // straight into every link preview and search result.
       "landing.metaDescription": ["competition", "org"],
+      // champions-panel.tsx - `plural()` passes `{count}` (the decided divisions) and the caller `{total}`; a locale that
+      // drops either prints "of decided" or a count with no denominator.
+      "landing.championsDecided.one": ["count", "total"],
+      "landing.championsDecided.other": ["count", "total"],
       // knockout-tab.tsx — the champion banner's line and the four "next"
       // sentences under a round's cards. `{round}` is the NEXT round's
       // pre-resolved label; a locale that drops it tells a spectator a winner

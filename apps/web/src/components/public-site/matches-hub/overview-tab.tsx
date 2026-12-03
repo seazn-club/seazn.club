@@ -6,7 +6,14 @@
 // that exists, and a section with nothing to say is ABSENT rather than held
 // open as an empty shell. On `live` the Live-now rail leads; with no live rung
 // next-up leads and there is no rail at all; on `dates`/`empty` the register
-// CTA leads and there is neither rail nor next-up nor table preview.
+// CTA leads and there is neither rail nor next-up nor table preview (a `dates`
+// competition that already has a decided title leads with that instead).
+//
+// CHAMPIONS (owner ruling 2026-12-02, Option A): once a division has a title the
+// tab names it - one dark panel, one row per decided division - AFTER the live
+// rail and next-up (the most live thing still leads), and FIRST on `finished`,
+// where it is the answer the visitor came for. It is absent until the first
+// title is decided, like every section here.
 //
 // ONE `switch` does both jobs — `overviewPlan` below picks the status COPY and
 // the section ORDER together. Not two mechanisms, and deliberately not "one
@@ -52,6 +59,7 @@ import {
 } from "@/lib/matches-hub";
 import type { CompetitionHubDocT } from "@/server/public-site/competition-hub-schema";
 import { StandingsTableView } from "../standings-table-view";
+import { ChampionsPanel, decidedDivisions } from "./champions-panel";
 import { MatchCard } from "./match-card";
 import { HubOnlinePlayNote } from "./online-play-note";
 
@@ -101,10 +109,16 @@ export interface OverviewTabProps {
 
 // ------------------------------------------------------------- the sections
 
-/** Everything this tab can show below the status line. Five ids, and the ladder
+/** Everything this tab can show below the status line. Six ids, and the ladder
  *  in `overviewPlan` is the only thing that decides which of them appear and in
  *  what order. */
-export type OverviewSection = "live" | "next" | "tables" | "register" | "description";
+export type OverviewSection =
+  | "live"
+  | "next"
+  | "champions"
+  | "tables"
+  | "register"
+  | "description";
 
 /** Which column a section belongs to from `lg` up. The status line is not in
  *  here: it is always first in the main column, and that is not a ladder
@@ -112,15 +126,19 @@ export type OverviewSection = "live" | "next" | "tables" | "register" | "descrip
 const MAIN_COLUMN: ReadonlySet<OverviewSection> = new Set<OverviewSection>([
   "live",
   "next",
+  // The answer to "who won" is main-column content, not a side-rail teaser: on a finished competition it is
+  // the whole point of the page, and with it in the main column the split no longer leaves a 24px-tall
+  // column holding one word (see `mainHasSections`).
+  "champions",
   "description",
 ]);
 
-/** `order-1` … `order-5`, written as LITERALS so Tailwind's scanner sees all
- *  five — an `order-${n}` template is invisible to it and the classes would
- *  simply not exist in the stylesheet. Five is the whole domain
- *  (`OverviewSection` has five members), so an index can never fall off the
+/** `order-1` … `order-6`, written as LITERALS so Tailwind's scanner sees all
+ *  six — an `order-${n}` template is invisible to it and the classes would
+ *  simply not exist in the stylesheet. Six is the whole domain
+ *  (`OverviewSection` has six members), so an index can never fall off the
  *  end. Same trick `standings-table-view.tsx`'s `COLUMN_SIZES` uses. */
-const ORDER_CLASS = ["order-1", "order-2", "order-3", "order-4", "order-5"] as const;
+const ORDER_CLASS = ["order-1", "order-2", "order-3", "order-4", "order-5", "order-6"] as const;
 
 // The ladders themselves. Named constants rather than inline arrays because
 // three of the six rungs share one, and sharing it is the POINT: `next` and
@@ -141,25 +159,40 @@ const ORDER_CLASS = ["order-1", "order-2", "order-3", "order-4", "order-5"] as c
 //    reachable (a season entered in bulk), and previewing it above the sign-up
 //    would bury the one thing a visitor to a not-yet-started competition can
 //    actually do.
+//  • `champions` follows `next` on every rung that can carry both (the most live
+//    thing leads) and LEADS where nothing live can precede it: `finished`, and
+//    `dates` - a competition whose fixtures are not all played can still have a
+//    decided division (a Plate nobody played, a stale unscored fixture), and a
+//    title is a result, not a sign-up prompt. `empty` is the one rung it is left
+//    out of: no division, so no title, by construction - a section nothing can
+//    fill is dead weight, not a decision.
 const LIVE_ORDER = [
   "live",
   "next",
+  "champions",
   "tables",
   "register",
   "description",
 ] as const satisfies readonly OverviewSection[];
 const NEXT_ORDER = [
   "next",
+  "champions",
   "tables",
   "register",
   "description",
 ] as const satisfies readonly OverviewSection[];
 const FINISHED_ORDER = [
+  "champions",
   "tables",
   "register",
   "description",
 ] as const satisfies readonly OverviewSection[];
-const PRESEASON_ORDER = [
+const DATES_ORDER = [
+  "champions",
+  "register",
+  "description",
+] as const satisfies readonly OverviewSection[];
+const EMPTY_ORDER = [
   "register",
   "description",
 ] as const satisfies readonly OverviewSection[];
@@ -290,7 +323,7 @@ function datesCopy(
 export function overviewPlan(status: LandingStatus, dict: PublicDict, locale: string): OverviewPlan {
   switch (status.kind) {
     case "empty":
-      return { copy: t(dict, "landing.status.empty"), order: PRESEASON_ORDER, nextUp: null };
+      return { copy: t(dict, "landing.status.empty"), order: EMPTY_ORDER, nextUp: null };
     case "live":
       return {
         // NO status line on this rung, and it is the only rung without one.
@@ -338,7 +371,7 @@ export function overviewPlan(status: LandingStatus, dict: PublicDict, locale: st
     case "dates":
       return {
         copy: datesCopy(dict, locale, status.startsOn, status.endsOn),
-        order: PRESEASON_ORDER,
+        order: DATES_ORDER,
         nextUp: null,
       };
     default: {
@@ -519,6 +552,9 @@ export function OverviewTab({
       : [],
   );
 
+  // The divisions whose title has been decided, in division order.
+  const decided = decidedDivisions(doc.divisions);
+
   // What each section would render, or null when it has nothing to say. Built
   // for every section regardless of the ladder, and then INTERSECTED with the
   // ladder below — so "this rung excludes the tables" and "this document has no
@@ -612,6 +648,19 @@ export function OverviewTab({
             ))}
           </ul>
         </>
+      ),
+    // Absent until a division has a title; the panel carries its own chrome and heading (a dark court panel,
+    // not a `HEADING_CLASS` section), as the register and description slots do.
+    champions:
+      decided.length === 0 ? null : (
+        <ChampionsPanel
+          divisions={decided}
+          total={doc.divisions.length}
+          // The link goes to the Knockout tab, which only exists when the document derived it.
+          showAllBrackets={doc.tabs.includes("knockout")}
+          dict={dict}
+          locale={locale}
+        />
       ),
     tables:
       doc.tables.length === 0 ? null : (
