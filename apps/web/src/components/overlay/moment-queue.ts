@@ -40,7 +40,7 @@ import type { MomentPriority, OverlayMoment, PositionProducer } from "@/lib/over
 import { SPONSOR_STALE_MS } from "@/lib/sponsor-plan";
 import { isProvenUndone, momentSource, onAirKindOf, type MomentRead } from "@/lib/overlay-incoming";
 import type { BreakItemKind } from "./designs/types";
-import { OVERLAY_STALL_MS } from "./moment-timing";
+import { OVERLAY_HOLD_FLOOR_DIVISOR, OVERLAY_STALL_MS } from "./moment-timing";
 
 /** `in` — folding on. `hold` — fully shown. `out` — folding off. The three are
  *  a CONTRACT, not an implementation detail: they reach the DOM as
@@ -100,6 +100,13 @@ export interface MomentQueueState {
    * is never in here and never leaves `seen` (rule 1): a voided event never returns, and a redo is a new seq.
    */
   retractBy: Readonly<Record<string, PositionProducer>>;
+  /**
+   * G10 F1 (review I-3): until when a late tick's stall is still remembered. A page that wakes from a lock fires its overdue timer FIRST
+   * and reads second, so the read that brings the backlog finds a fresh slab on air and no overdue deadline to detect; the tick that
+   * saw the stall leaves `now + OVERLAY_STALL_MS` here, and the next `enqueue` inside it jumps to the latest event and spends it
+   * (`null`). It expires on its own after one `OVERLAY_STALL_MS`, so a read that never comes cannot make a later, ordinary burst skip.
+   */
+  stallUntil: number | null;
 }
 
 export type QueueAction =
@@ -143,6 +150,7 @@ export const INITIAL: MomentQueueState = {
   cutShort: [],
   holdSponsors: false,
   retractBy: {},
+  stallUntil: null,
 };
 
 /**
@@ -208,9 +216,11 @@ const priorityOf = (moment: OverlayMoment): MomentPriority => moment.priority ??
 
 const isSponsor = (moment: OverlayMoment): boolean => priorityOf(moment) === "sponsor";
 
-/** G10 F1: a SCORE slab — a plain moment (a goal, a FOUR, a set won), not the toss, a batter card, a break item or a sponsor.
- *  Only these compress and only these are skipped on a catch-up: every other item has its own dwell and its own rule. */
-const isScoreSlab = (moment: OverlayMoment): boolean => onAirKindOf(moment) === "moment" && priorityOf(moment) === "score";
+/** G10 F1: a SCORE slab — a plain moment (a goal, a FOUR, a set won), not the toss, a batter card, a break item, a sponsor or MATCH WON
+ *  (the decisive card is drawn in full and never skipped: review owner call 3). Only these compress and only these are skipped on a
+ *  catch-up: every other item has its own dwell and its own rule. */
+const isScoreSlab = (moment: OverlayMoment): boolean =>
+  onAirKindOf(moment) === "moment" && priorityOf(moment) === "score" && moment.graphic !== "matchWon";
 
 /** G10 F1: how many OTHER events have a score slab waiting behind `current`. One event can raise several slabs on one `seq` (a
  *  cricket FOUR's two beats; a set-winning point's SET WON and the match point it opens): that is ONE tap, not a backlog, so
@@ -220,19 +230,24 @@ function eventsWaitingBehind(current: OverlayMoment, queue: readonly OverlayMome
 }
 
 /**
- * G10 F1: the hold of a score slab with `waiting` more events' score slabs queued behind it — halved for each, so the holds of
- * a whole backlog sum to less than one full hold; `waiting` 0 (the last event, or the only one) is exactly `holdMs`. Exported
- * for the tests.
+ * G10 F1: the hold of a score slab with `waiting` more events' score slabs queued behind it — halved for each, but never below
+ * `holdMs / OVERLAY_HOLD_FLOOR_DIVISOR`; `waiting` 0 (the last event, or the only one) is exactly `holdMs`. Above the floor the holds
+ * of every slab but the last sum to less than one full hold; at it each slab costs the floor. Exported for the tests.
  */
 export function compressedHoldMs(holdMs: number, waiting: number): number {
-  return Math.floor(holdMs / 2 ** waiting);
+  return Math.max(Math.floor(holdMs / OVERLAY_HOLD_FLOOR_DIVISOR), Math.floor(holdMs / 2 ** waiting));
 }
 
-/** G10 F1: has the page STALLED? The slab on air is overdue by more than `OVERLAY_STALL_MS` — its timer did not fire, so the
- *  page was not running (a locked phone). A tick that is merely late by jitter is nowhere near. */
+/** G10 F1: is the slab on air overdue by more than `OVERLAY_STALL_MS`? Its timer did not fire, so the page was not running (a locked
+ *  phone). A tick that is merely late by jitter is nowhere near. (A deadline is armed whenever something is on air, so this needs no
+ *  `current` check.) */
 function stalled(state: MomentQueueState, now: number): boolean {
-  return state.current !== null && state.deadline !== null && now - state.deadline > OVERLAY_STALL_MS;
+  return state.deadline !== null && now - state.deadline > OVERLAY_STALL_MS;
 }
+
+/** G10 F1: should an enqueue at `now` jump to the latest event — the slab on air is itself overdue, OR a late tick already said the
+ *  page was asleep and its read is the one arriving behind it (`stallUntil`, set by the tick, spent by the next enqueue). */
+const jumps = (state: MomentQueueState, now: number): boolean => stalled(state, now) || (state.stallUntil !== null && now <= state.stallUntil);
 
 /** G10 F1: a stalled page's catch-up — of the queued score slabs only the LATEST EVENT's stay (all its beats); every other item
  *  keeps its place. The skipped ones stay in `seen`, so a re-sent window can never queue them again. */
@@ -343,6 +358,7 @@ function promote(state: MomentQueueState, now: number, foldMs: number): MomentQu
       cutShort: state.cutShort,
       holdSponsors: state.holdSponsors,
       retractBy: state.retractBy,
+      stallUntil: state.stallUntil,
       revision,
     };
   }
@@ -357,6 +373,7 @@ function promote(state: MomentQueueState, now: number, foldMs: number): MomentQu
     cutShort: state.cutShort,
     holdSponsors: state.holdSponsors,
     retractBy: state.retractBy,
+    stallUntil: state.stallUntil,
   };
 }
 
@@ -489,7 +506,9 @@ export function momentQueueReducer(
     const ranked = byRank([...state.queue, ...fresh], action.breakOrder);
     const next: MomentQueueState = {
       ...state,
-      queue: stalled(state, action.now) ? catchUp(ranked) : ranked,
+      queue: jumps(state, action.now) ? catchUp(ranked) : ranked,
+      // The read that followed a late tick has landed: the remembered stall is spent.
+      stallUntil: null,
       queuedAt,
       seen: [...withoutSupersededWinners(state.seen, fresh), ...fresh.map(idOf)],
       retractBy: retractByOf(state.retractBy, fresh),
@@ -521,8 +540,9 @@ export function momentQueueReducer(
   const current = state.current;
   if (current === null || state.deadline === null) return state;
   if (action.now < state.deadline) return { ...state, revision: state.revision + 1 };
-  // G10 F1: a page whose timer fired this late was not running — it skips to the latest score slab (see `catchUp`).
-  if (stalled(state, action.now)) state = { ...state, queue: catchUp(state.queue) };
+  // G10 F1: a page whose timer fired this late was not running — it skips to the latest score slab (see `catchUp`), and it
+  // remembers that for one more `OVERLAY_STALL_MS`: on a real wake the read lands right AFTER the late tick, not before it.
+  if (stalled(state, action.now)) state = { ...state, queue: catchUp(state.queue), stallUntil: action.now + OVERLAY_STALL_MS };
   // EXACTLY ONE phase per tick, however late the tick is. A backgrounded OBS
   // source gets no timers at all; on return the clock has jumped minutes, and
   // collapsing three phases into one frame would flash the slab rather than

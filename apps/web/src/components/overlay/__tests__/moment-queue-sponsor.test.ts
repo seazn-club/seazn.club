@@ -713,9 +713,12 @@ describe("model — a sponsor never delays, covers or eats a score moment", () =
           }
           // I4 — no score moment is eaten: outside undo and Final's flush, every queued one is still queued or on air.
           // G10 F1: the ONE other exception — a STALLED page (the slab on air is overdue by more than `OVERLAY_STALL_MS`, so the
-          // page was not running) skips to the latest score moment on its next tick or enqueue. Only then may a queued score moment
+          // page was not running — or a late tick said so a moment ago) skips to the latest score moment on its next tick or enqueue. Only then may a queued score moment
           // go, and one is always left to air (the latest); the skipped ones stay seen, so nothing replays them.
-          const stalledPrev = prev.current !== null && prev.deadline !== null && now - prev.deadline > OVERLAY_STALL_MS;
+          // A late tick leaves its stall remembered for one `OVERLAY_STALL_MS` (`stallUntil`): the next enqueue inside it also skips.
+          const stalledPrev =
+            (prev.current !== null && prev.deadline !== null && now - prev.deadline > OVERLAY_STALL_MS) ||
+            (action.type === "enqueue" && prev.stallUntil !== null && now <= prev.stallUntil);
           if (action.type !== "sync" && action.type !== "flush") {
             const eaten = prev.queue.filter((x) => !isSponsor(x) && !(s.queue.includes(x) || s.current === x));
             if (eaten.length > 0) {
