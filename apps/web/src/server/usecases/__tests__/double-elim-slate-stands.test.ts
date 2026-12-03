@@ -17,7 +17,7 @@
 // of fewer than two qualifiers, and `stages/setup-fixtures.ts:109` repeats the refusal when the setup fixtures are generated), so the third test hand-builds that dependent: it guards the reading for the day the shape can be saved, not a path an organiser reaches today.
 //
 // One sport (badminton singles): the slate reads seats and proposals, which no sport field reaches.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql, withTenant } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -25,6 +25,7 @@ import { CreateStage } from "@/server/api-v1/schemas";
 import { playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { createCompetition } from "../competitions";
 import { slateStands, type BracketDependent } from "../knockout-cut-drift";
+import { declareJointWinners } from "../joint-winners";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { startDivision } from "../schedule";
@@ -414,5 +415,92 @@ dbDescribe("W6 A1 item 1: slateStands on a double elimination whose reset is ON"
     const standsFor = (dependent: BracketDependent) => withTenant(r.auth.orgId, (tx) => slateStands(tx, dependent, slate, r.deId, false));
     expect(await standsFor(twoSources(r, [r.deId])), "premise: drawing from the double elimination, the slate does not stand").toBe(false);
     expect(await standsFor(twoSources(r, [koId])), "naming only the knockout, there is no double-elimination source to judge: the slate stands").toBe(true);
+  }, 300_000);
+});
+
+// MB-012 follow-up (review I-1): a joint ruling on a stage that already completed refreshes its stored places (usecases/joint-winners.ts), and a score that does the same
+// also moves the proposals the stage seeds (usecases/scoring.ts: refresh, then markDependentSeedProposalsStale with includeConfirmed). The ruling is no exception: Complete ->
+// Correct GF1 (the reset is owed) leaves a top-two proposal STANDING (`slateStands` proves both finalists while the bracket is undecided), and the joint ruling then
+// moves the ranks from 1, 2 to 1, 1 under it. EXPECTED values: the finalists are the grand final's two seats (RB6-R3), both of them in a top two, so the field a re-proposal
+// names and a confirm seats is those two entrants whichever way the title went.
+dbDescribe("MB-012 follow-up: a joint ruling on a completed double elimination moves the proposal its ranks seed, as a score does", () => {
+  /** The state MB-012 names, with the league's proposal in `confirmFirst`'s state: Complete (the winners' champion), propose, [confirm], Correct GF1 to the losers' champion. */
+  async function correctedWithProposal(r: Rig, confirmFirst: boolean) {
+    const { wbChampion, lbChampion } = await playToTheGrandFinal(r);
+    await recordWinner(r, GF, wbChampion);
+    expect((await completeStage(r.auth, r.deId)).completed, "rig: the double elimination completed").toBe(true);
+    const draft = await getSeedProposal(r.auth, r.destId);
+    expect(draft?.status, "rig: completing proposed the league's field").toBe("draft");
+    if (confirmFirst) await confirmResolvingTies(r.auth, r.destId, draft!.id);
+    await undecide(r, (await line(r, GF)).id);
+    await recordWinner(r, GF, lbChampion);
+    const reset = await line(r, RESET);
+    expect([reset.home_entrant_id, reset.away_entrant_id].sort(), "premise: the corrected GF1 owes the reset, both finalists seated").toEqual([wbChampion, lbChampion].sort());
+    const stage = (await sql<{ status: string }[]>`select status from stages where id = ${r.deId}`)[0]!.status;
+    expect(stage, "premise: the correction left the stage complete").toBe("complete");
+    return { wbChampion, lbChampion, reset, proposalId: draft!.id };
+  }
+  const slateOf = (p: { computed: { qualifiers: { entrantId: string }[] } }) => p.computed.qualifiers.map((q) => q.entrantId).sort();
+
+  it("a DRAFT top-two proposal that stood through the correction goes stale on the joint ruling, a fresh draft names both finalists, and it confirms (not 409 SEEDING_PROPOSAL_STALE)", async () => {
+    const r = await rig();
+    const { wbChampion, lbChampion, reset, proposalId } = await correctedWithProposal(r, false);
+    const finalists = [wbChampion, lbChampion].sort();
+    expect((await proposalsOf(r.destId)).map((p) => [p.id, p.status]), "premise: the draft stood through the correction (the same two finalists)").toEqual([[proposalId, "draft"]]);
+
+    await declareJointWinners(r.auth, reset.id);
+
+    const all = await proposalsOf(r.destId);
+    expect(all.find((p) => p.id === proposalId)?.status, "the draft read from the old ranks went stale").toBe("stale");
+    const fresh = await getSeedProposal(r.auth, r.destId);
+    expect(fresh?.status, "and a fresh draft was proposed from the refreshed ranks").toBe("draft");
+    expect(fresh!.id).not.toBe(proposalId);
+    expect(slateOf(fresh!), "it names both finalists").toEqual(finalists);
+    expect(await seatsOf(r.destId), "nothing is seated before the confirm").toEqual([]);
+    await confirmResolvingTies(r.auth, r.destId, fresh!.id);
+    expect(await seatsOf(r.destId), "the confirm seats both finalists").toEqual(finalists);
+  }, 300_000);
+
+  it("a CONFIRMED proposal that named a champion first no longer stands on the joint ruling (two finalists level, no champion): its seats go back, it goes stale, a fresh draft names both and confirms", async () => {
+    // The champion comes from the PLAYED reset here: the losers' champion wins GF1 and then the reset, so the confirmed slate is [losers' champion, winners' champion]. Taking the
+    // reset back leaves the same two finalists (the slate stands through it); the joint ruling then makes them level, and a level pair is ordered by seed (the better seed
+    // first), which is the winners' champion's here (the home seat wins every line, so she is seed 1) - so the champion-first order is no longer the cut.
+    const r = await rig();
+    const { wbChampion, lbChampion } = await playToTheGrandFinal(r);
+    await recordWinner(r, GF, lbChampion);
+    await recordWinner(r, RESET, lbChampion);
+    const slate = await completeAndConfirm(r);
+    expect(slate, "premise: the slate names the champion (the losers' champion) first").toEqual([lbChampion, wbChampion]);
+    const seedOf = async (id: string) => (await sql<{ seed: number }[]>`select seed from entrants where id = ${id}`)[0]!.seed;
+    expect(await seedOf(wbChampion), "premise: the winners' champion is the better seed, so a level pair is ordered winners' champion first").toBeLessThan(await seedOf(lbChampion));
+    const { id: confirmedId } = await confirmed(r);
+    const finalists = [wbChampion, lbChampion].sort();
+    expect(await seatsOf(r.destId), "premise: both finalists are seated").toEqual(finalists);
+
+    await undecide(r, (await line(r, RESET)).id);
+    expect((await confirmed(r)).id, "premise: the reset taken back leaves the same two finalists: the confirmed proposal stands").toBe(confirmedId);
+    expect(await seatsOf(r.destId), "premise: and its seats").toEqual(finalists);
+    expect((await sql<{ status: string }[]>`select status from stages where id = ${r.deId}`)[0]!.status, "premise: the stage stays complete").toBe("complete");
+
+    // the lines the seats go back from are the league's own, read BEFORE the ruling; the publication must name them (the cache and the realtime push re-read those lines)
+    const seatedLines = (await sql<{ id: string }[]>`select id from fixtures where stage_id = ${r.destId} and (home_entrant_id is not null or away_entrant_id is not null)`).map((x) => x.id);
+    expect(seatedLines.length, "premise: the league holds seated lines to give back").toBeGreaterThan(0);
+    const reset = await line(r, RESET);
+    const publication = vi.spyOn(await import("../schedule"), "afterScheduleWrite");
+    try {
+      await declareJointWinners(r.auth, reset.id);
+      const named = publication.mock.calls.at(-1)![3] as string[];
+      expect([...named].sort(), "the publication names the ruled reset and every league line whose seats went back").toEqual([reset.id, ...seatedLines].sort());
+    } finally {
+      publication.mockRestore();
+    }
+
+    expect((await proposalsOf(r.destId)).find((p) => p.id === confirmedId)?.status, "the proposal that named a champion is stale").toBe("stale");
+    expect(await seatsOf(r.destId), "its seats went back (the league has not started)").toEqual([]);
+    const fresh = await getSeedProposal(r.auth, r.destId);
+    expect(fresh?.status, "a fresh draft was proposed from the refreshed ranks").toBe("draft");
+    expect(slateOf(fresh!), "it names both finalists").toEqual(finalists);
+    await confirmResolvingTies(r.auth, r.destId, fresh!.id);
+    expect(await seatsOf(r.destId), "the confirm seats both finalists again").toEqual(finalists);
   }, 300_000);
 });
