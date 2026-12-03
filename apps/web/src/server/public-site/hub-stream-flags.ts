@@ -27,6 +27,7 @@ import { youtubeWatchUrl, type PublicReplayPart } from "@/lib/youtube";
 import { log } from "@/server/logger";
 import { replayParts } from "@/server/video/domain/replay-parts";
 import { readPublicReplayEntriesMany } from "@/server/video/replay-entries";
+import { seaznPlayerWins } from "@/server/video/seazn-player-wins";
 import { replayPlan } from "@/app/(public)/live/[orgSlug]/[competitionSlug]/[divisionSlug]/fixtures/[fixtureId]/replay-plan";
 import { streamLinkLabelKey } from "@/app/(public)/live/[orgSlug]/[competitionSlug]/[divisionSlug]/fixtures/[fixtureId]/stream-link";
 
@@ -69,6 +70,8 @@ interface FactsRow {
   seazn_live: boolean;
   has_seazn_session: boolean;
   has_seazn_replay: boolean;
+  latest_kind: string | null;
+  latest_state: string | null;
   yt_videos: string[] | null;
 }
 
@@ -88,16 +91,21 @@ export async function readHubStreamFlags(
            coalesce((select s.state = 'live' and s.destination_kind = 'seazn' from fixture_stream_sessions s where s.fixture_id = v.id order by s.created_at desc, s.id desc limit 1), false) as seazn_live,
            exists (select 1 from fixture_stream_sessions s where s.fixture_id = v.id and s.destination_kind = 'seazn') as has_seazn_session,
            exists (select 1 from fixture_video_replays r where r.fixture_id = v.id and r.state <> 'deleted' and r.deleted_at is null) as has_seazn_replay,
+           (select s.destination_kind from fixture_stream_sessions s where s.fixture_id = v.id order by s.created_at desc, s.id desc limit 1) as latest_kind,
+           (select s.state from fixture_stream_sessions s where s.fixture_id = v.id order by s.created_at desc, s.id desc limit 1) as latest_state,
            array(select p.video_id from public_fixture_youtube_parts_v p where p.fixture_id = v.id order by p.part_no) as yt_videos
       from public_fixtures_v v
       join divisions d on d.id = v.division_id
      where v.id in ${sql(ids)} and d.status <> 'setup'`;
-  const seazn = rows.filter((r) => r.has_seazn_session || r.has_seazn_replay).map((r) => r.id);
+  const wins = (r: FactsRow): boolean => seaznPlayerWins({
+    hasSeazn: r.has_seazn_session || r.has_seazn_replay, latestKind: r.latest_kind, latestState: r.latest_state, hasYoutubeParts: (r.yt_videos ?? []).length > 0,
+  });
+  const seazn = rows.filter(wins).map((r) => r.id);
   const entries = await readPublicReplayEntriesMany(sql, seazn);
   for (const r of rows) {
     const status = statusOf.get(r.id);
     if (status === undefined) continue;
-    const seaznPlayer = r.has_seazn_session || r.has_seazn_replay;
+    const seaznPlayer = wins(r);
     let seaznParts = 0;
     if (seaznPlayer) {
       try {
