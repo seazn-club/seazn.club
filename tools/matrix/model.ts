@@ -255,7 +255,34 @@ export type Verdict = "ok" | "vacuous" | "known-failure" | "new-failure" | "not-
 export type ModelCell = CellReport & { replayOf: string | null; verdict: Verdict };
 const FAILING: readonly Verdict[] = ["vacuous", "new-failure", "not-reproduced"];
 
-function verdictOf(rep: CellReport, replay: RegressionCase | null): Verdict {
+/** What a committed case's REPLAY must reach to count (W6 follow-up 2, review round 2). A replay walks one path, so the cell's coverage lines do not apply to it
+ *  (verdictOf); a case that exists to prove the model reads a STATE is vacuous when its replay never gets there - the replay then drifted off the path it was
+ *  committed for, and a quiet replay proves nothing. A normal cell is NOT owed the state: see run-cell.ts vacuityOf (about one run in 1300). */
+export const REPLAY_REACH_OWED: ReadonlyMap<string, { state: string; reached: (r: NonNullable<CellReport["doubleElim"]>) => number }> = new Map([
+  ["MB-011", { state: "a completed stage with a line back in play (the signed mid-correction state)", reached: (r) => r.midCorrection }],
+]);
+
+/** What to do when an OPEN case's replay runs clean: for a case that is a PRODUCT finding (not a harness defect), a clean replay means the product was fixed, and the
+ *  pins that mirror it must move with it. Printed under NOT REPRODUCED so the fixer is told, not left to guess whether the replay drifted. */
+export const OPEN_CASE_CLOSE_STEPS: ReadonlyMap<string, string> = new Map([
+  ["MB-012", "MB-012 is a PRODUCT finding (a joint ruling on the owed reset of a taken-back final leaves the stored ranks stale). A clean replay means the product now refreshes them: "
+    + "(1) make FakeDoubleElimDriver.declareJointWinners refresh the places by default (its `jointRefreshesPlaces` option becomes the behaviour); "
+    + "(2) flip 'a joint ruling on the owed reset' in model-double-elim-mid-correction.test.ts to quiet; (3) set MB-012 to `fixed` in catalogue/regressions.json and add it to FIXED_CASES "
+    + "in scenario-catalogue.test.ts, and commit the quiet replay's evidence like MB-011's; (4) close the finding in the help/blog copy sweep if any page describes it."],
+]);
+
+/** The reasons a QUIET replay is vacuous: the case's replay reached none of the state it is owed. A replay that failed has its own verdict, and a cell with no
+ *  replay (or a case owed nothing) owes nothing here. */
+export function replayReachOwed(replay: Pick<RegressionCase, "id"> | null, rep: Pick<CellReport, "failure" | "doubleElim">): string[] {
+  if (replay === null || rep.failure !== null) return [];
+  const owed = REPLAY_REACH_OWED.get(replay.id);
+  if (owed === undefined) return [];
+  if (rep.doubleElim === undefined) return [`${replay.id}'s replay is owed ${owed.state} and ran without a double-elimination reach to read`];
+  const reached = owed.reached(rep.doubleElim);
+  return reached > 0 ? [] : [`${replay.id}'s replay never reached ${owed.state} (0 runs): the replay no longer walks the path the case was committed for, so its quiet result proves nothing`];
+}
+
+export function verdictOf(rep: CellReport, replay: RegressionCase | null): Verdict {
   // The product did not answer: nothing this cell found is a verdict on it (fix round 2, RR-2).
   if (rep.timeout !== null) return "aborted";
   if (rep.failure !== null && rep.failure.known === null) return "new-failure";
@@ -267,6 +294,7 @@ function verdictOf(rep: CellReport, replay: RegressionCase | null): Verdict {
   // A replay walks one path; coverage is the exploring runs' business. A
   // known failure never excuses a vacuous cell (final batch F-1(a)).
   if (replay === null && rep.vacuous.length > 0) return "vacuous";
+  if (replayReachOwed(replay, rep).length > 0) return "vacuous";
   if (rep.failure !== null) return "known-failure";
   return "ok";
 }
@@ -301,11 +329,15 @@ function printCell(c: ModelCell): void {
   if (c.verdict === "aborted" && f !== null && f.known === null) say(`  the NEW ${f.check} above was found before the timeout cut its shrink — no stub: re-run the cell to shrink and stub it`);
   if (c.verdict === "not-reproduced" && c.replayOf !== null) {
     say(`  NOT REPRODUCED ${c.replayOf}: the replay ${f === null ? "ran clean" : `failed on ${f.check}${f.known === null ? "" : ` (known ${f.known})`} instead`} — fixed, or the replay no longer walks the committed path`);
+    const close = OPEN_CASE_CLOSE_STEPS.get(c.replayOf);
+    if (close !== undefined) say(`  TO CLOSE ${c.replayOf}: ${close}`);
   }
   // Final batch F-1(c): every judged cell says how far its walk got — a
   // failure, known or NEW, ends fast-check's walk at the run that found it.
   if (c.verdict !== "not-reproduced" && c.verdict !== "aborted") {
-    const head = c.verdict === "vacuous" ? `VACUOUS: ${c.vacuous.join("; ")}` : c.verdict === "known-failure" ? "known" : c.verdict === "new-failure" ? "NEW" : "ok";
+    // A replay is exempt from the cell's coverage lines (the report still carries them), so a vacuous REPLAY says only what its case is owed (replayReachOwed).
+    const shown = c.replayOf === null ? c.vacuous : c.vacuous.filter((l) => l.startsWith(`${c.replayOf}'s replay`));
+    const head = c.verdict === "vacuous" ? `VACUOUS: ${shown.join("; ")}` : c.verdict === "known-failure" ? "known" : c.verdict === "new-failure" ? "NEW" : "ok";
     say(`  ${head} — ${c.numRuns}/${c.runs} runs (${c.executions} executions), ${c.informativeSteps} informative steps, parity ${c.foldParity}, fenced ${JSON.stringify(c.fenced)}, unknowns ${JSON.stringify(c.unknowns)}${c.interrupted ? ", TIME BOX HIT" : ""}`);
   }
   // A double-elimination cell's reach (T6-i, fix round 1): what its sequences met, so a live run says whether it judged what it exists to judge.
@@ -458,7 +490,7 @@ export async function runModel(deps: ModelDeps, argv: string[]): Promise<number>
           ...(job.replayPath === undefined ? {} : { replayPath: job.replayPath }),
           newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: MODEL_ENTRANTS, tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
         });
-        const cell: ModelCell = redactAll({ ...rep, replayOf: job.replay?.id ?? null, verdict: verdictOf(rep, job.replay) });
+        const cell: ModelCell = redactAll({ ...rep, vacuous: [...rep.vacuous, ...replayReachOwed(job.replay, rep)], replayOf: job.replay?.id ?? null, verdict: verdictOf(rep, job.replay) });
         cells.push(cell);
         printCell(cell);
       }

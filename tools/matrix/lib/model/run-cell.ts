@@ -301,9 +301,13 @@ export function vacuityOf(v: VacuityInput): string[] {
     if (r.datedRowSteps === 0) out.push(r.datedRuns === 0 ? "no line was ever dated: the driver has no putScheduleSettings door, so the dead-line check had no slot to find on a dead line" : `no step saw a dated line though ${r.datedRuns} run(s) set the division to date its lines at Start: the dead-line check could not fail`);
     // A stage a joint ruling completed is judged only where the product serves its places; none served over a whole cell is a gap, said so.
     if (r.rulingCompletions > 0 && r.rulingJudged === 0) out.push(`${r.rulingCompletions} stage(s) were completed by a joint ruling and none had places the product served to judge (${r.rulingUnserved} unserved)`);
-    // A stage taken back after it was decided (W6 follow-up 2, the signed mid-correction design) is a RARE state - the generator meets it in about one run in twenty at the
-    // CLI's defaults, and raising its weights would move every committed replay path - so a cell is not owed it (the reach line prints it, model-double-elim-mid-correction.test.ts
-    // owes it over fixed seeds). A cell that DID reach it is owed its judgment: the ranks the door serves compared with the ranks the stage was decided with.
+    // A stage taken back after it was decided (W6 follow-up 2, the signed mid-correction design) is a RARE state: MEASURED on the twin at the CLI's defaults (generic, 30
+    // commands, the double-elimination weights) it is reached by about one run in 1300 (7 of 9000), and 0 of 180 runs live - so a default 20-run cell reaches it about 1.5% of
+    // the time. A cell is therefore NOT owed it: failing on zero would redden nearly every default run, and raising the weights would move every committed replay path
+    // (DOUBLE_ELIM_BIAS is part of what a committed seed means). The guarantee that the state IS reached lives in two places: MB-011's replay, which walks a path that reaches
+    // it on purpose and goes VACUOUS in model.ts (REPLAY_REACH_OWED) when it does not - a replay is exempt from the cell's coverage lines, so this is the one that binds it - and
+    // model-double-elim-mid-correction.test.ts, which drives the state by hand in every sport. A cell that DID reach it is owed its judgment: the ranks the door serves
+    // compared with the ranks the stage was decided with.
     if (r.midCorrection > 0 && r.midJudged === 0) out.push(`${r.midCorrection} run(s) reached a completed stage with a line back in play and none compared the ranks the door serves with the ranks it was decided with (${r.midUnread} step(s) had none in hand)`);
   }
   return out;

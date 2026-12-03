@@ -34,7 +34,7 @@ import { RUN_ID_MAX, slugRunId } from "../lib/run-id.ts";
 import { RefusedCall, RequestTimedOut, type FixtureRow, type PostedEvent } from "../lib/driver/types.ts";
 import { MODEL_ERROR } from "../lib/model/run-cell.ts";
 import { REFUSAL_NAMED, ROSTER_LOCK_FINDING, UNEXPECTED_REFUSAL } from "../lib/model/state.ts";
-import { MATCH_MIN_LENGTH, MATCH_REQUIRED_CHECKS, parseRegressions, type RegressionCase } from "../lib/scenario-catalogue.ts";
+import { MATCH_MIN_LENGTH, MATCH_REQUIRED_CHECKS, loadRegressions, parseRegressions, type RegressionCase } from "../lib/scenario-catalogue.ts";
 import { DataDirMismatch } from "../lib/seed-org.ts";
 import type { StreamEvent } from "../lib/streams/types.ts";
 import { baseLiteralsIn } from "./loopback-literals.ts";
@@ -1251,6 +1251,53 @@ describe("model.ts - a double-elimination cell runs the double-elimination model
       const [c] = reportOf(dir, "mdr") as unknown as { replayOf: string; verdict: string; doubleElim?: { runs: number } }[];
       expect([c?.replayOf, c?.verdict], "the replay reproduced the committed case").toEqual(["MB-901", "known-failure"]);
       expect(c?.doubleElim, "and ran under the flag: the report carries the double-elimination counts").toBeDefined();
+    }, 240_000);
+
+    // W6 follow-up 2, review round 2: MB-011 is `fixed`, and a quiet replay of a fixed case proves nothing unless it WALKED the state the case is about. A replay is
+    // exempt from the cell's coverage lines, so the case itself owes the reach (model.ts REPLAY_REACH_OWED); read here through the real runModel, never a fixture.
+    it("MB-011 (the real committed case) replays on the twin, reaches the mid-correction state and reads ok; the same case with a replay that no longer walks the path reads VACUOUS and names why", async () => {
+      const mb = loadRegressions().find((r) => r.id === "MB-011")!;
+      const BG = "double_elim|boardgame";
+      capture();
+      const okDir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(), regs: [mb] }), ["--run-id", "mb11ok", "--report-dir", okDir, "--cell", BG, "--regressions"])).toBe(0);
+      const [ok] = reportOf(okDir, "mb11ok") as unknown as { replayOf: string; verdict: string; vacuous: string[]; doubleElim: { midCorrection: number } }[];
+      expect([ok?.replayOf, ok?.verdict], "the committed replay is quiet").toEqual(["MB-011", "ok"]);
+      expect(ok?.vacuous.filter((l) => l.startsWith("MB-011's replay")), "and owes nothing: the report's other vacuity lines are the cell's, which a replay is exempt from").toEqual([]);
+      expect(ok?.doubleElim.midCorrection, "and it reached the state").toBe(1);
+
+      vi.restoreAllMocks();
+      const io = capture();
+      const driftDir = reportDir();
+      // the same case, its replay now an ordinary single run (the path lost): it reaches no mid-correction state.
+      const drifted = { ...mb, seed: mb.seed + 1, path: undefined, replayPath: null } as unknown as RegressionCase;
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(), regs: [drifted] }), ["--run-id", "mb11dr", "--report-dir", driftDir, "--cell", BG, "--regressions"]), "vacuous is a failing verdict").toBe(1);
+      const [dr] = reportOf(driftDir, "mb11dr") as unknown as { verdict: string; vacuous: string[] }[];
+      expect(dr?.verdict).toBe("vacuous");
+      expect(dr?.vacuous.join(" ")).toMatch(/MB-011's replay never reached a completed stage with a line back in play/);
+      expect(io.out(), "printed, with the reason and ONLY the reason (the cell's own coverage lines are not a replay's)").toMatch(/\n {2}VACUOUS: MB-011's replay never reached [^;\n]*? — /);
+    }, 240_000);
+
+    // MB-012 is an OPEN case that is a PRODUCT finding: while the product has it the replay reads known; the day the product refreshes the ranks on a joint ruling
+    // the replay runs clean, the verdict fails the run (NOT REPRODUCED), and the fixer is told what moves with it.
+    it("MB-012 (the real open product finding): known while the product has it; a product that refreshes the ranks reads NOT REPRODUCED, exits 1 and prints how to close it", async () => {
+      const mb = loadRegressions().find((r) => r.id === "MB-012")!;
+      expect([mb.status, mb.cell, mb.check]).toEqual(["open", "double_elim|tabletennis", "model-de-seats-agree-with-ranks"]);
+      const TT = "double_elim|tabletennis";
+      capture();
+      const knownDir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(), regs: [mb] }), ["--run-id", "mb12k", "--report-dir", knownDir, "--cell", TT, "--regressions"])).toBe(0);
+      const [k] = reportOf(knownDir, "mb12k") as unknown as { replayOf: string; verdict: string; failure: { check: string; known: string } }[];
+      expect([k?.replayOf, k?.verdict, k?.failure.check, k?.failure.known], "the twin that mirrors the product reproduces it").toEqual(["MB-012", "known-failure", "model-de-seats-agree-with-ranks", "MB-012"]);
+
+      vi.restoreAllMocks();
+      const io = capture();
+      const fixedDir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver({ jointRefreshesPlaces: true }), regs: [mb] }), ["--run-id", "mb12f", "--report-dir", fixedDir, "--cell", TT, "--regressions"]), "a product that refreshes the ranks fails the run").toBe(1);
+      const [f] = reportOf(fixedDir, "mb12f") as unknown as { verdict: string; failure: unknown }[];
+      expect([f?.verdict, f?.failure]).toEqual(["not-reproduced", null]);
+      expect(io.out()).toMatch(/NOT REPRODUCED MB-012: the replay ran clean/);
+      expect(io.out(), "and says what moves with the fix").toMatch(/TO CLOSE MB-012: MB-012 is a PRODUCT finding[\s\S]*\(3\) set MB-012 to `fixed`/);
     }, 240_000);
   });
 });

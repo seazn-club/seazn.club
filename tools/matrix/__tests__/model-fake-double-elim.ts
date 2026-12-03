@@ -72,6 +72,14 @@ export interface DoubleElimFakeOpts {
   midCorrectionServesNothing?: boolean;
   /** The stored places are never rewritten when the bracket is decided again: the correction moved the champion and every reader keeps the old one (X-FR-6 gone). */
   neverRefreshesPlaces?: boolean;
+  /** UNDO JOINT WINNERS leaves a stage a joint ruling completed `complete` where the product reopens it (joint-winners.ts undoJointWinners: reopenCompletedStage runs
+   *  on every undo of a complete stage): the final is open again under a stage that reads complete, a joint title with nothing to take back - a stale-complete. */
+  undoJointKeepsComplete?: boolean;
+  /** Once the bracket is decided AGAIN and its stored places were rewritten, the standings door serves nothing: the refreshed ranks are never served. */
+  redecidedServesNothing?: boolean;
+  /** THE PRODUCT AFTER MB-012 IS FIXED: a joint ruling on a complete stage (the owed reset of a taken-back final) rewrites the stored places like a score does, so the
+   *  finalists are level on 1st. Off by default: the product today answers completeStage's `already_complete` and leaves them (see declareJointWinners). */
+  jointRefreshesPlaces?: boolean;
 }
 
 const NEXT = nextMatchStartedText();
@@ -251,6 +259,8 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
   #roundMinutes: number | null = null;
   /** The places the stage's completion served, kept for the standings door; null while the stage is open. */
   #places: { entrantId: string; rank: number }[] | null = null;
+  /** The stored places were rewritten after the stage was decided AGAIN (refreshCompletedBracketPlacementTx moved them); cleared with the places. */
+  #rewritten = false;
   constructor(opts: DoubleElimFakeOpts = {}) {
     super("org-de");
     this.opts = opts;
@@ -375,6 +385,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     this.completed = false;
     this.lastCompletion = null;
     this.#places = null;
+    this.#rewritten = false;
     if (this.stage !== null) this.stage.status = "active";
   }
 
@@ -583,6 +594,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       this.#commit(derive(this.#world()));
       // completeStage over a stage that already reads complete answers `already_complete` and writes nothing (completion.ts): the ruling on a final taken back
       // does not rewrite the stored places (the refresh is the scoring door's, scoring.ts), so a stage mid-correction keeps its old ranks through a joint ruling.
+      if (this.opts.jointRefreshesPlaces === true) this.#refreshPlaces();
       return { fixture_id: f.id, stage_completed: this.completed ? false : this.#tryComplete().completed };
     });
   }
@@ -597,7 +609,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       if (gone(f.home_entrant_id) || gone(f.away_entrant_id)) throw new RefusedCall("DELETE", path, KNOCKOUT_REFUSALS.JOINT_WINNERS_UNDO_FINALIST_OUT.status, "JOINT_WINNERS_UNDO_FINALIST_OUT", KNOCKOUT_REFUSALS.JOINT_WINNERS_UNDO_FINALIST_OUT.en);
       this.#joint.delete(f.id);
       this.#commit(derive(this.#world()));
-      this.#reopen();
+      if (this.opts.undoJointKeepsComplete !== true) this.#reopen();
       return { fixture_id: f.id, status: this.#rowOf(f.id).status };
     });
   }
@@ -651,6 +663,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     this.completed = true;
     this.stage.status = "complete";
     this.#places = places.map((p) => ({ ...p }));
+    this.#rewritten = false;
     this.lastCompletion = { completed: true, events: [{ type: "stage_completed", finalRanks: ids, places, ...(title === undefined ? {} : { title }) }] };
     return this.lastCompletion;
   }
@@ -669,7 +682,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     }
     if (this.opts.neverRefreshesPlaces === true) return;
     const ranksOf = (l: readonly { entrantId: string; rank: number }[]): string => JSON.stringify(l.map((p) => [p.entrantId, p.rank]));
-    if (ranksOf(this.#places) !== ranksOf(done.places)) this.#places = done.places.map((p) => ({ ...p }));
+    if (ranksOf(this.#places) !== ranksOf(done.places)) { this.#places = done.places.map((p) => ({ ...p })); this.#rewritten = true; }
   }
   override completeStage(): Promise<CompleteOut> {
     return Promise.resolve().then(() => {
@@ -685,7 +698,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     if (this.#places === null) return super.standings(stageId, poolId);
     // The serves-nothing fault: a complete stage with a line open serves no ranks (the stored ones are gone), where the design keeps them served.
     const open = this.completed && this.opts.midCorrectionServesNothing === true && derive(this.#world()).some((d) => ["scheduled", "in_play", "needs_decision"].includes(d.status));
-    const rows = open ? [] : this.#places.map((p) => ({ entrantId: p.entrantId, rank: p.rank }));
+    const rows = open || (this.opts.redecidedServesNothing === true && this.#rewritten) ? [] : this.#places.map((p) => ({ entrantId: p.entrantId, rank: p.rank }));
     return Promise.resolve().then(() => { this.log("standings"); return { stage_id: stageId, pool_id: poolId, rows }; });
   }
 

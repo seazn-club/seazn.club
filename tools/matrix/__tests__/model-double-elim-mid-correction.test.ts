@@ -23,6 +23,8 @@ import {
   DE_RESET_FORM_CHECK, DE_SEATS_RANKS_CHECK, DE_TITLE_CHECK, GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, bracketDecided, doubleElimChecks, type DeRow, type DeView,
 } from "../lib/model/double-elim.ts";
 import { runCell, vacuityOf, type RunCellInput } from "../lib/model/run-cell.ts";
+import { REPLAY_REACH_OWED, replayReachOwed, verdictOf } from "../model.ts";
+import { loadRegressions, replayFences } from "../lib/scenario-catalogue.ts";
 import type { AnyCommandKind, ModelState } from "../lib/model/state.ts";
 import { offlineBuilderDefault } from "../lib/variants.ts";
 import { describe, expect, it } from "vitest";
@@ -285,9 +287,22 @@ describe("a joint ruling on the owed reset of a taken-back final: decided again 
     const v = await violation(step(c, "DeclareJoint"));
     expect(rowOf(c.d, RESET_EXT_KEY).joint_winners_at, "the ruling was written").not.toBeNull();
     expect(c.d.stage!.status, "still complete").toBe("complete");
-    expect(await served(c), "the product's stored ranks did not move on a joint ruling").toEqual(before);
+    expect(await served(c), "the product's stored ranks did not move on a joint ruling (MB-012: when this stops being the product's behaviour, model.ts OPEN_CASE_CLOSE_STEPS says what to move)").toEqual(before);
     expect(v.check).toBe(DE_SEATS_RANKS_CHECK);
     expect(v.evidence.join(" | "), "the stale ranks are named, not a generic failure").toMatch(/is ranked \d+(st|nd|rd|th), the exit rounds place them \d+(st|nd|rd|th)/);
+  }, 60_000);
+
+  it("MB-012 PIN: when the product refreshes the ranks on a joint ruling (the twin's jointRefreshesPlaces), the same sequence is quiet and both finalists are level on 1st - this is the state to flip the test above to (model.ts OPEN_CASE_CLOSE_STEPS lists the four moves)", async () => {
+    const c = await fresh({ jointRefreshesPlaces: true });
+    await reachGf1(c, "wb");
+    await step(c, "Complete");
+    await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
+    await step(c, "DeclareJoint");
+    expect(rowOf(c.d, RESET_EXT_KEY).joint_winners_at, "premise: the ruling was written").not.toBeNull();
+    expect(de(c).mid.redecided, "the bracket was decided AGAIN and the model read the refreshed ranks").toBe(1);
+    const ranks = await served(c);
+    expect(ranks.filter(([, r]) => r === 1).length, "both finalists are level on 1st").toBe(2);
+    expect(failing(viewOf(c))).toEqual([]);
   }, 60_000);
 
   it("the same ruling on a stage that was never complete is quiet: the complete-and-taken-back history is what makes the ranks stale, not the ruling", async () => {
@@ -360,7 +375,7 @@ describe("the history is per completion: a stage that is reopened forgets it was
     await reachGf1(c, null);
     await step(c, "DeclareJoint");
     expect(c.m.completed, "premise: the ruling completed the stage").toBe(true);
-    expect(de(c).seenDecided, "decided by the ruling").toBe(true);
+    expect(de(c).seenDecided, "decided by a joint ruling: no result to take back, only UndoJoint, which reopens the stage").toBe(false);
     await step(c, "UndoJoint");
     expect(c.d.stage!.status, "premise: the undo reopened the stage (joint-winners.ts reopenCompletedStage)").toBe("active");
     expect(c.m.completed).toBe(false);
@@ -369,6 +384,59 @@ describe("the history is per completion: a stage that is reopened forgets it was
     const v = await violation(step(c, "Complete"));
     expect([DE_SEATS_RANKS_CHECK, DE_TITLE_CHECK]).toContain(v.check);
     expect(failing(viewOf(c))).toContain(DE_TITLE_CHECK);
+  }, 60_000);
+
+  it("a twin whose UndoJoint leaves the stage complete is RED: the joint title was never a result to take back, the product reopens the stage (joint-winners.ts), so an open final under a complete stage is a stale-complete, not the designed state", async () => {
+    const c = await fresh({ undoJointKeepsComplete: true });
+    await reachGf1(c, null);
+    await step(c, "DeclareJoint");
+    expect(c.m.completed, "premise: the ruling completed the stage").toBe(true);
+    expect(rowOf(c.d, GF).joint_winners_at, "premise: the final carries the ruling").not.toBeNull();
+    const v = await violation(step(c, "UndoJoint"));
+    expect(rowOf(c.d, GF).joint_winners_at, "the undo was applied").toBeNull();
+    expect(c.d.stage!.status, "the faulty twin kept the stage complete").toBe("complete");
+    expect([DE_SEATS_RANKS_CHECK, DE_TITLE_CHECK], "red at the UndoJoint step, in the checks a stale-complete fails").toContain(v.check);
+    expect(failing(viewOf(c)), "the open final under a complete stage fails the title check").toContain(DE_TITLE_CHECK);
+    expect(de(c).reached.midCorrection, "never counted as the designed state").toBe(false);
+    expect(de(c).mid.steps).toBe(0);
+  }, 60_000);
+
+  it("the same ruling undone on the faithful twin: the stage reopens, the model forgets the history and is quiet - and the final is a line in play again, not a take-back", async () => {
+    const c = await fresh();
+    await reachGf1(c, null);
+    await step(c, "DeclareJoint");
+    await step(c, "UndoJoint");
+    expect(c.d.stage!.status, "the product reopens (joint-winners.ts reopenCompletedStage)").toBe("active");
+    expect(c.m.completed).toBe(false);
+    expect([de(c).seenDecided, de(c).decidedKey, de(c).reached.midCorrection]).toEqual([false, null, false]);
+  }, 60_000);
+
+  it("a joint ruling is not a decided HISTORY: a stage a joint ruling completed has nothing to take back (the only way out is UndoJoint, which reopens it), so a line open under it is never the designed state - even after an earlier result decided it", async () => {
+    const c = await fresh({ undoJointKeepsComplete: true });
+    await reachGf1(c, "wb");
+    await step(c, "Complete");
+    expect(de(c).seenDecided, "premise: decided by a result - a take-back could follow").toBe(true);
+    await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
+    // The reset is owed: the stage is mid-correction. A joint ruling on it decides the bracket again (the stale ranks the Found-not-fixed test pins) - the model
+    // raises there; the history it holds afterwards must NOT be the old result's.
+    await violation(step(c, "DeclareJoint"));
+    expect(de(c).seenDecided, "the last decided read was a joint ruling: not a result a take-back can follow").toBe(false);
+    const v = await violation(step(c, "UndoJoint"));
+    expect([DE_SEATS_RANKS_CHECK, DE_TITLE_CHECK], "red at the undo as well: the stage must reopen, and a twin that does not is a stale-complete").toContain(v.check);
+  }, 60_000);
+
+  it("a line other than a final taken back in a complete stage is still the designed state (live-confirmed 2026-12-03: GF1 voided until scheduled, then the LB final voided; the stage stayed complete): the exemption is not limited to GF1 and the reset", async () => {
+    const c = await fresh();
+    await reachGf1(c, "wb");
+    await step(c, "Complete");
+    await step(c, "Void", at(liveKeys(c.m), GF));
+    await step(c, "Void", at(liveKeys(c.m), GF));
+    expect(rowOf(c.d, GF).status, "premise: GF1 is scheduled again (nothing started behind the LB final)").toBe("scheduled");
+    await step(c, "Void", at(liveKeys(c.m), "lb-r1-i0"));
+    expect(["in_play", "scheduled"], "premise: the LB final is open").toContain(rowOf(c.d, "lb-r1-i0").status);
+    expect(c.d.stage!.status, "the stage stays complete").toBe("complete");
+    expect(de(c).reached.midCorrection).toBe(true);
+    expect(failing(viewOf(c)), "quiet: a non-final open line in a complete stage with a decided history").toEqual([]);
   }, 60_000);
 
   it("bracketDecided asks both halves: no line open AND a title - each alone is not decided", async () => {
@@ -523,5 +591,105 @@ describe("the reach counts and the cell: how many mid-correction states a sequen
     expect(lines({ midJudged: 0, midUnread: 3 }), "reached and never judged").toHaveLength(1);
     expect(lines({ midJudged: 0, midUnread: 3 })[0]).toMatch(/3 step\(s\) had none in hand/);
     expect(lines({ midCorrection: 0, midJudged: 0, midSteps: 0 }), "not reached: a rare state, not owed by a cell").toEqual([]);
+  }, 120_000);
+});
+
+describe("decided AGAIN with a door that serves nothing: red for a result, counted for a title that may be served level", () => {
+  it("a twin whose door serves nothing once the correction decided the bracket again is RED on seats-ranks, naming the missing ranks - the faithful twin is quiet on the same sequence", async () => {
+    for (const [name, opts, expectRed] of [["faithful", {}, false], ["door serves nothing once redecided", { redecidedServesNothing: true }, true]] as const) {
+      const c = await fresh(opts);
+      await reachGf1(c, "wb");
+      await step(c, "Complete");
+      await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
+      const lbChampion = winnerOf(c.d, GF);
+      const red = await score(c, RESET_EXT_KEY, lbChampion).then(() => null, (e: unknown) => e);
+      if (!expectRed) {
+        expect(red, `${name}: quiet`).toBeNull();
+        expect(de(c).mid.redecided, `${name}: anti-vacuity - the bracket WAS decided again`).toBe(1);
+        expect(de(c).mid.redecidedUnserved).toBe(0);
+      } else {
+        expect(red, `${name}: a ModelViolation`).toBeInstanceOf(ModelViolation);
+        expect((red as ModelViolation).check).toBe(DE_SEATS_RANKS_CHECK);
+        expect((red as ModelViolation).evidence.join(" | ")).toMatch(/decided again by a result and the standings door serves no ranks/);
+        expect(de(c).mid.redecidedUnserved, "counted as well").toBe(1);
+      }
+    }
+  }, 60_000);
+
+  it("a re-decided JOINT title whose door serves nothing is COUNTED, not red (a level table may be served rank: null): the same fault twin, the ruling instead of a score", async () => {
+    const c = await fresh({ redecidedServesNothing: true, jointRefreshesPlaces: true });
+    await reachGf1(c, "wb");
+    await step(c, "Complete");
+    await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
+    await step(c, "DeclareJoint");
+    expect(rowOf(c.d, RESET_EXT_KEY).joint_winners_at, "premise: the joint ruling decided the bracket again").not.toBeNull();
+    expect(de(c).mid.redecided, "anti-vacuity: the model read the ranks again").toBe(1);
+    expect(de(c).mid.redecidedUnserved, "the door served none: counted").toBe(1);
+    expect(failing(viewOf(c)), "and quiet: only a result's title is asked to be served").toEqual([]);
+  }, 60_000);
+
+  it("the view: a re-decided champion with no ranks fails; the flag absent or false fails nothing (a joint or vacant title is only counted - it may be served level)", async () => {
+    const c = await fresh();
+    await reachGf1(c, "wb");
+    await step(c, "Complete");
+    const view = viewOf(c);
+    expect(view.rows.length, "anti-vacuity: a real drawn, decided bracket was judged").toBeGreaterThan(0);
+    expect(failing({ ...view, redecidedUnserved: true })).toContain(DE_SEATS_RANKS_CHECK);
+    expect(failing({ ...view, redecidedUnserved: false })).toEqual([]);
+    expect(failing(view), "absent").toEqual([]);
+  }, 60_000);
+});
+
+describe("the MB-011 replay owes the mid-correction state: a quiet replay that never reached it is VACUOUS (a replay is exempt from the cell's coverage lines, so this binds it)", () => {
+  const mb = loadRegressions().find((r) => r.id === "MB-011")!;
+  const replay = async (over: Partial<typeof mb> = {}, opts: DoubleElimFakeOpts = {}) => {
+    const r = { ...mb, ...over };
+    const variant = r.variant;
+    return runCell({
+      cell: r.cell, row: "double_elim", sport: "boardgame", variant, doubleElim: true,
+      newDriverState: async (n) => {
+        const real = new FakeDoubleElimDriver(opts);
+        return { real, model: await newModelState({ driver: real, row: "double_elim", sport: "boardgame", variant, entrants: MODEL_ENTRANTS, tag: `r${n}`, doubleElim: true }) };
+      },
+      runs: 1, maxCommands: r.maxCommands, seed: r.seed, ...(r.path === undefined ? {} : { path: r.path }), ...(r.replayPath === null ? {} : { replayPath: r.replayPath }),
+      fences: replayFences(r), timeLimitMs: 120_000, regressions: loadRegressions(),
+    });
+  };
+
+  it("the case is on the table and owes exactly the mid-correction reach", () => {
+    expect(mb, "MB-011 is committed").toBeDefined();
+    expect(mb.status).toBe("fixed");
+    expect([...REPLAY_REACH_OWED.keys()], "only MB-011 owes a reach").toEqual(["MB-011"]);
+  });
+
+  it("the committed MB-011 replay on the twin reaches the state exactly once, is quiet, and owes nothing - the pin the cell's vacuity cannot give", async () => {
+    const rep = await replay();
+    expect(rep.failure, JSON.stringify(rep.failure?.evidence ?? null)).toBeNull();
+    expect(rep.doubleElim!.midCorrection, "the replay walks a path that REACHES the mid-correction state").toBe(1);
+    expect(rep.doubleElim!.midJudged, "and judged the ranks there").toBeGreaterThan(0);
+    expect(replayReachOwed(mb, rep)).toEqual([]);
+    expect(verdictOf(rep, mb)).toBe("ok");
+  }, 120_000);
+
+  it("a replay that reaches nothing is VACUOUS with the case named; a failing replay, another case and no replay owe nothing here", async () => {
+    const real = await replay();
+    const none = { ...real, doubleElim: { ...real.doubleElim!, midCorrection: 0 } };
+    const lines = replayReachOwed(mb, none);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^MB-011's replay never reached a completed stage with a line back in play/);
+    expect(verdictOf(none, mb), "a quiet replay with zero reach is vacuous").toBe("vacuous");
+    expect(verdictOf(real, mb), "the same replay with the reach is ok").toBe("ok");
+    // Owed nothing: a replay that failed (its own verdict), another case, a cell with no replay, a report with no double-elimination reach to read (named, not passed).
+    expect(replayReachOwed(mb, { ...none, failure: { check: "model-de-seats-agree-with-ranks", seed: 1, path: "", replayPath: null, commands: [], evidence: [], said: null, known: null, ambiguous: [] } })).toEqual([]);
+    expect(replayReachOwed({ id: "MB-010" }, none)).toEqual([]);
+    expect(replayReachOwed(null, none)).toEqual([]);
+    expect(replayReachOwed(mb, { failure: null }).join(" ")).toMatch(/ran without a double-elimination reach to read/);
+  }, 120_000);
+
+  it("a replay that drifted off its committed path (another seed, no path: one ordinary run) reaches nothing on the real runCell and is vacuous end to end", async () => {
+    const drifted = await replay({ seed: mb.seed + 1, path: undefined, replayPath: null } as Partial<typeof mb>);
+    expect(drifted.failure, "premise: the drifted replay is quiet on the faithful twin").toBeNull();
+    expect(drifted.doubleElim!.midCorrection, "premise: it never got to the state").toBe(0);
+    expect(verdictOf(drifted, mb)).toBe("vacuous");
   }, 120_000);
 });

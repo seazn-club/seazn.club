@@ -251,12 +251,16 @@ export interface DeView {
   completion: DeCompletion | null;
   /** The roster grew since the lines were drawn (a stale pre-Start draw): the stored bracket is not expected to be the reference's yet. */
   stale: boolean;
-  /** W6 follow-up 2 (the signed mid-correction design). The model SAW this completion decided (every line settled and a title) at an earlier or this step: only
-   *  then is a complete stage with a line open the DESIGNED state (a deciding result taken back, or the reset a corrected GF1 now owes). A stage first seen
-   *  complete with a line open has no such history, and stays a stale-complete. Absent reads as false. */
+  /** W6 follow-up 2 (the signed mid-correction design). The model SAW this completion decided by a RESULT (every line settled and a champion or a vacant title,
+   *  never a joint ruling) at an earlier or this step: only then is a complete stage with a line open the DESIGNED state (a deciding result taken back, or the
+   *  reset a corrected GF1 now owes). A stage first seen complete with a line open, or last decided by a joint ruling (which only UndoJoint takes back, and that
+   *  reopens the stage), has no such history and stays a stale-complete. Absent reads as false. */
   decidedBefore?: boolean;
   /** The ranks the standings door serves NOW, read only while the stage is mid-correction; `null` is a door that served none, absent is "not read". */
   served?: readonly ObservedPlace[] | null;
+  /** The bracket was decided AGAIN by a result (a champion) and the standings door served no numbered ranks when the model read it: a complete stage decided by a
+   *  result serves its places, so this is a failure. Joint and vacant titles are not asked it (a level table may be served `rank: null`, so that stays counted). */
+  redecidedUnserved?: boolean;
 }
 export interface DeCheck { id: string; checked: number; fails: string[] }
 
@@ -481,6 +485,10 @@ export function doubleElimChecks(v: DeView): DeJudged {
         const row = byKey.get(later);
         if (row !== undefined && (row.home === entrant || row.away === entrant)) c.fails.push(`${entrant} is out at ${exitKey} and is seated at ${later}`);
       }
+    }
+    if (v.redecidedUnserved === true) {
+      c.checked++;
+      c.fails.push("the bracket was decided again by a result and the standings door serves no ranks: the correction must rewrite the ranks the stage was decided with, and serve them");
     }
     const midCorrection = v.completed && !bracketDecided(v.rows) && v.decidedBefore === true;
     // W6 follow-up 2: MID-CORRECTION. The stage reads complete, a line is back in play, and the model saw it decided: the design keeps the OLD ranks standing

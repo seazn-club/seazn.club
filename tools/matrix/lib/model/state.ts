@@ -31,7 +31,7 @@ import { entrantName, rosterMembers, rosterSize } from "../scenarios/rosters.ts"
 import { BRACKET_OF } from "../scenarios/terminal-finals.ts";
 import { hasNoNextMatch, wireGraph } from "../scenarios/w2b-checks.ts";
 import { decidersOffRulesFor, entrantKindFor, resolveSportCfg, sportModule, stageCfg } from "../sport-cfg.ts";
-import { RESET_LOCK, bracketDecided, doubleElimChecks, gf1StateOfView, reachOf, type DeCompletion, type DeRow, type DoubleElimKind } from "./double-elim.ts";
+import { RESET_LOCK, bracketDecided, doubleElimChecks, gf1StateOfView, reachOf, titleOfRows, type DeCompletion, type DeRow, type DoubleElimKind } from "./double-elim.ts";
 import type { Gf1State } from "@seazn/reference";
 import { foldLedger, ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
 
@@ -165,8 +165,9 @@ export interface DoubleElimModel {
   ruling: { completions: number; judged: number; unserved: number };
   /** The standings were read for the current completion already. */
   ruledRead: boolean;
-  /** W6 follow-up 2 (the signed mid-correction design). The model saw the stage complete AND decided (every line settled, a title) in this completion: the history that
-   *  makes a complete stage with a line back in play the designed state and not a stale-complete. Cleared when the stage no longer reads complete. */
+  /** W6 follow-up 2 (the signed mid-correction design). The model's LAST decided read of this complete stage was a RESULT (every line settled, a champion or a vacant
+   *  title - never a joint ruling): the history that makes a complete stage with a line back in play the designed state and not a stale-complete. A joint ruling
+   *  clears it (nothing to take back; UndoJoint reopens the stage), and so does a stage that no longer reads complete. */
   seenDecided: boolean;
   /** What the rows held when the stage was last seen decided (their results, not their ids): a later decided read with other results is a bracket decided AGAIN
    *  (a correction moved it), whose stored ranks the product refreshes and the model reads again. Null until the first decided read. */
@@ -882,6 +883,7 @@ async function doubleElimStep(m: ModelState, de: DoubleElimModel, d: OrganiserDr
   //    are not drivable in a single-stage cell; the stored ranks standing is the part of the design this stage shows.
   const decided = bracketDecided(rows);
   let served: readonly { entrantId: string; rank: number }[] | null | undefined;
+  let redecidedUnserved = false;
   if (m.completed && decided) {
     const key = rows.map((r) => `${r.id}|${r.status}|${r.home}|${r.away}|${JSON.stringify(r.outcome)}|${r.jointAt}`).join(";");
     if (de.seenDecided && de.decidedKey !== null && de.decidedKey !== key) {
@@ -889,9 +891,15 @@ async function doubleElimStep(m: ModelState, de: DoubleElimModel, d: OrganiserDr
       de.reached.redecided = true;
       const places = await readServedPlaces(m, d);
       de.completion = places === null ? null : { places };
-      if (places === null) de.mid.redecidedUnserved++;
+      if (places === null) {
+        de.mid.redecidedUnserved++;
+        // Counted for every title; RED only for a champion (a joint or vacant title may be served level, rank null, which reads as no ranks here).
+        redecidedUnserved = titleOfRows(rows)?.kind === "champion";
+      }
     }
-    de.seenDecided = true;
+    // A joint ruling is not a result a take-back can follow: its only way out is UndoJoint, which reopens the stage (joint-winners.ts undoJointWinners), so a stage
+    // that reads complete with a line open after a joint ruling is a stale-complete however it was decided before. The history is the LAST decided read's.
+    de.seenDecided = titleOfRows(rows)?.kind !== "joint";
     de.decidedKey = key;
   } else if (m.completed && de.seenDecided) {
     de.mid.steps++;
@@ -901,7 +909,7 @@ async function doubleElimStep(m: ModelState, de: DoubleElimModel, d: OrganiserDr
       de.mid.judged++;
     } else de.mid.unread++;
   }
-  const judged = doubleElimChecks({ rows, entrants: m.entrants, resetOn, completed: m.completed, completion: de.completion, stale: !m.started || m.lateEntry, decidedBefore: de.seenDecided, ...(served === undefined ? {} : { served }) });
+  const judged = doubleElimChecks({ rows, entrants: m.entrants, resetOn, completed: m.completed, completion: de.completion, stale: !m.started || m.lateEntry, decidedBefore: de.seenDecided, ...(served === undefined ? {} : { served }), ...(redecidedUnserved ? { redecidedUnserved } : {}) });
   const { checks, abstained } = judged;
   if (rows.length > 0) de.judgedSteps++;
   if (abstained) de.abstained++;
