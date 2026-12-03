@@ -350,17 +350,19 @@
 }
 
 /* ---- the match tag (G4b; mock `.tag.mt.A`): beside the bug, clear of the core's watermark (top-right) ------------------------- */
+/* Its line is a FIT text, so its base is 40 px (40 x 75 % = the 30 px floor, whole-branch review I-1); the box grew with it (33 -> 40 is
+   x1.21, so 660 -> 800 holds the same number of characters before the shrink) and is 66 tall (9 + 48 + 9), a timer pill's own height. */
 .cg-mt {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 660px;
+  max-width: 800px;
   margin-top: 6px;
   padding: 9px 24px 9px 21px;
   background: rgba(21, 11, 54, 0.94);
   border-left: 6px solid #fb923c;
   color: #f5f0e8;
-  font-size: 33px;
-  line-height: 39px;
+  font-size: 40px;
+  line-height: 48px;
   font-weight: 700;
   letter-spacing: 3px;
   text-transform: uppercase;
@@ -371,7 +373,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(33px * var(--cx-fit, 1));
+  font-size: calc(40px * var(--cx-fit, 1));
 }
 
 /* ---- the break card (G4b; mock `.bcard.A`): left 48 / top 198 / 1200 wide, a lime top rule ---------------------------------- */
@@ -536,7 +538,8 @@
 }
 /* The credited result's line (G4b review, owner call 4): a forfeit's, withdrawal's, retirement's or double walkover's SENTENCE, first in the
    stack. The same pill as a timer (66 tall, a coloured edge: lavender, the result's own colour), one line that FITS (R23): `result-line.tsx`
-   draws it through cricket's `Fit`, so a long team name shrinks to 75 % and then takes the ellipsis. 39 px is the timers' own size. */
+   draws it through cricket's `Fit`, so a long team name shrinks to 75 % and then takes the ellipsis. 40 px is the least a FIT text may be
+   declared at: 40 x 75 % is still the 30 px floor. */
 .cg-fo {
   display: flex;
   align-items: center;
@@ -555,7 +558,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(39px * var(--cx-fit, 1));
+  font-size: calc(40px * var(--cx-fit, 1));
   line-height: 66px;
   font-weight: 700;
   letter-spacing: 3px;

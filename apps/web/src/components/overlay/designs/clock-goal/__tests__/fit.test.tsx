@@ -22,6 +22,8 @@ import { barlowBold } from "./_font-measure";
 import { pxOf, valueOf } from "./_clock-goal-css";
 import { sponsorOnFrame } from "./_sponsor-frames";
 
+const TEXT_FLOOR_PX = 30; // spec 2026-10-15 4.5 (D9): no overlay text below 30 px at 1920x1080, a Fit text's shrunk size included
+
 const px = (selector: string, prop: string): number => pxOf(selector, prop);
 /** `calc(Npx * var(--cx-fit, 1))` -> N. */
 const baseSize = (selector: string): number => {
@@ -85,7 +87,7 @@ describe("R23 over the three fitted texts: grow, then 75 %, then ellipsis", () =
     expect(tb.client, "the review's 1164 px the banner leaves its name").toBe(1164);
     for (const c of cases()) {
       expect(c.client, c.what).toBeGreaterThan(300);
-      expect(c.size * FIT_FLOOR, `${c.what}: the floor size is at least 24 px`).toBeGreaterThanOrEqual(24);
+      expect(c.size * FIT_FLOOR, `${c.what}: the shrunk size is at least the 30 px text floor (D9, no exemptions)`).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
     }
   });
 

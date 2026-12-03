@@ -9,30 +9,46 @@ import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-cs
 import { BUG_BODY_H, BUG_RULE_H, BUG_TOP, LOCKUP_BOX, LOCKUP_H, clockGoalDesign } from "../clock-goal-design";
 import { BREAK_CARD_BOX, SLOT_LEFT, SLOT_TOP, SPONSOR_SLOTS, TITLE_BANNER_MAX_W } from "../sponsor-slots";
 import { designSheetPaths } from "../../__tests__/_design-sheets";
+import { FIT_FLOOR } from "../../cricket/fit";
 import { CLOCK_GOAL_RULES, pxOf, valueOf } from "./_clock-goal-css";
 
 const TEXT_FLOOR_PX = 30; // spec 2026-10-15 §4.5 (D9): no overlay text below 30 px at 1920x1080 (overlay-gallery.spec.ts:69)
+
+/** [the selector whose size is the FIT form, the selector that declares the one-line ellipsis box]. */
+const FITTED: readonly (readonly [string, string])[] = [
+  [".cg-bc-name", ".cg-bc-name"],
+  [".cg-bc-teams--two .cg-bc-name", ".cg-bc-name"],
+  [".cg-tb-name", ".cg-tb-name"],
+  [".cg-mt-text", ".cg-mt-text"],
+  [".cg-fo-text", ".cg-fo-text"],
+];
 
 describe("the 30 px text floor (D9) over the design's own sheet", () => {
   it("every font-size the sheet declares is px >= the floor, in a form the scan can read (count reported)", () => {
     const below: string[] = [];
     const unparsed: string[] = [];
     let checked = 0;
+    let fitChecked = 0;
     for (const rule of CLOCK_GOAL_RULES) {
       const shorthand = declaredValue(rule, "font");
       if (shorthand !== undefined) unparsed.push(`${rule.selector} { font: ${shorthand} } - unparsed font-size form`);
       const size = declaredValue(rule, "font-size");
       if (size === undefined) continue;
       checked++;
-      // A FIT text (R23): `calc(Npx * var(--cx-fit, 1))` - the UNSHRUNK size is N, the floor the rule reads (the gallery's probe holds `--cx-fit` at 1).
-      const px = /^(\d+(?:\.\d+)?)px$/.exec(size) ?? /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
-      if (!px) {
+      // A FIT text (R23): `calc(Npx * var(--cx-fit, 1))` shrinks to FIT_FLOOR of N (then the ellipsis cuts), so the SHRUNK size - N x FIT_FLOOR - is
+      // the one held to the floor (the whole-branch review's I-1: 33 px and 39 px bases drew 24.75 px and 29.25 px at the floor).
+      const plain = /^(\d+(?:\.\d+)?)px$/.exec(size);
+      const fit = /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
+      if (!plain && !fit) {
         unparsed.push(`${rule.selector} { font-size: ${size} } - unparsed font-size form`);
         continue;
       }
-      if (Number(px[1]) < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size}`);
+      if (fit) fitChecked++;
+      const shown = plain ? Number(plain[1]) : Number(fit![1]) * FIT_FLOOR;
+      if (shown < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size} -> ${shown}`);
     }
-    console.log(`clock-goal.css font-size declarations checked: ${checked}`);
+    console.log(`clock-goal.css font-size declarations checked: ${checked}, of them FIT (held at base x ${FIT_FLOOR}): ${fitChecked}`);
+    expect(fitChecked, "anti-vacuity: every fitted selector's declaration was read at its floor").toBeGreaterThanOrEqual(FITTED.length);
     // G4b added the break card, tracker, timers, match tag and title banner: 12 sizes grew to 31 (measured). A floor, so a later trim of
     // an unused rule does not red this; a sheet that lost its new sections (the scan reading a stale file) does.
     expect(checked, "anti-vacuity: the sheet declares its sizes (31 since G4b)").toBeGreaterThanOrEqual(30);
@@ -143,22 +159,13 @@ describe("the sheet agrees with the design's own boxes (m9)", () => {
 
 // G4b review I-G (R23): the three texts that FIT (grow, then 75 %, then ellipsis) scale through cricket's one mechanism.
 describe("the FIT texts (R23): cricket's own mechanism, scaled through --cx-fit", () => {
-  /** [the selector whose size is the FIT form, the selector that declares the one-line ellipsis box]. */
-  const FITTED: readonly (readonly [string, string])[] = [
-    [".cg-bc-name", ".cg-bc-name"],
-    [".cg-bc-teams--two .cg-bc-name", ".cg-bc-name"],
-    [".cg-tb-name", ".cg-tb-name"],
-    [".cg-mt-text", ".cg-mt-text"],
-    [".cg-fo-text", ".cg-fo-text"],
-  ];
-
-  it("each fitted selector declares its size as calc(N px * var(--cx-fit, 1)), N at or above the 30 px floor; the box is one line with an ellipsis", () => {
+  it("each fitted selector declares its size as calc(N px * var(--cx-fit, 1)), N x FIT_FLOOR at or above the 30 px floor; the box is one line with an ellipsis", () => {
     let checked = 0;
     for (const [selector, box] of FITTED) {
       const size = valueOf(selector, "font-size");
       const m = size === undefined ? null : /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
       expect(m, `${selector}: font-size is the FIT form (got ${String(size)})`).not.toBeNull();
-      expect(Number(m![1]), `${selector}: the unshrunk size`).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
+      expect(Number(m![1]) * FIT_FLOOR, `${selector}: the shrunk size (base x FIT_FLOOR)`).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
       expect(valueOf(box, "white-space"), `${selector}: one line`).toBe("nowrap");
       expect(valueOf(box, "text-overflow"), `${selector}: the ellipsis past 75 %`).toBe("ellipsis");
       expect(valueOf(box, "overflow"), `${selector}: clips its own box`).toBe("hidden");
