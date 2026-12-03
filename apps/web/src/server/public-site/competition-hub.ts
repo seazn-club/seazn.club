@@ -103,7 +103,8 @@ import { compressEntry, inflateEntry } from "./cache-entry";
 import { divisionQualification, qualificationFixtures } from "./division-qualification";
 import { buildLeaderBoards, type LeaderDivisionConsent } from "./leaders";
 import { readLeaderRows } from "./public-leaders";
-import { BRACKET_KINDS, bracketTitleOf, divisionTitle, poolWinnersOf, titleEntrantIds, type BracketTitleRead } from "./champion";
+import { BRACKET_KINDS, bracketTitleOf, divisionTitleRead, poolWinnersOf, titleEntrantIds, type BracketTitleRead } from "./champion";
+import { hubDivisionTitle } from "./hub-division-title";
 import { poolWinnerLines } from "./pool-winners";
 import { describeFormat } from "./describe-format";
 import { stageFormatLines } from "./stage-format-lines";
@@ -853,7 +854,7 @@ export async function loadCompetitionHub(
     }));
 
     const cameraPolicy = onlineCameraPolicy.get(d.id);
-    hubDivisions.push({
+    const hubDivision: HubDivisionT = {
       id: d.id,
       slug: d.slug,
       name: d.name,
@@ -871,7 +872,8 @@ export async function loadCompetitionHub(
       description: d.description ? (await renderProse(d.description)) || null : null,
       suspensions: squads.suspensions,
       ...(cameraPolicy !== undefined ? { onlinePlay: { cameraPolicy } } : {}),
-    });
+    };
+    hubDivisions.push(hubDivision);
     leaderDivisions.push({
       id: d.id,
       slug: d.slug,
@@ -899,6 +901,8 @@ export async function loadCompetitionHub(
     });
     const fixtureById = new Map(fixtures.map((x) => [x.id, x]));
     const forfeitPlayed = await forfeitPlayedById(fixtures, d, module_);
+    // This division's cards start here: the Champions panel's deciding final is read off its own card (round name, forfeit tag).
+    const firstCard = matches.length;
     for (const f of fixtures) {
       // W6 Task 14c fix round 1 (I1): a stored void line is no match, so it is no card (and its link would answer Not found). The namer above still
       // reads it, so every round keeps the name the other public pages give it.
@@ -982,8 +986,22 @@ export async function loadCompetitionHub(
       });
     }
 
-    // W4: a joint title flags BOTH finalists' rows; a vacant one flags nobody (`titleEntrantIds`).
-    const championIds = titleEntrantIds(divisionTitle(stages, fixtures, standings, pools));
+    // ONE derivation of the division's title (`divisionTitleRead`): it flags the champion's table rows below AND is the Overview's Champions panel
+    // (`divisions[].title`, ABSENT until a title is decided). W4: a joint title flags BOTH finalists' rows; a vacant one flags nobody (`titleEntrantIds`).
+    const titleRead = divisionTitleRead(stages, fixtures, standings, pools);
+    const championIds = titleEntrantIds(titleRead);
+    const cardOf = new Map(matches.slice(firstCard).map((m) => [m.fixtureId, m] as const));
+    const title = hubDivisionTitle({
+      read: titleRead,
+      nameOf: (id) => names[id],
+      finalOf: (fixtureId) => {
+        const f = fixtureById.get(fixtureId);
+        if (f === undefined) return undefined;
+        const card = cardOf.get(fixtureId);
+        return { home: f.home_entrant_id, away: f.away_entrant_id, roundLabel: card?.roundLabel ?? null, forfeit: card?.forfeit };
+      },
+    });
+    if (title !== null) hubDivision.title = title;
     // W5 T14b (owner 2026-11-18): a finished multi-pool Groups only division names each pool's winner instead (the champion above is
     // null for it): the Table tab prints one strip per division, as it does for a champion.
     const poolWinnerRead = poolWinnersOf(stages, fixtures, standings, pools);

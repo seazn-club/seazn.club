@@ -176,6 +176,23 @@ const titled = hubDoc({
     }),
   ],
 });
+/**
+ * The Overview's Champions panel (owner ruling 2026-12-02): every row shape it prints - a champion with the beaten finalist,
+ * a walkover final, joint winners, a vacant title, a table champion - beside an undecided division, and a Knockout tab so
+ * the "All brackets" link is reached. Its words span `landing.` (heading, count, link), `title.` (joint, vacant) and
+ * `knockout.` (the champion line); a prefix dropped from the slice would print a raw key here and not in the full render.
+ */
+const championsDoc = hubDoc({
+  divisions: [
+    division("premier", { title: { kind: "champion", name: "Asha Rao", beat: { name: "Hiro Tanaka", round: "Grand final", walkover: false } } }),
+    division("sunday-league", { title: { kind: "joint", names: ["Chloe Martin", "Elena Rossi"] } }),
+    division("masters", { title: { kind: "vacant" } }),
+    division("juniors", { title: { kind: "champion", name: "Ben Okafor", beat: { name: "Dev Patel", round: "Final", walkover: true } } }),
+    division("veterans"),
+  ],
+  matches: [m("c1", "completed", "2026-09-01T10:00:00.000Z", "premier")],
+  knockouts: [knockoutView("cup", "premier", [koRound("main-1", "Final", ["c1"])])],
+});
 /** An abandoned fixture WITH a result line: `MatchCard` swaps the tag for `forfeit.tag.abandoned` client-side. */
 const abandoned = hubDoc({
   matches: [
@@ -261,7 +278,8 @@ const TABS: [string, (d: Dict) => string][] = [
     "Overview",
     (d) =>
       renderToStaticMarkup(<OverviewTab doc={doc} dict={d} locale="en" now={NOW} />) +
-      renderToStaticMarkup(<OverviewTab doc={bare} dict={d} locale="en" now={NOW} />),
+      renderToStaticMarkup(<OverviewTab doc={bare} dict={d} locale="en" now={NOW} />) +
+      renderToStaticMarkup(<OverviewTab doc={championsDoc} dict={d} locale="en" now={NOW} />),
   ],
   [
     "Matches",
@@ -391,6 +409,20 @@ describe("hubDict", () => {
     const a = renderToStaticMarkup(<MatchesTab doc={abandoned} dict={slice} locale="en" now={NOW} />);
     expect(a).toContain(`>${(full as Record<string, string>)["forfeit.tag.abandoned"]}<`);
     expect(a).not.toContain("forfeit.tag.");
+  });
+
+  it("the Champions panel prints the words through the slice, never the raw landing.* / title.* / knockout.* keys (anti-vacuity for the Overview render above)", () => {
+    const h = renderToStaticMarkup(<OverviewTab doc={championsDoc} dict={slice} locale="en" now={NOW} />);
+    const d = full as Record<string, string>;
+    const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+    for (const key of ["landing.champions", "landing.championsAll", "title.joint", "title.vacant", "title.vacantReason"]) {
+      expect(d[key], key).toBeTruthy();
+      expect(h, key).toContain(`>${esc(d[key]!)}<`);
+    }
+    expect(h).toContain(">Beat Hiro Tanaka in the Grand final<");
+    expect(h).toContain(">Won the Final by walkover against Dev Patel<");
+    expect(h).toContain(">4 of 5 decided<");
+    expect(h).not.toMatch(/landing\.champions|title\.(joint|vacant)|knockout\.championLine/);
   });
 
   it("carries EXACTLY the status keys the builder can emit — not the whole `matchCentre.` family", () => {

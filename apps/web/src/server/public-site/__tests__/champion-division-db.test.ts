@@ -134,6 +134,16 @@ describe.skipIf(!HAS_DB)("C16 the division title through the real read", () => {
     // The differential, on the same rows: without the graph (the old rule) the Plate is crowned.
     const flat = detail.stages.map((s) => ({ id: s.id, seq: s.seq, kind: s.kind, status: s.status }));
     expect(divisionTitle(flat, detail.fixtures, detail.standings, detail.pools)).toEqual({ kind: "champion", champion: plateWinner });
+
+    // The hub's Champions panel (`divisions[].title`) is the DIVISION's title, not either bracket's: a Cup + Plate division shows the CUP's
+    // champion even though the Knockout tab carries a banner for each stage (the Plate's own is the second view).
+    const doc = (await loadCompetitionHub(r.orgSlug, r.compSlug))!;
+    expect(doc.knockouts.map((k) => k.title?.kind), "premise: both brackets are titled on the Knockout tab").toEqual(["champion", "champion"]);
+    const nameOf = async (id: string) => (await sql<{ n: string }[]>`select display_name as n from entrants where id = ${id}`)[0]!.n;
+    const panel = doc.divisions[0]!.title;
+    expect(panel?.kind).toBe("champion");
+    expect(panel && panel.kind === "champion" ? panel.name : null, "the Cup's winner").toBe(await nameOf(mainWinner));
+    expect(panel && panel.kind === "champion" ? panel.name : null, "never the Plate's winner").not.toBe(await nameOf(plateWinner));
   });
 
   it("the positive pair: a plain knockout is its own title, and league → knockout titles the knockout", async () => {
@@ -142,7 +152,13 @@ describe.skipIf(!HAS_DB)("C16 the division title through the real read", () => {
       const r = await rig(key);
       const last = r.stageIds[r.stageIds.length - 1]!;
       const winner = r.entrantIds[4]!;
-      await decideFinal(last, winner, r.entrantIds[5]!, r.stageIds[0]);
+      const finalId = await decideFinal(last, winner, r.entrantIds[5]!, r.stageIds[0]);
+      // The Overview's Champions panel (`divisions[].title`): the winner by NAME, whichever stage fed the knockout. This rig writes the
+      // final's OUTCOME onto a cloned row whose seats are not the winner's (a real final seats its winner), so the panel names the champion
+      // and drops the "Beat X" line - the line is never guessed from a seat that does not hold the champion.
+      const hub = (await loadCompetitionHub(r.orgSlug, r.compSlug))!;
+      expect(hub.matches.some((m) => m.fixtureId === finalId), `${key}: premise - the decided final is a card on the hub`).toBe(true);
+      expect(hub.divisions.map((d) => d.title), key).toEqual([{ kind: "champion", name: "P5" }]);
       const detail = (await getPublicDivision(r.orgSlug, r.compSlug, r.divSlug))!;
       expect(decisiveStageOf(detail.stages)!.id, key).toBe(last);
       expect(divisionTitle(detail.stages, detail.fixtures, detail.standings, detail.pools), key).toEqual({ kind: "champion", champion: winner });
@@ -195,6 +211,8 @@ describe.skipIf(!HAS_DB)("C16 the division title through the real read", () => {
     expect(doc.knockouts).toHaveLength(1);
     expect(doc.knockouts[0]!.title).toEqual({ kind: "vacant" });
     expect(doc.knockouts[0]!.championFixtureId).toBe(final!.id);
+    // The Overview's Champions panel reads the DIVISION's title: the same vacant answer, with no name on it.
+    expect(doc.divisions.map((d) => d.title)).toEqual([{ kind: "vacant" }]);
     // A vacant title flags nobody on the page's rule either.
     const detail = (await getPublicDivision(r.orgSlug, r.compSlug, r.divSlug))!;
     expect(divisionTitle(detail.stages, detail.fixtures, detail.standings, detail.pools)).toEqual({ kind: "vacant" });

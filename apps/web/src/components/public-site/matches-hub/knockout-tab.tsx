@@ -40,6 +40,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EntityLogo } from "@/components/ui/entity-logo";
 import type { Dict as PublicDict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { finalUnplayed } from "@/lib/matches-hub";
 import type {
   CompetitionHubDocT,
   HubMatchT,
@@ -70,12 +71,6 @@ export interface KnockoutTabProps {
  *  rather than imported: every client import of `@/server/public-site/*` is
  *  `import type`, so a value cannot cross that boundary. */
 const THIRD_PLACE_KEY = "third-place";
-
-/** W2b Task 13, Loop R M-10: a final won by a forfeit with NOTHING played before it was not "beaten" in — the
- *  producer's `HubMatch.forfeit.played`, the engine's one "played" reader over the final's ledger, never the kind (a
- *  disqualification after a bare Start is a walkover, ruling 115; one after play is not). Only an explicit `false`
- *  claims the walkover line: unknown makes no claim, and the final's tag beside the plain line says what it was. */
-const finalUnplayed = (match: Pick<HubMatchT, "forfeit">): boolean => match.forfeit?.played === false;
 
 /** A round-0 cell in the Draw, in px; round k is this times 2^k, so every node
  *  sits centred between the two that feed it. */

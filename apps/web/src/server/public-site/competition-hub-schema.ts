@@ -106,6 +106,25 @@ export const HubMember = z.object({
   suspendedRemaining: z.number().int().nullable(),
 });
 
+/** Hub Champions panel (owner 2026-12-02, Option A): what a DIVISION's deciding stage crowned, names already resolved in the org's language
+ *  and already masked (`getPublicDivision`'s entrants). Three shapes, the division banner's own: ONE champion, JOINT winners, a VACANT title.
+ *
+ *  A bracket's champion may carry `beat` - the beaten finalist and the round, for the line "Beat X in the Grand final" - and `walkover`
+ *  says that final was never played (the Knockout banner's own predicate, `finalUnplayed`), so the line reads "Won the Final by walkover
+ *  against X". A TABLE's champion has no final, so no `beat`; so does a champion whose final's seats or round name cannot be read. There is
+ *  NO places field: a shared place ("5th, shared") is not on the hub. Not `knockouts[].title`: that is one title per bracket STAGE (a Plate has
+ *  its own); this is per division and is the Cup's (`decisiveStageOf`). */
+export const HubDivisionTitle = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("champion"),
+    name: z.string().min(1),
+    beat: z.object({ name: z.string().min(1), round: z.string().min(1), walkover: z.boolean() }).optional(),
+  }),
+  z.object({ kind: z.literal("joint"), names: z.tuple([z.string().min(1), z.string().min(1)]) }),
+  z.object({ kind: z.literal("vacant") }),
+]);
+export type HubDivisionTitleT = z.infer<typeof HubDivisionTitle>;
+
 export const HubDivision = z.object({
   id: z.string(),
   slug: z.string(),
@@ -153,6 +172,9 @@ export const HubDivision = z.object({
    *  player signs up to - the registration panel's own `online_play`/`camera_policy` for this division. ABSENT when the
    *  division is not online (or has no registration panel), and optional for `description`'s cached-document reason. */
   onlinePlay: z.object({ cameraPolicy: z.enum(CAMERA_POLICIES) }).optional(),
+  /** Hub Champions panel: what this division's deciding stage crowned, ABSENT until a title is decided (never null). OPTIONAL for
+   *  `description`'s reason above: a document cached before the field existed reads as "no title decided". */
+  title: HubDivisionTitle.optional(),
 });
 
 export const HubMatch = z.object({

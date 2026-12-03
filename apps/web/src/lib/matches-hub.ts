@@ -12,6 +12,13 @@
 
 // ------------------------------------------------------------------ buckets
 
+/** W2b Task 13, Loop R M-10: a final won by a forfeit with NOTHING played before it was not "beaten" in - the producer's
+ *  `HubMatch.forfeit.played`, the engine's one "played" reader over the final's ledger, never the kind (a disqualification after a bare
+ *  Start is a walkover, ruling 115; one after play is not). Only an explicit `false` claims the walkover line: unknown makes no claim,
+ *  and the final's tag beside the plain line says what it was. THE one spelling of it: the Knockout tab's champion banner reads it
+ *  client-side and the Overview's Champions panel (`hub-division-title.ts`) reads it server-side, so the two lines agree. */
+export const finalUnplayed = (match: { forfeit?: { played?: boolean } | null }): boolean => match.forfeit?.played === false;
+
 /** The three lists the Matches hub can show, as a VALUE so an enumeration test
  *  can cross-product over the domain instead of hand-typing it (the same shape
  *  `DIVISION_PHASES` uses in `division-phase.ts`). It is declared here rather

@@ -86,6 +86,11 @@ export async function hubKnockoutSuite(): Promise<void> {
     semiWrites.length === 2 && semiWrites.every((s) => s < 300),
   );
 
+  // Hub Champions panel (owner ruling 2026-12-02): a division's decided title, with the names resolved server-side.
+  type HubTitle =
+    | { kind: "champion"; name: string; beat?: { name: string; round: string; walkover: boolean } }
+    | { kind: "joint"; names: [string, string] }
+    | { kind: "vacant" };
   type HubOut = {
     tabs: string[];
     knockouts: {
@@ -93,6 +98,7 @@ export async function hubKnockoutSuite(): Promise<void> {
       championFixtureId: string | null;
     }[];
     matches: { fixtureId: string }[];
+    divisions: { slug: string; title?: HubTitle }[];
   };
   const hubPath = `/api/v1/public/orgs/${orgSlug}/competitions/${compRow.slug}/hub`;
   const midRes = await v1(newSession(), hubPath);
@@ -115,6 +121,15 @@ export async function hubKnockoutSuite(): Promise<void> {
   check(
     "hub knockout: no champion while the final is unplayed",
     mid?.knockouts?.[0]?.championFixtureId === null,
+  );
+  check(
+    "hub champions: no `title` key on the division while its final is unplayed (absent, not null)",
+    mid?.divisions?.length === 1 && !("title" in (mid.divisions[0] as object)),
+  );
+  const midPage = await html(newSession(), `/live/${orgSlug}/${compRow.slug}`);
+  check(
+    "hub champions: the Overview has no Champions panel while no title is decided",
+    midPage.status === 200 && !midPage.body.includes(`data-testid="mh-champions"`),
   );
 
   // The final's slots fill from the semi-final winners; bounded wait, never a
@@ -213,6 +228,50 @@ export async function hubKnockoutSuite(): Promise<void> {
     "hub knockout: after the final is scored, `championFixtureId` equals the final's id",
     done?.knockouts?.[0]?.championFixtureId === finalId &&
       done?.knockouts?.[0]?.rounds?.[1]?.fixtureIds?.[0] === finalId,
+  );
+
+  // Hub Champions panel: the decided final's winner and the beaten finalist, by NAME, from the real API and then on the
+  // real page. The score is p1 2 : 1 p2, so the HOME side of the final is the champion - read from the rows the organiser
+  // can see, never from the hub's own answer.
+  const koFinal = (await fixtures()).find((f) => f.id === finalId);
+  const koEntrants =
+    v1data<{ id: string; display_name: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/entrants`)) ?? [];
+  const nameById = new Map(koEntrants.map((e) => [e.id, e.display_name] as const));
+  const wantChampion = nameById.get(koFinal?.home_entrant_id ?? "");
+  const wantBeaten = nameById.get(koFinal?.away_entrant_id ?? "");
+  const divTitle = done?.divisions?.find((d) => d.slug === v1data<{ slug: string }>(div).slug)?.title;
+  check(
+    "hub champions: after the final, the division's title is the champion's NAME with the beaten finalist and the final's round",
+    wantChampion !== undefined &&
+      wantBeaten !== undefined &&
+      divTitle?.kind === "champion" &&
+      divTitle.name === wantChampion &&
+      divTitle.beat?.name === wantBeaten &&
+      divTitle.beat.walkover === false &&
+      (divTitle.beat.round ?? "") !== "",
+  );
+  check(
+    "hub champions: the title carries names, never an entrant id",
+    !/[0-9a-f]{8}-[0-9a-f]{4}-/.test(JSON.stringify(divTitle ?? {})),
+  );
+  // The page is ISR (revalidate 30) behind a tag the write retires; bounded wait, and say how many stale loads it took.
+  const champPage = `/live/${orgSlug}/${compRow.slug}`;
+  let champHub = await html(newSession(), champPage);
+  let champStale = 0;
+  for (let tries = 0; tries < 20 && !champHub.body.includes(`data-testid="mh-champions"`); tries++) {
+    champStale++;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    champHub = await html(newSession(), champPage);
+  }
+  const rowAt = champHub.body.indexOf(`data-testid="mh-champions-row-${v1data<{ slug: string }>(div).slug}"`);
+  const rowText = rowAt < 0 ? "" : champHub.body.slice(rowAt, champHub.body.indexOf("</li>", rowAt)).replace(/<[^>]*>/g, " ");
+  check(
+    `hub champions: the Overview prints the Champions panel with the champion's name in the division's row (${champStale} stale load(s) first)`,
+    champHub.status === 200 &&
+      wantChampion !== undefined &&
+      wantBeaten !== undefined &&
+      rowText.includes(wantChampion) &&
+      rowText.includes(wantBeaten),
   );
 
   // V416 — `show_seeds`. This division was seeded 1..4 in the order the names

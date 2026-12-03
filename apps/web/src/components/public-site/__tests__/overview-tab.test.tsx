@@ -42,14 +42,19 @@ import fr from "@/dictionaries/fr/public.json";
 import nl from "@/dictionaries/nl/public.json";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import type { LandingStatus } from "@/lib/matches-hub";
-import type { CompetitionHubDocT } from "@/server/public-site/competition-hub-schema";
+import type {
+  CompetitionHubDocT,
+  HubDivisionT,
+  HubDivisionTitleT,
+} from "@/server/public-site/competition-hub-schema";
+import { decidedDivisions } from "../matches-hub/champions-panel";
 import {
   OverviewTab,
   nextUpMatches,
   overviewPlan,
   type OverviewSection,
 } from "../matches-hub/overview-tab";
-import { division, hubDoc, info, m, tableRow, tableView } from "./hub-fixtures";
+import { division, hubDoc, info, knockoutView, koRound, m, tableRow, tableView } from "./hub-fixtures";
 
 const dict = en as Dict;
 
@@ -492,12 +497,14 @@ describe("OverviewTab — the ladder decides the ORDER, and the order alone", ()
     expect(orderOf({ kind: "live", n: 1 })).toEqual([
       "live",
       "next",
+      "champions",
       "tables",
       "register",
       "description",
     ]);
     expect(orderOf({ kind: "next", at: "2026-09-05T13:00:00.000Z", tz: "Europe/London" })).toEqual([
       "next",
+      "champions",
       "tables",
       "register",
       "description",
@@ -507,16 +514,22 @@ describe("OverviewTab — the ladder decides the ORDER, and the order alone", ()
     // move the other.
     expect(orderOf({ kind: "match_day" })).toEqual([
       "next",
+      "champions",
       "tables",
       "register",
       "description",
     ]);
+    // Champions LEAD where nothing live can precede them (owner ruling 2026-12-02).
     expect(orderOf({ kind: "finished" })).toEqual([
+      "champions",
       "tables",
       "register",
       "description",
     ]);
+    // `dates` carries them (a competition whose fixtures are not all played can still have a decided
+    // division) and leads with them; `empty` cannot (no division, so no title) and does not list them.
     expect(orderOf({ kind: "dates", startsOn: null, endsOn: null })).toEqual([
+      "champions",
       "register",
       "description",
     ]);
@@ -704,6 +717,7 @@ describe("OverviewTab — a waiting side in Next up wraps at every width (review
     );
   const side = (entrantId: string, name: string) => ({ entrantId, name, short: "", colour: null, badgeUrl: null });
   const labels = ["Winner of Quarter-finals, match 2", "Winner of Quarter-finals, match 3"] as const;
+  // A table is in the document ON PURPOSE: the split needs a section in BOTH columns, and the defect was measured in the narrow split main column.
   const doc = hubDoc({
     matches: [
       m("sf1", "upcoming", "2026-09-05T15:00:00.000Z", "premier", {
@@ -713,6 +727,7 @@ describe("OverviewTab — a waiting side in Next up wraps at every width (review
         header: { sides: [side("", labels[1]), side("e2", "Dev")] },
       }),
     ],
+    tables: [tableView("t8-s1-overall", "premier")],
   });
   /** One name span's class tokens, found by its whole title and text inside one card. */
   const nameTokens = (card: string, name: string): string[] => {
@@ -1436,5 +1451,340 @@ describe("OverviewTab — one DOM, branched", () => {
     for (const id of ids) {
       expect(classesOf(h, `mh-sec-${id}`), `section ${id}`).toContain("min-w-0");
     }
+  });
+});
+
+// ------------------------------------------------------------------ champions
+//
+// Owner ruling 2026-12-02, Option A: a dark "Champions" panel, one row per DECIDED division, after the live rail and
+// next-up and FIRST once the competition is Finished. The ladder's rule applies to it as to every section: absent
+// until there is something to say, and "something to say" is `divisions[].title` - a field the hub emits only once a
+// division's deciding stage has crowned (or left vacant, or shared) its title. Whether that field is RIGHT (an owed
+// double-elimination reset, a withdrawn finalist, a void reset) is the producer's job and is pinned against real rows
+// in `server/public-site/__tests__/hub-division-title-db.test.ts`; what this block pins is what the Overview does
+// with it. `renderToStaticMarkup` is markup, not paint: widths and wrapping are read as class tokens, and the real
+// picture is the 1280/768/320 capture.
+describe("OverviewTab — the Champions panel", () => {
+  const CHAMPION: HubDivisionTitleT = {
+    kind: "champion",
+    name: "Asha Rao",
+    beat: { name: "Hiro Tanaka", round: "Grand final", walkover: false },
+  };
+  const WALKOVER: HubDivisionTitleT = {
+    kind: "champion",
+    name: "Ben Okafor",
+    beat: { name: "Dev Patel", round: "Final", walkover: true },
+  };
+  const JOINT: HubDivisionTitleT = { kind: "joint", names: ["Chloe Martin", "Elena Rossi"] };
+  const VACANT: HubDivisionTitleT = { kind: "vacant" };
+  /** A league's rank 1: a name and no final, so no `beat`. */
+  const TABLE: HubDivisionTitleT = { kind: "champion", name: "Riverside FC" };
+
+  const open = info({ startsOn: "2026-09-01", endsOn: "2026-09-20", registrationOpen: true });
+  const preview = tableView("t8-s1-overall", "premier");
+  const SLOTS: RenderOver = { descriptionSlot: <p>ABOUT THIS CUP</p> };
+
+  /** The tab's text in one string, entities decoded - a row compares like with like. */
+  const textOf = (html: string): string =>
+    html
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&#x27;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  /** One row's markup, from its testid to the first `</li>`. No row nests a list. */
+  const rowHtml = (h: string, slug: string): string => {
+    const at = h.indexOf(`data-testid="mh-champions-row-${slug}"`);
+    expect(at, `the ${slug} row is in the markup`).toBeGreaterThan(-1);
+    return h.slice(h.lastIndexOf("<", at), h.indexOf("</li>", at));
+  };
+  const rowSlugs = (h: string): string[] =>
+    [...h.matchAll(/data-testid="mh-champions-row-([a-z0-9-]+)"/g)].map(([, slug]) => slug!);
+
+  /**
+   * One document per rung of the landing ladder, every one carrying the same divisions and the same table, register and
+   * description, so that what differs between two renders is the rung and the title - nothing else.
+   */
+  const docAt = (kind: LandingStatus["kind"], divisions: HubDivisionT[]): CompetitionHubDocT => {
+    const base = { divisions, tables: [preview], info: open };
+    switch (kind) {
+      case "live":
+        return hubDoc({
+          ...base,
+          matches: [
+            m("l1", "live", "2026-09-05T11:00:00.000Z", "premier"),
+            m("u1", "upcoming", "2026-09-05T18:00:00.000Z", "premier"),
+          ],
+        });
+      case "next":
+        return hubDoc({ ...base, matches: [m("u1", "upcoming", "2026-09-05T14:00:00.000Z", "premier")] });
+      case "match_day":
+        return hubDoc({ ...base, matches: [m("u1", "upcoming", "2026-09-05T09:00:00.000Z", "premier")] });
+      case "finished":
+        return hubDoc({ ...base, matches: [m("c1", "completed", "2026-09-01T10:00:00.000Z", "premier")] });
+      case "dates":
+        return hubDoc({ ...base });
+      case "empty":
+        return hubDoc({ ...base, divisions: [] });
+      default: {
+        const never: never = kind;
+        throw new Error(`docAt: unhandled rung ${String(never)}`);
+      }
+    }
+  };
+  /** Which rung a rendered tab is on - read off the markup, so a document that did not reach its rung is a failure. */
+  const rungOf = (h: string): string =>
+    h.includes(`data-testid="mh-live-now"`) ? "live" : (tagOf(h, "mh-status").match(/data-kind="([a-z_]+)"/)?.[1] ?? "none");
+
+  const RUNGS = ["live", "next", "match_day", "finished", "dates", "empty"] as const satisfies readonly LandingStatus["kind"][];
+  const plainDivisions = [division("premier"), division("masters")];
+  const titledDivisions = [division("premier", { title: CHAMPION }), division("masters")];
+
+  it("EMPTY first: with no title anywhere the panel does not exist on ANY rung - an absent section, not an empty shell", () => {
+    let checked = 0;
+    for (const kind of RUNGS) {
+      const h = render(docAt(kind, kind === "empty" ? [] : plainDivisions), SLOTS);
+      expect(rungOf(h), `premise: the document reads the ${kind} rung`).toBe(kind);
+      expect(sections(h), kind).not.toContain("champions");
+      expect(h, kind).not.toContain(`data-testid="mh-champions"`);
+      checked++;
+    }
+    expect(checked, "rungs checked").toBe(RUNGS.length);
+  });
+
+  it("a document cached BEFORE the field existed (no `title` on any division) reads as no title", () => {
+    // Optional on the wire so an older cached document still parses; the panel must treat absent as "not decided".
+    const old = docAt("finished", plainDivisions);
+    expect(old.divisions.every((d) => !("title" in d)), "premise: no division carries the key").toBe(true);
+    expect(old.divisions.length, "premise: a division list to look at").toBeGreaterThan(0);
+    expect(sections(render(old, SLOTS))).toEqual(["tables", "register", "description"]);
+  });
+
+  it("present once a title is decided - and WHERE it sits is the ladder's: after next-up, first on finished, first on dates", () => {
+    const want: Record<(typeof RUNGS)[number], OverviewSection[]> = {
+      live: ["live", "next", "champions", "tables", "register", "description"],
+      next: ["next", "champions", "tables", "register", "description"],
+      match_day: ["next", "champions", "tables", "register", "description"],
+      finished: ["champions", "tables", "register", "description"],
+      dates: ["champions", "register", "description"],
+      // No division, so no title: the one rung the panel cannot appear on, whatever else the document carries.
+      empty: ["register", "description"],
+    };
+    let checked = 0;
+    for (const kind of RUNGS) {
+      const h = render(docAt(kind, kind === "empty" ? [] : titledDivisions), SLOTS);
+      expect(rungOf(h), `premise: the document reads the ${kind} rung`).toBe(kind);
+      expect(sections(h), kind).toEqual(want[kind]);
+      checked++;
+    }
+    expect(checked, "rungs checked").toBe(RUNGS.length);
+  });
+
+  it("the SAME document with and without the title differs by exactly the panel, on every rung it can appear on", () => {
+    // The pair that separates "the panel is positioned" from "the document happened to carry a section": removing
+    // the title removes `champions` and moves nothing else, and the order values stay 1..n over what shows.
+    let checked = 0;
+    for (const kind of RUNGS.filter((k) => k !== "empty")) {
+      const without = ladder(render(docAt(kind, plainDivisions), SLOTS));
+      const withTitle = ladder(render(docAt(kind, titledDivisions), SLOTS));
+      expect(withTitle.map(([id]) => id).filter((id) => id !== "champions"), kind).toEqual(without.map(([id]) => id));
+      expect(withTitle.length, kind).toBe(without.length + 1);
+      expect(withTitle.map(([, n]) => n), kind).toEqual(withTitle.map((_, i) => i + 1));
+      checked++;
+    }
+    expect(checked, "rungs compared").toBe(5);
+  });
+
+  it("a finished competition with a title SPLITS: the panel is main-column content, so the side rail is not stranded beside one word", () => {
+    // `mainHasSections` was false on a finished competition with no description (a 24px-tall main column holding
+    // "Finished"). Champions are main-column content, so the same document with a title is split - and the panel is
+    // read inside the MAIN wrapper, not the side one.
+    const noTitle = render(docAt("finished", plainDivisions));
+    expect(tagOf(noTitle, "mh-overview")).toContain(`data-split="false"`);
+    const h = render(docAt("finished", titledDivisions));
+    expect(tagOf(h, "mh-overview")).toContain(`data-split="true"`);
+    const main = h.indexOf(`data-testid="mh-overview-main"`);
+    const side = h.indexOf(`data-testid="mh-overview-side"`);
+    const panel = h.indexOf(`data-testid="mh-sec-champions"`);
+    expect(main).toBeGreaterThan(-1);
+    expect(panel).toBeGreaterThan(main);
+    expect(panel).toBeLessThan(side);
+    expect(h.indexOf(`data-testid="mh-sec-tables"`), "the tables stay in the side rail").toBeGreaterThan(side);
+  });
+
+  it("the 20rem column exists only when BOTH columns hold a section - empty first, then rail-only, main-only (the panel alone is FULL width) and both", () => {
+    const RAIL_CLASS = "lg:grid-cols-[minmax(0,1fr)_20rem]";
+    const cases: [string, CompetitionHubDocT, OverviewSection[], boolean][] = [
+      // [what it is, the document, the sections it shows, whether it splits]
+      ["nothing in either column", { ...docAt("empty", []), info: info({ registrationOpen: false }) }, [], false],
+      // registration is closed in the three below too, so the only rail section is the table
+      ["the rail alone (a finished table, no title)", { ...docAt("finished", plainDivisions), info: info() }, ["tables"], false],
+      ["the Champions panel alone: no table to put beside it", { ...docAt("finished", titledDivisions), tables: [], info: info() }, ["champions"], false],
+      ["the panel and a table", { ...docAt("finished", titledDivisions), info: info() }, ["champions", "tables"], true],
+    ];
+    let checked = 0;
+    for (const [label, doc, shown, splits] of cases) {
+      const h = render(doc); // no register / description slot: they would put a section in a column the case is about to say is empty
+      expect(sections(h), `${label}: premise - the sections it shows`).toEqual(shown);
+      expect(tagOf(h, "mh-overview"), label).toContain(`data-split="${splits}"`);
+      expect(classesOf(h, "mh-overview").includes(RAIL_CLASS), `${label}: the 20rem column class`).toBe(splits);
+      checked++;
+    }
+    expect(checked, "cases checked").toBe(4);
+  });
+
+  it("the three row shapes, each pinned WHOLE (a row's text is its division, then the winner line - nothing else)", () => {
+    const divisions = [
+      division("mens", { name: "Men's singles", title: CHAMPION }),
+      division("womens", { name: "Women's singles", title: JOINT }),
+      division("mixed", { name: "Mixed doubles", title: VACANT }),
+      division("u19", { name: "Under 19", title: WALKOVER }),
+      division("league", { name: "Sunday league", title: TABLE }),
+      division("veterans", { name: "Veterans" }),
+    ];
+    const h = render(docAt("finished", divisions));
+    // Division order, the undecided one dropped - not alphabetical, not title kind.
+    expect(rowSlugs(h)).toEqual(["mens", "womens", "mixed", "u19", "league"]);
+    expect(textOf(rowHtml(h, "mens"))).toBe("Men's singles Asha Rao Beat Hiro Tanaka in the Grand final");
+    expect(textOf(rowHtml(h, "womens"))).toBe("Women's singles Joint winners Chloe Martin and Elena Rossi");
+    // Vacant: a muted tag and the reason - no trophy, no names.
+    expect(textOf(rowHtml(h, "mixed"))).toBe("Mixed doubles Title vacant Both finalists withdrew");
+    // A final nobody played says so, and does not claim a result ("Beat X").
+    expect(textOf(rowHtml(h, "u19"))).toBe("Under 19 Ben Okafor Won the Final by walkover against Dev Patel");
+    expect(textOf(rowHtml(h, "u19"))).not.toContain("Beat");
+    // A table champion has no final: the name and nothing under it (an empty line is not information).
+    expect(textOf(rowHtml(h, "league"))).toBe("Sunday league Riverside FC");
+    // The kind is on the row, for the e2e and for a reader of the markup.
+    expect(tagOf(h, "mh-champions-row-womens")).toContain(`data-kind="joint"`);
+    expect(tagOf(h, "mh-champions-row-mixed")).toContain(`data-kind="vacant"`);
+    expect(tagOf(h, "mh-champions-row-mens")).toContain(`data-kind="champion"`);
+    // The vacant row names nobody: no name from any other row leaks into it.
+    for (const who of ["Asha Rao", "Chloe Martin", "Ben Okafor", "Riverside FC"]) {
+      expect(rowHtml(h, "mixed"), who).not.toContain(who);
+    }
+    // One trophy for the whole panel, never one per row.
+    expect(h.match(/🏆/g)?.length, "trophies").toBe(1);
+  });
+
+  it("the count: 'n of m' where m is EVERY division and n the decided ones - singular and plural forms", () => {
+    const one = render(docAt("finished", [division("a", { title: CHAMPION }), division("b"), division("c"), division("d"), division("e")]));
+    expect(textOf(tagOf(one, "mh-champions-count") + one.slice(one.indexOf(`data-testid="mh-champions-count"`), one.indexOf("</p>", one.indexOf(`data-testid="mh-champions-count"`))))).toContain("1 of 5 decided");
+    const four = render(
+      docAt("finished", [
+        division("a", { title: CHAMPION }),
+        division("b", { title: JOINT }),
+        division("c", { title: VACANT }),
+        division("d", { title: TABLE }),
+        division("e"),
+      ]),
+    );
+    const countText = (h: string) => {
+      const at = h.indexOf(`data-testid="mh-champions-count"`);
+      return textOf(h.slice(at, h.indexOf("</p>", at)).replace(/^[^>]*>/, ""));
+    };
+    expect(countText(one)).toBe("1 of 5 decided");
+    expect(countText(four)).toBe("4 of 5 decided");
+    // The row count agrees with the number printed (the number is not decoration).
+    expect(rowSlugs(four).length).toBe(4);
+    expect(rowSlugs(one).length).toBe(1);
+  });
+
+  it("'All brackets' goes to the Knockout tab with a plain anchor - and exists only when the competition HAS that tab", () => {
+    const koView = knockoutView("cup", "premier", [koRound("main-1", "Final", ["f1"])]);
+    const withTab = render(hubDoc({ divisions: titledDivisions, knockouts: [koView], matches: [m("f1", "completed", "2026-09-01T10:00:00.000Z", "premier")] }));
+    const link = tagOf(withTab, "mh-champions-all");
+    // Not `next/link`: a soft navigation would change the URL and leave the Overview showing (the tab is read from
+    // `?tab=` on arrival only). A plain `<a>` reloads the document, which re-reads it.
+    expect(link.startsWith("<a ")).toBe(true);
+    expect(link).toContain(`href="?tab=knockout"`);
+    expect(classesOf(withTab, "mh-champions-all")).toContain("min-h-11");
+    // A league-only competition has no Knockout tab: the link is absent, not dead.
+    const leagueOnly = render(docAt("finished", [division("premier", { title: TABLE })]));
+    expect(rowSlugs(leagueOnly)).toEqual(["premier"]);
+    expect(leagueOnly).not.toContain(`data-testid="mh-champions-all"`);
+  });
+
+  it("a long unbroken name WRAPS - the markup carries the wrap tokens on every cell that can hold one, with min-w-0 down the chain", () => {
+    const long = "Alexandra Montgomery-Featherstonehaugh";
+    const h = render(
+      docAt("finished", [
+        division("a", { name: "Veterans over fifty-five singles", title: { kind: "champion", name: long, beat: { name: "Maximilian Wolfeschlegelsteinhausenbergerdorff", round: "Grand final", walkover: false } } }),
+        division("b", { title: { kind: "joint", names: [long, "Maximilian Wolfeschlegelsteinhausenbergerdorff"] } }),
+      ]),
+    );
+    expect(h).toContain(long);
+    expect(classesOf(h, "mh-champions")).toContain("min-w-0");
+    expect(classesOf(h, "mh-sec-champions")).toContain("min-w-0");
+    // Division + name + the line under it for a champion; division + the pair's names for a joint title. The short
+    // gold tag above a joint pair is a fixed word, not a name, and does not need the token.
+    const WRAPPING = { a: 3, b: 2 };
+    for (const slug of ["a", "b"] as const) {
+      const row = rowHtml(h, slug);
+      expect(tagOf(row, `mh-champions-row-${slug}`)).toContain("min-w-0");
+      // Never an ellipsis over a winner.
+      expect(row.match(/\[overflow-wrap:anywhere\]/g)?.length, `${slug}: wrapping cells`).toBe(WRAPPING[slug]);
+      expect(row, slug).not.toContain("truncate");
+    }
+  });
+
+  it("the list is a NAMED list: role, label and heading all present and pointing at one another", () => {
+    const h = render(docAt("finished", titledDivisions));
+    expect(h).toMatch(/<h2 id="mh-champions-label"/);
+    const ul = h.slice(h.lastIndexOf("<ul", h.indexOf(`aria-labelledby="mh-champions-label"`)), h.indexOf(">", h.indexOf(`aria-labelledby="mh-champions-label"`)) + 1);
+    expect(ul).toContain(`role="list"`);
+    expect(textOf(h.slice(h.indexOf(`id="mh-champions-label"`), h.indexOf("</h2>", h.indexOf(`id="mh-champions-label"`))))).toContain(en["landing.champions"]);
+  });
+
+  it("all four locales: the heading, the count and the joint/vacant words come from the DICTIONARY - none raw, and the plural forms differ where the language says so", () => {
+    const divisions = [
+      division("a", { title: CHAMPION }),
+      division("b", { title: JOINT }),
+      division("c", { title: VACANT }),
+      division("d"),
+    ];
+    const doc = hubDoc({ divisions, knockouts: [knockoutView("cup", "a", [koRound("main-1", "Final", ["f1"])])], matches: [m("f1", "completed", "2026-09-01T10:00:00.000Z", "a")] });
+    const dicts: Record<Locale, Dict> = { en: en as Dict, es: es as Dict, fr: fr as Dict, nl: nl as Dict };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const d = dicts[locale];
+      const h = render(doc, { dict: d, locale });
+      const text = textOf(h);
+      expect(h, locale).not.toMatch(/landing\.champions|title\.joint|title\.vacant|knockout\.championLine/);
+      expect(text, locale).toContain(d["landing.champions"]!);
+      expect(text, locale).toContain(d["landing.championsAll"]!);
+      expect(text, locale).toContain(d["title.joint"]!);
+      expect(text, locale).toContain(d["title.vacant"]!);
+      expect(text, locale).toContain((d["landing.championsDecided.other"] as string).replace("{count}", "3").replace("{total}", "4"));
+      if (locale !== "en") {
+        expect(d["landing.championsAll"], locale).not.toBe(en["landing.championsAll"]);
+        expect(d["landing.championsDecided.other"], locale).not.toBe(en["landing.championsDecided.other"]);
+        expect(d["title.vacant"], locale).not.toBe(en["title.vacant"]);
+      }
+      checked++;
+    }
+    expect(checked, "locales checked").toBe(4);
+    // French and Spanish AGREE the participle with the count: 1 decided is not 3 decided.
+    for (const locale of ["es", "fr"] as const) {
+      expect(dicts[locale]["landing.championsDecided.one"], locale).not.toBe(dicts[locale]["landing.championsDecided.other"]);
+    }
+  });
+
+  it("decidedDivisions: the empty list first, division order kept, undecided dropped", () => {
+    expect(decidedDivisions([])).toEqual([]);
+    expect(decidedDivisions([division("a"), division("b")])).toEqual([]);
+    const a = division("a", { title: TABLE });
+    const b = division("b");
+    const c = division("c", { title: VACANT });
+    expect(decidedDivisions([c, b, a]).map((d) => d.slug)).toEqual(["c", "a"]);
+    expect(decidedDivisions([a, b, c]).map((d) => d.slug)).toEqual(["a", "c"]);
+  });
+
+  it("a second render of the same document is identical, and the Champions panel still leads the finished rung", () => {
+    const doc = docAt("finished", titledDivisions);
+    expect(render(doc, SLOTS)).toBe(render(doc, SLOTS));
+    expect(sections(render(doc, SLOTS))[0]).toBe("champions");
   });
 });

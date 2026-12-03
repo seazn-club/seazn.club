@@ -6,6 +6,15 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-03",
+    title: "The public hub names each division's champion",
+    lines: [
+      "New, optional: title on each entry of data.divisions[] in GET /public/orgs/{orgSlug}/competitions/{slug}/hub. It is present only once the division's deciding stage has crowned its title, and absent before (never null): { kind: \"champion\", name, beat? } where beat is { name, round, walkover } for a knockout final (the beaten finalist, the final's round name, and whether the final was won by a walkover) and absent for a table champion; { kind: \"joint\", names: [first, second] } for joint winners; { kind: \"vacant\" } when both finalists withdrew. Names are the entrants' public display names, never ids.",
+      "It is the division's title, not a bracket's: a Cup and Plate division carries the Cup's champion. A double elimination whose grand-final reset is still owed carries none. data.knockouts[].title is unchanged.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-02",
     title: "A double elimination refuses thirdPlace",
     lines: [
