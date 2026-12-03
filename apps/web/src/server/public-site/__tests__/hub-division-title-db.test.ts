@@ -136,6 +136,34 @@ describe.runIf(HAS_DB)("hub divisions[].title off real rows", () => {
     expect(JSON.stringify(title)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
   }, 600_000);
 
+  it("a champion nobody can NAME loses its row at the loader (the key stays absent, the document still parses) - and a blank beaten finalist drops only the line", async () => {
+    const s = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind: "knockout", entrants: 4 });
+    const slugs = await publicSlugs(s);
+    // EMPTY first: nothing decided, so nothing to lose a row from - the key is absent before any name is touched.
+    const undecided = await load(slugs);
+    expect("title" in titleOf(undecided, slugs.div), "premise: undecided, no title key").toBe(false);
+    await playLines(s, (r) => r.round_no === 1);
+    const final = (await rowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null)!;
+    await playBadminton(s.auth, final.id, false); // the AWAY side wins
+    const champion = final.away_entrant_id!;
+    const beaten = final.home_entrant_id!;
+    // The positive pair: with both named, the row and its line are there.
+    const named = titleOf(await load(slugs), slugs.div).title;
+    expect(named?.kind, "premise: a named champion has a title").toBe("champion");
+    expect(named && named.kind === "champion" ? named.beat?.name : undefined, "premise: and its line").toBe(await nameOfEntrant(beaten));
+    // The beaten finalist's name goes blank: the champion keeps the row, the "Beat X" line is dropped - never "Beat  in the Final".
+    await sql`update entrants set display_name = '   ' where id = ${beaten}`;
+    const lineless = titleOf(await load(slugs), slugs.div).title;
+    expect(lineless, "a blank loser: the champion alone").toEqual({ kind: "champion", name: await nameOfEntrant(champion) });
+    expect(lineless && "beat" in lineless, "no beat key at all, not an empty one").toBe(false);
+    // The champion's own name goes blank: no row - the division reads as undecided on the panel, and the document still parses (`load` re-parses it).
+    await sql`update entrants set display_name = '   ' where id = ${champion}`;
+    const nameless = await load(slugs);
+    expect("title" in titleOf(nameless, slugs.div), "a champion nobody can name has no title key").toBe(false);
+    expect(nameless.divisions.length, "the division itself is still listed").toBe(1);
+    expect(nameless.matches.some((m) => m.fixtureId === final.id), "and the final's card still is").toBe(true);
+  }, 600_000);
+
   it("a double elimination: no champion while the reset is OWED, the LB champion once it is PLAYED, the WB champion when it is NOT owed (the stored void)", async () => {
     // owed: the LB champion wins GF1 -> a reset is owed -> nobody is crowned yet; then the reset is played
     const a = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
@@ -226,8 +254,10 @@ describe.runIf(HAS_DB)("hub divisions[].title off real rows", () => {
     expect(names.length, "two winners named").toBe(2);
   }, 600_000);
 
-  /** A LEAGUE of 3 with every line played to a result chosen by identity: `winner` takes both of its lines (the sole 2-win entrant, rank 1 whatever the draw's seat order). */
-  async function leagueDecided(sport: "badminton" | "football", opts: { leaveLast: boolean }) {
+  /** A LEAGUE of 3 with every line played to a result chosen by identity: `winner` takes both of its lines (the sole 2-win entrant, rank 1 whatever the draw's seat order).
+   *  `leave` says which line stays unplayed: "last" (the draw's last line - it may involve the winner), "winnerless" (the ONE line the winner is not in: the winner has then
+   *  won both of its lines, so rank 1 is the same whatever seat the other two sit in), or "none". */
+  async function leagueDecided(sport: "badminton" | "football", opts: { leave: "none" | "last" | "winnerless" }) {
     const s = await seedBracket({ sport, variant: declaredVariant(sport, sport === "badminton" ? "bwf" : "11-a-side"), stageKind: "league", entrants: 3 });
     const slugs = await publicSlugs(s);
     const lines = await rowsOf(s.stageId);
@@ -244,15 +274,17 @@ describe.runIf(HAS_DB)("hub divisions[].title off real rows", () => {
       }
       expect((await fixtureRow(r.id)).status, `${sport}: the line is decided`).toBe("decided");
     };
-    const toPlay = opts.leaveLast ? lines.slice(0, -1) : lines;
-    for (const r of toPlay) await play(r);
-    return { s, slugs, winnerName: entrants[1]!.display_name, lines, left: opts.leaveLast ? lines[lines.length - 1]! : null, play };
+    const winnerless = lines.filter((r) => r.home_entrant_id !== winner && r.away_entrant_id !== winner);
+    expect(winnerless.length, "premise: 3 entrants, 3 lines - exactly one line the winner is not in").toBe(1);
+    const left = opts.leave === "none" ? null : opts.leave === "last" ? lines[lines.length - 1]! : winnerless[0]!;
+    for (const r of lines) if (r.id !== left?.id) await play(r);
+    return { s, slugs, winnerName: entrants[1]!.display_name, lines, left, play };
   }
 
   it("a points table's champion (two sports): no title while a line is open, the rank-1 entrant's NAME once every line is decided - and no `beat`, a table has no final", async () => {
     let read = 0;
     for (const sport of ["badminton", "football"] as const) {
-      const r = await leagueDecided(sport, { leaveLast: true });
+      const r = await leagueDecided(sport, { leave: "last" });
       expect(r.lines.length, `${sport}: premise - 3 entrants, 3 lines`).toBe(3);
       const open = await load(r.slugs);
       expect("title" in titleOf(open, r.slugs.div), `${sport}: a line still to play, no title`).toBe(false);
@@ -268,7 +300,10 @@ describe.runIf(HAS_DB)("hub divisions[].title off real rows", () => {
   }, 1_800_000);
 
   it("a league ended by the organiser (Complete) with a line unplayed still crowns its rank 1 - the table's own rule, not 'every line decided'", async () => {
-    const r = await leagueDecided("badminton", { leaveLast: true });
+    // The line left unplayed is the one the winner is NOT in (the winner has won both of its lines), so rank 1 is decided by identity - cancelling
+    // the draw's last line instead involved the winner in 6 of 6 probed runs, and rank 1 then rode on the other line's random home seat.
+    const r = await leagueDecided("badminton", { leave: "winnerless" });
+    expect(r.left!.home_entrant_id !== null && r.left!.away_entrant_id !== null, "premise: the cancelled line is a real pairing").toBe(true);
     expect("title" in titleOf(await load(r.slugs), r.slugs.div), "premise: open").toBe(false);
     await sql`update fixtures set status = 'cancelled' where id = ${r.left!.id}`;
     const done = (await completeStage(r.s.auth, r.s.stageId)).completed;
