@@ -7458,7 +7458,6 @@
   "stream.credits.pack20": "20 crédits",
   "stream.credits.perMatch": "{price} par match",
   "stream.credits.popular": "Le plus choisi",
-  "stream.credits.footnote": "Tarifs de test jusqu'au lancement.",
   "stream.phone.state.idle": "Prête",
   "stream.phone.state.provisioning": "Préparation",
   "stream.phone.state.warming": "En attente de la caméra",

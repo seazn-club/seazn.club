@@ -335,7 +335,6 @@ export function creditsCard(
               {msg("stream.credits.close")}
             </button>
           )}
-          <p className="mt-2 text-[11px] text-slate-600">{msg("stream.credits.footnote")}</p>
     </div>
   );
 }

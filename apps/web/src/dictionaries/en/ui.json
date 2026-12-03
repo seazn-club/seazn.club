@@ -7458,7 +7458,6 @@
   "stream.credits.pack20": "20 credits",
   "stream.credits.perMatch": "{price} per match",
   "stream.credits.popular": "Most clubs",
-  "stream.credits.footnote": "Sandbox prices until launch.",
   "stream.phone.state.idle": "Ready",
   "stream.phone.state.provisioning": "Setting up",
   "stream.phone.state.warming": "Waiting for camera",

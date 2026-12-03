@@ -11445,7 +11445,6 @@ export type DictionaryKey =
   | "stream.credits.close"
   | "stream.credits.error.owner"
   | "stream.credits.error.unknown"
-  | "stream.credits.footnote"
   | "stream.credits.line"
   | "stream.credits.monthlyNote.one"
   | "stream.credits.monthlyNote.other"

@@ -7458,7 +7458,6 @@
   "stream.credits.pack20": "20 créditos",
   "stream.credits.perMatch": "{price} por partido",
   "stream.credits.popular": "La mayoría de clubes",
-  "stream.credits.footnote": "Precios de prueba hasta el lanzamiento.",
   "stream.phone.state.idle": "Lista",
   "stream.phone.state.provisioning": "Preparando",
   "stream.phone.state.warming": "Esperando la cámara",
