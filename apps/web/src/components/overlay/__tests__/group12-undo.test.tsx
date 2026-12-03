@@ -499,7 +499,7 @@ describe("anti-vacuity — every matrix row was driven on both page paths, every
       expect(ids.has(o.id), `${o.id}: unique`).toBe(false);
       ids.add(o.id);
       expect(o.why.length, `${o.id}: a reason`).toBeGreaterThan(20);
-      expect(["G5c", "G8 (c)", "unreachable"], `${o.id}: a known owner`).toContain(o.owner);
+      expect(["G5c", "G5c follow-up", "G8 (c)", "unreachable"], `${o.id}: a known owner`).toContain(o.owner);
       if (o.owner === "unreachable") {
         expect(o.check, `${o.id}: an unreachable entry names its proof`).toBeDefined();
         expect(sources.some((src) => src.includes(`"${o.check}`) || src.includes(`${o.check}"`) || src.includes(o.check!)), `${o.id}: the test "${o.check}" exists`).toBe(true);
