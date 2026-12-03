@@ -12,6 +12,7 @@ import { CARD_CLEARANCE_PX } from "../../../canvas-geometry";
 import { WATERMARK_BOX } from "../../../core/watermark";
 import { frameOf, keyMsg } from "../../__tests__/_frame";
 import type { CanvasBox } from "../../../canvas-geometry";
+import { SET_BREAK_CARDS } from "../break-cards";
 import { SET_CORNER, lockupBoxOf, safeAreaOf, setDesign, slabSlotOf, sponsorSlotsOf, tossBoxOf } from "../set-design";
 import { SET_SPORTS } from "./_set-frames";
 
@@ -35,7 +36,8 @@ describe("the set designs' declarations", () => {
       expect(d.outcomeMoments, `${sport}: MATCH WON`).toEqual(["matchWon"]);
       expect(d.draws.includes("toss"), `${sport}: toss iff the engine declares one`).toBe(declaresToss(sport));
       expect(d.draws).toEqual(expect.arrayContaining(["moment", "sponsor"]));
-      expect(d.breakCards, `${sport}: no break card until G5b draws one`).toEqual([]);
+      expect(d.breakCards, `${sport}: the break kinds its card draws (G5b: the data file, held to the engine by break-mapping.test.ts)`).toEqual(SET_BREAK_CARDS[sport]);
+      expect(d.draws.includes("break-card"), `${sport}: draws the card it declares`).toBe(true);
     }
     expect(SET_SPORTS).toHaveLength(4);
   });

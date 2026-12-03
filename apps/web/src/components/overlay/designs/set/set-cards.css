@@ -1,0 +1,375 @@
+/* Groups 1-2 G5b - the set design's CARDS sheet (tennis, badminton, table tennis, volleyball): the break card, the match tag, the title
+   banner and the break-slot arrangement of the core's banner card. A second sheet beside `set.css` (same `.st` root, loaded after it by
+   `core/design-sheets.ts`), so the box's own sheet and this one change independently. Layout reference only: the mock (`g2 option A`,
+   `.bcard` / `.tag`) at px x 1.5, the house theme (Barlow Condensed, indigo #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede,
+   orange #fb923c, ink #150b36).
+
+   Every text is 30 px or more, the shrunk size of a FIT text included (R23: a fitted text is written `calc(N px * var(--cx-fit, 1))` and
+   N x 0.75 is still 30 or more): `set-cards-css.test.ts` reads each `font-size` below. No important flags: the animated selectors are one class
+   (or the card's own four), and the one frozen rule that outranks each is spelled out. */
+
+/* ---- the break card: left 48, 1050 wide, 24 clear of the box on the side the picture leaves free ----------------------------------------- */
+/* The box's stack is 6 + 42 + 2 x 78 = 204 plus the 42 lockup = 246 tall, 36 off its edge (`set-design.tsx`): a top box ends at 282, a bottom
+   box starts at 798; a card keeps `ITEM_GAP` 24 clear. A bottom card is pinned by its BOTTOM edge (it grows upward), a top card by its top. */
+.st-bc {
+  position: absolute;
+  left: 48px;
+  width: 1050px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.st--top .st-bc {
+  top: 306px;
+}
+.st--bottom .st-bc {
+  bottom: 306px;
+}
+.st-bc-head {
+  padding: 18px 42px 21px;
+  background: linear-gradient(#2c1a68, #241650);
+}
+.st-bc-caption {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 9px;
+  font-size: 33px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+.st-bc-teams {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  margin: 0;
+  font-size: 54px;
+  line-height: 60px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.st-bc-teams b {
+  flex: none;
+  font-weight: 800;
+  color: #9ae600;
+}
+.st-bc-teams i {
+  flex: none;
+  font-style: normal;
+  color: #b7aede;
+}
+.st-bc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(54px * var(--cx-fit, 1));
+}
+/* A long pair of names: one side per line, its figure at the line's end (mock `.bcard h3` clamps at two lines). */
+.st-bc-teams--two {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  font-size: 48px;
+  line-height: 54px;
+}
+.st-bc-teams--two .st-bc-name {
+  font-size: calc(48px * var(--cx-fit, 1));
+}
+.st-bc-row {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  min-width: 0;
+}
+.st-bc-row .st-bc-name {
+  flex: 1 1 0;
+}
+.st-bc-row b {
+  min-width: 63px;
+  text-align: right;
+}
+.st-bc-cells {
+  display: grid;
+  border-top: 1.5px solid #3a2a6e;
+}
+.st-bc-cell {
+  min-width: 0;
+  padding: 12px 18px 15px;
+  border-left: 1.5px solid #3a2a6e;
+}
+.st-bc-cell:first-child {
+  border-left: 0;
+  padding-left: 42px;
+}
+.st-bc-cell-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.st-bc-cell-value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(54px * var(--cx-fit, 1));
+  line-height: 60px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+/* The set or game about to be played, and the one in play: lime (mock `.cell b.lv`). */
+.st-bc-cell[data-cell="toPlay"] .st-bc-cell-value,
+.st-bc-cell[data-cell="live"] .st-bc-cell-value {
+  color: #9ae600;
+}
+.st-bc--in {
+  animation: st-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.st-bc--hold {
+  transform: none;
+}
+.st-bc--out {
+  animation: st-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes st-bc-in {
+  from {
+    transform: translateX(-1200px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes st-bc-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-1200px);
+  }
+}
+
+/* ---- the match tag (mock `.tag`): the sides, the stage under them; beside a TOP box, in the picture's top-left above a BOTTOM one ------------ */
+.st-mt {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 900px;
+  margin-top: 6px;
+  padding: 9px 24px 9px 21px;
+  background: rgba(21, 11, 54, 0.94);
+  border-left: 6px solid #fb923c;
+  color: #f5f0e8;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.st-mt-sides {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(42px * var(--cx-fit, 1));
+  line-height: 48px;
+}
+.st-mt-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 600;
+  color: #b7aede;
+}
+/* A top box carries the tag in its own row, to the right: the row is the watermark's clearance wide (1920 - 48 - 130 - 24), so the tag takes what
+   the box leaves and never reaches the mark. */
+.st--top .st-stack {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  max-width: 1718px;
+}
+.st--top .st-stack .st-box {
+  flex: none;
+}
+.st--bottom > .st-mt {
+  position: absolute;
+  left: 48px;
+  top: 36px;
+  z-index: 3;
+  margin-top: 0;
+}
+
+/* ---- the title banner (mock `.ttl`): the title sponsor at a MAJOR break - content-sized up to 1440, the caption names the tier and the break --- */
+.st-tb {
+  position: absolute;
+  left: 48px;
+  width: max-content;
+  max-width: 1440px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.96);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.st--top .st-tb {
+  top: 306px;
+}
+.st--bottom .st-tb {
+  bottom: 306px;
+}
+.st-tb-card {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  padding: 24px 42px;
+}
+.st-tb-logo,
+.st-tb-mono {
+  flex: none;
+  width: 156px;
+  height: 156px;
+  border-radius: 15px;
+  object-fit: contain;
+}
+.st-tb-mono {
+  display: grid;
+  place-items: center;
+  font-size: 108px;
+  line-height: 156px;
+  font-weight: 800;
+  background: #9ae600;
+  color: #150b36;
+}
+.st-tb-text {
+  min-width: 0;
+}
+.st-tb-caption {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 4.5px;
+  font-weight: 700;
+  color: #9ae600;
+  text-transform: uppercase;
+}
+.st-tb-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(96px * var(--cx-fit, 1));
+  line-height: 102px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+}
+.st-tb-link {
+  display: block;
+  margin-top: 6px;
+  font-size: 39px;
+  line-height: 45px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.st-tb--in {
+  animation: st-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.st-tb--out {
+  animation: st-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+
+/* ---- the core's banner card in this design's 1200 x 142 banner slot (groups 1-2 G5b; spec R4 S7; the clock-and-goal sheet's review I-B) -----------
+   TWO places draw the core card (`SponsorCardView`, style `banner`) in the banner slot this design declares: the CORE's scene carousel
+   (Starting soon, Reconnecting: the slot is the core's, placed after this root, so the sibling selector reaches it) and THIS design's own break
+   sponsor (a gold-tier card, or a title sponsor at a minor break: `.st-bslot` inside the root). The core's banner style is a column panel sized
+   for a tall slot (~455 px stack), so in both it clipped to its plate: the card takes the gold banner's one-row arrangement instead - the plate, then
+   the name over the link, the rail on its leading edge: 10 + 112 + 10 = 132 tall, the name on one line with an ellipsis. `clock-goal.css` does
+   the same in its own 142-tall slot. `sponsor-card.test.tsx` reads the carousel's cascade for every design; `break-slot.test.tsx` reads the break
+   slot's. The lower third and the chip are the core's own arrangement in their slots (115.6 in 120, 88.4 in 96: measured in
+   `sponsor-card.test.tsx`). */
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"],
+.st .st-bslot .ovl-sponsor-card[data-style="banner"] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 10px 32px 10px 40px;
+  text-align: left;
+}
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"]::before,
+.st .st-bslot .ovl-sponsor-card[data-style="banner"]::before {
+  right: auto;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+}
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.st .st-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.st .st-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+}
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.st .st-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  font-size: 64px;
+}
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text,
+.st .st-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  width: auto;
+  gap: 2px;
+}
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name,
+.st .st-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+/* THE ENTRY. The core's fold-in slides the card in from under the slot's left edge, so its RIGHT end leads, and this card fills the slot
+   with its plate and name at the LEFT: every instant of that slide before the plate arrives paints an empty dark bar. The card enters as
+   one piece instead (the plate, the initial and the name rise and fade together); the slot still clips. */
+.st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+.st .st-bslot .ovl-sponsor-card--in[data-style="banner"] {
+  animation: st-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+@keyframes st-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+  .st .st-bslot .ovl-sponsor-card--in[data-style="banner"] {
+    animation: none;
+  }
+}
+/* Reduced motion, the break slot's own entry: it is four classes deep, which outranks `set.css`'s frozen rule (two), so the frozen root names it
+   itself (five). The carousel's entry sits OUTSIDE the root (a sibling), where only the media query above can reach it. */
+.st.st-frozen .st-bslot .ovl-sponsor-card--in[data-style="banner"] {
+  animation: none;
+}

@@ -11,3 +11,4 @@
 import "../designs/cricket/cricket.css";
 import "../designs/clock-goal/clock-goal.css";
 import "../designs/set/set.css";
+import "../designs/set/set-cards.css";

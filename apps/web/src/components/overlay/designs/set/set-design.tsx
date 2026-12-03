@@ -4,11 +4,10 @@
 // declared per sport — the corner, whether the sport has a toss arm, and the break kinds a card airs for (`SET_BREAK_CARDS`, G5b) —
 // and share every pixel.
 //
-// G5a draws what it declares and nothing more: the box, the slabs, MATCH WON, the toss, the title sponsor's lockup under the box and
-// a break sponsor's card in its slot. The break cards, the match tag and the sponsor looks are G5b's, which also switches
-// `designs/index.ts` to this factory — until then these designs are in no table and no sport airs them. `breakCards` is therefore
-// EMPTY here (a design that declared a card it cannot draw would be an inert seam, and the contract test refuses it); G5b fills it
-// from `SET_BREAK_CARDS` together with the component that draws them.
+// G5a drew the box, the slabs, MATCH WON, the toss, the title sponsor's lockup under the box and a break sponsor's card in its slot. G5b
+// adds the break CARDS (`break-card.tsx`: `breakCards = SET_BREAK_CARDS[sport]`, a card declared with the component that draws every
+// one), the match tag and the sponsor looks (`sponsor-look.tsx`), their own sheet (`set-cards.css`), and switches `designs/index.ts`
+// to this factory.
 //
 // The corner is the sport's (mock): tennis and table tennis bottom-left (the picture's floor is the empty part), badminton and
 // volleyball top-left (filmed from behind the baseline / the net and the rally fill the lower frame). Pinned placements, 1920 canvas
@@ -24,11 +23,14 @@ import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
 import { declaresToss } from "@/lib/overlay-toss";
 import type { CanvasBox } from "../../canvas-geometry";
 import { OverlayMatchCard } from "../../overlay-slate";
-import { SponsorCardView, TitleLockup } from "../../sponsor-card";
-import { sponsorSlotVars } from "../../sponsor-slot-vars";
+import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
 import { SetBox, type SetSport } from "./box";
+import { SetBreakCard } from "./break-card";
+import { SET_BREAK_CARDS } from "./break-cards";
+import { SetMatchTag } from "./match-tag";
 import { SetMoment } from "./moments";
+import { SetSponsor } from "./sponsor-look";
 import { SetToss } from "./toss";
 
 const CANVAS_H = 1080;
@@ -100,7 +102,7 @@ export function sponsorSlotsOf(corner: SetCorner): SportDesign["sponsorSlots"] {
 }
 
 function drawSet(frame: OverlayFrame, sport: SetSport, drawsToss: boolean): ReactNode {
-  const { titleSponsor, msg, scene, model, onAir, phase } = frame;
+  const { titleSponsor, msg, scene, model } = frame;
   const corner = SET_CORNER[sport];
   const lockup = lockupBoxOf(corner);
   const slots = sponsorSlotsOf(corner);
@@ -122,7 +124,12 @@ function drawSet(frame: OverlayFrame, sport: SetSport, drawsToss: boolean): Reac
       ) : null}
       <div className="st-stack">
         <SetBox frame={frame} sport={sport} />
+        {/* G5b: beside a TOP box (in flow, so the tag starts where the box ends); a BOTTOM box leaves the picture's top-left for it. */}
+        {corner === "top" ? <SetMatchTag frame={frame} /> : null}
       </div>
+      {corner === "bottom" ? <SetMatchTag frame={frame} /> : null}
+      {/* G5b: the break card (the one item a break airs before its sponsor, R11), where the corner leaves room: `set-cards.css`. */}
+      <SetBreakCard frame={frame} />
       <SetMoment frame={frame} />
       <SetToss frame={frame} drawsToss={drawsToss} />
       {/* R10 / §6.5: the title sponsor's "presented by" lockup is ALWAYS on, attached under the box. Draws only — not an airing. */}
@@ -135,12 +142,8 @@ function drawSet(frame: OverlayFrame, sport: SetSport, drawsToss: boolean): Reac
           <TitleLockup card={titleSponsor} msg={msg} />
         </div>
       ) : null}
-      {/* A break's sponsor, in the declared slot for its look (R4 S7); the slot clips so the card slides out from under its edge. */}
-      {onAir?.kind === "sponsor" ? (
-        <div data-testid="ovl-sponsor-slot" data-slot={onAir.style} className="ovl-sponsor-slot" style={sponsorSlotVars(slots[onAir.style])}>
-          <SponsorCardView card={onAir.card} style={onAir.style} phase={phase} />
-        </div>
-      ) : null}
+      {/* A break's sponsor after its card (G5b): the title banner at a major break, else T4's card in its declared slot (`sponsor-look.tsx`). */}
+      <SetSponsor frame={frame} slots={slots} />
     </div>
   );
 }
@@ -164,11 +167,12 @@ export function setDesign(sport: SetSport): SportDesign {
     id: "default",
     sports: [sport],
     Component,
-    draws: drawsToss ? ["moment", "toss", "sponsor"] : ["moment", "sponsor"],
+    draws: drawsToss ? ["moment", "toss", "break-card", "sponsor"] : ["moment", "break-card", "sponsor"],
     // A sponsor never airs while a break card of the same break is queued (R11); no set sport has an over or innings card.
     breakOrder: ["break-card", "sponsor", "over-card", "innings-card"],
-    // G5b: `SET_BREAK_CARDS[sport]` with the component that draws them (a card declared and undrawn is an inert seam).
-    breakCards: [],
+    // The engine's own declared kinds this design airs a card for (`SET_BREAK_CARDS`, held to `naturalBreaks` by `break-mapping.test.ts`),
+    // with the component that draws every one (`break-card.tsx`: a card declared and undrawn is an inert seam).
+    breakCards: SET_BREAK_CARDS[sport]!,
     // The set sports have no game clock; the field is required and inert (no clock cell is ever drawn, `frame.clock` unread).
     clock: "up",
     // MATCH WON (C14): the core stages it for this design; `moments.tsx` draws it.

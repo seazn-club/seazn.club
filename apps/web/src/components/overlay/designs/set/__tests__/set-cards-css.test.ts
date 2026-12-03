@@ -1,0 +1,116 @@
+// Groups 1-2 G5b - the set design's CARDS sheet (`set-cards.css`): the 30 px floor with NO exemptions, no !important, house colours only,
+// every class the cards draw is a rule the sheet declares (a class with no rule is an unstyled box on a TV), the card's geometry against the
+// design's own boxes, and the reduced-motion rule. Every declaration is READ from the sheet; counts are reported and zero is a failure.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
+import { CARD_CLEARANCE_PX } from "../../../canvas-geometry";
+import { WATERMARK_BOX } from "../../../core/watermark";
+import { CLOCK_GOAL_CSS_PATH } from "../../clock-goal/__tests__/_clock-goal-css";
+import { SET_CORNER, STACK_H, safeAreaOf, setDesign } from "../set-design";
+import { cardFrame, setWalks, sponsorOnSet } from "./_set-card-frames";
+import { SET_CARDS_CSS_TEXT, SET_CARDS_RULES, pxOf, valueOf } from "./_set-cards-css";
+import { SET_CSS_TEXT } from "./_set-css";
+import { SET_SPORTS, setFrame, startedLedger } from "./_set-frames";
+
+const TEXT_FLOOR_PX = 30; // spec 2026-10-15 4.5 (D9): no overlay text below 30 px at 1920x1080
+const strip = (t: string): string => t.replace(/\/\*[\s\S]*?\*\//g, "");
+
+describe("the 30 px text floor (D9), no exemptions", () => {
+  it("every font-size the sheet declares is px >= the floor, in a form the scan can read; a FIT size is held at its shrunk 75 % (count reported)", () => {
+    const below: string[] = [];
+    const unparsed: string[] = [];
+    let checked = 0;
+    for (const rule of SET_CARDS_RULES) {
+      if (declaredValue(rule, "font") !== undefined) unparsed.push(`${rule.selector} { font } - unparsed font-size form`);
+      const size = declaredValue(rule, "font-size");
+      if (size === undefined) continue;
+      checked++;
+      const m = /^(\d+(?:\.\d+)?)px$/.exec(size);
+      const fit = /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
+      if (m === null && fit === null) {
+        unparsed.push(`${rule.selector} { font-size: ${size} }`);
+        continue;
+      }
+      const shown = m !== null ? Number(m[1]) : Number(fit![1]) * 0.75;
+      if (shown < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size} -> ${shown}`);
+    }
+    console.log(`set-cards.css font-size declarations checked: ${checked}`);
+    expect(checked, "anti-vacuity: the sheet declares its sizes").toBeGreaterThanOrEqual(15);
+    expect(unparsed).toEqual([]);
+    expect(below, `rules below ${TEXT_FLOOR_PX}px`).toEqual([]);
+  });
+});
+
+describe("the sheet's discipline", () => {
+  it("declares no !important", () => {
+    expect(strip(SET_CARDS_CSS_TEXT)).not.toMatch(/!important/);
+  });
+
+  it("every colour is one the house sheet (clock-goal.css) already writes (count reported)", () => {
+    const colours = (t: string): Set<string> => new Set((strip(t).match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g) ?? []).map((c) => c.toLowerCase().replace(/\s+/g, "")));
+    const house = colours(readFileSync(CLOCK_GOAL_CSS_PATH, "utf8"));
+    const mine = colours(SET_CARDS_CSS_TEXT);
+    console.log(`set-cards.css colours checked: ${mine.size}`);
+    expect(mine.size, "anti-vacuity").toBeGreaterThanOrEqual(8);
+    expect([...mine].filter((c) => !house.has(c))).toEqual([]);
+  });
+
+  it("every animation is on a one-class (or the card's own) selector, and reduced motion switches the break slot's entry off by name", () => {
+    const anim = SET_CARDS_RULES.filter((r) => declaredValue(r, "animation") !== undefined && !/^\.st\.st-frozen /.test(r.selector));
+    expect(anim.length, "anti-vacuity: the sheet animates").toBeGreaterThanOrEqual(4);
+    const frozen = SET_CARDS_RULES.filter((r) => r.selector.startsWith(".st.st-frozen"));
+    expect(frozen.length).toBeGreaterThanOrEqual(1);
+    for (const r of frozen) expect(declaredValue(r, "animation"), r.selector).toBe("none");
+    // The frozen rule must outrank the entry it switches off: five classes against the entry's four (`.st .st-bslot .ovl-sponsor-card--in[data-style]`).
+    expect(frozen.map((r) => r.selector)).toContain(".st.st-frozen .st-bslot .ovl-sponsor-card--in[data-style=\"banner\"]");
+  });
+});
+
+describe("every class the cards draw has a rule in the sheet (counted)", () => {
+  it("break card, tag and title banner: each st-bc / st-mt / st-tb class in the drawn markup is a selector of the sheet", () => {
+    const sheetClasses = new Set(SET_CARDS_RULES.flatMap((r) => [...r.selector.matchAll(/\.(st-(?:bc|mt|tb|bslot)[\w-]*)/g)].map((m) => m[1]!)));
+    const drawn = new Set<string>();
+    const scan = (html: string): void => {
+      for (const m of html.matchAll(/class="([^"]+)"/g)) for (const c of m[1]!.split(/\s+/)) if (/^st-(bc|mt|tb|bslot)/.test(c)) drawn.add(c);
+    };
+    for (const w of setWalks()) scan(renderToStaticMarkup(createElement(setDesign(w.sport).Component, { frame: { ...cardFrame(w), matchTag: { text: "x", visible: true } } })));
+    for (const sport of SET_SPORTS) {
+      scan(renderToStaticMarkup(createElement(setDesign(sport).Component, { frame: sponsorOnSet(sport, "title", sport === "tennis" || sport === "volleyball" ? "set_end" : "game_end") })));
+      scan(renderToStaticMarkup(createElement(setDesign(sport).Component, { frame: sponsorOnSet(sport, "gold", "timeout") })));
+    }
+    // The long-name two-line form is a class too.
+    scan(renderToStaticMarkup(createElement(setDesign("tennis").Component, { frame: { ...cardFrame(setWalks()[0]!, { sides: [{ id: "H", name: "Harbourside Hawks Academy", kind: "team", masked: false }, { id: "A", name: "Riverside Royals Juniors", kind: "team", masked: false }] }) } })));
+    console.log(`classes drawn: ${drawn.size}`);
+    expect(drawn.size, "anti-vacuity").toBeGreaterThanOrEqual(20);
+    expect([...drawn].filter((c) => !sheetClasses.has(c) && !/--(in|hold|out)$/.test(c)), "drawn but undeclared").toEqual([]);
+    // the three phases of the card and the banner each have their state declared (in / out animate, hold sits still)
+    for (const c of ["st-bc--in", "st-bc--out", "st-tb--in", "st-tb--out"]) expect(sheetClasses.has(c), c).toBe(true);
+  });
+});
+
+describe("the card's geometry against the design's own boxes", () => {
+  it("the card is 1050 wide at left 48 and keeps ITEM_GAP clear of the box and its lockup, on the side the picture leaves free; the tag stays off the watermark", () => {
+    expect(pxOf(".st-bc", "width")).toBe(1050);
+    expect(pxOf(".st-bc", "left")).toBe(48);
+    const stackBottom = safeAreaOf("top");
+    for (const sport of SET_SPORTS) {
+      const corner = SET_CORNER[sport];
+      const area = safeAreaOf(corner);
+      if (corner === "top") expect(pxOf(".st--top .st-bc", "top"), `${sport}: below the box's band`).toBeGreaterThanOrEqual(area.y + area.height + 24);
+      else expect(1080 - pxOf(".st--bottom .st-bc", "bottom"), `${sport}: above the box's band`).toBeLessThanOrEqual(area.y - 24);
+    }
+    expect(stackBottom.y).toBeLessThan(safeAreaOf("bottom").y);
+    expect(STACK_H).toBe(246);
+    // A top box's row is the watermark's clearance wide: the tag never reaches the mark.
+    expect(1920 - 0 - pxOf(".st--top .st-stack", "max-width")).toBeGreaterThanOrEqual(1920 - WATERMARK_BOX.x + CARD_CLEARANCE_PX);
+    // The card and the tag are above the box's own stacking (z-index 3), never under the picture's other items.
+    expect(valueOf(".st-bc", "z-index")).toBe("3");
+    expect(SET_CSS_TEXT).toContain(".st-stack");
+  });
+});
+
+void startedLedger;
+void setFrame;
