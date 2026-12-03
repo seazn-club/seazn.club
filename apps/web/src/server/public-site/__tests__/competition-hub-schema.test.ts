@@ -408,3 +408,59 @@ describe("CompetitionHubDoc — a Swiss table's Round X of N (W3 T16, SW-L11)", 
     expect(issuesOf(validDoc())).toEqual([]);
   });
 });
+
+// Hub Champions panel (owner 2026-12-02, Option A): `divisions[].title` - what each DECIDED division's deciding stage crowned, with the names
+// already resolved (the panel cannot read them off `matches`: a table's champion has no final, and a big division's window drops cards).
+describe("CompetitionHubDoc - divisions[].title (the Champions panel's one field)", () => {
+  const withTitle = (title: unknown, index = 0) => {
+    const doc = structuredClone(validDoc() as CompetitionHubDocT) as unknown as { divisions: Record<string, unknown>[] };
+    doc.divisions[index] = { ...doc.divisions[index]!, title };
+    return doc;
+  };
+
+  it("all three shapes parse AND survive the parse (zod strips what the schema forgot to declare)", () => {
+    const shapes = [
+      { kind: "champion", name: "Asha Rao" },
+      { kind: "champion", name: "Asha Rao", beat: { name: "Hiro Tanaka", round: "Grand final", walkover: false } },
+      { kind: "champion", name: "Asha Rao", beat: { name: "Hiro Tanaka", round: "Final", walkover: true } },
+      { kind: "joint", names: ["Chloe Martin", "Elena Rossi"] },
+      { kind: "vacant" },
+    ];
+    for (const title of shapes) {
+      const doc = withTitle(title);
+      expect(issuesOf(doc), JSON.stringify(title)).toEqual([]);
+      expect(CompetitionHubDoc.parse(doc).divisions[0]!.title, JSON.stringify(title)).toEqual(title);
+    }
+    expect(shapes.length).toBe(5);
+  });
+
+  it("it is OPTIONAL: a document built before the field existed (a CDN or Redis copy) parses and reads as no title", () => {
+    const doc = CompetitionHubDoc.parse(validDoc());
+    expect(doc.divisions.length).toBeGreaterThan(0);
+    expect(doc.divisions.filter((d) => "title" in d)).toEqual([]);
+    expect(issuesOf(validDoc())).toEqual([]);
+  });
+
+  it("what it REFUSES: an unknown kind, a nameless champion, a blank name, one joint name, a half-written beat", () => {
+    const bad: [string, unknown][] = [
+      ["unknown kind", { kind: "runner_up", name: "X" }],
+      ["champion with no name", { kind: "champion" }],
+      ["champion with a blank name", { kind: "champion", name: "" }],
+      ["joint with one name", { kind: "joint", names: ["Only One"] }],
+      ["joint with three names", { kind: "joint", names: ["A", "B", "C"] }],
+      ["joint with a blank name", { kind: "joint", names: ["A", ""] }],
+      ["beat with no round", { kind: "champion", name: "X", beat: { name: "Y", walkover: false } }],
+      ["beat with no walkover flag", { kind: "champion", name: "X", beat: { name: "Y", round: "Final" } }],
+      ["beat with a blank loser", { kind: "champion", name: "X", beat: { name: "", round: "Final", walkover: false } }],
+      ["null (absent is the only way to say none)", null],
+    ];
+    for (const [label, title] of bad) {
+      expect(issuesOf(withTitle(title)).length, label).toBeGreaterThan(0);
+    }
+    expect(bad.length).toBe(10);
+  });
+
+  it("it is per DIVISION: the second division's title reports at its own index", () => {
+    expect(issuesOf(withTitle({ kind: "champion" }, 1)).map((i) => i.path.startsWith("divisions.1.title"))).toContain(true);
+  });
+});
