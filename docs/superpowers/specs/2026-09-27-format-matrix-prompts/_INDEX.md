@@ -20,7 +20,7 @@ Decision log and session status. Read `_RULES.md` beside this file first.
 | W4 | Knockout family | **DONE 2026-11-11** — all shipped; the three harness routes that kept it open were closed or re-routed (the vacant-title route closed by W4 T15; boardgame M6's prod-build e2e and the model's ko_plate/qualifying_main refusal re-routed to W10); `gap-routing.json` / `audit-verdicts.json` keep W4 as the historical owner of its gaps (the Q-A guard reads neither). Engine W4 released 5.0.0 → 7.0.0 (W4 proofs engine#42, web on ^7.0.0 via #1178); app A #1152 (738424cd52), app B #1167 (5269f72323); follow-ups #1173 (C38 group draw refuses a pool of one, STAGE_NOT_READY `group_too_few_entrants`), #1175 (owner ruling A: a recorded-walkover semi loser is out for the third place; RB4-T6 + engine X-TP-7 amended), #1182 (C42 mixed withdrawal/walkover semi tests; C43 room-token scrub order — a real telemetry leak). Stg validated 11-11 (checks 2–7 PASS with real results; Shared third place + public title text covered by unit/e2e only). Carried: (1) next truth run moves `group_group_ko|*|F1` from 409 STAGE_COMPLETED_SEEDING_FAILED to refused-by-name (C38) — EXPECTED, an improvement, triage by id, not a regression; (2) next engine bump owes web `AMENDED_TEXT` for X-TP-7 (scripts/__tests__/rules-reference.test.ts); (3) parked rare: C36, C37, C39, C40 (vacant 3rd not reversed by Reinstate), C41 (plate_too_small never reopens), C42b (double-walkover semi + walkover semi voids -3p), T16 m2/m3 — ledger .superpowers/sdd/2026-11-05-w4-knockout-app-b/carry-notes.md (main checkout, local, untracked). Was: design APPROVED 2026-11-04 (`docs/superpowers/specs/2026-11-04-format-matrix-w4-knockout-design.md`; rulebook `rulebook-W4-knockout.md` fully signed), rulings 263–275; engine rule rows recorded (engine `docs/w4-rule-rows`); plans `docs/superpowers/plans/2026-11-05-w4-knockout-engine.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-a.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-b.md` approved 2026-11-05, subagent-driven |
 | W5 | Round-robin family | **in progress** — design `docs/superpowers/specs/2026-11-05-format-matrix-w5-round-robin-design.md`, rulebook `rulebook-W5-round-robin.md`, rulings 276–292 (`_INDEX-w5-additions.md`). Engine rows PR (engine #50, released 9.1.0) and the rows bump (Task R, #1237, `9bbff1ce3a`) merged. **App PR A MERGED** (#1262, merge commit `260d95ca2e`, 2026-11-19; migration `V535__w5_table_waiting.sql`): everything in `apps/web`, `tools/matrix` and `scripts/` that needed no new engine API ("W5 app PR A status (2026-11-19)"); matrix truth run 44420793924 on `e12f43eaaa`: faults 0/0/0, complete, regressions 0. **App PR B built** (branch `feat/w5-round-robin-app-b`, 2026-11-21; engine `^10.0.1`; migration `V540__w5_qualification_frozen_cut.sql`): pool seating and results, unequal pools, `lateEntryFixtures`/`roundRobinLineKey` delegation, withdrawal-event counts, Adjust points, the cross-pool draw, the frozen best-Nth view, the per-format maximum entrants and the stress fixes ("W5 App B status (2026-11-21)"). **Owed:** PR B's truth run, e2e, whole-PR review and merge; the engine companion commit `docs(rules): W5 app PR A rows proved` (E Task 9); after the merge, engine 10.0.2 and E Task 10 / app Task 10 (the PR B rows' proofs; the `AWAITING_PROOF` deletions for PR A's rows shipped in PR B Task 0). `triple_rr` is deleted (ruling 287) |
 | W6 | Double elimination | **design in progress** (2026-11-23) — premises re-pinned on `276fff25d7` and engine 10.0.3 ("False premises found", W6 block); owner rulings 293–299; worktree `.claude/worktrees/w6-design`, branch `docs/format-matrix-w6-design`. Rulebook `rulebook-W6-double-elim.md` drafted (85 RB6 rows; S1–S6 applied as recommendations, sign-off owed). Design `docs/superpowers/specs/2026-11-23-format-matrix-w6-double-elim-design.md` drafted (engine 11.0.0, app PR A, app PR B; read, not driven). Prod census 2026-11-23: zero `double_elim` stages (23 stages: knockout 12, swiss 9, league 2). Design reviewed three times (60 findings, all fixed; now 1662 lines). **Plans written and reviewed 2026-11-23:** `docs/superpowers/plans/2026-11-23-w6-double-elim-engine.md` (10 tasks, release 11.0.0 on base 10.0.4; review Approved), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-a.md` (18 tasks, passes on 10.0.x; two review rounds, fixes applied), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-b.md` (20 tasks incl. 5b vacant title, after the bump; two review rounds, fixes applied). Plan reviews: `.superpowers/sdd/2026-11-23-w6-double-elim/` (git-ignored scratch: plan-review-engine, -app-a, -app-b) (main checkout). Each plan ends with the premises its writer found false on opening the code; the plans follow the code, and the design's matching lines are stale where they differ. Owner sign-off: ruling 306. Narrowed while planning: 306(d) holds only through the next decided result (no new auto-advance trigger); the reset setting has no Undo (flip it back; the reset must be placed again). Owed before build: the owner's pick of the reset control layout and the "Not needed" look (app B Task 2, R24). Docs pushed to main 2026-11-23; build not started. **App PR A open** (2026-11-30): branch `feat/w6-double-elim-app-a`, on `cb03490fcc`, no migration, no engine bump (installed 10.0.3); built and reviewed task by task, whole-PR review Ready (0 Critical). Added beyond the plan (applied recommendations, shown to the owner): Task 12b (Start, Update draw and the drift banner reconcile a double elimination), Task 14c (a void draw line reads "No match" to staff and is left out for the public), Task 14d (the Start refusal carries Update draw, one banner for a waiting newcomer, the stage kind named in every locale). Engine 11.0.0 and 11.1.0 were published meanwhile; app PR B waits on A's merge. "False premises found (W6)" below lists what the plan and the build found false. **App PR B built** (2026-12-02): draft PR #1346 carries PR B plus the double-elimination draw and the Final places card (owner: one PR); truth run 46908597459 judged 806 cases, 0 regressions; live model run on all 11 sports (one NEW red, a take-back after Complete, classified); see "W6 App B status" |
-| W7 | Americano, mexicano, ladder | not started — also owns the 10 L1 cells C9 routed here as 🚫 "no organiser path" (team-only / team+pair sports offered americano/mexicano; `NO_ORGANISER_PATH_ROUTE`, tools/matrix/lib/catalogue.ts): add the server refusal, refuse the cells, re-record evidence on CI |
+| W7 | Americano, mexicano, ladder | **design approved** (2026-12-03, ruling 321) — design `docs/superpowers/specs/2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md`, rulebook `rulebook-W7-americano-mexicano-ladder.md` (signed), rulings 307–322; premises re-pinned on `origin/main` 91b69f6960, engine ^11.2.0 ("W7 — premise re-pin"). Branch `docs/format-matrix-w7-design`. Shape (ruling 321(b)): W7a americano/mexicano (engine release → app PR A → app PR B), then W7b ladder (PR 1 rules + public page, PR 2 player self-serve). Still owns the 10 L1 cells C9 routed here (server + template refusal; re-record CI evidence). **Next:** W7a engine plan. |
 | W8 | Scorer sheets (lane) | not started |
 | W9 | Operational [O] (lane) | not started |
 | W10 | Sweep lane: ST-G22 youth-name privacy FIRST, #878 browser Sentry, shadow invariants, #858 #853 #843 | not started |
@@ -2341,6 +2341,78 @@ Elsewhere the text is the controller's record.
      34); its look, and the reset control's layout, are still owed to the owner as two options before build (R24;
      app PR B Task 2). Calls 6, 22, 25 and 37 stand as designed.
 
+307. **Americano and mexicano score on the sport's own scorer** (2026-12-03, owner chose "Sport's own scorer
+     (Recommended)", Q1; design §5.1, RB7-S1–S8). Each offered sport (generic, carrom, badminton, table tennis,
+     tennis) scores an americano/mexicano match on its normal pad/console with a short default variant. A player's
+     personal points = the smallest unit their pair won (points; games for tennis). Closes D1 by building, per cell
+     (ruling 6: one verdict line per cell, design §9.1).
+308. **`americano-night` stays tennis, on the shortest tennis variant** (2026-12-03, owner chose "Tennis, short set
+     (Recommended)", Q2; design §5.10). Which variant the engine declares is verified at re-pin.
+309. **Byes rotate evenly; a bye earns the player's own average or nothing** (2026-12-03, owner chose "Even rotation
+     + setting (Recommended)", Q3; design §5.3, RB7-B1–B10). Americano and mexicano alike: nobody sits twice before
+     everyone has sat once. The organiser picks the credit before round 1 (default own average); it locks once
+     round 1 starts and is shown on the leaderboard.
+310. **Americano rotation: whist schedules where exact, fewest repeats otherwise** (2026-12-03, owner chose "Whist +
+     fewest repeats (Recommended)", Q4; design §5.2, RB7-A1–A12). Exact whist for 4, 5, 8, 9, 12, 13, 16, 17, 20,
+     21, 24 (every pair partners once and opposes twice); other counts minimise repeat partners, then maximise
+     distinct opponents. The organiser picks the number of rounds. Closes FX-G8.
+311. **One order for the table and the draw: points, point difference, matches won, shared place** (2026-12-03,
+     owner chose "Points, then diff, shared (Recommended)", Q5; design §5.5, RB7-L1–L8). Points include the bye
+     credit. Mexicano's next draw uses the same order; a place still shared on a court is split by the stage's
+     stored draw seed. Replaces the by-name and by-person-id tie breaks.
+312. **The organiser picks per session: play the game out, or timed rounds** (2026-12-03, owner chose "Organiser
+     picks, per session (Recommended)", Q6; design §5.4, RB7-T1–T7). Locked at round 1. In timed mode the scorer
+     can call Time and the score stands, a level score allowed.
+313. **Mexicano pairs 1+4 v 2+3, avoiding repeat partners** (2026-12-03, owner chose "1+4 v 2+3, avoid repeats
+     (Recommended)", Q7; design §5.6, RB7-M1–M9). Fallback 1+3 v 2+4, then 1+2 v 3+4, then fewest repeats. Round 1
+     by seed when seeds are set, else random from the stored draw seed.
+314. **Off-script is treated like a bye** (2026-12-03, owner chose "Treat it like a bye (Recommended)", Q8; design
+     §5.7, RB7-O1–O13). No-show: present players get the bye credit, an absent player 0. Abandoned: timed mode keeps
+     the score, otherwise all four get the credit. A late arrival joins from the next unplayed round; americano
+     redraws the remaining rounds; missed rounds earn 0. An early leaver keeps played points, is marked "left", and
+     the remaining rounds are redrawn. Mexicano never blocks. Closes FX-G11 and D2's blocking half.
+315. **A ladder challenger's win is a leapfrog** (2026-12-03, owner chose "Leapfrog (Recommended)", Q9; design
+     §5.9, RB7-D rows). The winner takes the loser's rung; the loser and everyone between drop one. A defender win
+     moves nobody. Replaces today's swap.
+316. **Ladder players self-serve** (2026-12-03, owner chose "Players self-serve (Recommended)", Q10; design §5.9).
+     A player challenges anyone in range from their own page; the challenged player accepts; either player reports
+     the score; the other confirms, or it auto-confirms after 48h; Dispute sends it to the organiser. The organiser
+     can still do every step.
+317. **Ladder limits and deadlines, club defaults the organiser can change before the ladder starts** (2026-12-03,
+     owner chose "Club defaults, auto-forfeit (Recommended)", Q11; design §5.9). Range 3 rungs up; one open
+     challenge sent and one received per player; reply within 3 days or the challenger wins by walkover; play
+     within 14 days or the organiser is flagged to award a walkover or cancel; 7-day rematch cooldown on the same
+     pair; organiser-set Away pauses challenges; inactivity drop off by default.
+318. **Ladder joins and leaves** (2026-12-03, owner chose "Bottom + organiser can place (Recommended)", Q12; design
+     §5.9). A newcomer lands at the bottom (as #1264 built); the organiser may place them at any rung before their
+     first match. A leaver is removed, the rungs below close up, their open challenges are cancelled, and played
+     results stand. A returning player re-joins at the bottom (the organiser can place).
+319. **A timed round ends at the sport's target or the horn, whichever first** (2026-12-03, owner chose "Target or
+     horn, first wins (Recommended)", Q13, from the builder check; design §5.4, RB7-T7). No open-ended, no-target
+     mode.
+320. **A drawn ladder challenge: the defender holds** (2026-12-03, owner chose "Defender holds (Recommended)", Q14,
+     from the builder check; design §5.9, RB7-D31). Recorded as a draw; nobody moves.
+321. **W7 batch sign-off** (2026-12-03, owner "approve and record all rules"). (a) Frame: club or county level, not
+     national; trust before anyone runs it; cover every edge case (owner: "same as W5/W6, cover all edge cases";
+     "may be a club or county matches"). (b) Approach B: one design, two shipments: W7a americano/mexicano (engine
+     release, then app PR A on ^11.2.0, then app PR B after the bump), then W7b ladder (app-only: PR 1 rules and
+     the public page, PR 2 player self-serve) (owner "B"). (c) The applied recommendations are signed (owner
+     "apply rec"): mexicano is open-ended with a Draw next round door and Finish, its look owed to the owner as
+     two or more options (R24); the ladder is live on the public page and standings refresh after every result
+     (ST-G19, ST-G30); `formats.advanced` stays paid for americano and ladder, with one denied-state case; each of
+     the 8 racket and carrom cells gets its own build line; blog posts #22 and #23 are released to the blog
+     session when D1 and D2 land; mixed americano, squash box leagues, inactivity decay, ratings, padel and
+     pickleball are out of W7. (d) The rulebook's REC rows and the design's §10 designer's calls 1–24 are signed
+     "build as written". (e) Plans start only after this ruling; each PR re-pins its premises on current main first.
+     Design `docs/superpowers/specs/2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md`; rulebook
+     `rulebook-W7-americano-mexicano-ladder.md`.
+322. **Agent models for W7** (2026-12-03, owner "same rules, engine, critical work, whole branch review for opus
+     otherwise by default sonnet"; design §5A). Opus for: rules work (rulebook, reference model, design changes),
+     engine tasks and their reviews, critical app tasks and their reviews, whole-branch/whole-PR review and plan
+     review. Sonnet by default for everything else (`implementer-sonnet.md`, `reviewer-sonnet.md`; the scout by
+     dispatch). "Critical" is defined in design §5A; each plan task is tagged. Supersedes the 11-24 "Sonnet always"
+     note for W7 and extends `RULES.md`'s `*-sonnet.md` exception to W7.
+
 ## Recommendations (mine — not rulings)
 
 - A guard-only W0 before the real fixes — **declined** by ruling 3.
@@ -4525,6 +4597,32 @@ Every line below was opened on the tree and confirmed by the task named, or stru
 - **The matrix model and a double elimination Start (Task 15).** `Start` cleared `lateEntry` for knockout only, so `matrix:model` on `double_elim|generic` reported a false `model-expected-refusal` in 17 of 30 runs. Fixed through a shared import-free list; the model's `expectsRefusal` is still knockout-only (tolerated, not expected; app PR B).
 - **A knockout third-place void line (Task 16, whole-PR review I-1).** `isStoredVoidLine` is shape-based, so a single knockout's third-place cascade void is now also hidden from the public and refused by move and officials. Kept by ruling and pinned.
 
+
+### W7 — premise re-pin (2026-12-03, by read on `origin/main` 91b69f6960 and engine ^11.2.0; not driven)
+
+Recon for the W7 design. Verdicts are by read unless named; the full table is design §9.
+
+1. **FX-G6 (ladder late joiner `LADDER_ENTRANT_FOREIGN`) is FIXED** by #1264 (`767d3dbdf1`): a newcomer is appended
+   to the bottom (`ladder-late-entry.ts:39-80`), tested as challenger and challenged
+   (`ladder-late-entrant.test.ts:126-136`). The brief's trap 5 is stale.
+2. **NEW-W1d-1 (mexicano counts its own pair entrants) is FIXED** by #1264 (`e1fda4eff2`, `generators.ts:118`).
+   **NEW-W1d-2 (americano re-seats a withdrawn player) is FIXED** by #1264 (`0f074d6920`). The W1d backlog
+   (below, baseline `47f210e`) still lists both.
+3. **FX-G11 is PARTIAL**, not open as written: #1264 exempts withdrawal-expunged fixtures; a `finalized`,
+   `forfeited` or ordinary `abandoned` fixture still blocks the next round (`generators.ts:144`). New: the next
+   draw reads `decided` only (`:155`) while the leaderboard reads decided + finalized (`americano.ts:59`).
+4. **The W4 carry's `EXCLUDED_COUNT` is 3, not 4** (`template-placement-sweep.test.ts:104`): W6 removed
+   `double_elim`.
+5. **The `formats.advanced` denied state still exists** after V471: its header keeps the key paid for the americano
+   and ladder kinds (`V471__all_stages_free.sql:12-15`).
+6. **The audit's "pivot plays 7, others 3" (FX-G9) overstates the count**; the shape holds: 6 players give 5,3,3,3,3,3
+   (engine simulation on 10.0.4).
+7. **New, not in any audit:** the americano panel's `PAYMENT_REQUIRED` branch is dead (`GET /stages/{id}/americano`
+   has no gate); `issueChallenge` has no cap on open or repeated challenges; the template path lacks even the chess
+   pair-minting refusal (latent: no catalog template reaches it).
+8. **Still holding:** D1, D2, the tie-order split (leaderboard by name, draw by person id), FX-G8, FX-G9, FX-G10,
+   FX-G12, ST-G19, ST-G30, the broken `americano-night` template, the missing server refusal for the 10 C9 cells,
+   and the blog tripwire (`blog-held-posts.test.ts:47, 61, 69`).
 
 ## Findings routed (W1b)
 
