@@ -45,7 +45,7 @@ import type { HealthState } from "../live/overlay-health";
 import type { OverlayChannelState } from "../live/use-overlay-live";
 import type { OverlayHost } from "../live/overlay-live-transport";
 import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor, reconnectingFeedFor, sceneBackdropFor, staleScoreDecision } from "./phase";
-import { OverlayStaleMarker } from "./stale-marker";
+import { OverlayStaleMarker, staleMarkerBandsOf } from "./stale-marker";
 import { useProgrammePhase } from "../use-programme-phase";
 import { useCompositorSignals } from "../use-compositor-signals";
 import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
@@ -500,7 +500,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
         <design.Component frame={frame} />
         {/* G10 F2: the stale marker — the score is old, the picture is not (see `stale-marker.tsx`). */}
         {stale ? (
-          <OverlayStaleMarker box={staleMarkerBoxFor(design.sceneCardSafeArea)} text={msg("overlay.scene.reconnecting.scoreLine")} />
+          <OverlayStaleMarker box={staleMarkerBoxFor(staleMarkerBandsOf(design))} text={msg("overlay.scene.reconnecting.scoreLine")} />
         ) : null}
         {/* R4 S7 (spec §3.4): the scene carousel, in the banner slot. It steps aside while any moment is on air — one
             card at a time — and logs its showings only at the compositor host. */}

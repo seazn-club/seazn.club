@@ -106,4 +106,9 @@ export interface SportDesign {
    *  top edge. The clock-and-goal design's lockup hangs under its bug and is part of the band the design reserves, so only it says
    *  true; `sponsor-slots.test.ts` gives the looser "inside" rule to designs that declare it and to no other. */
   lockupInsideSafeArea?: boolean;
+  /** G10 review I-1/I-2: every OTHER box the design airs an item into — the slot a slab slides out of, the toss card, the break /
+   *  over / batter / innings cards, the match tag, the state column — besides the panel, the lockup and `sponsorSlots`. The core's
+   *  stale marker (`staleMarkerBoxFor`) keeps clear of all of them, so a Reconnecting score never covers an item on air; the
+   *  `stale-marker-bands.test.ts` sweep holds each declared box to the stylesheet's own value. */
+  airBands: readonly CanvasBox[];
 }

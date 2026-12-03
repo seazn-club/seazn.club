@@ -25,7 +25,7 @@ import { ClockGoalMoment } from "./moments";
 import { ClockGoalResultLine } from "./result-line";
 import { ClockGoalScene } from "./scenes";
 import { ClockGoalSponsor } from "./sponsor-look";
-import { SPONSOR_SLOTS } from "./sponsor-slots";
+import { BREAK_CARD_BOX, SLOT_LEFT, SLOT_TOP, SPONSOR_SLOTS, TITLE_BANNER_MAX_W } from "./sponsor-slots";
 import { ClockGoalTimers } from "./timers";
 import { ClockGoalTracker } from "./tracker";
 
@@ -45,6 +45,17 @@ const LOCKUP_W = 720;
  *  it is under CARD_MIN_W, and the one below is unchanged. */
 const SAFE_AREA: CanvasBox = { x: 0, y: BUG_TOP, width: 1718, height: BUG_RULE_H + BUG_BODY_H + LOCKUP_H };
 export const LOCKUP_BOX: CanvasBox = { x: 0, y: LOCKUP_TOP, width: LOCKUP_W, height: LOCKUP_H };
+
+/** G10 I-1/I-2: where this design airs an item besides the panel, the lockup and the slots (`stale-marker-bands.test.ts` holds each figure to
+ *  `clock-goal.css`): the slab's slot (`.cg-moment-slot`, 6 below the lockup, 1344 × 96), the break card, the title banner at its widest, and
+ *  the state column under the bug (result line, timers, tracker: content-sized, bounded here by three of the tallest single item's rows). */
+const MOMENT_SLOT: CanvasBox = { x: 0, y: LOCKUP_TOP + LOCKUP_H + 6, width: 1344, height: 96 };
+const AIR_BANDS: readonly CanvasBox[] = [
+  MOMENT_SLOT,
+  BREAK_CARD_BOX,
+  { x: SLOT_LEFT, y: SLOT_TOP, width: TITLE_BANNER_MAX_W, height: SPONSOR_SLOTS.banner.height },
+  { x: 0, y: MOMENT_SLOT.y + MOMENT_SLOT.height + 12, width: LOCKUP_W, height: 3 * SPONSOR_SLOTS.lower_third.height },
+];
 
 function ClockGoalDesign({ frame }: { frame: OverlayFrame }): ReactNode {
   const { titleSponsor, msg, scene } = frame;
@@ -119,6 +130,7 @@ export function clockGoalDesign(sport: ClockGoalSport): SportDesign {
     overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 },
     sceneCardSafeArea: SAFE_AREA,
     sponsorSlots: SPONSOR_SLOTS,
+    airBands: AIR_BANDS,
     lockupBox: LOCKUP_BOX,
     // The lockup hangs under the bug and is the bottom of the band the design reserves (`SAFE_AREA`), so it lies inside it.
     lockupInsideSafeArea: true,

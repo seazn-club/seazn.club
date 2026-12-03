@@ -12,6 +12,14 @@
 // functions of their inputs; this only draws them. Z-order is the watermark's neighbour — above the scene backdrop, never a hit
 // target — and it is drawn AFTER the design, so a panel's own layers never hide it.
 import type { CanvasBox } from "../canvas-geometry";
+import type { SportDesign } from "../designs/types";
+import { WATERMARK_BOX } from "./watermark";
+
+/** Every box the marker keeps clear of for `design`: the panel, the lockup, the three sponsor slots (the scene carousel draws in the
+ *  banner's), the design's own `airBands` (slab / toss / card slots) and the core's watermark. */
+export function staleMarkerBandsOf(design: SportDesign): readonly CanvasBox[] {
+  return [design.sceneCardSafeArea, design.lockupBox, ...Object.values(design.sponsorSlots), ...design.airBands, WATERMARK_BOX];
+}
 
 export function OverlayStaleMarker(props: { box: CanvasBox; text: string }): React.ReactElement {
   const { box, text } = props;

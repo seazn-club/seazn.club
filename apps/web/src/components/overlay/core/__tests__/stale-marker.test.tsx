@@ -16,6 +16,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
+import { AWAY, HOME, newLedger } from "@/server/overlay/__tests__/_ledgers";
+import { wireOf } from "@/server/overlay/__tests__/_wire";
+import { point, points, setScript, startedLedger } from "../../designs/set/__tests__/_set-frames";
 import en from "@/dictionaries/en/public.json";
 import es from "@/dictionaries/es/public.json";
 import fr from "@/dictionaries/fr/public.json";
@@ -85,38 +88,7 @@ describe("the decision: a Reconnecting CARD is dropped on the hosts that keep th
   });
 });
 
-describe("the marker's box, against every registered design", () => {
-  it("sits wholly inside the inset canvas, clear of the design's panel and of the watermark, at its declared size", () => {
-    const designs = new Set(Object.values(DESIGN_BY_SPORT));
-    let checked = 0;
-    for (const design of designs) {
-      const box = staleMarkerBoxFor(design.sceneCardSafeArea);
-      const name = `${design.sports.join("/")}`;
-      expect(box.width, `${name}: width`).toBe(STALE_MARKER_SIZE.width);
-      expect(box.height, `${name}: height`).toBe(STALE_MARKER_SIZE.height);
-      expect(box.x, `${name}: left inside the inset`).toBeGreaterThanOrEqual(CARD_INSET.left);
-      expect(box.x + box.width, `${name}: right inside the inset`).toBeLessThanOrEqual(1920 - CARD_INSET.right);
-      expect(box.y, `${name}: top inside the inset`).toBeGreaterThanOrEqual(CARD_INSET.top);
-      expect(box.y + box.height, `${name}: bottom inside the inset`).toBeLessThanOrEqual(1080 - CARD_INSET.bottom);
-      expect(OVERLAP(box, design.sceneCardSafeArea), `${name}: not over the panel`).toBe(false);
-      expect(OVERLAP(box, WATERMARK_BOX), `${name}: not over the watermark`).toBe(false);
-      checked++;
-    }
-    expect(checked, "at least the four designs").toBeGreaterThanOrEqual(4);
-  });
-
-  it("hangs below a panel that has room under it, above one that has not, and falls back to the corner", () => {
-    const top: CanvasBox = { x: 60, y: 54, width: 560, height: 296 };
-    expect(staleMarkerBoxFor(top)).toEqual({ x: 96, y: 54 + 296 + 24, ...STALE_MARKER_SIZE });
-    const bottom: CanvasBox = { x: 200, y: 900, width: 1500, height: 150 };
-    expect(staleMarkerBoxFor(bottom)).toEqual({ x: 200, y: 900 - 24 - STALE_MARKER_SIZE.height, ...STALE_MARKER_SIZE });
-    const wholeHeight: CanvasBox = { x: 1200, y: 0, width: 700, height: 1080 };
-    expect(staleMarkerBoxFor(wholeHeight), "no room above or below: the inset corner").toEqual({ x: CARD_INSET.left, y: CARD_INSET.top, ...STALE_MARKER_SIZE });
-    // A panel starting too far right for the marker's width pulls the marker in, never off the canvas.
-    const farRight = staleMarkerBoxFor({ x: 1700, y: 54, width: 200, height: 100 });
-    expect(farRight.x + farRight.width).toBeLessThanOrEqual(1920 - CARD_INSET.right);
-  });
-});
+// The marker's box against every design's bands lives in `stale-marker-bands.test.ts` (G10 review I-1/I-2).
 
 // ── the REAL stage ───────────────────────────────────────────────────────────────────────────────────────────────────
 const T0 = Date.parse("2026-12-03T12:00:00.000Z");
@@ -138,9 +110,15 @@ const count = (markup: string, needle: string) => markup.split(needle).length - 
 const withoutReconnectingLayers = (markup: string) =>
   markup.replace(/<div data-testid="ovl-scene"[^>]*><\/div>/g, "").replace(/<div data-testid="ovl-stale".*?<\/div>/g, "");
 
-async function runStage(host: "phone" | "browser", sportKey: SportKey, dict: Record<string, string>) {
+async function runStage(
+  host: "phone" | "browser",
+  sportKey: SportKey,
+  dict: Record<string, string>,
+  opts: { initial?: OverlayLiveData; sides?: OverlayStageProps["sides"] } = {},
+) {
   let on: ChannelEvents | null = null;
-  let answer: OverlayLiveData = live;
+  const first = opts.initial ?? live;
+  let answer: OverlayLiveData = first;
   const deps: Partial<OverlayLiveDeps> = {
     connect: async (_t, events) => {
       on = events;
@@ -152,10 +130,10 @@ async function runStage(host: "phone" | "browser", sportKey: SportKey, dict: Rec
   const Stage = STAGES[host];
   const island = renderIsland<OverlayStageProps>(Stage, {
     fixtureId: "f1",
-    initial: live,
+    initial: first,
     realtime: false,
     sportKey,
-    sides: [
+    sides: opts.sides ?? [
       { id: "home", name: "Ines Varga" },
       { id: "away", name: "Kofi Mensah" },
     ],
@@ -176,6 +154,12 @@ async function runStage(host: "phone" | "browser", sportKey: SportKey, dict: Rec
     stale: async () => {
       on!.left();
       await vi.advanceTimersByTimeAsync(STALE_AFTER_MS + 1_000);
+    },
+    /** The channel rejoins and the page reads `next` — and has NOT yet heard a heartbeat, so the score is still stale (a join is not proof of life). */
+    rejoinReading: async (next: OverlayLiveData) => {
+      answer = next;
+      on!.joined();
+      await vi.advanceTimersByTimeAsync(100);
     },
     recover: async () => {
       answer = { ...live, lastSeq: 2 };
@@ -297,4 +281,87 @@ describe("the real stage: a stale score keeps the last panel and says so (phone 
     expect(count(html(island), 'data-testid="ovl-stale"'), "an ended match under a stale link: no marker").toBe(0);
     island.unmount();
   });
+});
+
+// ── I-2 (G10 review): a slab on air UNDER the stale marker ───────────────────────────────────────────────────────────────
+// The recovery order the review named: the channel rejoins, the first read carries a goal / a point, and the heartbeat that lifts the
+// stale has not landed yet - so the slab airs while Reconnecting is still up. The first build's marker hung where the slab's slot
+// is (clock-goal 180-276, set 288-384 / 696-792) and the opaque pill covered the slab. The wire is the engine's own (the ledger's
+// fold through `wireOf`), the stage the real one, and the marker's box is read from the MARKUP the stage drew.
+const SIDES: OverlayStageProps["sides"] = [
+  { id: HOME, name: "Harbour Hawks" },
+  { id: AWAY, name: "Riverside Royals" },
+];
+const boxOfMarker = (markup: string): CanvasBox => {
+  const m = /data-testid="ovl-stale"[^>]*style="left:(-?[\d.]+)px;top:(-?[\d.]+)px;width:(-?[\d.]+)px;height:(-?[\d.]+)px"/.exec(markup);
+  if (m === null) throw new Error("premise: the stage drew the marker with its inline box");
+  return { x: Number(m[1]), y: Number(m[2]), width: Number(m[3]), height: Number(m[4]) };
+};
+const OVERLAPS_BOX = (a: CanvasBox, b: CanvasBox): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+describe("I-2: a goal or a point that airs while the score is still stale is never covered by the marker", () => {
+  /** [sport, the slab's testid word the design draws, the marker's top as worked from the design's own geometry]. */
+  const CASES = [
+    // Clock-goal: panel + lockup + every item from the top; the floor 1080 - 72 - 56 = 952 is free.
+    { sport: "football" as const, expectTop: 952 },
+    { sport: "hockey" as const, expectTop: 952 },
+    // Set, TOP corner: the floor is free. BOTTOM corner (tennis): under the match tag, 36 + 9 + 48 + 36 + 9 + the 12 px gap = 150.
+    { sport: "badminton" as const, expectTop: 952 },
+    { sport: "tennis" as const, expectTop: 150 },
+  ];
+
+  /** The wire before the event and after it, from the engine's own ledger. */
+  function wires(sport: (typeof CASES)[number]["sport"]): { before: OverlayLiveData; after: OverlayLiveData } {
+    if (sport === "football") {
+      const rig = newLedger("football");
+      rig.add("core.start", {});
+      rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+      const before = wireOf(rig);
+      rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 100 } });
+      return { before, after: wireOf(rig) };
+    }
+    if (sport === "hockey") {
+      const rig = newLedger("hockey", { variant: "fih-shootout" });
+      rig.add("core.start", {});
+      rig.add("hockey.clock", { running: true, at: { period: "Q1", elapsed: 0 } });
+      const before = wireOf(rig);
+      rig.add("hockey.goal", { by: HOME, kind: "fg", person: "H-p4", at: { period: "Q1", elapsed: 100 } });
+      return { before, after: wireOf(rig) };
+    }
+    const rig = startedLedger(sport);
+    points(rig, setScript(rig, 0).slice(0, -1));
+    const before = wireOf(rig);
+    point(rig, 0);
+    return { before, after: wireOf(rig) };
+  }
+
+  for (const host of ["phone", "browser"] as const) {
+    for (const { sport, expectTop } of CASES) {
+      it(`${sport} x ${host}: the slab is on air, the page is still Reconnecting, and the marker sits clear of the slab's slot at its pinned height`, async () => {
+        const { before, after } = wires(sport);
+        const run = await runStage(host, sport, en as Record<string, string>, { initial: before, sides: SIDES });
+        await run.stale();
+        expect(html(run.island), `${host}/${sport}: premise - stale before the read`).toContain('data-testid="ovl-stale"');
+        await run.rejoinReading(after);
+        let markup = "";
+        let aired = false;
+        for (let t = 0; t <= 4_000 && !aired; t += 250) {
+          markup = html(run.island);
+          aired = /data-testid="overlay-moment-word"/.test(markup);
+          if (!aired) await vi.advanceTimersByTimeAsync(250);
+        }
+        expect(aired, `${host}/${sport}: the event's slab reached the screen through the real queue`).toBe(true);
+        expect(count(markup, 'data-testid="ovl-stale"'), `${host}/${sport}: and the page is STILL stale - the slab airs under a marker`).toBe(1);
+        expect(markup, `${host}/${sport}: the scene is Reconnecting`).toContain('data-scene="reconnecting"');
+        const marker = boxOfMarker(markup);
+        expect(marker.y, `${host}/${sport}: the marker's top, worked from the design's own geometry`).toBe(expectTop);
+        const design = DESIGN_BY_SPORT[sport]!;
+        // The design's slab slot is its FIRST declared air band (the sweep in stale-marker-bands.test.ts holds it to the stylesheet).
+        const slot = design.airBands[0]!;
+        expect(slot.height, `${host}/${sport}: premise - the slab slot is the 96 px band`).toBe(96);
+        expect(OVERLAPS_BOX(marker, slot), `${host}/${sport}: the marker ${JSON.stringify(marker)} is clear of the slab slot ${JSON.stringify(slot)}`).toBe(false);
+        run.island.unmount();
+      });
+    }
+  }
 });

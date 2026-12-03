@@ -21,7 +21,7 @@
 import type { ReactNode } from "react";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
 import { declaresToss } from "@/lib/overlay-toss";
-import type { CanvasBox } from "../../canvas-geometry";
+import { CARD_MIN_H, type CanvasBox } from "../../canvas-geometry";
 import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
 import { SetBox, type SetSport } from "./box";
@@ -101,6 +101,28 @@ export function sponsorSlotsOf(corner: SetCorner): SportDesign["sponsorSlots"] {
   return { banner: slot("banner"), lower_third: slot("lower_third"), chip: slot("chip") };
 }
 
+/** The match tag's box on a BOTTOM-corner design (`.st--bottom > .st-mt`, set-cards.css): left 48, top 36, 900 wide at most, its padding (9 + 9)
+ *  round a 48 px sides line and a 36 px stage line. A TOP-corner design's tag is inside its stack (the safe area). */
+export const MATCH_TAG_BOX: CanvasBox = { x: 48, y: 36, width: 900, height: 9 + 48 + 36 + 9 };
+/** The title banner at its widest (`.st-tb`, set-cards.css: 1440) at the banner slot's top, as tall as the banner slot. */
+const TITLE_BANNER_W = 1440;
+/** The break card's width (`.st-bc`, set-cards.css). */
+const BREAK_CARD_W = 1050;
+
+/** G10 I-1/I-2: where this corner's design airs an item besides the panel, the lockup and the slots — the slab slot, the toss card, the break
+ *  card (the slot's left and width, up to the slab slot's far side) and the title banner; and the match tag when the corner is the bottom's.
+ *  `stale-marker-bands.test.ts` and `set-css.test.ts` hold them to the stylesheet. */
+export function airBandsOf(corner: SetCorner, drawsToss: boolean): readonly CanvasBox[] {
+  const banner = sponsorSlotsOf(corner).banner;
+  // The break card's height is its content's; it airs inside a card region, so the region's minimum height bounds it. It starts where a
+  // sponsor item does (one `ITEM_GAP` off the stack's free edge), and grows away from it.
+  const breakY = corner === "top" ? banner.y : banner.y + banner.height - CARD_MIN_H;
+  const bands: CanvasBox[] = [slabSlotOf(corner), { ...banner, width: TITLE_BANNER_W }, { x: banner.x, y: breakY, width: BREAK_CARD_W, height: CARD_MIN_H }];
+  if (drawsToss) bands.push(tossBoxOf(corner));
+  if (corner === "bottom") bands.push(MATCH_TAG_BOX);
+  return bands;
+}
+
 function drawSet(frame: OverlayFrame, sport: SetSport, drawsToss: boolean): ReactNode {
   const { titleSponsor, msg, scene } = frame;
   const corner = SET_CORNER[sport];
@@ -172,6 +194,7 @@ export function setDesign(sport: SetSport): SportDesign {
     overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 },
     sceneCardSafeArea: safeAreaOf(corner),
     sponsorSlots: sponsorSlotsOf(corner),
+    airBands: airBandsOf(corner, drawsToss),
     lockupBox: lockupBoxOf(corner),
     // The lockup hangs under the box and is the bottom (or top) of the band the design reserves, so it lies inside it.
     lockupInsideSafeArea: true,
