@@ -1,0 +1,125 @@
+// Groups 1-2 G4a — the clock-and-goal design's test frames: a REAL ledger (`server/overlay/__tests__/_ledgers.ts`, every payload
+// parsed by the module's own schema and folded under the write path's gate) through the loader's own steps — the fold, the
+// cached replay (`replayDerived`), the group 1 bundle (`group1FoldOf` → `group1WireOf`), the recent window
+// (`buildOverlayRecent`), the wire (`projectOverlayLiveData`), the model (`overlayModel`) and the moment rules (`momentsFor`)
+// mapped to an on-air item by the core's own `onAirOf` — so a frame here is one the page could be handed.
+//
+// INPUTS only. Every expected value in the tests that use this comes from the engine (the module's own `playPhases`,
+// `summary()`, `naturalBreaks`), the rulings' forms or the dictionary — never from the design under test.
+//
+// Every person and team name is made up. Leading underscore = helper, not a suite.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { overlayModel, type OverlayMsg, type OverlaySideInput } from "@/lib/overlay-model";
+import { momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
+import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
+import { t } from "@/lib/i18n-runtime";
+import { clockLabelAt, clockReadingAt } from "@/components/overlay/use-overlay-clock";
+import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import { projectOverlayLiveData } from "@/server/overlay/project";
+import { group1FoldOf, group1WireOf } from "@/server/overlay/clock-sport";
+import { buildOverlayRecent, correctionRootOf, replayDerived } from "@/server/overlay/recent";
+import { HOME, AWAY, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import { onAirOf } from "../../../core/on-air";
+import type { Phase } from "../../../moment-queue";
+import { frameOf } from "../../__tests__/_frame";
+import type { OverlayFrame } from "../../types";
+import { clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
+
+const DICT = join(dirname(fileURLToPath(import.meta.url)), "../../../../../dictionaries");
+/** A locale's public dictionary, as the page's own `msg` (`overlay-core.tsx`: `t(props.dict, key, vars)`) reads it. */
+export const dictOf = (locale: string): Record<string, string> =>
+  JSON.parse(readFileSync(join(DICT, locale, "public.json"), "utf8")) as Record<string, string>;
+export const msgOf = (locale: string): OverlayMsg => {
+  const dict = dictOf(locale);
+  return (key, vars) => t(dict, key, vars);
+};
+/** The UI dictionary's words (the decided sentences' templates live there). */
+export const uiMsgOf = (locale: string): OverlayMsg => {
+  const dict = JSON.parse(readFileSync(join(DICT, locale, "ui.json"), "utf8")) as Record<string, string>;
+  return (key, vars) => t(dict, key, vars);
+};
+
+export const SIDES: [OverlaySideInput, OverlaySideInput] = [
+  { id: HOME, name: "Harbour Hawks", kind: "team", masked: false },
+  { id: AWAY, name: "Riverside Royals", kind: "team", masked: false },
+];
+
+const HOME_PEOPLE = ["Ravi Okafor", "Tom Ashdown", "Kit Merrow", "Ollie Pellow", "Dev Ranade", "Sam Quill", "Ned Harrow", "Luca Benn", "Finn Tarrant", "Abe Lusk", "Cal Dunmore"];
+const AWAY_PEOPLE = ["Ike Varga", "Rory Penn", "Max Ostler", "Joel Fenn", "Arlo Tusk", "Hal Breck", "Ivo Strand", "Zed Marlow", "Lev Okoro", "Jonah Cole", "Wes Barrow"];
+/** `H-p1` … `A-p11` (the testkit's line-up persons) → a made-up full name. */
+export const NAMES: Readonly<Record<string, string>> = Object.fromEntries([
+  ...HOME_PEOPLE.map((n, i) => [`H-p${i + 1}`, n]),
+  ...AWAY_PEOPLE.map((n, i) => [`A-p${i + 1}`, n]),
+]);
+
+export interface Group1FrameOpts {
+  /** Names the people resolve to (consent-resolved by the loader; here a table). */
+  names?: Readonly<Record<string, string>>;
+  /** Ids the consent layer masked (`RecentPerson.masked`): their names arrive already shortened. */
+  masked?: ReadonlySet<string>;
+  sides?: [OverlaySideInput, OverlaySideInput];
+  msg?: OverlayMsg;
+  /** Seconds after the clock's anchor the page reads it at (the core's one timer). Default 0. */
+  clockAfterS?: number;
+  over?: Partial<OverlayFrame>;
+}
+
+/** The live wire of `rig` as the loader would assemble it. */
+export function liveOf(rig: LedgerRig, opts: Group1FrameOpts = {}): OverlayLiveData {
+  const names = opts.names ?? NAMES;
+  const personOf = (id: unknown) =>
+    typeof id === "string" && names[id] !== undefined ? { name: names[id], masked: opts.masked?.has(id) ?? false } : undefined;
+  const folded = rig.fold();
+  const rootOf = correctionRootOf(rig.events);
+  const replay = replayDerived({ sportKey: rig.key, module: rig.module, cfg: rig.cfg, lineups: rig.lineups, active: folded.active, rootOf });
+  const recent = buildOverlayRecent({ active: folded.active, sides: [HOME, AWAY], personOf, derived: replay.bySeq, rootOf });
+  const group1 = group1WireOf({ fold: group1FoldOf(rig.module, folded), replay, personOf });
+  return projectOverlayLiveData({
+    sportKey: rig.key,
+    row: { status: "in_play", summary: folded.summary as never, outcome: folded.outcome as never, last_seq: rig.events.length },
+    folded,
+    venueTz: "UTC",
+    recent,
+    group1,
+  });
+}
+
+/** The page's frame for `rig`: the model over the wire, and the core's one timer's reading in the DESIGN's own direction. */
+export function group1Frame(rig: LedgerRig, opts: Group1FrameOpts = {}): OverlayFrame {
+  const sport = rig.key as ClockGoalSport;
+  const msg = opts.msg ?? msgOf("en");
+  const live = liveOf(rig, opts);
+  const model = overlayModel({
+    sportKey: rig.key,
+    data: live,
+    sides: opts.sides ?? SIDES,
+    startLabel: null,
+    clockLabel: null,
+    msg,
+    decidedTemplates: decidedOutcomeTemplates(opts.msg ?? uiMsgOf("en")),
+  });
+  const now = (live.clock?.anchorAtWallMs ?? 0) + (opts.clockAfterS ?? 0) * 1000;
+  const direction = clockGoalDesign(sport).clock;
+  return frameOf({
+    sportKey: rig.key,
+    live,
+    model,
+    msg,
+    clock: { label: live.clock ? clockLabelAt(live.clock, now, 0, 0, direction) : null, reading: clockReadingAt(live.clock, now, 0, 0) },
+    ...opts.over,
+  });
+}
+
+/** The moments the REAL rules raise for the ledger's event at `seq` (both beats), in `frame`'s words and sides. */
+export function momentsAt(frame: OverlayFrame, seq: number): OverlayMoment[] {
+  return momentsFor(frame.sportKey, frame.live.recent ?? [], seq - 1, frame.msg, [HOME, AWAY]).filter((m) => m.seq === seq);
+}
+
+/** `frame` with `moment` on air, mapped by the core's own `onAirOf`. */
+export function withMoment(frame: OverlayFrame, moment: OverlayMoment, phase: Phase = "hold"): OverlayFrame {
+  const item = onAirOf(moment, frame.faces.plan);
+  if (item === null) throw new Error("premise: the core maps the moment to an on-air item");
+  return { ...frame, onAir: item, phase };
+}

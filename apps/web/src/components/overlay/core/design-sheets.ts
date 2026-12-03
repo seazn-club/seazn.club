@@ -9,3 +9,4 @@
 // stops those specs from loading at all. `designs/__tests__/import-boundary.test.ts` holds every sheet under `designs/` to a
 // line here; a design added with its own sheet reds there until the sheet is wired.
 import "../designs/cricket/cricket.css";
+import "../designs/clock-goal/clock-goal.css";

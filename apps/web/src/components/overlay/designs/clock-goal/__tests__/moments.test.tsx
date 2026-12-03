@@ -1,0 +1,388 @@
+// Groups 1-2 G4a — the clock-and-goal MOMENT SLABS: goal, own goal, penalty goal, cards, ice hockey penalties, open-play
+// penalties, set pieces and shoot-out kicks, for football, hockey and ice hockey.
+//
+// Every slab is the one the REAL moment rules raise on a REAL ledger (`_group1-frames.ts`: fold → replay → recent window →
+// `momentsFor` → the core's own `onAirOf`), drawn by the design and read back through its testids. Expected values come from the
+// engine's declarations (the sheet's classes and minutes, `AttemptOutcome`, the declared suspension reasons, the summary's own
+// score lines), the dictionaries and the rulings' forms — never from the design. Every sweep reports how many items it checked,
+// and zero checked is a failure.
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AttemptOutcome } from "@seazn/engine/core";
+import { SIM_CONFIGS } from "@seazn/engine/testkit";
+import { hockeyPadRules, icehockeyPadRules } from "@seazn/engine/pad";
+import type { OverlayMoment } from "@/lib/overlay-moments";
+import { AWAY, HOME, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import { periodPlanOf } from "@/server/overlay/clock-sport";
+import { clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
+import { REASON_KEYS, eventOfMoment, slabOf } from "../moments";
+import { SIDES, dictOf, group1Frame, momentsAt, msgOf, uiMsgOf, withMoment, type Group1FrameOpts } from "./_group1-frames";
+import type { OverlayFrame } from "../../types";
+
+const en = msgOf("en");
+const dict = dictOf("en");
+const LOCALES = ["en", "es", "fr", "nl"] as const;
+
+const draw = (sport: ClockGoalSport, frame: OverlayFrame): string => renderToStaticMarkup(createElement(clockGoalDesign(sport).Component, { frame }));
+const decode = (s: string): string => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const textsOf = (html: string, id: string): string[] =>
+  [...html.matchAll(new RegExp(`<(\\w+)[^>]*data-testid="${id}"[^>]*>([\\s\\S]*?)</\\1>`, "g"))].map((m) => decode(m[2]!.replace(/<[^>]*>/g, "")));
+const classOfSlab = (html: string): string => /data-testid="overlay-moment"[^>]*class="([^"]*)"/.exec(html)?.[1] ?? "";
+const colourOf = (html: string): string | undefined => /cg-slab--(lime|orange|yellow|green|red)\b/.exec(classOfSlab(html))?.[1];
+
+/** A started match with its clock running in the engine's own first period. */
+function started(key: ClockGoalSport, cfg?: unknown): LedgerRig {
+  const variant = key === "hockey" ? "fih-shootout" : key === "icehockey" ? "iihf" : undefined;
+  const rig = newLedger(key, cfg === undefined ? { variant } : { cfg });
+  rig.add("core.start", {});
+  rig.add(`${key}.clock`, { running: true, at: { period: periodPlanOf(rig.module, rig.cfg)![0]!, elapsed: 0 } });
+  return rig;
+}
+const lineOf = (rig: LedgerRig): string[] => (rig.summary().perSide as { line: string }[]).map((x) => x.line);
+
+/** The slab for the event at `seq`: the first beat the real rules raise, on air in `hold`. */
+function slabAt(rig: LedgerRig, seq: number, opts: Group1FrameOpts = {}) {
+  const frame = group1Frame(rig, opts);
+  const moment = momentsAt(frame, seq)[0];
+  if (moment === undefined) throw new Error(`premise: the rules raise a moment for seq ${seq}`);
+  const onAir = withMoment(frame, moment);
+  const html = draw(rig.key as ClockGoalSport, onAir);
+  return {
+    frame,
+    onAir,
+    moment,
+    html,
+    word: textsOf(html, "overlay-moment-word")[0],
+    side: textsOf(html, "overlay-moment-side")[0],
+    line: textsOf(html, "overlay-moment-line")[0],
+    time: textsOf(html, "overlay-moment-time")[0],
+    colour: colourOf(html),
+  };
+}
+
+let drawnSlabs = 0;
+const seenWords = new Set<string>();
+const count = (s: { word: string | undefined }): void => {
+  drawnSlabs++;
+  if (s.word !== undefined) seenWords.add(s.word);
+};
+
+describe("goal slabs (R37 side, R22 scorer, the event's own time)", () => {
+  it("every sport: GOAL in lime, the scoring TEAM in full, the scorer as initial + surname, the time in the sport's form", () => {
+    const rows: [ClockGoalSport, Record<string, unknown>, string][] = [
+      ["football", { scorer: "H-p4", at: { period: "H1", elapsed: 37 * 60 } }, "37'"],
+      ["hockey", { person: "H-p4", kind: "fg", at: { period: "Q2", elapsed: 13 * 60 } }, "28'"],
+      ["icehockey", { person: "H-p4", at: { period: "P1", elapsed: 7 * 60 + 23 } }, "P1 07:23"],
+    ];
+    for (const [sport, payload, time] of rows) {
+      const rig = started(sport);
+      const goal = rig.add(`${sport}.goal`, { by: HOME, ...payload });
+      expect(lineOf(rig), `${sport}: premise — the engine counted it for the home side`).toEqual(["1", "0"]);
+      const s = slabAt(rig, goal.seq);
+      expect(s.word, sport).toBe(en("overlay.moment.goal"));
+      expect(s.colour, sport).toBe("lime");
+      expect(s.side, `${sport}: a team reads in full (R37)`).toBe(SIDES[0].name);
+      expect(s.line, `${sport}: initial + surname (R22)`).toBe("O. Pellow");
+      expect(s.time, sport).toBe(time);
+      if (sport !== "icehockey") expect(s.time, `${sport}: the producer's own minute`).toBe(`${eventOfMoment(s.onAir, s.moment)!.derived!.minute}'`);
+      count(s);
+    }
+  });
+
+  it("a football minute of added time reads 45+2'", () => {
+    const rig = started("football");
+    rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 37 * 60 } });
+    const goal = rig.add("football.goal", { by: AWAY, scorer: "A-p4", at: { period: "H1", elapsed: 47 * 60 } });
+    const s = slabAt(rig, goal.seq);
+    expect(s.time).toBe("45+2'");
+    expect(s.side, "the away goal names the away side").toBe(SIDES[1].name);
+    count(s);
+  });
+
+  it("an OWN GOAL names the side it COUNTS FOR (the engine's own score line), and the striker's name stays on it", () => {
+    let checked = 0;
+    for (const sport of ["football", "hockey", "icehockey"] as const) {
+      const rig = started(sport);
+      const at = { period: periodPlanOf(rig.module, rig.cfg)![0]!, elapsed: 600 };
+      const own =
+        sport === "football"
+          ? rig.add("football.goal", { by: AWAY, scorer: "A-p5", ownGoal: true, at })
+          : rig.add(`${sport}.goal`, { by: AWAY, person: "A-p5", kind: "og", at });
+      const lines = lineOf(rig);
+      expect(lines, `${sport}: premise — the own goal counted for the HOME side`).toEqual(["1", "0"]);
+      const credited = lines.findIndex((l) => l === "1");
+      const s = slabAt(rig, own.seq);
+      expect(s.word, sport).toBe(en("overlay.moment.ownGoal"));
+      expect(s.side, `${sport}: the credited side, not the striker's`).toBe(SIDES[credited]!.name);
+      expect(s.line, sport).toContain("A. Tusk");
+      count(s);
+      checked++;
+    }
+    expect(checked, "sports").toBe(3);
+  });
+
+  it("how it was scored rides the same line, in the dictionary's own template (penalty, stroke, corner, power play...)", () => {
+    const rows: [ClockGoalSport, Record<string, unknown>, string][] = [
+      ["football", { scorer: "H-p4", penalty: true }, "overlay.moment.goalKind.penalty"],
+      ["hockey", { person: "H-p4", kind: "stroke" }, "overlay.moment.goalKind.stroke"],
+      ["hockey", { person: "H-p4", kind: "pc" }, "overlay.moment.goalKind.penaltyCorner"],
+      ["icehockey", { person: "H-p4", kind: "pp" }, "overlay.moment.goalKind.powerPlay"],
+    ];
+    for (const [sport, payload, key] of rows) {
+      const rig = started(sport);
+      const goal = rig.add(`${sport}.goal`, { by: HOME, ...payload, at: { period: periodPlanOf(rig.module, rig.cfg)![0]!, elapsed: 300 } });
+      const s = slabAt(rig, goal.seq);
+      expect(s.line, `${sport} ${key}`).toBe(en("overlay.moment.goalKindLine", { name: "O. Pellow", kind: en(key) }));
+      count(s);
+    }
+  });
+
+  it("a masked scorer stays whole; an unmasked one is initial + surname (the masking decision, never the string's shape)", () => {
+    const rig = started("football");
+    const goal = rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 60 } });
+    const masked = slabAt(rig, goal.seq, { names: { "H-p4": "Arun K." }, masked: new Set(["H-p4"]) });
+    expect(masked.line, "masked: as the consent layer made it").toBe("Arun K.");
+    const open = slabAt(rig, goal.seq, { names: { "H-p4": "Arun K." } });
+    expect(open.line, "the SAME string, unmasked: initial + surname").toBe("A. K.");
+    const full = slabAt(rig, goal.seq, { names: { "H-p4": "Arun Kumar" } });
+    expect(full.line).toBe("A. Kumar");
+    count(masked);
+    count(open);
+    count(full);
+  });
+
+  it("an individual or pair side reads initial + surname, a masked one whole, a team in full (R37)", () => {
+    const rig = started("football");
+    const goal = rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 60 } });
+    const side = (over: Partial<(typeof SIDES)[0]>): { sides: [(typeof SIDES)[0], (typeof SIDES)[1]] } => ({ sides: [{ ...SIDES[0], ...over }, SIDES[1]] });
+    expect(slabAt(rig, goal.seq, side({ name: "Ravi Okafor", kind: "person" })).side).toBe("R. Okafor");
+    expect(slabAt(rig, goal.seq, side({ name: "Ravi Okafor / Tom Ashdown", kind: "pair" })).side).toBe("R. Okafor / T. Ashdown");
+    expect(slabAt(rig, goal.seq, side({ name: "Ravi O.", kind: "person", masked: true })).side).toBe("Ravi O.");
+    expect(slabAt(rig, goal.seq, side({ name: "Ravi Okafor", kind: "team" })).side).toBe("Ravi Okafor");
+    drawnSlabs += 4;
+  });
+});
+
+describe("cards", () => {
+  it("football: every colour the engine declares draws its own colour; a dismissal is red; the chip rides every card", () => {
+    const options = (started("football").module.eventSchemas as unknown as Record<string, { shape: { color: { options: string[] } } }>)["football.card"]!.shape.color.options;
+    let checked = 0;
+    for (const color of options) {
+      const rig = started("football");
+      // The engine refuses a second yellow with no yellow before it (the Laws): a prior caution comes first.
+      if (color === "second_yellow") rig.add("football.card", { by: AWAY, person: "A-p5", color: "yellow", at: { period: "H1", elapsed: 300 } });
+      const card = rig.add("football.card", { by: AWAY, person: "A-p5", color, at: { period: "H1", elapsed: 600 } });
+      const s = slabAt(rig, card.seq);
+      expect(s.word, color).toBeTruthy();
+      expect(s.html, `${color}: the chip`).toContain('class="cg-card-chip"');
+      // The slab is the colour of the card in the referee's hand; a dismissal (red, second yellow) is red whatever its tone says.
+      expect(s.colour, color).toBe(s.moment.tone === "dismissal" ? "red" : color);
+      expect(s.side, color).toBe(SIDES[1].name);
+      expect(s.line, color).toBe("A. Tusk");
+      expect(s.time, color).toBe("10'");
+      count(s);
+      checked++;
+    }
+    expect(options, "premise: the engine declares a yellow and a red").toEqual(expect.arrayContaining(["yellow", "red"]));
+    expect(checked, "anti-vacuity").toBe(options.length);
+  });
+
+  it("hockey: every class the sheet declares draws green / yellow / red with its own timer — OFF FOR THE MATCH for a permanent one", () => {
+    const rig0 = started("hockey");
+    const classes = (rig0.cfg as { suspensions: { classes: Record<string, { minutes: number | null; permanent?: boolean }> } }).suspensions.classes;
+    expect(Object.keys(classes).length, "premise: the sheet declares classes").toBeGreaterThanOrEqual(3);
+    let permanent = 0;
+    let timed = 0;
+    for (const [cls, decl] of Object.entries(classes)) {
+      const rig = started("hockey");
+      const card = rig.add("hockey.suspension.start", { by: HOME, person: "H-p5", class: cls, at: { period: "Q1", elapsed: 300 } });
+      const s = slabAt(rig, card.seq);
+      expect(s.colour, cls).toBe(cls === "red" ? "red" : cls);
+      expect(s.html, `${cls}: the chip`).toContain("cg-card-chip");
+      const timer = decl.minutes === null ? en("overlay.timer.offForMatch") : en("overlay.timer.outFor", { time: `${decl.minutes}:00` });
+      expect(s.line, `${cls}: the engine's own minutes (${decl.minutes})`).toContain(timer);
+      expect(s.line, cls).toContain("D. Ranade");
+      if (decl.minutes === null) {
+        expect(decl.permanent, `${cls}: premise — null minutes is the rest of the match`).toBe(true);
+        permanent++;
+      } else timed++;
+      count(s);
+    }
+    expect(permanent, "a permanent class reached").toBeGreaterThan(0);
+    expect(timed, "a timed class reached").toBeGreaterThan(0);
+  });
+
+  it("ice hockey: every class x every declared reason reads the reason, M:SS and the class word — a game misconduct OFF FOR THE MATCH", () => {
+    const rig0 = started("icehockey");
+    const classes = (rig0.cfg as { suspensions: { classes: Record<string, { minutes: number | null }> } }).suspensions.classes;
+    const reasons = icehockeyPadRules.suspensionReasons as readonly string[];
+    const ui = uiMsgOf("en");
+    expect(reasons.length, "premise: the sheet declares reasons").toBeGreaterThan(5);
+    let checked = 0;
+    for (const [cls, decl] of Object.entries(classes)) {
+      for (const reason of reasons) {
+        const rig = started("icehockey");
+        const pen = rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p5", class: cls, reason, at: { period: "P1", elapsed: 443 } });
+        const s = slabAt(rig, pen.seq);
+        expect(s.word, `${cls}/${reason}`).toBe(en("overlay.moment.penaltyHeadline"));
+        const classWord = s.moment.line!.split(" · ")[0]!; // the producer's own class word (`disciplineLabel`)
+        expect(s.line, `${cls}/${reason}: the reason first`).toContain(ui(`reason.${reason}`));
+        expect(s.line!.startsWith(ui(`reason.${reason}`)), `${cls}/${reason}`).toBe(true);
+        if (decl.minutes === null) {
+          expect(s.line, `${cls}: permanent`).toContain(en("overlay.timer.offForMatch"));
+          expect(s.colour, `${cls}: a game misconduct is a dismissal on air`).toBe("red");
+        } else {
+          expect(s.line, `${cls}/${reason}: M:SS then the class word`).toContain(`${decl.minutes}:00 ${classWord}`);
+        }
+        expect(s.line, `${cls}/${reason}: the penalised player`).toContain("A. Tusk");
+        expect(s.time, `${cls}/${reason}`).toBe("P1 07:23");
+        if (checked === 0) count(s);
+        else drawnSlabs++;
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: classes x reasons").toBe(Object.keys(classes).length * reasons.length);
+    expect(checked).toBeGreaterThan(30);
+  });
+});
+
+describe("open-play penalty, set piece, shoot-out kick", () => {
+  it("football.penalty: every outcome the engine declares reads PENALTY with the taker and the outcome word", () => {
+    const options = (started("football").module.eventSchemas as unknown as Record<string, { shape: { outcome: { options: string[] } } }>)["football.penalty"]!.shape.outcome.options;
+    let checked = 0;
+    for (const outcome of options) {
+      const rig = started("football");
+      const kick = rig.add("football.penalty", { by: AWAY, taker: "A-p9", goalkeeper: "H-p1", outcome, at: { period: "H1", elapsed: 120 } });
+      const s = slabAt(rig, kick.seq);
+      expect(s.word, outcome).toBe(en("overlay.moment.penalty"));
+      expect(s.line, outcome).toBe(en("overlay.moment.outcomeLine", { name: "L. Okoro", outcome: dict[`overlay.outcome.${outcome}`]! }));
+      expect(s.line, `${outcome}: the goalkeeper is not on air`).not.toContain("Okafor");
+      expect(s.side, outcome).toBe(SIDES[1].name);
+      count(s);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(options.length);
+  });
+
+  it("hockey and ice hockey set pieces: every kind x every attempt outcome (and none) — a SCORED one is lime", () => {
+    let checked = 0;
+    for (const [sport, kind] of [["hockey", "pc"], ["hockey", "stroke"], ["icehockey", "ps"]] as const) {
+      for (const outcome of [...AttemptOutcome.options, undefined]) {
+        const rig = started(sport);
+        const at = { period: periodPlanOf(rig.module, rig.cfg)![0]!, elapsed: 180 };
+        const sp = rig.add(`${sport}.set_piece`, { by: HOME, kind, person: "H-p6", ...(outcome === undefined ? {} : { outcome }), at });
+        const s = slabAt(rig, sp.seq);
+        const word = outcome === undefined ? undefined : dict[`overlay.outcome.${outcome}`];
+        expect(s.line, `${sport}/${kind}/${outcome}`).toBe(word === undefined ? "S. Quill" : en("overlay.moment.outcomeLine", { name: "S. Quill", outcome: word }));
+        if (outcome === "scored") expect(s.colour, `${sport}/${kind}: a converted set piece is lime`).toBe("lime");
+        count(s);
+        checked++;
+      }
+    }
+    expect(checked).toBe(3 * (AttemptOutcome.options.length + 1));
+  });
+
+  it("a shoot-out kick: SCORED in lime, NO GOAL in red, the taker named; the retake (void) airs nothing", () => {
+    const rig = newLedger("football", { cfg: { ...((SIM_CONFIGS.football ?? {}) as object), shootout: true, extraTime: { enabled: false, halfMinutes: 15 } } });
+    rig.add("core.start", {});
+    rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    rig.add("football.period", { phase: "HT" });
+    rig.add("football.period", { phase: "FT" });
+    const scored = rig.add("football.shootout.kick", { by: HOME, person: "H-p9", scored: true });
+    const missed = rig.add("football.shootout.kick", { by: AWAY, person: "A-p9", scored: false });
+    const a = slabAt(rig, scored.seq);
+    const b = slabAt(rig, missed.seq);
+    expect(a.word).toBe(en("overlay.moment.shootoutScored"));
+    expect(a.colour).toBe("lime");
+    expect(a.line).toBe("F. Tarrant");
+    expect(b.word).toBe(en("overlay.moment.noGoal"));
+    expect(b.colour).toBe("red");
+    expect(b.line).toBe("L. Okoro");
+    count(a);
+    count(b);
+  });
+});
+
+describe("the slab as a whole", () => {
+  it("reduced motion is the SAME DOM (one class), and the queue's phase is on the slab", () => {
+    const rig = started("football");
+    const goal = rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 600 } });
+    const s = slabAt(rig, goal.seq);
+    const still = draw("football", { ...s.onAir, reducedMotion: true });
+    expect(still).toContain("cg-frozen");
+    expect(still.replace(" cg-frozen", "")).toBe(s.html);
+    for (const phase of ["in", "hold", "out"] as const) {
+      const html = draw("football", withMoment(s.frame, s.moment, phase));
+      expect(html, phase).toContain(`cg-slab--${phase}`);
+      expect(html, phase).toContain(`data-phase="${phase}"`);
+    }
+  });
+
+  it("an event the recent window no longer holds still airs, on the producer's own headline and line (no side, no time) — and so does an undone one", () => {
+    const rig = started("football");
+    const goal = rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 600 } });
+    const moment = momentsAt(group1Frame(rig), goal.seq)[0] as OverlayMoment;
+    // Pushed out of the eight-event window by later events.
+    for (let i = 1; i <= 9; i++) rig.add("football.card", { by: AWAY, person: `A-p${i}`, color: "yellow", at: { period: "H1", elapsed: 700 + i } });
+    const later = group1Frame(rig);
+    expect(later.live.recent!.some((e) => (e.rootSeq ?? e.seq) === goal.seq), "premise: the goal left the window").toBe(false);
+    const out = slabOf(withMoment(later, moment), moment);
+    expect(out).toMatchObject({ fallback: true, side: null, time: null, word: moment.headline, detail: moment.line });
+    expect(textsOf(draw("football", withMoment(later, moment)), "overlay-moment-line")).toEqual([moment.line]);
+    // Undone: the void removes the event from the active stream.
+    const undone = started("football");
+    const g2 = undone.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 600 } });
+    const m2 = momentsAt(group1Frame(undone), g2.seq)[0] as OverlayMoment;
+    undone.voidOf(g2);
+    const after = group1Frame(undone);
+    expect(momentsAt(after, g2.seq), "premise: the rules raise nothing for an undone goal").toEqual([]);
+    expect(slabOf(withMoment(after, m2), m2).fallback).toBe(true);
+    drawnSlabs += 2;
+  });
+
+  it("the slot draws nothing with no moment on air, and no slab for a sponsor", () => {
+    const rig = started("football");
+    const html = draw("football", group1Frame(rig));
+    expect(html).toContain('data-testid="ovl-moment-slot"');
+    expect(html).not.toContain('data-testid="overlay-moment"');
+  });
+});
+
+describe("the words the slabs reach for (dictionary truth)", () => {
+  it("REASON_KEYS names exactly the reasons the two period sports declare, and each key carries the UI dictionary's own words in every locale", () => {
+    const declared = new Set<string>([...(icehockeyPadRules.suspensionReasons as readonly string[]), ...(hockeyPadRules.suspensionReasons as readonly string[])]);
+    expect(declared.size, "anti-vacuity").toBeGreaterThan(15);
+    expect(new Set(Object.keys(REASON_KEYS)), "every declared reason has a label, and no other").toEqual(declared);
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const pub = dictOf(locale);
+      const ui = uiMsgOf(locale);
+      for (const reason of declared) {
+        expect(pub[REASON_KEYS[reason]!], `${locale}/${reason}`).toBe(ui(`reason.${reason}`));
+        checked++;
+      }
+    }
+    expect(checked).toBe(declared.size * LOCALES.length);
+  });
+
+  it("every outcome token the engine declares has its word in every locale", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const pub = dictOf(locale);
+      for (const outcome of AttemptOutcome.options) {
+        expect(pub[`overlay.outcome.${outcome}`], `${locale}/${outcome}`).toBeTruthy();
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * AttemptOutcome.options.length);
+  });
+
+  it("the sweep drew slabs (anti-vacuity): every headline family appeared at least once", () => {
+    console.log(`slabs drawn: ${drawnSlabs}, distinct headline words: ${seenWords.size} (${[...seenWords].join(" | ")})`);
+    expect(drawnSlabs, "slabs").toBeGreaterThan(40);
+    for (const key of ["overlay.moment.goal", "overlay.moment.ownGoal", "overlay.moment.penalty", "overlay.moment.penaltyHeadline", "overlay.moment.shootoutScored", "overlay.moment.noGoal", "overlay.moment.setPiece.pc", "overlay.moment.setPiece.ps"]) {
+      expect(seenWords.has(en(key)), `${key} never drawn`).toBe(true);
+    }
+  });
+});

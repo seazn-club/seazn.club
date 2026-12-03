@@ -1168,7 +1168,7 @@ describe("overlayModel — a credited result reads its forfeit sentence (W2b T13
     const withKinds = (kinds: ("team" | "person" | "pair" | undefined)[]) =>
       overlayModel({
         sportKey: "football",
-        data: { lastSeq: null, venueTz: "UTC", ...payload("football", []) } as OverlayLiveData,
+        data: { lastSeq: null, venueTz: "UTC", ...payload("football", [], "in_play") } as OverlayLiveData,
         sides: [
           { ...SIDES[0], ...(kinds[0] === undefined ? {} : { kind: kinds[0] }) },
           { ...SIDES[1], ...(kinds[1] === undefined ? {} : { kind: kinds[1] }) },
@@ -1184,7 +1184,7 @@ describe("overlayModel — a credited result reads its forfeit sentence (W2b T13
       checked++;
     }
     expect(checked).toBe(5);
-    expect(overlayModel({ sportKey: "football", data: { lastSeq: null, venueTz: "UTC", ...payload("football", []) } as OverlayLiveData, sides: SIDES, startLabel: null, clockLabel: null, msg: keyMsg, decidedTemplates: TEMPLATES }).sides.every((x) => !("kind" in x)), "the key is absent, not undefined").toBe(true);
+    expect(overlayModel({ sportKey: "football", data: { lastSeq: null, venueTz: "UTC", ...payload("football", [], "in_play") } as OverlayLiveData, sides: SIDES, startLabel: null, clockLabel: null, msg: keyMsg, decidedTemplates: TEMPLATES }).sides.every((x) => !("kind" in x)), "the key is absent, not undefined").toBe(true);
   });
 
   it("G4a R37: `entrants.kind` maps to the side's kind — a team is a team, a pair a pair, every other kind a person", () => {

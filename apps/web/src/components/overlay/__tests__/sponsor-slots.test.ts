@@ -16,10 +16,15 @@ import { WATERMARK_BOX } from "../core/watermark";
 import { CARD_CLEARANCE_PX, CARD_MIN_H, CARD_MIN_W, cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
 import type { SportDesign } from "../designs/types";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import { clockGoalDesign } from "../designs/clock-goal/clock-goal-design";
+
+/** Groups 1-2 G4a: the clock-and-goal designs, which G4b switches the table to. They are swept from their own factory until then
+ *  (and after: the factory memoises, so the table holds the SAME objects and the set below dedupes them). */
+const CLOCK_GOAL_DESIGNS = (["football", "hockey", "icehockey"] as const).map(clockGoalDesign);
 
 /** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
- *  the template registry onto the designs). */
-const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+ *  the template registry onto the designs) — and the clock-and-goal designs. */
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN, ...CLOCK_GOAL_DESIGNS])];
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
@@ -40,6 +45,8 @@ describe("sponsorSlots — every design (per-sport overlay T1: was every registr
   it("premise: the spec's three looks (R10: banner, lower third, chip)", () => {
     expect([...STYLES].sort()).toEqual(["banner", "chip", "lower_third"]);
     expect(ENTRIES.length, "anti-vacuity: the design table hands out designs").toBeGreaterThan(0);
+    for (const d of CLOCK_GOAL_DESIGNS) expect(ENTRIES, `the sweep holds the clock-and-goal design for ${d.sports.join(",")}`).toContain(d);
+    expect(CLOCK_GOAL_DESIGNS.length, "football, hockey, ice hockey").toBe(3);
   });
 
   it("every registry entry declares both slots, each disjoint from its sceneCardSafeArea (count reported, 0 ⇒ fail)", () => {
@@ -173,14 +180,36 @@ describe("lockupBox — every design", () => {
   // the box's top edge and its width inside the box's — the plan's pinned cricket placement (T6b Batch 3: "title lockup
   // right 48, bottom 144", mock v4 `.pres` sitting on the strip). A docked lockup touches its strip by design, so the
   // clearance and the floor lift (both rules for a box that floats) do not apply; anything in between is neither.
+  // Groups 1-2 G4a: the clock-and-goal design's lockup hangs UNDER its bug and is part of the safe band the design reserves (the
+  // band's bottom is the lockup's bottom, so a scene or break card keeps 24 px clear of the lockup, not just of the bug). It
+  // lies INSIDE the safe area — the third arm: a box wholly inside the strip. It must still be in the canvas and clear of every
+  // slot and the watermark (the two rules below), so "inside" is not a licence to overlap anything else.
   const dockedOn = (box: CanvasBox, strip: CanvasBox): boolean =>
-    box.y + box.height === strip.y && box.x >= strip.x && box.x + box.width <= strip.x + strip.width;
-  it("PREMISE: docked means the bottom edge exactly on the box, inside its width", () => {
+    (box.y + box.height === strip.y && box.x >= strip.x && box.x + box.width <= strip.x + strip.width) || inside(box, strip);
+  it("PREMISE: docked means the bottom edge exactly on the box, inside its width — or wholly inside the box (the clock-and-goal bug's lockup)", () => {
     const strip: CanvasBox = { x: 0, y: 936, width: 1920, height: 144 };
     expect(dockedOn({ x: 1312, y: 895, width: 560, height: 41 }, strip)).toBe(true);
     expect(dockedOn({ x: 1312, y: 894, width: 560, height: 41 }, strip), "a pixel above floats").toBe(false);
     expect(dockedOn({ x: 1312, y: 896, width: 560, height: 41 }, strip), "a pixel into the strip overlaps").toBe(false);
     expect(dockedOn({ x: 1400, y: 895, width: 560, height: 41 }, strip), "past the strip's right edge").toBe(false);
+    // The inside arm, both ways: wholly inside is docked; straddling any edge is not.
+    expect(dockedOn({ x: 0, y: 1000, width: 560, height: 41 }, strip), "wholly inside the strip").toBe(true);
+    expect(dockedOn({ x: 0, y: 1060, width: 560, height: 41 }, strip), "straddles the strip's bottom edge").toBe(false);
+    expect(dockedOn({ x: 1500, y: 1000, width: 560, height: 41 }, strip), "straddles the strip's right edge").toBe(false);
+    expect(dockedOn({ x: 0, y: 920, width: 560, height: 41 }, strip), "straddles the strip's top edge").toBe(false);
+  });
+
+  it("the clock-and-goal lockup is INSIDE its safe area and stays 24 px above every slot (the case the inside arm exists for)", () => {
+    let checked = 0;
+    for (const def of CLOCK_GOAL_DESIGNS) {
+      expect(inside(def.lockupBox, def.sceneCardSafeArea), `${def.sports.join(",")}: inside its safe area`).toBe(true);
+      expect(def.lockupBox.y + def.lockupBox.height, `${def.sports.join(",")}: the band ends where the lockup does`).toBe(def.sceneCardSafeArea.y + def.sceneCardSafeArea.height);
+      for (const style of STYLES) {
+        expect(apart(def.lockupBox, def.sponsorSlots[style], CARD_CLEARANCE_PX), `${def.sports.join(",")}.${style}`).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: designs x looks").toBe(CLOCK_GOAL_DESIGNS.length * STYLES.length);
   });
 
   it("the four slot rules: clear of the scorebug box, inside the canvas, 150 px off the floor, non-empty — or docked on the scorebug box (count reported)", () => {

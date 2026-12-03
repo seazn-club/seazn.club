@@ -1,0 +1,314 @@
+/* Groups 1-2 G4a — the clock-and-goal design (football, hockey, ice hockey), "score strip up" (mock v2 option A,
+   `~/seazn-artifacts/2026-11-29_overlay-group1-clock-goals_g1c29b07/v2.html`; layout reference only, the build uses the
+   house theme the cricket design set: Barlow Condensed, indigo #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede).
+
+   Canvas px (1920 × 1080). The mock draws at 1280 × 720, so its px × 1.5: the bug 60 → 90 under a 4 → 6 px lime rule, the
+   slab 64 → 96. Colours: GOAL lime, caution orange #fb923c, yellow #facc15, green #22c55e, red #ef4444.
+
+   Animation is transforms and opacity only, and one class (`.cg-frozen`) stops every one for reduced motion — the same DOM. */
+
+.cg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f5f0e8;
+}
+.cg *,
+.cg *::before,
+.cg *::after {
+  box-sizing: border-box;
+}
+.cg-frozen *,
+.cg-frozen *::before,
+.cg-frozen *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ---- the bug: flush left, top 36, 6 px lime rule + 90 body ---------------------------------------------------------- */
+.cg-bug {
+  position: absolute;
+  left: 0;
+  top: 36px;
+  display: flex;
+  align-items: center;
+  height: 96px;
+  width: max-content;
+  max-width: 100%;
+  padding-left: 48px;
+  z-index: 3;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-top: 6px solid #9ae600;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.cg-side {
+  display: flex;
+  align-items: center;
+  height: 84px;
+  min-width: 0;
+}
+.cg-side + .cg-side {
+  border-left: 1.5px solid #3a2a6e;
+  padding-left: 0;
+}
+.cg-bar {
+  flex: none;
+  width: 9px;
+  height: 54px;
+  margin-right: 18px;
+  background: #b7aede;
+}
+/* R49 / R51: the label is `OverlaySide.short` — at most BOX_NAME_MAX_CHARS (8) code points — so the cell is sized for eight
+   condensed capitals and never clips a name that fits; a three-letter code just sits in the floor width. */
+.cg-code {
+  flex: none;
+  min-width: 138px;
+  font-size: 57px;
+  line-height: 84px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cg-score {
+  flex: none;
+  width: 96px;
+  height: 84px;
+  margin: 0 24px 0 12px;
+  background: #150b36;
+  color: #f5f0e8;
+  font-size: 72px;
+  line-height: 84px;
+  font-weight: 700;
+  text-align: center;
+}
+/* The 300 ms score tick: the cell that just changed flashes lime and settles (mock `scpop`). */
+.cg-score--pop {
+  background: #9ae600;
+  color: #150b36;
+  animation: cg-score-pop 300ms ease-out both;
+}
+@keyframes cg-score-pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ---- the clock cell: the reading large with the period small beneath it — or one interval word ------------------------- */
+.cg-clock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4.5px;
+  width: 264px;
+  height: 84px;
+  margin-left: 12px;
+  background: #fb923c;
+  color: #150b36;
+}
+.cg-clock b {
+  font-size: 54px;
+  line-height: 54px;
+  font-weight: 700;
+}
+.cg-clock small {
+  font-size: 27px;
+  line-height: 24px;
+  letter-spacing: 4.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.cg-clock--word b {
+  font-size: 60px;
+  line-height: 60px;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+}
+
+/* ---- the title lockup (R10), attached under the bug ------------------------------------------------------------------ */
+.cg-lockup-slot {
+  z-index: 4;
+  justify-content: flex-start;
+  height: 42px;
+}
+.cg-lockup-slot .ovl-lockup {
+  height: 42px;
+  gap: 12px;
+  padding: 0 18px 0 48px;
+  border-radius: 0;
+  background: #150b36;
+  color: #f5f0e8;
+  box-shadow: none;
+}
+.cg-lockup-slot .ovl-lockup::before {
+  display: none;
+}
+.cg-lockup-slot .ovl-lockup-label {
+  font-size: 21px;
+  letter-spacing: 3px;
+  color: #b7aede;
+}
+.cg-lockup-slot .ovl-lockup-logo,
+.cg-lockup-slot .ovl-lockup-mono {
+  width: 27px;
+  height: 27px;
+  border-radius: 4.5px;
+}
+.cg-lockup-slot .ovl-lockup-mono {
+  font-size: 18px;
+  background: #9ae600;
+  color: #150b36;
+}
+.cg-lockup-slot .ovl-lockup-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  letter-spacing: 3px;
+  color: #f5f0e8;
+}
+
+/* ---- the moment slabs: a coloured word block, the side and what happened, the event's own time ---------------------------- */
+/* The slot CLIPS: the slab slides out from under the bug's edge rather than appearing beside it. Below the lockup (174) + 6. */
+.cg-moment-slot {
+  position: absolute;
+  left: 0;
+  top: 180px;
+  width: 1344px;
+  height: 96px;
+  overflow: hidden;
+  z-index: 3;
+}
+.cg-slab {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  height: 96px;
+  padding-right: 39px;
+  background: rgba(21, 11, 54, 0.97);
+  filter: drop-shadow(0 9px 15px rgba(0, 0, 0, 0.35));
+  --cg-c: #9ae600;
+  --cg-ink: #150b36;
+  --cg-card: #9ae600;
+}
+.cg-slab--lime {
+  --cg-c: #9ae600;
+  --cg-ink: #150b36;
+}
+.cg-slab--orange {
+  --cg-c: #fb923c;
+  --cg-ink: #150b36;
+}
+.cg-slab--yellow {
+  --cg-c: #facc15;
+  --cg-ink: #150b36;
+  --cg-card: #facc15;
+}
+.cg-slab--green {
+  --cg-c: #22c55e;
+  --cg-ink: #052e16;
+  --cg-card: #22c55e;
+}
+.cg-slab--red {
+  --cg-c: #ef4444;
+  --cg-ink: #ffffff;
+  --cg-card: #ef4444;
+}
+.cg-slab-word {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 96px;
+  padding: 0 33px 0 48px;
+  background: var(--cg-c);
+  color: var(--cg-ink);
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cg-card-chip {
+  flex: none;
+  display: inline-block;
+  width: 33px;
+  height: 45px;
+  border-radius: 4.5px;
+  background: var(--cg-card);
+  box-shadow: 0 0 0 3px rgba(21, 11, 54, 0.35);
+}
+.cg-slab-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  max-width: 780px;
+  padding-left: 30px;
+}
+.cg-slab-side {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-slab-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 33px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-slab-time {
+  flex: none;
+  margin-left: 33px;
+  font-style: normal;
+  font-size: 51px;
+  line-height: 96px;
+  font-weight: 700;
+  color: #9ae600;
+  white-space: nowrap;
+}
+.cg-slab--in {
+  animation: cg-slab-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.cg-slab--hold {
+  transform: none;
+}
+.cg-slab--out {
+  animation: cg-slab-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes cg-slab-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes cg-slab-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}

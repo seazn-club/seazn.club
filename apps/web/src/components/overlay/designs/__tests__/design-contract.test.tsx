@@ -13,6 +13,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { overlayTossOf } from "@/lib/overlay-toss";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../index";
 import { CRICKET_DESIGN } from "../cricket/cricket-design";
+import { clockGoalDesign } from "../clock-goal/clock-goal-design";
 import { BREAK_ITEM_KINDS, type OnAirItem, type OverlayFrame, type SportDesign } from "../types";
 import { ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf } from "./_frame";
 import { idleOf, sampleFrameFor, sponsorFrameFor } from "./_samples";
@@ -20,7 +21,10 @@ import { OVERLAY_SCENES } from "../../overlay-scenes";
 import { phaseForScene, sceneFor } from "../../overlay-scene";
 import { designSheetsText } from "./_design-sheets";
 
-const DESIGNS: readonly SportDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+/** Groups 1-2 G4a: the clock-and-goal designs, one per sport. G4b switches the table to them; until then they are swept from their
+ *  own factory (which memoises, so once the table holds them the set below dedupes them to the SAME objects). */
+const CLOCK_GOAL_DESIGNS: readonly SportDesign[] = (["football", "hockey", "icehockey"] as const).map(clockGoalDesign);
+const DESIGNS: readonly SportDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN, ...CLOCK_GOAL_DESIGNS])];
 
 /** A permutation: same length, every member present once. */
 function isPermutation(order: readonly string[], of: readonly string[]): boolean {
@@ -50,6 +54,8 @@ function elementsOf(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
 describe("the design contract", () => {
   it("PREMISE: the sweep has designs to sweep, and the permutation check refuses the empty and short orders", () => {
     expect(DESIGNS.length).toBeGreaterThan(0);
+    for (const d of CLOCK_GOAL_DESIGNS) expect(DESIGNS, `the sweep covers the clock-and-goal design for ${d.sports.join(",")}`).toContain(d);
+    expect(CLOCK_GOAL_DESIGNS.length, "football, hockey, ice hockey").toBe(3);
     expect(isPermutation([], BREAK_ITEM_KINDS), "[] is refused").toBe(false);
     expect(isPermutation(BREAK_ITEM_KINDS.slice(1), BREAK_ITEM_KINDS), "a missing kind is refused").toBe(false);
     expect(isPermutation([BREAK_ITEM_KINDS[0]!, BREAK_ITEM_KINDS[0]!, BREAK_ITEM_KINDS[1]!], BREAK_ITEM_KINDS), "a repeat is refused").toBe(false);
