@@ -612,6 +612,15 @@ The brief counts "20 unfit americano/mexicano cells": every sport but generic, �
 23. **Americano below 4 present players.** The unplayed rounds are cancelled and Complete is allowed (§5.7).
 24. **When planning starts.** Plans start only after ruling 321. The reference agent then runs beside the engine implementer (R8; §5A).
 
+Calls made after approval, during the W7a plan reviews (2026-12-03). They are not covered by 321(d) and are open to owner correction:
+
+25. **Time only on timed matches** (engine plan review I7). `core.time_called` is admitted only on a match whose config is flagged `timed` (the app sets it for an americano/mexicano timed session). It is refused on any other match (knockout, non-timed) and on generic `win_loss`.
+26. **Time is final** (engine plan review I5). After `core.time_called`, only its own undo, `core.finalize` and `core.note` are admitted. Everything else is refused as `time_called_final`.
+27. **Cancelled courts and repeat history.** A cancelled mexicano court's partnerships do not enter the repeat history: the match was never played (consistent with OWNER 327).
+28. **Auto-progress and mexicano** (app A plan review I5). `auto_progress` never completes an open-ended mexicano stage; only Finish does.
+29. **A leaver's unstarted court** is recorded as a no-show, so the other three get the bye credit (OWNER 314).
+30. **`americano-night`** keeps 7 rounds with a 25-minute slot (about 3½ hours) on its one-short-set stage rules (OWNER 329).
+
 ## 11. Left to the builder (verify at each re-pin)
 
 - **Sport modules:**
