@@ -154,6 +154,7 @@ import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { ensureRelaySecret } from "@/server/overlay/__tests__/_relay-overlay-rig";
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { designFor } from "../designs";
+import { compressedHoldMs } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import { expandDesigns, frameOf } from "./_design-tree";
 import { byTestId, textOf } from "../designs/cricket/__tests__/_markup";
@@ -1355,7 +1356,9 @@ async function rp7(host: Host) {
     four1,
     four2,
   ]);
-  expectFullHold(o, out1!, OVERLAY_MOMENT_HOLD_MS, "the window fallback");
+  // G10 F1: the OUT held with the FOUR (another event) waiting behind it, so its hold is the queue's own compressed one for ONE waiting
+  // event, not the declared 2 s; "full" here means the compressed hold ran once, neither pulled short nor held twice.
+  expectFullHold(o, out1!, compressedHoldMs(OVERLAY_MOMENT_HOLD_MS, 1), "the window fallback");
 
   // Pair (RP2's shape): the undo on a known read pulls.
   const out3 = await ball(r, { out: "bowled" });
@@ -1968,7 +1971,8 @@ async function windowFallback(host: Host, sportKey: string) {
   expect(holdsOf(o, (e) => seqOf(e.id) === a.seq), `${sportKey}: the first moment held once per beat`).toHaveLength(nA);
   expect(holdsOf(o, (e) => seqOf(e.id) === b.seq), `${sportKey}: the second held once per beat`).toHaveLength(nB);
   expect(new Set(heldIds(o)).size, `${sportKey}: no id twice`).toBe(heldIds(o).length);
-  expectFullHold(o, aFirst!, OVERLAY_MOMENT_HOLD_MS, `${sportKey}: the window fallback`);
+  // G10 F1: the second event waited behind the first, so the first's hold is the queue's compressed one for ONE waiting event.
+  expectFullHold(o, aFirst!, compressedHoldMs(OVERLAY_MOMENT_HOLD_MS, 1), `${sportKey}: the window fallback`);
 
   // Pair: the undo of the newest raise on a KNOWN read pulls it, and the re-raise holds once.
   const c = await play.next();
