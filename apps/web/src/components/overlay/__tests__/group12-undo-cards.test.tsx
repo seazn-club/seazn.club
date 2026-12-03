@@ -709,12 +709,13 @@ describe.each(HOSTS)("G5c MATCH WON on both designs — host=%s", (host) => {
       const rig = d.make();
       d.ahead?.(rig);
       const { sub } = decide(rig);
-      const wire = routeD(rig);
+      // `in_play` on purpose: a FINALIZED page flushes everything (Final), so the baseline would not be what keeps the card off the air.
+      const wire = wireOf(rig, { status: "in_play" });
       expect(wire.decidedSeq, "premise: the wire carries the decision at the deciding event's seq").toBe(sub.seq);
       const page = await mount(rig, host, wire);
       await page.watch(QUIET_MS);
       expect(matchWonHolds(page), "a decision at or below the mount's own tip never airs").toEqual([]);
-      await page.read(routeD(rig));
+      await page.read(wireOf(rig, { status: "in_play" }));
       await page.watch(QUIET_MS);
       expect(matchWonHolds(page), "nor on the next read").toEqual([]);
       // Pair: the same ledger mounted one event EARLIER airs it (the deciding event is past the baseline).
