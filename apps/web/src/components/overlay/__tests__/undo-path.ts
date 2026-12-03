@@ -108,7 +108,7 @@ export function neverAnswering(): void {
 }
 
 /** Mounts the REAL stage on `host` over the server render `wire` (the mount snapshot: its `lastSeq` is the baseline). */
-export async function mountPage(o: { rig: LedgerRig; host: Host; wire: OverlayLiveData; live: LiveBag; sportKey?: string }): Promise<Page> {
+export async function mountPage(o: { rig: LedgerRig; host: Host; wire: OverlayLiveData; live: LiveBag; sportKey?: string; sides?: OverlayStageProps["sides"] }): Promise<Page> {
   const channel = manualChannel();
   o.live.snapshot = o.wire;
   const props: OverlayStageProps = {
@@ -116,7 +116,7 @@ export async function mountPage(o: { rig: LedgerRig; host: Host; wire: OverlayLi
     initial: o.wire,
     realtime: false,
     sportKey: o.sportKey ?? o.rig.key,
-    sides: [
+    sides: o.sides ?? [
       { id: o.rig.home, name: "Home XI" },
       { id: o.rig.away, name: "Away XI" },
     ],

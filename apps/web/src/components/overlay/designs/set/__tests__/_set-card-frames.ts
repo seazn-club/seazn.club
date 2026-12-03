@@ -24,10 +24,12 @@ export interface SetWalk {
   rig: LedgerRig;
 }
 
-/** Every break kind a set sport's engine declares carded, each reached by playing the engine's own game: one walk per (sport, kind). */
-export function setWalks(): SetWalk[] {
+/** Every break kind a set sport's engine declares carded, each reached by playing the engine's own game: one walk per (sport, kind).
+ *  `only` (`<sport>/<kind>`) plays just that walk (G5c: a row that needs one ledger does not build the other seven). */
+export function setWalks(only?: string): SetWalk[] {
   const out: SetWalk[] = [];
   const walk = (sport: SetSport, kind: string, name: string, play: (rig: LedgerRig) => void, opts: { variant?: string; cfg?: unknown } = {}): void => {
+    if (only !== undefined && only !== `${sport}/${kind}`) return;
     const rig = startedLedger(sport, opts);
     play(rig);
     out.push({ name: `${sport}/${kind}: ${name}`, sport, kind, rig });
