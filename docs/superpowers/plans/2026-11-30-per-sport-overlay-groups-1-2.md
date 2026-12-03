@@ -1961,6 +1961,18 @@ kept across a fold fallback: on a fallback they VANISH, so the card is a smaller
 stay: the moment's payload and the summary are row fields). A cell is omitted rather than drawn stale or as an invented zero. The
 test says so by name (`cards.test.tsx`, "ACCEPTED DEGRADATION"); the PR body lists it.*
 
+*Deviation, built (G4b review owner calls 3 and 4, 2026-12-03): the clock-and-goal bug now says how a DECIDED match ended. A shoot-out
+decision reads its tally in the clock cell (`3 – 0` over the sport's PENS / SO / GWS word) and on the MATCH WON slab (a second line under
+the winner, `overlay.matchWon.pens`, one template per locale so a locale places the word itself), from the summary's `detail.shootout`.
+A plain decided match says its whistle in the cell (FT; AET after football's extra time; END OT after an overtime period — the
+outcome's `method`, the engine's). A credited result (forfeit, withdrawal, retirement, disqualification, double walkover) keeps the
+write path's status word in the cell ("Forfeited"), and the legacy `forfeitTag` SENTENCE ("{loser} withdrew — walkover" against
+"{loser} didn't turn up — walkover") draws as a line first in the state stack (`result-line.tsx`, the model's own `result`), so a
+walkover and a withdrawal read differently on air again.*
+
+*Deferred, no consumer (G4b review owner call 5): the break card's `addedMinutes` cell and the `endOfNormalTime` key. Nothing on the
+card or the bug reads either, so building them would be an inert seam; the PR body lists them.*
+
 **R53 in Batch B.** Each owed e2e spec and each visual step runs `host=phone` first, then the browser host. The
 compositor appears only where a spec already drives it, as the second host; no step adds a compositor-only capture.
 

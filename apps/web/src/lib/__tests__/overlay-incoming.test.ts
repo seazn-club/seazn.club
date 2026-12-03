@@ -237,12 +237,18 @@ describe("groups 1-2 G3 — the break card and MATCH WON, staged through the rea
     const drawsIt = [...LEGACY_BUG_DESIGN.draws, "break-card" as const];
     const cardsOf = <T extends { graphic?: string }>(list: readonly T[]): T[] => list.filter((m) => m.graphic === "breakCard");
     let checked = 0;
-    // Every registered design, as it is today: none draws a break card, so none stages one.
+    // Every registered design, as it is today: since the G4b switch the three clock-and-goal sports draw break cards, so a half-time
+    // whistle stages ONE under a design whose declared table (`CLOCK_GOAL_BREAK_CARDS`, held to the engine by `break-mapping.test.ts`)
+    // names `half_time` - football's and hockey's - and none under ice hockey's (its breaks are periods) or any design that draws no card.
+    let staged = 0;
     for (const [sportKey, design] of Object.entries(DESIGN_BY_SPORT)) {
-      expect(cardsOf(stageFor("football", design, wire, ht.seq - 1)), `${sportKey}'s design`).toEqual([]);
+      const names = CLOCK_GOAL_BREAK_CARDS[sportKey]?.includes("half_time") === true;
+      expect(cardsOf(stageFor("football", design, wire, ht.seq - 1)), `${sportKey}'s design`).toHaveLength(names ? 1 : 0);
+      if (names) staged++;
       checked++;
     }
     expect(checked, "anti-vacuity").toBe(Object.keys(DESIGN_BY_SPORT).length);
+    expect(staged, "anti-vacuity: the designs that name half-time stage a card").toBe(2);
     const row = (draws: readonly SportDesign["draws"][number][], breakCards: readonly string[], baseline = ht.seq - 1) =>
       cardsOf(stageFor("football", { draws, breakCards, outcomeMoments: [] }, wire, baseline));
     expect(row(drawsIt, cards), "draws it and names the kind: ONE").toHaveLength(1);

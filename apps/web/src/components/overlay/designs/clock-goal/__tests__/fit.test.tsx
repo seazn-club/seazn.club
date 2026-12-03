@@ -14,7 +14,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FIT_FLOOR, fitTo } from "../../cricket/fit";
 import { clockGoalDesign } from "../clock-goal-design";
 import { TITLE_BANNER_MAX_W } from "../sponsor-slots";
-import { TWO_LINE_NAMES_CHARS } from "../break-card";
 import { matchTagLineOf } from "../match-tag";
 import { SIDES, group1Frame } from "./_group1-frames";
 import { SPORTS, started, breakFrame } from "./_break-frames";
