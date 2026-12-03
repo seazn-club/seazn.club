@@ -68,7 +68,7 @@ const SHA256: Record<string, string> = {
   "capture-start.v1.json": "b10e8903adea5eb151a88115f47197b0fb69faa0f02a3051893985fd93305719",
   // G10 (2026-12-03): wording only. `label` and the `no_match` prose follow O10 as amended 2026-12-01 (in play first, else next called,
   // else none); no field, enum or shape moved. Capture re-vendors the file.
-  "capture-scoring-link.v1.json": "637807082b292fd3902a100a66aa166a0167f61eddbcc91fb62ebe3625061871",
+  "capture-scoring-link.v1.json": "e81025980b356cb21f0d68e21b22c85097a4231a1147697eec64c1c7f4755a68",
   // Stage A (plan Task 9): - `overlayUrl` (the phone's score-page address, a credential, is never a record key).
   // Final review M9 (same bump, Stage A): + $defs.secretS6, an unmasked key= query value, in secretShaped and the prose.
   "capture-record.v1.json": "aefad4064090a62ffd0948a1ad9bead8679566dfcc680afbac8d9809c62607ee",
@@ -1774,7 +1774,8 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     const ok = defOf(contract(SCORING), "ok") as Json;
     const label = String(((ok.properties as Json).label as Json).description);
     const refusal = String((defOf(contract(SCORING), "refusal") as Json).description);
-    const steps = ["in play", "oldest kick-off", "lower match id", "next called match not yet started", "no_match"];
+    // court-stream.ts: `scoringOf` filters to `holdsCourt`, `firstScheduled` sorts by the queue rows (ready first, then a held call).
+    const steps = ["in play", "oldest kick-off", "lower match id", "next called match not yet started", "both entrants known", "TBD slot", "held call", "no_match"];
     let at = -1, checked = 0;
     for (const step of steps) {
       const found = label.indexOf(step);
@@ -1784,7 +1785,11 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     }
     expect(checked, "every step of the order was checked").toBe(steps.length);
     // The empty-court answer is named by what it is: no match IN PLAY and none upcoming (a refusal that says "queued" alone is the old rule).
-    expect(refusal).toContain("409 no_match (a court code with no match in play and none upcoming on the court)");
+    expect(refusal).toContain("409 no_match (a court code with no match in play and none upcoming on the court, or whose match finished between the read and the lock)");
+    // match_finished belongs to a FIXTURE code (capture-phone.ts); a court code answers no_match for a match that finished under it (capture-court.ts).
+    expect(refusal).toContain("409 match_finished (a fixture code whose match is finalized or cancelled)");
+    // The court gate: only a match that holds the court counts (`holdsCourt`).
+    expect(label).toContain("only a match that holds the court counts");
     // The old rule, the next called match as the ONLY answer, is gone from both places.
     expect(label).not.toContain("it is the court's next called match not yet started");
     expect(refusal).not.toContain("no match queued on the court");
