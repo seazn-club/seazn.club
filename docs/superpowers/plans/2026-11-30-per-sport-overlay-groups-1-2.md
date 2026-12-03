@@ -601,7 +601,8 @@ After the re-record, the answer equals the twin's with it. A neighbouring un-und
      "`undo-path.ts`: `foldOverlay` → `projectOverlayLiveData` → `buildFrame`" re-pin to it.
    - G2b's `BOX_NAME_MAX_CHARS` and the label function (R51) are what group 3's box imports.
    - R65: the legacy-bug rows marked "(temporary, R65)" are the deleting group 3 task's to re-target or delete.
-   - G3u's `amend()` is the pad's real atomic Correct (R55, merged), under the Correct gate; group 3's H5u consumes the same verb
+   - The test-side Correct is the pad's real atomic one (R55, merged), written as `rig.voidOf` + `rig.add(..., { replaces })` the way
+    `group12-undo-correct.test.tsx` writes it (no shared `amend()` helper exists: each file keeps its own three lines), under the Correct gate; group 3's H5u consumes the same verb
      under the same gate, and keys its ids through the same R56 mapping.
 11. **The Correct gate (R55) — MET.** Atomic Correct was `fix/atomic-correct`, a standalone PR, merged as
    #1333, `30c1dd8713`. It was never a task of this plan, and no batch carries a slot for it. G3u Step 1b, G5c's
@@ -1832,7 +1833,7 @@ gated by its source (rule 3).
       (R53).
 - [ ] **Step 1b: Correct rows (R55-gated; R56).** The Correct gate is met (#1333, `30c1dd8713`): written and run on a branch based at or
   after it. Every row runs on
-  both page paths, `host=phone` first, through `amend()`:
+  both page paths, `host=phone` first, through the Correct pair (`rig.voidOf` + `rig.add(..., { replaces })`):
   - **never both events (R55), one per group:** football, a goal's scorer corrected; tennis, a point corrected to the
     other side. Every route answer the page receives during the Correct is recorded, with one forced read after each
     server write. None shows both events (the football score never counts two goals for one; the tennis points cell
@@ -2372,6 +2373,8 @@ each is pulled only on a read whose `"window"` source is known (rule 3: both rea
   - **MATCH WON** on `clockGoalDesign` and `setDesign`:
     - the four timings: decided after mount → holds once; the deciding event undone while queued or on air → dropped
       or pulled; after it rode out → never re-airs; decided again (a new seq) → holds once;
+    - **mounted at the decided tip:** a page whose first reading already names the winner airs no MATCH WON, then or on the
+      next read (pair: the same ledger mounted one event earlier airs it once; kills the baseline's `<=` → `<`);
     - window re-entry cannot move MATCH WON's list membership (it comes from `live.decidedSeq`). The row records what
       each module admits after the decision: where module events can be appended, 8 of them and an undo of the newest
       change nothing; where the module refuses play events once decided, the row is recorded as unreachable by name;
@@ -2391,12 +2394,14 @@ each is pulled only on a read whose `"window"` source is known (rule 3: both rea
   - **Correct (R55-gated, the Correct gate; R56):** the HT whistle corrected while its card is on air → the card
     holds once and its title is unchanged; corrected after it finished → never re-aired; the deciding event corrected
     (possible only with the PR) while MATCH WON is on air → one hold; after it finished → never re-aired; the match tag
-    stays with its card throughout. Through G3u's `amend()`, on both page paths;
+    stays with its card throughout. Through the test-side Correct pair (`void` + `replaces`, as `group12-undo-correct.test.tsx` writes it), on both page paths;
   - **kind-changing corrections (R58), each at all three timings:** the deciding point corrected to the other side.
     **MATCH WON is the one exception to R58 (OWNER RULING 2026-12-02, "apply rec", recorded 2026-12-03):** where the
     Correct flips the WINNER of a plain win (badminton at 29-29, the 30-point cap: either side's next point wins the
-    match; tennis, volleyball and table tennis are win-by-two with no cap, so unreachable, proven from the engine's own
-    `cfg.cap`), the corrected result airs a SECOND MATCH WON for the new winner, id `<decided seq>:matchWon:<winner>`
+    match). DEFAULT rules only: tennis, volleyball and table tennis are win-by-two with no cap (proven from the engine's own
+    `cfg.cap` / `cfg.winBy`), but the flip IS reachable there under a match rule - win-by-one (`cfg: { winBy: 1 }`, volleyball and
+    table tennis) or volleyball's hard `cap` - and G5c drives those too; tennis is not driven. A sudden-death goal (hockey, ice hockey)
+    flips by the goal's side; a whistle or a shoot-out kick has no replacement that flips (proven per case), the corrected result airs a SECOND MATCH WON for the new winner, id `<decided seq>:matchWon:<winner>`
     (`overlay-match-won.ts`), and the old card is pulled if it is still on air: on air → the old one out within a fold,
     then the new one holds once; finished → the new one airs once and the old one does not re-air; queued → the old one
     never airs and the new one airs once. A same-winner Correct keeps the id and the face (one hold on air; never
@@ -2414,7 +2419,7 @@ each is pulled only on a read whose `"window"` source is known (rule 3: both rea
     card airs ONCE (`holds(<root seq>:breakCard)` = 1, where no such id existed before the Correct), with its
     sponsor, and the SET/GAME slab the same Correct raises airs once (C19); the next read airs nothing more. The
     second Correct that hands the point back → the card leaves if on air, nothing airs if it finished, never
-    re-aired. Through G3u's `amend()`, on both page paths;
+    re-aired. Through the test-side Correct pair (`void` + `replaces`, as `group12-undo-correct.test.tsx` writes it), on both page paths;
   - **the design DOM (moved from G4b/G5b, review-2 I-2):**
     - after each undo row of the matrix — goal, second yellow (YELLOW −1 AND RED −1, from the `playerStats`
       predicates), kick, attempt, suspension (start voided; ended early; the end voided), whistle, a point, a game- or
@@ -2772,7 +2777,7 @@ beside this plan.
      holds and the column widens; `codeFitScale` gains `minScale`). The hub has no reader, so its visual is dropped and
      its producer row and API document stay. The e2e regex is widened: the slate lines, `live-public-path.spec.ts:137`
      and `seo-meta.spec.ts` (P30) are added, and w4's division card is excluded by name.
-   - I5 → HELD while the owner decides on a standalone atomic-Correct PR: G3u's `amend()` is unchanged, with one
+   - I5 → HELD while the owner decides on a standalone atomic-Correct PR: G3u's Correct pair (a test-side `void` + `replaces`, never a shared `amend()`) is unchanged, with one
      `R54-PENDING` line. The matrix's amendment column and G3u's "undo and redo in one read" wait for the follow-up.
    - I6 → the matrix gains ACE and point-state rows; G3u's slab list carries them per reachable sport × kind (P29:
      there is no `point.game`); "point state across a void" rows with their twin pair; the `fresh` guard mutant.
@@ -2789,7 +2794,7 @@ beside this plan.
    - False premises found this round: P28, P29, P30.
 11. **Round 7 trace (R55, R56; spec `5f2dc20433`).**
    - R55 → Global Constraints; the matrix's real-path line (a Correct is the pad's one request) and its "Correct"
-     section (the Correct gate, offered rows only, the never-both rows with a split-request mutant); G3u's `amend()` is
+     section (the Correct gate, offered rows only, the never-both rows with a split-request mutant); G3u's Correct pair is
      the real atomic path, and its `R54-PENDING` line is gone; G3u Step 1b; G5c's Correct rows; G8 (g); Sequencing 11
      and the group 3 hand-off. No Batch A slot existed (round 6 held it), and none is added. Every "void + re-append"
      wording is gone: the m12 rows are an undo then a re-record (two scorer actions, not a Correct), and G2's
