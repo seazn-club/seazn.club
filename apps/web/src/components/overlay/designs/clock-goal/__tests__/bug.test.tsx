@@ -351,7 +351,7 @@ describe("the shoot-out word, and its precedence at the whistle (review-2 m5)", 
     expect(checked).toBe(SPORTS.length);
   });
 
-  it("an undecided shoot-out keeps its word kick after kick; once the engine decides it the cell is GONE - never PENS forever (review m4)", () => {
+  it("an undecided shoot-out keeps its word kick after kick; once the engine decides it the SHOOT-OUT word is gone - never PENS-the-word forever (review m4); the decided cell is the tally", () => {
     const rig = newLedger("football", { cfg: { ...((SIM_CONFIGS.football ?? {}) as object), shootout: true, extraTime: { enabled: false, halfMinutes: 15 } } });
     rig.add("core.start", {});
     rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
@@ -377,8 +377,13 @@ describe("the shoot-out word, and its precedence at the whistle (review-2 m5)", 
           expect(so.next, "nobody is up").toBeNull();
           expect(frame.live.intermission, "no interval is open").toBeNull();
           expect(frame.clock.label, "the clock is stopped").toBeNull();
-          expect(clockCellOf(frame), "decided: no cell").toBeNull();
+          // The wire read before the fixture's status flips (outcome in, status still in play): nothing answers - no PENS forever, no FT.
+          expect(clockCellOf(frame), "outcome in, status not yet decided: no cell").toBeNull();
           expect(draw("football", frame)).not.toContain('data-testid="ovl-clock"');
+          // Decided (the status flips with the same write): the cell is the TALLY of the kicks this script wrote (home scored every kick it
+          // took, away none), the sport's own word beneath it - the shoot-out source has gone (`result-words.test.tsx` sweeps this).
+          const final = group1Frame(rig, { status: "decided" });
+          expect(clockCellOf(final), "decided: the tally").toEqual({ kind: "reading", reading: `${round} – 0`, period: "PENS", source: "pens" });
           decided++;
         }
       }

@@ -528,6 +528,33 @@
   gap: 12px;
   z-index: 3;
 }
+/* The credited result's line (G4b review, owner call 4): a forfeit's, withdrawal's, retirement's or double walkover's SENTENCE, first in the
+   stack. The same pill as a timer (66 tall, a coloured edge: lavender, the result's own colour), one line that FITS (R23): `result-line.tsx`
+   draws it through cricket's `Fit`, so a long team name shrinks to 75 % and then takes the ellipsis. 39 px is the timers' own size. */
+.cg-fo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 1200px;
+  height: 66px;
+  padding: 0 30px 0 36px;
+  background: rgba(21, 11, 54, 0.97);
+  border-left: 12px solid #b7aede;
+  color: #f5f0e8;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35));
+}
+.cg-fo-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(39px * var(--cx-fit, 1));
+  line-height: 66px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
 .cg-tm {
   display: flex;
   flex-direction: column;

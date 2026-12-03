@@ -860,6 +860,7 @@
   "overlay.outcome.post": "POST",
   "overlay.outcome.scored": "SCORED",
   "overlay.moment.matchWon": "MATCH WON",
+  "overlay.matchWon.pens": "{home} – {away} {word}",
   "overlay.break.half_time": "HALF-TIME",
   "overlay.break.period_end": "END OF PERIOD",
   "overlay.break.quarter_end": "END OF QUARTER",

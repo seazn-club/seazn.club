@@ -5314,6 +5314,7 @@ export type DictionaryKey =
   | "overlay.header.live"
   | "overlay.header.notStarted"
   | "overlay.header.set"
+  | "overlay.matchWon.pens"
   | "overlay.moment.ace"
   | "overlay.moment.batterLine"
   | "overlay.moment.breakPoint"

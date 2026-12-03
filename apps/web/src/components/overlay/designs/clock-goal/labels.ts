@@ -9,8 +9,9 @@
 //   - the interval is the engine's own break (`intermission.kind`, `closedPhase`): `half_time` is HT, and every other whistle
 //     is named for the period it closed;
 //   - the shoot-out word is per sport (football's kicks, hockey's attempts, ice hockey's game-winning shots).
-import type { OverlayIntermission } from "@/components/public-site/live-score-data";
+import type { OverlayIntermission, OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMsg } from "@/lib/overlay-model";
+import { shootoutScoreFromDetail } from "@/lib/scoring-vocab";
 
 /** `overlay.ordinal.<n>` — one key per period number the period kernel can reach (`periods.count` is 1..4). Literals. */
 const ORDINAL_KEYS: Readonly<Record<number, string>> = {
@@ -90,4 +91,20 @@ export function shootoutWord(sportKey: string, msg: OverlayMsg): string | null {
   if (sportKey === "hockey") return msg("overlay.clock.shootout.hockey");
   if (sportKey === "icehockey") return msg("overlay.clock.shootout.icehockey");
   return null;
+}
+
+/** The decided shoot-out's tally as the engine's own summary carries it (`detail.shootout`, a ROW field), or null when no shoot-out
+ *  decided the match: the outcome's METHOD says it was (`shootout`, the engine's word), the summary says the tally. */
+export function shootoutTallyOf(live: Pick<OverlayLiveData, "outcome" | "summary">): { home: number; away: number } | null {
+  return live.outcome?.method === "shootout" ? shootoutScoreFromDetail(live.summary?.detail) : null;
+}
+
+/**
+ * The word a DECIDED match's cell says when nothing more specific answers: the whistle it was decided at. The outcome's METHOD is
+ * the engine's own (`extra_time` when the match went past regulation); a match that played football's extra-time halves (the plan
+ * holds `ET_H2`) ends AET, one that played an overtime period (hockey, ice hockey) ends OT, anything else is full time.
+ */
+export function finalWordOf(live: Pick<OverlayLiveData, "outcome" | "periodPlan">, msg: OverlayMsg): string {
+  if (live.outcome?.method !== "extra_time") return msg("overlay.clock.ft");
+  return live.periodPlan?.includes("ET_H2") === true ? msg("overlay.clock.aet") : msg("overlay.clock.endOt");
 }

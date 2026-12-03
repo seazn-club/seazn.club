@@ -12,6 +12,7 @@
 //     safe area, the core's watermark and the lockup slot.
 // Every figure prints its count and zero checked fails.
 import { describe, expect, it } from "vitest";
+import { FORFEIT_TAG_KEY } from "@/lib/forfeit-tag";
 import { BOX_NAME_MAX_CHARS } from "@/lib/public-site";
 import { periodPlanOf } from "@/server/overlay/clock-sport";
 import { moduleOf, newLedger } from "@/server/overlay/__tests__/_ledgers";
@@ -40,6 +41,10 @@ const WORD = { size: pxOf(".cg-clock--word b", "font-size"), spacing: pxOf(".cg-
 const SMALL = { size: pxOf(".cg-clock small", "font-size"), spacing: pxOf(".cg-clock small", "letter-spacing") };
 const STATUS = { size: pxOf(".cg-clock--status b", "font-size"), spacing: pxOf(".cg-clock--status b", "letter-spacing") };
 const READING = { size: pxOf(".cg-clock b", "font-size") };
+
+/** The tag keys the cell can say for a credited result: the forfeit kinds `forfeitTag` answers with no ledger (an abandon's tag needs the
+ *  ledger, which the overlay's payload does not carry, so the cell never says one). A walkover and a withdrawal share a key. */
+const FORFEIT_CELL_TAG_KEYS: readonly string[] = [...new Set(Object.entries(FORFEIT_TAG_KEY).filter(([kind]) => !kind.startsWith("abandoned")).map(([, key]) => key))];
 
 /** The numbers and ordinals the engine's own plans reach: every digit group of every phase of every cfg of every sport. */
 function planNumbers(): { n: number[]; phases: number; plans: number } {
@@ -75,7 +80,7 @@ function keyWords(locale: string, numbers: readonly number[]): Measured[] {
   const ordinals = Object.keys(dict).filter((k) => /^overlay\.ordinal\.\d+$/.test(k)).map((k) => dict[k]!);
   const out: Measured[] = [];
   // The status words an ended match's cell says (`clock-cell.tsx`'s own list) are set at the status size, by key.
-  for (const [match, role] of [[(k: string) => k.startsWith("overlay.clock."), "word"], [(k: string) => (STATUS_WORD_KEYS as readonly string[]).includes(k), "status"], [(k: string) => k.startsWith("overlay.period."), "small"]] as const) {
+  for (const [match, role] of [[(k: string) => k.startsWith("overlay.clock."), "word"], [(k: string) => (STATUS_WORD_KEYS as readonly string[]).includes(k), "status"], [(k: string) => k.startsWith("overlay.period."), "small"], [(k: string) => FORFEIT_CELL_TAG_KEYS.includes(k), "word"]] as const) {
     for (const key of Object.keys(dict).filter(match)) {
       const template = dict[key]!;
       const holes = [...new Set([...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!))];
@@ -146,7 +151,10 @@ describe("the clock cell fits every word it can draw, in every locale (I1)", () 
     expect(padX, "premise: the padding is `0 <x>px`").toBeGreaterThan(0);
     const cellHeight = pxOf(".cg-clock", "height");
     // The reading is a number string, not a word: the widest the clock can print (three-digit minutes, two-digit seconds).
-    const reading = barlowBold.width("888:88", READING.size, 0);
+    // ...and the widest shoot-out tally the cell can read (`88 – 88`, two-digit tallies: a long sudden-death shoot-out).
+    const tallyText = "88 – 88";
+    expect(barlowBold.missing(tallyText), "the face has the tally's glyphs").toEqual([]);
+    const reading = Math.max(barlowBold.width("888:88", READING.size, 0), barlowBold.width(tallyText, READING.size, 0));
 
     // The bug around the cell, read off the sheet: left padding, each side (bar, label box, score box), the divider, the cell's margin.
     const widest = (ch: string[], size: number, spacing: number) => Math.max(...ch.map((c) => barlowBold.width(c, size, spacing)));

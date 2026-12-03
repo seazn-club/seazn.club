@@ -50,6 +50,8 @@ describe("the 30 px text floor (D9) over the design's own sheet", () => {
   it("every text selector G4b added is read, and none is exempt", () => {
     const selectors = [
       ".cg-mt",
+      ".cg-fo-text",
+      ".cg-slab-detail",
       ".cg-bc-caption",
       ".cg-bc-teams",
       ".cg-bc-teams--two",
@@ -147,6 +149,7 @@ describe("the FIT texts (R23): cricket's own mechanism, scaled through --cx-fit"
     [".cg-bc-teams--two .cg-bc-name", ".cg-bc-name"],
     [".cg-tb-name", ".cg-tb-name"],
     [".cg-mt-text", ".cg-mt-text"],
+    [".cg-fo-text", ".cg-fo-text"],
   ];
 
   it("each fitted selector declares its size as calc(N px * var(--cx-fit, 1)), N at or above the 30 px floor; the box is one line with an ellipsis", () => {
@@ -168,5 +171,16 @@ describe("the FIT texts (R23): cricket's own mechanism, scaled through --cx-fit"
     const sheets = designSheetPaths().map((p) => p.replace(/^.*\/designs\//, ""));
     expect(sheets).toEqual(expect.arrayContaining(["cricket/cricket.css", "clock-goal/clock-goal.css"]));
     expect(readFileSync(designSheetPaths().find((p) => p.endsWith("cricket.css"))!, "utf8")).toMatch(/\.cx-fit \{[^}]*text-overflow: ellipsis/);
+  });
+});
+
+// G4b review (owner call 4): the credited result's line is the timers' own pill - same height, and inside the width the break card
+// holds (1200) - so the stack reads as one family and a long sentence cannot run into the bug's column on the right.
+describe("the credited result's line (`.cg-fo`)", () => {
+  it("is as tall as a timer pill, no wider than the break card, and its sentence is a one-line FIT text", () => {
+    expect(pxOf(".cg-fo", "height")).toBe(pxOf(".cg-tm-pill", "height"));
+    expect(pxOf(".cg-fo", "max-width")).toBe(pxOf(".cg-bc", "width"));
+    expect(valueOf(".cg-fo", "min-width"), "a flex child may shrink below its text").toBe("0");
+    expect(valueOf(".cg-fo-text", "min-width")).toBe("0");
   });
 });

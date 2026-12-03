@@ -23,6 +23,7 @@ import { CLOCK_GOAL_BREAK_CARDS } from "./break-cards";
 import { ClockGoalBug } from "./bug";
 import { ClockGoalMatchTag } from "./match-tag";
 import { ClockGoalMoment } from "./moments";
+import { ClockGoalResultLine } from "./result-line";
 import { ClockGoalSponsor } from "./sponsor-look";
 import { SPONSOR_SLOTS } from "./sponsor-slots";
 import { ClockGoalTimers } from "./timers";
@@ -72,12 +73,13 @@ function ClockGoalDesign({ frame }: { frame: OverlayFrame }): ReactNode {
       <ClockGoalMoment frame={frame} />
       {/* The break card (G4b), left 48 / top 198: the one item a break airs before its sponsor (R11). */}
       <ClockGoalBreakCard frame={frame} />
-      {/* Under the lockup and the slab's slot: the timers (hockey, ice hockey) and the shoot-out tracker — state, not items. They
+      {/* Under the lockup and the slab's slot: a credited result's sentence (a forfeit, a withdrawal), the timers (hockey, ice hockey) and the shoot-out tracker — state, not items. They
           start at top 288, inside the band a break card or a sponsor card fills from 198 and inside the region a scene's match card
           lays out in (96, 198 — `OverlayMatchCard`), so they step aside while any of the three is on air (the card is the item; the
           state is back the moment it leaves) and show under a slab, whose slot ends at 276 (G4b review I-E, owner 2026-12-03). */}
       {frame.onAir?.kind === "break-card" || frame.onAir?.kind === "sponsor" || scene.card !== null ? null : (
         <div className="cg-under">
+          <ClockGoalResultLine frame={frame} />
           <ClockGoalTimers frame={frame} />
           <ClockGoalTracker frame={frame} />
         </div>

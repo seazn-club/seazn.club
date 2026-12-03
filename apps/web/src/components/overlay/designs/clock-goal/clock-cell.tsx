@@ -5,6 +5,12 @@
 //   0. a match that has ENDED under a status word (Abandoned, Cancelled, Forfeited, Awaiting decision): that word, from the model's own
 //      `header.context` — the one place the projection names it. The legacy bug drew it in its header; with no clock and no interval
 //      left to answer, this design drew NOTHING for such a match (found at G4b's switch by the Stream ended preview chip);
+//   0a. a DECIDED match in the words of its result, in this order: a credited result (a forfeit, withdrawal, retirement, disqualification
+//      or double walkover) says its tag word (`forfeitTag`: "w/o", "ret.", "DQ", "2× w/o"; the sentence rides `result-line.tsx` — and a
+//      fixture the write path stored as `forfeited` says the status word of rule 0 first, the legacy bug's own header); a shoot-out
+//      decision says its tally (`3 – 0` beneath the sport's PENS / SO / GWS word, the summary's own `detail.shootout`); anything else
+//      says the final whistle (FT, AET after extra time, END OT after an overtime period). A plain decided match used to draw no cell
+//      at all (G4b review);
 //   1. an UNDECIDED shoot-out — from the whistle that enters it (the `shootout_break` interval, `kicks: []`) to the last kick:
 //      the shoot-out's own word (PENS / SO / GWS). The interval table's `FT` would otherwise answer at that instant;
 //   2. an open interval — the engine's own break (HT, FT, ET HT, AET, END Q1, END 2ND, END OT);
@@ -13,11 +19,12 @@
 // A countdown with no length to count from (`frame.clock.label === null`) is rule 4 too — never an invented number.
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
-import { intervalLabel, periodLabel, shootoutWord } from "./labels";
+import { finalWordOf, intervalLabel, periodLabel, shootoutTallyOf, shootoutWord } from "./labels";
+import { creditedTagOf } from "./result-line";
 
 export type ClockCellState =
-  | { kind: "reading"; reading: string; period: string | null }
-  | { kind: "word"; word: string; source: "interval" | "shootout" | "status" };
+  | { kind: "reading"; reading: string; period: string | null; source?: "pens" }
+  | { kind: "word"; word: string; source: "interval" | "shootout" | "status" | "forfeit" | "final" };
 
 /** The dictionary words the model's `header.context` can be once a match has ended (`statusLabel`, `lib/overlay-model.ts`) — the status
  *  words the cell may say. The width measure (`clock-cell-fit.test.ts`) reads this list, so a word added there is measured. */
@@ -28,6 +35,16 @@ export function clockCellOf(frame: OverlayFrame): ClockCellState | null {
   const { live, msg, model } = frame;
   // 0. an ended match's status word. A plain decided match has none (`context` is "": the result sits in the period line).
   if ((model.decided || model.voided) && model.header.context !== "") return { kind: "word", word: model.header.context, source: "status" };
+  // 0a. a decided match: its result's own word (never a clock, never an interval still open from before the decision).
+  if (model.decided) {
+    const credited = creditedTagOf(frame);
+    if (credited !== null) return { kind: "word", word: msg(credited.tagKey), source: "forfeit" };
+    // A shoot-out decision: the tally in the cell's reading shape (`3 – 0` large, the sport's own shoot-out word beneath).
+    const tally = shootoutTallyOf(live);
+    const pensWord = shootoutWord(frame.sportKey, msg);
+    if (tally !== null && pensWord !== null) return { kind: "reading", reading: `${tally.home} – ${tally.away}`, period: pensWord, source: "pens" };
+    return { kind: "word", word: finalWordOf(live, msg), source: "final" };
+  }
   // 1. an undecided shoot-out: its word beats whatever interval is still open. `next === null` is the DECIDED one — except
   //    football's reader (`footballNextKicker`), which also answers null before the first kick (nobody has kicked first yet),
   //    so a shoot-out with no kicks is undecided whatever `next` says.
@@ -59,7 +76,7 @@ export function ClockCell({ cell }: { cell: ClockCellState }): ReactNode {
     );
   }
   return (
-    <div data-testid="ovl-clock" data-cell="reading" className="cg-clock">
+    <div data-testid="ovl-clock" data-cell={cell.source ?? "reading"} className="cg-clock">
       <b data-testid="cg-clock-reading">{cell.reading}</b>
       {cell.period !== null ? <small data-testid="cg-clock-period">{cell.period}</small> : null}
     </div>

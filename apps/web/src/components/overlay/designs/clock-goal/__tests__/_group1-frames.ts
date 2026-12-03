@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { overlayModel, type OverlayMsg, type OverlaySideInput } from "@/lib/overlay-model";
 import { momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
@@ -102,6 +103,9 @@ export function group1Frame(rig: LedgerRig, opts: Group1FrameOpts = {}): Overlay
     clockLabel: null,
     msg,
     decidedTemplates: decidedOutcomeTemplates(opts.msg ?? uiMsgOf("en")),
+    // The page hands the model its forfeit copy the way `overlay-core.tsx` does (the public dictionary over `forfeitCopyOf`): a credited
+    // result's SENTENCE is `forfeitWords`', and a frame without it would word a walkover "X won".
+    forfeitCopy: forfeitCopyOf((key) => msg(key)),
   });
   const now = (live.clock?.anchorAtWallMs ?? 0) + (opts.clockAfterS ?? 0) * 1000;
   const direction = clockGoalDesign(sport).clock;
