@@ -7,7 +7,9 @@ import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 import { BOX_NAME_MAX_CHARS, teamShortOf } from "../src/lib/public-site";
 import { CODE_TEXT_FLOOR_PX } from "../src/components/overlay/name-ladder";
 import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
-import { GALLERY_CARD_SAMPLES, GALLERY_SPONSOR_FACE_SPORTS, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
+import { GALLERY_CARD_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, galleryCells, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
+import { SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
+import { SPONSOR_TIERS } from "../src/lib/sponsor-tiers";
 import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
 import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../src/components/overlay/designs/clock-goal/clock-goal-design";
@@ -68,6 +70,7 @@ import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 // PARALLEL-SAFE: a fresh staff user of its own — the shared Pro owner's staff bit is never borrowed.
 
 const CANVAS_W = 1920;
+const CANVAS_H = 1080;
 const TEXT_FLOOR_PX = 30; // spec §4.5 (D9)
 const BAR_BOTTOM_MIN_PX = 150; // spec §4.5 (D9) — the bar's lift once; check 9 still holds every sponsor card to it
 /** Sub-pixel rounding of a box scaled ×0.5 and read back. */
@@ -1401,6 +1404,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
     }
     const newTotal = () => ({ loads: 0, cases: 0, hidden: [] as string[], rungs: { full: 0, short: 0, compact: 0, yield: 0 } as Record<string, number>, forced: 0, winnerBearing: 0, unforced: [] as string[], oneLine: 0, perLoad: new Set<number>() });
     const totals = { bug: newTotal(), cricket: newTotal() };
+    // G6/G7 carry-over: the clock-and-goal and set designs' Result cards (`gs-scene`, `shared/scene-card.tsx`) climb the SAME measured ladder
+    // (`result-lines.ts`: rung 1 the sentence with its method on one line, 2 the method on a second line, 3 the box labels) and are counted APART,
+    // rung by rung, like the bug's and cricket's. Their sentence is the design's own (`WIN 2 – 1 AFTER EXTRA TIME`), not the stress mode's
+    // `fixture.decidedBy.*` template, so the forced-sentence check is not theirs; nothing hidden, the rung, and "taken only when the rung before
+    // does not fit" are.
+    const gsTotal = { loads: 0, cases: 0, hidden: [] as string[], rungs: {} as Record<string, number>, perLoad: new Set<number>() };
     const sweep = async (locale: string, key: string, template: string, extra: Record<string, string> = {}) => {
       await page.context().addCookies([{ name: "seazn_locale", value: locale, url: baseURL! }]);
       const q = new URLSearchParams({ decided: key, name: WINNER, away: AWAY, ...extra });
@@ -1419,7 +1428,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
         .toBe(0);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       return page.evaluate(
-        ({ template, names, score }) => {
+        ({ template, names, score, fitFloor }) => {
           const linesOf = (el: HTMLElement) => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight));
           // One reader per design: where its cells, headline, card, side codes, ladder probes and highlights are, and what
           // a clone of the previous rung must look like to be measured in the same card.
@@ -1534,9 +1543,56 @@ test.describe("the staff overlay gallery (R2007)", () => {
             }
             return out;
           };
-          return { bug: readDesign(designs.bug), cricket: readDesign(designs.cricket) };
+          // The set and clock-and-goal designs' Result cards: the shared scene card's headline box (`gs-scene-headline`, `data-result-rung` 1..3),
+          // its sentence line and its hidden probe INSIDE the box (the ladder's own measuring element).
+          const readGs = () => {
+            const out = { cells: 0, hidden: [] as string[], rungs: {} as Record<string, number> };
+            const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter(
+              (c) => c.querySelector('[data-testid="gs-scene"][data-scene-card="result"]') !== null,
+            );
+            for (const cell of cells) {
+              const where = cell.dataset.galleryCell ?? "?";
+              const h = cell.querySelector<HTMLElement>('[data-testid="gs-scene-headline"]');
+              const card = cell.querySelector<HTMLElement>('[data-testid="gs-scene-card"]');
+              const sentence = cell.querySelector<HTMLElement>('[data-testid="gs-scene-sentence"]');
+              if (!h || !card || !sentence) {
+                out.hidden.push(`${where}: no headline, sentence or card`);
+                continue;
+              }
+              out.cells++;
+              const rung = h.getAttribute("data-result-rung") ?? "none";
+              out.rungs[rung] = (out.rungs[rung] ?? 0) + 1;
+              if (!["1", "2", "3"].includes(rung)) out.hidden.push(`${where}: rung "${rung}" is not on the ladder`);
+              // Nothing hidden: the card's own overflow, then every text box in it that clips (`overflow` is not `visible`) and is TALLER than it shows.
+              if (card.scrollHeight > card.clientHeight + 1) out.hidden.push(`${where} [${rung}]: the card hides ${card.scrollHeight - card.clientHeight}px`);
+              for (const el of card.querySelectorAll<HTMLElement>("*")) {
+                const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
+                if (!own || el.classList.contains("gs-head-probe")) continue;
+                const cs = getComputedStyle(el);
+                if (cs.whiteSpace !== "nowrap" && el.scrollHeight > el.clientHeight + 1 && cs.overflowY !== "visible") {
+                  out.hidden.push(`${where} [${rung}]: "${(el.textContent ?? "").slice(0, 28)}" cut to ${el.clientHeight}px of ${el.scrollHeight}px`);
+                }
+              }
+              // A rung is taken only when the one before does not fit at the FIT floor — the previous rung's text measured in the headline's own
+              // probe face, against the box: rung 2 ← the sentence and its method on one line; rung 3 ← the named sentence (the probe's last text).
+              const methodLine = cell.querySelector('[data-testid="gs-scene-method"]')?.textContent ?? "";
+              const previousText =
+                rung === "2" ? `${sentence.textContent ?? ""} ${methodLine}`.trim() : rung === "3" ? (h.querySelector(".gs-head-probe")?.textContent ?? "") : null;
+              if (previousText !== null && previousText !== "") {
+                const probe = document.createElement("span");
+                probe.className = "gs-head gs-head-probe";
+                probe.textContent = previousText;
+                h.append(probe);
+                const taken = probe.getBoundingClientRect().width * fitFloor <= h.getBoundingClientRect().width;
+                probe.remove();
+                if (taken) out.hidden.push(`${where} [${rung}]: taken though the rung before fits on one line ("${previousText.slice(0, 40)}")`);
+              }
+            }
+            return out;
+          };
+          return { bug: readDesign(designs.bug), cricket: readDesign(designs.cricket), gs: readGs() };
         },
-        { template, names: [WINNER, AWAY], score: "4–3" },
+        { template, names: [WINNER, AWAY], score: "4–3", fitFloor: FIT_FLOOR },
       );
     };
 
@@ -1546,6 +1602,11 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(keys.length, `anti-vacuity: ${locale}'s decided sentences`).toBeGreaterThanOrEqual(10);
       for (const key of keys) {
         const read = await sweep(locale, key, ui[key]!);
+        gsTotal.loads++;
+        gsTotal.cases += read.gs.cells;
+        gsTotal.perLoad.add(read.gs.cells);
+        gsTotal.hidden.push(...read.gs.hidden.map((h) => `${locale} ${key} ${h}`));
+        for (const [rung, n] of Object.entries(read.gs.rungs)) gsTotal.rungs[rung] = (gsTotal.rungs[rung] ?? 0) + n;
         for (const design of ["bug", "cricket"] as const) {
           const t = totals[design];
           const r = read[design];
@@ -1579,6 +1640,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(total.forced, `${design}: the forced sentence reached every card that names a winner`).toBe(total.winnerBearing);
       for (const r of ["full", "short", "compact"]) expect(total.rungs[r] ?? 0, `anti-vacuity: ${design}: rung ${r} reached`).toBeGreaterThan(0);
     }
+    console.log(`[4c] gs (clock-and-goal and set): loads ${gsTotal.loads}, Result cards checked ${gsTotal.cases}, rungs ${JSON.stringify(gsTotal.rungs)}, hidden ${gsTotal.hidden.length}`);
+    expect([...gsTotal.perLoad], "gs: every load draws the same Result cells").toHaveLength(1);
+    expect([...gsTotal.perLoad][0], "anti-vacuity: the clock-and-goal and set designs draw Result cards in every load").toBeGreaterThan(0);
+    expect(gsTotal.cases, "anti-vacuity: gs: every Result card of every load").toBe(gsTotal.loads * [...gsTotal.perLoad][0]!);
+    expect(gsTotal.hidden.slice(0, 25), `gs: Result cards hiding content or off the ladder (${gsTotal.hidden.length})`).toEqual([]);
+    expect(gsTotal.rungs["1"] ?? 0, "anti-vacuity: gs: rung 1 reached").toBeGreaterThan(0);
     // Cricket's one-line boxes were passed on the one-line proof (and only those): the proof ran.
     console.log(`[4c] cricket one-line text boxes passed on the one-line proof: ${totals.cricket.oneLine}`);
     expect(totals.cricket.oneLine, "anti-vacuity: no cricket text box was read as one line").toBeGreaterThan(0);
@@ -1926,15 +1993,19 @@ test.describe("the staff overlay gallery (R2007)", () => {
     test.setTimeout(240_000);
     await signInStaff(page);
     await openGallery(page);
-    const PLATE: Record<GalleryCardKind, string> = {
-      "over-card": "cricket-over-card",
-      "batter-card": "cricket-batter-card",
-      "innings-card": "cricket-innings-card",
-      toss: "cricket-toss-card",
+    // A card kind may be drawn by more than one design's own plate (the toss: cricket's and, since G7, the set design's tennis toss).
+    const PLATE: Record<GalleryCardKind, string[]> = {
+      "over-card": ["cricket-over-card"],
+      "batter-card": ["cricket-batter-card"],
+      "innings-card": ["cricket-innings-card"],
+      toss: ["cricket-toss-card", "ovl-toss-card"],
       // The clock-and-goal design's break card (groups 1-2 G4b): football, hockey and ice hockey cell kinds, raised by `breakCardMoment`.
-      "break-card": "ovl-break-card",
+      "break-card": ["ovl-break-card"],
     };
-    const expectedCards = GALLERY_CARD_SAMPLES.filter((s) => designFor(s.sportKey).draws.includes(s.kind));
+    // G7: a break card is one cell per break kind the design cards.
+    const expectedCards = GALLERY_CARD_SAMPLES.filter(
+      (s) => designFor(s.sportKey).draws.includes(s.kind) && (s.breakKind === undefined || designFor(s.sportKey).breakCards.includes(s.breakKind)),
+    );
     const lockupBoxes = Object.fromEntries(ENGINE_SPORTS.map((k) => [k, designFor(k).lockupBox]));
     const probe = await page.evaluate(
       ({ plates, boxes, canvasW }) => {
@@ -1942,9 +2013,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
         const wrong: string[] = [];
         for (const cell of cardCells) {
           const kind = cell.dataset.galleryCard ?? "";
-          for (const [k, plate] of Object.entries(plates)) {
-            const n = cell.querySelectorAll(`[data-testid="${plate}"]`).length;
-            if (n !== (k === kind ? 1 : 0)) wrong.push(`${cell.dataset.galleryCell}: ${n} × ${plate} (this cell is the ${kind})`);
+          for (const [k, alternatives] of Object.entries(plates)) {
+            const n = alternatives.reduce((sum, plate) => sum + cell.querySelectorAll(`[data-testid="${plate}"]`).length, 0);
+            if (n !== (k === kind ? 1 : 0)) wrong.push(`${cell.dataset.galleryCell}: ${n} × ${alternatives.join("|")} (this cell is the ${kind})`);
           }
         }
         const lockupCells = [...document.querySelectorAll<HTMLElement>('[data-gallery-cell][data-lockup="1"]')];
@@ -1979,6 +2050,118 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(probe.lockups, "one lockup cell per sport").toBe(ENGINE_SPORTS.length);
     expect(probe.sports, "every sport has its lockup cell").toEqual([...ENGINE_SPORTS].sort());
     expect(probe.wrong).toEqual([]);
+  });
+
+  // Groups 1-2 G7: the new cell families. Their text floors, safe areas and slab placement ride checks 1-5 (every `[data-gallery-cell]`); this check holds
+  // what is theirs alone — one root and ONE watermark per cell, each tier's sponsor in its look's declared slot (the title banner's caption exactly at the
+  // engine's MAJOR breaks), the shoot-out tracker on the shoot-out states, and the side labels whole and as the label rule (R51) writes them.
+  test("check 11 (G7): state, side-variant, sponsor-at-break and break-kind cells — one root and one watermark, the tier's declared slot, the title caption at major breaks only, the tracker, the labels whole", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await signInStaff(page);
+    await openGallery(page);
+    await page.evaluate(() => document.fonts.ready);
+    const owed = galleryCells(designFor, []);
+    const owedState = owed.filter((c) => c.stateSampleId !== null).length;
+    const owedSides = owed.filter((c) => c.sideVariant !== null).length;
+    const owedSponsor = owed.filter((c) => c.sponsorTier !== null).length;
+    const owedBreakCards = owed.filter((c) => c.cardSampleId !== null && c.cardSampleId.includes("-break-card-")).length;
+    for (const [what, n] of [["state", owedState], ["side-variant", owedSides], ["sponsor-at-break", owedSponsor], ["break-card", owedBreakCards]] as const) {
+      expect(n, `anti-vacuity: the matrix owes ${what} cells`).toBeGreaterThan(0);
+    }
+    await expect(page.locator('[data-gallery-cell]:not([data-state=""])')).toHaveCount(owedState);
+    await expect(page.locator('[data-gallery-cell]:not([data-side-variant=""])')).toHaveCount(owedSides);
+    await expect(page.locator('[data-gallery-cell]:not([data-sponsor-tier=""])')).toHaveCount(owedSponsor);
+    // The engine's own size for each break kind (`naturalBreaks`), by sport and kind.
+    const sizes: Record<string, string> = {};
+    for (const m of builtinModules) for (const k of m.naturalBreaks?.kinds ?? []) sizes[`${m.key}|${k.kind}`] = k.size;
+    const styleOfTier = Object.fromEntries(SPONSOR_TIERS.map((t) => [t, SPONSOR_STYLE_BY_TIER[t]]));
+    const labels = Object.fromEntries(GALLERY_SIDE_VARIANTS.map((v) => [v.id, v.sides.map((side) => side.short ?? null)]));
+    const probe = await page.evaluate(
+      ({ canvasW, canvasH, sizes, styleOfTier, labels }) => {
+        const text = (el: Element | null | undefined) => (el?.textContent ?? "").trim();
+        const wrong: string[] = [];
+        const seen = { cells: 0, sponsor: 0, captioned: 0, trackers: 0, labelled: 0 };
+        const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter(
+          (c) => (c.dataset.state ?? "") !== "" || (c.dataset.sideVariant ?? "") !== "" || (c.dataset.sponsorTier ?? "") !== "" || (c.dataset.galleryCard === "break-card"),
+        );
+        for (const cell of cells) {
+          const where = cell.dataset.galleryCell ?? "?";
+          seen.cells++;
+          const roots = cell.querySelectorAll('[data-testid="ovl-root"]').length;
+          const marks = cell.querySelectorAll('[data-testid="ovl-watermark"]').length;
+          if (roots !== 1 || marks !== 1) wrong.push(`${where}: ${roots} roots, ${marks} watermarks (one each owed)`);
+          const root = cell.querySelector<HTMLElement>('[data-testid="ovl-root"]');
+          if (root === null) continue;
+          const canvas = root.getBoundingClientRect();
+          const scale = canvas.width / canvasW;
+          const toCanvas = (r: DOMRect) => ({ x: (r.left - canvas.left) / scale, y: (r.top - canvas.top) / scale, width: r.width / scale, height: r.height / scale });
+          const tier = cell.dataset.sponsorTier ?? "";
+          if (tier !== "") {
+            seen.sponsor++;
+            const look = styleOfTier[tier]!;
+            const slots = [...root.querySelectorAll<HTMLElement>('[data-testid="ovl-sponsor-slot"]')];
+            if (slots.length !== 1) {
+              wrong.push(`${where}: ${slots.length} sponsor slots (one owed)`);
+              continue;
+            }
+            const slot = slots[0]!;
+            if (slot.dataset.slot !== look) wrong.push(`${where}: the ${tier} tier drew the ${slot.dataset.slot} slot, its look is ${look}`);
+            const major = sizes[`${cell.dataset.sport}|${cell.dataset.breakKind}`] === "major";
+            const captions = cell.querySelectorAll('[data-testid="ovl-sponsor-caption"]').length;
+            const owedCaption = tier === "title" && major ? 1 : 0;
+            if (captions !== owedCaption) wrong.push(`${where}: ${captions} title captions at a ${major ? "major" : "minor"} break for the ${tier} tier (${owedCaption} owed)`);
+            seen.captioned += captions;
+            const box = toCanvas(slot.getBoundingClientRect());
+            if (captions === 0) {
+              // A generic slot sits inside the design's declared box for its look.
+              const declared = (JSON.parse(cell.dataset.sponsorSlots ?? "{}") as Record<string, { x: number; y: number; width: number; height: number }>)[look];
+              const tol = 2;
+              if (declared === undefined) wrong.push(`${where}: the design declares no ${look} slot`);
+              else if (box.x < declared.x - tol || box.y < declared.y - tol || box.x + box.width > declared.x + declared.width + tol || box.y + box.height > declared.y + declared.height + tol) {
+                wrong.push(`${where}: the ${look} slot ${JSON.stringify(box)} is outside the declared ${JSON.stringify(declared)}`);
+              }
+            } else if (box.x < -2 || box.y < -2 || box.x + box.width > canvasW + 2 || box.y + box.height > canvasH + 2) {
+              // The title banner is the design's plate for the major break: it stays on the canvas.
+              wrong.push(`${where}: the title banner ${JSON.stringify(box)} leaves the canvas`);
+            }
+          }
+          const state = cell.dataset.state ?? "";
+          if (state.startsWith("shootout") || state === "match-won-shootout") {
+            const trackers = cell.querySelectorAll<HTMLElement>('[data-testid="ovl-tracker"]');
+            if (trackers.length !== 1) wrong.push(`${where}: ${trackers.length} shoot-out trackers (one owed on ${state})`);
+            else {
+              seen.trackers++;
+              if (state === "shootout-sudden-death" && trackers[0]!.dataset.sudden !== "true") wrong.push(`${where}: sudden death is not marked`);
+              if (state === "shootout-running" && trackers[0]!.dataset.sudden !== "false") wrong.push(`${where}: a running shoot-out is marked sudden death`);
+            }
+          }
+          const variant = cell.dataset.sideVariant ?? "";
+          if (variant !== "" && variant !== "long-names") {
+            const label = [...cell.querySelectorAll<HTMLElement>(".cg-code, .st-nm, .ovl-bug-code")];
+            const want = labels[variant] ?? [];
+            if (label.length !== 2) wrong.push(`${where}: ${label.length} side labels drawn, two owed`);
+            else {
+              seen.labelled++;
+              label.forEach((el, i) => {
+                if (text(el) !== want[i]) wrong.push(`${where}: label ${i} reads "${text(el)}", the label rule gives "${want[i]}"`);
+                if (el.scrollWidth > el.clientWidth + 1) wrong.push(`${where}: label "${text(el)}" is cut (${el.scrollWidth} in ${el.clientWidth})`);
+              });
+            }
+          }
+        }
+        return { seen, wrong };
+      },
+      { canvasW: CANVAS_W, canvasH: CANVAS_H, sizes, styleOfTier, labels },
+    );
+    console.log(`[11] cells ${probe.seen.cells}, sponsor ${probe.seen.sponsor}, titled captions ${probe.seen.captioned}, trackers ${probe.seen.trackers}, labelled ${probe.seen.labelled}, wrong ${probe.wrong.length}`);
+    expect(probe.seen.cells, "anti-vacuity").toBe(owedState + owedSides + owedSponsor + owedBreakCards);
+    expect(probe.seen.sponsor, "anti-vacuity").toBe(owedSponsor);
+    expect(probe.seen.captioned, "anti-vacuity: some title cell is at a major break").toBeGreaterThan(0);
+    expect(probe.seen.trackers, "anti-vacuity: the shoot-out states draw the tracker").toBeGreaterThan(0);
+    expect(probe.seen.labelled, "anti-vacuity: the label variants were read").toBeGreaterThan(0);
+    expect(probe.wrong.slice(0, 25)).toEqual([]);
   });
 
   test("check 6: no preview fetches or subscribes — nothing leaves the page for 16 s (longer than POLL_MS)", async ({ page }) => {
