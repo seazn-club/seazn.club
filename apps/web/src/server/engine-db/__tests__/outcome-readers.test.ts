@@ -79,6 +79,10 @@ describe("W2b PF-1 (loop D carry-in): every summary reader in apps/web goes thro
       // ledger holding the award, so a bare module.summary( is never needed.
       "apps/web/src/server/engine-db/awarded-state.ts",
       "apps/web/src/server/engine-db/fold.ts",
+      // G7: the staff gallery's sample walk reads the module's own point state (`detail`) off a SCRIPTED sample fold,
+      // with no settlement and no withdrawal by construction (`{ settlement: null, levelWithdrawal: null }`) - nothing
+      // is stored, so no settle can apply; it reads through summaryOf like every other web reader.
+      "apps/web/src/server/overlay/gallery-snapshots.ts",
       "apps/web/src/server/overlay/recent.ts",
       "apps/web/src/server/public-site/public-player-matches.ts",
       "apps/web/src/server/public-site/timeline.ts",
