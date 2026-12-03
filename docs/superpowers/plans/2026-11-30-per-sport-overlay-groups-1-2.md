@@ -53,7 +53,7 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
 - R18: data the engine has and the overlay lacks is brought onto the wire, never designed around.
 - R11: at most one break item on air; a break's card never shares the screen with that break's sponsor.
 - R13/R16: match screens on every host; per-screen option as cricket's — Starting soon A, Toss B, Result A, Stream ended A
-  (decided / undecided / abandoned, no farewell copy), Reconnecting A — signed off for these groups (R59, mock `g12m30a1`).
+  (decided / undecided / abandoned, no farewell copy), Reconnecting A — signed off for these groups (R59, mock `g12m30a1`; on the phone and browser it is replaced by the stale marker, G10 F2, 2026-12-03).
 - R17: one partner per break; Result → Stream ended after `RESULT_TO_FINAL_MS = 60_000` on non-compositor hosts.
 - R20: Starting soon, Reconnecting, Stream ended see-through on phone/OBS/YoloBox; solid on the compositor.
 - R21: at a major break the operator's manual pick beats the title sponsor.
@@ -127,7 +127,9 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
 - R28 as amended by R63 (owner, spec `a73e9613f4`): two Reconnecting lines — "Live score reconnecting…" on the phone and
   browser hosts (video live, score stale), "Live stream reconnecting…" on the compositor (camera or stream lost), in
   all 4 locales. Cricket T2 Step 8b owns the keys and the copy (`overlay.scene.reconnecting.scoreLine`, `.line`; re-pin
-  at dispatch); this plan only draws them (G6).
+  at dispatch); this plan only draws them (G6). **Amended 2026-12-03 (G10 F2, owner: a capture finding):** on the phone and browser
+  hosts the score line is the core's stale marker (a small line beside the last panel, outside every band an item airs in), not a
+  Reconnecting card; the signed Reconnecting A card stays the compositor's and keeps the stream line.
 - R62 (owner, spec `5e4a35f64e`): every overlay word is in the org's language — the page's locale is the org's
   `default_locale` (`?lang=` still overrides; cricket's to wire). Every group 1/2 word comes from `public.json` in all
   4 locales (en, es, fr, nl) and no design holds a literal: HT, FT, ET HT, AET, PENS, SO, GWS, END Q1, END 1ST, the
@@ -323,7 +325,7 @@ Round 1's C4 and C6 are now rulings R33 and R34.
 | R58 a kind-changing correction never re-airs | cricket round 14's "airs the new kind once" (its Q12), and round 7's "a Correct that removes the moment" for a kind change | A moment's id survives a change of kind: on air the face swaps within the hold, finished nothing airs, queued it airs once as the new kind. Mutant: moments keyed by kind + root seq | Undo matrix "Correct", G3u Step 1b, G5c, G8 (g) |
 | R59 match-screen mocks signed off (`g12m30a1`) | G0's owner sign-off gate, and the mock's "Found while drawing" owner calls | G0 DONE. (a) `scorers` on the wire; (b) the pre-start bug and box; (c) the Result FIT rule; (d) best-of-5 tennis; (f), (g), (h) as drawn. (e) is group 3's | G0, G2, G6 |
 | R62 every overlay word in the org's language | every English literal the designs and scenes were to draw | Each group 1/2 word from `public.json` in 4 locales; the ONE language sweep extended by G4a, G4b, G5a, G5b, G6, each with a literal-word mutant | G4a, G4b, G5a, G5b, G6 |
-| R63 Reconnecting lines "Live score / Live stream reconnecting…" | R28's "Score / Camera reconnecting, back shortly" | Cricket T2 owns the keys and copy; G6 draws them by host and adds no key | G6 |
+| R63 Reconnecting lines "Live score / Live stream reconnecting…" | R28's "Score / Camera reconnecting, back shortly" | Cricket T2 owns the keys and copy; G6 draws them by host and adds no key. Amended 2026-12-03 (G10 F2): the score line is the stale marker on phone/browser, the stream line the compositor's card | G6 |
 | R60 a correction that opens a NEW break airs it once | — (round 8 ruled only a break that existed before the Correct) | The break is a new fact: its card airs once and `sponsor_assignments` holds ONE row for it. Mutant: every corrected root treated as already aired | Undo matrix "Correct", G3u Step 1b, G5c |
 | R65 the legacy bug is deleted; generic is the fallback | — | Every legacy-bug row here is temporary, marked "(temporary, R65)"; group 3's deleting task re-targets or deletes it | Global Constraints, the marked rows |
 
