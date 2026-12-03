@@ -1195,6 +1195,9 @@ export async function getPublicFixture(
   division: PublicDivision;
   fixture: PublicFixture;
   entrantNames: Record<string, string>;
+  /** Groups 1-2 G4a (R37) — each entrant's `kind` (`team` / `individual` / `pair`), from the read that names it, so the overlay
+   *  can draw a team in full and a person or pair initial + surname. Never inferred from a name's shape. */
+  entrantKinds: Record<string, string>;
   realtime: boolean;
   /** Task 9 — the match-centre view model, built by the SAME `loadMatchCentre`
    *  the poll endpoint (`GET /api/v1/public/fixtures/{id}`, usecase
@@ -1366,6 +1369,7 @@ export async function getPublicFixture(
       return {
         fixture,
         entrantNames: Object.fromEntries(names.map((n) => [n.id, n.display_name])),
+        entrantKinds: Object.fromEntries(names.map((n) => [n.id, n.kind])),
         realtime: rt?.realtime === true,
         matchCentre,
         // Stream overlay Task 0 — "one zone per fixture", resolved through the

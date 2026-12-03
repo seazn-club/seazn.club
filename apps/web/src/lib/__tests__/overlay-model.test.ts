@@ -41,6 +41,7 @@ import {
   DISCIPLINE_CLASS_TONE,
   disciplineTone,
   overlayModel,
+  overlaySideKindOf,
   nameLadder,
   overlaySideCodes,
   overlayStartLabel,
@@ -1159,6 +1160,41 @@ describe("overlayModel — a credited result reads its forfeit sentence (W2b T13
     }
     expect(checked).toBe(CASES.length);
     expect(withSides("disqualified").result, "the two reasons read differently").not.toBe(withSides("withdrawn").result);
+  });
+
+  // Groups 1-2 G4a (R37): `OverlaySide.kind` is the page doors' fact about the ENTRANT, carried through the projection as it
+  // came; a side that names none (the staff gallery, the organiser's preview) carries none (so a design draws it as a team).
+  it("G4a R37: the side's entrant kind passes through the projection untouched; no kind in, no kind out", () => {
+    const withKinds = (kinds: ("team" | "person" | "pair" | undefined)[]) =>
+      overlayModel({
+        sportKey: "football",
+        data: { lastSeq: null, venueTz: "UTC", ...payload("football", []) } as OverlayLiveData,
+        sides: [
+          { ...SIDES[0], ...(kinds[0] === undefined ? {} : { kind: kinds[0] }) },
+          { ...SIDES[1], ...(kinds[1] === undefined ? {} : { kind: kinds[1] }) },
+        ],
+        startLabel: null,
+        clockLabel: null,
+        msg: keyMsg,
+        decidedTemplates: TEMPLATES,
+      }).sides.map((x) => x.kind);
+    let checked = 0;
+    for (const kinds of [["team", "team"], ["person", "person"], ["pair", "pair"], ["team", "person"], [undefined, undefined]] as const) {
+      expect(withKinds([...kinds]), JSON.stringify(kinds)).toEqual([...kinds]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(overlayModel({ sportKey: "football", data: { lastSeq: null, venueTz: "UTC", ...payload("football", []) } as OverlayLiveData, sides: SIDES, startLabel: null, clockLabel: null, msg: keyMsg, decidedTemplates: TEMPLATES }).sides.every((x) => !("kind" in x)), "the key is absent, not undefined").toBe(true);
+  });
+
+  it("G4a R37: `entrants.kind` maps to the side's kind — a team is a team, a pair a pair, every other kind a person", () => {
+    const CASES: [entrantKind: string, side: "team" | "person" | "pair"][] = [["team", "team"], ["pair", "pair"], ["individual", "person"], ["person", "person"]];
+    let checked = 0;
+    for (const [entrantKind, side] of CASES) {
+      expect(overlaySideKindOf(entrantKind), entrantKind).toBe(side);
+      checked++;
+    }
+    expect(checked).toBe(CASES.length);
   });
 
   it("a double walkover says so (it said nothing)", () => {

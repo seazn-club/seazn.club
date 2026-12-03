@@ -326,7 +326,7 @@ describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards, sce
     // in both its cases: data the gallery declares is no dictionary value in either.
     const declared = [
       ...people,
-      ...people.map(initialSurname),
+      ...people.map((p) => initialSurname(p, false)),
       ...[...f.SIDES, ...f.STRESS_SIDES].map((s) => s.name),
       ...GALLERY_SPONSOR_CARDS.map((c) => c.name),
       GALLERY_SLATE_META.competition,

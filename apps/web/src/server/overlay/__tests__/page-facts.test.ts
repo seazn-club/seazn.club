@@ -242,3 +242,33 @@ describe.skipIf(!HAS_DB)("R49/R51 side labels — the same pair of strings on ev
     expect(checked).toBeGreaterThanOrEqual(8 * 7);
   });
 });
+
+// Groups 1-2 G4a (R37): `OverlaySide.kind` — what the side's ENTRANT is, on both doors, from the entrant's own row. A card draws a
+// team in full and a person or pair initial + surname; it must read that off the row, never off the name's shape (a one-word team
+// name and a one-word person look alike). Counted, the two doors compared.
+describe.skipIf(!HAS_DB)("`OverlaySide.kind` — the entrant's kind, on both doors", () => {
+  let checked = 0;
+  const kinds = async (r: Rig) => {
+    const { pub, relay } = await bothDoors(r);
+    checked += 2;
+    return { pub: pub.sides.map((s) => s.kind), relay: relay.sides.map((s) => s.kind) };
+  };
+
+  it("a team fixture reads team / team; singles read person / person; a pair reads pair / pair — and the doors agree", async () => {
+    const team = await kinds(await seedFixture("football", {}));
+    expect(team.pub, "team: public door").toEqual(["team", "team"]);
+    expect(team.relay, "team: relay door").toEqual(["team", "team"]);
+    const single = await kinds(await seedFixture("badminton", { youth: false, playerNameDisplay: "full", entrantNames: ["Arun Kumar", "Bela Rao"], homeNames: ["Arun Kumar"], awayNames: ["Bela Rao"] }));
+    expect(single.pub, "singles: public door").toEqual(["person", "person"]);
+    expect(single.relay, "singles: relay door").toEqual(["person", "person"]);
+    const pair = await kinds(
+      await seedFixture("badminton", { kind: "pair", youth: false, playerNameDisplay: "full", entrantNames: ["Arun Kumar / Cara Nair", "Bela Rao / Dev Shah"], homeNames: ["Arun Kumar", "Cara Nair"], awayNames: ["Bela Rao", "Dev Shah"] }),
+    );
+    expect(pair.pub, "pair: public door").toEqual(["pair", "pair"]);
+    expect(pair.relay, "pair: relay door").toEqual(["pair", "pair"]);
+  }, 180_000);
+
+  it("anti-vacuity: the kind rows checked something", () => {
+    expect(checked).toBeGreaterThanOrEqual(6);
+  });
+});

@@ -39,9 +39,21 @@ import type { SportTone } from "@/components/v2/scorepad/v3/sport-theme";
  */
 export type OverlayMsg = (key: string, vars?: Record<string, string | number>) => string;
 
+/** Groups 1-2 G4a (R37): what the side's ENTRANT is — a team (its name is drawn in full), an individual or a pair (initial +
+ *  surname, per partner). The page doors' own fact (`entrants.kind`, the one `disambiguatedShorts` already reads as
+ *  `isPerson` / `pair`), never inferred from the name's shape. */
+export type OverlaySideKind = "team" | "person" | "pair";
+
+/** `entrants.kind` → the side's kind: a team is a team, a pair a pair, every other kind a person. ONE mapping for both doors. */
+export const overlaySideKindOf = (entrantKind: string): OverlaySideKind =>
+  entrantKind === "team" ? "team" : entrantKind === "pair" ? "pair" : "person";
+
 export interface OverlaySideInput {
   id: string;
   name: string;
+  /** Groups 1-2 G4a (R37): the entrant's kind, set by BOTH page doors (`server/overlay/page-facts.ts`). Absent where no entrant
+   *  stands behind the name — the staff gallery and the organiser console's preview — and a design then draws the name in full. */
+  kind?: OverlaySideKind;
   /** The side's code as its PRODUCER already resolved it, for the pair. Both page doors pass one
    *  (`server/overlay/page-facts.ts`): the match centre's / the relay read's `disambiguatedShorts` answer, which knows
    *  each entrant's kind (a person by surname). Absent — the staff gallery, the organiser console's preview — the model
@@ -63,6 +75,8 @@ export interface OverlaySideInput {
 export interface OverlaySide {
   short: string;
   name: string;
+  /** R37 (G4a): the entrant's kind, carried from `OverlaySideInput.kind`; absent when the producer carried none. */
+  kind?: OverlaySideKind;
   /** R37: the entrant's masking decision, carried from `OverlaySideInput.masked`; absent when the producer carried none. */
   masked?: boolean;
   /** `_THEMES.md` §1's one size step, longest first — see `nameLadder`. The
@@ -668,6 +682,7 @@ export function overlayModel(input: OverlayModelInput): OverlayModel {
       serving: serving !== null && (row === 0 ? "home" : "away") === serving,
       ...(colour ? { colour } : {}),
       ...(input_.masked === undefined ? {} : { masked: input_.masked }),
+      ...(input_.kind === undefined ? {} : { kind: input_.kind }),
     };
   }) as [OverlaySide, OverlaySide];
 
