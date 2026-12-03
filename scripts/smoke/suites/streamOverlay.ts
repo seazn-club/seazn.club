@@ -261,13 +261,17 @@ export async function streamOverlaySuite(): Promise<void> {
   );
 
   // Per-sport overlay T9 Step 3: a page of each sport that has left the legacy bug, over HTTP — 200, `data-design="default"` on the root, and
-  // the design root the sport's DECLARED row draws (cricket its own; football the clock-and-goal design since G4b; tennis, badminton, table
-  // tennis and volleyball the set design since groups 1-2 G5b). Six sports whose DECLARED rows (constants) must all differ today, or the loop
-  // would pass on one design drawn twice; the four set sports share one root markup, so the row, not the markup, is what tells them apart.
+  // the design root the sport's DECLARED row draws (cricket its own; football and ice hockey the clock-and-goal design since G4b; tennis,
+  // badminton, table tennis and volleyball the set design since groups 1-2 G5b). Groups 1-2 G8 (plan Step 3): one sport still on the legacy bug
+  // (carrom; TEMPORARY, R65 - group 3's last switch deletes the bug and re-points this row) proves the loop's negative half is not vacuous:
+  // its root is the legacy template's and none of the new designs'. Eight sports whose DECLARED rows (constants) must all differ today, or the
+  // loop would pass on one design drawn twice; the four set sports share one root markup, so the row, not the markup, is what tells them apart.
   const drawn = new Set<string>();
   for (const sport of [
     { key: "cricket", variant: "t20" },
     { key: "football", variant: "11-a-side" },
+    { key: "icehockey", variant: "iihf" },
+    { key: "carrom", variant: "icf", kind: "individual" as const },
     { key: "volleyball", variant: "indoor" },
     { key: "tennis", variant: "tour", kind: "individual" as const },
     { key: "badminton", variant: "bwf", kind: "individual" as const },
@@ -294,5 +298,8 @@ export async function streamOverlaySuite(): Promise<void> {
       others.length > 0 && others.every((o) => !page.body.includes(o.markup)),
     );
   }
-  check(`overlay smoke: cricket, football, volleyball, tennis, badminton and table tennis resolve to six different design rows today (${[...drawn].join(", ")})`, drawn.size === 6);
+  check(
+    `overlay smoke: cricket, football, ice hockey, carrom (legacy, temporary R65), volleyball, tennis, badminton and table tennis resolve to eight different design rows today (${[...drawn].join(", ")})`,
+    drawn.size === 8,
+  );
 }
