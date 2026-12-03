@@ -14,11 +14,10 @@
 // A sponsor whose card `frame.faces.plan` does not hold draws NOTHING (the core already hands a design only cards the plan holds; this
 // is the design's own guard on that invariant). Writes nothing, logs nothing: proof of play is the core's.
 import type { ReactNode } from "react";
-import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 import { breakKindOfMomentId } from "@/lib/sponsor-moment-id";
 import { SponsorCardView } from "../../sponsor-card";
-import { Fit } from "../cricket/fit";
 import { sponsorSlotVars } from "../../sponsor-slot-vars";
+import { TitleBanner } from "../shared/title-banner";
 import type { OverlayFrame } from "../types";
 import { CLOCK_GOAL_BREAK_CARDS } from "./break-cards";
 import { SPONSOR_SLOTS } from "./sponsor-slots";
@@ -37,9 +36,6 @@ export function titleCaptionOf(breakKind: string, msg: OverlayFrame["msg"]): str
   return msg("overlay.sponsor.atBreak", { tier: msg("overlay.sponsor.titleSponsor"), break: msg(BREAK_CAPTION_KEYS[breakKind]!) });
 }
 
-/** A logo-less sponsor gets its name's first letter on a plate — the same rule as `SponsorCardView`'s (which does not export it). */
-const initialOf = (name: string): string => (Array.from(name.trim())[0] ?? "").toUpperCase();
-
 /** Is the airing a MAJOR break's — a kind this sport's design draws a card for? */
 export function isMajorBreakOf(sportKey: string, momentId: string): boolean {
   const kind = breakKindOfMomentId(momentId);
@@ -53,37 +49,7 @@ export function ClockGoalSponsor({ frame }: { frame: OverlayFrame }): ReactNode 
   if (!(frame.faces.plan?.cards.some((c) => c.id === card.id) ?? false)) return null;
   const breakKind = breakKindOfMomentId(onAir.momentId);
   const caption = card.tier === "title" && breakKind !== null && isMajorBreakOf(frame.sportKey, onAir.momentId) ? titleCaptionOf(breakKind, msg) : null;
-  if (caption !== null) {
-    const link = sponsorShortLinkText(card.shortCode);
-    return (
-      <div key={onAir.momentId} data-testid="ovl-sponsor-slot" data-slot="banner" data-look="title" className={`cg-tb cg-tb--${phase}`}>
-        <div data-testid="ovl-sponsor-card" data-style="banner" data-tier="title" data-phase={phase} className="cg-tb-card">
-          {card.logoUrl ? (
-            // A sponsor's logo URL is any https host the organiser uploaded to; decorative, the name beside it says who it is.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="cg-tb-logo" src={card.logoUrl} alt="" />
-          ) : (
-            <span className="cg-tb-mono" aria-hidden="true">
-              {initialOf(card.name)}
-            </span>
-          )}
-          <div className="cg-tb-text">
-            <small data-testid="ovl-sponsor-caption" className="cg-tb-caption">
-              {caption}
-            </small>
-            <Fit className="cg-tb-name" testId="ovl-sponsor-name">
-              {card.name}
-            </Fit>
-            {link !== null ? (
-              <span data-testid="ovl-sponsor-link" className="cg-tb-link">
-                {link}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (caption !== null) return <TitleBanner key={onAir.momentId} prefix="cg" card={card} caption={caption} phase={phase} />;
   // A break's sponsor, in the declared slot for its look (R4 S7); the slot clips so the card slides out from under its edge.
   return (
     <div data-testid="ovl-sponsor-slot" data-slot={onAir.style} className="ovl-sponsor-slot cg-bslot" style={sponsorSlotVars(SPONSOR_SLOTS[onAir.style])}>

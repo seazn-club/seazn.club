@@ -32,11 +32,12 @@ export const TWO_LINE_NAMES_CHARS = 32;
  *  (four periods, penalty minutes, shots, attempts). */
 export const MAX_CELLS_PER_ROW = 5;
 
-/** The card's cells split into rows of equal width: one row up to `MAX_CELLS_PER_ROW`, else two rows of `ceil(n / 2)` columns (the
- *  last row short, its cells in the same columns as the row above). Pure; an empty card has no rows. */
-export function cellRowsOf<T>(cells: readonly T[]): { cols: number; cells: T[] }[] {
+/** The card's cells split into rows of equal width: one row up to `max` (default `MAX_CELLS_PER_ROW`; the set design's narrower card passes
+ *  its own, G5b), else two rows of `ceil(n / 2)` columns (the last row short, its cells in the same columns as the row above). Pure; an
+ *  empty card has no rows. */
+export function cellRowsOf<T>(cells: readonly T[], max: number = MAX_CELLS_PER_ROW): { cols: number; cells: T[] }[] {
   if (cells.length === 0) return [];
-  const cols = cells.length <= MAX_CELLS_PER_ROW ? cells.length : Math.ceil(cells.length / 2);
+  const cols = cells.length <= max ? cells.length : Math.ceil(cells.length / 2);
   const rows: { cols: number; cells: T[] }[] = [];
   for (let i = 0; i < cells.length; i += cols) rows.push({ cols, cells: cells.slice(i, i + cols) });
   return rows;
