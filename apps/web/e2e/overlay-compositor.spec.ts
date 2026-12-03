@@ -56,6 +56,7 @@ import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
 import { RELAY_OVERLAY_DELAY_DEFAULT_MS } from "../src/server/relay/config";
 import { designFor } from "../src/components/overlay/designs";
 import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../src/components/overlay/designs/set/set-design";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -65,9 +66,11 @@ const FINAL_HOLD_MS = 10_000;
 /** The phase a script serves, typed from compositor spec §4.3 (C08's `ProgrammePhase`). */
 type Phase = "waiting" | "live" | "frozen" | "reconnecting" | "final";
 type Card = "upcoming" | "result" | "reconnecting" | "ended" | null;
-/** The design a sport's page draws (T6b step 5): cricket its own, every other sport the legacy bug. Read off the registry. */
-type DrawnDesign = "bug" | "cricket";
-const drawnDesignOf = (sport: string): DrawnDesign => (designFor(sport) === CRICKET_DESIGN ? "cricket" : "bug");
+/** The design a sport's page draws (T6b step 5): cricket its own, the set design (tennis, badminton, table tennis, volleyball: groups 1-2 G5b),
+ *  every other sport the "bug" row's reads (the legacy bug, and the clock-and-goal design which `expectBugOnTop` finds by its own DOM). Read off the registry. */
+type DrawnDesign = "bug" | "cricket" | "set";
+const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
+const drawnDesignOf = (sport: string): DrawnDesign => (designFor(sport) === CRICKET_DESIGN ? "cricket" : SET_DESIGNS.includes(designFor(sport)) ? "set" : "bug");
 type Slate = "warming" | "live" | "ended";
 /** The brief's A1 table (spec §4.2), per phase and slate: the scene on screen and the card on it. */
 const A1: Record<Phase, Record<Slate, { scene: string | null; card: Card }>> = {
@@ -363,8 +366,8 @@ async function cefBrowser(browser: Browser): Promise<Cef> {
     console.info = (...args: unknown[]) => {
       if (args[0] === "seazn:ready") {
         const root = document.querySelector('[data-testid="ovl-root"]');
-        // The design's own root: the legacy bug's template wrapper, or the clock-and-goal design's (hockey, football, ice hockey).
-        const tpl = document.querySelector('[data-testid="ovl-template"], [data-testid="ovl-design-clock-goal"]');
+        // The design's own root: the legacy bug's template wrapper, the clock-and-goal design's (hockey, football, ice hockey) or the set design's.
+        const tpl = document.querySelector('[data-testid="ovl-template"], [data-testid="ovl-design-clock-goal"], [data-testid="ovl-design-set"]');
         (window as unknown as { __seaznReadyDom?: unknown }).__seaznReadyDom = {
           awaiting: root?.getAttribute("data-awaiting-delay") === "1",
           template: tpl ? tpl.children.length : 0,
@@ -500,21 +503,23 @@ async function expectBugOnTop(page: Page, step: string, design: DrawnDesign = "b
     // the design's scorebug, whose raised plate is part of it. The clock-and-goal bug is found by its own DOM, so a rig of any sport
     // reads the design it drew, not the one the caller named.
     const clockGoal = design !== "cricket" && document.querySelector('[data-testid="cg-bug"]') !== null;
-    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : clockGoal ? '[data-testid="cg-bug"]' : '[data-testid="ovl-template"]');
+    // The set design's scorebug (G5b: tennis, badminton, table tennis, volleyball) is its box, found the same way: by its own DOM.
+    const setBox = design !== "cricket" && !clockGoal && document.querySelector('[data-testid="st-box"]') !== null;
+    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : clockGoal ? '[data-testid="cg-bug"]' : setBox ? '[data-testid="st-box"]' : '[data-testid="ovl-template"]');
     if (!tpl) return { error: "no template" };
-    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : clockGoal ? [tpl] : [...tpl.children])
+    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : clockGoal || setBox ? [tpl] : [...tpl.children])
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     if (boxes.length === 0) return { error: "the template painted nothing" };
     // Cricket's design root is `pointer-events: none` (`.cx`, inherited by everything in it), so a plain hit-test answers
     // the canvas for ANY point of it and proves nothing. Hit-test its PLATE (the opaque element at the strip's end — a
     // gap between batters is transparent), with pointer events switched on for the read alone: what is painted on top.
-    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : clockGoal ? (tpl as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
+    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : clockGoal || setBox ? (tpl as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
     const cx = root.left + root.width / 2;
     const cy = root.top + root.height / 2;
     const pe = document.createElement("style");
     pe.textContent = "*{pointer-events:auto !important}";
-    if (design === "cricket" || clockGoal) document.head.append(pe);
+    if (design === "cricket" || clockGoal || setBox) document.head.append(pe);
     const hit = document.elementFromPoint(cx, cy);
     pe.remove();
     const union = boxes.reduce(
@@ -764,9 +769,12 @@ test("E4 another sport — cricket and badminton, each on its sport's design: E1
       expect((await cef.page.goto(pathOf(c.overlayUrl)))?.status(), sport).toBe(200);
       const design = drawnDesignOf(sport);
       await expect(cef.page.getByTestId("ovl-root"), sport).toHaveAttribute("data-design", "default");
-      // The design this sport's page drew, by its own DOM: the bug's template wrapper, or cricket's design root (T6b step 5).
+      // The design this sport's page drew, by its own DOM: cricket's design root (T6b step 5), or the set design's (G5b: badminton).
       if (design === "cricket") await expect(cef.page.getByTestId("cricket-design"), `${sport}: cricket's own design is drawn`).toHaveCount(1);
-      else await expect(cef.page.getByTestId("ovl-template"), sport).toHaveAttribute("data-design", "default");
+      else {
+        await expect(cef.page.getByTestId("ovl-design-set"), `${sport}: the set design is drawn`).toHaveCount(1);
+        await expect(cef.page.getByTestId("ovl-template"), `${sport}: and not the legacy bug`).toHaveCount(0);
+      }
       const steps = await walk(cef.page, script, "live", ["live", "frozen", "reconnecting", "live", "final"], `E4 ${sport}`, design);
       expect(steps, sport).toBe(5);
       designs.add(design);
@@ -783,7 +791,7 @@ test("E4 another sport — cricket and badminton, each on its sport's design: E1
   console.log(`E4 sports checked: ${sports}, designs read: ${[...designs].join(", ")}`);
   expect(sports).toBe(2);
   // Each design drawn once: a sport row that fell back to the other design's reads would pass its own walk and not this.
-  expect([...designs].sort(), "E4 reads both the cricket design and the bug").toEqual(["bug", "cricket"]);
+  expect([...designs].sort(), "E4 reads both the cricket design and the set design").toEqual(["cricket", "set"]);
 });
 
 // Per-sport overlay T2: a browser host DOES draw scenes now, from its own slate and health (the phase rules), so "no
@@ -1394,7 +1402,9 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
     const anon = await obs.newPage();
     await anon.setViewportSize(VIEWPORT);
     await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
-    const code = (p: Page, scope: string, side: "home" | "away") => p.locator(`${scope} [data-testid="ovl-side-${side}"] .ovl-bug-code`).first();
+    // G5b: badminton draws the set design, whose side token is the row's own label (`st-label-<side>`, `OverlaySide.short`: the legacy bug's
+    // `.ovl-bug-code` has no analogue and is not drawn on this page) - the very field the bug's code cell read, so the claim is unchanged.
+    const code = (p: Page, scope: string, side: "home" | "away") => p.locator(`${scope} [data-testid="ovl-side-${side}"] [data-testid="st-label-${side === "home" ? 0 : 1}"]`).first();
     await expect(code(anon, "", "home")).toBeVisible({ timeout: 30_000 });
     const aired = [(await code(anon, "", "home").innerText()).trim(), (await code(anon, "", "away").innerText()).trim()];
     const names = (await withDb((sql) => sql<{ name: string }[]>`

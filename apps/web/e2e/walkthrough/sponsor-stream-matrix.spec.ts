@@ -88,6 +88,7 @@ import {
   type StandInSessionRef,
 } from "../helpers/sponsor-relay-standin";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../../src/components/overlay/moment-timing";
+import { BREAK_CARD_HOLD_MS } from "../../src/lib/overlay-break-card";
 import { SCENE_CAROUSEL_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type SponsorPlan, type SponsorPlanAiring } from "../../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS, type SponsorTier } from "../../src/lib/sponsor-tiers";
 
@@ -138,7 +139,9 @@ const JOURNEY_TIMEOUT_MS = SEED_MS + POOL_SLOT_WAIT_MS + POOL_HOLD.holdMs + AFTE
 /** OBS's break card: the set's push to reach the page (per-sport overlay T2: no poll on any host), the set's own moments ahead
  *  of it, the card's fold in. stream-overlay.spec.ts's "the break card on OBS" budget, from the same constants. */
 const OBS_MOMENT_CYCLE_MS = OVERLAY_MOMENT_FOLD_MS * 2 + OVERLAY_MOMENT_HOLD_MS;
-const OBS_CARD_MS = PUSH_STEP_MS + 4 * OBS_MOMENT_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000;
+/** Volleyball draws the set design (groups 1-2 G5b), which airs the break's own card BEFORE its sponsor (R11): one showing, fold in to fold out. */
+const OBS_BREAK_CARD_MS = OVERLAY_MOMENT_FOLD_MS * 2 + BREAK_CARD_HOLD_MS;
+const OBS_CARD_MS = PUSH_STEP_MS + 4 * OBS_MOMENT_CYCLE_MS + OBS_BREAK_CARD_MS + OVERLAY_MOMENT_FOLD_MS + 5_000;
 /** What a chunk of airings stays under the contract's bound by (the bound is read off the vendored contract, not typed here). */
 const AIRINGS_HEADROOM = 4;
 /** Items one heartbeat may carry: the contract's own bound (`$defs/heartbeat` airings `maxItems`), less the headroom. */

@@ -259,13 +259,14 @@ export async function streamOverlaySuite(): Promise<void> {
     fr.status === 200 && periodWord("fr") !== periodWord("en") && fr.body.includes(`>${periodWord("fr")}<`) && plain.body.includes(`>${periodWord("en")}<`),
   );
 
-  // Per-sport overlay T9 Step 3: a cricket and a football page over HTTP — 200, `data-design="default"` on the root, and the
-  // design root the sport's DECLARED row draws (cricket its own; football the clock-and-goal design since G4b). Two sports
-  // whose rows must differ today, or the loop would pass on one design drawn twice.
+  // Per-sport overlay T9 Step 3: a cricket, a football and a volleyball page over HTTP — 200, `data-design="default"` on the root, and the
+  // design root the sport's DECLARED row draws (cricket its own; football the clock-and-goal design since G4b; volleyball the set design
+  // since groups 1-2 G5b). Three sports whose rows must differ today, or the loop would pass on one design drawn twice.
   const drawn = new Set<string>();
   for (const sport of [
     { key: "cricket", variant: "t20" },
     { key: "football", variant: "11-a-side" },
+    { key: "volleyball", variant: "indoor" },
   ]) {
     const fixtureId = await seedDesignFixture(sport);
     const page = await html(anon, `/overlay/fixtures/${fixtureId}`);
@@ -288,5 +289,5 @@ export async function streamOverlaySuite(): Promise<void> {
       others.length > 0 && others.every((o) => !page.body.includes(o.markup)),
     );
   }
-  check(`overlay smoke: cricket and football resolve to different design rows today (${[...drawn].join(", ")})`, drawn.size === 2);
+  check(`overlay smoke: cricket, football and volleyball resolve to three different design rows today (${[...drawn].join(", ")})`, drawn.size === 3);
 }

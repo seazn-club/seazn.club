@@ -31,6 +31,7 @@ import {
   OVERLAY_MOMENT_HOLD_MS,
   OVERLAY_TOSS_HOLD_MS,
 } from "../src/components/overlay/moment-timing";
+import { BREAK_CARD_HOLD_MS } from "../src/lib/overlay-break-card";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -508,7 +509,7 @@ type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
 
 /**
  * The decided-match card each sport's design draws, and how a test knows it is UP. The legacy bug's is the slate
- * (`ovl-slate`, `data-slate-state="ended"`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
+ * (`ovl-slate`, `data-slate-state="ended"`; the set design - badminton since groups 1-2 G5b - draws the same slate); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
  * `data-scene-card="result"`, `designs/cricket/result-card.tsx`) — a decided cricket match draws no slate at all, so a
  * test that waits on the slate waits for a card this design never raises. DOWN is the same for both: no such element.
  */
@@ -2002,8 +2003,9 @@ test.describe("R4 sponsors: the break card on OBS", () => {
   test("volleyball, Busy: a set's end airs a banner", async ({ browser }) => {
     // The one ticked card is a gold (no title card, so the rotation's turn; T4: gold's look, the banner); a set end's hold.
     const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("volleyball", "set_end")] };
-    // A push to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the card.
-    test.setTimeout(SEED_MS + PUSH_STEP_MS + 4 * CYCLE_MS + cardCycle(look.holdMs) + 60_000);
+    // A push to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the set design's own break card
+    // (groups 1-2 G5b: R11 puts it before the break's sponsor, held BREAK_CARD_HOLD_MS); the sponsor's card.
+    test.setTimeout(SEED_MS + PUSH_STEP_MS + 4 * CYCLE_MS + cardCycle(BREAK_CARD_HOLD_MS) + cardCycle(look.holdMs) + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     const rig = await seedUndoOverlayFixture(ownerPage, { sportKey: "volleyball", variantKey: "indoor", entrantKind: "team", prefix: "ovlspvb" });
@@ -2016,9 +2018,16 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       expect(await card.count(), "no card before the set ends").toBe(0);
       // Indoor set 1 is to 25 (setbased/volleyball.ts): one summary closes it, and the closed set opens set_end.
       await sendEvent(ownerPage.request, rig.fixtureId, "volleyball.set.summary", { home: 25, away: 20 });
-      await expect(card, "the set's end airs the card").toHaveAttribute("data-phase", "hold", {
+      // The set design airs the break's own card FIRST (R11: a card and that break's sponsor are never on air together), then the sponsor.
+      const breakCard = anon.getByTestId("ovl-break-card");
+      await expect(breakCard, "the set's end airs its break card first").toHaveAttribute("data-kind", "set_end", {
         timeout: PUSH_STEP_MS + 4 * CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
       });
+      expect(await card.count(), "the sponsor waits for the break card").toBe(0);
+      await expect(card, "the set's end airs the card").toHaveAttribute("data-phase", "hold", {
+        timeout: cardCycle(BREAK_CARD_HOLD_MS) + OVERLAY_MOMENT_FOLD_MS + 5_000,
+      });
+      await expect(breakCard, "the break card has left by then").toHaveCount(0);
       await expect(card, "the gold card's tier look").toHaveAttribute("data-style", look.style);
       await expect(anon.getByTestId("ovl-sponsor-slot")).toHaveAttribute("data-slot", look.style);
       const plan = await servedPlan(anon, rig.fixtureId);

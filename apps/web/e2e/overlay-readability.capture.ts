@@ -10,7 +10,7 @@
 // badminton, each on its sport's ONE design (per-sport overlay T1: the bar is gone, and the page reads no `?style=` or
 // `?template=`, so both are shot through the plain URL — on a pre-T1 base build that URL draws each sport's old
 // default, cricket's bar). Since T6b step 5 the two sports draw DIFFERENT designs: cricket its own (the strip, its
-// plate and its Result scene — `designs/cricket/`), badminton the legacy bug (and its slate). `shoot` is told which
+// plate and its Result scene — `designs/cricket/`), badminton the SET design (groups 1-2 G5b: its box and the shared slate; it drew the legacy bug until then). `shoot` is told which
 // and asserts that design's own DOM, so a cricket capture that quietly fell back to the bug fails here, not in review.
 // The phone frames (844×475 landscape, 390×219 portrait: the size a viewer
 // watching the broadcast in a phone's YouTube app sees the 1920 canvas at) are the same captures scaled down by the
@@ -56,8 +56,8 @@ async function anon(page: Page): Promise<Page> {
   return ctx.newPage();
 }
 
-/** The design a capture is of: the legacy bug (every sport but cricket) or cricket's own (T6b step 5). */
-type Design = "bug" | "cricket";
+/** The design a capture is of: cricket's own (T6b step 5), the set design (badminton since G5b) or the legacy bug (a sport still on it). */
+type Design = "bug" | "cricket" | "set";
 
 /** The DOM that says which design is on screen, and the card a decided match raises, per design — read off the
  *  designs' own markup (`designs/cricket/cricket-design.tsx`, `scenes.tsx`; the bug's `ovl-bug` and `ovl-slate`). */
@@ -70,6 +70,14 @@ async function expectDesign(page: Page, design: Design, state: "live" | "ended")
     await expect(page.locator(".ovl-bug"), "and not the legacy bug").toHaveCount(0);
     if (state === "ended") await expect(page.getByTestId("cricket-scene")).toHaveAttribute("data-scene-card", "result", { timeout: 40_000 });
     else await expect(page.getByTestId("cricket-scene")).toHaveCount(0);
+  } else if (design === "set") {
+    await expect(page.getByTestId("ovl-design-set"), "the set design is drawn").toHaveCount(1);
+    await expect(page.getByTestId("st-box"), "its box is the scorebug").toHaveCount(1);
+    await expect(page.locator(".ovl-bug"), "and not the legacy bug").toHaveCount(0);
+    await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
+    // The ended card is the shared slate, drawn by the core's own match card (the legacy bug and the set design draw the same one).
+    if (state === "ended") await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
+    else await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
   } else {
     await expect(page.locator(".ovl-bug"), "the legacy bug is drawn").toHaveCount(1);
     await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
@@ -143,7 +151,7 @@ test("badminton: live, then ended", async ({ page }) => {
   test.setTimeout(240_000);
   const rally = (fixtureId: string, wonBy: string) => sendEvent(page.request, fixtureId, "badminton.rally", { wonBy });
 
-  // Live: game 1 to home 11-7, game 2 under way at 4-6 — two set cells on the bug.
+  // Live: game 1 to home 11-7, game 2 under way at 4-6 — the set design's box: one closed game and the open one.
   const live = await seedUndoOverlayFixture(page, {
     sportKey: "badminton",
     variantKey: "short",
@@ -162,7 +170,7 @@ test("badminton: live, then ended", async ({ page }) => {
   await rally(live.fixtureId, live.awayEntrantId);
   await rally(live.fixtureId, live.awayEntrantId);
   const viewer = await anon(page);
-  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "badminton-live", "live", "bug");
+  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "badminton-live", "live", "set");
 
   // Ended: home wins 11-7, 11-9.
   const ended = await seedUndoOverlayFixture(page, {
@@ -182,7 +190,7 @@ test("badminton: live, then ended", async ({ page }) => {
   }
   await rally(ended.fixtureId, ended.homeEntrantId);
   await rally(ended.fixtureId, ended.homeEntrantId);
-  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "badminton-ended", "ended", "bug");
+  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "badminton-ended", "ended", "set");
   await viewer.context().close();
 });
 

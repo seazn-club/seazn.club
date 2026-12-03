@@ -18,17 +18,28 @@ import { apiJson, expectNoHorizontalScroll, seedRosteredFixture, withDb } from "
 import { seedOverlayFixture, signInAs, type OverlayRig } from "./overlay-kit";
 import { LEGACY_BUG_DESIGN, designFor } from "../src/components/overlay/designs";
 import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
+import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../src/components/overlay/designs/clock-goal/clock-goal-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../src/components/overlay/designs/set/set-design";
 
 test.describe.configure({ mode: "serial" });
 
 /** The design a sport's frame DRAWS, from the engine's own table: cricket's own, the clock-and-goal design (football, hockey, ice hockey
- *  since groups 1-2 G4b), or the legacy bug. Not `data-design`: every design's id reads "default" (the registry is keyed by sport), so
+ *  since groups 1-2 G4b), the set design (tennis, badminton, table tennis, volleyball since G5b), or the legacy bug. Not `data-design`: every design's id reads "default" (the registry is keyed by sport), so
  *  that attribute cannot tell them apart (overlay-gallery.spec.ts, same note). */
-type DrawnDesign = "bug" | "cricket" | "clock-goal";
-const drawnDesignOf = (sport: string): DrawnDesign =>
-  designFor(sport) === CRICKET_DESIGN ? "cricket" : designFor(sport) === LEGACY_BUG_DESIGN ? "bug" : "clock-goal";
+type DrawnDesign = "bug" | "cricket" | "clock-goal" | "set";
+const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
+const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
+/** Every design is named by identity, and one added later falls to a REFUSAL, not to a wrong root, so its owner must name it here. */
+const drawnDesignOf = (sport: string): DrawnDesign => {
+  const design = designFor(sport);
+  if (design === CRICKET_DESIGN) return "cricket";
+  if (design === LEGACY_BUG_DESIGN) return "bug";
+  if (SET_DESIGNS.includes(design)) return "set";
+  if (CLOCK_GOAL_DESIGNS.includes(design)) return "clock-goal";
+  throw new Error(`overlay-preview-card.spec: ${sport}'s design is not one this spec names`);
+};
 /** Each design's own root, by testid. */
-const ROOT_OF: Readonly<Record<DrawnDesign, string>> = { bug: "ovl-template", cricket: "cricket-design", "clock-goal": "ovl-design-clock-goal" };
+const ROOT_OF: Readonly<Record<DrawnDesign, string>> = { bug: "ovl-template", cricket: "cricket-design", "clock-goal": "ovl-design-clock-goal", set: "ovl-design-set" };
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const EN_UI = JSON.parse(read("../src/dictionaries/en/ui.json")) as Record<string, string>;
