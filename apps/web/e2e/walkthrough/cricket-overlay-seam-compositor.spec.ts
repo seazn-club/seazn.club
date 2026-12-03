@@ -16,6 +16,12 @@
 //       wicket airs once); then, past the cooldown, the over's last ball is taken back WHILE ITS CARD IS ON AIR: the page pulls it,
 //       its `end` line says `cutShort`, the heartbeat carries it, the row is `cut_short` and the assignment is KEPT (an aired
 //       break's assignment stays: spec 11.8). Health: the page's title says `seazn-overlay:ready`.
+//   C2  PARTNER only, Busy, compositor host, ICE HOCKEY (per-sport overlay groups 1-2, G8 (c): the clock-and-goal design's second host).
+//       A period's end (a MAJOR break: the title tier's first claim falls through to the one ticked partner) airs its card, then the
+//       partner's chip; the page's START line rides the heartbeat WHILE the chip holds (ONE open `compositor` row); the period end is then
+//       taken back ON AIR: the chip is pulled, its END line says `cutShort`, the row closes cut short, the assignment is KEPT (an aired
+//       break's assignment stays: spec 11.8) and the same lines again are still ONE row. The aired-then-undone proof is here and not in
+//       group12-overlay-seam.spec.ts because only a compositor host writes the heartbeat's airings of a break that AIRED and was pulled.
 //
 // THE CLOCK (AGENTS.md class 20): `D = overlayDelayDefaultMs(false)`, `DRAIN_MS` (the delayed host presents on a FIXED tick), the
 // slab's and the cards' lives from `OVERLAY_MOMENT_*` and the holds, the MEASURED push lag ℓ - all through the kit's `hostLag`,
@@ -65,7 +71,20 @@ import {
   type BallSpec,
   type SeamRecord,
 } from "../helpers/overlay-seam-kit";
+import {
+  G12_ICEHOCKEY,
+  breakSizeOf,
+  foldSummary,
+  installG12Recorder,
+  playUntilBreak,
+  pullG12,
+  seedG12Rig,
+  sendEvent,
+  voidEvent as voidG12Event,
+  type G12Record,
+} from "../helpers/group12-seam-kit";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../../src/components/overlay/moment-timing";
+import { BREAK_CARD_HOLD_MS } from "../../src/lib/overlay-break-card";
 import { OVERLAY_TITLE_PREFIX } from "../../src/lib/overlay-title";
 import { SPONSOR_STYLE_BY_TIER } from "../../src/lib/sponsor-plan";
 
@@ -85,7 +104,14 @@ const STREAM_MS =
   BEAT_MS + 6 * BALL_MS + overToSponsorHoldMs("compositor") + SPONSOR_LEAVE_MS + BEAT_MS +
   Math.max(COOLDOWN_PAST_MS, GAP_MS + 4 * (D + DRAIN) + 6 * SLAB_LIFE_MS + 6 * WRITE_MS + 4 * BALL_MS) +
   BALL_MS + overToSponsorHoldMs("compositor") + undoPullMs("compositor", PUSH_CEILING_MS) + SPONSOR_LEAVE_MS + BEAT_MS;
-const POOL_HOLD = { file: "cricket-overlay-seam-compositor.spec.ts", holdMs: cycleMs(FAKE_CONNECT_MS) + STREAM_MS } as const;
+/** C2's streaming time, from what it does: the first beat; the clock and the advance to the period end; the period-end card's life then the
+ *  chip's fold in on the delayed host; the START beat; the undo's pull; the chip's leave; the END beat and its repeat. */
+const PERIOD_CARD_LIFE_MS = OVERLAY_MOMENT_FOLD_MS + BREAK_CARD_HOLD_MS + OVERLAY_MOMENT_FOLD_MS;
+const PERIOD_TO_SPONSOR_MS = PUSH_CEILING_MS + D + DRAIN + SLAB_LIFE_MS + PERIOD_CARD_LIFE_MS + OVERLAY_MOMENT_FOLD_MS + WRITE_MS;
+const C2_STREAM_MS =
+  BEAT_MS + 4 * WRITE_MS + PERIOD_TO_SPONSOR_MS + BEAT_MS + undoPullMs("compositor", PUSH_CEILING_MS) + SPONSOR_LEAVE_MS + 2 * BEAT_MS;
+/** The pool is held for the LONGER of the file's two journeys (each takes the whole pool for its own length). */
+const POOL_HOLD = { file: "cricket-overlay-seam-compositor.spec.ts", holdMs: cycleMs(FAKE_CONNECT_MS) + Math.max(STREAM_MS, C2_STREAM_MS) } as const;
 /** What the journey does after the pool is let go: the rows read back. */
 const AFTER_MS = 5 * WRITE_MS;
 const JOURNEY_TIMEOUT_MS = SEED_MS + POOL_SLOT_WAIT_MS + POOL_HOLD.holdMs + AFTER_MS + 60_000;
@@ -309,5 +335,115 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
     }
   } finally {
     // `owner` is closed by afterEach, after the composed session has ended through it.
+  }
+});
+
+test("C2 the dormant compositor page, ice hockey: a period end's sponsor airs and rides the heartbeat as ONE row; R40 - the period end taken back ON AIR cuts the chip short (the assignment kept)", async ({ browser }) => {
+  test.setTimeout(JOURNEY_TIMEOUT_MS);
+  expect(POOL_HOLD.holdMs, "the journey's hold is declared from its own clocks").toBeGreaterThan(cycleMs(FAKE_CONNECT_MS));
+  expect(POOL_HOLD.holdMs - cycleMs(FAKE_CONNECT_MS), "the pool is held at least as long as THIS journey streams").toBeGreaterThanOrEqual(C2_STREAM_MS);
+  expect(breakSizeOf("icehockey", "period_end"), "premise: a period's end is the ice hockey module's MAJOR break (the card, then the sponsor)").toBe("major");
+  const owner = await browser.newContext({ storageState: EMPTY_JAR, viewport: { width: 1280, height: 900 } });
+  owners.push(owner);
+  const ownerPage = await owner.newPage();
+  const req = ownerPage.request;
+  // The rig: an ice hockey fixture started, ONE partner sponsor ticked, Busy, the code minted (the G8 kit's seed).
+  const seed = await seedG12Rig(ownerPage, G12_ICEHOCKEY, ["partner"], "c2");
+  const { rig } = seed;
+  const [no] = await withDb((sql) => sql<{ no: number }[]>`select fixture_no as no from fixtures where id = ${rig.fixtureId}`);
+  expect(no, "premise: the rig's fixture has a run-sheet number").toBeTruthy();
+  const org: StandInOrg = { ctx: owner, page: ownerPage, orgId: rig.orgId, orgSlug: rig.orgSlug, orgName: rig.orgSlug, userId: seed.ownerUserId, email: rig.ownerEmail };
+  const fx: StandInFixture = {
+    competitionId: rig.competitionId,
+    compSlug: rig.compSlug,
+    divisionId: rig.divisionId,
+    divSlug: rig.divSlug,
+    fixtureId: rig.fixtureId,
+    fixturePath: `/o/${rig.orgSlug}/c/${rig.compSlug}/d/${rig.divSlug}/f/${no!.no}`,
+  };
+  const s = await composedSession(org, fx, reserve, sessions);
+  expect(s.overlayUrl.searchParams.get("host"), "premise: the page is the compositor's").toBe("compositor");
+  const cef = await compositorPage(browser, s, "live");
+  try {
+    await cef.context.addInitScript(installG12Recorder);
+    await cef.page.reload();
+    const page = cef.page;
+    await expect(page.getByTestId("ovl-design-clock-goal"), "the compositor page draws the clock-and-goal design").toHaveCount(1, { timeout: 45_000 });
+    await beatOk(s, { state: "playing", programmePhase: "live" }, "the first beat, reporting live");
+    const pick = async <T,>(pickFn: (r: G12Record) => T | null | undefined | false, message: string, timeout: number): Promise<T> => {
+      await expect.poll(async () => (pickFn(await pullG12(page)) ? "found" : "pending"), { message, timeout, intervals: [100] }).toBe("found");
+      return pickFn(await pullG12(page)) as T;
+    };
+    expect((await pullG12(page)).frames, "anti-vacuity: the recorder is running before the first event").toBeGreaterThan(0);
+
+    // ---- a period end, taken from the engine's own next advance (never typed): its card, then the partner's chip.
+    await sendEvent(req, rig.fixtureId, "icehockey.clock", { running: true, at: { period: "P1", elapsed: 0 } });
+    const advance = async (): Promise<string> => {
+      const detail = (await foldSummary(rig.fixtureId)).detail as { nextAdvance?: string };
+      expect(detail.nextAdvance, "premise: the engine names its next advance").toBeTruthy();
+      return sendEvent(req, rig.fixtureId, "icehockey.period.advance", { to: detail.nextAdvance });
+    };
+    const { openerId: endId, sent } = await playUntilBreak(req, rig.fixtureId, "period_end", advance);
+    expect(sent, "anti-vacuity: the period end took at least one advance").toBeGreaterThan(0);
+    const seq = await seqOfEvent(rig.fixtureId, endId);
+    const momentId = `${seq}:sponsor.period_end`;
+    await pick((r) => r.breakCard.find((e) => e.present && e.kind === "period_end" && e.phase === "hold"), "the period-end card reaches hold", PERIOD_TO_SPONSOR_MS);
+    const chip = await pick((r) => r.sponsor.find((e) => e.present && e.phase === "hold"), "the partner's chip reaches hold", PERIOD_TO_SPONSOR_MS);
+    expect(chip.style, "the page draws the partner's CHIP").toBe(SPONSOR_STYLE_BY_TIER.partner);
+    expect(chip.tier).toBe("partner");
+    const assigned = await assignmentsFor(rig.fixtureId, "%:sponsor.%");
+    expect(assigned, "ONE assignment for the one break").toHaveLength(1);
+    expect(assigned[0], "on the period end's own moment, the chip's look").toMatchObject({ moment_id: momentId, style: "chip", sponsor_id: seed.sponsors[0]!.id });
+    const rec = await pullG12(page);
+    expect(rec.breakCardFrames, "anti-vacuity: frames held the break card").toBeGreaterThan(0);
+    expect(rec.sponsorCardFrames, "anti-vacuity: frames held the chip").toBeGreaterThan(0);
+    expect(rec.coPresentFrames + rec.coPresentMutations, "no frame held the break card and the chip together (R11)").toBe(0);
+    expect(rec.titles.map((t) => t.title), "the compositor page's health word").toContain(`${OVERLAY_TITLE_PREFIX}ready`);
+
+    // ---- AIRED, THEN UNDONE: the START line goes up the REAL heartbeat route WHILE the chip holds, the open row is asserted, only then is the
+    // period end taken back (POSTing both lines after the undo would take the void race's `rotation` fallback instead: a different path).
+    await expect
+      .poll(() => cef.sponsorLines().filter((l) => l.kind === "start" && l.json.momentId === momentId).length, { message: "the page printed the START line for the period end's chip", timeout: PUSH_CEILING_MS, intervals: [100] })
+      .toBe(1);
+    const startLines = cef.sponsorLines().filter((l) => l.kind === "start");
+    expect(startLines[0]!.json.style, "the line names the chip's look").toBe("chip");
+    await beatOk(s, { state: "playing", programmePhase: "live", airings: startLines.map((l) => l.airing) }, "the heartbeat carrying the chip's START, while it holds");
+    const open = (await airingsFor(rig.fixtureId)).filter((a) => a.moment_id === momentId);
+    expect(open, "the START wrote ONE open row before the undo").toHaveLength(1);
+    expect(open[0]!.ended_at, "open: the chip is still on air").toBeNull();
+    const cursor = cef.mark();
+    const voidAtPage = await page.evaluate(() => performance.now());
+    const voidAtNode = Date.now();
+    await voidG12Event(req, rig.fixtureId, endId);
+    const lagMs = Date.now() - voidAtNode;
+    await pick((r) => (r.sponsor.at(-1)?.present === false ? true : null), "the chip is pulled", SPONSOR_LEAVE_MS + undoPullMs("compositor", lagMs));
+    const after = await pullG12(page);
+    const pulledAt = after.sponsor.at(-1)!.t;
+    expect(pulledAt - voidAtPage, `the chip left within the undo's pull of the send (ℓ ${lagMs} ms, D ${D} ms, drain ${DRAIN} ms)`).toBeLessThanOrEqual(undoPullMs("compositor", lagMs));
+    // PULLED, not ridden out: from its first frame to its leave the chip's life is under a whole minor/major sponsor card's.
+    const holdIdx = after.sponsor.flatMap((e, i) => (e.present && e.phase === "hold" ? [i] : []));
+    let first = holdIdx[0]!;
+    while (first > 0 && after.sponsor[first - 1]!.present) first--;
+    const lifeMs = pulledAt - after.sponsor[first]!.t;
+    expect(lifeMs, `the chip was PULLED (life ${lifeMs.toFixed(0)} ms), not ridden out (${MINOR_CARD_LIFE_MS} ms)`).toBeLessThan(MINOR_CARD_LIFE_MS);
+    const ends = cef.sponsorLines(cursor).filter((l) => l.kind === "end");
+    expect(ends, "the pulled chip wrote ONE end line").toHaveLength(1);
+    expect(ends[0]!.json.cutShort, "and it says cutShort: an undo ends the card early").toBe(true);
+    await beatOk(s, { state: "playing", programmePhase: "live", airings: ends.map((l) => l.airing) }, "the heartbeat carrying the cut-short END");
+    await expect
+      .poll(async () => (await airingsFor(rig.fixtureId)).filter((a) => a.ended_at !== null).length, { message: "the heartbeat closed the airing", timeout: BEAT_MS, intervals: [250] })
+      .toBe(1);
+    const rows = await airingsFor(rig.fixtureId);
+    expect(rows, "ONE sponsor_airings row").toHaveLength(1);
+    expect(rows[0], "marked cut short, the chip's look, the compositor's, on the assignment's moment").toMatchObject({ moment_id: momentId, writer: "compositor", style: "chip", cut_short: true, sponsor_id: seed.sponsors[0]!.id });
+    expect(rows[0]!.ended_at, "positive pair: the closed row has an end").not.toBeNull();
+    await beatOk(s, { state: "playing", programmePhase: "live", airings: [...startLines, ...ends].map((l) => l.airing) }, "the same lines POSTed again");
+    expect((await airingsFor(rig.fixtureId)).filter((a) => a.moment_id === momentId), "NEGATIVE: the same lines again are still ONE row").toHaveLength(1);
+    expect((await assignmentsFor(rig.fixtureId, "%:sponsor.%")).map((a) => a.moment_id), "an AIRED break's assignment is KEPT after the undo").toEqual([momentId]);
+    const checked = `frames ${after.frames}, break-card frames ${after.breakCardFrames}, sponsor-card frames ${after.sponsorCardFrames}, assignments 1, airing rows ${rows.length}, console lines ${cef.sponsorLines().length}`;
+    console.log(`C2 checked: ${checked}`);
+    test.info().annotations.push({ type: "checked", description: checked });
+  } finally {
+    await cef.context.close().catch(() => {});
   }
 });
