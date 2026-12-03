@@ -5,6 +5,8 @@
 // The dictionaries are read from disk as they are; the classifier is also driven with SYNTHETIC dictionaries, whose answers are written
 // here from the rule's own definition, never from the kit.
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { HOW_KEY } from "../designs/cricket/moments";
 import {
   OWNER_RULING_OWED, RULED, RULING_REASON, SWEEP_LOCALES, classifyOverlayKeys, dict, ownerRulingList, rulingMismatches, sweptKeys,
@@ -47,7 +49,7 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
         expect(reason, `${loc} ${key}: one line`).not.toMatch(/\n/);
         expect(key.startsWith("overlay."), `${loc} ${key}: an overlay key`).toBe(true);
         expect(reason.includes("OWNER RULING OWED"), `${loc} ${key}: nothing is flagged owed any more`).toBe(false);
-        const owners = ruling === "sibling-translates" || ruling === "dismissal-phrase";
+        const owners = ruling === "sibling-translates" || ruling === "dismissal-phrase"; // the cognate is a fact of the dictionaries, not a ruling
         expect(reason === OWNER_REASON, `${loc} ${key}: exactly the two owner-ruled rulings carry the owner's reason`).toBe(owners);
         if (owners) ownerRuled++;
         checked++;
@@ -68,7 +70,7 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
     const rulings = new Set<Ruling>(SWEEP_LOCALES.flatMap((l) => Object.values(RULED[l])));
     expect([...rulings].sort(), "every ruling is used at least once (an unused one is dead weight)").toEqual(
-      ["dismissal-phrase", "identical-everywhere", "sibling-translates", "translated-but-overlapping"],
+      ["cognate", "dismissal-phrase", "identical-everywhere", "sibling-translates", "translated-but-overlapping"],
     );
   });
 
@@ -211,6 +213,22 @@ describe("rulingMismatches: a ruling the data does not bear out is reported, one
     expect(rulingMismatches("fr", all, { [ONE]: "dismissal-phrase" }).join("|")).toContain(ONE);
     expect(rulingMismatches("fr", { ...all, es: { ...all.es, [PHRASE]: "eliminado" } }, { [PHRASE]: "dismissal-phrase" }).join("|"), "es translates it").toContain(PHRASE);
     expect(rulingMismatches("fr", all, { [ONE]: "translated-but-overlapping" }).join("|"), "fr keeps the English").toContain(ONE);
+  });
+
+  it("cognate is accepted where the locale spells the word as English does (whatever a sibling does) and refused where it words it differently or the phrase is a dismissal phrase", () => {
+    expect(rulingMismatches("fr", all, { [TOSS]: "cognate" }), "fr keeps TOSS, es words it SORTEO: still a cognate here").toEqual([]);
+    expect(rulingMismatches("fr", all, { [ONE]: "cognate" }), "nobody translates it").toEqual([]);
+    expect(rulingMismatches("es", all, { [TOSS]: "cognate" }).join("|"), "es words it SORTEO: not a cognate").toContain(TOSS);
+    expect(rulingMismatches("fr", all, { [PHRASE]: "cognate" }).join("|"), "a dismissal phrase has its own ruling").toContain(PHRASE);
+  });
+
+  it("the listed cognate is a cognate in the real dictionaries: the word the UI dictionary's own `reason.obstruction` carries, spelt as English does", () => {
+    // The data side of the new row (rulingMismatches holds it too): each locale's public word copies its UI word; fr's equals the English.
+    const ui = (loc: "en" | "es" | "fr" | "nl"): string => (JSON.parse(readFileSync(fileURLToPath(new URL(`../../../dictionaries/${loc}/ui.json`, import.meta.url)), "utf8")) as Record<string, string>)["reason.obstruction"]!;
+    expect(RULED.fr["overlay.reason.obstruction"]).toBe("cognate");
+    expect(ALL.fr["overlay.reason.obstruction"]).toBe(ui("fr"));
+    expect(ALL.fr["overlay.reason.obstruction"]).toBe(ALL.en["overlay.reason.obstruction"]);
+    expect(ALL.es["overlay.reason.obstruction"], "a sibling words it differently").not.toBe(ALL.en["overlay.reason.obstruction"]);
   });
 
   it("a key missing from a dictionary is reported, and an empty allow-list reports nothing", () => {

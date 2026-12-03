@@ -30,7 +30,7 @@ export const SWEEP_LOCALES: readonly SweepLocale[] = ["es", "fr", "nl"];
 export const dict = (loc: Locale): Record<string, string> =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../src/dictionaries/${loc}/public.json`, import.meta.url)), "utf8")) as Record<string, string>;
 
-export type Ruling = "identical-everywhere" | "sibling-translates" | "dismissal-phrase" | "translated-but-overlapping";
+export type Ruling = "identical-everywhere" | "sibling-translates" | "dismissal-phrase" | "translated-but-overlapping" | "cognate";
 
 /** The owner's ruling on the two rulings that were owed (a sibling locale words the key but this one keeps English; the multi-word
  *  dismissal phrases). What each means is the key's own: `rulingMismatches` checks the dictionaries bear it out. */
@@ -41,6 +41,9 @@ export const RULING_REASON: Record<Ruling, string> = {
   "sibling-translates": OWNER_KEPT_ENGLISH,
   "dismissal-phrase": OWNER_KEPT_ENGLISH,
   "translated-but-overlapping": "translated here; the locale's word contains or abbreviates the English one, so a substring judge cannot tell them apart in a render (no ruling owed)",
+  // Groups 1-2 G4a: a word the locale really does spell as English does (a cognate), where a sibling words it differently. Not the
+  // owner's ruling and not a leak: it is the locale's own correct word (its UI dictionary's `reason.*` says the same), so nothing is owed.
+  cognate: "a true cognate: this locale's own word for the term is spelt the same as the English one, correct as written (no ruling owed)",
 };
 
 /** The rulings the owner has not made: none (he kept all 25 words English on 2026-12-02). The other two are facts the dictionaries
@@ -76,6 +79,8 @@ export const RULED: Record<SweepLocale, Readonly<Record<string, Ruling>>> = {
       "overlay.toss.kicker", "overlay.moment.goalKind.penalty", "overlay.moment.goalKind.stroke", "overlay.moment.goalKind.penaltyCorner", "overlay.cricket.score",
     ]),
     ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes"]),
+    // Groups 1-2 G4a: the hockey suspension reasons copy the UI dictionary's words (`reason.*`); French "Obstruction" is the French word.
+    ...as("cognate", ["overlay.reason.obstruction"]),
   },
   nl: {
     ...as("identical-everywhere", IDENTICAL),
@@ -105,6 +110,7 @@ export function rulingMismatches(loc: SweepLocale, all: Dictionaries, ruled: Rea
       ruling === "identical-everywhere" ? !keepsEnglish || siblingTranslates || isDismissalPhrase(key, en)
       : ruling === "sibling-translates" ? !keepsEnglish || !siblingTranslates
       : ruling === "dismissal-phrase" ? !keepsEnglish || siblingTranslates || !isDismissalPhrase(key, en)
+      : ruling === "cognate" ? !keepsEnglish || isDismissalPhrase(key, en)
       : keepsEnglish;
     if (bad) out.push(`${loc} ${key}: filed "${ruling}" but en=${JSON.stringify(en)} ${loc}=${JSON.stringify(own)} siblings=${JSON.stringify(siblings)}`);
   }
