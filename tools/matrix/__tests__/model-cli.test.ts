@@ -1310,10 +1310,10 @@ describe("model.ts - a double-elimination cell runs the double-elimination model
       capture();
       const staleDir = reportDir();
       // the product before the fix (a twin that leaves the ranks standing on the ruling): the committed path walks into the stale ranks and the run fails.
-      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver({ jointKeepsPlaces: true }), regs: [mb] }), ["--run-id", "mb12st", "--report-dir", staleDir, "--cell", TT, "--regressions"]), "a product that keeps the stale ranks fails the run").not.toBe(0);
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver({ jointKeepsPlaces: true }), regs: [mb] }), ["--run-id", "mb12st", "--report-dir", staleDir, "--cell", TT, "--regressions"]), "a product that keeps the stale ranks fails the run").toBe(1);
       const [st] = reportOf(staleDir, "mb12st") as unknown as { verdict: string; failure: { check: string } | null }[];
       expect(st?.failure?.check, "on the ranks check, naming the stale ranks").toBe("model-de-seats-agree-with-ranks");
-      expect(st?.verdict, "a fixed case that fails again is never quiet").not.toBe("ok");
+      expect(st?.verdict, "a fixed case that fails again is a NEW failure (its case is closed, so nothing names it)").toBe("new-failure");
     }, 240_000);
   });
 });
