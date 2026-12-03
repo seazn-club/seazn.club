@@ -54,6 +54,8 @@ import { fireDivisionCreated } from "./divisions";
 import { countsTowardPublicQuota } from "./entitlement-freeze";
 import { expireCompetitionShell } from "@/server/public-site/revalidate";
 import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "./format-gates";
+import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
+import { refusePairFormatOf, type PairFormatDivision, type PairFormatStage } from "@/lib/pair-format-refusal";
 import { validatedStageConfig } from "./stage-defaults";
 import { refuseConfigWriteIssues } from "./stage-rules-merge";
 import { refuseCascadeForSport, refuseNewStageTable, refuseStrayPointsMapKeys } from "./table-rule-guards";
@@ -137,6 +139,15 @@ export async function instantiateTemplate(
   if (template.divisions.some(isAnyDivision)) {
     throw new HttpError(400, `template '${template.key}' names no sport of its own: resolve it against a choice first`, TEMPLATE_CHOICE_REQUIRED_CODE);
   }
+
+  // W7a (RB7-R1, R2, S5): a division the template's own stage graph cannot play - americano or mexicano on chess, on a sport
+  // or a division of no individual players, or on a generic division that records only a winner - is refused by name
+  // BEFORE the entitlement gates below, so the template path never answers a format the product refuses with an upgrade
+  // prompt (as createStages, usecases/stages/stage-graph.ts assertStageBatchGates). Asked of each division as it WILL be
+  // stored: its sport's pinned module, its variant's preset under the template's overrides (the result mode, the entrant
+  // kinds it narrows to). One short tenant read (sport_variants is RLS-scoped: a system preset or this org's own), before
+  // the pooled gate reads, never inside them.
+  await refuseTemplatePairFormats(auth, template);
 
   // Entitlement gates BEFORE any insert (doc 10 §1 pattern createStages
   // follows) — checked across every division/stage up front so a Community
@@ -502,4 +513,27 @@ export async function instantiateTemplate(
     templateKey: template.key,
     templateVersion: template.version,
   };
+}
+
+/** The pair-format refusal of each template division (see the call in `instantiateTemplate`). A sport or variant the
+ *  template names but the catalog does not hold is left to the transaction's own refusal. */
+async function refuseTemplatePairFormats(auth: AuthCtx, template: CompetitionTemplate): Promise<void> {
+  const asked = template.divisions.filter((d) => d.stages.some((s) => PAIR_MINTING_STAGE_KINDS.includes(s.kind)));
+  if (asked.length === 0) return;
+  const rows = await withTenant(auth.orgId, async (tx) => {
+    const out: { division: PairFormatDivision; stages: PairFormatStage[] }[] = [];
+    for (const d of asked) {
+      const [sport] = await tx<{ module_version: string }[]>`select module_version from sports where key = ${d.sportKey}`;
+      const [variant] = await tx<{ config: Record<string, unknown> }[]>`
+        select config from sport_variants where sport_key = ${d.sportKey} and key = ${d.variantKey}
+        order by org_id nulls last limit 1`;
+      if (!sport || !variant) continue;
+      out.push({
+        division: { sport_key: d.sportKey, module_version: sport.module_version, config: { ...variant.config, ...(d.cfgOverrides ?? {}) } },
+        stages: d.stages.map((s) => ({ kind: s.kind, config: s.config })),
+      });
+    }
+    return out;
+  });
+  for (const r of rows) refusePairFormatOf(r.division, r.stages);
 }

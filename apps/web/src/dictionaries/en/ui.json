@@ -3610,6 +3610,8 @@
   "divset.err.timeControlUnsupported": "Online play needs one of the supported time controls: {controls}.",
   "divset.err.onlineChessDisabled": "Online Chess is not available for this club right now, so online play was not turned on.",
   "divset.err.chessIndividualOnly": "Chess divisions take individual players only — pairs, teams and solo sign-up pools are not available.",
+  "divset.err.pairFormatNeedsIndividuals": "Americano and Mexicano rotate individual players into pairs; this division takes teams. Choose another format, or a division of individual players.",
+  "divset.err.pairFormatNeedsScore": "Americano and Mexicano rank by points; this division records only a winner. Choose the Score rules.",
   "divset.err.entrantKindInUse": "This division still has {kind} entrants. Withdraw them before you take {kind} out of this division.",
   "divset.err.registrationKindInUse.one": "1 {kind} entry is still waiting in registration. Withdraw or reject it before you take {kind} out of this division.",
   "divset.err.registrationKindInUse.other": "{count} {kind} entries are still waiting in registration. Withdraw or reject them before you take {kind} out of this division.",

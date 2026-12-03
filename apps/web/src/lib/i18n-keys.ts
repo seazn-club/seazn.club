@@ -2430,6 +2430,8 @@ export type DictionaryKey =
   | "divset.err.chessIndividualOnly"
   | "divset.err.entrantKindInUse"
   | "divset.err.onlineChessDisabled"
+  | "divset.err.pairFormatNeedsIndividuals"
+  | "divset.err.pairFormatNeedsScore"
   | "divset.err.registrationKindInUse.one"
   | "divset.err.registrationKindInUse.other"
   | "divset.err.timeControlUnsupported"

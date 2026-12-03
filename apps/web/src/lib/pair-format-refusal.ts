@@ -1,0 +1,83 @@
+import "server-only";
+// The REFUSAL half of the pair-format rule (pair-format-rule.ts, re-exported below): the HttpError every door throws, with a
+// sentence that names the reason and what to do instead (RB7-R4), and the two askers - one over a division row the caller
+// already read, one that reads it inside the caller's transaction. The organiser UI localises the CODE
+// (`divset.err.pairFormatNeedsIndividuals`, `divset.err.pairFormatNeedsScore`, `divset.err.chessIndividualOnly`); the English
+// here is the API client's.
+import type postgres from "postgres";
+import { HttpError } from "@/lib/errors";
+import { CHESS_INDIVIDUAL_ONLY, chessIndividualOnlyError } from "@/lib/chess-individual-only";
+import { entrantShapeOf, type EntrantShapeSource } from "@/server/usecases/entrant-shape";
+import {
+  PAIR_FORMAT_NEEDS_INDIVIDUALS,
+  pairFormatRefusal,
+  stageResultConfig,
+  type PairFormatRefusal,
+} from "@/lib/pair-format-rule";
+
+export * from "@/lib/pair-format-rule";
+
+export const PAIR_FORMAT_NEEDS_INDIVIDUALS_MESSAGE =
+  "Americano and Mexicano rotate individual players into pairs; this division takes teams. Choose another format, or a division of individual players.";
+export const PAIR_FORMAT_NEEDS_SCORE_MESSAGE =
+  "Americano and Mexicano rank by points; this division records only a winner. Choose the Score rules.";
+/** Chess's own sentence names the reason; this says what to do instead (RB7-R4). */
+const CHESS_PAIR_FORMAT_ADVICE = "Americano and Mexicano make pairs. Choose another format.";
+
+/** The 422 for a refused pair format. Chess keeps its own code and status (`chessIndividualOnlyError`), its sentence followed
+ *  by what to do instead. `extra` merges into the error body. */
+export function pairFormatError(code: PairFormatRefusal, extra?: Record<string, unknown>): HttpError {
+  if (code === CHESS_INDIVIDUAL_ONLY) {
+    const chess = chessIndividualOnlyError(extra);
+    return new HttpError(chess.status, `${chess.message}. ${CHESS_PAIR_FORMAT_ADVICE}`, chess.code, chess.extra);
+  }
+  const message = code === PAIR_FORMAT_NEEDS_INDIVIDUALS ? PAIR_FORMAT_NEEDS_INDIVIDUALS_MESSAGE : PAIR_FORMAT_NEEDS_SCORE_MESSAGE;
+  return new HttpError(422, message, code, extra);
+}
+
+/** A division row, as the doors read it: its sport, its pinned module and its config (entrant override and result mode). */
+export type PairFormatDivision = EntrantShapeSource;
+
+/** A stage as the rule reads it: its kind, and its config (only `config.rules.resultMode` is read). */
+export interface PairFormatStage {
+  kind: string;
+  config?: unknown;
+}
+
+/** The first refusal any of these stages earns in this division, or null. Each pair-minting stage is asked with its own
+ *  result mode (`stageResultConfig`); the entrant model is the division's effective one (`entrantShapeOf`). */
+export function pairFormatRefusalOf(division: PairFormatDivision, stages: readonly PairFormatStage[]): PairFormatRefusal | null {
+  const entrantKinds = entrantShapeOf(division).kinds;
+  const divisionConfig = (division.config ?? null) as Readonly<Record<string, unknown>> | null;
+  for (const s of stages) {
+    const refusal = pairFormatRefusal({
+      sportKey: division.sport_key,
+      entrantKinds,
+      divisionConfig: stageResultConfig(divisionConfig, s.config),
+      stageKinds: [s.kind],
+    });
+    if (refusal !== null) return refusal;
+  }
+  return null;
+}
+
+/** Throw the refusal any of these stages earns in this division. */
+export function refusePairFormatOf(division: PairFormatDivision, stages: readonly PairFormatStage[], extra?: Record<string, unknown>): void {
+  const refusal = pairFormatRefusalOf(division, stages);
+  if (refusal !== null) throw pairFormatError(refusal, extra);
+}
+
+/** Read the division inside the caller's transaction and throw the refusal these stage kinds earn in it (Generate's
+ *  backstop for a stage stored before the create refused it). `stageConfig` is the stage's own config, for a stage-scoped
+ *  result mode. A division that does not exist refuses nothing here: the caller answers it. */
+export async function refusePairFormat(
+  tx: postgres.TransactionSql,
+  divisionId: string,
+  stageKinds: readonly string[],
+  stageConfig?: unknown,
+): Promise<void> {
+  const [division] = await tx<PairFormatDivision[]>`
+    select sport_key, module_version, config from divisions where id = ${divisionId}`;
+  if (!division) return;
+  refusePairFormatOf(division, stageKinds.map((kind) => ({ kind, config: stageConfig })));
+}

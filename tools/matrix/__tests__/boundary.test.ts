@@ -53,6 +53,10 @@ const TOP_LEVEL_STAGE_DECIDERS = "apps/web/src/lib/top-level-stage-deciders.ts";
 // it rather than keep a list of refused cells. format-templates.ts value-imports it too (templatesForSport), so it must
 // stay import-free (pinned below) or every node-run reader of the templates breaks.
 const CHESS_INDIVIDUAL_ONLY_RULE = "apps/web/src/lib/chess-individual-only-rule.ts";
+// W7a Task 3 (pre-flight F4): pair-format-rule.ts is the PRODUCT's americano/mexicano refusal (pairFormatRefusal: chess, no individual players, a
+// winner-only result) every stage door asks; the matrix's refusedCell reads it (W7a Task 4). Its ONE import is the chess rule above, by a relative
+// `.ts` path, so plain node loads it (pinned below).
+const PAIR_FORMAT_RULE = "apps/web/src/lib/pair-format-rule.ts";
 // W3 T9/T10 (ruling 250, review I1): open-entry-stages.ts is the PRODUCT's "which stages keep a division's entrant list open"
 // predicate - `isRunningRootSwiss` is the one rule behind the list lock, the late-add note and the rail's More - and lib/model/state.ts's
 // `rosterLocked` reads it rather than keep a second copy of "a running root Swiss keeps the list open". Import-free (pinned below),
@@ -192,6 +196,14 @@ describe("tools/matrix import boundary", () => {
     const edge = importsOf(templates).filter((i) => !i.typeOnly && i.spec.startsWith(".") && relative(REPO, resolve(dirname(templates), i.spec)) === CHESS_INDIVIDUAL_ONLY_RULE);
     expect(edge.map((i) => i.spec)).toEqual(["./chess-individual-only-rule.ts"]);
     expect(importsOf(templates).filter((i) => !i.typeOnly && i.spec.startsWith("@/")), "format-templates.ts value-imports no `@/` alias").toEqual([]);
+  });
+
+  it("the product's pair-format rule is a file plain node can load: it exists and its one import is the chess stage-kind rule, by a relative .ts value import", () => {
+    const file = join(REPO, PAIR_FORMAT_RULE);
+    expect(existsSync(file), PAIR_FORMAT_RULE).toBe(true);
+    const imports = importsOf(file);
+    expect(imports.map((i) => [i.spec, i.typeOnly, i.dynamic])).toEqual([["./chess-individual-only-rule.ts", false, false]]);
+    expect(relative(REPO, resolve(dirname(file), imports[0]!.spec))).toBe(CHESS_INDIVIDUAL_ONLY_RULE);
   });
 
   it("the product's standalone-stage predicate is a file plain node can load: it exists and imports nothing, and only catalogue.ts names it, by a value import", () => {

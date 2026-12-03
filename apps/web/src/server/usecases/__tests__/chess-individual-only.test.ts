@@ -37,6 +37,7 @@ import {
   entrantsOverrideWidensBeyondIndividual,
   isChessSport,
 } from "@/lib/chess-individual-only";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS } from "@/lib/pair-format-rule";
 import { createCompetition } from "../competitions";
 import { createDivision, getDivision, patchDivision } from "../divisions";
 import { createEntrants, listEntrants } from "../entrants";
@@ -80,6 +81,8 @@ const noteRefusal = (w: Writer) => refused.set(w, (refused.get(w) ?? 0) + 1);
 // ---------------------------------------------------------------------------
 
 const MODULES: readonly AnySportModule[] = builtinModules;
+/** A generic division that records a score (W7a RB7-S5): the registry's first generic variant is win_loss, refused a pair format. */
+const GENERIC_SCORE = { resultMode: "score" };
 const CHESS = MODULES.find((m) => m.key === CHESS_SPORT_KEY)!;
 /** The kinds the API contract knows, minus individual: the things chess must refuse. */
 const NON_INDIVIDUAL: readonly string[] = EntrantKind.options.filter((k) => k !== "individual");
@@ -681,8 +684,9 @@ describe.skipIf(!HAS_DB)("6. generateStageFixtures (americano / mexicano mint pa
     // A second call is refused the same way (the guard is not first-call-only).
     await expect(generateStageFixtures(owner, stage.id)).rejects.toMatchObject({ status: 422, code: CHESS_INDIVIDUAL_ONLY });
 
-    // Positive pair: a sport that takes pairs generates, and the rotation does mint them.
-    const { division: other } = await divisionOf(owner, "generic");
+    // Positive pair: a sport that takes pairs generates, and the rotation does mint them. Generic scores (W7a RB7-S5: a
+    // generic division recording only a winner - its first variant, win_loss - is refused a pair format).
+    const { division: other } = await divisionOf(owner, "generic", GENERIC_SCORE);
     await playersFor(owner, other.id, 8);
     const [otherStage] = await createStages(owner, other.id, {
       seq: 1,
@@ -701,8 +705,8 @@ describe.skipIf(!HAS_DB)("6. generateStageFixtures (americano / mexicano mint pa
     await playersFor(owner, division.id, 2);
     const stage = await legacyChessRotation(division.id, "americano", 1);
     await expect(generateStageFixtures(owner, stage.id)).rejects.toMatchObject({ code: CHESS_INDIVIDUAL_ONLY });
-    // Control: the same two players on a team sport hit the stage's own readiness check instead.
-    const { division: other } = await divisionOf(owner, "generic");
+    // Control: the same two players on a non-chess sport (generic, scoring: RB7-S5) hit the stage's own readiness check instead.
+    const { division: other } = await divisionOf(owner, "generic", GENERIC_SCORE);
     await playersFor(owner, other.id, 2);
     const [otherStage] = await createStages(owner, other.id, {
       seq: 1,
@@ -749,17 +753,29 @@ describe.skipIf(!HAS_DB)("7. createStages / replaceStages (an americano or mexic
     expect(await stagesOf(division.id)).toEqual([{ seq: 1, kind: "league", name: "League" }]);
   });
 
-  it("every non-chess sport still creates an americano and a mexicano stage (the positive pair, swept over the registry)", async () => {
+  it("every non-chess sport holding individuals still creates an americano and a mexicano stage; the team-only ones are refused by their own code, not chess's (swept over the registry)", async () => {
+    // W7a (RB7-R1, C9): a sport whose engine entrant model holds no individual is refused PAIR_FORMAT_NEEDS_INDIVIDUALS
+    // (pair-format-refusals.test.ts owns that refusal); here it only matters that chess's refusal is chess's alone.
     const owner = await seedOwner();
     let checked = 0;
+    let created = 0;
     for (const sport of NON_CHESS) {
-      const { division } = await divisionOf(owner, sport.key);
-      await createStages(owner, division.id, [AMERICANO, { ...MEXICANO, seq: 2 }] as never);
-      expect((await stagesOf(division.id)).map((s) => [s.kind, s.name]), sport.key).toEqual([["americano", "Americano"], ["americano", "Mexicano"]]);
+      const playsIndividuals = effectiveEntrantModel(MODULES.find((m) => m.key === sport.key)!.entrantModel ?? null).kinds.includes("individual");
+      const { division } = await divisionOf(owner, sport.key, sport.key === "generic" ? GENERIC_SCORE : {});
+      const write = createStages(owner, division.id, [AMERICANO, { ...MEXICANO, seq: 2 }] as never);
+      if (playsIndividuals) {
+        await write;
+        expect((await stagesOf(division.id)).map((s) => [s.kind, s.name]), sport.key).toEqual([["americano", "Americano"], ["americano", "Mexicano"]]);
+        created++;
+      } else {
+        await expect(write, sport.key).rejects.toMatchObject({ status: 422, code: PAIR_FORMAT_NEEDS_INDIVIDUALS });
+        expect(await stagesOf(division.id), sport.key).toEqual([]);
+      }
       checked++;
     }
     expect(checked).toBe(MODULES.length - 1);
     expect(checked).toBeGreaterThanOrEqual(10);
+    expect(created, "the positive pair is not vacuous").toBeGreaterThan(0);
   });
 
   it("the refusal answers before the plan gate: a Community chess organiser gets 422 for americano, not the advanced-formats 402 a Community padel organiser gets", async () => {
@@ -769,7 +785,7 @@ describe.skipIf(!HAS_DB)("7. createStages / replaceStages (an americano or mexic
     const { division: chess } = await chessDivision(owner);
     await expectChessRefusal(createStages(owner, chess.id, AMERICANO as never), "createStages");
     // The control: the plan gate is real on this org, so the 422 above is the ORDER, not a missing gate.
-    const { division: other } = await divisionOf(owner, "generic");
+    const { division: other } = await divisionOf(owner, "generic", GENERIC_SCORE);
     await expect(createStages(owner, other.id, AMERICANO as never)).rejects.toMatchObject({ status: 402 });
   });
 

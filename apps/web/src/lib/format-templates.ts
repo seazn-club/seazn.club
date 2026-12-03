@@ -333,7 +333,7 @@ const KIND_PROBE_KNOBS: TemplateKnobs = { qualified: 4, swissRounds: 5, poolCoun
  *  no caller can forget it. The refusal is read off each template's OWN stage graph, never a list of keys, so a later
  *  template carrying such a stage is left out too. `current` (Settings: the structure the division already plays) is
  *  kept either way, so a division stored before a ruling still shows what it is. Re-applying a kind refused by KEY is
- *  refused by the server (assertStageKindsAllowed). */
+ *  refused by the server (pair-format-refusal.ts `refusePairFormatOf`, asked at every stage writer). */
 export function templatesForSport(
   sportKey: string | null | undefined,
   entrantKinds: readonly string[],

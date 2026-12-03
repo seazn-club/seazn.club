@@ -4,7 +4,7 @@ import "server-only";
 // knockout draw order and its stored seed, and the departed-qualifier walkovers.
 
 import { randomUUID } from "node:crypto";
-import { chessIndividualOnlyError, isChessSport } from "@/lib/chess-individual-only";
+import { refusePairFormat } from "@/lib/pair-format-refusal";
 import { EngineError } from "@seazn/engine/core";
 import { generateRoundRobin, generateSingleElim, generateDoubleElim, generatePagePlayoff, generateStepladder, type BracketFixtureGen, type GeneratedBracket, generateAmericano, pairMexicanoRound, type AmericanoRound } from "@seazn/engine/scheduling";
 import { withdrawBracketEntrant, type BracketFixture } from "@seazn/engine/competition";
@@ -99,19 +99,20 @@ export async function americanoGen(
   cfg: Record<string, unknown>,
   entrants: ActiveEntrant[],
 ): Promise<GenFixture[]> {
-  // Chess is individual-only (owner ruling 2026-10-26). This stage mints `pair` entrants for every rotation
-  // (pairEntrantsFor below). The create door refuses the stage for chess (assertStageBatchGates, follow-up to #1027);
-  // this guard stays for a chess americano stage stored before that refusal, before a single pair is written.
-  const [sportRow] = await tx<{ sport_key: string }[]>`select sport_key from divisions where id = ${divisionId}`;
-  if (sportRow && isChessSport(sportRow.sport_key)) throw chessIndividualOnlyError();
+  // This stage mints `pair` entrants of INDIVIDUAL players for every rotation (pairEntrantsFor below) and ranks them by
+  // points. Every stage writer refuses it where it cannot be played (W7a RB7-R1/R2/S5, lib/pair-format-refusal.ts: chess,
+  // a division with no individual kind, a generic division recording only a winner); this backstop refuses a stage stored
+  // before those refusals, before a single pair is written. `cfg` is the stage's own config (a stage-scoped result mode).
+  await refusePairFormat(tx, divisionId, ["americano"], cfg);
   // players = the PERSONS behind the individual entrants
   const entrantIds = entrants.map((e) => e.id);
   if (entrantIds.length === 0) return [];
   // NOT the `pair` entrants: the division's active field also holds the pairs an earlier round minted
   // (`pairEntrantsFor`), and counting a pair's members as players put the same person twice in a mexicano's second
   // round (a [a, a] pair: duplicate `entrant_members` key) and made an americano's regenerate rotate a larger field.
-  // Only `pair` is excluded, not "everything but individual": a team entrant still reads as its (one arbitrary) member,
-  // as it always has, so a sport whose default entrant kind is `team` keeps its americano.
+  // Only `pair` is excluded, not "everything but individual": a division whose model holds individuals may still hold a
+  // team entrant stored before its model was narrowed, which reads as its (one arbitrary) member. A division with no
+  // individual kind at all (a team-only sport, or one narrowed to pairs) never gets here: the backstop above refuses it.
   const memberRows = await tx<{ entrant_id: string; person_id: string }[]>`
     select em.entrant_id, em.person_id from entrant_members em
     join entrants e on e.id = em.entrant_id

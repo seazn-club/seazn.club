@@ -8,6 +8,8 @@ import {
   isChessSport,
 } from "@/lib/chess-individual-only";
 import { requireFeature } from "@/lib/entitlements";
+import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
+import { pairFormatError, pairFormatRefusalOf } from "@/lib/pair-format-refusal";
 import { EngineError, type StageKind } from "@seazn/engine/core";
 import { effectiveEntrantModel, fixtureKeysFor, type TiebreakerKey } from "@seazn/engine/sport";
 import { divisionTakesKind } from "@/lib/division-entrant-kinds";
@@ -631,6 +633,14 @@ export async function patchDivision(
       }
 
       if (nextConfig !== undefined && sportModule !== undefined) {
+        // W7a (RB7-R1, S5): a save that would leave an americano or mexicano stage that stands unplayable - Who plays narrowed
+        // to no individual kind, or a generic division switched to win_loss (by variant or by `config.resultMode`) - is
+        // refused by name, the whole save. Judged on the FINAL config (after the lock put refused keys back), and only when
+        // the save CHANGES the answer: a division stored before the refusal re-sends its config on every Settings save and
+        // must not be refused for what it already is. Read under the division lock (`touchesFormat` above: any variant or
+        // config save takes it), the lock the stage create also asks this rule under (`insertStageBatch`), so a racing save
+        // and create never both land.
+        await refusePairFormatChange(tx, id, current, nextConfig);
         // T5-I1/T6 (M12): the setup gate for an online clock, as on create.
         // AFTER the lock so a locked division keeps answering 409 for any
         // format change, never 400. Judged on the FINAL config, and only when
@@ -989,4 +999,20 @@ export async function patchDivision(
     );
   }
   return { ...row, refused, stagesKeptPinned, online: onlineSaved };
+}
+
+/** Refuse a division save that turns the pair-minting stages standing in it from playable to refused (W7a RB7-R1, S5). */
+async function refusePairFormatChange(
+  tx: Tx,
+  divisionId: string,
+  current: { sport_key: string; module_version: string; config: Record<string, unknown> | null },
+  nextConfig: Record<string, unknown>,
+): Promise<void> {
+  const stages = await tx<{ kind: string; config: unknown }[]>`
+    select kind, config from stages where division_id = ${divisionId} and kind = any(${[...PAIR_MINTING_STAGE_KINDS]}::text[])`;
+  if (stages.length === 0) return;
+  const after = pairFormatRefusalOf({ ...current, config: nextConfig }, stages);
+  if (after === null) return;
+  if (pairFormatRefusalOf(current, stages) === after) return;
+  throw pairFormatError(after);
 }

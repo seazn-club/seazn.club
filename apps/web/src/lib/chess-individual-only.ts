@@ -20,7 +20,7 @@
 // working and nothing here rewrites it (see the read-only listing query in the
 // PR notes). The refusals apply to new WRITES only.
 import { HttpError } from "@/lib/errors";
-import { isChessSport, sportRefusesStageKind } from "@/lib/chess-individual-only-rule";
+import { isChessSport } from "@/lib/chess-individual-only-rule";
 
 export {
   CHESS_SPORT_KEY,
@@ -64,11 +64,6 @@ export function assertChessKindIndividual(sportKey: string | null | undefined, k
   if (isChessSport(sportKey) && kind !== "individual") throw chessIndividualOnlyError();
 }
 
-/** Throw the chess refusal when this sport is chess and any of these stage
- *  kinds mints pairs (americano, and mexicano, its `mode`). The stage writers
- *  ask it of a whole batch before anything is written (usecases/stages/stage-graph.ts
- *  assertStageBatchGates), so an organiser is never left holding a stage that
- *  Start would refuse. */
-export function assertStageKindsAllowed(sportKey: string | null | undefined, kinds: readonly string[]): void {
-  if (kinds.some((k) => sportRefusesStageKind(sportKey, k))) throw chessIndividualOnlyError();
-}
+// The stage writers' refusal of a pair-minting stage (americano, and mexicano, its `mode`) in a chess division is the
+// pair-format rule's first question (pair-format-rule.ts `pairFormatRefusal`, W7a): one refusal for chess, a division with
+// no individual players and a generic win_loss division, asked of a whole batch before anything is written.

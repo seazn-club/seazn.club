@@ -5,7 +5,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { assertStageKindsAllowed, isChessSport } from "@/lib/chess-individual-only";
+import { isChessSport } from "@/lib/chess-individual-only";
+import { refusePairFormatOf, type PairFormatDivision } from "@/lib/pair-format-refusal";
 import { assertWithinLimit, getLimit, requireFeature } from "@/lib/entitlements";
 import { assertNotFrozen, frozenCompetitionIds } from "../entitlement-freeze";
 import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "../format-gates";
@@ -218,9 +219,10 @@ const DRAW_OVERRIDE_KEYS = ["slotOrder", "byes"] as const;
 
 /**
  * W2c Task 13 fix round 1 (R-T13-2) — every refusal a stage BATCH earns from its input alone, before anything is written:
- * the sport's refused stage kinds (chess is individual-only: no americano or mexicano, which mint pair entrants — owner
- * ruling 2026-10-26, follow-up to #1027; asked FIRST, so a chess organiser is never offered a plan upgrade for a format
- * chess cannot play), the entitlement gates (`formats.double_elim`, `formats.advanced`, `standings.carry_over`), the feed graph, the stage cap counted against the batch, and a seq the
+ * the pair formats the division cannot play (`refusePairFormatOf`, W7a RB7-R1/R2/S5: americano and mexicano mint pairs of
+ * INDIVIDUAL players and rank by points, so chess (owner ruling 2026-10-26), a division with no individual kind and a
+ * generic division that records only a winner are refused by name; asked FIRST, so an organiser is never offered a plan
+ * upgrade for a format the division cannot play), the entitlement gates (`formats.double_elim`, `formats.advanced`, `standings.carry_over`), the feed graph, the stage cap counted against the batch, and a seq the
  * batch names twice. Pooled reads (`requireFeature`, `getLimit`), so both callers ask it before their transaction opens,
  * never inside one (lib/db.ts): `createStages` before its inserts, `replaceStages` before the one transaction that
  * deletes and recreates (R-T13-3), so a 402 or a 409 here writes nothing. It is not the only refusal a batch can earn —
@@ -230,7 +232,7 @@ const DRAW_OVERRIDE_KEYS = ["slotOrder", "byes"] as const;
  */
 export async function assertStageBatchGates(
   auth: AuthCtx,
-  divComp: { competition_id: string; sport_key: string } | undefined,
+  divComp: ({ competition_id: string } & PairFormatDivision) | undefined,
   inputs: readonly StageInput[],
 ): Promise<number | null> {
   // A division's sport never changes after create (PatchDivision carries no sport_key), so the caller's read decides it.
@@ -238,7 +240,10 @@ export async function assertStageBatchGates(
   // division IS read here; only `replaceStages` reads under `withTenant` (and 404s a division it cannot see). Other
   // orgs are kept out before either is called, by the route's `requireResourceAuth(req, "division", id, "write")`.
   // A division that does not exist reads undefined and refuses nothing here; the insert transaction answers it 404.
-  if (divComp !== undefined) assertStageKindsAllowed(divComp.sport_key, inputs.map((s) => s.kind));
+  // The division's effective entrant model (`entrantShapeOf`: its sport's declaration under its `config.entrants`) and the
+  // result mode each stage will record under. Asked again under the division lock (`insertStageBatch`), where a division save
+  // that committed after this unlocked read is seen.
+  if (divComp !== undefined) refusePairFormatOf(divComp, inputs);
   // W4 T16 (X-SP-6 / RB4-S6, ruling 269): a stepladder or page playoff that names no progression has no table to seed
   // from — refused by name, the whole batch, before any plan gate (a format the product refuses is never an upgrade
   // prompt). Both writers ask it here: the create, and the Format dialog's replace, the one write that can take a stage's
@@ -334,8 +339,8 @@ export async function createStages(auth: AuthCtx, divisionId: string, input: Cre
   assertSwissRoundsDeclared(inputs);
   // Format gates honour an Event Pass on this division's competition
   // (v3/07 §3), so resolve the competition before gating.
-  const [divComp] = await sql<{ competition_id: string; sport_key: string }[]>`
-    select competition_id, sport_key from divisions where id = ${divisionId}`;
+  const [divComp] = await sql<({ competition_id: string } & PairFormatDivision)[]>`
+    select competition_id, sport_key, module_version, config from divisions where id = ${divisionId}`;
   const stageCap = await assertStageBatchGates(auth, divComp, inputs);
   // Resolved BEFORE the transaction: the lookup queries the POOLED `sql` proxy
   // (`getLimit`), and `withTenant` pins a pooled connection for its whole
@@ -387,6 +392,11 @@ async function insertStageBatch(
   const onlinePackage = playsOnline ? await livePackage(tx, divisionId) : null;
   const onlineBeforeRound1 = playsOnline && (onlinePackage === null || onlinePackage.frozenAt === null);
   if (onlineBeforeRound1) assertOnlineFormat(inputs.map((s) => s.kind));
+  // W7a (RB7-R1, S5): the pair-format refusal again, on the division as it stands under the lock. `assertStageBatchGates`
+  // asked it of an unlocked read (to answer before the paid gate); a division save that narrowed Who plays or switched to
+  // win_loss and committed since is seen here, and `patchDivision` asks the other half (a save over an americano that
+  // stands) under the same lock - so a racing save and create never both land.
+  refusePairFormatOf(division, inputs);
   // Before any insert: a refused rules fragment (or a preset the division cannot take) writes nothing, the whole batch.
   // The same door asks each stage's points the stage PUT's questions (W2c Task 13, `refuseStagePoints`), the old
   // fail-closed metrics check (Jul3/05 §8: a rule needing metrics the sport doesn't emit never reaches play) among them.
@@ -596,8 +606,8 @@ async function runReplaceStages(
   // FORMAT_LOCKED, the refusal the organiser can act on, ahead of any plan gate or frozen 402. The lock is asked
   // again under the advisory lock below: this read decides the ORDER of the refusals, that one is the guard.
   const divComp = await withTenant(auth.orgId, async (tx) => {
-    const [head] = await tx<{ competition_id: string; sport_key: string }[]>`
-      select competition_id, sport_key from divisions where id = ${divisionId}`;
+    const [head] = await tx<({ competition_id: string } & PairFormatDivision)[]>`
+      select competition_id, sport_key, module_version, config from divisions where id = ${divisionId}`;
     if (!head) throw new HttpError(404, "division not found");
     await assertFormatUnlocked(tx, divisionId);
     return head;

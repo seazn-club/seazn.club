@@ -31,6 +31,7 @@ import { refuseStageTableSave } from "./table-rule-guards";
 // The format-lock predicate lives in rule-locks.ts (moved from here, W2c Task 2): the division PATCH asks the same
 // question per stage, and both halves must read one definition of "started".
 import { lockedStageIdsAmong } from "./rule-locks";
+import { pairFormatError, pairFormatRefusalOf } from "@/lib/pair-format-refusal";
 
 /**
  * The stages of one division whose match format is locked — the READ half of
@@ -205,6 +206,14 @@ export async function putStageRules(
       if (nextRules !== null) {
         const problem = stageRulesProblem(module_, stage.division_config, nextRules);
         if (problem !== null) throw stageSaveRefusal(problem, stage.sport_key);
+      }
+      // W7a (RB7-S5): generic declares `resultMode` stage-scoped, so this save can switch an americano or mexicano stage to
+      // a winner-only result it cannot rank by. Refused by name when the save CHANGES the answer (a stage stored before the
+      // refusal keeps saving its other rules).
+      const division = { sport_key: stage.sport_key, module_version: stage.module_version, config: stage.division_config };
+      const after = pairFormatRefusalOf(division, [{ kind: stage.stage_kind, config: { rules: nextRules } }]);
+      if (after !== null && pairFormatRefusalOf(division, [{ kind: stage.stage_kind, config: { rules: stage.stored_rules } }]) !== after) {
+        throw pairFormatError(after);
       }
     }
 
