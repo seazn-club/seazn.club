@@ -9,6 +9,7 @@
 // `americano-truth-observations.test.ts`; they assert nothing about a gap (pre-flight F9), so they are not committed.
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
+import { startDivision } from "../schedule";
 import { generateStageFixtures } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playGeneric, playRoundGeneric, truthRig } from "./_americano-truth-rig";
@@ -36,6 +37,9 @@ describe.skipIf(!HAS_DB)("RB7 pins that hold on main (W7a truth run, Task 1)", (
     const out = await generateStageFixtures(r.auth, r.stageId);
     const round2 = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 2);
     // 8 people fill two matches of four: the count comes from the field (8 / 4), not from the generator.
+    // NOTE (Tasks 9/10): Task 9 (one standings reader for table and draw) and Task 10 (the draw door) rewrite how round two is
+    // drawn; the SEATING claim below (each person once, no minted pair) must survive them, but they may legitimately flip
+    // `created` / the match count if round two's rule changes (e.g. byes credited).
     expect(out.created, "round 2 is drawn").toBe(2);
     expect(round2.length).toBe(2);
     const seated = round2.flatMap((f) => f.people);
@@ -44,8 +48,21 @@ describe.skipIf(!HAS_DB)("RB7 pins that hold on main (W7a truth run, Task 1)", (
     expect(new Set(seated), "and they are the eight individuals, nobody else").toEqual(new Set(r.persons));
   });
 
-  it("RB7-O10 a withdrawn americano player is never re-seated", async () => {
-    // Americano: every round is drawn up front, so a second Generate after the withdrawal is the re-seating risk.
+  it("RB7-O10 a withdrawn player is never re-seated (americano drawn after the withdrawal, americano re-Generate, mexicano round two)", async () => {
+    // Americano, withdrawn BEFORE the draw: the generator's own active-entrant filter is what keeps the leaver out. (The later
+    // arms cannot carry this claim: after a draw the cascade voids the leaver's matches and a re-Generate is idempotent.)
+    const pre = await truthRig({ mode: "americano", players: 8, rounds: 3, generate: false, start: false });
+    const preLeaver = pre.persons[0]!;
+    await withdrawEntrantCascade(pre.auth, pre.ids[0]!);
+    const drawn = await generateStageFixtures(pre.auth, pre.stageId);
+    await startDivision(pre.auth, pre.divisionId);
+    const preFx = await fixturesOf(pre.stageId);
+    expect(drawn.created, "premise: the seven who are left are drawn").toBeGreaterThan(0);
+    expect(preFx.length, "premise: fixtures exist to be checked").toBeGreaterThan(0);
+    expect(preFx.filter((f) => f.people.includes(preLeaver)), "no fixture of the draw names the leaver").toEqual([]);
+    expect(preFx.flatMap((f) => f.people).every((p) => pre.persons.includes(p)), "every seat is one of the eight individuals").toBe(true);
+
+    // Americano, withdrawn AFTER the draw: a second Generate is idempotent and the cascade has voided their matches.
     const a = await truthRig({ mode: "americano", players: 8, rounds: 3 });
     await playRoundGeneric(a, 1);
     const leaver = a.persons[0]!;
@@ -57,6 +74,8 @@ describe.skipIf(!HAS_DB)("RB7 pins that hold on main (W7a truth run, Task 1)", (
     expect(open, "no scheduled match names the leaver").toEqual([]);
 
     // Mexicano: round 2 is drawn after the withdrawal and the field it draws from excludes them.
+    // NOTE (Tasks 9/10): the round-2 shape asserted here (seven players fill one match) is the mexicano draw's current
+    // behaviour; Task 9/10 may legitimately change what a round draws (credits, door) and flip this assertion.
     const m = await truthRig({ mode: "mexicano", players: 8, rounds: 3 });
     const mLeaver = m.persons[0]!;
     const round1 = (await fixturesOf(m.stageId)).filter((f) => f.round_no === 1);
