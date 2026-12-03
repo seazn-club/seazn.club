@@ -596,6 +596,8 @@ for (const state of ["live", "replay"] as const) {
   });
 }
 
+// The match page's DEFAULT live player is Cloudflare's own (an iframe); `?player=hls` is the override that mounts our hls.js player. The three
+// tests below drive the hls.js player (its <video>, its stage, its reconnecting line), so they ask for it by name.
 // Seazn-hosted video, Phase 1 Task 15 (spec §5.1): the match page's live player at every width project. The stage is 16:9 with a 200px floor
 // inside the court card, so on a 320px phone it is the floor that sets its height; the live chip sits over the picture and the page must
 // not scroll sideways. What a node test cannot see (classes 2 and 23): the box inside the viewport, nothing clipped in the player's
@@ -614,7 +616,7 @@ test("Seazn live player on the match page: inside the viewport at its 16:9 stage
   const m = await seedSeaznMatch(page, { name: `Seazn Player ${TAG} ${projectTag()}`, ensurePro: true, live: true });
   try {
     const stub = await stubFakePlaybackHost(page);
-    await page.goto(m.publicPath, { waitUntil: "load" });
+    await page.goto(`${m.publicPath}?player=hls`, { waitUntil: "load" });
     await dismissCookieBanner(page);
     const player = page.getByTestId("seazn-player");
     const video = page.locator('[data-testid="seazn-player"] video');
@@ -670,7 +672,7 @@ test("R64 Seazn live player: a dropped input says 'Live stream reconnecting…' 
   try {
     await recordInputWord(m, "disconnected");
     await stubFakePlaybackHost(page);
-    await page.goto(m.publicPath, { waitUntil: "load" });
+    await page.goto(`${m.publicPath}?player=hls`, { waitUntil: "load" });
     await dismissCookieBanner(page);
     const player = page.getByTestId("seazn-player");
     const video = page.locator('[data-testid="seazn-player"] video');
@@ -707,6 +709,42 @@ test("R64 Seazn live player: a dropped input says 'Live stream reconnecting…' 
   }
 });
 
+// The DEFAULT live player: Cloudflare's Stream Player in an iframe over the same stage (no <video> of ours, no `?player=` needed), inside the
+// viewport at every width with no sideways scroll. The iframe's address is the signed address's token on the playback host's own
+// `/<token>/iframe` path. The picture itself loads from Cloudflare and is not asserted here.
+test("Seazn live player, default: Cloudflare's player iframe fills the stage at its 16:9 box, inside the viewport, no horizontal scroll", async ({ page }) => {
+  const vp = projectViewport();
+  expect(vp, "this project declares a viewport").not.toBeNull();
+  const LOGIN_MS = 30_000;
+  const SEED_MS = 60_000;
+  const FIRST_READ_MS = SEAZN_VIDEO_POLL_FLOOR_MS;
+  test.setTimeout(Math.max(FLOOR_MS, LOGIN_MS + SEED_MS + FIRST_READ_MS + 6 * ROUTE_CHECK_MS));
+
+  await loginUi(page, `delivered+seazn-cf-${TAG}-${projectTag()}@resend.dev`);
+  const m = await seedSeaznMatch(page, { name: `Seazn CF ${TAG} ${projectTag()}`, ensurePro: true, live: true });
+  try {
+    await stubFakePlaybackHost(page);
+    await page.goto(m.publicPath, { waitUntil: "load" });
+    await dismissCookieBanner(page);
+    const cf = page.getByTestId("seazn-cf-player");
+    await expect(cf, "the island read the route: Cloudflare's player is on the page").toBeVisible({ timeout: FIRST_READ_MS });
+    const frame = cf.locator("iframe");
+    await expect(frame).toHaveCount(1);
+    expect(await frame.getAttribute("src"), "the signed token on the playback host's iframe path").toMatch(/^https?:\/\/[^/]+\/[^/?]+\/iframe(\?|$)/);
+    await expect(page.locator('[data-testid="seazn-player"] video'), "no hls.js <video> beside it").toHaveCount(0);
+    await cf.scrollIntoViewIfNeeded();
+    const box = await cf.boundingBox();
+    expect(box, "the player has a box").not.toBeNull();
+    expect(box!.x, "inside the left edge").toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, `inside the right edge at ${vp!.width}px`).toBeLessThanOrEqual(vp!.width + 0.5);
+    expect(box!.height, "the stage keeps its 200px floor").toBeGreaterThanOrEqual(200);
+    await expectNoHorizontalScroll(page);
+    await expect(page.getByTestId("seazn-player-unavailable")).toHaveCount(0);
+  } finally {
+    await finishSeaznMatch(m);
+  }
+});
+
 // PR #1335 review I1: ONE message at a time. A player that gives up (its address refused) says "The video can't play right now" until the
 // island's next read rebuilds it; during a drop that note and the reconnecting line were both on a 200 px stage, text over text. The drop
 // is why it gave up, so while the line shows the note stays away. A sampler in the page reads, every 100 ms, whether the note is in the
@@ -727,7 +765,7 @@ test("R64 one message at a time: a player that gives up DURING a drop says only 
   const m = await seedSeaznMatch(page, { name: `Seazn One Message ${TAG} ${projectTag()}`, ensurePro: true, live: true });
   try {
     const stub = await stubFakePlaybackHost(page, { healthy: false });
-    await page.goto(m.publicPath, { waitUntil: "load" });
+    await page.goto(`${m.publicPath}?player=hls`, { waitUntil: "load" });
     await dismissCookieBanner(page);
     const video = page.locator('[data-testid="seazn-player"] video');
     const line = page.getByTestId("seazn-player-reconnecting");
