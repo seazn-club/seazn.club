@@ -342,8 +342,10 @@ function requestByeNames(doc: Doc): { operations: number; withRequestSurface: nu
  *  `requestedByes` — W3 T18's own refusal slot (controller ruling C8): allowed ONLY as the never-schema `{"not":{}}`,
  *  i.e. a key that accepts no value at all, which `StageConfig` / `PatchSwissStage` emit so the spec documents it;
  *  `round_byes` — W5 T2 (FX-G21): who the round-robin DRAW sat out in each round, written by the server at every generate and
- *  round-tripped by a stage replace. A record of the engine's schedule, not a player asking for a bye (B4 fix wave m1). */
-const ALLOWED = new Set(["byes", "requestedByes", "round_byes"]);
+ *  round-tripped by a stage replace. A record of the engine's schedule, not a player asking for a bye (B4 fix wave m1);
+ *  `byeCredit` — W7a T6 (RB7-B4): an americano or mexicano SESSION setting, what every player who sits a round out is credited
+ *  (`average` | `none`), set by the organiser for the whole stage. No player asks for anything through it. */
+const ALLOWED = new Set(["byes", "requestedByes", "round_byes", "byeCredit"]);
 const NEVER = JSON.stringify({ not: {} });
 
 function offenders(matches: Match[]): Match[] {
@@ -376,6 +378,15 @@ describe("X-SW-18 the deferral: no API operation declares a per-entrant bye requ
       ["POST /api/v1/divisions/{id}/stages", "POST /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages"].sort(),
     );
     expect(found("requestedByes").sort(), "requestedByes (T18's refusal slot) on create, replace and PATCH").toEqual(
+      [
+        "PATCH /api/v1/stages/{id}",
+        "POST /api/v1/divisions/{id}/stages",
+        "POST /api/v1/divisions/{id}/stages",
+        "PUT /api/v1/divisions/{id}/stages",
+        "PUT /api/v1/divisions/{id}/stages",
+      ].sort(),
+    );
+    expect(found("byeCredit").sort(), "byeCredit (W7a T6, the americano session setting) on create, replace and PATCH").toEqual(
       [
         "PATCH /api/v1/stages/{id}",
         "POST /api/v1/divisions/{id}/stages",

@@ -132,3 +132,56 @@ test.describe("W7a T5 denied state", () => {
     }
   });
 });
+
+// T6 (RB7-B4, T1): an americano session's settings over the real routes. A new stage opens at own average and game out (written by the create
+// door, read back off the stage); the organiser changes the bye credit before round 1 (200); timed rounds are refused by name until app PR B;
+// once a match of round 1 starts through the scorer's own events route, the next PATCH is 409 AMERICANO_SETTINGS_LOCKED and the stored
+// setting is the one that landed before the start.
+test.describe("W7a T6 settings", () => {
+  test("an americano's bye credit opens at own average, changes before round 1, and is locked once round 1 starts", async ({ request }) => {
+    const compId = await competition(request, "W7 T6 settings");
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
+      name: "Padel",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    // americano needs individuals backed by persons (formats.spec.ts)
+    const players = [];
+    for (let i = 0; i < 8; i++) {
+      const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `T6 ${i + 1} ${TAG}`, consent: {} });
+      expect(p.status, JSON.stringify(p.error)).toBe(201);
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
+    }
+    const entrants = await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", players);
+    expect(entrants.status, JSON.stringify(entrants.error)).toBe(201);
+    const stage = await apiJson<{ id: string; config: Record<string, unknown> }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", americano());
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    const stageId = stage.data!.id;
+    // RB7-B4 "Own average (default)"; RB7-T1 "Play the game out" - what the controls open at, read off the stored stage.
+    expect([stage.data!.config.byeCredit, stage.data!.config.matchLength]).toEqual(["average", "game_out"]);
+
+    const gen = await apiJson<{ fixtures: { id: string; round_no: number }[] }>(request, `/api/v1/stages/${stageId}/generate`, "POST");
+    expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);
+    const started = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
+    expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
+
+    // Before round 1 (a division Start is not a match start): the organiser's change lands.
+    const changed = await apiJson<{ stage_id: string; settings: Record<string, unknown> }>(request, `/api/v1/stages/${stageId}`, "PATCH", { byeCredit: "none" });
+    expect(changed.status, JSON.stringify(changed.error)).toBe(200);
+    expect(changed.data!.settings).toEqual({ byeCredit: "none", matchLength: "game_out", roundMinutes: null });
+    const timed = await apiJson(request, `/api/v1/stages/${stageId}`, "PATCH", { matchLength: "timed", roundMinutes: 12 });
+    expect([timed.status, timed.error?.code]).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+
+    // Round 1 starts: the scorer's first event on a round-1 match.
+    const first = gen.data!.fixtures.find((f) => f.round_no === 1)!;
+    const start = await apiJson(request, `/api/v1/fixtures/${first.id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+    expect(start.status, JSON.stringify(start.error)).toBe(201);
+    const locked = await apiJson(request, `/api/v1/stages/${stageId}`, "PATCH", { byeCredit: "average" });
+    expect([locked.status, locked.error?.code]).toEqual([409, "AMERICANO_SETTINGS_LOCKED"]);
+    const after = await apiJson<{ config: Record<string, unknown> }>(request, `/api/v1/stages/${stageId}`);
+    expect(after.data!.config.byeCredit, "the setting that landed before the start stands").toBe("none");
+  });
+});

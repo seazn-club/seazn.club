@@ -27,6 +27,7 @@ import "server-only";
 //   completion.ts      guarded completion and its progression, standings reads, rank overrides
 //   ad-hoc.ts          ladder challenges and ad-hoc single fixtures (writes outside bulk generation)
 //   reset-setting.ts   the double elimination's grand-final reset setting: PATCH usecase, and the rows-agree-with-setting call every history step makes
+//   americano-settings.ts  an americano or mexicano session's settings (bye credit, round format): PATCH usecase, locked once a fixture starts
 
 export { FIXTURE_COLS, BOARD_FIXTURE_COLS, REAL_TABLE_KINDS, BRACKET_KINDS } from "./types";
 export type {
@@ -95,6 +96,8 @@ export { dropEntrantFromRoundRobins } from "./roundrobin-reconcile";
 export { patchKnockoutStage } from "./third-place";
 export type { PatchKnockoutStageResult } from "./third-place";
 export { patchDoubleElimStage, applyResetSetting } from "./reset-setting";
+export { patchAmericanoStage } from "./americano-settings";
+export type { PatchAmericanoStageResult } from "./americano-settings";
 export type { PatchDoubleElimStageResult, ApplyResetSettingResult } from "./reset-setting";
 export { previewDivisionFixtures, previewStageDraw } from "./preview";
 export type {

@@ -1,0 +1,380 @@
+// W7a app PR A, Task 6 (RB7-B4, RB7-T1; owner rulings 309, 312): an americano or mexicano session's settings — the bye credit and the round
+// format (stored `matchLength`, pre-flight F1) — opened at their defaults by every create door, carried across a Format re-apply, changed by
+// `PATCH /stages/{id}` until a fixture of the stage starts and locked from then on; `timed` refused at every door until app PR B.
+//
+// EXPECTED VALUES. The defaults are quoted from the rulebook (B4 "Own average (default)"; T1 "Play the game out" — the only round format PR A
+// plays), never imported from `lib/americano-settings.ts`. The codes are the brief's literals. "Started" is the product's own predicate
+// (`fixtureStartedSql`), reached through the real scorer (`scoreEvent` core.start), never a status written by hand.
+//
+// SPORTS. Every DB case that writes runs on generic `score` and badminton (R27: "another sport"). The settings are sport-blind (the
+// generator and the PATCH read persons and stage config, never a sport module), so the pair is a sample, not a sweep; each loop counts
+// what it checked and a zero is a failure.
+//
+// The route half runs the REAL handler, the real schema and the real usecase over Postgres; only the auth door is stubbed, to the rig's own
+// org (the pattern of double-elim-reset-setting.test.ts).
+//
+// Real Postgres; skipped without DATABASE_URL.
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+const authDoor = vi.hoisted(() => ({ current: null as null | { orgId: string; via: "session"; userId: null; role: "owner"; keyId: null } }));
+vi.mock("@/server/api-v1/auth", async (orig) => ({
+  ...(await orig<typeof import("@/server/api-v1/auth")>()),
+  requireResourceAuth: vi.fn(async () => authDoor.current),
+}));
+
+import { randomUUID } from "node:crypto";
+import { builtinModules } from "@seazn/engine/sports";
+import { sql, withTenant, type Tx } from "@/lib/db";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import type { CompetitionTemplate } from "@/server/templates/schema";
+import { appendEventInTx } from "@/server/engine-db/append-event";
+import { PATCH as stagePatch } from "@/app/api/v1/stages/[id]/route";
+import { createFromTemplate, instantiateTemplate } from "../templates";
+import { createStages, patchAmericanoStage, replaceStages } from "../stages";
+import { scoreEvent } from "../scoring";
+import { withdrawEntrantCascade } from "../withdrawal";
+import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+
+afterAll(async () => {
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const client = g._sql;
+  g._sql = undefined;
+  await client?.end();
+});
+
+// RB7-B4 "Own average (default)"; RB7-T1 "Play the game out". Typed from the rulebook, not imported.
+const OPENS_AT = { byeCredit: "average", matchLength: "game_out" };
+
+const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
+/** The two sports each writing case runs on: generic `score` (the rig's default) and badminton narrowed to individuals. */
+const SPORTS: { label: string; sport: string; variant?: string; config?: Record<string, unknown> }[] = [
+  { label: "generic", sport: "generic" },
+  { label: "badminton", sport: "badminton", variant: Object.keys(BADMINTON.variants)[0]!, config: { entrants: { kinds: ["individual"], defaultKind: "individual" } } },
+];
+
+function rigOf(s: (typeof SPORTS)[number], opts: { mode?: "americano" | "mexicano"; generate?: boolean; start?: boolean } = {}): Promise<TruthRig> {
+  return truthRig({ sport: s.sport, variant: s.variant, config: s.config, players: 8, rounds: 3, ...opts });
+}
+
+const configOf = async (stageId: string) =>
+  (await sql<{ config: Record<string, unknown> }[]>`select config from stages where id = ${stageId}`)[0]!.config;
+const stagesOf = async (divisionId: string) =>
+  sql<{ id: string; seq: number; kind: string; config: Record<string, unknown> }[]>`
+    select id, seq, kind, config from stages where division_id = ${divisionId} order by seq`;
+
+/** The settings keys a config holds, exactly (an absent key is absent, never undefined-valued). */
+const settingsKeys = (config: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(config).filter(([k]) => k === "byeCredit" || k === "matchLength" || k === "roundMinutes"));
+
+const AMERICANO_BODY = (mode: "americano" | "mexicano" = "americano", extra: Record<string, unknown> = {}) => ({
+  seq: 1,
+  kind: "americano" as never,
+  name: "Rotation",
+  config: { mode, courtCount: 2, rounds: 3, ...extra },
+});
+
+async function refusal(p: Promise<unknown>): Promise<{ status?: number; code?: string }> {
+  try {
+    await p;
+  } catch (e) {
+    return e as { status?: number; code?: string };
+  }
+  throw new Error("expected a refusal, the call succeeded");
+}
+
+/** The first fixture of round 1, started through the real scorer (core.start): the start the lock is about. */
+async function startRoundOne(r: TruthRig): Promise<string> {
+  const first = (await fixturesOf(r.stageId)).find((f) => f.round_no === 1)!;
+  await scoreEvent(r.auth, first.id, { expected_seq: 0, type: "core.start", payload: {} });
+  return first.id;
+}
+
+const call = async (stageId: string, auth: AuthCtx, body: unknown) => {
+  authDoor.current = auth as never;
+  const res = await stagePatch(
+    new Request(`http://localhost/api/v1/stages/${stageId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id: stageId }) },
+  );
+  return { status: res.status, json: (await res.json()) as { ok: boolean; data?: Record<string, unknown>; error?: { code?: string } } };
+};
+
+describe("RB7-B4 the settings open at their defaults", () => {
+  it.skipIf(!HAS_DB)("RB7-B4 a new americano stage is stored with byeCredit average and matchLength game_out (create door, template door)", async () => {
+    // differential: today a new americano stage stores neither key (the defaults lived nowhere)
+    let checked = 0;
+    for (const s of SPORTS) {
+      for (const mode of ["americano", "mexicano"] as const) {
+        const r = await rigOf(s, { mode, generate: false, start: false });
+        expect(settingsKeys(await configOf(r.stageId)), `${s.label} ${mode}: the create door`).toEqual(OPENS_AT);
+        checked++;
+      }
+    }
+    expect(checked, "create-door cases checked").toBe(SPORTS.length * 2);
+
+    // A body that names its own bye credit keeps it; the round format still opens at game out.
+    const own = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    const [second] = await createStages(own.auth, own.divisionId, { ...AMERICANO_BODY("mexicano", { byeCredit: "none" }), seq: 2 });
+    expect(settingsKeys(second!.config as Record<string, unknown>)).toEqual({ byeCredit: "none", matchLength: "game_out" });
+
+    // The negative pair: no other kind gains a key.
+    const [league] = await createStages(own.auth, own.divisionId, { seq: 3, kind: "league", name: "League", config: {} });
+    expect(settingsKeys(league!.config as Record<string, unknown>), "a league stores no session setting").toEqual({});
+
+    // The template door, through the real catalog's americano template (the producer an organiser's gallery pick runs).
+    const made = await createFromTemplate(own.auth, { template_key: "americano-night", name: "Night " + randomUUID().slice(0, 6), ends_on: "2030-12-31" } as never);
+    const [tmplStage] = await sql<{ kind: string; config: Record<string, unknown> }[]>`
+      select s.kind, s.config from stages s join divisions d on d.id = s.division_id where d.competition_id = ${made.competitionId}`;
+    expect(tmplStage!.kind, "premise: the catalog template holds an americano stage").toBe("americano");
+    expect(settingsKeys(tmplStage!.config), "the template door").toEqual(OPENS_AT);
+  });
+});
+
+describe("RB7-B4 the organiser changes the settings until round 1 starts", () => {
+  it.skipIf(!HAS_DB)("RB7-B4 the organiser changes the bye credit before round 1", async () => {
+    let checked = 0;
+    for (const s of SPORTS) {
+      // The division is started (Start is not a match start) and the fixtures are drawn; no match has begun.
+      const r = await rigOf(s);
+      const before = await configOf(r.stageId);
+      const out = await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" });
+      expect(out, s.label).toEqual({ stage_id: r.stageId, settings: { byeCredit: "none", matchLength: "game_out", roundMinutes: null } });
+      const after = await configOf(r.stageId);
+      expect(after, `${s.label}: only the bye credit moved`).toEqual({ ...before, byeCredit: "none" });
+      // R27: a second call with the same value is the same answer and writes nothing new.
+      expect(await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" }), `${s.label}: idempotent`).toEqual(out);
+      expect(await configOf(r.stageId)).toEqual(after);
+      // ...and back again.
+      expect((await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "average" })).settings.byeCredit, s.label).toBe("average");
+      checked++;
+    }
+    expect(checked).toBe(SPORTS.length);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-B4 the setting is locked once round 1 starts: 409 AMERICANO_SETTINGS_LOCKED, config unchanged", async () => {
+    let checked = 0;
+    for (const s of SPORTS) {
+      for (const mode of ["americano", "mexicano"] as const) {
+        const r = await rigOf(s, { mode });
+        await startRoundOne(r);
+        const before = await configOf(r.stageId);
+        for (const body of [{ byeCredit: "none" as const }, { matchLength: "game_out" as const }, { roundMinutes: 15 }]) {
+          const e = await refusal(patchAmericanoStage(r.auth, r.stageId, body));
+          expect([e.status, e.code], `${s.label} ${mode} ${JSON.stringify(body)}`).toEqual([409, "AMERICANO_SETTINGS_LOCKED"]);
+          checked++;
+        }
+        expect(await configOf(r.stageId), `${s.label} ${mode}: config unchanged`).toEqual(before);
+      }
+    }
+    expect(checked).toBe(SPORTS.length * 2 * 3);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-B4 a withdrawal before round 1 leaves the settings open (only a start locks them)", async () => {
+    let checked = 0;
+    for (const s of SPORTS) {
+      const r = await rigOf(s);
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      // Premise: the cascade DID write to the stage — it expunges the withdrawn player's unplayed matches through the scoring ledger
+      // (`core.abandon {expunge: true}`), an event the product's started predicate reads as evidence. differential: before the exclusion,
+      // this PATCH was 409 AMERICANO_SETTINGS_LOCKED with no match played.
+      const [{ n }] = await sql<{ n: number }[]>`
+        select count(*)::int as n from fixtures f where f.stage_id = ${r.stageId} and f.status = 'abandoned'
+           and exists (select 1 from score_events e where e.fixture_id = f.id and e.type = 'core.abandon')`;
+      expect(n, `${s.label}: premise, the withdrawal expunged a match`).toBeGreaterThan(0);
+      expect((await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" })).settings.byeCredit, s.label).toBe("none");
+      checked++;
+    }
+    expect(checked).toBe(SPORTS.length);
+
+    // The other direction (class 13): a withdrawal AFTER a match of round 1 started does not reopen them. The started match is the
+    // withdrawn player's own, so the cascade expunges it too - it keeps its core.start, and that is still a start.
+    const r = await rigOf(SPORTS[0]!);
+    const first = (await fixturesOf(r.stageId)).find((f) => f.round_no === 1)!;
+    await scoreEvent(r.auth, first.id, { expected_seq: 0, type: "core.start", payload: {} });
+    const [{ entrant }] = await sql<{ entrant: string }[]>`
+      select e.id as entrant from entrants e join entrant_members em on em.entrant_id = e.id
+       where e.division_id = ${r.divisionId} and e.kind = 'individual' and em.person_id = ${first.people[0]!}`;
+    await withdrawEntrantCascade(r.auth, entrant);
+    const [{ status }] = await sql<{ status: string }[]>`select status from fixtures where id = ${first.id}`;
+    expect(status, "premise: the started match was expunged by the withdrawal").toBe("abandoned");
+    expect((await refusal(patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" }))).code).toBe("AMERICANO_SETTINGS_LOCKED");
+  });
+
+  it.skipIf(!HAS_DB)("RB7-B4 a PATCH on a league stage is refused STAGE_NOT_AMERICANO", async () => {
+    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    const [league] = await createStages(r.auth, r.divisionId, { seq: 2, kind: "league", name: "League", config: {} });
+    const before = await configOf(league!.id);
+    const e = await refusal(patchAmericanoStage(r.auth, league!.id, { byeCredit: "none" }));
+    expect([e.status, e.code]).toEqual([422, "STAGE_NOT_AMERICANO"]);
+    expect(await configOf(league!.id), "nothing written").toEqual(before);
+    // ...and the same through the route, whose dispatch picks this usecase by the body's keys.
+    const res = await call(league!.id, r.auth, { byeCredit: "none" });
+    expect([res.status, res.json.error?.code]).toEqual([422, "STAGE_NOT_AMERICANO"]);
+  });
+});
+
+describe("RB7-B4 the route", () => {
+  it.skipIf(!HAS_DB)("RB7-B4 a PATCH of roundMinutes alone reaches the americano usecase; an empty body is 400", async () => {
+    const r = await rigOf(SPORTS[0]!);
+    // differential: today `{ roundMinutes }` fails every arm of the union (400) — the minutes are read by no door
+    const minutes = await call(r.stageId, r.auth, { roundMinutes: 15 });
+    expect([minutes.status, minutes.json.ok], JSON.stringify(minutes.json.error)).toEqual([200, true]);
+    expect(minutes.json.data).toEqual({ stage_id: r.stageId, settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: 15 } });
+    expect((await configOf(r.stageId)).roundMinutes).toBe(15);
+    // the other two keys through the route as well
+    const bye = await call(r.stageId, r.auth, { byeCredit: "none", matchLength: "game_out" });
+    expect([bye.status, (bye.json.data?.settings as { byeCredit?: string })?.byeCredit]).toEqual([200, "none"]);
+
+    const before = await configOf(r.stageId);
+    const empty = await call(r.stageId, r.auth, {});
+    expect(empty.status, "an empty body").toBe(400);
+    for (const bad of [{ roundMinutes: 4 }, { roundMinutes: 121 }, { roundMinutes: 7.5 }, { byeCredit: "half" }, { byeCredit: "none", thirdPlace: "shared" }]) {
+      expect((await call(r.stageId, r.auth, bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect(await configOf(r.stageId), "the refused bodies wrote nothing").toEqual(before);
+  });
+});
+
+describe("RB7-T1 timed rounds are refused at every door until app PR B", () => {
+  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at PATCH", async () => {
+    let checked = 0;
+    for (const s of SPORTS) {
+      const r = await rigOf(s);
+      const before = await configOf(r.stageId);
+      for (const body of [{ matchLength: "timed" as const }, { matchLength: "timed" as const, roundMinutes: 12 }]) {
+        const e = await refusal(patchAmericanoStage(r.auth, r.stageId, body));
+        expect([e.status, e.code], `${s.label} ${JSON.stringify(body)}`).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+        checked++;
+      }
+      // and through the route
+      const res = await call(r.stageId, r.auth, { matchLength: "timed", roundMinutes: 12 });
+      expect([res.status, res.json.error?.code], s.label).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+      expect(await configOf(r.stageId), `${s.label}: nothing written`).toEqual(before);
+    }
+    expect(checked).toBe(SPORTS.length * 2);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at createStages", async () => {
+    let checked = 0;
+    for (const s of SPORTS) {
+      for (const mode of ["americano", "mexicano"] as const) {
+        const r = await rigOf(s, { generate: false, start: false });
+        const e = await refusal(createStages(r.auth, r.divisionId, { ...AMERICANO_BODY(mode, { matchLength: "timed", roundMinutes: 12 }), seq: 2 }));
+        expect([e.status, e.code], `${s.label} ${mode}`).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+        expect((await stagesOf(r.divisionId)).map((x) => x.seq), "nothing written").toEqual([1]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(SPORTS.length * 2);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at replaceStages", async () => {
+    let checked = 0;
+    for (const s of SPORTS) {
+      const r = await rigOf(s, { generate: false, start: false });
+      const before = await stagesOf(r.divisionId);
+      const e = await refusal(replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano", { matchLength: "timed" })]));
+      expect([e.status, e.code], s.label).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+      expect(await stagesOf(r.divisionId), `${s.label}: the stage stands`).toEqual(before);
+      checked++;
+    }
+    expect(checked).toBe(SPORTS.length);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at createFromTemplate", async () => {
+    // No catalog template asks for timed rounds, so the template's instantiation (createFromTemplate's own body after the catalog
+    // lookup) is driven with the catalog's americano template, its stage asking for timed rounds.
+    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    const night = (await import("@/server/templates/catalog")).getTemplate("americano-night")!;
+    expect(night, "premise: the catalog holds americano-night").toBeDefined();
+    const timed: CompetitionTemplate = {
+      ...night,
+      divisions: night.divisions.map((d) => ({ ...d, stages: d.stages.map((st) => ({ ...st, config: { ...(st.config ?? {}), matchLength: "timed", roundMinutes: 12 } })) })),
+    } as CompetitionTemplate;
+    const count = async () => (await sql<{ n: number }[]>`select count(*)::int as n from competitions where org_id = ${r.auth.orgId}`)[0]!.n;
+    const before = await count();
+    const e = await refusal(instantiateTemplate(r.auth, timed, { name: "Timed " + randomUUID().slice(0, 6), ends_on: "2030-12-31" }));
+    expect([e.status, e.code]).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+    expect(await count(), "no competition created").toBe(before);
+  });
+});
+
+describe("RB7-B4 the settings ride a Format re-apply", () => {
+  it.skipIf(!HAS_DB)("RB7-B4 a Format re-apply keeps the organiser's bye credit", async () => {
+    let checked = 0;
+    for (const s of SPORTS) {
+      const r = await rigOf(s, { mode: "mexicano", generate: false, start: false });
+      await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none", roundMinutes: 20 });
+      // The Format dialog's Apply: the same graph, a body that names no setting.
+      await replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano")]);
+      const [after] = await stagesOf(r.divisionId);
+      expect(after!.id, "a new row (a carry, not an untouched one)").not.toBe(r.stageId);
+      expect(settingsKeys(after!.config), s.label).toEqual({ byeCredit: "none", matchLength: "game_out", roundMinutes: 20 });
+      // A body that names its own value replaces the carry, key by key.
+      await replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano", { byeCredit: "average" })]);
+      expect(settingsKeys((await stagesOf(r.divisionId))[0]!.config), s.label).toEqual({ byeCredit: "average", matchLength: "game_out", roundMinutes: 20 });
+      // A slot whose kind changed carries nothing.
+      await replaceStages(r.auth, r.divisionId, [{ seq: 1, kind: "league", name: "League", config: {} }]);
+      expect(settingsKeys((await stagesOf(r.divisionId))[0]!.config), `${s.label}: a league takes none`).toEqual({});
+      checked++;
+    }
+    expect(checked).toBe(SPORTS.length);
+  });
+});
+
+// ─── the lock: two real connections ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Backends waiting on a lock `pid` holds. */
+async function waitersOn(pid: number): Promise<number[]> {
+  const rows = await sql<{ pid: number }[]>`select pid from pg_locks where not granted and ${pid} = any(pg_blocking_pids(pid))`;
+  return [...new Set(rows.map((x) => x.pid))];
+}
+/** A bounded poll on database state — it proves a wait, it never stands in for one. */
+async function until(what: string, done: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!(await done())) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await new Promise((res) => setTimeout(res, 25));
+  }
+}
+/** Launch `run` while the holder `tx` is open; resolve once it is parked behind the holder, or once it finished without waiting. */
+async function launchBehind<T>(holder: Tx, what: string, run: () => Promise<T>) {
+  const [held] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+  let settled = false;
+  const p = run();
+  p.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  await until(what, async () => settled || (await waitersOn(held!.pid)).length === 1);
+  return { p, settled, waiters: (await waitersOn(held!.pid)).length };
+}
+
+describe("RB7-B4 the lock and a first start serialise", () => {
+  it.skipIf(!HAS_DB)("RB7-B4 a patch racing a first start lands before it or is refused, never after", async () => {
+    // AFTER: the first start of round 1 in flight on one connection (the append's own transaction body, not yet committed); the PATCH on
+    // another. It must wait for the start and then refuse; were it to read "nothing started" and commit, round 1 would play a setting that
+    // changed after it began.
+    const r = await rigOf(SPORTS[0]!);
+    const [f1] = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 1);
+    const before = await configOf(r.stageId);
+    let parked!: Awaited<ReturnType<typeof launchBehind>>;
+    await withTenant(r.auth.orgId, async (holder) => {
+      await appendEventInTx(holder, r.auth.orgId, f1!.id, 0, { type: "core.start", payload: {} });
+      parked = await launchBehind(holder, "the PATCH parks behind the first start", () => patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" }));
+    });
+    expect(parked.settled, "the PATCH waited for the start in flight (it did not decide on a read the start had not committed)").toBe(false);
+    expect(parked.waiters).toBe(1);
+    await expect(parked.p).rejects.toMatchObject({ status: 409, code: "AMERICANO_SETTINGS_LOCKED" });
+    expect(await configOf(r.stageId), "config unchanged").toEqual(before);
+
+    // BEFORE: a PATCH that commits first is the setting round 1 plays; the start is not refused by it, and the next PATCH is locked.
+    const b = await rigOf(SPORTS[0]!);
+    expect((await patchAmericanoStage(b.auth, b.stageId, { byeCredit: "none" })).settings.byeCredit).toBe("none");
+    await startRoundOne(b);
+    expect((await configOf(b.stageId)).byeCredit, "the start played the setting that landed before it").toBe("none");
+    expect((await refusal(patchAmericanoStage(b.auth, b.stageId, { byeCredit: "average" }))).code).toBe("AMERICANO_SETTINGS_LOCKED");
+  });
+});

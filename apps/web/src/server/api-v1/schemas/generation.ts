@@ -140,11 +140,37 @@ export type PatchKnockoutStage = z.infer<typeof PatchKnockoutStage>;
 export const PatchDoubleElimStage = z.object({ bracketReset: z.boolean() }).strict();
 export type PatchDoubleElimStage = z.infer<typeof PatchDoubleElimStage>;
 
-/** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }`, a knockout stage's `{ thirdPlace }` or a double elimination's
- *  `{ bracketReset }`. The usecase of whichever arm matches refuses a stage of another kind by name (STAGE_NOT_SWISS / STAGE_NOT_KNOCKOUT /
- *  STAGE_NOT_DOUBLE_ELIM). */
-export const PatchStage = z.union([PatchSwissStage, PatchKnockoutStage, PatchDoubleElimStage]);
+/** PATCH /stages/{id} (W7a app PR A Task 6; RB7-B4, RB7-T1, owner rulings 309, 312) - an americano or mexicano session's settings: the bye
+ *  credit, the round format (`matchLength`; `timed` is refused 422 AMERICANO_TIMED_NOT_YET until app PR B) and a timed round's minutes. Any
+ *  of the three; an unknown key is refused (strict). No `.refine` for "at least one key" (pre-flight F16(b)): the route's dispatcher refuses
+ *  an empty body itself, 400, before any arm is asked — this arm alone would otherwise take `{}`. Editable until a fixture of the stage starts. */
+export const PatchAmericanoStage = z
+  .object({
+    byeCredit: z.enum(["average", "none"]).optional(),
+    matchLength: z.enum(["game_out", "timed"]).optional(),
+    roundMinutes: z.number().int().min(5).max(120).optional(),
+  })
+  .strict();
+export type PatchAmericanoStage = z.infer<typeof PatchAmericanoStage>;
+
+/** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }`, a knockout stage's `{ thirdPlace }`, a double elimination's
+ *  `{ bracketReset }` or an americano's `{ byeCredit?, matchLength?, roundMinutes? }` (last: every key of it is optional, so it must not
+ *  take a body an earlier arm owns). The usecase of whichever arm matches refuses a stage of another kind by name (STAGE_NOT_SWISS /
+ *  STAGE_NOT_KNOCKOUT / STAGE_NOT_DOUBLE_ELIM / STAGE_NOT_AMERICANO). */
+export const PatchStage = z.union([PatchSwissStage, PatchKnockoutStage, PatchDoubleElimStage, PatchAmericanoStage]);
 export type PatchStage = z.infer<typeof PatchStage>;
+
+/** The answer of `PATCH /stages/{id}` `{ byeCredit?, matchLength?, roundMinutes? }`: the session settings as stored now (a key never set
+ *  reads its default: `average`, `game_out`, null minutes). */
+export const PatchAmericanoStageResult = z.object({
+  stage_id: z.string(),
+  settings: z.object({
+    byeCredit: z.enum(["average", "none"]),
+    matchLength: z.enum(["game_out", "timed"]),
+    roundMinutes: z.number().int().nullable(),
+  }),
+});
+export type PatchAmericanoStageResult = z.infer<typeof PatchAmericanoStageResult>;
 
 export const PatchKnockoutStageResult = z.object({
   stage_id: z.string(),

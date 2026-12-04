@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { check, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { appendScoreEvent, check, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { CHESS_SPORT_KEY } from "../../../apps/web/src/lib/chess-individual-only-rule.ts";
@@ -20,12 +20,17 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * individuals) answers the americano stage 402 PAYMENT_REQUIRED with `feature_key: "formats.advanced"` (the key the builder's and the panel's
  * paywall reads) and writes no stage.
  *
+ * T6 (RB7-B4, T1): the session settings lock at round 1. The owner is moved to Pro (americano is a `formats.advanced` kind); an americano
+ * stage on a generic score division with eight person-backed individuals is created, generated and started; the bye credit is changed before any
+ * match starts (200), the scorer's `core.start` lands on a round-1 match, and the next `PATCH /stages/{id}` is 409 AMERICANO_SETTINGS_LOCKED with
+ * the stored setting unchanged.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2. T5: 1.
-  const EXPECTED_CHECKS = 3;
+  // T3: 2. T5: 1. T6: 1.
+  const EXPECTED_CHECKS = 4;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -89,6 +94,34 @@ export async function w7AmericanoASuite(): Promise<void> {
     w7Check(
       `w7 RB7-R6 an americano stage on a Community org's badminton division is refused 402 with feature_key formats.advanced and writes no stage` +
         (ok ? "" : ` — ${res?.status} ${res?.json?.error?.code} feature_key=${featureKey}, stages ${stages.length}`),
+      ok,
+    );
+  }
+
+  // T6 / RB7-B4: the settings are locked once round 1 starts. Pro from here on (the americano stage must be written to be patched).
+  {
+    await setPlan(orgId, "pro", owner);
+    const divId = await division("Americano settings", "generic", "score", { points: { w: 3, d: 1, l: 0 }, progressScore: false });
+    const players: unknown[] = [];
+    for (let i = 0; i < 8; i++) {
+      const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7a T6 ${i + 1} ${tag}`, consent: {} }))?.id;
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+    }
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const stageId = divId ? v1data<{ id: string } | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", americano))?.id : undefined;
+    const gen = stageId ? v1data<{ fixtures?: { id: string; round_no: number }[] } | undefined>(await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST")) : undefined;
+    const startedDiv = divId ? await v1(owner, `/api/v1/divisions/${divId}/start`, "POST") : undefined;
+    const before = stageId ? await v1(owner, `/api/v1/stages/${stageId}`, "PATCH", { byeCredit: "none" }) : undefined;
+    const first = gen?.fixtures?.find((f) => f.round_no === 1);
+    const start = first ? await appendScoreEvent(owner, first.id, "core.start", {}) : undefined;
+    const locked = stageId ? await v1(owner, `/api/v1/stages/${stageId}`, "PATCH", { byeCredit: "average" }) : undefined;
+    const stored = stageId ? v1data<{ config?: { byeCredit?: string } } | undefined>(await v1(owner, `/api/v1/stages/${stageId}`))?.config?.byeCredit : undefined;
+    const ok =
+      entrants?.status === 201 && before?.status === 200 && (startedDiv?.status ?? 500) < 300 && start?.status === 201 &&
+      locked?.status === 409 && locked.json?.error?.code === "AMERICANO_SETTINGS_LOCKED" && stored === "none";
+    w7Check(
+      `w7 RB7-B4 an americano's bye credit changes before round 1 (200) and is locked once a round-1 match starts: 409 AMERICANO_SETTINGS_LOCKED, the stored setting unchanged` +
+        (ok ? "" : ` — entrants ${entrants?.status}, before ${before?.status}, start-div ${startedDiv?.status}, core.start ${start?.status}, after ${locked?.status} ${locked?.json?.error?.code}, stored ${stored}`),
       ok,
     );
   }

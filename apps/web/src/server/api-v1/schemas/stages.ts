@@ -274,6 +274,12 @@ export const StageConfig = z
     // Americano / Mexicano.
     mode: z.enum(["americano", "mexicano"]).optional(),
     courtCount: z.number().int().min(1).optional(),
+    // W7a Task 6 (RB7-B4, RB7-T1): the session settings. A new americano or mexicano stage created with none is stored `byeCredit: "average"`,
+    // `matchLength: "game_out"` (`usecases/stage-defaults.ts`); a stage stored before that reads the same defaults (`lib/americano-settings.ts`).
+    // `timed` is refused by name at every door until app PR B (422 AMERICANO_TIMED_NOT_YET). Changed later with `PATCH /stages/{id}`.
+    byeCredit: z.enum(["average", "none"]).optional().meta({ description: "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts." }),
+    matchLength: z.enum(["game_out", "timed"]).optional().meta({ description: "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts." }),
+    roundMinutes: z.number().int().min(5).max(120).optional().meta({ description: "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`." }),
     // Swiss (also `rounds`). Floor from FORMAT_BOUNDS (Match Day D1); no ceiling here, because Americano's `rounds`
     // is this same key and is not bounded by the Swiss rounds field.
     rounds: z.number().int().min(FORMAT_BOUNDS.swissRounds.min).optional(),

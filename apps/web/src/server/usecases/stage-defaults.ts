@@ -20,6 +20,7 @@ import { TOP_LEVEL_STAGE_DECIDERS } from "@/lib/top-level-stage-deciders";
 import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
 import { storedStageRules } from "@/lib/stage-decider-off";
 import { defaultSwissChess } from "@/lib/swiss-draw";
+import { AMERICANO_SETTINGS_DEFAULT } from "@/lib/americano-settings";
 import { randomInt } from "node:crypto";
 import { refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal } from "./stage-rules-merge";
 import { swissRefusal } from "./swiss-refusal";
@@ -71,6 +72,21 @@ const withSwissChessDefault = (sportKey: string, kind: StageKind, config: Record
  *  through `instantiateTemplate`), so there is one default, never a second at each door. No other kind gains the key. */
 const withDoubleElimResetDefault = (kind: StageKind, config: Record<string, unknown>): Record<string, unknown> =>
   kind === "double_elim" && config.bracketReset === undefined ? { ...config, bracketReset: true } : config;
+
+/** W7a app PR A Task 6 (RB7-B4, RB7-T1; owner rulings 309, 312; class 19: pin what a control OPENS AT) — a NEW americano or mexicano stage is
+ *  stored with its session settings at their defaults (`AMERICANO_SETTINGS_DEFAULT`: own average, game out) for each key the create sends
+ *  none of (a key sent, or carried by `replaceStages`, is kept). No minutes are stored: a game-out round has none. Beside the two above, for
+ *  the same reason: the one door every create path shares, so one default, never one per door. A stage stored before Task 6 keeps no keys and
+ *  reads the same defaults (`americanoSettingsOf`; no backfill, Task 0 census). No other kind gains a key. `timed` is refused before this,
+ *  by each door (`refuseTimedUntilPrB`). */
+const withAmericanoSettingsDefault = (kind: StageKind, config: Record<string, unknown>): Record<string, unknown> =>
+  kind === "americano"
+    ? {
+        ...config,
+        byeCredit: config.byeCredit ?? AMERICANO_SETTINGS_DEFAULT.byeCredit,
+        matchLength: config.matchLength ?? AMERICANO_SETTINGS_DEFAULT.matchLength,
+      }
+    : config;
 
 /** W2c Task 13b (R-13b-1; D3) — every whole decider any sport declares, refused at a stage config's TOP level. The
  *  engine-derived set lives in `lib/top-level-stage-deciders.ts`, shared with the API schema's named refusals, so the
@@ -146,5 +162,5 @@ export function validatedStageConfig(
   }
   const points = sentPoints(config);
   if (points !== undefined) refuseStagePoints(module, kind, PointsRule.parse(points));
-  return withDoubleElimResetDefault(kind, withSwissChessDefault(sportKey, kind, withRngSeed(out)));
+  return withAmericanoSettingsDefault(kind, withDoubleElimResetDefault(kind, withSwissChessDefault(sportKey, kind, withRngSeed(out))));
 }

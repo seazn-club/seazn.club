@@ -7,6 +7,7 @@ import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { isChessSport } from "@/lib/chess-individual-only";
 import { refusePairFormatOf, type PairFormatDivision } from "@/lib/pair-format-refusal";
+import { refuseTimedUntilPrB } from "@/lib/americano-settings";
 import { assertWithinLimit, getLimit, requireFeature } from "@/lib/entitlements";
 import { assertNotFrozen, frozenCompetitionIds } from "../entitlement-freeze";
 import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "../format-gates";
@@ -172,6 +173,11 @@ export interface StageCarry {
   /** W6 app B Task 9 (review M2): a double-elimination slot's grand-final reset setting - the organiser's choice, so a PUT that names none keeps it
    *  (a "Single match" stage re-sent with no key stays a single match, instead of taking the create default). The body's own value replaces it. */
   bracketReset?: boolean;
+  /** W7a app PR A Task 6 (RB7-B4, T1): an americano or mexicano slot's session settings (`PATCH /stages/{id}`) - the organiser's choices, so a
+   *  re-Apply of the Format dialog (whose body names none) keeps them instead of re-seeding the defaults. The body's own value replaces each. */
+  byeCredit?: unknown;
+  matchLength?: unknown;
+  roundMinutes?: unknown;
 }
 
 /** W2c Task 12 — the config each stage of a batch is inserted with: its rules validated on the stage PUT's terms and
@@ -195,7 +201,7 @@ function stageConfigsAtCreate(
     const sent = (s.config ?? {}) as Record<string, unknown>;
     // Each own table value the body does not send is the slot's carry (a body's own replaces it whole; null drops it).
     const config: Record<string, unknown> = { ...sent };
-    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset"] as const) {
+    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset", "byeCredit", "matchLength", "roundMinutes"] as const) {
       if (carry?.[key] !== undefined && sent[key] === undefined) config[key] = carry[key];
     }
     // UI5 fix round 1 (ruling Q2): the old desk switch's off is not carried onto a chess Swiss. The door below refuses
@@ -244,6 +250,10 @@ export async function assertStageBatchGates(
   // result mode each stage will record under. Asked again under the division lock (`insertStageBatch`), where a division save
   // that committed after this unlocked read is seen.
   if (divComp !== undefined) refusePairFormatOf(divComp, inputs);
+  // W7a app PR A Task 6 (RB7-T1): timed rounds are stored vocabulary app PR A cannot play (no Time call, no timed draw), so a stage that asks
+  // for them is refused by name, the whole batch, at both writers - after the pair-format refusal (a format the division cannot play at all
+  // answers first) and before any plan gate. The template door and `PATCH /stages/{id}` ask the same function.
+  for (const s of inputs) refuseTimedUntilPrB((s.config ?? {}) as Record<string, unknown>);
   // W4 T16 (X-SP-6 / RB4-S6, ruling 269): a stepladder or page playoff that names no progression has no table to seed
   // from — refused by name, the whole batch, before any plan gate (a format the product refuses is never an upgrade
   // prompt). Both writers ask it here: the create, and the Format dialog's replace, the one write that can take a stage's
@@ -722,6 +732,9 @@ async function runReplaceStages(
         // W6 app B Task 9 (review M2): and a double elimination's reset setting. Only a stored boolean rides (a stage stored before the setting has no key
         // and takes the create default when it is recreated, as a new stage does).
         const bracketReset = r.config?.bracketReset;
+        // W7a app PR A Task 6 (RB7-B4): and an americano or mexicano slot's session settings, each stored key alone (a stage stored before
+        // Task 6 has none, and takes the create defaults when it is recreated, which are the defaults it read).
+        const americano = r.kind === "americano";
         keep.set(`${r.seq}:${r.kind}`, {
           rules: cleared ? {} : (rules as Record<string, unknown>),
           ...(points !== undefined && points !== null ? { points } : {}),
@@ -729,6 +742,9 @@ async function runReplaceStages(
           ...(crossGroupTiebreakers !== undefined && crossGroupTiebreakers !== null ? { crossGroupTiebreakers } : {}),
           ...(typeof chess === "boolean" ? { chess } : {}),
           ...(r.kind === "double_elim" && typeof bracketReset === "boolean" ? { bracketReset } : {}),
+          ...(americano && r.config?.byeCredit !== undefined ? { byeCredit: r.config.byeCredit } : {}),
+          ...(americano && r.config?.matchLength !== undefined ? { matchLength: r.config.matchLength } : {}),
+          ...(americano && r.config?.roundMinutes !== undefined ? { roundMinutes: r.config.roundMinutes } : {}),
         });
       }
       await tx`delete from stages where division_id = ${divisionId}`;
