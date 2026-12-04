@@ -49,11 +49,12 @@
 // NOT DRIVEN, named plainly: a real Stripe Checkout (no Connect on CI), a frame's storage (a stub on CI: sponsors-journey J4), and
 // the stg run (layer L3).
 //
-// THE POOL HOLD IS AN ARITHMETIC CLIFF, not a flake: the longest journey is declared at 325 s (POOL_HOLD below: one 55 s cycle plus
-// 270 s of streaming) against the pool's 330 s limit (POOL_HOLD_CYCLES = 6 cycles of 55 s at CI's 10 s connect delay), and
-// takeWholePool refuses a hold past the limit - so a journey that grows past 5 s of declared streaming fails EVERY run, not some.
-// If one grows, raise POOL_HOLD_CYCLES 6 -> 7 in e2e/helpers/stream-slot-pool.ts (385 s; it also lengthens every pool member's
-// slot wait, which is sized from the limit) - or split the journey, as J4 was split from J3.
+// THE POOL HOLD IS AN ARITHMETIC CLIFF, not a flake: the longest journey is declared at 423 s (POOL_HOLD below: one 55 s cycle plus
+// 368 s of streaming - Pass, whose four set ends each queue BREAK_ITEMS_MS of cards ahead of the carousel) against the pool's 440 s
+// limit (POOL_HOLD_CYCLES = 8 cycles of 55 s at CI's 10 s connect delay), and takeWholePool refuses a hold past the limit - so a
+// journey that grows past 17 s of declared streaming fails EVERY run, not some. If one grows, raise POOL_HOLD_CYCLES 8 -> 9 in
+// e2e/helpers/stream-slot-pool.ts (495 s; it also lengthens every pool member's slot wait, which is sized from the limit, and
+// e2e-seazn's job timeout, which e2e-ci-wiring derives from that wait) - or split the journey, as J4 was split from J3.
 import { expect, test, type APIRequestContext, type Browser } from "@playwright/test";
 import { builtinModules } from "@seazn/engine/sports";
 import {
@@ -112,6 +113,17 @@ const lapMs = (showings: number, settled = false): number => (settled ? 0 : CATC
 const CHANGE_MS = 2 * ACT_MS + POLL_WAIT_MS;
 /** A break: the score event and the plan that carries its card (the writing poll). */
 const BREAK_MS = POLL_WAIT_MS;
+/** What ONE set end puts on the page ahead of the carousel, which steps aside while any moment is on air (core/overlay-core.tsx,
+ *  `yielding`). Volleyball draws the set design (groups 1-2 G5b): a set end queues its score moment, the break's own card (R11:
+ *  before the sponsor) and the MAJOR's sponsor card, and each item folds in and out. THE QUEUE MODELLED: first-in first-out, nothing
+ *  compressed (a score slab's hold shrinks behind a backlog), and every set end already queued when the carousel's window opens - the
+ *  time a journey spent opening them is not credited, so this is the worst case for a poll (a reducer probe of the real queue went
+ *  idle 55-58 s after the burst of three set ends, under the 3 x BREAK_ITEMS_MS this models). Derived from the declarations, never typed. */
+const BREAK_ITEMS = 3;
+const BREAK_ITEMS_MS = OVERLAY_MOMENT_HOLD_MS + BREAK_CARD_HOLD_MS + SPONSOR_HOLD_MS_BY_SIZE.major + BREAK_ITEMS * 2 * OVERLAY_MOMENT_FOLD_MS;
+/** The set ends a journey has opened when it first reads the carousel after them (J1 and J2: one whole rotation cycle; J3: its first
+ *  window). Each is the count `expectCarousel` is told there, and each journey asserts it before that read. */
+const JOURNEY_QUEUED_BREAKS = { free: 3, pass: 4, pro: 2 } as const;
 /** A change a journey proves a carousel window after: its writes (three at most), the plan, the window, the heartbeat. */
 const evidenceStepMs = (showings: number): number => 3 * ACT_MS + POLL_WAIT_MS + lapMs(showings) + ACT_MS;
 /** The live beat and the page. */
@@ -121,14 +133,14 @@ const END_MS = 2 * ACT_MS;
 /** Each journey's STREAMING time after the session is up, from what it does (a volleyball best-of-five has at most four set ends that
  *  open a break). The first lap is a SETTLED one: a roster nothing has changed, shown once from the page's first showing. */
 const JOURNEY_STREAM_MS = {
-  free: START_MS + lapMs(3, true) + 3 * BREAK_MS + CHANGE_MS + evidenceStepMs(EVIDENCE_SHOWINGS) + CHANGE_MS + lapMs(2) + BREAK_MS + END_MS,
-  pass: START_MS + lapMs(3, true) + 4 * BREAK_MS + CHANGE_MS + evidenceStepMs(EVIDENCE_SHOWINGS) + CHANGE_MS + lapMs(2) + END_MS,
-  pro: START_MS + CHANGE_MS + lapMs(4) + 2 * BREAK_MS + CHANGE_MS + evidenceStepMs(3) + 2 * BREAK_MS + END_MS,
+  free: START_MS + lapMs(3, true) + 3 * BREAK_MS + JOURNEY_QUEUED_BREAKS.free * BREAK_ITEMS_MS + CHANGE_MS + evidenceStepMs(EVIDENCE_SHOWINGS) + CHANGE_MS + lapMs(2) + BREAK_MS + END_MS,
+  pass: START_MS + lapMs(3, true) + 4 * BREAK_MS + JOURNEY_QUEUED_BREAKS.pass * BREAK_ITEMS_MS + CHANGE_MS + evidenceStepMs(EVIDENCE_SHOWINGS) + CHANGE_MS + lapMs(2) + END_MS,
+  pro: START_MS + CHANGE_MS + lapMs(4) + 2 * BREAK_MS + JOURNEY_QUEUED_BREAKS.pro * BREAK_ITEMS_MS + CHANGE_MS + evidenceStepMs(3) + 2 * BREAK_MS + END_MS,
   plan: START_MS + lapMs(3, true) + 2 * CHANGE_MS + evidenceStepMs(EVIDENCE_SHOWINGS) + CHANGE_MS + lapMs(3) + END_MS,
 } as const;
 /** The longest journey: the most a test of this file holds the pool after the session is up. The pool's limit is POOL_HOLD_CYCLES cycles
- *  and the session's own create-to-stop cycle is one of them, so this must stay under the other five: at CI's 10 s connect delay (set on
- *  the server and on the Playwright step alike) that is 5 x 55 s. A LOCAL run at the default delay has a smaller limit, and
+ *  and the session's own create-to-stop cycle is one of them, so this must stay under the others: at CI's 10 s connect delay (set on
+ *  the server and on the Playwright step alike) that is 7 x 55 s. A LOCAL run at the default delay has a smaller limit, and
  *  takeWholePool refuses it by name - set FAKE_INGEST_CONNECT_AFTER_MS=10000 as CI does. */
 const STREAM_MS = Math.max(...Object.values(JOURNEY_STREAM_MS));
 /** The longest this file holds the stream pool: the session's create-to-stop cycle, then the journey. */
@@ -422,12 +434,18 @@ const sceneShowings = (cef: CompositorPage, sinceMs: number) =>
 /** Who is on the carousel after a change: once the page has caught up, as many showings as the roster has cards (at least
  *  EVIDENCE_SHOWINGS) are shown - the carousel is a fixed rotation, so that is a lap - and every sponsor of `onAir` is among them
  *  and none else. The count first (anti-vacuity: a page that showed nothing proves nothing). Not for a roster that did not change: that
- *  is `expectAiredOnPage`. */
-async function expectCarousel(rig: Rig, changedAt: number, onAir: readonly string[], message: string): Promise<void> {
+ *  is `expectAiredOnPage`.
+ *  `queuedBreaks`: the set ends opened since the page last aired a carousel card, whose items the page plays out (BREAK_ITEMS_MS each,
+ *  the worst case modelled there) before the carousel steps back in - added to the POLL's timeout only, never to `since`, so what counts
+ *  as a showing is unchanged. Stated at every call (0 where none is waiting), never defaulted. */
+async function expectCarousel(rig: Rig, changedAt: number, onAir: readonly string[], message: string, queuedBreaks: number): Promise<void> {
   const since = changedAt + CATCH_UP_MS;
   const showings = Math.max(EVIDENCE_SHOWINGS, onAir.length);
   await expect
-    .poll(() => sceneShowings(rig.cef, since).length, { message: `${message}: the page showed ${showings} carousel cards once it had caught up`, timeout: lapMs(showings) })
+    .poll(() => sceneShowings(rig.cef, since).length, {
+      message: `${message}: the page showed ${showings} carousel cards once it had caught up${queuedBreaks > 0 ? ` behind ${queuedBreaks} set end(s)` : ""}`,
+      timeout: lapMs(showings) + queuedBreaks * BREAK_ITEMS_MS,
+    })
     .toBeGreaterThanOrEqual(showings);
   const shown = new Set(await sponsorsOfCards(rig, sceneShowings(rig.cef, since).map((l) => String(l.json.cardId))));
   expect([...shown].filter((id) => !onAir.includes(id)), `${message}: carousel cards of sponsors that must not air`).toEqual([]);
@@ -645,13 +663,14 @@ test("J1 Free: partner-only deals reach the composed stream and air, a queued de
     await archive(api, o, fh, "Free: Fox archived (no deal to hold it)");
     const left = await expectRoster(() => relayPlan(rig.s), { [fa]: "partner" }, "Free: only Fern is left on the plan");
     await flush(rig, "Free: after Fell and Fox left");
-    await expectCarousel(rig, left, [fa], "Free: after Fell ended and Fox was archived");
+    expect(picks.length, "Free: the set ends still queued on the page when the carousel is first read (JOURNEY_QUEUED_BREAKS, which the stream budget carries)").toBe(JOURNEY_QUEUED_BREAKS.free);
+    await expectCarousel(rig, left, [fa], "Free: after Fell ended and Fox was archived", JOURNEY_QUEUED_BREAKS.free);
 
     // Change 3: Fox comes back exactly as it was and airs again; the next break is dealt over the two cards now on the plan.
     await unarchive(api, o, fh, "Free: Fox unarchived");
     const back = await expectRoster(() => relayPlan(rig.s), { [fa]: "partner", [fh]: "partner" }, "Free: Fern and Fox are on the plan");
     await flush(rig, "Free: after Fox returned");
-    await expectCarousel(rig, back, [fa, fh], "Free: after Fox returned - Fox is on the carousel again");
+    await expectCarousel(rig, back, [fa, fh], "Free: after Fox returned - Fox is on the carousel again", 0);
     const afterChanges = await openBreak(rig, winnerAt(picks.length), "Free: the break after the changes");
     expectPositionsFromZero([...picks, afterChanges], "Free: the break after the changes carries the positions on");
     await flush(rig, "Free: after the break after the changes");
@@ -729,14 +748,15 @@ test("J2 Pass: a gold deal scoped to the pass competition is served as gold on i
     const left = await expectRoster(() => relayPlan(rig.s), { [pg]: "partner" }, "Pass: only Pike is left on the pass competition");
     await expectRoster(onB, {}, "Pass: the other competition's preview has no sponsor left, so no plan");
     await flush(rig, "Pass: after Pine ended and Plover was archived");
-    await expectCarousel(rig, left, [pg], "Pass: after Pine ended and Plover was archived");
+    expect(picks.length, "Pass: the set ends still queued on the page when the carousel is first read (JOURNEY_QUEUED_BREAKS, which the stream budget carries)").toBe(JOURNEY_QUEUED_BREAKS.pass);
+    await expectCarousel(rig, left, [pg], "Pass: after Pine ended and Plover was archived", JOURNEY_QUEUED_BREAKS.pass);
 
     // Change 3: Plover returns and airs again.
     await unarchive(api, o, ph, "Pass: Plover unarchived");
     const back = await expectRoster(() => relayPlan(rig.s), { [pg]: "partner", [ph]: "partner" }, "Pass: Pike and Plover are on the pass competition");
     await expectRoster(onB, { [ph]: "partner" }, "Pass: Plover is on the other competition's preview too (org-wide)");
     await flush(rig, "Pass: after Plover returned");
-    await expectCarousel(rig, back, [pg, ph], "Pass: after Plover returned - Plover is on the carousel again");
+    await expectCarousel(rig, back, [pg, ph], "Pass: after Plover returned - Plover is on the carousel again", 0);
     await finish(rig, all, "Pass");
     await endAndReadOverview(rig, all, "Pass");
   });
@@ -805,7 +825,7 @@ test("J3 Pro: every tier and payment type on one stream - a paid-online deal goe
     expect(await dealStatus(api, o, sDeal), "Sable's online deal is live once paid").toBe("live");
     const joined = await expectRoster(() => relayPlan(rig.s), { ...start, [s]: "silver" }, "Pro: Sable joined the stream, as silver");
     await flush(rig, "Pro: after Sable's payment");
-    await expectCarousel(rig, joined, [t, g, s, q], "Pro: after Sable joined - Sable airs, and so does every other sponsor on the roster");
+    await expectCarousel(rig, joined, [t, g, s, q], "Pro: after Sable joined - Sable airs, and so does every other sponsor on the roster", 0);
 
     // Two breaks with the four cards on the plan. Per-sport overlay T4 (R10): a set end is a MAJOR break and the title card is
     // ticked, so each is the title card's claim (source title, no position) - the rotation shares none of them.
@@ -838,7 +858,8 @@ test("J3 Pro: every tier and payment type on one stream - a paid-online deal goe
     expect(writeOff.data, "Quarry's deal is written off").toMatchObject({ deal_status: "ended", ended_reason: "written_off" });
     const left = await expectRoster(() => relayPlan(rig.s), { [t]: "title", [g]: "silver", [s]: "silver" }, "Pro: Quarry (expired) has left the plan; Quarry does not return");
     await flush(rig, "Pro: after Quarry expired");
-    await expectCarousel(rig, left, [t, g, s], "Pro: after Quarry expired - Gale (now silver) and Sable air, Quarry does not");
+    expect(picks.length, "Pro: the set ends still queued on the page when the carousel is read after them (JOURNEY_QUEUED_BREAKS, which the stream budget carries)").toBe(JOURNEY_QUEUED_BREAKS.pro);
+    await expectCarousel(rig, left, [t, g, s], "Pro: after Quarry expired - Gale (now silver) and Sable air, Quarry does not", JOURNEY_QUEUED_BREAKS.pro);
 
     // Two more breaks, with the three cards now on the plan: the title card is still ticked, so they are its claims too.
     picks.push(await openBreak(rig, "home", "Pro: the third break, after Sable joined, Gale handed over and Quarry left", "title"));
@@ -904,11 +925,11 @@ test("J4 Pro: the plan changes mid-stream - on Free every card is served as a pa
     await archive(api, o, h, "Plan: Heron archived (no deal to hold it)");
     const left = await expectRoster(plan, { [t]: "title", [g]: "gold" }, "Plan: Heron has left the plan");
     await flush(rig, "Plan: after Heron left");
-    await expectCarousel(rig, left, [t, g], "Plan: after Heron was archived");
+    await expectCarousel(rig, left, [t, g], "Plan: after Heron was archived", 0);
     await unarchive(api, o, h, "Plan: Heron unarchived");
     const back = await expectRoster(plan, onPro, "Plan: Heron is back, as the partner it was");
     await flush(rig, "Plan: after Heron returned");
-    await expectCarousel(rig, back, all, "Plan: after Heron returned - Heron is on the carousel again");
+    await expectCarousel(rig, back, all, "Plan: after Heron returned - Heron is on the carousel again", 0);
     await finish(rig, all, "Plan");
     await endAndReadOverview(rig, all, "Plan");
   });
