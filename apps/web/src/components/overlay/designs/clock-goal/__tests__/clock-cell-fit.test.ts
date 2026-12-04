@@ -18,7 +18,7 @@ import { BOX_NAME_MAX_CHARS } from "@/lib/public-site";
 import { periodPlanOf } from "@/server/overlay/clock-sport";
 import { moduleOf, newLedger } from "@/server/overlay/__tests__/_ledgers";
 import { WATERMARK_BOX } from "../../../core/watermark";
-import { BUG_BODY_H, BUG_RULE_H, BUG_TOP, LOCKUP_BOX, clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
+import { BUG_RULE_H, BUG_TOP, LOCKUP_BOX, clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
 import { CLOCK_GOAL_BREAK_CARDS } from "../break-cards";
 import { STATUS_WORD_KEYS } from "../clock-cell";
 import { intervalLabel, periodLabel, shootoutWord } from "../labels";
