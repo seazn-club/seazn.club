@@ -6,10 +6,8 @@
 // the night. Courtside entry is the whole workflow, so scores go in-grid
 // rather than through the separate fixture console.
 import { useCallback, useEffect, useState } from "react";
-import { apiV1, ApiV1Error } from "@/lib/client-v1";
-import { UpgradeGate } from "@/components/upgrade-gate";
+import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
-import type { ViewerPlan } from "@/lib/viewer-plan";
 import type { MessageKey } from "@/lib/messages";
 
 /** A failure as it happened — the server's own sentence, or the KEY of the
@@ -50,30 +48,19 @@ interface View {
   leaderboard: Leader[];
 }
 
-export function AmericanoPanel({
-  stageId,
-  canEdit,
-  viewerPlan,
-}: {
-  stageId: string;
-  canEdit: boolean;
-  viewerPlan: ViewerPlan;
-}) {
+export function AmericanoPanel({ stageId, canEdit }: { stageId: string; canEdit: boolean }) {
   const msg = useMsg();
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<Failure | null>(null);
-  const [paywall, setPaywall] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setView(await apiV1<View>(`/api/v1/stages/${stageId}/americano`));
     } catch (err) {
-      if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
-        setPaywall(String(err.extra.feature_key ?? "formats.advanced"));
-      } else {
-        setError(failureOf(err, "americano.failedLoad"));
-      }
+      // The view has no plan gate (W7a RB7-R5: a stage that stands reads for a denied org too), so every failure is said
+      // as it happened.
+      setError(failureOf(err, "americano.failedLoad"));
     }
   }, [stageId]);
 
@@ -82,7 +69,6 @@ export function AmericanoPanel({
     return () => clearTimeout(t);
   }, [load]);
 
-  if (paywall) return <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />;
   if (error)
     return (
       <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">

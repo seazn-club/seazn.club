@@ -16,12 +16,16 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * sentences say what to choose instead. The owner is put on Community, so a format the product refuses is shown to answer before the
  * `formats.advanced` 402 (the gate it used to meet first).
  *
+ * T5 (RB7-R5, R6): the `formats.advanced` denied state. On the same Community owner, a division that CAN play americano (badminton,
+ * individuals) answers the americano stage 402 PAYMENT_REQUIRED with `feature_key: "formats.advanced"` (the key the builder's and the panel's
+ * paywall reads) and writes no stage.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2.
-  const EXPECTED_CHECKS = 2;
+  // T3: 2. T5: 1.
+  const EXPECTED_CHECKS = 3;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -68,6 +72,23 @@ export async function w7AmericanoASuite(): Promise<void> {
     w7Check(
       `w7 RB7-S5 an americano stage on a ${generic?.key} ${variant} division is refused 422 PAIR_FORMAT_NEEDS_SCORE before the plan gate, naming what to choose` +
         (ok ? "" : ` — ${res?.status} ${res?.json?.error?.code} "${res?.json?.error?.message}"`),
+      ok,
+    );
+  }
+
+  // T5 / RB7-R6: a playable division (badminton narrowed to individuals), so the only refusal left is the plan's.
+  {
+    const badminton = builtinModules.find((m) => m.key === "badminton");
+    const divId = badminton
+      ? await division("Badminton americano", badminton.key, Object.keys(badminton.variants)[0]!, { entrants: { kinds: ["individual"], defaultKind: "individual" } })
+      : undefined;
+    const res = divId ? await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", americano) : undefined;
+    const stages = divId ? (v1data<unknown[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`)) ?? []) : [];
+    const featureKey = (res?.json?.error as { feature_key?: string } | undefined)?.feature_key;
+    const ok = res?.status === 402 && res.json?.error?.code === "PAYMENT_REQUIRED" && featureKey === "formats.advanced" && stages.length === 0;
+    w7Check(
+      `w7 RB7-R6 an americano stage on a Community org's badminton division is refused 402 with feature_key formats.advanced and writes no stage` +
+        (ok ? "" : ` — ${res?.status} ${res?.json?.error?.code} feature_key=${featureKey}, stages ${stages.length}`),
       ok,
     );
   }

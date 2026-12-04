@@ -3,7 +3,8 @@ import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { CHESS_SPORT_KEY } from "../src/lib/chess-individual-only-rule";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../src/lib/pair-format-rule";
-import { TAG, apiJson } from "./helpers";
+import { TAG, activeOrg, apiJson, pickBuilderSport, showAllFormats } from "./helpers";
+import { dismissCookieBanner } from "./scorepad-a11y-kit";
 
 // W7a americano and mexicano, app PR A (spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md; rulebook-W7-americano-mexicano-ladder.md).
 // One describe per task that owes a browser-session proof (global constraints, "E2E"), each driven over the real routes with the organiser's own
@@ -64,5 +65,70 @@ test.describe("W7a T3 refusals", () => {
     expect(created.error?.message).toMatch(/Choose/);
     const stages = await apiJson<unknown[]>(request, `/api/v1/divisions/${divisionId}/stages`);
     expect(stages.data, "nothing written").toEqual([]);
+  });
+});
+
+// T5 (RB7-R5, R6): the `formats.advanced` denied state, observed. A Community org is refused americano and mexicano at the server with
+// the 402 the paywall reads (`feature_key`), and the builder says so on the Format step: picking either card opens its existing UpgradeGate
+// (`data-feature` carries the same key as the 402 - the stable selector, journey-community.spec.ts). The negative pair: a knockout opens none.
+// The Community org has ONE active-competition slot, shared with the serial community specs, so the test retires its own leftovers first
+// and archives its competition in `finally` (as ai-architect.spec.ts does).
+test.describe("W7a T5 denied state", () => {
+  test.use({ storageState: "e2e/.auth/community.json" });
+  const PREFIX = "W7 T5 denied ";
+
+  test("in a Community org the builder's Americano and Mexicano cards open their UpgradeGate, and the server answers 402 formats.advanced", async ({ page, request }) => {
+    const leftovers = await apiJson<{ items: { id: string; name: string }[] }>(request, "/api/v1/competitions");
+    for (const c of leftovers.data?.items ?? []) {
+      if (c.name.startsWith(PREFIX)) await apiJson(request, `/api/v1/competitions/${c.id}`, "PATCH", { status: "archived", visibility: "private" });
+    }
+    const badminton = builtinModules.find((m) => m.key === "badminton");
+    expect(badminton, "premise: the registry holds badminton").toBeDefined();
+    const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${PREFIX}${TAG}`, visibility: "private" });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    try {
+      // The server: a division that plays americano (badminton, individuals), so the only refusal left is the plan's.
+      const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+        name: "Badminton individuals",
+        sport_key: badminton!.key,
+        variant_key: Object.keys(badminton!.variants)[0]!,
+        config: { entrants: { kinds: ["individual"], defaultKind: "individual" } },
+      });
+      expect(div.status, JSON.stringify(div.error)).toBe(201);
+      for (const mode of ["americano", "mexicano"] as const) {
+        const res = await apiJson(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", americano(mode));
+        const error = res.error as { code?: string; feature_key?: string } | undefined;
+        expect([res.status, error?.code, error?.feature_key], mode).toEqual([402, "PAYMENT_REQUIRED", "formats.advanced"]);
+      }
+      const stages = await apiJson<unknown[]>(request, `/api/v1/divisions/${div.data!.id}/stages`);
+      expect(stages.data, "nothing written").toEqual([]);
+
+      // The builder: the Format step of a new badminton division.
+      const org = await activeOrg(page);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`/o/${org.slug}/c/${comp.data!.slug}/d/new`);
+      await dismissCookieBanner(page);
+      const name = page.getByTestId("division-builder-name");
+      await expect(name).toBeVisible({ timeout: 20_000 });
+      await name.fill(`T5 denied ${TAG}`);
+      await pickBuilderSport(page, badminton!.key);
+      await page.getByTestId("division-builder-step-format").click();
+      await expect(page.getByTestId("division-builder")).toHaveAttribute("data-step", "format");
+      await showAllFormats(page);
+      const gate = page.locator('[data-feature="formats.advanced"]');
+      // the negative pair first: a knockout is free, so no plan card
+      const knockout = page.locator('label[data-template="knockout"]');
+      await knockout.click();
+      await expect(knockout.locator("input")).toBeChecked();
+      await expect(gate, "a knockout opens no formats.advanced gate").toHaveCount(0);
+      for (const key of ["americano", "mexicano"]) {
+        const card = page.locator(`label[data-template="${key}"]`);
+        await card.click();
+        await expect(card.locator("input"), key).toBeChecked();
+        await expect(gate, `${key} opens its UpgradeGate`).toBeVisible();
+      }
+    } finally {
+      await apiJson(request, `/api/v1/competitions/${comp.data!.id}`, "PATCH", { status: "archived", visibility: "private" });
+    }
   });
 });

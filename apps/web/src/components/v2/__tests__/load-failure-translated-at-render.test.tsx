@@ -13,8 +13,11 @@
 //     reds here with two);
 //   - the fallback reads in the catalog the panel has NOW (the old code reds
 //     here: it kept the English sentence).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
+import { ApiV1Error } from "@/lib/client-v1";
 import { msgFor } from "@/lib/messages-i18n";
 
 const h = vi.hoisted(() => ({
@@ -54,9 +57,9 @@ const flush = () => new Promise((r) => setTimeout(r, 5));
 describe.each([
   {
     name: "AmericanoPanel",
-    mount: () => renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, viewerPlan: "community" as const }),
+    mount: () => renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true }),
     again: (i: { rerender: (p: never) => void }) =>
-      i.rerender({ stageId: "s1", canEdit: true, viewerPlan: "community" } as never),
+      i.rerender({ stageId: "s1", canEdit: true } as never),
     key: "americano.failedLoad" as const,
   },
   {
@@ -99,5 +102,34 @@ describe.each([
     await flush();
     expect(panel.text().trim()).toBe("Stage not found.");
     expect(h.gets).toHaveLength(1);
+  });
+});
+
+// W7a Task 5 (RB7-R5; pre-flight F6). `GET /stages/{id}/americano` has no plan gate, so a denied org's stage still reads 200
+// (server/usecases/__tests__/americano-denied-state.test.ts drives the route). The panel's old paywall branch — a 402 turned
+// into a plan card — had nothing to reach, and is deleted. These pin the deletion: a 402 that did arrive would be an ordinary
+// failure, said in the server's own sentence, and the panel's source carries neither the branch nor the import it needed.
+describe("AmericanoPanel — no paywall branch (W7a T5)", () => {
+  const PANEL = join(__dirname, "..", "americano-panel.tsx");
+
+  beforeEach(() => {
+    h.locale = "en";
+    h.gets.length = 0;
+  });
+
+  it("RB7-R5 a PAYMENT_REQUIRED answer is shown as the server's sentence, never a plan card", async () => {
+    h.throws = new ApiV1Error("Plan upgrade required: formats.advanced", 402, "PAYMENT_REQUIRED", { feature_key: "formats.advanced" });
+    const panel = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
+    await flush();
+    expect(h.gets).toHaveLength(1);
+    expect(panel.text().trim()).toBe("Plan upgrade required: formats.advanced");
+  });
+
+  it("RB7-R5 americano-panel.tsx imports no UpgradeGate and has no PAYMENT_REQUIRED branch", () => {
+    const src = readFileSync(PANEL, "utf8");
+    expect(src, "premise: the panel's own source").toMatch(/export function AmericanoPanel\(/);
+    expect(src).not.toMatch(/\bUpgradeGate\b/);
+    expect(src).not.toMatch(/PAYMENT_REQUIRED/);
+    expect(src, "the prop only the paywall read").not.toMatch(/\bviewerPlan\b/);
   });
 });

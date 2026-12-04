@@ -1166,7 +1166,7 @@ export default async function DivisionPage({
             {stages
               .filter((st) => st.kind === "americano")
               .map((st) => (
-                <AmericanoPanel key={st.id} stageId={st.id} canEdit={editable} viewerPlan={viewerPlan} />
+                <AmericanoPanel key={st.id} stageId={st.id} canEdit={editable} />
               ))}
             {stages
               .filter((st) => st.kind === "ladder")
