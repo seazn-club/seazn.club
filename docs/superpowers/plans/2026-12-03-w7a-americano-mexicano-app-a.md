@@ -532,6 +532,20 @@ Read on 91b69f6960 / engine v11.2.0 (13–18 from the plan review); each goes to
 17. **The template door asks the paid gate first** (`U/templates.ts:159-171`); Task 3 refuses before it.
 18. **E1 is violated** (`generators.ts:109` silently draws nothing); **placement rows are c\* × R**, not 2c\* × R.
 
+## Engine 12.0.0 hand-over (engine Task 11, 2026-12-04)
+
+Engine **12.0.0** is released (https://github.com/seazn-club/seazn.club.engine/releases/tag/v12.0.0; engine PR #70,
+release PR #71; `_INDEX.md` "W7a engine 12.0.0 — released (2026-12-04)").
+
+- **Nothing to consume.** This PR stays on `^11.2.0` and uses no name from the engine plan's Interfaces block. Its
+  `FOLD_EPOCH` move belongs to PR B's bump.
+- **The leaderboard order is app-side until PR B** and must equal the engine's `compareAmericanoRows`: credited points
+  in integer tenths, rounded half-up and ranked as shown (RB7-L4a, ruling 328), then point difference, then matches won,
+  then a shared place. PR B swaps in `rankAmericano` behind a parity test (`americano-order-parity.test.ts`, PR B
+  Task 6, with Task 8's cases as its corpus). That parity test lands in PR B, not here.
+- **This PR's RB7 proofs are app proofs only.** The X-AM/X-MX rows were proved in engine PR #70; no engine row gains a
+  proving path from this PR.
+
 ## Moved to PR B
 
 - **Mexicano tie split by the draw seed, labelled (L6)** and **lowest-placed-sits among tied sit-outs (B6, OWNER 326).** Seating is inside the engine's `pairMexicanoRound` (`playerId.localeCompare`, `americano.ts:94`); PR A only passes the shared totals.

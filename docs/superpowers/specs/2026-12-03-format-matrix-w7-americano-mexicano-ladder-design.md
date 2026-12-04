@@ -413,6 +413,7 @@ Each PR's plan re-pins first (§3). These are the pieces and what each owns; the
 
 ### 6.1 W7a engine release (seazn.club.engine)
 
+- **Engine shipped: 12.0.0** (major, 2026-12-04, https://github.com/seazn-club/seazn.club.engine/releases/tag/v12.0.0; engine PR #70, release PR #71). No variant was added (329), and Time is a ledger event (323). The hand-over is in `_INDEX.md` "W7a engine 12.0.0 — released (2026-12-04)".
 - **Whist schedules** for n ≡ 0 and 1 (mod 4) given enough courts, and fewest repeat partners otherwise. Takes a played history, so the same call serves the late-arrival and early-leaver redraw.
 - **Even bye rotation** for americano and mexicano.
 - **Mexicano pairing**: 1+4 v 2+3 with the repeat-avoid fallback, and seating by bye count, then the shared order, then the draw seed.

@@ -20,7 +20,7 @@ Decision log and session status. Read `_RULES.md` beside this file first.
 | W4 | Knockout family | **DONE 2026-11-11** — all shipped; the three harness routes that kept it open were closed or re-routed (the vacant-title route closed by W4 T15; boardgame M6's prod-build e2e and the model's ko_plate/qualifying_main refusal re-routed to W10); `gap-routing.json` / `audit-verdicts.json` keep W4 as the historical owner of its gaps (the Q-A guard reads neither). Engine W4 released 5.0.0 → 7.0.0 (W4 proofs engine#42, web on ^7.0.0 via #1178); app A #1152 (738424cd52), app B #1167 (5269f72323); follow-ups #1173 (C38 group draw refuses a pool of one, STAGE_NOT_READY `group_too_few_entrants`), #1175 (owner ruling A: a recorded-walkover semi loser is out for the third place; RB4-T6 + engine X-TP-7 amended), #1182 (C42 mixed withdrawal/walkover semi tests; C43 room-token scrub order — a real telemetry leak). Stg validated 11-11 (checks 2–7 PASS with real results; Shared third place + public title text covered by unit/e2e only). Carried: (1) next truth run moves `group_group_ko|*|F1` from 409 STAGE_COMPLETED_SEEDING_FAILED to refused-by-name (C38) — EXPECTED, an improvement, triage by id, not a regression; (2) next engine bump owes web `AMENDED_TEXT` for X-TP-7 (scripts/__tests__/rules-reference.test.ts); (3) parked rare: C36, C37, C39, C40 (vacant 3rd not reversed by Reinstate), C41 (plate_too_small never reopens), C42b (double-walkover semi + walkover semi voids -3p), T16 m2/m3 — ledger .superpowers/sdd/2026-11-05-w4-knockout-app-b/carry-notes.md (main checkout, local, untracked). Was: design APPROVED 2026-11-04 (`docs/superpowers/specs/2026-11-04-format-matrix-w4-knockout-design.md`; rulebook `rulebook-W4-knockout.md` fully signed), rulings 263–275; engine rule rows recorded (engine `docs/w4-rule-rows`); plans `docs/superpowers/plans/2026-11-05-w4-knockout-engine.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-a.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-b.md` approved 2026-11-05, subagent-driven |
 | W5 | Round-robin family | **in progress** — design `docs/superpowers/specs/2026-11-05-format-matrix-w5-round-robin-design.md`, rulebook `rulebook-W5-round-robin.md`, rulings 276–292 (`_INDEX-w5-additions.md`). Engine rows PR (engine #50, released 9.1.0) and the rows bump (Task R, #1237, `9bbff1ce3a`) merged. **App PR A MERGED** (#1262, merge commit `260d95ca2e`, 2026-11-19; migration `V535__w5_table_waiting.sql`): everything in `apps/web`, `tools/matrix` and `scripts/` that needed no new engine API ("W5 app PR A status (2026-11-19)"); matrix truth run 44420793924 on `e12f43eaaa`: faults 0/0/0, complete, regressions 0. **App PR B built** (branch `feat/w5-round-robin-app-b`, 2026-11-21; engine `^10.0.1`; migration `V540__w5_qualification_frozen_cut.sql`): pool seating and results, unequal pools, `lateEntryFixtures`/`roundRobinLineKey` delegation, withdrawal-event counts, Adjust points, the cross-pool draw, the frozen best-Nth view, the per-format maximum entrants and the stress fixes ("W5 App B status (2026-11-21)"). **Owed:** PR B's truth run, e2e, whole-PR review and merge; the engine companion commit `docs(rules): W5 app PR A rows proved` (E Task 9); after the merge, engine 10.0.2 and E Task 10 / app Task 10 (the PR B rows' proofs; the `AWAITING_PROOF` deletions for PR A's rows shipped in PR B Task 0). `triple_rr` is deleted (ruling 287) |
 | W6 | Double elimination | **design in progress** (2026-11-23) — premises re-pinned on `276fff25d7` and engine 10.0.3 ("False premises found", W6 block); owner rulings 293–299; worktree `.claude/worktrees/w6-design`, branch `docs/format-matrix-w6-design`. Rulebook `rulebook-W6-double-elim.md` drafted (85 RB6 rows; S1–S6 applied as recommendations, sign-off owed). Design `docs/superpowers/specs/2026-11-23-format-matrix-w6-double-elim-design.md` drafted (engine 11.0.0, app PR A, app PR B; read, not driven). Prod census 2026-11-23: zero `double_elim` stages (23 stages: knockout 12, swiss 9, league 2). Design reviewed three times (60 findings, all fixed; now 1662 lines). **Plans written and reviewed 2026-11-23:** `docs/superpowers/plans/2026-11-23-w6-double-elim-engine.md` (10 tasks, release 11.0.0 on base 10.0.4; review Approved), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-a.md` (18 tasks, passes on 10.0.x; two review rounds, fixes applied), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-b.md` (20 tasks incl. 5b vacant title, after the bump; two review rounds, fixes applied). Plan reviews: `.superpowers/sdd/2026-11-23-w6-double-elim/` (git-ignored scratch: plan-review-engine, -app-a, -app-b) (main checkout). Each plan ends with the premises its writer found false on opening the code; the plans follow the code, and the design's matching lines are stale where they differ. Owner sign-off: ruling 306. Narrowed while planning: 306(d) holds only through the next decided result (no new auto-advance trigger); the reset setting has no Undo (flip it back; the reset must be placed again). Owed before build: the owner's pick of the reset control layout and the "Not needed" look (app B Task 2, R24). Docs pushed to main 2026-11-23; build not started. **App PR A open** (2026-11-30): branch `feat/w6-double-elim-app-a`, on `cb03490fcc`, no migration, no engine bump (installed 10.0.3); built and reviewed task by task, whole-PR review Ready (0 Critical). Added beyond the plan (applied recommendations, shown to the owner): Task 12b (Start, Update draw and the drift banner reconcile a double elimination), Task 14c (a void draw line reads "No match" to staff and is left out for the public), Task 14d (the Start refusal carries Update draw, one banner for a waiting newcomer, the stage kind named in every locale). Engine 11.0.0 and 11.1.0 were published meanwhile; app PR B waits on A's merge. "False premises found (W6)" below lists what the plan and the build found false. **App PR B built** (2026-12-02): draft PR #1346 carries PR B plus the double-elimination draw and the Final places card (owner: one PR); truth run 46908597459 judged 806 cases, 0 regressions; live model run on all 11 sports (one NEW red, a take-back after Complete, classified); see "W6 App B status" |
-| W7 | Americano, mexicano, ladder | **in progress** — engine 12.0.0 released (2026-12-04, engine #70 / #71); app PR A executing; design approved (2026-12-03, ruling 321) — design `docs/superpowers/specs/2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md`, rulebook `rulebook-W7-americano-mexicano-ladder.md` (signed), rulings 307–329 (323–329 from the W7a plans; 324 withdrawn by 329); premises re-pinned on `origin/main` 91b69f6960, engine ^11.2.0 ("W7 — premise re-pin"). Branch `docs/format-matrix-w7-design`. Shape (ruling 321(b)): W7a americano/mexicano (engine release → app PR A → app PR B), then W7b ladder (PR 1 rules + public page, PR 2 player self-serve). Still owns the 10 L1 cells C9 routed here (server + template refusal; re-record CI evidence). Plans: W7a engine (12 tasks, release 12.0.0 major), app PR A (18 tasks, V568), app PR B (writing), in `docs/superpowers/plans/2026-12-03-w7a-*`. **Next:** plan reviews, then execution. |
+| W7 | Americano, mexicano, ladder | **in progress** — engine 12.0.0 released (2026-12-04, engine #70 / #71); app PR A executing; design approved (2026-12-03, ruling 321) — design `docs/superpowers/specs/2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md`, rulebook `rulebook-W7-americano-mexicano-ladder.md` (signed), rulings 307–329 (323–329 from the W7a plans; 324 withdrawn by 329); premises re-pinned on `origin/main` 91b69f6960, engine ^11.2.0 ("W7 — premise re-pin"). Branch `docs/format-matrix-w7-design`. Shape (ruling 321(b)): W7a americano/mexicano (engine release → app PR A → app PR B), then W7b ladder (PR 1 rules + public page, PR 2 player self-serve). Still owns the 10 L1 cells C9 routed here (server + template refusal; re-record CI evidence). Plans: W7a engine (12 tasks, release 12.0.0 major), app PR A (18 tasks, V568), app PR B (writing), in `docs/superpowers/plans/2026-12-03-w7a-*`. **Next:** plan reviews, then execution. **Engine 12.0.0 RELEASED 2026-12-04** (engine PR #70, release PR #71; ruling 331; see "W7a engine 12.0.0 — released (2026-12-04)"); app PR B owns the bump. |
 | W8 | Scorer sheets (lane) | not started |
 | W9 | Operational [O] (lane) | not started |
 | W10 | Sweep lane: ST-G22 youth-name privacy FIRST, #878 browser Sentry, shadow invariants, #858 #853 #843 | not started |
@@ -2449,6 +2449,13 @@ Elsewhere the text is the controller's record.
      its four players marking who is absent. (5) **Win/Loss and team sports:** the americano/mexicano cards stay
      visible but disabled, with the reason and a help link. Ladder settings and ladder player screens are W7b's R24.
 
+331. **The engine's Downstream typecheck is a Known red until W7a app PR B** (2026-12-04, owner "Add Known red line", on
+     engine PR #70). Engine `AGENTS.md` "Known red" names the `Downstream (seazn-club/seazn.club@main on this PR's
+     snapshot)` job's `pnpm run typecheck` step. A merge or release may pass over ONLY `error TS2741` naming `timeCall` or
+     `timeCalled`, `error TS2353` naming `mode` on `AmericanoConfig`, and `error TS2724` naming `pairMexicanoRound` (22
+     sites on 2026-12-04). Any other error in that step, or any other step of the job, stops the merge. App PR B fixes
+     the 22 sites when it moves to 12.0.0, and owes deleting the line in the first engine PR after PR B merges.
+
 ## Recommendations (mine — not rulings)
 
 - A guard-only W0 before the real fixes — **declined** by ruling 3.
@@ -4667,6 +4674,102 @@ W7a app PR A truth run, 2026-12-03 (Task 1, driven on a prod server at HEAD 4da7
 - **Reproduced (the task runs as written):** D2 (a mexicano of 8 with round 1 decided offers only "Complete stage"; a second Generate over the usecase draws round 2), FX-G11 (a forfeited court 1 holds the next Generate at 0), the table/draw mismatch, C9 (football americano via `createStages` and a template, 6 fixtures), template chess refused only at Generate (`CHESS_INDIVIDUAL_ONLY`), denied org 402 `formats.advanced` first, trap 2 (`INVALID_EVENT` "win_loss mode requires winnerId or isDraw"), the round cap (third Generate 0), Add match 422 with no code, a plain abandon holding Complete (`STAGE_NOT_READY`), auto-progress completing a mexicano after round 1, and D1 for non-generic sports (a decided row scores 0 points on the leaderboard).
 - **Differs from the plan:** E1: Generate with 0 or 1 players answers `STAGE_NOT_READY "need at least 2 active entrants to generate"` (2-3 players: "americano needs at least 4 individual players"), never `created: 0`. A `finalized` fixture also holds the mexicano draw (`generators.ts:144` waits on `status !== "decided"`) and the leaderboard counts it while the draw's input does not. A `noResult:true` abandon is already settled (open 0, Complete succeeds); only a PLAIN abandon that decided nobody holds the stage. Generic has no `bestOf` stage rule (`UNKNOWN_RULE_KEY`); carrom, badminton, tabletennis and tennis accept `bestOf:1` and decide the row, but the leaderboard shows 0 points.
 - **Brief false premises:** `pnpm matrix:l3 -- --only americano` is refused (`UnknownFilter`; a cell is `row|sport`); boardgame is not planned (chess refusal). Matrix before: americano works on 10 sports; mexicano LIFECYCLE and R4 work, M1 (`stalled_rounds`) and F1 (everyone-drawn) are red on 10.
+
+**W7a engine plan, found false while planning** (checked against engine 94f57e0 / app 91b69f6960; the engine plan's
+"Premises found false while planning", numbered as there). Engine Task 0's re-pin found no new one, and confirmed 1, 3
+and 11.
+
+1. **A default (short) variant per sport** (§5.1, §5.10; RB7-S4 as drafted; 307, 308, 324): false. The division's sport
+   and variant are chosen before the format and stand; the stage's match-scope rules shorten the match (329). No offered
+   module has a one-game or one-set variant, and none is added. 2. (Merged into 1; `icf-single` withdrawn.)
+3. **Time (§5.4 "verify"):** only generic ends short of a target (`generic.ts:895`), and it has no target.
+4. **Major or minor is not free:** a new event an older phone refuses raises `FOLD_EPOCH`, which needs a major.
+5. **"Fewest byes play"** (RB7-B6 as drafted) broke B1; ruling 326 corrected it.
+6. **The draw seed:** the americano API took none (`americano.ts:10-14`).
+7. **RB7-E1/E2:** below 4 the engine returned rounds of byes (`:50,62`).
+8. **Exact "lookup tables"** are cyclic base rounds; Z_9 has none (Z3×Z3).
+9. **RB7-A5's exact maximum** is the reference's alone (R8); ruling 325.
+10. **X-DR-1** "where the sport allows" vs tennis never drawing (`nested/kernel.ts:2571`).
+11. **Two W6 patch changesets** were pending on main (12.0.0 consumed them).
+12. **`runAmericanoScenario`** (`scenarios.ts:443-487`) passes no seed.
+13. **First draft (plan review):** `draws-4` exists; `format-estimate.ts` is a mirror and `americano-loop.test.ts:1082`
+    a behaviour assertion, not callers; `tools/matrix/lib/scenarios/americano-loop.ts` was a missed caller; PF-1,
+    `settleApplies` and `matchEndFacts` did not see the first draft's Time.
+
+**W7a engine execution, found false** (engine Tasks 0–10 and PR #70 CI; the SDD ledger is local and git-ignored:
+`seazn.club.engine/.claude/worktrees/w7a-engine/.superpowers/sdd/2026-12-03-w7a-americano-mexicano-engine/progress.md`,
+with PR #70's body "Premises found false").
+
+- **Pre-flight F1–F19** (plan against spec; adopted, except F13, which ruling 322 overrode): X-AM-5 proved while its
+  `AWAITING_PROOF` entry stayed (F1); X-AM-1/2 proved at index level before the call existed (F2); the X-DR-1 amendment
+  was due in T1, before the behaviour (F4); declaring americano on the shared set kernel would have given volleyball a
+  points unit (F6); X-MX-4 said "seating boundary" where the interface reports every shared run (F7); `row_invalid` was
+  missing from the Interfaces block (F8); the 527-draw seed set double-counted, it is 515 (F16); non-integer rounds were
+  unrefused (F18); the fresh continuation past an exact table was unspecified (F19).
+- **"`AWAITING_PROOF` empty"** holds for W7a ids only: 37 W4 app-PR-A entries remain on main, and the map is shared (T0).
+- **A new `draws-5` Stryker leg:** a new leg fails `stryker-sizing` and `matrix-workflow` until CI measures it, so the
+  new scheduling files are homed in `draws-1`, marked "(W7a, not yet measured)" (T2). **"`americano-points.ts` needs no
+  Stryker edit":** true, but `competition-2` gained the testkit exclusion (testkits are excluded, T5/T7).
+- **T5's circle construction, previous-round retry and 60 attempts per round** were not needed: no test reds without
+  them (F9), and the near-full cells (25/6, 28/7, 29/7, 32/8) meet the bar from the search.
+- **T5: the court cost Σ O is not ruling 310's "most distinct opponents"**: it can prefer 8 repeated oppositions at Σ 8
+  over 6 at Σ 10. Now lexicographic (oppositions met before, then Σ meetings), with a named fixture red on `75bc9b1`.
+- **Design §5.2's literal A5 bound** (repeats ≤ max(0, 2c\*R − n(n−1)/2)) **vs ruling 325:** 11 cells exceed A5 at R = n
+  and are inside 325, which binds.
+- **T7: the staging failure "unknown event type generic:result"** is not the engine's: `americano-panel.tsx:177`
+  hard-codes `generic.result` for every sport (seen on tennis too; app PR B, RB7-S6).
+- **T7 first cut: tennis americano games read a match tie-break as 0** (`nestedGamesWon`) while the table credits it as 1
+  game: two readers of one rule. One reader now (`tableGamesOf`; design §10 call 31).
+- **T8: "`supportsDraws` unchanged" is not enough.** A time-called WIN threw `CONFIG_INVALID` in `decidedInFor` for all
+  five sports (no win-method table held `time_called`, C1), and a time-called DRAW threw in `standingsDelta` for
+  badminton, table tennis and tennis (C2). The app's `stage-inputs.ts:241/:250` calls both on every decided fixture, so
+  12.0.0 would have shipped a table crash. Fixed in `6c5670f`. **T8: `TimeCall` needed `entrants`** so `outcomeOf` names
+  the winner without the module (Interfaces amended).
+- **T9: there is no `src/index.ts`**: the package exports subpath barrels, so the public names were checked by a
+  barrel-export diff (24 added, 2 removed). **The Interfaces block's "SettleFacts gains an optional `timeCall`"**: the code
+  has `SettleFacts.timeCalled?: boolean` (block corrected).
+- **The generic-score finding (final review I1):** a generic Time over a running tally rendered "W — L" / "D — D" with
+  for/against 0–0 (`state.score` is null; the module never sees the Time); goldens `timed#90022` / `#90027` pinned the
+  wrong summary, and the test took its expected value from `m.summary`, the code under test. Fixed engine-side
+  (`930def7`, `deefd4f`; re-baseline `d861d7c`), asserting the literal headlines "4 — 4" / "9 — 4" from the script.
+- **The final fix's premise "a null score over a running tally is reachable only from a Time"**: false. A settle after a
+  replay-abandon of a running tally reaches it too. The fix is scoped to the `time_called` win and draw; the settle stays
+  0–0, as on main, and is pinned (`930def7` alone carries a settle regression that `deefd4f` fixes: the PR is the unit).
+- **PR #70 CI: the branch gate's scoped list missed `test/runtime-deps.test.ts`**: the sequence-model testkit imported
+  `fast-check` (a devDependency) outside the excluded dirs; moved under `src/scheduling/__tests__/` (`cd85167`).
+- **PR #70 CI: Downstream type-checks seazn.club MAIN against the PR's snapshot**, so a type-breaking major is red there
+  by construction (22 sites; ruling 331). And the job stops at typecheck: the app's match-rules contract tests and the
+  `tools/matrix` tests did NOT run against 12.0.0. App PR B owes them.
+
+### W7a engine 12.0.0 — released (2026-12-04)
+
+- **Release:** `@seazn-club/seazn-engine` **12.0.0** (major),
+  https://github.com/seazn-club/seazn.club.engine/releases/tag/v12.0.0 (tag `v12.0.0`; Release run 47317687222; the
+  GitHub Release carries the epoch report). Engine PR https://github.com/seazn-club/seazn.club.engine/pull/70 merged
+  as `b3bf4b2` (merge commit). Release PR #71 (`release/12.0.0`: 11.2.0 → 12.0.0, CHANGELOG, three changesets consumed:
+  W7a and the two W6 patches) merged as `e306ae4`. #71's shard 3/3 was red once on `test/fold-epoch-guard-cli.test.ts`
+  ("expected 41 to be 40"), a pre-existing probe that is flaky by construction (the rig's loose object can land in
+  `objects/17`), not W7a; the re-run was green. The app bump was not taken with the release: `FOLD_EPOCH` moved, so app
+  PR B owns it.
+- **`FOLD_EPOCH`:** badminton 2 → 3, carrom 4 → 5, generic 4 → 5, tabletennis 2 → 3, tennis 4 → 5. Football, cricket,
+  boardgame, volleyball, icehockey and hockey are unchanged. A capture client below a sport's new epoch is refused EVERY
+  scoring write in that sport (the 426 gate) until it updates.
+- **17 rule rows** in the engine's `rules/cross-sport.md`, all proved in PR #70, none awaiting proof:
+  - X-AM-1 exact whist for n ∈ {4,5,8,9,12,13,16,17,20,21,24} with enough courts; X-AM-2 every exact prefix repeat-free;
+    X-AM-3 otherwise ruling 325's bar, then fewest repeats; X-AM-4 the same inputs give the same draw; X-AM-5 the lowest
+    rotation sits, the spread never widens past max(before, 1); X-AM-6 refused below 4, above 32, courts < 1, rounds < 1;
+    X-AM-7 redraw from history; X-AM-8 one order (credit to one decimal, half-up, ranked as shown; diff; won; shared
+    place); X-AM-9 points from the sport's table entry (five sports); X-AM-10 no variant added or defaulted, any stage
+    rules summed; X-AM-11 Time called; X-AM-12 most distinct opponents (single-pair swaps, lexicographic cost).
+  - X-MX-1 round 1 by seed, else the draw seed; X-MX-2 fewest sit-outs sit, ties the lowest placed; X-MX-3 p1+p4 v p2+p3
+    and the fallback shapes, a cancelled court's partnerships never count; X-MX-4 shared runs the seed orders are
+    reported; X-MX-5 below 4 present, no draw.
+- **The X-DR-1 amendment** (rulings 312, 319): in an americano stage a level score at Time is a draw for every sport
+  with an americano points entry (X-AM-11); its citation gains 319 and its enforced-at gains `events.ts`.
+- **Hand-overs:** app PR A plan "Engine 12.0.0 hand-over"; app PR B plan "Hand-over from engine 12.0.0". Still owed
+  engine-side: the Stryker re-measure of `core-2`, `sports-nested-4`, `sports-other-3` and `draws-1` (and `competition-2`
+  for its new file) in the 01:00–06:00 window; the deletion of the Known red line (331) after PR B merges; and a later
+  engine docs PR (patch) appending PR B's proving paths to the X-AM/X-MX rows (the W6 T10 shape).
 
 ## Findings routed (W1b)
 

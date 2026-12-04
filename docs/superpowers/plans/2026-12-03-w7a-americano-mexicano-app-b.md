@@ -82,6 +82,8 @@ Reviewers may escalate. Server dispatches cite `mattpocock-skills:codebase-desig
 ## Engine contract this PR consumes — the engine plan's Interfaces block, VERBATIM (the engine plan wins on any difference)
 
 > Re-copied 2026-12-03 from the engine plan as final for ruling 329 (no variants; `AmericanoDecl` = `{ admits?; timed; pointsWon }`). **Task 0 Step 1 (5) re-copies it again from the merged engine plan, diffs it, and amends the tasks.**
+>
+> **Re-checked 2026-12-04 (engine Task 11), after the 12.0.0 release:** this block and its "must know" list equal the engine plan's, line for line (the controller's T2–T9 amendments are in both). Every public name in it matches the released CHANGELOG 12.0.0 (24 added, 2 removed). The block leaves out two released facts, both under "Hand-over from engine 12.0.0" below: `CoreEventType` / `CORE_EVENT_SCHEMAS` gain `core.time_called`, and its "Readers" list lacks the pad's two sites, which Task 2 already lists.
 
 App PR A consumes nothing here (^11.2.0); PR B consumes all of it. A task that changes a signature updates this
 block in the same commit.
@@ -256,6 +258,89 @@ export function americanoPairPoints(module: AnySportModule, state: unknown): { h
 - `mexicanoDoor`;
 - `drawNextMexicanoRound`, `GenerateOptions.requireNextRound`;
 - `refusePairFormat`.
+
+## Hand-over from engine 12.0.0 (engine Task 11, 2026-12-04)
+
+Engine **12.0.0** is released: https://github.com/seazn-club/seazn.club.engine/releases/tag/v12.0.0 (engine PR #70,
+merged `b3bf4b2`; release PR #71, merged `e306ae4`). `FOLD_EPOCH`: badminton 2 → 3, carrom 4 → 5, generic 4 → 5,
+tabletennis 2 → 3, tennis 4 → 5. Task 0's gate 2 can now be checked. The public names are those of the engine's
+`CHANGELOG.md` 12.0.0 section. Sources for this list: the engine SDD ledger and PR #70's body
+(`seazn.club.engine/.claude/worktrees/w7a-engine/.superpowers/sdd/2026-12-03-w7a-americano-mexicano-engine/`
+`progress.md` and `pr-body.md`, local and git-ignored), and the Downstream log of engine CI run 47306829451.
+
+**The 22 Downstream sites** (seazn.club main on 2026-12-04, type-checked against 12.0.0). Every one goes through
+`foldedFactsOf` (Task 2) and passes the fold's `timeCall` / `timeCalled`, **never `null`**: a `null` shows a timed match
+as live, and a loop without it forwards `core.finalize` after a Time to the module, which refuses it.
+- `TS2741`, `timeCall` / `timeCalled` required (17):
+  - product (12): `components/v2/scorepad/use-pad-pipeline.ts:1454` (`summaryOf`, the pad headline);
+    `components/v2/scorepad/v3/pad-host.tsx:1865` (`matchEndFacts`); `components/v2/scorepad/v3/skins/boardgame.tsx:262`;
+    `server/overlay/recent.ts:387, 417, 527, 537`; `server/public-site/public-player-matches.ts:192`;
+    `server/public-site/timeline.ts:762, 772`; `U/event-import.ts:330` (**not in Task 2's fold-facts list: add it**);
+    `U/withdrawal.ts:183`;
+  - tests (5): `components/v2/scorepad/v3/__tests__/w2e-ending-sanction.test.ts:473`;
+    `server/overlay/__tests__/gallery-snapshots.test.ts:231, 232`; `U/__tests__/withdrawal-decider-hold.test.ts:64`;
+    `U/__tests__/withdrawal-w2b.test.ts:1660`.
+- `TS2353`, `mode` gone from `AmericanoConfig` (4): `S/generators.ts:135`; `lib/__tests__/format-gallery.test.ts:207`;
+  `lib/division-builder/__tests__/format-estimate.test.ts:249`; `U/__tests__/format-max-entrants-doors.test.ts:158`.
+- `TS2724`, `pairMexicanoRound` removed (1): `S/generators.ts:9`.
+- That typecheck did not name Task 2's other sites (`module-client.ts`, `level-withdrawal.ts`, `room-snapshot.ts`,
+  `gallery-snapshots.ts`, `tools/matrix`, `tools/bench`). They stay in Task 2, and Task 0 Step 5 (c) greps; this list
+  is not the whole set.
+
+**Owed by PR B, routed from the engine:**
+- **Delete the engine's Known red line** (`AGENTS.md`, ruling 331) in the first engine PR after PR B merges.
+- **The contract tests never ran against 12.0.0.** The Downstream job stops at typecheck, so the app's match-rules
+  contract tests and the `tools/matrix` tests have not met 12.0.0. Task 2 Steps 6 and 9 run them (`VERIFY-MATRIX`
+  included), and the PR body reports them.
+- **`CoreEventType` / `CORE_EVENT_SCHEMAS` / `isCoreEventType` gain `core.time_called`** (CHANGELOG 12.0.0, not in the
+  block). An exhaustive switch over core event types must handle it (Task 2, "Per-core-type tables").
+- **`forfeitAdmission` takes `timeCalled` and answers `over`.** The console forfeit dialog must pass it, or it offers
+  forfeits the kernel refuses (T8).
+- **Badminton and table tennis best-of-1:** the one game is the deciding game and plays to `finalSetTo`. A stage that
+  shortens the set must write `setTo` AND `finalSetTo` (T7; Task 5, the stage-rules editor).
+- **A `pointsMap` without `"*"` on a timed stage** must be refused by the stage-rules editor: the set kernel's
+  `matchPoints` throws on a time-called win at a set score the map does not price (T8; every shipped map carries `"*"`).
+- **Carrom stage `gameTo` < 22** fails to parse unless `queenCapAt` is lowered too. The editor sets both, or refuses with
+  copy (T7).
+- **Carrom's Time headline reads "0 — 0"** inside game 1 (`carrom.ts:1031`: the headline counts games). The pad copy
+  leads with the detail on a time-called carrom match (final review).
+- **Undo-Time after `core.finalize`** is refused WRONG_PHASE ("cannot finalize an undecided fixture"). The pad hides
+  Undo-Time after finalize (T8).
+- **Straddle runs:** `splitByDrawSeed` reports a run straddling the sitter line even when rotation, not the seed, split
+  it. Label it "tied — order by draw", never "split by seed decided" (T6 controller ruling; Task 10's row label).
+- **`joinerSitOutBaseline(present)`:** `present` lists EVERY present player; there is no "absent = 0". The result is the
+  map's minimum, so a map missing players is off by up to 1 (T4).
+- **`redrawAmericano` history** holds only rounds before `fromRound` (`roundNo < fromRound`), played rounds only. The
+  engine does not check it, and a later round would be counted as played (final review).
+- **`sit_outs_invalid` → 500 internal** (the app builds the map; Task 2's table). **Map `duplicate_player` too**: Task
+  2's table has no row for it (T4). And `generators.ts:109` returns `[]` for 0 entrants, which contradicts RB7-E1 (T4;
+  Task 2's E1 test).
+- **`rankAmericano` / `compareAmericanoRows` do not refuse duplicate `playerId`s** (the draws do). Never pass duplicate
+  rows to the table.
+- **`americano-panel.tsx:177` hard-codes `generic.result` for every sport** (RB7-S6): the staging "unknown event type
+  generic:result", seen on tennis too. Task 5 opens the sport's own scorer; re-run on a generic division.
+- **Generic Time reads the tally.** Fixed engine-side (final review I1: `930def7`, `deefd4f`): a generic Time over a
+  tally shows and ranks that tally ("4 — 4"). Nothing to build; PR B's generic timed cases assert the tally.
+- **A time-called draw is not `DRAW_NOT_ALLOWED`** in a sport whose `supportsDraws` is false, and `standingsDelta` on the
+  declaring set and nested presets cannot tell a Time draw from a hand-built one. Keep refusing non-Time draws through
+  `supportsDraws` (Task 9).
+- **No `rounds` cap** in the engine (at most about 7 ms per round at n = 32). Bound it in the app if needed.
+- **Rollout:** the 426 gate refuses EVERY scoring write in the five sports from a capture client below the new epoch
+  (Task 2 Step 7; the capture hand-off).
+- **`americano-night`:** no default variant to set and nothing to seed (329). It keeps its tennis variant
+  (`doubles-noad-mtb10`) and carries the short match as stage rules (308 as amended by 329). Re-check 7 rounds in
+  25-minute slots on those rules (design §5.10, §10 call 30): Task 5's catalog test and Task 14's walkthrough.
+- **The app E2E each task names stays as written** (Tasks 2 and 5–10 in `w7-americano-app-b.spec.ts`, the mobile spec,
+  Task 14's walkthrough and sweep). The release changes none of them.
+- **T5's per-cell repeat log goes to the reference agent (Task 3):** engine
+  `.superpowers/sdd/2026-12-03-w7a-americano-mexicano-engine/task-5-report.md`, section "Values for the reference
+  agent: partner repeats at R = n, drawSeed 1" (format `c:T:repeats`; (28, 7) and (32, 8) are forced at R = n). Full
+  path: `/Users/ashokhein/github/seazn.club.engine/.claude/worktrees/w7a-engine/.superpowers/sdd/2026-12-03-w7a-americano-mexicano-engine/task-5-report.md`.
+  It is git-ignored scratch, so copy it into `$S` before that worktree is removed.
+- **Engine-side, not PR B's:** the Stryker legs `core-2`, `sports-nested-4`, `sports-other-3` and `draws-1` (and
+  `competition-2` for its new file) are re-measured in the 01:00–06:00 window into `stryker-measured.json`.
+- **Not this plan's:** a later engine docs PR (patch) appends PR B's proving paths to the X-AM/X-MX rows whose ids PR B's
+  test titles carry (the W6 T10 shape). Task 16 Step 3's "engine close-out" hands it over.
 
 ## Review Focus
 
