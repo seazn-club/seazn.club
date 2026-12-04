@@ -48,6 +48,7 @@ import { schedulePlayerStatsRefresh } from "../player-stats-refresh";
 import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
 import { validateStageProgression } from "../stage-seeding";
 import { fixtureHoldsStandingResultSql } from "../fixture-results-sql";
+import { americanoExpungedBeforePlaySql } from "../fixture-started-sql";
 import { matchName, refuseOwnFormatLoss } from "../fixture-override-guards";
 import { FORMAT_CHANGE_REFUSALS, type FormatChangePreview } from "@/lib/format-change";
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
@@ -480,11 +481,15 @@ async function insertStageBatch(
  *  of play, an abandonment with an outcome, an event no void took back, an event-less award, a report, a mark or a
  *  suspension; a generation-time bye and the F14 walkover are none). Fix round 1 (controller ruling I2): a board whose
  *  only events were all voided is no result, so the format opens again - unlike history's played set
- *  (`fixtureHasResultSql`), which keeps it. Scoped through the stages, the set the change replaces. */
+ *  (`fixtureHasResultSql`), which keeps it. Scoped through the stages, the set the change replaces.
+ *  W7a T6b [critical]: less an americano or mexicano match a withdrawal expunged before anyone played it
+ *  (`americanoExpungedBeforePlaySql`): its expunge is a ledger event that stands, yet nobody played, so a withdrawal before round 1
+ *  no longer locks the format; the change clears that match with the rest of the board, behind the confirm. */
 function formatResultSql(tx: Tx, divisionId: string) {
   return tx`
     select 1 from fixtures f join stages s on s.id = f.stage_id
      where s.division_id = ${divisionId} and ${fixtureHoldsStandingResultSql(tx)}
+       and not ${americanoExpungedBeforePlaySql(tx, "f")}
      limit 1`;
 }
 

@@ -6,7 +6,8 @@ import "server-only";
 //
 // "Round 1 starts" is THE started predicate every format reads (`fixtureStartedSql`: a result or any recorded evidence — a first event freezes
 // the match's cfg —, an online game, a live Match Day call, a decided line other than a bye) over ANY fixture of the stage, less a match a
-// withdrawal expunged before it was played (`expungedBeforePlaySql`): a withdrawal is not a start (R27).
+// withdrawal expunged before it was played (`americanoExpungedBeforePlaySql`, fixture-started-sql.ts - shared since T6b with the stage-rules
+// and division-format locks, and keeping a match an off-ledger record or a live call shows under way): a withdrawal is not a start (R27).
 //
 // The lock (the pattern of `usecases/stage-rules.ts` putStageRules): `division:` first (a Match Day call, Generate and the stage graph's
 // writers take it), then `division-config:` EXCLUSIVE, BEFORE the started read. The first event of a match takes `division-config:` SHARED
@@ -18,24 +19,8 @@ import { HttpError } from "@/lib/errors";
 import { americanoSettingsOf, americanoSettingsRefusal, refuseTimedUntilPrB, type AmericanoSettings } from "@/lib/americano-settings";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { PatchAmericanoStage } from "@/server/api-v1/schemas";
-import { fixtureStartedSql } from "../fixture-started-sql";
+import { americanoExpungedBeforePlaySql, fixtureStartedSql } from "../fixture-started-sql";
 import { fireStageRevalidate } from "./helpers";
-import type { Tx } from "./types";
-
-/** A match a WITHDRAWAL expunged before it was played (R27: a withdrawal does not lock the settings; only a start does). The americano
- *  withdrawal cascade voids the withdrawn player's unplayed matches through the scoring ledger, `core.abandon {expunge: true}` - an event, so
- *  `fixtureStartedSql`'s evidence arm reads the match as started although nobody played it. Excluded here by its shape: abandoned with no
- *  outcome, at least one expunge, and no event of any other kind (a match that was started and then expunged keeps its `core.start`, so it
- *  still locks). Only the cascade may write an expunge (`append-event.ts`, `writer !== "withdrawal_cascade"` is refused). */
-function expungedBeforePlaySql(tx: Tx, on: string) {
-  const f = tx(on);
-  const expunge = tx`(e.type = 'core.abandon' and e.payload -> 'expunge' = 'true'::jsonb)`;
-  return tx`(
-    ${f}.status = 'abandoned' and ${f}.outcome is null
-    and exists (select 1 from score_events e where e.fixture_id = ${f}.id and ${expunge})
-    and not exists (select 1 from score_events e where e.fixture_id = ${f}.id and not ${expunge})
-  )`;
-}
 
 export interface PatchAmericanoStageResult {
   stage_id: string;
@@ -61,7 +46,7 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
     refuseTimedUntilPrB(patch);
     const [started] = await tx`
       select 1 from fixtures f
-       where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${expungedBeforePlaySql(tx, "f")}
+       where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${americanoExpungedBeforePlaySql(tx, "f")}
        limit 1`;
     if (started !== undefined) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
 

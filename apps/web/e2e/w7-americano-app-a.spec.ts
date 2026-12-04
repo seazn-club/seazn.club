@@ -185,3 +185,66 @@ test.describe("W7a T6 settings", () => {
     expect(after.data!.config.byeCredit, "the setting that landed before the start stands").toBe("none");
   });
 });
+
+// T6b (owner ruling 2026-12-04): a withdrawal BEFORE round 1 expunges the leaver's unplayed matches through the scoring ledger, and that
+// must not lock the stage's rules, the division's format or the session settings - only a start does. Over the real routes: the
+// organiser's withdrawal (`POST /entrants/{id}/withdraw`, the cascade's route), then each door; then a real start through the scorer's events route,
+// and each door is locked as before. The open answers are the no-withdrawal ones: the rules save lands, and the Format change asks for its
+// confirm (FORMAT_CHANGE_CONFIRM, fixtures exist) instead of refusing (FORMAT_LOCKED).
+test.describe("W7a T6b withdrawal before round 1", () => {
+  test("a withdrawal before round 1 leaves an americano's rules, format and settings open; a start then locks them", async ({ request }) => {
+    const compId = await competition(request, "W7 T6b withdrawal");
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
+      name: "Padel",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    const players = [];
+    for (let i = 0; i < 8; i++) {
+      const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `T6b ${i + 1} ${TAG}`, consent: {} });
+      expect(p.status, JSON.stringify(p.error)).toBe(201);
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
+    }
+    const entrants = await apiJson<{ id: string }[]>(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", players);
+    expect(entrants.status, JSON.stringify(entrants.error)).toBe(201);
+    const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", americano());
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    const stageId = stage.data!.id;
+    const gen = await apiJson(request, `/api/v1/stages/${stageId}/generate`, "POST");
+    expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);
+    const started = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
+    expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
+
+    const withdrawn = await apiJson(request, `/api/v1/entrants/${entrants.data![0]!.id}/withdraw`, "POST");
+    expect(withdrawn.status, JSON.stringify(withdrawn.error)).toBeLessThan(300);
+    type Fx = { id: string; round_no: number; status: string };
+    const fixtures = async () => (await apiJson<Fx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
+    expect((await fixtures()).filter((f) => f.status === "abandoned").length, "premise: the withdrawal expunged the leaver's matches").toBeGreaterThan(0);
+
+    const rules = () => apiJson(request, `/api/v1/stages/${stageId}/rules`, "PUT", { rules: {} });
+    const format = () => apiJson(request, `/api/v1/divisions/${divisionId}/stages`, "PUT", [americano()]);
+    const settings = () => apiJson(request, `/api/v1/stages/${stageId}`, "PATCH", { byeCredit: "none" });
+    const codes = async () => {
+      const [r, f, s] = [await rules(), await format(), await settings()];
+      return { rules: [r.status, r.error?.code ?? null], format: [f.status, f.error?.code ?? null], settings: [s.status, s.error?.code ?? null] };
+    };
+    expect(await codes(), "open after a withdrawal before round 1").toEqual({
+      rules: [200, null],
+      format: [409, "FORMAT_CHANGE_CONFIRM"],
+      settings: [200, null],
+    });
+
+    // Round 1 starts: the scorer's first event on a round-1 match the withdrawal left standing.
+    const first = (await fixtures()).find((f) => f.round_no === 1 && f.status === "scheduled")!;
+    const start = await apiJson(request, `/api/v1/fixtures/${first.id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+    expect(start.status, JSON.stringify(start.error)).toBe(201);
+    expect(await codes(), "locked once round 1 starts").toEqual({
+      rules: [409, "STAGE_FORMAT_LOCKED"],
+      format: [409, "FORMAT_LOCKED"],
+      settings: [409, "AMERICANO_SETTINGS_LOCKED"],
+    });
+  });
+});

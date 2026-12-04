@@ -13,6 +13,7 @@ import { pointsKeysFor, sportTopKeys, type AnySportModule } from "@seazn/engine/
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { resolveModule } from "@/server/engine-db";
 import { playedSql } from "@/server/engine-db/format-standing";
+import { americanoExpungedBeforePlaySql } from "./fixture-started-sql";
 
 /**
  * Division config keys that are TABLE rules (Q3); every other key is match format (Q4). Derived from the engine's own
@@ -77,6 +78,12 @@ export const STAGE_POINTS_REPLACES: ReadonlySet<string> = new Set(["points", "po
  * scoped to the transaction's tenant (unscoped in a privileged transaction, never "none"). Over the board nothing is
  * opened, so the lock still waits for the first event there. PLAYED itself is unchanged: its other readers (the
  * per-match writer's fit, the award re-write) ask about play, not about the lock.
+ *
+ * W7a T6b [critical] (owner ruling 2026-12-04): LESS an americano or mexicano match a withdrawal expunged before anyone played it
+ * (`americanoExpungedBeforePlaySql`, fixture-started-sql.ts). The cascade voids it through the ledger, so PLAYED reads it as play,
+ * and a withdrawal before round 1 locked the stage's rules for good. Still monotonic: the exclusion only ever stops holding (a
+ * later event, report, mark, suspension, game or call on that match), never starts to, so a stage this reads as started stays so.
+ * Other kinds are untouched (a league's expunge still locks; T6b evidence, the controller's call).
  */
 export async function lockedStageIdsAmong(tx: Tx, stageIds: readonly string[]): Promise<Set<string>> {
   if (stageIds.length === 0) return new Set();
@@ -85,6 +92,7 @@ export async function lockedStageIdsAmong(tx: Tx, stageIds: readonly string[]): 
     select distinct f.stage_id from fixtures f
      where f.stage_id = any(${ids}::uuid[])
        and ${playedSql(tx, "f")}
+       and not ${americanoExpungedBeforePlaySql(tx, "f")}
     union
     select opened.stage_id from stage_ids_with_opened_round(${ids}::uuid[]) as opened(stage_id)`;
   return new Set(rows.map((r) => r.stage_id));
