@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import * as config from "../config";
 import { CF_ANALYTICS_MAX_WINDOW_DAYS } from "../../video/cf-analytics";
 import {
@@ -12,6 +13,46 @@ import {
   PHONE_SILENT_FLOOR_SECONDS, TUNABLE_NAMES, buildShaOf, liveRunnerIdentity, relayDriverMode, relayEnvironment, tunable,
 } from "../config";
 import { DEFAULT_DELAY_MS, resolveDelayMs } from "@/lib/overlay-delay";
+
+// The stream tick's cadence, read off the cron Worker's OWN declarations (never typed here): the deployed triggers (wrangler.json), whether
+// the env's work gate is on (its `GATE` var), the cadence an env falls back to when the gate cannot answer (schedule.ts
+// `LEGACY_FAST_EVERY_MIN`) and how far apart a gated firing's two passes run (run.ts `SECOND_PASS_AT_MS`). The Worker's source is imported
+// by a computed specifier, like the cron route tests do: apps/web typechecks inside the Fly image, where apps/cron-worker is absent.
+type WorkerWrangler = { env: Record<string, { triggers: { crons: string[] }; vars: Record<string, string> }> };
+const cronWorker = (file: string) => pathToFileURL(resolve(import.meta.dirname, "../../../../../cron-worker", file)).href;
+const tickWrangler = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../../cron-worker/wrangler.json"), "utf8")) as WorkerWrangler;
+const { JOBS: WORKER_JOBS, LEGACY_FAST_EVERY_MIN } = (await import(/* @vite-ignore */ cronWorker("src/schedule.ts"))) as {
+  JOBS: readonly { id: string; gate?: string; due: { kind: string } }[];
+  LEGACY_FAST_EVERY_MIN: Readonly<Record<string, number>>;
+};
+const { SECOND_PASS_AT_MS } = (await import(/* @vite-ignore */ cronWorker("src/run.ts"))) as { SECOND_PASS_AT_MS: number };
+// The period of a cron that fires every minute or every n minutes (`*` or `*` + `/n` in the minute field, every other field `*`); null for
+// any other (the hourly trigger, which fires on one fixed minute).
+const cronPeriodSeconds = (cron: string): number | null => {
+  const [minute, ...rest] = cron.trim().split(/\s+/);
+  if (rest.length !== 4 || rest.some((f) => f !== "*")) return null;
+  if (minute === "*") return 60;
+  const every = /^\*\/(\d+)$/.exec(minute!);
+  return every === null ? null : Number(every[1]) * 60;
+};
+/** What the stream tick can do in one deployed env: its fast trigger's period, whether the env's work gate is on, and from those the SLOWEST
+ *  and FASTEST gap between two runs of the tick. A gated env falls back, when the gate cannot answer (a 401, a 406, a timeout, no secret),
+ *  to the cadence its trigger had before the gate (`LEGACY_FAST_EVERY_MIN`: stg 5 min), so its slowest gap is that, not its 1-minute
+ *  trigger; and its tick runs a second pass `SECOND_PASS_AT_MS` into the firing, so its fastest gap is the shorter of that and the rest. */
+function tickCadence(env: string) {
+  const e = tickWrangler.env[env]!;
+  const fast = e.triggers.crons.map(cronPeriodSeconds).filter((p): p is number => p !== null);
+  expect(fast, `${env}: exactly one fast trigger`).toHaveLength(1);
+  const trigger = fast[0]!;
+  const row = WORKER_JOBS.find((j) => j.id === "stream-tick")!;
+  const gated = e.vars.GATE === "true" && row.gate === "stream-tick";
+  const secondPass = gated && row.due.kind === "every" ? SECOND_PASS_AT_MS / 1000 : null;
+  return {
+    env, trigger, gated,
+    slowest: gated ? Math.max(trigger, LEGACY_FAST_EVERY_MIN[env]! * 60) : trigger,
+    fastest: secondPass === null ? trigger : Math.min(secondPass, trigger - secondPass),
+  };
+}
 
 describe("buildShaOf (Da)", () => {
   it("a 40-hex tag → the sha; a deployment-… tag → null; unset → null", () => {
@@ -860,35 +901,25 @@ describe("REPLAY_EMBED_TOKEN_TTL_SECONDS (Task 21)", () => {
 
 // Phase 1 visual re-capture R2, review I1: the match page waits for a stopped session's recording as long as the REAL path takes, and
 // the slowest link on it is the stream tick's own period (the tick's Seazn pass locks the recording). The period is read back off the
-// Worker's deployed triggers, never typed here: a change to prod's or stg's cron moves this pin.
+// Worker's own declarations (`tickCadence` above), never typed here: a change to either env's cron, its GATE var, or the cadence it falls
+// back to when the gate cannot answer moves this pin. Both envs now fire every minute; stg's gate falls back to the 5-minute cadence its
+// trigger had before it, and THAT is the slowest the tick runs.
 describe("STREAM_TICK_PERIOD_SECONDS and SEAZN_RECORDING_LOCK_BY_SECONDS (review I1)", () => {
-  type Wrangler = { env: Record<string, { triggers: { crons: string[] } }> };
-  const wrangler = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../../cron-worker/wrangler.json"), "utf8")) as Wrangler;
-  // The period of a cron that fires every minute or every n minutes (`*` or `*` + `/n` in the minute field, every other field `*`); null for
-  // any other (the hourly trigger, which fires on one fixed minute).
-  const periodSeconds = (cron: string): number | null => {
-    const [minute, ...rest] = cron.trim().split(/\s+/);
-    if (rest.length !== 4 || rest.some((f) => f !== "*")) return null;
-    if (minute === "*") return 60;
-    const every = /^\*\/(\d+)$/.exec(minute!);
-    return every === null ? null : Number(every[1]) * 60;
-  };
-
   it("the cron reader itself: every minute, every n minutes, and the ones that are not a period", () => {
     const cases: [string, number | null][] = [["* * * * *", 60], ["*/5 * * * *", 300], ["*/10 * * * *", 600], ["17 * * * *", null], ["0 */2 * * *", null], ["*/5 * * *", null]];
-    for (const [cron, want] of cases) expect(periodSeconds(cron), cron).toBe(want);
+    for (const [cron, want] of cases) expect(cronPeriodSeconds(cron), cron).toBe(want);
     expect(cases.length, "cases checked").toBe(6);
   });
 
-  it("is the SLOWEST of the periods the Worker is deployed with: each env has exactly one fast trigger, and the constant is the larger", () => {
-    const periods = Object.entries(wrangler.env).map(([env, e]) => {
-      const fast = e.triggers.crons.map(periodSeconds).filter((p): p is number => p !== null);
-      expect(fast, `${env}: exactly one fast trigger`).toHaveLength(1);
-      return fast[0]!;
-    });
-    expect(periods.length, "anti-vacuity: both deployments were read").toBe(2);
-    expect(config.STREAM_TICK_PERIOD_SECONDS).toBe(Math.max(...periods));
-    for (const p of periods) expect(config.STREAM_TICK_PERIOD_SECONDS, "no deployment ticks slower than the constant").toBeGreaterThanOrEqual(p);
+  it("is the SLOWEST gap the stream tick can run at across the deployed envs: a gated env's fall-back cadence counts, not just its trigger", () => {
+    const cadences = Object.keys(tickWrangler.env).map(tickCadence);
+    expect(cadences.length, "anti-vacuity: both deployments were read").toBe(2);
+    expect(config.STREAM_TICK_PERIOD_SECONDS).toBe(Math.max(...cadences.map((c) => c.slowest)));
+    for (const c of cadences) expect(config.STREAM_TICK_PERIOD_SECONDS, `${c.env} never ticks slower than the constant`).toBeGreaterThanOrEqual(c.slowest);
+    // Read off the TRIGGERS alone the answer would be 60 (both envs fire every minute); the gate is what makes it 300 on stg.
+    const gated = cadences.filter((c) => c.gated);
+    expect(gated.length, "at least one deployed env has the gate on, or this reads the triggers alone").toBeGreaterThan(0);
+    for (const c of gated) expect(c.slowest, `${c.env}: the fall-back is never faster than the trigger`).toBeGreaterThanOrEqual(c.trigger);
   });
 
   it("the lock lands within the finalisation grace plus one whole tick period of the end: Cloudflare's own hold and a tick period both fit inside it", () => {
@@ -933,9 +964,6 @@ describe("T44 — relayInputBeat, the flag that asks the compositor for the came
 // T44 part 2 (the C2 review): the per-session sample cap protects the table from a runaway client, and must not cut a LEGITIMATE
 // session. Its inputs are declared, not typed into the cap.
 describe("T44 — SAMPLES_PER_SESSION_CAP holds a full session at the edge beat's fastest rate", () => {
-  type Wrangler = { env: Record<string, { triggers: { crons: string[] } }> };
-  const wrangler = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../../cron-worker/wrangler.json"), "utf8")) as Wrangler;
-
   it("the edge beat's least gap is the compositor's `phase_beat_gap_ms` = `resume_after_ms`, 1 000 ms (compositor crates/domain config.rs: \"one beat a second at most\"), and is under the cadence", () => {
     // Source of the 1 000: compositor crates/domain/src/config.rs ~L411-423, `Thresholds::phase_beat_gap_ms()` = `resume_after_ms`
     // ("1 000 ms today: one beat a second at most"), read at compositor origin/main 73c9c2ff. A literal pin: the compositor repo is not
@@ -944,17 +972,14 @@ describe("T44 — SAMPLES_PER_SESSION_CAP holds a full session at the edge beat'
     expect(config.RELAY_EDGE_BEAT_MIN_GAP_MS, "an edge beat comes before the cadence's").toBeLessThan(config.RELAY_HEARTBEAT_INTERVAL_MS);
   });
 
-  it("the fastest tick is the smallest period the Worker is deployed with (read off wrangler.json)", () => {
-    const every = (cron: string): number | null => {
-      const [minute, ...rest] = cron.trim().split(/\s+/);
-      if (rest.length !== 4 || rest.some((f) => f !== "*")) return null;
-      if (minute === "*") return 60;
-      const m = /^\*\/(\d+)$/.exec(minute!);
-      return m === null ? null : Number(m[1]) * 60;
-    };
-    const periods = Object.values(wrangler.env).flatMap((e) => e.triggers.crons.map(every).filter((p): p is number => p !== null));
-    expect(periods.length, "anti-vacuity: both deployments' fast triggers were read").toBe(2);
-    expect(config.STREAM_TICK_FASTEST_PERIOD_SECONDS).toBe(Math.min(...periods));
+  it("the fastest tick is the smallest gap the stream tick can run at across the deployed envs: a gated env's second pass, half a minute into the firing, counts (read off the Worker's own declarations)", () => {
+    const cadences = Object.keys(tickWrangler.env).map(tickCadence);
+    expect(cadences.length, "anti-vacuity: both deployments' fast triggers were read").toBe(2);
+    expect(config.STREAM_TICK_FASTEST_PERIOD_SECONDS).toBe(Math.min(...cadences.map((c) => c.fastest)));
+    for (const c of cadences) expect(config.STREAM_TICK_FASTEST_PERIOD_SECONDS, `${c.env} never ticks faster than the constant`).toBeLessThanOrEqual(c.fastest);
+    const gated = cadences.filter((c) => c.gated);
+    expect(gated.length, "at least one deployed env has the gate on, or this reads the triggers alone").toBeGreaterThan(0);
+    for (const c of gated) expect(c.fastest, `${c.env}: a second pass makes the tick run faster than its trigger`).toBeLessThan(c.trigger);
   });
 
   it("the cap holds every sample of a session that runs its hard cap with a beat at the least gap the whole time, plus a poll at every fastest tick, with headroom; and it is not the old 8 000", () => {
@@ -962,7 +987,7 @@ describe("T44 — SAMPLES_PER_SESSION_CAP holds a full session at the edge beat'
     const beats = (config.MAX_DURATION_MINUTES * 60 * 1000) / config.RELAY_EDGE_BEAT_MIN_GAP_MS;
     expect(beats, "3 h at one beat a second").toBe(10_800);
     const polls = (config.MAX_DURATION_MINUTES * 60) / config.STREAM_TICK_FASTEST_PERIOD_SECONDS;
-    expect(polls, "3 h at one poll a minute").toBe(180);
+    expect(polls, "3 h at one poll every half minute (a gated env's two passes)").toBe(360);
     expect(config.SAMPLES_PER_SESSION_CAP, "every beat and poll fits").toBeGreaterThanOrEqual(beats + polls);
     expect(config.SAMPLES_PER_SESSION_CAP, "headroom beyond them: a webhook notification, a boot beat, an ending's last beats").toBeGreaterThan(beats + polls);
     expect(config.SAMPLES_PER_SESSION_CAP, "headroom is bounded: a runaway client at 100 ms (180 000 rows) is still cut at a tenth of that").toBeLessThan(18_000);

@@ -53,7 +53,7 @@ describe("worker.scheduled", () => {
     expect(net.lines.filter((l) => l.event === "job").map((l) => l.scheduledTime)).toEqual(Array(HOURLY_PATHS.length).fill("2026-09-29T14:17:00.000Z"));
   });
 
-  it("the env decides the fast trigger: stg's */5 slot runs the four fast rows; prod's minute trigger runs the stream tick, the pre-mint pass and the outbox every minute and external-play only on a multiple of five", async () => {
+  it("the minute trigger runs the four fast rows on a multiple of five and the stream tick, the pre-mint pass and the outbox on any other minute, on stg (gate off here: no GATE var) and prod alike; the retired */5 is unknown to both", async () => {
     const prodEnv: Env = { ...env, ENV_NAME: "prod", BASE_URL: "https://seazn.club" };
     const HOUR = Date.parse("2026-09-28T08:00:00Z");
     const FAST = ["/api/cron/stream-tick", "/api/cron/external-play", "/api/cron/email-outbox", "/api/cron/external-play-premint"];
@@ -77,13 +77,21 @@ describe("worker.scheduled", () => {
       "/api/cron/email-outbox",
       "/api/cron/external-play-premint",
     ]);
-    // The pair: a trigger the env does not use runs nothing.
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    const wrong = stubNetwork(0);
-    await worker.scheduled!(controller(FAST_TRIGGER.stg, HOUR), prodEnv);
-    expect(wrong.done).toEqual([]);
-    expect(wrong.lines).toEqual([expect.objectContaining({ event: "unknown-trigger", cron: FAST_TRIGGER.stg, env: "prod" })]);
+
+    const stgOther = stubNetwork(0);
+    await worker.scheduled!(controller(FAST_TRIGGER.stg, HOUR + (FIVE_MINUTES + 1) * 60_000), env);
+    expect(stgOther.done, "stg, any other minute").toEqual(["/api/cron/stream-tick", "/api/cron/email-outbox", "/api/cron/external-play-premint"]);
+    // The pair: the retired 5-minute trigger is a trigger no row names, in either env.
+    for (const [name, e] of [["stg", env], ["prod", prodEnv]] as const) {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      const wrong = stubNetwork(0);
+      await worker.scheduled!(controller("*/5 * * * *", HOUR), e);
+      expect(wrong.done, name).toEqual([]);
+      expect(wrong.lines, name).toEqual([expect.objectContaining({ event: "unknown-trigger", cron: "*/5 * * * *", env: name })]);
+    }
   });
 
   it("an unknown trigger is refused by name and calls nothing", async () => {

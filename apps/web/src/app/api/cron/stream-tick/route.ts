@@ -104,7 +104,10 @@ async function moveReplays(deps: SessionDeps, budgetMs: number): Promise<SeaznRe
   }
 }
 
-/** POST /api/cron/stream-tick — EVERY FAST FIRING (prod: every minute; stg: every 5 minutes, owner Q1 = b). Three passes, in this order:
+/** POST /api/cron/stream-tick — EVERY FAST FIRING, and a second time half a minute into it where the env's work gate is on. The fast trigger
+ *  fires every minute on both envs; prod's gate is off (one run a minute) and stg's is on (the database's `cron_gate()` says whether there is
+ *  anything to tick, so an idle stg never wakes the machine; a gate that cannot answer falls back to every 5th minute, the cadence stg had
+ *  before it). Three passes, in this order:
  *  1. YouTube Connect T15 (spec §6.7): the end step (`endDueBroadcasts`) ends the YouTube broadcasts whose end is due. It runs FIRST
  *     and on a relay-disabled deployment too — a broadcast is YouTube's to end whether or not this deployment still has a relay.
  *  2. Capture QR v2 §6.11 (W22): `tickOpenSessions` ticks every open stream session, so a phone that dies with no panel open is

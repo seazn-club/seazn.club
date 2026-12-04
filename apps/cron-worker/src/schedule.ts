@@ -9,6 +9,8 @@
  * changes (R4).
  * Spec: docs/superpowers/specs/2026-09-28-cloudflare-cron-triggers-design.md §4, §13.
  */
+import type { GateKey } from "./gate";
+
 export type Due =
   | { kind: "every" } // every firing of the row's own trigger
   | { kind: "minuteMod"; every: number } // firings whose SCHEDULED minute is a multiple of `every` (a slower job on a faster trigger)
@@ -36,30 +38,36 @@ export interface Job {
    * `degraded`: never ok, and one Sentry error event.
    */
   failureCounts?: readonly string[];
+  /**
+   * The work gate (gate.ts): when the env has the gate on (`GATE` = "true"), a SCHEDULED firing calls this route only when the
+   * database function `cron_gate()` answers TRUE for this key. The key is the row's own id (test/schedule.test.ts pins that), and
+   * the function's answer carries exactly one key per gated row. Absent = never gated. Only the FAST rows carry one. A manual run
+   * (`POST /run`) is never gated.
+   */
+  gate?: GateKey;
 }
 
 /** The hourly trigger. Daily and weekly rows hang off it, and it alone runs the inactive probe. */
 export const TRIGGER_CRON = "17 * * * *";
 
-/** Capture QR v2 §6.11 (W22): stream-tick's own trigger. With the hourly one, 2 per env, 4 of the Free plan's 5.
- *  The external-play sweep (chess in-page design §4) shares it: same cadence, no new trigger. Since the email outbox
- *  (owner ruling 2026-10-20) it is STG's fast trigger; prod's is `MINUTE_CRON`. The stream tick runs on EVERY firing of
- *  its env's fast trigger (YouTube Connect T15), so on stg it is still every 5 minutes. */
-export const STREAM_TICK_CRON = "*/5 * * * *";
-
-/** Every minute. Prod's one fast trigger: it REPLACES `*\/5` there (still 2 triggers per env, 4 of the Free plan's 5),
- *  so the stream tick, the pre-mint pass and the email outbox's worker run every minute on prod, and the one 5-minute job left (the
- *  external-play sweep) rides it on its `minuteMod` firings. */
+/** Every minute: the ONE fast trigger of BOTH envs (still 2 triggers per env, 4 of the Free plan's 5). The stream tick, the
+ *  external-play sweep (on its `minuteMod` firings), the pre-mint pass and the email outbox's worker ride it. On prod every firing
+ *  calls the app, as before. On stg (owner decision 2026-12-02, replacing the 2026-10-27 `*\/5` ruling) a firing calls the app
+ *  only for a job whose work gate is open (gate.ts), so a minute trigger no longer keeps `min_machines_running = 0` awake all day. */
 export const MINUTE_CRON = "* * * * *";
 
-/** The 5-minute job's period, in minutes: the external-play sweep's `minuteMod` on a faster trigger, and the cadence stg's
- *  `*\/5` fires at. */
+/** The 5-minute job's period, in minutes: the external-play sweep's `minuteMod` on a faster trigger, and the cadence stg's fast
+ *  rows had before the work gate (`LEGACY_FAST_EVERY_MIN`). */
 export const FIVE_MINUTES = 5;
 
-/** The ONE fast trigger per env. Prod's replaces `*\/5`; stg keeps it (stg is `min_machines_running = 0`, and a minute
- *  trigger would keep it awake all day), so the outbox and the stream tick run there on the existing 5-minute tick and add
- *  no wake-up. A broadcast's end on stg can therefore land up to 5 minutes late (owner, YouTube Connect Q1 = b, 2026-10-27). */
-export const FAST_TRIGGER: Readonly<Record<EnvName, string>> = { prod: MINUTE_CRON, stg: STREAM_TICK_CRON };
+/** The ONE fast trigger per env. Both are the minute trigger now; kept per env so a future env can differ (the drift test pins
+ *  each env's wrangler.json against it). */
+export const FAST_TRIGGER: Readonly<Record<EnvName, string>> = { prod: MINUTE_CRON, stg: MINUTE_CRON };
+
+/** The cadence, in minutes, a gated FAST row keeps when its gate cannot answer (run.ts): the cadence the env's fast trigger had
+ *  BEFORE the gate. stg's was `*\/5` (a minute trigger there would have kept the machine awake all day), prod's was every minute.
+ *  A gate that is down (or not configured yet) therefore never makes stg fire more often than it did. */
+export const LEGACY_FAST_EVERY_MIN: Readonly<Record<EnvName, number>> = { prod: 1, stg: FIVE_MINUTES };
 
 export const JOBS: readonly Job[] = [
   { id: "registrations", path: "/api/cron/registrations", trigger: TRIGGER_CRON, due: { kind: "every" }, retry: true, manual: true },
@@ -157,8 +165,8 @@ export const JOBS: readonly Job[] = [
   // Capture QR v2 T7b (§6.11, W22): ticks every open stream session so a phone that dies with no panel open is
   // still ended (ask 10, W19). YouTube Connect T15 (spec §6.7): the same firing first ENDS the YouTube broadcasts that
   // are due (the route runs the end step before the session pass), so this row is due on EVERY firing of the env's fast
-  // trigger: every minute on prod, every 5 minutes on stg (owner Q1 = b: a minute trigger would keep stg awake all day,
-  // so there a broadcast's end can land up to 5 minutes late). Never retried: its next firing, a minute (stg: 5) later,
+  // trigger: every minute on both envs, and on stg only while its work gate is open (gate.ts; owner 2026-12-02, replacing
+  // the Q1 = b `*/5` ruling: an idle stg is not woken, and a broadcast's end is not up to 5 minutes late). Never retried: its next firing, a minute (stg: 5) later,
   // IS the retry, and a re-send could overlap a pass still running server-side. `failed` counts sessions whose tick
   // threw; `youtube.failed` counts broadcasts whose end failed this pass (they back off and are retried); `seazn.failed`
   // (Seazn-hosted Task 13) counts recordings whose lock threw, or 1 when the whole Seazn pass did. `deferred` (a budget ran
@@ -172,6 +180,9 @@ export const JOBS: readonly Job[] = [
     retry: false,
     manual: true,
     failureCounts: ["data.failed", "data.youtube.failed", "data.seazn.failed"],
+    // Gate (owner 2026-12-02): the route's four passes (the YouTube end step, the open sessions, the Seazn recording lock and
+    // replay discovery, the replay mover) each have an arm in `cron_gate()`; the key is true when ANY of them can have work.
+    gate: "stream-tick",
   },
   // Chess in-page board design §4: "The 5-minute cron … is NOT optional". One pass of the external-play sweep: the
   // deadline no-show, the mint retry after a 429, meeting teardown, the reconcile of every game on file, camera evidence
@@ -189,9 +200,10 @@ export const JOBS: readonly Job[] = [
     retry: false,
     manual: true,
     failureCounts: ["data.failed", "data.skipped"],
+    gate: "external-play",
   },
   // Email outbox, phase 1 (spec 2026-10-19-email-outbox-design.md, "The retry worker"): one tick of the retry worker, on
-  // EVERY firing of the env's fast trigger: every minute on prod, every 5 minutes on stg (owner ruling 2026-10-20). Never
+  // EVERY firing of the env's fast trigger: every minute on both envs, on stg only while its work gate is open (owner 2026-12-02). Never
   // retried: the next firing IS the retry, and skip-locked claims plus the lease make an overlapping re-send safe.
   // `failed` counts rows whose attempt threw in our own code, and a tick that could not run at all (the database role
   // cannot write the outbox); `deferred` (rows still due when the batch or the budget ran out) is not a failure, because
@@ -204,6 +216,7 @@ export const JOBS: readonly Job[] = [
     retry: false,
     manual: true,
     failureCounts: ["data.failed"],
+    gate: "email-outbox",
   },
   // Check-in capacity spec 2026-11-05 §11, plan 2 Task 5 + Task 8: the pre-mint pass. It makes the video rooms of every board of an
   // unopened round BEFORE its check-in window opens, a vendor call a second, so a player's first claim finds its room waiting
@@ -228,6 +241,7 @@ export const JOBS: readonly Job[] = [
     retry: false,
     manual: true,
     failureCounts: ["data.failed", "data.skipped"],
+    gate: "external-play-premint",
   },
 ];
 

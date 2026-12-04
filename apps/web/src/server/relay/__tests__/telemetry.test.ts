@@ -93,7 +93,7 @@ describe.skipIf(!HAS_DB)("telemetry — the writers", () => {
     const { sid } = await session();
     const beats = (MAX_DURATION_MINUTES * 60 * 1000) / RELAY_EDGE_BEAT_MIN_GAP_MS;
     const polls = (MAX_DURATION_MINUTES * 60) / STREAM_TICK_FASTEST_PERIOD_SECONDS;
-    expect(beats + polls, "premise: the brief's 10 800 beats and the 180 polls").toBe(10_980);
+    expect(beats + polls, "premise: the brief's 10 800 beats and the 360 polls (a gated env's tick runs twice a minute)").toBe(11_160);
     await sql`insert into fixture_stream_samples (session_id, source) select ${sid}, 'heartbeat' from generate_series(1, ${beats})`;
     await sql`insert into fixture_stream_samples (session_id, source) select ${sid}, 'poll' from generate_series(1, ${polls})`;
     expect(await recordSample(sql, { sessionId: sid, source: "heartbeat" }), "the beat after a full session's worth").toBe("written");

@@ -40,10 +40,14 @@ export const FINALISATION_PROCESSING_SLACK_SECONDS = 120;
  *  passthrough phones prefer SRT), so the allowance is a cautious one for it too. Usage is read live at every admission and at
  *  the sweep, so there is no polling gap to cover, and the camera (A) stays reserved after this window regardless. */
 export const FINALISATION_GRACE_SECONDS = INGEST_TIMEOUT_SECONDS + HOLD_SLACK_SECONDS + FINALISATION_PROCESSING_SLACK_SECONDS;
-/** The SLOWEST period of the stream tick, in seconds: the cron Worker's fast trigger fires every minute on prod and every 5 minutes on
- *  stg (apps/cron-worker/wrangler.json; stg stays on the 5-minute trigger so it can sleep, owner Q1 = b). The tick's Seazn pass is what
- *  LOCKS a finished recording, at its first firing after Cloudflare finishes it, so on the slowest deployment a recording waits up to
- *  this long for its lock. config.test.ts reads it back off wrangler.json, so a change to either trigger moves that pin. */
+/** The SLOWEST gap between two runs of the stream tick, in seconds. The cron Worker's fast trigger now fires every minute on BOTH envs
+ *  (apps/cron-worker/wrangler.json), but stg's tick is gated by the database (`cron_gate()`, V570) so the Fly machine can sleep, and a gate
+ *  that cannot answer (a 401, a 406 for a schema not yet exposed, a timeout, no secret) falls back to the cadence stg's trigger had before
+ *  the gate: every 5 minutes (`LEGACY_FAST_EVERY_MIN.stg` in the Worker's schedule.ts). So stg's slowest gap is 5 minutes, not its trigger's
+ *  1. A healthy gate only ever runs the tick sooner (every minute while it is open, and a second pass half a minute later), and a closed gate
+ *  means no recording is waiting. The tick's Seazn pass is what LOCKS a finished recording, at its first run after Cloudflare finishes it,
+ *  so on the slowest deployment a recording waits up to this long for its lock. config.test.ts derives it from the Worker's own
+ *  declarations (the triggers, each env's GATE var, `LEGACY_FAST_EVERY_MIN`), so a change to any of them moves that pin. */
 export const STREAM_TICK_PERIOD_SECONDS = 5 * 60;
 /** The latest, counted from a Seazn session's END, that its recording can be locked and so offered to a viewer (Phase 1 visual
  *  re-capture R2, review I1): Cloudflare finishes it within `FINALISATION_GRACE_SECONDS`, and the first tick firing after that locks it,
@@ -685,12 +689,15 @@ export const MAX_OUTPUTS_PER_INPUT = 5;
  *  compositor crates/domain/src/config.rs `Thresholds::phase_beat_gap_ms`, read at origin/main 73c9c2ff). Defined here and pinned in
  *  config.test.ts to that figure; a compositor change to the gap is a change here, which moves `SAMPLES_PER_SESSION_CAP` with it. */
 export const RELAY_EDGE_BEAT_MIN_GAP_MS = 1_000;
-/** T44 part 2: the FASTEST period of the stream tick, in seconds (prod's cron fires every minute; stg's every five, so
- *  `STREAM_TICK_PERIOD_SECONDS` above is the slowest). The tick writes one `poll` sample per live session per firing, so this is the
- *  densest the polls come. config.test.ts reads it back off apps/cron-worker/wrangler.json. */
-export const STREAM_TICK_FASTEST_PERIOD_SECONDS = 60;
+/** T44 part 2: the FASTEST gap between two runs of the stream tick, in seconds (`STREAM_TICK_PERIOD_SECONDS` above is the slowest). A
+ *  firing of a gated env runs the tick twice: once at the firing and once half a minute later (the Worker's `SECOND_PASS_AT_MS`, 30 s),
+ *  and the second pass is 30 s from the next firing too, so a minute trigger gives a run every 30 s while the gate is open. (Prod's gate
+ *  is off, so it ticks once a minute; stg's, on, ticks twice.) The tick writes one `poll` sample per live session per run, so this is the
+ *  densest the polls come. config.test.ts derives it from the Worker's own declarations (the triggers, each env's GATE var,
+ *  `SECOND_PASS_AT_MS`). */
+export const STREAM_TICK_FASTEST_PERIOD_SECONDS = 30;
 /** T44 part 2: the room kept above a session's worst-case samples for what the two rates do not count: a webhook notification, a
- *  boot beat, the last beats of an ending, a session that outlives its nominal hard cap by its grace. A quarter, which is 2 745
+ *  boot beat, the last beats of an ending, a session that outlives its nominal hard cap by its grace. A quarter, which is 2 790
  *  rows at the figures below. */
 const SAMPLES_HEADROOM = 1.25;
 
@@ -701,13 +708,14 @@ const SAMPLES_HEADROOM = 1.25;
  *  DERIVED, never a literal (T44 part 2; the old 8 000 assumed a beat and a poll per 5 s, 4,320 rows, and lost the last ~45 min of a
  *  session whose edge beats came at the compositor's least gap): the worst session runs the hard cap (`MAX_DURATION_MINUTES`, 3 h) with
  *  a beat at every `RELAY_EDGE_BEAT_MIN_GAP_MS` (10,800 rows; the 5 s cadence beats are subsumed, an edge beat restarts the gap) and a
- *  poll at every `STREAM_TICK_FASTEST_PERIOD_SECONDS` (180 rows), times `SAMPLES_HEADROOM`: 13,725.
+ *  poll at every `STREAM_TICK_FASTEST_PERIOD_SECONDS` (360 rows), times `SAMPLES_HEADROOM`: 13,950.
  *
- *  What the new number COSTS: a session that hits it holds 13,725 rows instead of 8,000 (+5,725, +72%): a full beat's row measures about
- *  920 bytes (pg_column_size of its columns with the 784-byte raw of heartbeat-full plus the camera's six), so about 12.6 MB at the new
+ *  What the new number COSTS: a session that hits it holds 13,950 rows instead of 8,000 (+5,950, +74%): a full beat's row measures about
+ *  920 bytes (pg_column_size of its columns with the 784-byte raw of heartbeat-full plus the camera's six), so about 12.8 MB at the new
  *  cap against 7.4 MB at the old, for the rare session that fills it, kept 90 days (`SAMPLE_RETENTION_DAYS`) and summarised once at the end. An ordinary session is untouched: a
- *  beat per 5 s cadence for 3 h is 2,160 rows, a fifth of the cap. The runaway ceiling is 13,725 rows instead of 180,000 (a 100 ms loop
- *  for 3 h), so the guard against a loop is as good as it was. */
+ *  beat per 5 s cadence for 3 h is 2,160 rows, about a sixth of the cap. The runaway ceiling is 13,950 rows instead of 180,000 (a 100 ms loop
+ *  for 3 h), so the guard against a loop is as good as it was. (The tick's second pass, V570's gate, doubled the polls from 180 to 360 and
+ *  moved the cap from 13,725 by 225 rows.) */
 export const SAMPLES_PER_SESSION_CAP = Math.ceil(
   (Math.ceil((MAX_DURATION_MINUTES * 60 * 1000) / RELAY_EDGE_BEAT_MIN_GAP_MS) + Math.ceil((MAX_DURATION_MINUTES * 60) / STREAM_TICK_FASTEST_PERIOD_SECONDS)) * SAMPLES_HEADROOM,
 );

@@ -238,16 +238,20 @@ describe("runDue: the R4 trigger seam", () => {
     }
   });
 
-  it("an env answers only to its own fast trigger: stg's */5 is unknown to prod, and prod's minute trigger to stg", async () => {
-    for (const [name, trigger, e] of [
-      ["prod", FAST_STG, env()],
-      ["stg", FAST_PROD, stgEnv()],
+  it("neither env answers to the retired */5 (owner 2026-12-02: stg's fast trigger is the minute one too), and both fast triggers are the minute trigger", async () => {
+    expect(FAST_STG).toBe(FAST_PROD);
+    let checked = 0;
+    for (const [name, e] of [
+      ["prod", env()],
+      ["stg", stgEnv()],
     ] as const) {
       const h = harness();
-      expect(await runDue(MONDAY_0805, trigger, e, h.deps), name).toEqual([]);
+      expect(await runDue(MONDAY_0805, "*/5 * * * *", e, h.deps), name).toEqual([]);
       expect(h.calls, name).toEqual([]);
-      expect(h.lines, name).toEqual([expect.objectContaining({ event: "unknown-trigger", cron: trigger, env: name })]);
+      expect(h.lines, name).toEqual([expect.objectContaining({ event: "unknown-trigger", cron: "*/5 * * * *", env: name })]);
+      checked++;
     }
+    expect(checked).toBe(2);
   });
 
   it("prod's minute trigger at a minute that is not a multiple of FIVE_MINUTES runs the stream tick, the pre-mint pass and the outbox — and NOT external-play (T15: the tick joined the outbox here)", async () => {
@@ -275,16 +279,16 @@ describe("runDue: the R4 trigger seam", () => {
     expect(per("/api/cron/external-play")).toBe(60 / FIVE_MINUTES);
   });
 
-  it("one stg hour of */5 firings posts all four fast rows 12 times each — stg's cadence is unchanged by T15 (owner Q1 = b)", async () => {
+  it("one stg hour of minute firings with the gate OFF (no GATE var) posts exactly what prod does: no gate call, no second pass, no behaviour change", async () => {
     const h = harness();
     const HOUR = Date.parse("2026-09-28T08:00:00Z");
     let firings = 0;
-    for (let m = 0; m < 60; m += 5, firings++) await runDue(new Date(HOUR + m * 60_000), FAST_STG, stgEnv(), h.deps);
-    expect(firings).toBe(12);
+    for (let m = 0; m < 60; m++, firings++) await runDue(new Date(HOUR + m * 60_000), FAST_STG, stgEnv(), h.deps);
+    expect(firings).toBe(60);
     const per = (path: string) => h.posts().filter((u) => u.endsWith(path)).length;
-    for (const path of ["/api/cron/stream-tick", "/api/cron/external-play-premint", "/api/cron/external-play", "/api/cron/email-outbox"]) {
-      expect(per(path), path).toBe(12);
-    }
+    for (const path of ["/api/cron/stream-tick", "/api/cron/external-play-premint", "/api/cron/email-outbox"]) expect(per(path), path).toBe(60);
+    expect(per("/api/cron/external-play")).toBe(60 / FIVE_MINUTES);
+    expect(h.calls.filter((c) => c.url.includes("/rest/v1/")), "no gate call when the gate is off").toEqual([]);
   });
 
   it("an env name the table does not know is refused by name, before any call (a misnamed ENV_NAME is a loud failure, not a silent no-op)", async () => {
