@@ -54,7 +54,9 @@ import { NAME_MAX_CHARS } from "../src/components/overlay/designs/shared/names";
 //                           (#987 confirm pass N2 / M6)
 //   4e. match timer         R25 (per-sport overlay T1 Step 9a): the timer sits whole in the bug header beside the
 //                           longest period label each locale writes — every locale × every non-clock sport the
-//                           legacy bug draws, an `h:mm:ss` reading through the real timer (`?elapsed=`)
+//                           legacy bug draws, an `h:mm:ss` reading through the real timer (`?elapsed=`); and, for the
+//                           set design, the unit over the timer in the orange cell (`st-head` / `st-head-2`), neither
+//                           row cut and the cell inside the declared safe area
 //   9. sponsor slots        R4 S7 (spec 2026-10-27 §3.5): every sport × slot its design declares draws the
 //                           real planner's card in that declared slot — clear of the scorebug's declared box, ≥ 150 px
 //                           off the floor, every text ≥ 30 px, nothing overflowing the card, the 43-character name
@@ -2336,6 +2338,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
       const pub = JSON.parse(readFileSync(new URL(`../src/dictionaries/${locale}/public.json`, import.meta.url), "utf8")) as Record<string, string>;
       // The period labels this locale's producer writes (`overlay-model.ts` `sportPeriodLine`: the set or game number),
       // every one-digit number — the browser measures them and keeps the widest. Never a string typed here.
+      expect(pub["overlay.header.notStarted"], `${locale}: overlay.header.notStarted`).toBeTruthy();
       const candidates = ["overlay.header.set", "overlay.header.game"].flatMap((k) => {
         const template = pub[k];
         expect(template, `${locale}: ${k}`).toBeTruthy();
@@ -2390,41 +2393,70 @@ test.describe("the staff overlay gallery (R2007)", () => {
       }
       stressed += read.stressed;
       misfit.push(...read.misfit.map((m) => `${locale} ${m}`));
-      // Groups 1-2 G5b: tennis, badminton, table tennis and volleyball draw the set box, whose header (`st-head`: the period line, then the
-      // match timer after a middle dot) is ONE nowrap box that ellipsises. The same claim, read where it draws: with the widest period label
-      // this locale writes and the widest timer reading, the header is not cut and stays inside its box.
+      // Groups 1-2 G5b, compact build (owner 2026-12-04): tennis, badminton, table tennis and volleyball draw the set box, whose orange cell at the
+      // right end has NO header strip any more — it holds the unit (the period line, `st-head`) over the match timer (`st-head-2`), each on its own
+      // nowrap row that clips (never ellipsises) at 30 px, the track `fit-content` up to `HEAD_MAX`. Only an in-play cell with a timer owes this
+      // claim (`?elapsed=`): a cell before the start says its scheduled time over NOT STARTED (the locale's own word, counted apart), a one-line
+      // cell (`st-head--tall`) has no timer, a result sentence has no period. With the widest period label this locale writes and the widest
+      // timer reading, neither row is cut, both sit inside the box, and the box stays inside the design's declared safe area.
       const setRead = await page.evaluate(
-        ({ sports, candidates }) => {
-          const out = { perSport: {} as Record<string, number>, misfit: [] as string[], stressed: 0 };
+        ({ sports, candidates, notStarted, canvasW, tol }) => {
+          const out = { perSport: {} as Record<string, number>, misfit: [] as string[], stressed: 0, notStarted: 0, single: 0, other: 0 };
           const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter((c) => sports.includes(c.dataset.sport ?? ""));
+          // A line's INK width, by a range over its text: independent of the track, which grows with the text up to HEAD_MAX.
+          const inkOf = (el: HTMLElement, text: string) => {
+            el.textContent = text;
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect().width;
+          };
           for (const cell of cells) {
-            const head = cell.querySelector<HTMLElement>('[data-testid="ovl-design-set"] [data-testid="st-head"]');
+            const root = cell.querySelector<HTMLElement>('[data-testid="ovl-root"]');
             const box = cell.querySelector<HTMLElement>('[data-testid="ovl-design-set"] [data-testid="st-box"]');
-            const text = (head?.textContent ?? "").trim();
-            const at = text.lastIndexOf(" \u00b7 ");
-            if (!head || !box || at < 0) continue;
-            const key = cell.dataset.galleryCell ?? "?";
-            const reading = text.slice(at + 3);
-            out.perSport[cell.dataset.sport!] = (out.perSport[cell.dataset.sport!] ?? 0) + 1;
-            if (!/^\d+:\d\d:\d\d$/.test(reading)) out.misfit.push(`${key}: the timer reads "${reading}", not h:mm:ss`);
-            // The longest label by MEASURED width, left in place.
-            let widest = { text: text.slice(0, at), width: head.scrollWidth };
-            for (const candidate of candidates) {
-              head.textContent = `${candidate} \u00b7 ${reading}`;
-              if (head.scrollWidth > widest.width) widest = { text: candidate, width: head.scrollWidth };
+            const head = box?.querySelector<HTMLElement>('[data-testid="st-head"]');
+            const head2 = box?.querySelector<HTMLElement>('[data-testid="st-head-2"]');
+            if (!root || !box || !head) continue;
+            if (!head2) {
+              out.single++;
+              continue;
             }
-            head.textContent = `${widest.text} \u00b7 ${reading}`;
+            const reading = (head2.textContent ?? "").trim();
+            if (reading === notStarted) {
+              out.notStarted++;
+              continue;
+            }
+            if (!/^\d+:\d\d:\d\d$/.test(reading)) {
+              out.other++;
+              continue;
+            }
+            const key = cell.dataset.galleryCell ?? "?";
+            out.perSport[cell.dataset.sport!] = (out.perSport[cell.dataset.sport!] ?? 0) + 1;
+            // The longest label by MEASURED width (a glyph's width, not a character count), left in place.
+            let widest = { text: head.textContent ?? "", width: inkOf(head, head.textContent ?? "") };
+            for (const candidate of candidates) {
+              const width = inkOf(head, candidate);
+              if (width > widest.width) widest = { text: candidate, width };
+            }
+            head.textContent = widest.text;
             out.stressed++;
-            if (head.scrollWidth > head.clientWidth + 1) out.misfit.push(`${key}: the header "${head.textContent}" is cut (${head.scrollWidth} > ${head.clientWidth})`);
-            const t = head.getBoundingClientRect();
             const b = box.getBoundingClientRect();
-            if (t.left < b.left - 1 || t.right > b.right + 1) out.misfit.push(`${key}: the header sits outside its box`);
+            const rootBox = root.getBoundingClientRect();
+            const scale = rootBox.width / canvasW;
+            const area = JSON.parse(cell.dataset.safeArea ?? "null") as { x: number; width: number } | null;
+            for (const line of [head, head2]) {
+              const text = (line.textContent ?? "").trim();
+              if (line.scrollWidth > line.clientWidth + 1) out.misfit.push(`${key}: the cell's line "${text}" is cut (${line.scrollWidth} > ${line.clientWidth})`);
+              const t = line.getBoundingClientRect();
+              if (t.left < b.left - 1 || t.right > b.right + 1) out.misfit.push(`${key}: the line "${text}" sits outside its box`);
+              const right = (t.right - rootBox.left) / scale;
+              if (area === null || right > area.x + area.width + tol) out.misfit.push(`${key}: the line "${text}" ends at ${right.toFixed(1)}px, past the declared box's ${area === null ? "?" : area.x + area.width}px`);
+            }
           }
           return out;
         },
-        { sports: SET_SPORTS, candidates },
+        { sports: SET_SPORTS, candidates, notStarted: pub["overlay.header.notStarted"]!, canvasW: CANVAS_W, tol: TOL },
       );
-      console.log(`[4e set] ${locale}: header cells ${JSON.stringify(setRead.perSport)}, period-stressed ${setRead.stressed}, misfit ${setRead.misfit.length}`);
+      console.log(`[4e set] ${locale}: timer cells ${JSON.stringify(setRead.perSport)}, period-stressed ${setRead.stressed}, before the start ${setRead.notStarted}, one-line ${setRead.single}, other ${setRead.other}, misfit ${setRead.misfit.length}`);
       for (const sport of SET_SPORTS) {
         expect.soft(setRead.perSport[sport] ?? 0, `${locale} ${sport}: the gallery draws the timer in the set box's header`).toBeGreaterThan(0);
         if ((setRead.perSport[sport] ?? 0) > 0) setCases++;
@@ -2435,11 +2467,15 @@ test.describe("the staff overlay gallery (R2007)", () => {
     console.log(`[4e] cases ${cases} (locales ${locales.length} × sports ${sports.length}), period-stressed cells ${stressed}, misfit ${misfit.length}`);
     console.log(`[4e set] cases ${setCases} (locales ${locales.length} × set sports ${SET_SPORTS.length}), period-stressed cells ${setStressed}`);
     expect(cases, "anti-vacuity: every locale × sport checked").toBe(locales.length * sports.length);
-    expect(stressed, "anti-vacuity: some cell carried a period label to stress").toBeGreaterThan(0);
+    // The legacy bug now draws only the sports no per-sport design claims (boardgame, carrom, generic), which write no period line (`sportPeriodLine`
+    // answers one only for a sport whose summary carries sets or periods), so its `.ovl-bug-context` is absent and `stressed` is legitimately 0
+    // there: the half still holds the timer whole in the header (`cases`, above), and the period-label stress is owed by the set design — below —
+    // and by any legacy cell that DOES carry a context line, which the in-page read stresses without being told to.
+    expect(stressed + setStressed, "anti-vacuity: some cell carried a period label to stress").toBeGreaterThan(0);
     expect(SET_SPORTS.length, "anti-vacuity: the registry maps sports to the set design").toBeGreaterThan(0);
     expect(setCases, "anti-vacuity: every locale × set sport checked").toBe(locales.length * SET_SPORTS.length);
     expect(setStressed, "anti-vacuity: some set header carried a period label to stress").toBeGreaterThan(0);
-    expect(misfit).toEqual([]);
+    expect(misfit.slice(0, 25), `timer / header misfits (${misfit.length})`).toEqual([]);
   });
 
   test("check 7: ?frame=844 and ?frame=390 render each preview at that width", async ({ page }) => {
