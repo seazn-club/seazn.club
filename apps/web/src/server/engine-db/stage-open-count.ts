@@ -13,6 +13,10 @@ interface OpenCountRow extends StageFinalsRow {
  * W6 app PR A Task 6 (call 32, ruling 306(d)): how many of a stage's fixtures auto-advance still waits on, for EVERY stage
  * kind. "Open" is the completion readers' one reading - `unsettledCount` (the engine's `SETTLED_FIXTURE_STATUSES` over
  * `completionEngineStatus`), the count Complete's own guard and the desk already ask - never a status list of its own.
+ * W7a (pre-flight F14): the pair-round terminal set `PAIR_ROUND_TERMINAL_STATUSES` (lib/fixture-status.ts) is not a list of its own
+ * either - it is the same engine set read over the plain `engineFixtureStatus`, without `completionEngineStatus`'s hold - so it differs
+ * from this reading on exactly one row: a recorded abandon that decided nobody, terminal for an americano/mexicano round (RB7-O3 credits
+ * it) and open here. Until `unsettledCount`'s americano kind reads that set (W7a Task 9), the two disagree on that row.
  * So a stored void line (the generator's, a double elimination's draw-dead line, a cascade void, an organiser's online No
  * result) is settled here as it is there; a recorded abandon that decided nobody, and a bracket's held abandon, stay open.
  *

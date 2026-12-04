@@ -240,3 +240,24 @@ export const STATUS_SET_LEDGER: readonly StatusSetRow[] = [
   // Seazn-hosted video Phase 1 T15 (3ebdfa5b32), found unclassified at Task 24's re-review: the plan's "not over" fixture statuses.
   { file: "apps/web/src/server/video/seazn-video-plan.ts", anchor: "eadonly FixtureStatusValue[] = :: in_play,scheduled", class: "to-play", why: "NOT_OVER: arm 3 (a fixture with no stream session yet) may mount the Seazn player only while play is still AHEAD or under way — the match page's pre-match/live bucket (streamLinkLabelKey's Watch-live default), held to that function by seazn-video-plan.test.ts's every-status sweep; a held fixture was played and has no play ahead, so it is over and answers external, as stream-link.ts gives it Replay" },
 ];
+
+/** W7a Task 8 (pre-flight F14): a status set the scan above CANNOT find, because it is DERIVED — its declaration types no status
+ *  literal. Each row names the export, the members the rulebook says it holds (the expected value, typed here, never read from the
+ *  module) and its class, so the sweep holds the derived value to the rulebook and to its class's needs_decision rule. */
+export interface DerivedStatusSetRow {
+  file: string;
+  name: string;
+  members: readonly string[];
+  class: StatusSetClass;
+  why: string;
+}
+
+export const DERIVED_STATUS_SET_LEDGER: readonly DerivedStatusSetRow[] = [
+  {
+    file: "apps/web/src/lib/fixture-status.ts",
+    name: "PAIR_ROUND_TERMINAL_STATUSES",
+    members: ["decided", "finalized", "forfeited", "abandoned", "cancelled"],
+    class: "played",
+    why: "W7a T8 (RB7-E15, OWNER 327): a pair round's court is finished (the byes, the mexicano door, the americano open count); the engine's SETTLED_FIXTURE_STATUSES over engineFixtureStatus, plus cancelled. A held fixture is not finished",
+  },
+];

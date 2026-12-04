@@ -16,8 +16,28 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_STATUSES } from "@/lib/fixture-status";
-import { STATUS_SET_LEDGER, type StatusSetClass } from "./status-set-ledger";
+import { SETTLED_FIXTURE_STATUSES as ENGINE_SETTLED_STATUSES } from "@seazn/engine/competition";
+import { engineFixtureStatus } from "@/lib/fixture-engine-status";
+import { FIXTURE_STATUSES, PAIR_ROUND_TERMINAL_STATUSES } from "@/lib/fixture-status";
+import { DERIVED_STATUS_SET_LEDGER, STATUS_SET_LEDGER, type StatusSetClass } from "./status-set-ledger";
+
+/** Whether a set of each class must hold needs_decision (null: not checked; the ledger's header says why). */
+const NEEDS_DECISION_BY_CLASS: Record<StatusSetClass, boolean | null> = {
+  played: false,
+  "to-play": false,
+  locked: false,
+  void: false,
+  "falls-through": false,
+  "not-finished": true,
+  "took-place": true,
+  "not-live": true,
+  "needs-attention": true,
+  "status-domain": true,
+  "historical-sql": null,
+  "other-vocabulary": null,
+  unreachable: null,
+  "not-a-set": null,
+};
 
 const REPO = resolve(__dirname, "../../../../..");
 // Engine-split 2b (reverse inventory row 3): packages/engine/src left with the engine. No ledger row names an engine file, so the
@@ -183,22 +203,7 @@ describe("spec §5.4.6: every fixture-status set of two or more literals (four s
   it("each set holds needs_decision exactly when its class says it must", () => {
     let checked = 0;
     let inSets = 0;
-    const want: Record<StatusSetClass, boolean | null> = {
-      played: false,
-      "to-play": false,
-      locked: false,
-      void: false,
-      "falls-through": false,
-      "not-finished": true,
-      "took-place": true,
-      "not-live": true,
-      "needs-attention": true,
-      "status-domain": true,
-      "historical-sql": null,
-      "other-vocabulary": null,
-      unreachable: null,
-      "not-a-set": null,
-    };
+    const want = NEEDS_DECISION_BY_CLASS;
     for (const s of found) {
       const row = STATUS_SET_LEDGER.find((r) => r.file === s.file && r.anchor === s.anchor)!;
       const must = want[row.class];
@@ -211,5 +216,32 @@ describe("spec §5.4.6: every fixture-status set of two or more literals (four s
     expect(checked).toBeGreaterThan(0);
     expect(inSets).toBeGreaterThan(0);
     expect(checked - inSets).toBeGreaterThan(0);
+  });
+  it("W7a F14: a DERIVED set types no list of its own, holds the rulebook's members, agrees with its class, and is ledgered", () => {
+    // The scan cannot see a derived set (its declaration has no status literal), so each one is ledgered by NAME and checked here.
+    const values: Record<string, readonly string[]> = { PAIR_ROUND_TERMINAL_STATUSES };
+    expect(Object.keys(values).sort(), "every derived set has a ledger row and every row a value").toEqual(DERIVED_STATUS_SET_LEDGER.map((r) => r.name).sort());
+    let checked = 0;
+    for (const row of DERIVED_STATUS_SET_LEDGER) {
+      const value = values[row.name]!;
+      expect([...value].sort(), `${row.name}: the rulebook's members`).toEqual([...row.members].sort());
+      expect(new Set(value).size, `${row.name}: no member twice`).toBe(value.length);
+      const must = NEEDS_DECISION_BY_CLASS[row.class];
+      expect(must, `${row.name}: a derived set's class must be a checked one`).not.toBeNull();
+      expect(value.includes("needs_decision"), `${row.name} (${row.class}: ${row.why})`).toBe(must);
+      // Not a second hand-typed list: its declaration statement (to the first `;` at a line end) names at most ONE status literal —
+      // the OWNER-ruled member a derivation may add by name — never a list of them.
+      const text = readFileSync(join(REPO, row.file), "utf8");
+      const at = text.indexOf(`export const ${row.name}`);
+      expect(at, `${row.file} declares ${row.name}`).toBeGreaterThanOrEqual(0);
+      const declaration = text.slice(at, text.indexOf(";\n", at) + 1);
+      expect(new Set([...declaration.matchAll(LIT)].map((m) => m[1])).size, `${row.name} is typed as a literal list:\n${declaration}`).toBeLessThanOrEqual(1);
+      checked++;
+    }
+    expect(checked).toBe(DERIVED_STATUS_SET_LEDGER.length);
+    expect(checked).toBeGreaterThan(0);
+    // F14's derivation, re-stated: the engine's SETTLED_FIXTURE_STATUSES over the one DB → engine mapping, plus cancelled (OWNER 327).
+    const derived = FIXTURE_STATUSES.filter((s) => ENGINE_SETTLED_STATUSES.has(engineFixtureStatus(s)) || s === "cancelled");
+    expect([...PAIR_ROUND_TERMINAL_STATUSES].sort()).toEqual([...derived].sort());
   });
 });
