@@ -222,7 +222,9 @@ export interface AmericanoDecl<Cfg, State> {
 export function timeCallAdmitted(module: { americano?: AmericanoDecl<never, never> }, cfg: unknown): boolean;
 //   ONE predicate for kernel, server and pad (the settleOffered pattern): decl AND admits(cfg) !== false AND timed(cfg).
 export const CoreTimeCalled: z.ZodObject<{}>; // strict {}; type "core.time_called", kernel-owned
-export interface TimeCall { eventId: string; home: number; away: number } // pointsWon at the moment Time was called
+export interface TimeCall { eventId: string; home: number; away: number; // pointsWon at the moment Time was called
+  entrants: { home: string; away: string } } // the fixture's two sides from its lineups, so outcomeOf names the winner (engine T8)
+// SettleFacts gains an optional `timeCall` (engine T8). Time over an active abandon → WRONG_PHASE (plan's call).
 // foldMatchWithStoppage(…) result and FoldedOutcomeFacts gain `timeCall: TimeCall | null` — REQUIRED (I6), as does
 //   kernelOwnsEvent's `folded.timeCalled: boolean` and matchEndFacts' folded facts (sanction-ending.ts).
 // outcomeOf: expunged → settlement → levelWithdrawal → timeCall → module.outcome. timeCall: home > away →
