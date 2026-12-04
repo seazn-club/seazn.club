@@ -442,7 +442,7 @@ Four types: unit; E2E/smoke in Task 14; regression = the observations, re-read i
   - `tools/matrix/__tests__/americano-loop.test.ts:1081-1082` — the **mexicano** F1 case (bottom-by-points sitting), rewritten to B6 / ruling 326;
   - `lib/division-builder/format-estimate.ts:102-108` — a hand formula, re-derived from B1/B2.
 - **Fold facts (C2)** — create `lib/folded-facts.ts`: `export function foldedFactsOf(fold: ReturnType<typeof foldMatchWithStoppage>): FoldedOutcomeFacts` (and `timeCalled` for `kernelOwnsEvent`). If the re-copied engine block exports a builder, use that instead. Every site from Task 0 (c) uses it, none passes `null`:
-  - `components/v2/scorepad/module-client.ts:74-76` (returns `timeCall`); `use-pad-pipeline.ts:1454`; `v3/pad-host.tsx:1865`; `v3/skins/boardgame.tsx:262`; `U/withdrawal.ts:183`; `server/public-site/public-player-matches.ts:192`; `server/overlay/recent.ts`; `server/public-site/timeline.ts`; `server/overlay/gallery-snapshots.ts`; `lib/level-withdrawal.ts`; `components/public-site/match-room/room-snapshot.ts`; `tools/bench/lib/reconstruct.ts:232`; `tools/bench/lib/validate-pack.ts:1667`.
+  - `components/v2/scorepad/module-client.ts:74-76` (returns `timeCall`); `use-pad-pipeline.ts:1454`; `v3/pad-host.tsx:1865`; `v3/skins/boardgame.tsx:262`; `U/withdrawal.ts:183`; `U/event-import.ts:330`; `server/public-site/public-player-matches.ts:192`; `server/overlay/recent.ts`; `server/public-site/timeline.ts`; `server/overlay/gallery-snapshots.ts`; `lib/level-withdrawal.ts`; `components/public-site/match-room/room-snapshot.ts`; `tools/bench/lib/reconstruct.ts:232`; `tools/bench/lib/validate-pack.ts:1667`.
 - **Per-core-type tables (I2)** — `core.time_called`:
   - scope `score` in `server/api-v1/key-scopes.ts:683-695` (the scorer taps Time); `TIMELINE_KEY_FOR` (`lib/timeline-keys.ts:121-140`); the label (`lib/scoring-vocab.ts:89-94`); `lib/event-copy.ts:136-143`; `pad.ribbon.core.time_called` — "Time called at {home}–{away}", 4 locales; **not** in `organiser-only-events.ts:19`.
 - **Guards (`server/engine-db/append-event.ts:705-745`)** — two separate guards:
@@ -467,7 +467,8 @@ Four types: unit; E2E/smoke in Task 14; regression = the observations, re-read i
   | `americano_field_cap` | 422 `AMERICANO_FIELD_CAP` `{ players, max }` | "Americano and Mexicano take at most 32 players; split the field into two sessions." |
   | `americano_needs_court` | 422 `AMERICANO_NEEDS_COURT` | "Choose at least one court." |
   | `round_range_invalid` | 422 `AMERICANO_ROUNDS_INVALID` | "Choose at least one round." |
-| `sit_outs_invalid` | 500 (internal: the app builds the map; never user input) | — |
+  | `sit_outs_invalid` | 500 (internal: the app builds the map; never user input) | — |
+  | `duplicate_player` | 500 (internal: the app builds the player list from the roster; never user input) (controller, engine T11 hand-over) | — |
   | anything else | `null` | — |
 - `export function timeCalledRefusal(err: unknown, fixtureId: string): HttpError | null` → 422 `TIME_CALLED_NOT_OFFERED` `{ fixtureId, reason }`:
 
