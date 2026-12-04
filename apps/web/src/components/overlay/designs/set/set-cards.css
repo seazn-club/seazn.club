@@ -9,8 +9,8 @@
    (or the card's own four), and the one frozen rule that outranks each is spelled out. */
 
 /* ---- the break card: left 48, 1050 wide, 24 clear of the box on the side the picture leaves free ----------------------------------------- */
-/* The box's stack is 6 + 42 + 2 x 78 = 204 plus the 42 lockup = 246 tall, 36 off its edge (`set-design.tsx`): a top box ends at 282, a bottom
-   box starts at 798; a card keeps `ITEM_GAP` 24 clear. A bottom card is pinned by its BOTTOM edge (it grows upward), a top card by its top. */
+/* The box's stack is 5 + 38 + 2 x 66 = 175 plus the 38 lockup = 213 tall, 36 off its edge (`set-design.tsx`): a top box ends at 249, a bottom
+   box starts at 831; a card keeps `ITEM_GAP` 24 clear. A bottom card is pinned by its BOTTOM edge (it grows upward), a top card by its top. */
 .st-bc {
   position: absolute;
   left: 48px;
@@ -22,10 +22,10 @@
   filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
 }
 .st--top .st-bc {
-  top: 306px;
+  top: 273px;
 }
 .st--bottom .st-bc {
-  bottom: 306px;
+  bottom: 273px;
 }
 .st-bc-head {
   padding: 18px 42px 21px;
@@ -255,10 +255,10 @@
   filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
 }
 .st--top .st-tb {
-  top: 306px;
+  top: 273px;
 }
 .st--bottom .st-tb {
-  bottom: 306px;
+  bottom: 273px;
 }
 .st-tb-card {
   display: flex;

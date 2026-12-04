@@ -10,7 +10,7 @@ import { CARD_CLEARANCE_PX } from "../../../canvas-geometry";
 import { WATERMARK_BOX } from "../../../core/watermark";
 import { CLOCK_GOAL_CSS_PATH } from "../../clock-goal/__tests__/_clock-goal-css";
 import { FIT_FLOOR, fitScale } from "../../cricket/fit";
-import { SET_CORNER, STACK_H, safeAreaOf, setDesign } from "../set-design";
+import { BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, ITEM_GAP, LOCKUP_H, SET_CORNER, STACK_H, safeAreaOf, setDesign } from "../set-design";
 import { SET_MAJOR_BREAKS } from "../sponsor-look";
 import { cardFrame, loadedSetWalks, setWalks, sponsorOnSet } from "./_set-card-frames";
 import { SET_CARDS_CSS_TEXT, SET_CARDS_RULES, pxOf, valueOf } from "./_set-cards-css";
@@ -142,11 +142,12 @@ describe("the card's geometry against the design's own boxes", () => {
     for (const sport of SET_SPORTS) {
       const corner = SET_CORNER[sport];
       const area = safeAreaOf(corner);
-      if (corner === "top") expect(pxOf(".st--top .st-bc", "top"), `${sport}: below the box's band`).toBeGreaterThanOrEqual(area.y + area.height + 24);
-      else expect(1080 - pxOf(".st--bottom .st-bc", "bottom"), `${sport}: above the box's band`).toBeLessThanOrEqual(area.y - 24);
+      // EXACTLY one ITEM_GAP off the band, never just "at least": a card left at the old 306 / 273 still clears a smaller box and says nothing.
+      if (corner === "top") expect(pxOf(".st--top .st-bc", "top"), `${sport}: one gap below the box's band`).toBe(area.y + area.height + ITEM_GAP);
+      else expect(1080 - pxOf(".st--bottom .st-bc", "bottom"), `${sport}: one gap above the box's band`).toBe(area.y - ITEM_GAP);
     }
     expect(stackBottom.y).toBeLessThan(safeAreaOf("bottom").y);
-    expect(STACK_H).toBe(246);
+    expect(STACK_H, "the stack is the box and its lockup, from the token's four heights").toBe(BOX_RULE_H + BOX_HEAD_H + 2 * BOX_ROW_H + LOCKUP_H);
     // A top box's row is the watermark's clearance wide: the tag never reaches the mark.
     expect(1920 - 0 - pxOf(".st--top .st-stack", "max-width")).toBeGreaterThanOrEqual(1920 - WATERMARK_BOX.x + CARD_CLEARANCE_PX);
     // The card and the tag are above the box's own stacking (z-index 3), never under the picture's other items.

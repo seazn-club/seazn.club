@@ -3,13 +3,15 @@
    clock-and-goal designs set: Barlow Condensed, indigo #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede, orange
    #fb923c, ink #150b36).
 
-   Canvas px (1920 x 1080). The mock draws at 1280 x 720, so its px x 1.5: the rows 52 -> 78, the lime rule 4 -> 6, the header 28 -> 42,
-   the cell figures 38 -> 57, the live points 44 -> 66. EVERY TEXT IS 30 px OR MORE, the tab's and the header's included (the floor
+   Canvas px (1920 x 1080). The mock draws at 1280 x 720, so its px x 1.5 (the rows 52 -> 78, the lime rule 4 -> 6, the header 28 -> 42, the
+   cell figures 38 -> 57, the live points 44 -> 66), and the BOX is then drawn at 85 % of that (owner, 2026-12-04, demo variant C): the size token
+   is `BOX_SCALE` in `box-scale.ts`, and `set-box-scale.test.ts` holds every scaled declaration below to it. The score DIGITS are the 1.5x sizes
+   still (66 and 57: the numbers read relatively bigger in a smaller box) and the names are 43. EVERY TEXT IS 30 px OR MORE, the tab's and the header's included (the floor
    the page holds on a TV across a room): `set-css.test.ts` reads each `font-size` below. A name that may be fitted (R23) is written
    `calc(N px * var(--cx-fit, 1))` and N x 0.75 is still 30 or more.
 
    The box sits in the corner the sport's picture leaves free: `.st--bottom` (tennis, table tennis) or `.st--top` (badminton,
-   volleyball). The numbers per corner (the stack is 6 + 42 + 2 x 78 = 204 px of box and 42 of lockup) are pinned to `set-design.tsx`'s
+   volleyball). The numbers per corner (the stack is 5 + 38 + 2 x 66 = 175 px of box and 38 of lockup) are pinned to `set-design.tsx`'s
    constants by the test.
 
    Animation is transforms and opacity only, and one class (`.st-frozen`, the LAST rule) stops every one for reduced motion - the
@@ -22,13 +24,13 @@
   font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   color: #f5f0e8;
-  --st-sv-w: 51px;
-  --st-bar-col: 33px;
-  --st-name-max: 350px;
-  --st-set-w: 81px;
-  --st-won-w: 96px;
-  --st-pts-w: 138px;
-  --st-row-h: 78px;
+  --st-sv-w: 43px;
+  --st-bar-col: 28px;
+  --st-name-max: 298px;
+  --st-set-w: 69px;
+  --st-won-w: 82px;
+  --st-pts-w: 117px;
+  --st-row-h: 66px;
 }
 .st *,
 .st *::before,
@@ -36,7 +38,7 @@
   box-sizing: border-box;
 }
 
-/* ---- the box: flush left, a 6 px lime rule, the header, two rows -------------------------------------------------------- */
+/* ---- the box: flush left, a 5 px lime rule, the header, two rows -------------------------------------------------------- */
 .st-stack {
   position: absolute;
   left: 0;
@@ -46,13 +48,13 @@
   top: 36px;
 }
 .st--bottom .st-stack {
-  top: 798px;
+  top: 831px;
 }
 .st-box {
   width: max-content;
   max-width: 1250px;
   background: linear-gradient(#2c1a68, #1d1145);
-  border-top: 6px solid #9ae600;
+  border-top: 5px solid #9ae600;
   filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
 }
 /* The header has no cap of its own: it fills the box, which is as wide as its widest child up to the band the design reserves (1250). A
@@ -60,15 +62,15 @@
    tighter than the box cut the very words that say how the match ended; `set-css.test.ts` measures every sentence the model words. */
 .st-head {
   display: block;
-  height: 42px;
-  padding: 0 24px;
+  height: 38px;
+  padding: 0 20px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   background: #150b36;
   color: #b7aede;
   font-size: 30px;
-  line-height: 42px;
+  line-height: 38px;
   font-weight: 700;
   letter-spacing: 3px;
   text-transform: uppercase;
@@ -76,7 +78,7 @@
 .st-grid {
   display: grid;
   grid-template-rows: var(--st-row-h) var(--st-row-h);
-  padding: 0 24px;
+  padding: 0 20px;
 }
 /* A row is a real box (`ovl-side-home|away`) that borrows the box's column tracks, so the two rows' columns line up whatever the
    names' widths. A browser without subgrid lays the cells straight into the box's grid instead (the rows still align; only their
@@ -116,8 +118,8 @@
 }
 .st-sv svg {
   display: block;
-  width: 36px;
-  height: 36px;
+  width: 31px;
+  height: 31px;
 }
 /* The decided match's winner: a lime tick in the serve marker's place. */
 .st-tick {
@@ -147,14 +149,14 @@
 }
 .st-nm {
   min-width: 0;
-  padding-right: 24px;
+  padding-right: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 51px;
+  font-size: 43px;
   line-height: var(--st-row-h);
   font-weight: 700;
-  letter-spacing: 1.5px;
+  letter-spacing: 1.3px;
   text-transform: uppercase;
 }
 .st-nm--win {
@@ -239,12 +241,12 @@
 .st-lockup-slot {
   z-index: 4;
   justify-content: flex-start;
-  height: 42px;
+  height: 38px;
 }
 .st-lockup-slot .ovl-lockup {
-  height: 42px;
-  gap: 12px;
-  padding: 0 18px 0 48px;
+  height: 38px;
+  gap: 10px;
+  padding: 0 15px 0 41px;
   border-radius: 0;
   background: #150b36;
   color: #f5f0e8;
@@ -261,13 +263,13 @@
 .st-lockup-slot .ovl-lockup-logo,
 .st-lockup-slot .ovl-lockup-mono {
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 4.5px;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
 }
 .st-lockup-slot .ovl-lockup-mono {
   font-size: 30px;
-  line-height: 36px;
+  line-height: 32px;
   background: #9ae600;
   color: #150b36;
 }
@@ -293,10 +295,10 @@
   z-index: 3;
 }
 .st--top .st-moment-slot {
-  top: 288px;
+  top: 255px;
 }
 .st--bottom .st-moment-slot {
-  top: 696px;
+  top: 729px;
 }
 .st-slab {
   display: flex;
@@ -409,10 +411,10 @@
   z-index: 3;
 }
 .st--top .st-toss {
-  top: 288px;
+  top: 255px;
 }
 .st--bottom .st-toss {
-  top: 636px;
+  top: 669px;
 }
 .st-toss-coin {
   flex: none;
