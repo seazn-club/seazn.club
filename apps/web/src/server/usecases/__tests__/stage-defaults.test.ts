@@ -29,6 +29,7 @@ import { putStageRules } from "../stage-rules";
 import { decidersOffRules } from "../../../../e2e/stage-deciders";
 import { CHESS_INDIVIDUAL_ONLY, sportRefusesStageKind } from "@/lib/chess-individual-only";
 import { createStagesWithLegacy } from "./_legacy-standalone-stage";
+import { createRefusalOf, expectedRefusals, observedRefusals, observedTally, recordRefusal, refusedCreates } from "./_pair-format-cells";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -123,9 +124,8 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
     let checked = 0;
     let withPreset = 0;
     let tableKinds = 0;
-    let refused = 0;
     let refusedTables = 0;
-    const refusedCells = new Set<string>();
+    const observed = observedRefusals();
     const presetSports = new Set<string>();
     // The literal pin beside the product's rule, so a broken rule cannot make both sides of the sweep agree: chess is
     // individual-only (owner ruling 2026-10-26, follow-up to #1027), and an americano stage mints pair entrants.
@@ -136,16 +136,19 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
       for (const variant of Object.keys(m.variants)) {
         const { divisionId } = await seedDivision(auth, m.key, variant, 0);
         for (const kind of StageKind.options) {
-          if (sportRefusesStageKind(m.key, kind)) {
-            // A cell the product refuses: the create answers 422 CHESS_INDIVIDUAL_ONLY and writes nothing.
+          // W7a (RB7-R1, R2, S5): the refusal this create earns, from the pair-format rule the server and the matrix ask (chess,
+          // a division with no individual kind, a generic division that records only a winner). Its tally is checked below
+          // against the engine registry alone, so the rule cannot move both sides of the sweep together.
+          const refusal = await createRefusalOf(m, divisionId, kind);
+          if (refusal !== null) {
+            // A cell the product refuses: the create answers 422 with that code and writes nothing.
             await expect(
               createStages(auth, divisionId, { seq: 1, kind, name: kind, config: configFor(kind), progression: null }),
               `${m.key}/${variant}/${kind}`,
-            ).rejects.toMatchObject({ status: 422, code: CHESS_INDIVIDUAL_ONLY });
+            ).rejects.toMatchObject({ status: 422, code: refusal });
             expect(await stageCount(divisionId), `${m.key}/${variant}/${kind}: nothing written`).toBe(0);
-            refused++;
             if (DRAW_KINDS.has(kind)) refusedTables++;
-            refusedCells.add(`${m.key}/${kind}`);
+            recordRefusal(observed, refusal, m.key, kind);
             continue;
           }
           // One stage at a time (the stages-per-division cap), each removed once read: every kind meets a clean division.
@@ -170,14 +173,24 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
       }
     }
     const variants = builtinModules.reduce((n, m) => n + Object.keys(m.variants).length, 0);
-    // The refused cells, from the literal ruling: chess x americano (mexicano is the same kind), every chess variant.
+    // The refused cells, from the registry alone (`expectedRefusals`): chess x americano (mexicano is the same kind) on every chess
+    // variant, CHESS_INDIVIDUAL_ONLY (the literal ruling); every team-only sport x americano on every variant, PAIR_FORMAT_NEEDS_INDIVIDUALS;
+    // generic's winner-only variant x americano, PAIR_FORMAT_NEEDS_SCORE.
     const chessVariants = Object.keys(mod("boardgame").variants).length;
     expect(chessVariants, "chess declares variants").toBeGreaterThan(0);
-    expect([...refusedCells], "the refused cells").toEqual(["boardgame/americano"]);
-    expect(refused, `${refused} (sport, variant, kind) creates refused`).toBe(chessVariants);
+    const expected = expectedRefusals();
+    // Literal pin: the five team-only sports of W7a (the matrix's 10 refused cells = 5 sports x americano/mexicano, Task 4).
+    expect(expected.teamOnlySports, "the team-only sports").toHaveLength(5);
+    expect(expected.creates[CHESS_INDIVIDUAL_ONLY], "chess refuses on every variant").toBe(chessVariants);
+    const seen = observedTally(observed);
+    expect(seen.cells, "the refused cells, per code").toEqual(expected.cells);
+    expect(seen.creates, "the refused (sport, variant, kind) creates, per code").toEqual(expected.creates);
+    const refused = refusedCreates(observed);
+    expect(refused, `${refused} (sport, variant, kind) creates refused`).toBe(Object.values(expected.creates).reduce((a, b) => a + b, 0));
+    // The offered cells: every other (sport, variant, kind) was created and read back (the assertions above, unchanged).
     expect(checked, `${checked} (sport, variant, kind) stages created`).toBe(variants * StageKind.options.length - refused);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    console.info(`stage-defaults P7: ${checked} (sport, variant, kind) stages created, ${refused} refused CHESS_INDIVIDUAL_ONLY`);
+    console.info(`stage-defaults P7: ${checked} (sport, variant, kind) stages created, ${refused} refused (${JSON.stringify(seen.creates)})`);
     expect(tableKinds + refusedTables, "every table kind was asked").toBe(variants * DRAW_KINDS.size);
     // Anti-vacuity, from the engine: the (sport, variant, kind) triples it presets, and the sports that declare a preset.
     const engineTriples = (builtinModules as readonly AnySportModule[]).reduce(

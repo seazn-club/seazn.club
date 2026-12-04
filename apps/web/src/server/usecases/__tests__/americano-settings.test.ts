@@ -223,8 +223,11 @@ describe("RB7-B4 the route", () => {
     expect([minutes.status, minutes.json.ok], JSON.stringify(minutes.json.error)).toEqual([200, true]);
     expect(minutes.json.data).toEqual({ stage_id: r.stageId, settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: 15 } });
     expect((await configOf(r.stageId)).roundMinutes).toBe(15);
-    // the other two keys through the route as well
-    const bye = await call(r.stageId, r.auth, { byeCredit: "none", matchLength: "game_out" });
+    // each of the other two keys ALONE through the route as well: the dispatcher picks the americano arm by any one of them
+    const length = await call(r.stageId, r.auth, { matchLength: "game_out" });
+    expect([length.status, length.json.ok], JSON.stringify(length.json.error)).toEqual([200, true]);
+    expect(length.json.data).toEqual({ stage_id: r.stageId, settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: 15 } });
+    const bye = await call(r.stageId, r.auth, { byeCredit: "none" });
     expect([bye.status, (bye.json.data?.settings as { byeCredit?: string })?.byeCredit]).toEqual([200, "none"]);
 
     const before = await configOf(r.stageId);
