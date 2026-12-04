@@ -19,6 +19,7 @@ import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../s
 import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../src/components/overlay/designs/cricket/cricket-design";
 import { FIT_FLOOR } from "../src/components/overlay/designs/cricket/fit";
 import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
+import { NAME_MAX_CHARS } from "../src/components/overlay/designs/shared/names";
 
 // THE STAFF OVERLAY GALLERY (R2007; spec 2026-10-15 §4.5 and §4.8). Every sport's design × scene × state, every
 // moment sample and every Result-card variant, drawn through the shared preview render — and this spec reads the
@@ -1733,6 +1734,13 @@ test.describe("the staff overlay gallery (R2007)", () => {
     await signInStaff(page);
     // The premise per pair, off the real rules (never the verdict): which of the three things the pair IS.
     const fitsLabel = NAMES.map((n) => Array.from(n).length <= BOX_NAME_MAX_CHARS);
+    // Owner 2026-12-04 (the compact scorebug): the clock-and-goal bug and the set box draw a name WHOLE up to `NAME_MAX_CHARS`, while the tiles
+    // and the Result card read the label (`BOX_NAME_MAX_CHARS`) — so a name in the band between the two is read two ways ON PURPOSE, and
+    // "one code everywhere" is the wrong claim for it. No pair here may sit in that band.
+    expect(
+      NAMES.filter((n) => Array.from(n).length > BOX_NAME_MAX_CHARS && Array.from(n).length <= NAME_MAX_CHARS),
+      "premise: no name sits between the label bound and the compact bug's whole-name bound",
+    ).toEqual([]);
     if (kind === "labels") {
       expect(fitsLabel, "premise: both names fit the label bound, so they air as labels").toEqual([true, true]);
       expect(NAMES[0].toUpperCase(), "premise: the two labels differ, so no fallback is owed").not.toBe(NAMES[1].toUpperCase());
@@ -1770,6 +1778,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
           pairs: { bug: 0, tiles: 0, scene: 0 } as Record<string, number>,
           same: [] as string[],
           codes: [[], []] as string[][],
+          // G7's side-variant cells draw sides of their own (long names, an 8-code-point label, masked youths, a pair): they are not
+          // Harlow and Harrow, so they are counted here and read by check 11, never folded into "one code per side".
+          variantCells: 0,
           // Cricket's strip carries ONE code, the hero's: each must be one of the pair, never a third.
           heroCodes: [] as string[],
           winnerBearing: 0,
@@ -1786,6 +1797,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
           const per = (out.perSport[sport] ??= { designs: [], cells: 0, pairs: 0 });
           if (!per.designs.includes(design)) per.designs.push(design);
           per.cells++;
+          if ((cell.dataset.sideVariant ?? "") !== "") {
+            out.variantCells++;
+            continue;
+          }
           const pair = (surface: string, home: string, away: string) => {
             out.pairs[surface] = (out.pairs[surface] ?? 0) + 1;
             per.pairs++;
@@ -1838,8 +1853,13 @@ test.describe("the staff overlay gallery (R2007)", () => {
       { template, score: "4–3" },
     );
     const unique = (xs: string[]) => [...new Set(xs)];
+    // The cells set aside are exactly the matrix's side-variant cells (`galleryCells`' own count, as check 11 reads it) — not a filter that
+    // quietly drops whatever disagrees.
+    const owedVariantCells = galleryCells(designFor, []).filter((c) => c.sideVariant !== null).length;
+    expect(owedVariantCells, "anti-vacuity: the matrix owes side-variant cells").toBeGreaterThan(0);
+    expect(read.variantCells, "the side-variant cells set aside are the ones the matrix owes").toBe(owedVariantCells);
     console.log(
-      `[4d] cells ${read.cells}, pairs ${JSON.stringify(read.pairs)}, per sport ${JSON.stringify(read.perSport)}, codes ${JSON.stringify(read.codes.map(unique))}, short Result rungs ${read.shortRungs}/${read.winnerBearing} (cricket ${read.cricketShortRungs}/${read.cricketWinnerBearing}), cricket strip hero codes ${JSON.stringify(unique(read.heroCodes))} (${read.heroCodes.length})`,
+      `[4d] cells ${read.cells} (side-variant set aside: ${read.variantCells}), pairs ${JSON.stringify(read.pairs)}, per sport ${JSON.stringify(read.perSport)}, codes ${JSON.stringify(read.codes.map(unique))}, short Result rungs ${read.shortRungs}/${read.winnerBearing} (cricket ${read.cricketShortRungs}/${read.cricketWinnerBearing}), cricket strip hero codes ${JSON.stringify(unique(read.heroCodes))} (${read.heroCodes.length})`,
     );
     // Anti-vacuity, counted against the SPORTS — the engine's own registry, never a list typed here: every engine sport
     // is drawn, by exactly one design (per-sport overlay T1), and drew both sides' codes; and every surface was read.
