@@ -57,7 +57,8 @@ import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 //   9. sponsor slots        R4 S7 (spec 2026-10-27 §3.5): every sport × slot its design declares draws the
 //                           real planner's card in that declared slot — clear of the scorebug's declared box, ≥ 150 px
 //                           off the floor, every text ≥ 30 px, nothing overflowing the card, the 43-character name
-//                           ellipsised (lower third, and T4's partner chip) or clamped at two lines (banner) inside
+//                           ellipsised (lower third, and T4's partner chip) or clamped at two lines (the legacy bug's
+//                           banner; the clock-and-goal and set designs draw every name on one line, the banner too) inside
 //                           it, on every look (`SPONSOR_STYLES`: since per-sport overlay T4 any tier airs in any
 //                           sport, so every design declares a slot per look); and the scene
 //                           carousel's card sits in the banner slot, clear of the scene's match card
@@ -1113,7 +1114,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     await page.waitForTimeout(500);
 
     const probes = await page.evaluate(
-      ({ canvasW, cricketSports, fitFloor }) =>
+      ({ canvasW, cricketSports, oneLineSports, fitFloor }) =>
         [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")]
           .filter((cell) => (cell.dataset.sponsorSlot ?? "") !== "" || cell.dataset.sponsorCarousel === "1")
           .map((cell) => {
@@ -1129,6 +1130,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
             const carousel = cell.dataset.sponsorCarousel === "1";
             const sport = cell.dataset.sport ?? "";
             const cricket = cricketSports.includes(sport);
+            // The clock-and-goal and set designs draw every sponsor name on ONE line (`white-space: nowrap`, no clamp: `.cg-bslot` /
+            // `.st-bslot` and their carousel slot), the banner's included: only the legacy bug's banner is the two-line clamp.
+            const oneLine = oneLineSports.includes(sport);
             const slotName = carousel ? "banner" : (cell.dataset.sponsorSlot ?? "");
             const cards = [...root.querySelectorAll<HTMLElement>('[data-testid="ovl-sponsor-card"]')];
             const card = cards[0];
@@ -1180,17 +1184,21 @@ test.describe("the staff overlay gallery (R2007)", () => {
             const isFit = name.classList.contains("cx-fit");
             const fitNow = parseFloat(cs.getPropertyValue("--cx-fit"));
             const nameFit = isFit ? (Number.isFinite(fitNow) ? fitNow : 1) : null;
-            const nameCut = cricket ? cutX : cutX || cutY;
-            // A cut name must say so. The bug: an ellipsis on the lower third's (and the chip's) one line, the two-line clamp
+            // A one-line name's cut is horizontal, like cricket's: `nowrap` keeps it so, and a glyph-box overhang under the line-height is not a cut.
+            const nameCut = cricket || oneLine ? cutX : cutX || cutY;
+            // A cut name must say so. The legacy bug: an ellipsis on the lower third's (and the chip's) one line, the two-line clamp
             // on the banner. Cricket: one line with an ellipsis, and — for a FIT name — only AFTER it shrank to FIT_FLOOR; the
-            // core's carousel card (no FIT of its own) keeps the ellipsis alone.
+            // core's carousel card (no FIT of its own) keeps the ellipsis alone. The clock-and-goal and set designs: one line with an
+            // ellipsis on EVERY slot, the banner too — it has no clamp to read.
             const nameCutOk = cricket
               ? !nameCut || (cs.whiteSpace === "nowrap" && cs.textOverflow === "ellipsis" && (!isFit || Math.abs((nameFit ?? 1) - fitFloor) < 0.001))
-              : !nameCut || (slotName === "banner" ? clamp === "2" : cs.textOverflow === "ellipsis" && !cutY);
+              : oneLine
+                ? !nameCut || (cs.whiteSpace === "nowrap" && cs.textOverflow === "ellipsis" && clamp === "none")
+                : !nameCut || (slotName === "banner" ? clamp === "2" : cs.textOverflow === "ellipsis" && !cutY);
             const link = card.querySelector('[data-testid="ovl-sponsor-link"]')?.textContent ?? null;
             return { ...base, slotBox, fills, overflow, nameCut, nameCutOk, nameFit, link };
           }),
-      { canvasW: CANVAS_W, cricketSports: CRICKET_SPORTS, fitFloor: FIT_FLOOR },
+      { canvasW: CANVAS_W, cricketSports: CRICKET_SPORTS, oneLineSports: [...CLOCK_GOAL_SPORTS, ...SET_SPORTS], fitFloor: FIT_FLOOR },
     );
     // The text floor on every sponsor card (the card's descendants, hidden or not: nothing here is conditionally drawn).
     const floorReads = await page.evaluate(probeTextFloor, {
