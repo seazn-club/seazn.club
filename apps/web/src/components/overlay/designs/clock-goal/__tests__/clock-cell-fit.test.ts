@@ -1,7 +1,7 @@
 // Groups 1-2 G4a (review I1, I4): every word the clock cell can draw, in every locale, MEASURED against the cell's box.
 //
 // es / fr / nl words run longer than English ("APRÈS PROL." 323 px at 60 px against a 264 px cell): a fixed cell wrapped them into
-// 120 px of text in an 84 px box, over the video and the lockup. The cell is now as wide as its text (`width: max-content`), and this
+// 120 px of text in a short box, over the video and the lockup. The cell is now as wide as its text (`width: max-content`), and this
 // proves it, with the house face's OWN glyph advances (`assets/fonts/BarlowCondensed-Bold.ttf`, read by `_font-measure.ts`) at the
 // sizes and letter-spacings READ OFF THE SHEET:
 //   - the word list is DERIVED, never typed: every dictionary key under `overlay.clock.` (60 px interval / shoot-out words) and
@@ -80,7 +80,7 @@ function keyWords(locale: string, numbers: readonly number[]): Measured[] {
   const ordinals = Object.keys(dict).filter((k) => /^overlay\.ordinal\.\d+$/.test(k)).map((k) => dict[k]!);
   const out: Measured[] = [];
   // The status words an ended match's cell says (`clock-cell.tsx`'s own list) are set at the status size, by key.
-  for (const [match, role] of [[(k: string) => k.startsWith("overlay.clock."), "word"], [(k: string) => (STATUS_WORD_KEYS as readonly string[]).includes(k), "status"], [(k: string) => k.startsWith("overlay.period."), "small"], [(k: string) => FORFEIT_CELL_TAG_KEYS.includes(k), "word"]] as const) {
+  for (const [match, role] of [[(k: string) => k.startsWith("overlay.clock."), "word"], [(k: string) => (STATUS_WORD_KEYS as readonly string[]).includes(k), "status"], [(k: string) => k.startsWith("overlay.period.") || k === "overlay.header.notStarted", "small"], [(k: string) => FORFEIT_CELL_TAG_KEYS.includes(k), "word"]] as const) {
     for (const key of Object.keys(dict).filter(match)) {
       const template = dict[key]!;
       const holes = [...new Set([...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!))];
@@ -150,6 +150,13 @@ describe("the clock cell fits every word it can draw, in every locale (I1)", () 
     const [, padX] = parts(valueOf(".cg-clock", "padding"), ".cg-clock padding");
     expect(padX, "premise: the padding is `0 <x>px`").toBeGreaterThan(0);
     const cellHeight = pxOf(".cg-clock", "height");
+    // The 85 % bug (2026-12-04) draws the reading and the period on ONE line: the cell is a row, its children as tall as their own lines.
+    expect(valueOf(".cg-clock", "flex-direction"), "premise: the cell is one line").toBe("row");
+    const gap = pxOf(".cg-clock", "gap");
+    for (const [what, lineHeight] of [[".cg-clock b", pxOf(".cg-clock b", "line-height")], [".cg-clock--word b", pxOf(".cg-clock--word b", "line-height")], [".cg-clock small", pxOf(".cg-clock small", "line-height")]] as const) {
+      expect(lineHeight, `${what}: its line fits the cell's ${cellHeight} px height`).toBeLessThanOrEqual(cellHeight);
+    }
+    expect(cellHeight, "the cell is a side row, no taller").toBeLessThanOrEqual(pxOf(".cg-side", "height"));
     // The reading is a number string, not a word: the widest the clock can print (three-digit minutes, two-digit seconds).
     // ...and the widest shoot-out tally the cell can read (`88 – 88`, two-digit tallies: a long sudden-death shoot-out).
     const tallyText = "88 – 88";
@@ -175,12 +182,15 @@ describe("the clock cell fits every word it can draw, in every locale (I1)", () 
     for (const locale of LOCALES) {
       const words = keyWords(locale, numbers);
       expect(words.length, `${locale}: anti-vacuity — words measured`).toBeGreaterThan(30);
-      const content = Math.max(reading, ...words.map((w) => w.width));
-      for (const w of words) if (w.width > widestWord.width) widestWord = { locale, text: w.text, width: w.width };
+      // On one line a period (30 px) stands BESIDE the reading (a clock reading or a shoot-out tally), after the gap; an interval, shoot-out or
+      // status word stands alone.
+      const widthOf = (w: Measured): number => (w.role === "small" ? reading + gap + w.width : w.width);
+      const content = Math.max(reading, ...words.map(widthOf));
+      for (const w of words) if (widthOf(w) > widestWord.width) widestWord = { locale, text: w.text, width: widthOf(w) };
       // The cell's width as the sheet lays it out: as wide as its text + padding (never under `min-width`), or a fixed box.
       const cellWidth = widthDecl === "max-content" ? Math.max(minWidth, content + 2 * padX!) : px(widthDecl, ".cg-clock width");
-      expect(content + 2 * padX!, `${locale}: the widest word (${words.find((w) => w.width === content)?.text ?? "reading"}) plus padding fits the cell box (${cellWidth}px) on one line`).toBeLessThanOrEqual(cellWidth + 1e-6);
-      for (const w of words) expect(w.width, `${locale} ${w.from} "${w.text}"`).toBeLessThanOrEqual(cellWidth - 2 * padX! + 1e-6);
+      expect(content + 2 * padX!, `${locale}: the widest line (${words.find((w) => widthOf(w) === content)?.text ?? "reading"}) plus padding fits the cell box (${cellWidth}px) on one line`).toBeLessThanOrEqual(cellWidth + 1e-6);
+      for (const w of words) expect(widthOf(w), `${locale} ${w.from} "${w.text}"`).toBeLessThanOrEqual(cellWidth - 2 * padX! + 1e-6);
       widestCell = Math.max(widestCell, cellWidth);
       checked += words.length;
 

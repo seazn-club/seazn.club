@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { BUG_BODY_H, BUG_RULE_H, BUG_TOP, LOCKUP_BOX, LOCKUP_H, clockGoalDesign } from "../clock-goal-design";
 import { BREAK_CARD_BOX, SLOT_LEFT, SLOT_TOP, SPONSOR_SLOTS, TITLE_BANNER_MAX_W } from "../sponsor-slots";
+import { CARD_CLEARANCE_PX } from "../../../canvas-geometry";
 import { designSheetPaths } from "../../__tests__/_design-sheets";
 import { FIT_FLOOR } from "../../cricket/fit";
 import { CLOCK_GOAL_RULES, pxOf, valueOf } from "./_clock-goal-css";
@@ -110,8 +111,9 @@ describe("the sheet agrees with the design's own boxes (m9)", () => {
     expect(LOCKUP_BOX.height).toBe(LOCKUP_H);
   });
 
-  it("the slab slot clears the safe area (it starts at or below its bottom) and clips, so a slab slides out from under the bug", () => {
-    expect(pxOf(".cg-moment-slot", "top"), "below the lockup").toBeGreaterThanOrEqual(design.sceneCardSafeArea.y + design.sceneCardSafeArea.height);
+  it("the slab slot sits six below the safe area (the bug and its lockup) and clips, so a slab slides out from under the bug", () => {
+    // EXACTLY six below, never just "at or below": a slot left where the bigger bug put it still clears a smaller one and says nothing.
+    expect(pxOf(".cg-moment-slot", "top"), "six below the lockup").toBe(design.sceneCardSafeArea.y + design.sceneCardSafeArea.height + 6);
     expect(valueOf(".cg-moment-slot", "overflow")).toBe("hidden");
     expect(valueOf(".cg-moment-slot", "position")).toBe("absolute");
   });
@@ -129,12 +131,12 @@ describe("the sheet agrees with the design's own boxes (m9)", () => {
       expect(box.x, `${style} slot left`).toBe(SLOT_LEFT);
       expect(box.y, `${style} slot top`).toBe(SLOT_TOP);
     }
-    expect(SLOT_TOP, "below the lockup").toBeGreaterThanOrEqual(LOCKUP_BOX.y + LOCKUP_BOX.height);
+    expect(SLOT_TOP, "one house card clearance below the lockup").toBe(LOCKUP_BOX.y + LOCKUP_BOX.height + CARD_CLEARANCE_PX);
   });
 
   it("the timers and tracker stack starts below the slab slot, which ends the item's own band", () => {
     const slabBottom = pxOf(".cg-moment-slot", "top") + pxOf(".cg-moment-slot", "height");
-    expect(pxOf(".cg-under", "top"), "clear of the slab slot").toBeGreaterThanOrEqual(slabBottom);
+    expect(pxOf(".cg-under", "top"), "twelve under the slab slot").toBe(slabBottom + 12);
   });
 
   it("reduced motion is ONE class that stops every animation and transition on the design's whole tree", () => {
@@ -149,10 +151,12 @@ describe("the sheet agrees with the design's own boxes (m9)", () => {
   it("the clock cell never wraps and its contents fit it (I1): width follows the text, one line each, inside the bug's body", () => {
     expect(valueOf(".cg-clock", "width")).toBe("max-content");
     expect(valueOf(".cg-clock", "white-space")).toBe("nowrap");
-    expect(pxOf(".cg-clock", "min-width")).toBeGreaterThan(0);
+    expect(valueOf(".cg-clock", "flex-direction"), "the reading and the period stand on ONE line (a stacked 48 + 30 is 81 px, taller than a side row)").toBe("row");
     const height = pxOf(".cg-clock", "height");
     expect(height, "inside the bug's body").toBeLessThanOrEqual(BUG_BODY_H);
-    expect(pxOf(".cg-clock b", "line-height") + pxOf(".cg-clock", "gap") + pxOf(".cg-clock small", "line-height"), "the reading over the period").toBeLessThanOrEqual(height);
+    expect(height, "the cell is a side row, no taller").toBeLessThanOrEqual(pxOf(".cg-side", "height"));
+    expect(pxOf(".cg-clock b", "line-height"), "the reading's line").toBeLessThanOrEqual(height);
+    expect(pxOf(".cg-clock small", "line-height"), "the period's line").toBeLessThanOrEqual(height);
     expect(pxOf(".cg-clock--word b", "line-height"), "the interval word").toBeLessThanOrEqual(height);
   });
 });

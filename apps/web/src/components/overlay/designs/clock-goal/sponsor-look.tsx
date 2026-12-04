@@ -2,7 +2,7 @@
 //
 //   title sponsor at a MAJOR break → the TITLE BANNER (mock `.ttl`): the plate, a caption "TITLE SPONSOR · HALF-TIME" (C12 — the tier
 //                                    and the break, in ONE key with the break's word as its own element), the sponsor's name large
-//                                    and apart, the short link; left 48, top 198, content-sized up to 1440 wide (R23).
+//                                    and apart, the short link; left 48, top 180 (`SLOT_TOP`), content-sized up to 1440 wide (R23).
 //   every other card               → T4's shared card (`SponsorCardView`) in the declared slot for its style: gold banner 1200 × 142,
 //                                    silver lower third 1000 × 120, partner chip 560 × 96 (`sponsor-slots.ts` says why those, not the
 //                                    plan's cricket sizes). The title tier at a MINOR break (the goal's
