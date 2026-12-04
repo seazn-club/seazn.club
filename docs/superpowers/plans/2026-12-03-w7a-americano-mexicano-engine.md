@@ -205,7 +205,7 @@ export interface MexicanoRound extends AmericanoRound {
 }
 export function drawMexicanoRound(input: MexicanoDrawInput): MexicanoRound;
 //   Refusals, in order: "draw_seed_invalid", "round_range_invalid" { fromRound: roundNo, toRound: roundNo }
-//   (roundNo < 1), "duplicate_player", "mexicano_needs_four" { players } (RB7-E5, E6), "americano_field_cap",
+//   (roundNo < 1 or not an integer; F18), "duplicate_player", "mexicano_needs_four" { players } (RB7-E5, E6), "americano_field_cap",
 //   "americano_needs_court", then "row_invalid" { playerId } for a non-integer or negative row field (every row,
 //   first bad id wins; round 1 included). A court whose chosen shape repeats a partnership carries warnings
 //   ["partner_repeat"]; a partnership in partnerHistory twice counts 2 repeats.
