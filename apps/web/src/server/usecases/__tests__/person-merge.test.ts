@@ -486,6 +486,7 @@ describe.skipIf(!HAS_DB)("#404 mergePersons", () => {
         // Not a table: the derived entrant names the merge moved, for the undo
         // to put back (review item 13). Always present, empty when none moved.
         "entrant_names",
+        "fixture_absences",
         "fixture_availability",
         "lineups",
         "officials",

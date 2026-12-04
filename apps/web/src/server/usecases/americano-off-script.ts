@@ -6,11 +6,13 @@ import "server-only";
 // americano credits persons (O1): with rows, only the listed persons are absent and a lone absentee's partner is present; a forfeit
 // with no rows reads as the forfeiting side absent. So a pair-level forfeit must never stand without its rows (pre-flight F3).
 //
-// ONE transaction (F3): the rows and the ledger write commit or roll back together. Rows first, then the forfeit through the one append
-// path (`appendEventInTx`), in the same transaction - a forfeit the engine refuses (a walkover once play is recorded; scoring closed
-// before the division's Start) rolls the rows back with it, and no window exists in which the forfeit stands without its rows. The
-// after-commit work `scoreEvent` runs for a decision runs once, after the commit (`afterNoShow`; the shape `void-lines.ts` set for a
-// server write that is not one scorer tap).
+// ONE transaction (F3): the rows and the ledger write commit or roll back together. The old set is deleted, the forfeit is recorded through
+// the one append path (`appendEventInTx`), and the new rows are written naming it (`forfeit_event_id`), all in the same transaction - a
+// forfeit the engine refuses (a walkover once play is recorded; scoring closed before the division's Start) writes no row, a row that
+// fails takes the forfeit back with it, and no window exists in which the forfeit stands without its rows. The after-commit work
+// `scoreEvent` runs for a decision runs once, after the commit (`afterNoShow`; the shape `void-lines.ts` set for a server write that is
+// not one scorer tap), with `appendEvent`'s own after-commit logs and RESULT_ENTERED capture for each append (`afterAppend`; a shared
+// after-append helper with append-event.ts is a follow-up).
 //
 // Re-record (F3: "settled" is decided / finalized / cancelled - and abandoned, the withdrawal's expunge, R27): a match forfeited by an
 // earlier WALKOVER is not settled - a second call replaces the set. When the forfeiting side changes, the standing walkover is voided
@@ -18,9 +20,13 @@ import "server-only";
 // alone. A forfeit for any other reason (a retirement, a disqualification, a withdrawal's) is a settled result, never a no-show to
 // replace.
 //
-// UNDO (named for Task 9): the engine's own `core.void` of the forfeit event (the pad's or console's Undo, `scoreEvent`) takes the
-// match back to scheduled. The rows stay; the standings loader reads them only while the fixture is `forfeited`, so an undone no-show
-// leaves them unread, and the next no-show on the match replaces them.
+// THE READING RULE (Task 9 reads it through `standingAbsences`, below): each row names the forfeit event it belongs to
+// (`forfeit_event_id`: the walkover this writer recorded, or the standing walkover a same-side re-record kept), and the rows count only
+// while that event is the fixture's STANDING forfeit - the fixture is `forfeited` (or `finalized` after it: a finalize locks the
+// forfeit, it does not undo it) and the event is not voided. UNDO: the engine's own
+// `core.void` of the forfeit event (the pad's or console's Undo, `scoreEvent`) takes the match back to scheduled; the rows stay and are
+// unread, and stay unread if the scorer then forfeits the match again (another walkover, a retirement): they name the voided event, not
+// the new one. The next no-show on the match replaces them.
 //
 // Locks, in the house order (division: -> stage seats -> fixture: -> division-config:): `division:` first (a withdrawal cascade takes
 // its lock row under it, withdrawal-cascade-lock.ts, so a running cascade is seen or has not started), then the stage's seats, then the
@@ -29,10 +35,12 @@ import { EngineError } from "@seazn/engine/core";
 import { withTenant, type Tx } from "@/lib/db";
 import { DIVISION_GATE_REASON, divisionScoringClosed } from "@/lib/division-phase";
 import { HttpError } from "@/lib/errors";
+import { EVENTS } from "@/lib/analytics-events";
+import { captureServer } from "@/lib/posthog-server";
 import { divisionMessages, fixtureMessage, publishFixtureUpdate } from "@/lib/realtime";
 import { NoShowRequest } from "@/server/api-v1/schemas";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { appendEventInTx } from "@/server/engine-db/append-event";
+import { appendEventInTx, type AppendResult, type FirstResult } from "@/server/engine-db/append-event";
 import { lockStageSeats } from "@/server/engine-db/fed-seats";
 import { log } from "@/server/logger";
 import { broadcastWithMatchDay } from "./match-day-nudges";
@@ -96,10 +104,16 @@ async function standingForfeit(tx: Tx, fixtureId: string): Promise<{ id: string;
   return e ? { id: e.id, by: e.payload.by, reason: e.payload.reason } : null;
 }
 
+/** One append this writer made, as `appendEvent` would see it after its commit (its logs and its RESULT_ENTERED capture). */
+interface Appended {
+  appended: AppendResult;
+  firstResult: FirstResult | null;
+}
+
 interface Written {
   divisionId: string;
-  /** The ledger moved (a forfeit, possibly after the void of the one it replaces): the decision's after-commit work is owed. */
-  ledgerMoved: boolean;
+  /** The appends, in ledger order (a void of the replaced walkover, then the new walkover); empty for a rows-only re-record. */
+  appends: Appended[];
   released: string[];
 }
 
@@ -152,16 +166,23 @@ export async function recordAmericanoNoShow(auth: AuthCtx, fixtureId: string, ab
       const sides = new Set(absent.map((p) => sideOf.get(p)!));
       const by = sides.size === 2 ? "both" : [...sides][0]!;
 
-      // Rows first: the set is replaced whole.
+      // The set is replaced whole: the old rows go first, whichever event they named.
       await tx`delete from fixture_absences where fixture_id = ${fixtureId}`;
-      await tx`
-        insert into fixture_absences ${tx(absent.map((person_id) => ({ fixture_id: fixtureId, person_id, org_id: auth.orgId, recorded_by: auth.userId })))}`;
+      const writeRows = async (forfeitEventId: string) => {
+        await tx`
+          insert into fixture_absences ${tx(
+            absent.map((person_id) => ({ fixture_id: fixtureId, person_id, org_id: auth.orgId, forfeit_event_id: forfeitEventId, recorded_by: auth.userId })),
+          )}`;
+      };
 
-      // Then the ledger, in this transaction. A standing walkover by the same side already says what this no-show says.
-      if (standing !== null && standing.by === by) return { divisionId: f.division_id, ledgerMoved: false, released: [] };
+      // A standing walkover by the same side already says what this no-show says: the ledger is left alone, the rows name that walkover.
+      if (standing !== null && standing.by === by) {
+        await writeRows(standing.id);
+        return { divisionId: f.division_id, appends: [], released: [] };
+      }
       const [{ tip }] = await tx<{ tip: number }[]>`select coalesce(max(seq), 0)::int as tip from score_events where fixture_id = ${fixtureId}`;
       let seq = tip;
-      const released: string[] = [];
+      const appends: Appended[] = [];
       if (standing !== null) {
         const voided = await appendEventInTx(tx, auth.orgId, fixtureId, seq, {
           type: "core.void",
@@ -170,20 +191,22 @@ export async function recordAmericanoNoShow(auth: AuthCtx, fixtureId: string, ab
           recordedBy: auth.userId,
         });
         seq = voided.appended.seq;
-        released.push(...voided.appended.released);
+        appends.push(voided);
       }
       const forfeit = await appendEventInTx(tx, auth.orgId, fixtureId, seq, {
         type: "core.forfeit",
         payload: { by, reason: "walkover" },
         recordedBy: auth.userId,
       });
+      appends.push(forfeit);
       // The engine decides the walkover; anything else is not the state this writer exists to leave (the rows would then describe a
       // match that is not forfeited).
       if (forfeit.appended.status !== "forfeited") {
         throw new Error(`recordAmericanoNoShow: fixture ${fixtureId} is ${forfeit.appended.status} after the walkover, not forfeited`);
       }
-      released.push(...forfeit.appended.released);
-      return { divisionId: f.division_id, ledgerMoved: true, released };
+      // Then the rows, naming the walkover just recorded - in this transaction, so neither stands without the other.
+      await writeRows(forfeit.appended.event.id);
+      return { divisionId: f.division_id, appends, released: appends.flatMap((a) => a.appended.released) };
     });
   } catch (err) {
     if (err instanceof EngineError && err.code !== "SEQ_CONFLICT") err.message = await humanizeEngineMessage(auth.orgId, err.message);
@@ -199,9 +222,11 @@ export async function recordAmericanoNoShow(auth: AuthCtx, fixtureId: string, ab
  *  stands: a hook that fails is logged by name, except `onDecided`'s own fill, which stays loud as it is for a score; the caches always
  *  go last (`finally`). */
 async function afterNoShow(auth: AuthCtx, fixtureId: string, written: Written): Promise<void> {
+  for (const a of written.appends) await afterAppend(auth.orgId, fixtureId, a);
+  const ledgerMoved = written.appends.length > 0;
   let advanced: readonly string[] = written.released;
   try {
-    if (written.ledgerMoved) {
+    if (ledgerMoved) {
       schedulePlayerStatsRefresh(auth.orgId, { fixtureId });
       const filled = await onDecided(auth, fixtureId, { autoAdvance: true, standingsCause: "result" });
       advanced = [...written.released, ...filled.filter((id) => !written.released.includes(id))];
@@ -216,7 +241,7 @@ async function afterNoShow(auth: AuthCtx, fixtureId: string, written: Written): 
     await invalidatePublicCache(
       auth.orgId,
       fixtureId,
-      written.ledgerMoved,
+      ledgerMoved,
       (scope) => {
         broadcastWithMatchDay(
           scope?.matchDay,
@@ -230,4 +255,66 @@ async function afterNoShow(auth: AuthCtx, fixtureId: string, written: Written): 
       void publishFixtureUpdate(fixtureId, "event");
     });
   }
+}
+
+/** `appendEvent`'s after-commit half for one append this writer made in its own transaction (append-event.ts, after its `withTenant`):
+ *  the "scoring event appended" log, the "fixture decided" log, and the activation funnel's RESULT_ENTERED capture when the append is
+ *  the fixture's first result - so a no-show that is a fixture's first decided result is counted exactly as a scorer's walkover is.
+ *  Kept line for line with append-event.ts; a shared after-append helper is a follow-up (Task 7 review m1). */
+async function afterAppend(orgId: string, fixtureId: string, { appended, firstResult }: Appended): Promise<void> {
+  log.info(
+    {
+      fixtureId,
+      sportKey: appended.sportKey,
+      eventType: appended.event.type,
+      seq: appended.seq,
+      phase: (appended.state as { phase?: unknown }).phase ?? null,
+      status: appended.status,
+    },
+    "scoring event appended",
+  );
+  if (firstResult !== null) {
+    log.info(
+      {
+        fixtureId,
+        sportKey: firstResult.sportKey,
+        kind: (appended.outcome as { kind?: unknown }).kind ?? null,
+        method: (appended.outcome as { method?: unknown }).method ?? null,
+      },
+      "fixture decided",
+    );
+    await captureServer({
+      event: EVENTS.RESULT_ENTERED,
+      distinctId: firstResult.distinctId,
+      orgId,
+      properties: {
+        sport_key: firstResult.sportKey,
+        status: firstResult.status,
+        fixture_id: fixtureId,
+        source: firstResult.source,
+      },
+    });
+  }
+}
+
+/**
+ * THE reading of a fixture's absence set (the rule at the head of this file; V571): the persons recorded absent from each of `fixtureIds`,
+ * counted only while the fixture is `forfeited` (or `finalized` after it) and the forfeit event the rows name is not voided - i.e. it is
+ * the fixture's standing forfeit. One statement, so the fixture's status, its ledger and its rows are read from one snapshot (Task 7 review m5). A fixture whose
+ * rows do not count is absent from the map. Task 9's standings loader reads absences through this, never the table directly.
+ */
+export async function standingAbsences(tx: Tx, fixtureIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (fixtureIds.length === 0) return out;
+  const rows = await tx<{ fixture_id: string; person_id: string }[]>`
+    select a.fixture_id, a.person_id
+      from fixture_absences a
+      join fixtures f on f.id = a.fixture_id
+      join score_events e on e.id = a.forfeit_event_id and e.fixture_id = a.fixture_id and e.type = 'core.forfeit'
+     where a.fixture_id in ${tx([...fixtureIds])}
+       and f.status in ('forfeited', 'finalized')
+       and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.forfeit_event_id)
+     order by a.fixture_id, a.person_id`;
+  for (const r of rows) out.set(r.fixture_id, [...(out.get(r.fixture_id) ?? []), r.person_id]);
+  return out;
 }

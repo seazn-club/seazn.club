@@ -35,6 +35,7 @@ const DEPENDENT = [
   "lineups",
   "team_members",
   "fixture_availability",
+  "fixture_absences",
   "person_claims",
   "suspensions",
   "officials",

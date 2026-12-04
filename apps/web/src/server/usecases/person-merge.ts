@@ -75,6 +75,8 @@ const DEPENDENT_TABLES = [
   "team_members",
   "player_stat_snapshots",
   "fixture_availability",
+  // W7a T7 (V571): an americano no-show's absent persons.
+  "fixture_absences",
   "person_claims",
   "suspensions",
   "officials",
@@ -320,6 +322,7 @@ export async function mergePersons(
     await repointLineups(tx, survivorId, absorbedId);
     await repointTeamMembers(tx, survivorId, absorbedId);
     await repointFixtureAvailability(tx, survivorId, absorbedId);
+    await repointFixtureAbsences(tx, survivorId, absorbedId);
     await repointPersonClaims(tx, survivorId, absorbedId);
     await repointSuspensions(tx, survivorId, absorbedId);
     // The lanes are proven equal by the refusal above, so this is unconditional:
@@ -659,6 +662,7 @@ export async function reverseMerge(
     await restoreSlots(tx, "player_profiles", ids, rowsOf("player_profiles"), "sport_key");
     await restoreSlots(tx, "team_members", ids, rowsOf("team_members"), "team_id");
     await restoreSlots(tx, "fixture_availability", ids, rowsOf("fixture_availability"), "fixture_id");
+    await restoreSlots(tx, "fixture_absences", ids, rowsOf("fixture_absences"), "fixture_id");
     await restoreSlots(tx, "suspensions", ids, rowsOf("suspensions"), "id");
     // lineups is the one two-column slot: (fixture_id, entrant_id). The keys are
     // compared as one concatenated text value rather than a row constructor —
@@ -892,6 +896,18 @@ async function repointFixtureAvailability(tx: Tx, survivorId: string, absorbedId
      where s.person_id = ${survivorId} and a.person_id = ${absorbedId}
        and s.fixture_id = a.fixture_id and a.updated_at > s.updated_at`;
   await tx`update fixture_availability set person_id = ${survivorId} where person_id = ${absorbedId}`;
+}
+
+/** W7a T7 (V571): one human is absent from a match once - when both records were absent from the same match, the survivor's row stays
+ *  (the absorbed one lives on in the snapshot). The rest move to the survivor, keeping the forfeit they name. By delete and re-insert:
+ *  app_user holds no UPDATE on fixture_absences (a row is replaced, never edited). */
+async function repointFixtureAbsences(tx: Tx, survivorId: string, absorbedId: string): Promise<void> {
+  await tx`
+    with moved as (delete from fixture_absences where person_id = ${absorbedId}
+                   returning fixture_id, org_id, forfeit_event_id, recorded_by, created_at)
+    insert into fixture_absences (fixture_id, person_id, org_id, forfeit_event_id, recorded_by, created_at)
+    select fixture_id, ${survivorId}, org_id, forfeit_event_id, recorded_by, created_at from moved
+    on conflict (fixture_id, person_id) do nothing`;
 }
 
 /** The survivor's open claim is kept and the absorbed one yields to it. Claims

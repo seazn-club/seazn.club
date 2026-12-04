@@ -140,6 +140,15 @@ describe("matchKeyRoute", () => {
     expect(matchKeyRoute("PUT", `/api/v1/fixtures/${id}/rules`)).toEqual({ scope: "manage", pin: "fixture", resourceId: id });
   });
 
+  it("W7a T7 (RB7-O13): recording a no-show is a manage write pinned to its fixture - a manage key reaches it, a scoring or read key does not", () => {
+    // Expected from the handler's own resource auth (fixtures/[id]/no-show: POST asks the fixture's "write" door, the organiser's).
+    const id = "7c1e2a9b-4d3f-4a8e-b6c5-2e9f0a1d3b74";
+    const rule = matchKeyRoute("POST", `/api/v1/fixtures/${id}/no-show`);
+    expect(rule).toEqual({ scope: "manage", pin: "fixture", resourceId: id });
+    expect(scopeSatisfies(["manage"], rule!.scope), "a manage key records a no-show").toBe(true);
+    for (const held of [["read"], ["score"]]) expect(scopeSatisfies(held, rule!.scope), `${held} records no no-show`).toBe(false);
+  });
+
   it("W5 C5 (X-ADJ-4): Adjust points and its Undo are manage writes on their stage; the dialog's list is a read on the same pin", () => {
     // Expected from the handlers' own resource auth (stages/[id]/adjustments: POST and DELETE ask "write", GET asks "read").
     const id = "5d0c7a8e-2b4f-4e1a-9c63-1f7e8a2b9d40";

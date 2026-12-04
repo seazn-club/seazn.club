@@ -17,7 +17,7 @@
 // Differential: today (before Task 7) there is no writer and no table - every test here is red on `relation "fixture_absences" does
 // not exist` or the missing module.
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { EngineError } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
@@ -25,8 +25,11 @@ import { forEachSportAsync } from "@seazn/engine/testkit";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { cascadeLockKey } from "../withdrawal-cascade-lock";
-import { recordAmericanoNoShow } from "../americano-off-script";
-import { scoreEvent } from "../scoring";
+import { recordAmericanoNoShow, standingAbsences } from "../americano-off-script";
+import { mergePersons, reverseMerge } from "../person-merge";
+import { captureServer } from "@/lib/posthog-server";
+import { EVENTS } from "@/lib/analytics-events";
+import { finalizeFixture, scoreEvent } from "../scoring";
 import { createStages, deleteStage, generateStageFixtures } from "../stages";
 import { createEntrants } from "../entrants";
 import { startDivision } from "../schedule";
@@ -34,7 +37,13 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playGeneric, truthRig, type TruthFx, type TruthRig } from "./_americano-truth-rig";
 import { ruleRefusalOf } from "./_pair-format-cells";
 import { createDivision } from "../divisions";
-import { GENERIC_CONFIG, seedOrg } from "./_seed";
+import { GENERIC_CONFIG } from "./_seed";
+
+// The activation funnel's capture is observed, never sent (m1: a no-show that is a fixture's first result is counted as a scorer's is).
+vi.mock("@/lib/posthog-server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/posthog-server")>()),
+  captureServer: vi.fn().mockResolvedValue(undefined),
+}));
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -55,6 +64,17 @@ async function membersOf(entrantId: string): Promise<string[]> {
 async function absencesOf(fixtureId: string): Promise<string[]> {
   const rows = await sql<{ person_id: string }[]>`select person_id from fixture_absences where fixture_id = ${fixtureId} order by person_id`;
   return rows.map((r) => r.person_id);
+}
+
+/** The forfeit event(s) a fixture's rows name (V571 `forfeit_event_id`). */
+async function stampsOf(fixtureId: string): Promise<string[]> {
+  const rows = await sql<{ e: string }[]>`select distinct forfeit_event_id as e from fixture_absences where fixture_id = ${fixtureId}`;
+  return rows.map((r) => r.e);
+}
+
+/** The absences that COUNT (the reading rule), through the one reader Task 9 uses. */
+async function counted(r: { auth: { orgId: string } }, fixtureId: string): Promise<string[]> {
+  return (await withTenant(r.auth.orgId, (tx) => standingAbsences(tx, [fixtureId]))).get(fixtureId) ?? [];
 }
 
 interface LedgerRow {
@@ -121,6 +141,8 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
       expect(await absencesOf(fx.id), key).toEqual([lone]);
       const forfeits = activeForfeits(await ledgerOf(fx.id));
       expect(forfeits.map((e) => e.payload), key).toEqual([{ by: fx.home, reason: "walkover" }]);
+      expect(await stampsOf(fx.id), `${key}: the rows name the walkover they belong to`).toEqual([forfeits[0]!.id]);
+      expect(await counted(r, fx.id), key).toEqual([lone]);
       const [stored] = await sql<{ outcome: { kind: string; winner?: string; loser?: string } }[]>`select outcome from fixtures where id = ${fx.id}`;
       expect([stored!.outcome.kind, stored!.outcome.winner, stored!.outcome.loser], key).toEqual(["award", fx.away, fx.home]);
       // Both persons of the away pair absent: still one pair, by the away pair, two rows (a second match of the round).
@@ -210,12 +232,14 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
     const ledger = await ledgerOf(fx.id);
     expect(activeForfeits(ledger).map((e) => e.payload)).toEqual([{ by: fx.away, reason: "walkover" }]);
     expect(ledger.map((e) => e.type)).toEqual(["core.forfeit", "core.void", "core.forfeit"]);
+    expect(await stampsOf(fx.id), "the rows name the new walkover, not the voided one").toEqual([activeForfeits(ledger)[0]!.id]);
     expect(await statusOf(fx.id)).toBe("forfeited");
     // A third call on the same pair: the set changes, the forfeit already says the same - no new ledger row.
     const third = await recordAmericanoNoShow(r.auth, fx.id, away);
     expect(third.absent.slice().sort()).toEqual(away);
     expect(await absencesOf(fx.id)).toEqual(away);
     expect((await ledgerOf(fx.id)).length).toBe(ledger.length);
+    expect(await stampsOf(fx.id), "a same-side re-record names the standing walkover").toEqual([activeForfeits(ledger)[0]!.id]);
     // And to both pairs: the away walkover is voided, one double walkover stands.
     await recordAmericanoNoShow(r.auth, fx.id, [home[1]!, away[1]!]);
     expect(await absencesOf(fx.id)).toEqual([home[1]!, away[1]!].sort());
@@ -330,6 +354,135 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
     expect(await ledgerOf(lf!.id)).toEqual([]);
   });
 
+  it.skipIf(!HAS_DB)("RB7-O13 a no-show undone and forfeited again by the scorer leaves its old rows unread", async () => {
+    // Review I4: the rows outlive an Undo (the engine's core.void of the walkover). If the scorer then forfeits the match again - a
+    // walkover by the OTHER pair, a retirement - the fixture reads `forfeited` once more, and rows read by status alone would credit the
+    // old absentees against the new forfeit. The rows name their walkover; it is voided; they do not count.
+    // single-sport (generic): the rule reads the ledger and the table, which no sport varies.
+    const r = await truthRig({ rounds: 1 });
+    const { fx, home, away } = await firstMatch(r);
+    await recordAmericanoNoShow(r.auth, fx.id, [home[0]!]);
+    const first = activeForfeits(await ledgerOf(fx.id))[0]!;
+    expect(await counted(r, fx.id), "premise: the no-show counts").toEqual([home[0]!]);
+    // The scorer's Undo of the walkover.
+    await scoreEvent(r.auth, fx.id, { expected_seq: first.seq, type: "core.void", payload: { event_id: first.id } });
+    expect(await statusOf(fx.id)).toBe("scheduled");
+    expect(await absencesOf(fx.id), "the rows stay").toEqual([home[0]!]);
+    expect(await counted(r, fx.id), "undone: unread").toEqual([]);
+    // The scorer records a walkover by the AWAY pair: forfeited again, and the old rows (home's absentee) must not count.
+    await scoreEvent(r.auth, fx.id, { expected_seq: first.seq + 1, type: "core.forfeit", payload: { by: fx.away, reason: "walkover" } });
+    expect(await statusOf(fx.id)).toBe("forfeited");
+    expect(await absencesOf(fx.id), "the stale rows are still stored").toEqual([home[0]!]);
+    expect(await stampsOf(fx.id)).toEqual([first.id]);
+    expect(await counted(r, fx.id), "they name a voided walkover: they do not count against the scorer's").toEqual([]);
+    // A no-show on the same (away) side now keeps the scorer's walkover and re-stamps the set to it.
+    const scorers = activeForfeits(await ledgerOf(fx.id))[0]!;
+    await recordAmericanoNoShow(r.auth, fx.id, [away[1]!]);
+    expect(activeForfeits(await ledgerOf(fx.id)).map((e) => e.id), "no new walkover").toEqual([scorers.id]);
+    expect(await stampsOf(fx.id)).toEqual([scorers.id]);
+    expect(await counted(r, fx.id)).toEqual([away[1]!]);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O13 a finalized no-show still counts, and a re-record on it is refused", async () => {
+    // A finalize locks the forfeit, it does not undo it: the rows still name the standing walkover.
+    // single-sport (generic): the rule reads the ledger and the table, which no sport varies.
+    const r = await truthRig({ rounds: 1 });
+    const { fx, home } = await firstMatch(r);
+    await recordAmericanoNoShow(r.auth, fx.id, [home[0]!]);
+    const walkover = activeForfeits(await ledgerOf(fx.id))[0]!;
+    await finalizeFixture(r.auth, fx.id, walkover.seq);
+    expect(await statusOf(fx.id), "premise").toBe("finalized");
+    expect(await counted(r, fx.id)).toEqual([home[0]!]);
+    // A re-record on the finalized match is refused (settled), and the set stands.
+    await expectRefused(recordAmericanoNoShow(r.auth, fx.id, [home[1]!]));
+    expect(await counted(r, fx.id)).toEqual([home[0]!]);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O13 a retirement after an undone no-show leaves the old rows unread", async () => {
+    // single-sport (badminton): a retirement needs play recorded, which generic cannot hold undecided.
+    const r = await truthRig({ sport: "badminton", variant: BADMINTON_VARIANT, rounds: 1 });
+    const { fx, home } = await firstMatch(r);
+    await recordAmericanoNoShow(r.auth, fx.id, [home[0]!]);
+    const first = activeForfeits(await ledgerOf(fx.id))[0]!;
+    await scoreEvent(r.auth, fx.id, { expected_seq: first.seq, type: "core.void", payload: { event_id: first.id } });
+    await scoreEvent(r.auth, fx.id, { expected_seq: first.seq + 1, type: "core.start", payload: {} });
+    await scoreEvent(r.auth, fx.id, { expected_seq: first.seq + 2, type: "badminton.rally", payload: { wonBy: fx.away } });
+    await scoreEvent(r.auth, fx.id, { expected_seq: first.seq + 3, type: "core.forfeit", payload: { by: fx.home, reason: "retired" } });
+    expect(await statusOf(fx.id), "premise: forfeited again, by a retirement").toBe("forfeited");
+    expect(await absencesOf(fx.id)).toEqual([home[0]!]);
+    expect(await counted(r, fx.id)).toEqual([]);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O13 an absence row that fails takes the walkover back with it (one transaction)", async () => {
+    // F3: no window in which the walkover stands without its rows. A trigger refuses the row of one person; the whole no-show must
+    // roll back - no walkover on the ledger, the match still scheduled. The trigger is scoped to that one person id and dropped after.
+    const r = await truthRig({ rounds: 1 });
+    const { fx, home } = await firstMatch(r);
+    const poisoned = home[0]!;
+    const name = "t7_poison_" + poisoned.replace(/-/g, "").slice(0, 12);
+    await sql.unsafe(`
+      create function ${name}() returns trigger language plpgsql as $$
+      begin
+        if new.person_id = '${poisoned}'::uuid then raise exception 'T7 test: the absence row is refused'; end if;
+        return new;
+      end $$;
+      create trigger ${name} before insert on fixture_absences for each row execute function ${name}();`);
+    try {
+      const err = await expectRefused(recordAmericanoNoShow(r.auth, fx.id, [poisoned]));
+      expect(String(err)).toMatch(/the absence row is refused/);
+    } finally {
+      await sql.unsafe(`drop trigger ${name} on fixture_absences; drop function ${name}();`);
+    }
+    expect(await ledgerOf(fx.id), "no walkover stands without its rows").toEqual([]);
+    expect(await statusOf(fx.id)).toBe("scheduled");
+    expect(await absencesOf(fx.id)).toEqual([]);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O13 a no-show that is the match's first result enters the activation funnel once", async () => {
+    // Review m1: the writer appends inside its own transaction, so it owes appendEvent's after-commit RESULT_ENTERED capture itself.
+    const r = await truthRig({ rounds: 1 });
+    const { fx, home, away } = await firstMatch(r);
+    const capturedFor = () =>
+      vi.mocked(captureServer).mock.calls.map((c) => c[0]).filter((e) => (e.properties as { fixture_id?: string } | undefined)?.fixture_id === fx.id);
+    await recordAmericanoNoShow(r.auth, fx.id, [home[0]!]);
+    expect(capturedFor()).toEqual([
+      {
+        event: EVENTS.RESULT_ENTERED,
+        distinctId: r.auth.userId,
+        orgId: r.auth.orgId,
+        properties: { sport_key: "generic", status: "forfeited", fixture_id: fx.id, source: "organiser" },
+      },
+    ]);
+    // A same-side re-record decides nothing new: no second capture.
+    await recordAmericanoNoShow(r.auth, fx.id, home);
+    expect(capturedFor().length).toBe(1);
+    // A side change voids and re-decides: the fixture goes back to no result and is decided again, as a scorer's undo and walkover is.
+    await recordAmericanoNoShow(r.auth, fx.id, [away[0]!]);
+    expect(capturedFor().length).toBe(2);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O13 a person merge moves the absence to the survivor, one row when both were absent, and its undo restores it", async () => {
+    // Review m2: fixture_absences carries a person_id, so a merge repoints it (person-merge.ts DEPENDENT_TABLES).
+    const r = await truthRig({ rounds: 1 });
+    const { fx, home, away } = await firstMatch(r);
+    await recordAmericanoNoShow(r.auth, fx.id, [home[0]!, home[1]!, away[0]!]);
+    const stamp = (await stampsOf(fx.id))[0]!;
+    // home[1] absorbed into home[0], both absent on this match: the PK allows one row - the survivor's.
+    const merged = await mergePersons(r.auth, home[0]!, home[1]!, { confirmedBy: r.auth.userId! });
+    expect(await absencesOf(fx.id)).toEqual([home[0]!, away[0]!].sort());
+    // away[0] absorbed into a person who was not absent: the row moves to the survivor, keeping its forfeit.
+    const [fresh] = await sql<{ id: string }[]>`
+      insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, 'Survivor', ${sql.json({})}) returning id`;
+    const moved = await mergePersons(r.auth, fresh!.id, away[0]!, { confirmedBy: r.auth.userId! });
+    expect(await absencesOf(fx.id)).toEqual([home[0]!, fresh!.id].sort());
+    expect(await stampsOf(fx.id)).toEqual([stamp]);
+    // Undo both merges, newest first: the set is the one recorded.
+    await reverseMerge(r.auth, moved.merge_id, { confirmedBy: r.auth.userId! });
+    await reverseMerge(r.auth, merged.merge_id, { confirmedBy: r.auth.userId! });
+    expect(await absencesOf(fx.id)).toEqual([home[0]!, home[1]!, away[0]!].sort());
+    expect(await counted(r, fx.id)).toEqual([home[0]!, home[1]!, away[0]!].sort());
+  });
+
   it.skipIf(!HAS_DB)("RB7-O13 deleting the stage removes its absences", async () => {
     const r = await truthRig({ rounds: 1 });
     const { fx, home } = await firstMatch(r);
@@ -344,28 +497,67 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
     const r = await truthRig({ rounds: 1 });
     const { fx, home, away } = await firstMatch(r);
     await recordAmericanoNoShow(r.auth, fx.id, [home[0]!]);
-    const { auth: other } = await seedOrg("pro");
+    const victimEvent = activeForfeits(await ledgerOf(fx.id))[0]!.id;
+    // The other org holds its own americano, its own no-show and so its own fixture, persons and forfeit event.
+    const o = await truthRig({ rounds: 1 });
+    const other = o.auth;
+    const om = await firstMatch(o);
+    await recordAmericanoNoShow(other, om.fx.id, [om.home[0]!]);
+    const ownEvent = activeForfeits(await ledgerOf(om.fx.id))[0]!.id;
+    const ownSecond = (await fixturesOf(o.stageId)).find((f) => f.round_no === 1 && f.id !== om.fx.id)!;
+
     // Their own org reads the row; the other org reads nothing.
     const mine = await withTenant(r.auth.orgId, (tx) => tx<{ person_id: string }[]>`select person_id from fixture_absences where fixture_id = ${fx.id}`);
     expect(mine.map((x) => x.person_id)).toEqual([home[0]!]);
     const theirs = await withTenant(other.orgId, (tx) => tx`select person_id from fixture_absences where fixture_id = ${fx.id}`);
     expect(theirs.length).toBe(0);
-    // Their delete touches nothing.
+    // Their delete touches nothing of the victim's.
     const deleted = await withTenant(other.orgId, (tx) => tx`delete from fixture_absences where fixture_id = ${fx.id} returning person_id`);
     expect(deleted.length).toBe(0);
     expect(await absencesOf(fx.id)).toEqual([home[0]!]);
     // A bare delete (no WHERE, no RETURNING) reads no row, so only the DELETE policy stands between it and the table (Postgres applies
-    // the SELECT policy only to a delete that reads its rows) - the case that proves the delete policy on its own.
+    // the SELECT policy only to a delete that reads its rows) - the case that proves the delete policy on its own. It takes their own
+    // row (the positive control) and never the victim's.
     await withTenant(other.orgId, (tx) => tx`delete from fixture_absences`);
+    expect(await absencesOf(om.fx.id), "their own row went").toEqual([]);
     expect(await absencesOf(fx.id)).toEqual([home[0]!]);
-    // Their insert is refused - under their own org id (the fixture is not theirs) and under the victim's.
-    for (const orgId of [other.orgId, r.auth.orgId]) {
-      const err = await expectRefused(
-        withTenant(other.orgId, (tx) => tx`insert into fixture_absences (fixture_id, person_id, org_id) values (${fx.id}, ${away[0]!}, ${orgId})`),
-      );
-      expect(String(err), orgId).toMatch(/row-level security/);
+
+    // Inserts as the other org. Positive control first: their own fixture, person and event under their own org id is admitted, so each
+    // refusal below is the one conjunct it varies (V571's insert check: org id, fixture visible, person visible, event on that fixture).
+    const insert = (fixtureId: string, personId: string, orgId: string, eventId: string) =>
+      withTenant(other.orgId, (tx) => tx`
+        insert into fixture_absences (fixture_id, person_id, org_id, forfeit_event_id) values (${fixtureId}, ${personId}, ${orgId}, ${eventId})`);
+    await insert(om.fx.id, om.away[0]!, other.orgId, ownEvent);
+    expect(await absencesOf(om.fx.id), "premise: an all-own insert is admitted").toEqual([om.away[0]!]);
+    const refusals: [string, () => Promise<unknown>][] = [
+      ["victim fixture + victim person, own org id", () => insert(fx.id, away[0]!, other.orgId, victimEvent)],
+      ["victim fixture + victim person, victim org id", () => insert(fx.id, away[0]!, r.auth.orgId, victimEvent)],
+      ["own fixture + own person + own event under the VICTIM's org id (org conjunct)", () => insert(om.fx.id, om.home[1]!, r.auth.orgId, ownEvent)],
+      ["VICTIM fixture + own person under own org id (fixture conjunct)", () => insert(fx.id, om.home[1]!, other.orgId, ownEvent)],
+      ["own fixture + VICTIM person under own org id (person conjunct)", () => insert(om.fx.id, home[1]!, other.orgId, ownEvent)],
+      ["own fixture + own person + the VICTIM's event (event conjunct)", () => insert(om.fx.id, om.home[1]!, other.orgId, victimEvent)],
+    ];
+    for (const [label, attempt] of refusals) {
+      const err = await expectRefused(attempt());
+      expect(String(err), label).toMatch(/row-level security/);
     }
+    // The fixture conjunct on its own: every event the other org can see is on one of its own fixtures, so the event conjunct refuses a
+    // victim fixture first. Only a ledger row carrying the wrong org (written privileged - trg_set_org fills org_id only when absent)
+    // gets past it; the fixture conjunct still refuses the victim fixture.
+    const [forged] = await sql<{ id: string }[]>`
+      insert into score_events (fixture_id, org_id, seq, type, payload)
+      values (${fx.id}, ${other.orgId}, 9999, 'core.note', ${sql.json({})}) returning id`;
+    try {
+      const err = await expectRefused(insert(fx.id, om.home[1]!, other.orgId, forged!.id));
+      expect(String(err), "VICTIM fixture via a mis-orged ledger row (fixture conjunct alone)").toMatch(/row-level security/);
+    } finally {
+      await sql`delete from score_events where id = ${forged!.id}`;
+    }
+    // The event conjunct also asks the event be ON the row's fixture: their own event against their own other fixture is refused.
+    const wrongFixture = await expectRefused(insert(ownSecond.id, (await membersOf(ownSecond.home))[0]!, other.orgId, ownEvent));
+    expect(String(wrongFixture), "an event of another fixture").toMatch(/row-level security/);
     expect(await absencesOf(fx.id)).toEqual([home[0]!]);
+    expect(await absencesOf(om.fx.id)).toEqual([om.away[0]!]);
     // And the writer, called as the other org, cannot reach the fixture.
     const writer = await expectRefused(recordAmericanoNoShow(other, fx.id, [away[0]!]));
     expect((writer as HttpError).status).toBe(404);

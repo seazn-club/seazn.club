@@ -205,6 +205,8 @@ const RULES: RouteRule[] = [
   // W4 T12 (X-CH-4): ruling a final joint winners (and undoing it) is the organiser's - a `manage` key.
   { method: "POST", path: "/fixtures/:id/joint-winners", scope: "manage", pin: "fixture" },
   { method: "DELETE", path: "/fixtures/:id/joint-winners", scope: "manage", pin: "fixture" },
+  // W7a T7 (RB7-O13): recording an americano no-show forfeits the match - the organiser's write door, a `manage` key.
+  { method: "POST", path: "/fixtures/:id/no-show", scope: "manage", pin: "fixture" },
   { method: "GET", path: "/fixtures/:id/lineups/:entrantId", scope: "read", pin: "fixture" },
   { method: "PUT", path: "/fixtures/:id/lineups/:entrantId", scope: "manage", pin: "fixture" },
   { method: "PATCH", path: "/fixtures/:id/officials", scope: "manage", pin: "fixture" },
