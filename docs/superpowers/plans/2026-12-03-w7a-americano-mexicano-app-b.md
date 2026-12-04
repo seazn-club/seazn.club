@@ -184,6 +184,10 @@ export interface AmericanoDecl<Cfg, State> {
 // Declared by: carrom, generic, badminton, tabletennis, tennis. No other module (RB7-S3). Their five config
 // schemas gain `timed: z.literal(true).optional()` (config only; absent = not timed).
 export function timeCallAdmitted(module: { americano?: AmericanoDecl<never, never> }, cfg: unknown): boolean;
+// Added at T7–T8 (controller amendment): export function timedFlag(cfg: unknown): boolean; // cfg.timed === true
+// export const TIME_CALLED_METHOD = "time_called"; winMethodTable(sport, own, americano?) maps time_called → regulation
+//   only for the five declaring sports; set/nested standingsDelta rank a time-called draw played 1, drawn 1, 0 points.
+// forfeitAdmission(…, facts) gains optional `timeCalled?: boolean` → "over" (never offers what the guard refuses).
 //   ONE predicate for kernel, server and pad (the settleOffered pattern): decl AND admits(cfg) !== false AND timed(cfg).
 export const CoreTimeCalled: z.ZodObject<{}>; // strict {}; type "core.time_called", kernel-owned
 export interface TimeCall { eventId: string; home: number; away: number; // pointsWon at the moment Time was called
