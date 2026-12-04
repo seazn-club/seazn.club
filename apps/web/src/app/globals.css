@@ -2784,7 +2784,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   white-space: nowrap;
   text-overflow: ellipsis;
   font-family: var(--font-barlow), system-ui, sans-serif;
-  font-size: 34px;
+  font-size: 30px;
   font-weight: 700;
   line-height: 1.2;
 }

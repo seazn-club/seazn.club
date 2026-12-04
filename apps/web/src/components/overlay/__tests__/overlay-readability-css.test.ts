@@ -40,6 +40,46 @@ describe("the 30 px text floor (D9)", () => {
   });
 });
 
+// The shared title-sponsor lockup ("PRESENTED BY / <sponsor>", `app/globals.css`): the owner's ruling 2026-12-04 - the text is 30 px, no more: the label was already 30
+// and the sponsor's NAME came down from 34. ONLY the font size moved: the strip keeps its length and its height (the logo / monogram block, 44, is its tallest
+// child, so a 30 px name line cannot shorten it), its padding, gap and letter-spacing. The expected numbers are the owner's 30 and the sheet's earlier strip
+// (44 + 8 + 6 = 58), not read back from the declaration being checked.
+describe("the shared title lockup's text is exactly 30 px, and the strip did not move", () => {
+  const lastOf = (selector: string, prop: string): string | undefined => {
+    const rules = RULES.filter((r) => r.selector === selector);
+    expect(rules.length, `anti-vacuity: ${selector} is declared`).toBeGreaterThan(0);
+    let found: string | undefined;
+    for (const r of rules) found = declaredValue(r, prop) ?? found;
+    return found;
+  };
+
+  it("the label, the sponsor's name and the monogram letter are 30 px (counted)", () => {
+    let checked = 0;
+    for (const selector of [".ovl-lockup-label", ".ovl-lockup-name", ".ovl-lockup-mono"]) {
+      expect(lastOf(selector, "font-size"), selector).toBe(`${TEXT_FLOOR_PX}px`);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+  });
+
+  it("the strip's height still follows the 44 px logo block, not the text: a 30 px line (1.2 line height) is shorter than the block, and so was the 34 px one", () => {
+    const logo = Number(/^(\d+)px$/.exec(lastOf(".ovl-lockup-logo", "height") ?? "")?.[1]);
+    const mono = Number(/^(\d+)px$/.exec(lastOf(".ovl-lockup-mono", "height") ?? "")?.[1]);
+    expect([logo, mono], "the logo and the monogram stand 44 tall (unchanged)").toEqual([44, 44]);
+    const lineHeight = Number(lastOf(".ovl-lockup-name", "line-height"));
+    expect(lineHeight, "the name's line height is a ratio the scan reads").toBeGreaterThan(0);
+    expect(lastOf(".ovl-lockup-label", "line-height")).toBe(String(lineHeight));
+    // The strip's content height is the tallest child: the block (44), whichever text size - at 30 (36 px line) and at the earlier 34 (40.8 px line).
+    for (const size of [TEXT_FLOOR_PX, 34]) expect(Math.max(logo, size * lineHeight), `a ${size} px name leaves the strip's tallest child the ${logo} px block`).toBe(logo);
+    // Nothing else of the strip moved: padding (8 above, 20 aside, 6 below), the 14 gap, the label's tracking, no declared height of its own.
+    expect(lastOf(".ovl-lockup", "padding")).toBe("8px 20px 6px");
+    expect(lastOf(".ovl-lockup", "gap")).toBe("14px");
+    expect(lastOf(".ovl-lockup", "height"), "the strip's height is its content's").toBeUndefined();
+    expect(lastOf(".ovl-lockup-label", "letter-spacing")).toBe("0.08em");
+    expect(lastOf(".ovl-lockup-name", "letter-spacing"), "the name carries no tracking of its own").toBeUndefined();
+  });
+});
+
 describe("the card layout consumes the registry (G2)", () => {
   it(".ovl-slate-content is placed by the card variables, never centred on the whole canvas", () => {
     const rules = RULES.filter((r) => r.selector === ".ovl-slate-content");
