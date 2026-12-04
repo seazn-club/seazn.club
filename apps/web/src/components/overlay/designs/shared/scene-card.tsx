@@ -383,7 +383,7 @@ function ReconnectingCard({ frame }: { frame: OverlayFrame }): ReactNode {
       <Pill text={pillOf(frame)} />
       <span data-testid="gs-scene-lamp" className="gs-lamp" aria-hidden="true" />
       <Fit className="gs-pairing" testId="gs-scene-pairing">
-        {`${sideLabel(model.sides[0])} ${msg("overlay.vs")} ${sideLabel(model.sides[1])}`}
+        {`${sideLabel(model.sides[0]).toUpperCase()} ${msg("overlay.vs")} ${sideLabel(model.sides[1]).toUpperCase()}`}
       </Fit>
       <p data-testid="gs-scene-line" className="gs-line">
         {msg("overlay.scene.reconnecting.line")}

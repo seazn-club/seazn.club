@@ -200,7 +200,9 @@
   color: #f5f0e8;
   font-weight: 700;
   letter-spacing: 3px;
-  text-transform: uppercase;
+  /* NOT upper-cased here. `matchTagPartsOf` capitalises the two NAMES (and the label) one by one and leaves the connector in the
+     dictionary's case ("M. RAO v P. NAIR"), so a sheet that upper-cased the whole line turned the "v" into "V". */
+  text-transform: none;
   white-space: nowrap;
 }
 .st-mt-sides {

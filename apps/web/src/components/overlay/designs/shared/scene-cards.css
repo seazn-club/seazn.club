@@ -150,7 +150,8 @@
   line-height: 129px;
   font-weight: 800;
   letter-spacing: 3px;
-  text-transform: uppercase;
+  /* The connector is the dictionary's word in its own case ("v", "vs", "contre", "tegen") and is never upper-cased. */
+  text-transform: none;
   color: #fb923c;
 }
 /* ... or two people as named rows (a singles player or a pair), a "v" between. */
@@ -187,7 +188,7 @@
   line-height: 36px;
   font-weight: 800;
   letter-spacing: 3px;
-  text-transform: uppercase;
+  text-transform: none; /* the connector keeps the dictionary's case, as .gs-vs does */
   color: #fb923c;
 }
 /* STARTING SOON with no start time, and the cancelled word. */
@@ -486,7 +487,8 @@
   line-height: 84px;
   font-weight: 800;
   letter-spacing: 4.5px;
-  text-transform: uppercase;
+  /* NOT upper-cased here. scene-card.tsx capitalises the two NAMES and leaves the connector in the dictionary's case. */
+  text-transform: none;
 }
 .gs-line {
   margin: 0;

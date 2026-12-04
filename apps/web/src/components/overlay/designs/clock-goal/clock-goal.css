@@ -365,7 +365,9 @@
   line-height: 48px;
   font-weight: 700;
   letter-spacing: 3px;
-  text-transform: uppercase;
+  /* NOT upper-cased here. `matchTagLineOf` capitalises the label and the two NAMES one by one and leaves the connector in the
+     dictionary's case ("SEMI-FINAL · M. RAO v P. NAIR"), so upper-casing the whole line turned the "v" into "V". */
+  text-transform: none;
   white-space: nowrap;
 }
 .cg-mt-text {
@@ -715,6 +717,9 @@
 }
 .cg-tk-last {
   color: #b7aede;
+  /* The foot upper-cases its NEXT line by CSS. This line is built with the taker and keeper upper-cased in `tracker.tsx` and the connector
+     in the dictionary's case ("L. OKORO v R. OKAFOR"), so the foot's rule stops here. */
+  text-transform: none;
 }
 
 /* ---- the title banner (G4b; mock `.ttl`): the title sponsor at a MAJOR break - content-sized up to 1440, the caption names the tier

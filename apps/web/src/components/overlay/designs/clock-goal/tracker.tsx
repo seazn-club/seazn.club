@@ -62,8 +62,9 @@ export function ClockGoalTracker({ frame }: { frame: OverlayFrame }): ReactNode 
   const sudden = rows.some((r) => r.suddenDeathFrom !== null);
   const nextIndex = so.next === "home" ? 0 : so.next === "away" ? 1 : null;
   const last = lastAttemptOf(so);
-  const taker = last?.taker === undefined ? "" : drawnName(last.taker);
-  const keeper = last?.keeper === undefined ? "" : drawnName(last.keeper);
+  // The names are capitalised HERE, one by one: the foot's sheet upper-cases "NEXT: ..." but not this line, so the connector keeps its case.
+  const taker = last?.taker === undefined ? "" : drawnName(last.taker).toUpperCase();
+  const keeper = last?.keeper === undefined ? "" : drawnName(last.keeper).toUpperCase();
   const kickKey = frame.sportKey === "football" ? "overlay.shootout.kickN" : "overlay.shootout.attemptN";
   return (
     <div data-testid="ovl-tracker" data-sudden={sudden ? "true" : "false"} className="cg-tk">
