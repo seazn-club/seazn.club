@@ -386,6 +386,13 @@ jobs:
     # (2026-11-13: player-stats-stale-version IS carved now. It drifted into rest
     # 2/4, which then hit the 20-minute cap with every test green, run
     # 43474866080, 1209s. playwright.config.ts has the numbers.)
+    # (2026-12-04: check 4c is 496s, not the 332s above, on run 47308510179's heavy leg, and its retry 374s more: that leg's first
+    # attempt reached this cap with eight reds in overlay-gallery.spec.ts. It loads the gallery once per (locale, sentence), 68 times,
+    # and the page has grown to 480 cells since. Its timeout is no longer a flat 900s: e2e/helpers/overlay-gallery-budget.ts derives
+    # it from the dictionaries' sentence count and a per-load allowance, e2e-ci-wiring.test.ts holds it and one attempt under this
+    # timeout, and the test reads only the cards a pass needs (the clock-and-goal and set designs once per locale, not 17 times over;
+    # every other cell is out of the layout while it measures), which should cost less than the 7.3s a load measured. ESTIMATE
+    # until a CI run reports: the next heavy leg's per-test durations are the number to read, not this paragraph.)
     #
     # Why a fourth rest leg now, after the paragraph above argued against one:
     # that paragraph's trigger — "a rest leg is once more the slowest in a

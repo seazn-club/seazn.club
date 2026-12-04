@@ -7,7 +7,7 @@ import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 import { BOX_NAME_MAX_CHARS, teamShortOf } from "../src/lib/public-site";
 import { CODE_TEXT_FLOOR_PX } from "../src/components/overlay/name-ladder";
 import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
-import { GALLERY_CARD_SAMPLES, GALLERY_MOMENT_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, galleryCells, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
+import { GALLERY_CARD_SAMPLES, GALLERY_MOMENT_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, galleryCells, type GalleryCardKind, type GalleryCell } from "../src/components/overlay/gallery-matrix";
 import { reconnectingFeedFor } from "../src/components/overlay/core/phase";
 import type { OverlayHost } from "../src/components/overlay/live/overlay-live-transport";
 import { SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
@@ -20,6 +20,7 @@ import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../
 import { FIT_FLOOR } from "../src/components/overlay/designs/cricket/fit";
 import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 import { NAME_MAX_CHARS } from "../src/components/overlay/designs/shared/names";
+import { resultLadderBudgetMs, resultLadderLoads } from "./helpers/overlay-gallery-budget";
 
 // THE STAFF OVERLAY GALLERY (R2007; spec 2026-10-15 §4.5 and §4.8). Every sport's design × scene × state, every
 // moment sample and every Result-card variant, drawn through the shared preview render — and this spec reads the
@@ -1420,7 +1421,15 @@ test.describe("the staff overlay gallery (R2007)", () => {
     page,
     baseURL,
   }) => {
-    test.setTimeout(900_000);
+    const dictRoot = fileURLToPath(new URL("../src/dictionaries/", import.meta.url));
+    const locales = readdirSync(dictRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    expect(locales.length, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
+    const uiOf = (locale: string) => JSON.parse(readFileSync(`${dictRoot}${locale}/ui.json`, "utf8")) as Record<string, string>;
+    const keysOf = (locale: string) => Object.keys(uiOf(locale)).filter((k) => k.startsWith("fixture.decidedBy."));
+    // The timeout is the SUM of what the test does (`helpers/overlay-gallery-budget.ts`): one page load per (locale, sentence), each locale's
+    // gs short-name pass and the one reach load, at the declared per-load allowance. Never a literal (class 20); e2e-ci-wiring holds it.
+    const keysPerLocale = locales.map((l) => keysOf(l).length);
+    test.setTimeout(resultLadderBudgetMs(keysPerLocale));
     await signInStaff(page);
     const WINNER = "Haruto Fujimoto and Kenji Watanabe-Yamamoto";
     expect(WINNER.length).toBe(43);
@@ -1429,9 +1438,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const AWAY = "Northbridge Athletic Football & Social Club";
     expect(AWAY.length).toBe(43);
     expect(AWAY[0], "two different first letters, so two different codes").not.toBe(WINNER[0]);
-    const dictRoot = fileURLToPath(new URL("../src/dictionaries/", import.meta.url));
-    const locales = readdirSync(dictRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-    expect(locales.length, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
+    // The clock-and-goal and set designs' rung 1 (the sentence AND its method on one line) is only reachable with names this short: a
+    // 43-character winner always falls to rung 3 (the box labels). Their gs pass runs once per locale with these.
+    const SHORT_NAMES = ["Hawks", "Kestrels"] as const;
 
     // The sweep reads BOTH designs' Result cards from the same loads and keeps their counts APART: the legacy slate's (the bug
     // sports) and cricket's own (`cricket-scene[data-scene-card="result"]`, T6b: the same `useResultRung` ladder, one authority,
@@ -1453,10 +1462,36 @@ test.describe("the staff overlay gallery (R2007)", () => {
     // rung by rung, like the bug's and cricket's. Their sentence is the design's own (`WIN 2 – 1 AFTER EXTRA TIME`), not the stress mode's
     // `fixture.decidedBy.*` template, so the forced-sentence check is not theirs; nothing hidden, the rung, and "taken only when the rung before
     // does not fit" are.
-    const gsTotal = { loads: 0, cases: 0, hidden: [] as string[], rungs: {} as Record<string, number>, perLoad: new Set<number>() };
-    const sweep = async (locale: string, key: string, template: string, extra: Record<string, string> = {}) => {
+    //
+    // Their sentence does not depend on the stress mode's `decided` key, so they are read ONCE per locale (never 17 times over the same cards), in two
+    // passes counted apart: the 43-character names (every rung-3 card; the deepest rung the long names reach) and `SHORT_NAMES` (the only way rung 1 is
+    // reached). A card that names no winner (a draw, an abandoned or cancelled match, a decision owed) draws a plain headline with NO rung
+    // (`scene-card.tsx`'s `ResultCard`): that is the one card allowed off the ladder, and only where the cell's own `data-result-winner` says so.
+    const newGs = () => ({ loads: 0, cases: 0, winnerBearing: 0, hidden: [] as string[], rungs: {} as Record<string, number>, perLoad: new Set<number>() });
+    const gsLong = newGs();
+    const gsShort = newGs();
+    type GsRead = { cells: number; winnerBearing: number; hidden: string[]; rungs: Record<string, number> };
+    const addGs = (total: ReturnType<typeof newGs>, gs: GsRead, where: string) => {
+      total.loads++;
+      total.cases += gs.cells;
+      total.winnerBearing += gs.winnerBearing;
+      total.perLoad.add(gs.cells);
+      total.hidden.push(...gs.hidden.map((h) => `${where} ${h}`));
+      for (const [rung, n] of Object.entries(gs.rungs)) total.rungs[rung] = (total.rungs[rung] ?? 0) + n;
+    };
+    // Every page this test loads is counted HERE, so the budget's own load count (`resultLadderLoads`) is held to what the test really did.
+    let pagesLoaded = 0;
+    type Reader = "bug" | "cricket" | "gs";
+    const sweep = async (
+      locale: string,
+      key: string,
+      template: string,
+      opts: { read: readonly Reader[]; names?: readonly [string, string]; extra?: Record<string, string> },
+    ) => {
+      pagesLoaded++;
+      const names = opts.names ?? ([WINNER, AWAY] as const);
       await page.context().addCookies([{ name: "seazn_locale", value: locale, url: baseURL! }]);
-      const q = new URLSearchParams({ decided: key, name: WINNER, away: AWAY, ...extra });
+      const q = new URLSearchParams({ decided: key, name: names[0], away: names[1], ...opts.extra });
       await openGallery(page, `?${q.toString()}`);
       await page.evaluate(() => document.fonts.ready);
       await expect
@@ -1472,7 +1507,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
         .toBe(0);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       return page.evaluate(
-        ({ template, names, score, fitFloor }) => {
+        ({ template, names, score, fitFloor, read }) => {
           const linesOf = (el: HTMLElement) => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight));
           // One reader per design: where its cells, headline, card, side codes, ladder probes and highlights are, and what
           // a clone of the previous rung must look like to be measured in the same card.
@@ -1589,11 +1624,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
           };
           // The set and clock-and-goal designs' Result cards: the shared scene card's headline box (`gs-scene-headline`, `data-result-rung` 1..3),
           // its sentence line and its hidden probe INSIDE the box (the ladder's own measuring element).
+          const gsHasCard = (c: HTMLElement) => c.querySelector('[data-testid="gs-scene"][data-scene-card="result"]') !== null;
           const readGs = () => {
-            const out = { cells: 0, hidden: [] as string[], rungs: {} as Record<string, number> };
-            const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter(
-              (c) => c.querySelector('[data-testid="gs-scene"][data-scene-card="result"]') !== null,
-            );
+            const out = { cells: 0, winnerBearing: 0, hidden: [] as string[], rungs: {} as Record<string, number> };
+            const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter(gsHasCard);
             for (const cell of cells) {
               const where = cell.dataset.galleryCell ?? "?";
               const h = cell.querySelector<HTMLElement>('[data-testid="gs-scene-headline"]');
@@ -1606,7 +1640,13 @@ test.describe("the staff overlay gallery (R2007)", () => {
               out.cells++;
               const rung = h.getAttribute("data-result-rung") ?? "none";
               out.rungs[rung] = (out.rungs[rung] ?? 0) + 1;
-              if (!["1", "2", "3"].includes(rung)) out.hidden.push(`${where}: rung "${rung}" is not on the ladder`);
+              // The ladder is the sentence naming a winner (`ResultHeadline`, rung 1..3). A card whose cell names no winner (`data-result-winner`: a draw,
+              // an abandoned or cancelled match, a decision owed) draws the plain headline and no rung; one that DOES name a winner must be on the ladder.
+              const named = cell.dataset.resultWinner === "0" || cell.dataset.resultWinner === "1";
+              if (named) out.winnerBearing++;
+              if (rung === "none") {
+                if (named) out.hidden.push(`${where}: names a winner (side ${cell.dataset.resultWinner}) but its headline is not on the ladder`);
+              } else if (!["1", "2", "3"].includes(rung)) out.hidden.push(`${where}: rung "${rung}" is not on the ladder`);
               // Nothing hidden: the card's own overflow, then every text box in it that clips (`overflow` is not `visible`) and is TALLER than it shows.
               if (card.scrollHeight > card.clientHeight + 1) out.hidden.push(`${where} [${rung}]: the card hides ${card.scrollHeight - card.clientHeight}px`);
               for (const el of card.querySelectorAll<HTMLElement>("*")) {
@@ -1634,26 +1674,36 @@ test.describe("the staff overlay gallery (R2007)", () => {
             }
             return out;
           };
-          return { bug: readDesign(designs.bug), cricket: readDesign(designs.cricket), gs: readGs() };
+          // The reads below clone a rung, measure it and remove it, and every measure forces a layout of the WHOLE page: 480 previews. Each pass
+          // reads only the cards of the designs it asks for (a long-name key sweep: the bug's 12 and cricket's 9 of the 480), so every other
+          // cell is taken out of the layout first. A hidden cell is never read, and a read cell's size does not depend on its neighbours (a
+          // preview is a fixed-width frame), so what is measured is what it was; the page is reloaded for the next pass.
+          const owedBy: Record<string, (c: HTMLElement) => boolean> = { bug: designs.bug.hasCard, cricket: designs.cricket.hasCard, gs: gsHasCard };
+          const wanted = read.map((r) => owedBy[r]!);
+          for (const cell of document.querySelectorAll<HTMLElement>("[data-gallery-cell]")) {
+            if (!wanted.some((has) => has(cell))) cell.style.display = "none";
+          }
+          return {
+            bug: read.includes("bug") ? readDesign(designs.bug) : null,
+            cricket: read.includes("cricket") ? readDesign(designs.cricket) : null,
+            gs: read.includes("gs") ? readGs() : null,
+          };
         },
-        { template, names: [WINNER, AWAY], score: "4–3", fitFloor: FIT_FLOOR },
+        { template, names: [names[0], names[1]], score: "4–3", fitFloor: FIT_FLOOR, read: [...opts.read] },
       );
     };
 
     for (const locale of locales) {
-      const ui = JSON.parse(readFileSync(`${dictRoot}${locale}/ui.json`, "utf8")) as Record<string, string>;
-      const keys = Object.keys(ui).filter((k) => k.startsWith("fixture.decidedBy."));
+      const ui = uiOf(locale);
+      const keys = keysOf(locale);
       expect(keys.length, `anti-vacuity: ${locale}'s decided sentences`).toBeGreaterThanOrEqual(10);
-      for (const key of keys) {
-        const read = await sweep(locale, key, ui[key]!);
-        gsTotal.loads++;
-        gsTotal.cases += read.gs.cells;
-        gsTotal.perLoad.add(read.gs.cells);
-        gsTotal.hidden.push(...read.gs.hidden.map((h) => `${locale} ${key} ${h}`));
-        for (const [rung, n] of Object.entries(read.gs.rungs)) gsTotal.rungs[rung] = (gsTotal.rungs[rung] ?? 0) + n;
+      for (const [i, key] of keys.entries()) {
+        // The first sentence's load also carries the gs designs' long-name read (their cards do not depend on the key: one read per locale).
+        const read = await sweep(locale, key, ui[key]!, { read: i === 0 ? ["bug", "cricket", "gs"] : ["bug", "cricket"] });
+        if (read.gs !== null) addGs(gsLong, read.gs, `${locale} ${key}`);
         for (const design of ["bug", "cricket"] as const) {
           const t = totals[design];
-          const r = read[design];
+          const r = read[design]!;
           t.loads++;
           t.cases += r.cells;
           t.perLoad.add(r.cells);
@@ -1665,7 +1715,16 @@ test.describe("the staff overlay gallery (R2007)", () => {
           for (const [rung, n] of Object.entries(r.rungs)) t.rungs[rung] = (t.rungs[rung] ?? 0) + n;
         }
       }
+      // The gs designs again with short names: rung 1 (the sentence with its method on one line) is reachable only here.
+      const short = await sweep(locale, keys[0]!, ui[keys[0]!]!, { read: ["gs"], names: SHORT_NAMES });
+      addGs(gsShort, short.gs!, `${locale} (short names)`);
     }
+    // The legacy bug's Result cards per load, from the MATRIX the page is built from, never a number typed here: a plain `ended` cell of every
+    // legacy-bug sport in every scene (the sports no per-sport design claims, and no state, variant or sponsor sample is declared for any of them).
+    const plainCell = (c: GalleryCell) =>
+      c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && c.sponsorCard === null && !c.carousel && c.cardSampleId === null && !c.lockup &&
+      c.stateSampleId === null && c.sideVariant === null && c.sponsorTier === null && c.sponsorBreakKind === null;
+    const owedBugResultCells = galleryCells(designFor, []).filter((c) => plainCell(c) && c.snapshot === "ended" && BUG_SPORTS.includes(c.sportKey)).length;
     for (const design of ["bug", "cricket"] as const) {
       const total = totals[design];
       console.log(
@@ -1684,23 +1743,31 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(total.forced, `${design}: the forced sentence reached every card that names a winner`).toBe(total.winnerBearing);
       for (const r of ["full", "short", "compact"]) expect(total.rungs[r] ?? 0, `anti-vacuity: ${design}: rung ${r} reached`).toBeGreaterThan(0);
     }
-    console.log(`[4c] gs (clock-and-goal and set): loads ${gsTotal.loads}, Result cards checked ${gsTotal.cases}, rungs ${JSON.stringify(gsTotal.rungs)}, hidden ${gsTotal.hidden.length}`);
-    expect([...gsTotal.perLoad], "gs: every load draws the same Result cells").toHaveLength(1);
-    expect([...gsTotal.perLoad][0], "anti-vacuity: the clock-and-goal and set designs draw Result cards in every load").toBeGreaterThan(0);
-    expect(gsTotal.cases, "anti-vacuity: gs: every Result card of every load").toBe(gsTotal.loads * [...gsTotal.perLoad][0]!);
-    expect(gsTotal.hidden.slice(0, 25), `gs: Result cards hiding content or off the ladder (${gsTotal.hidden.length})`).toEqual([]);
-    expect(gsTotal.rungs["1"] ?? 0, "anti-vacuity: gs: rung 1 reached").toBeGreaterThan(0);
+    for (const [label, gs] of [["43-character names", gsLong], ["short names", gsShort]] as const) {
+      console.log(`[4c] gs (clock-and-goal and set), ${label}: passes ${gs.loads}, Result cards checked ${gs.cases}, naming a winner ${gs.winnerBearing}, rungs ${JSON.stringify(gs.rungs)}, hidden ${gs.hidden.length}`);
+      expect(gs.loads, `gs (${label}): one pass per locale`).toBe(locales.length);
+      expect([...gs.perLoad], `gs (${label}): every pass draws the same Result cells`).toHaveLength(1);
+      expect([...gs.perLoad][0], `anti-vacuity: gs (${label}): the clock-and-goal and set designs draw Result cards in every pass`).toBeGreaterThan(0);
+      expect(gs.cases, `anti-vacuity: gs (${label}): every Result card of every pass`).toBe(gs.loads * [...gs.perLoad][0]!);
+      expect(gs.hidden.slice(0, 25), `gs (${label}): Result cards hiding content or off the ladder (${gs.hidden.length})`).toEqual([]);
+      expect(gs.winnerBearing, `anti-vacuity: gs (${label}): Result cards whose outcome names a winner`).toBeGreaterThan(0);
+    }
+    expect([...gsLong.perLoad][0], "the long-name and short-name passes draw the same Result cells").toBe([...gsShort.perLoad][0]);
+    // The deepest rung the 43-character names reach, and the shallowest only short names can.
+    expect(gsLong.rungs["3"] ?? 0, "anti-vacuity: gs: rung 3 (the box labels) reached by the 43-character names").toBeGreaterThan(0);
+    expect(gsShort.rungs["1"] ?? 0, "anti-vacuity: gs: rung 1 (the sentence and its method on one line) reached by short names").toBeGreaterThan(0);
     // Cricket's one-line boxes were passed on the one-line proof (and only those): the proof ran.
     console.log(`[4c] cricket one-line text boxes passed on the one-line proof: ${totals.cricket.oneLine}`);
     expect(totals.cricket.oneLine, "anti-vacuity: no cricket text box was read as one line").toBeGreaterThan(0);
     expect(totals.bug.oneLine, "the legacy bug's rule is unchanged: its boxes are never passed on the one-line proof").toBe(0);
-    expect(totals.bug.cases, "anti-vacuity: legacy Result cards, every load").toBeGreaterThan(1000);
+    expect(owedBugResultCells, "anti-vacuity: the matrix owes legacy-bug Result cards").toBeGreaterThan(0);
+    expect([...totals.bug.perLoad][0], "every load draws exactly the legacy-bug Result cards the matrix owes").toBe(owedBugResultCells);
 
     // The last rung: the widest code the badge bound allows (`?code=`, the model's own `short` — cut to BADGE_MAX_CHARS,
     // four, since #987's confirm pass, so a longer one would air as its first four) runs even the compact short sentence
     // past one line in the narrowest card — the highlights give way, and the card still hides nothing. ÆÆÆÆ is the
     // face's widest four capitals (check 4d's `WIDE_CODE_PAIRS`).
-    const reach = await sweep("fr", "fixture.decidedBy.settled.organiser", JSON.parse(readFileSync(`${dictRoot}fr/ui.json`, "utf8"))["fixture.decidedBy.settled.organiser"], { code: "ÆÆÆÆ" });
+    const reach = await sweep("fr", "fixture.decidedBy.settled.organiser", uiOf("fr")["fixture.decidedBy.settled.organiser"]!, { read: ["bug", "cricket"], extra: { code: "ÆÆÆÆ" } });
     // The deepest rung each design's card reaches with the widest code. The bug's narrowest card reaches the LAST rung (yield).
     // Cricket's Result card is the strip-wide plate (`.cx-sn-card`, 1920-wide canvas): the widest four-character code still fits
     // its compact short sentence on one line, so its ladder stops at `compact` and `yield` is NOT reachable through this input
@@ -1709,10 +1776,14 @@ test.describe("the staff overlay gallery (R2007)", () => {
     // reach — a sweep that read only the full and short rungs here would be the vacuity this row exists to close.
     const deepest = { bug: "yield", cricket: "compact" } as const;
     for (const design of ["bug", "cricket"] as const) {
-      console.log(`[4c] ${design} last rung (fr, organiser, the widest four-character code): cards ${reach[design].cells}, rungs ${JSON.stringify(reach[design].rungs)}, hidden ${reach[design].hidden.length}`);
-      expect(reach[design].rungs[deepest[design]] ?? 0, `anti-vacuity: ${design}: its deepest reachable rung (${deepest[design]}) was reached`).toBeGreaterThan(0);
-      expect(reach[design].hidden.slice(0, 25)).toEqual([]);
+      const r = reach[design]!;
+      console.log(`[4c] ${design} last rung (fr, organiser, the widest four-character code): cards ${r.cells}, rungs ${JSON.stringify(r.rungs)}, hidden ${r.hidden.length}`);
+      expect(r.rungs[deepest[design]] ?? 0, `anti-vacuity: ${design}: its deepest reachable rung (${deepest[design]}) was reached`).toBeGreaterThan(0);
+      expect(r.hidden.slice(0, 25)).toEqual([]);
     }
+    // The budget the timeout was derived from is the work the test did: the sentences of every locale, each locale's gs short pass, the reach load.
+    console.log(`[4c] pages loaded ${pagesLoaded}, budgeted ${resultLadderLoads(keysPerLocale)}`);
+    expect(pagesLoaded, "the pages check 4c loaded are the ones its timeout was derived for (helpers/overlay-gallery-budget.ts)").toBe(resultLadderLoads(keysPerLocale));
   });
 
   // R51 (G2b): Harlow v Harrow are six-letter names, so they now air as LABELS (HARLOW / HARROW) and no longer collide at all;

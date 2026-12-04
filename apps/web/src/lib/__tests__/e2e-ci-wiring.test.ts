@@ -2736,6 +2736,59 @@ describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN
   });
 });
 
+// 2026-12-04. The staff gallery's check 4c (every Result card, every locale x every decided sentence) is the longest single test in the
+// parallel project: 496 s on run 47308510179's heavy leg against the 332 s e2e.yml's note budgeted it at, and its retry 374 s more, past the
+// 20-minute job cap. Its timeout was a flat `900_000` beside a cost that is a PRODUCT of declared counts (class 20: a literal beside a derived
+// cost is a latent red). It is now `resultLadderBudgetMs(keysPerLocale)` (e2e/helpers/overlay-gallery-budget.ts) and this holds that: the
+// spec asks the helper and states no other timeout in the test, the helper's budget is the sum of its declared constants over the
+// dictionaries' own sentence keys, its per-load allowance sits above the pace measured on CI, and ONE attempt at that measured pace plus the
+// setup fits e2e-parallel's job timeout. It does NOT claim a RETRY fits (2 x ~530 s + setup is past the cap): a red 4c cancels its own retry,
+// which is why the first red on this leg lost its trace.
+describe("overlay-gallery check 4c: the timeout is a derived sum, and one attempt at the measured pace fits the job", () => {
+  it("the spec derives the test timeout from the budget helper, the budget is the declared sum over the dictionaries' keys, and the job holds one attempt", async () => {
+    const budget = await import("../../../e2e/helpers/overlay-gallery-budget");
+    const dictRoot = join(WEB, "src/dictionaries");
+    const locales = readdirSync(dictRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    expect(locales.length, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
+    const keysPerLocale = locales.map(
+      (l) => Object.keys(JSON.parse(readFileSync(join(dictRoot, l, "ui.json"), "utf8")) as Record<string, string>).filter((k) => k.startsWith("fixture.decidedBy.")).length,
+    );
+    expect(Math.min(...keysPerLocale), "anti-vacuity: every locale declares its decided sentences").toBeGreaterThanOrEqual(10);
+    // The budget is the declared sum, recomputed here from the constants and the dictionaries, never typed.
+    const loads = keysPerLocale.reduce((n, keys) => n + keys, 0) + locales.length * budget.GS_SHORT_PASSES_PER_LOCALE + budget.REACH_LOADS;
+    expect(budget.resultLadderLoads(keysPerLocale), "the helper counts every sentence, each locale's gs short pass and the reach load").toBe(loads);
+    expect(budget.resultLadderBudgetMs(keysPerLocale), "the budget is the setup plus every load at its allowance").toBe(budget.RESULT_LADDER_SETUP_MS + loads * budget.RESULT_LADDER_LOAD_MS);
+    expect(budget.RESULT_LADDER_LOAD_MS, "the allowance sits above the pace measured on CI, or the timeout fires on a green run").toBeGreaterThan(budget.RESULT_LADDER_MEASURED_LOAD_MS);
+    // The spec's own timeout for the test is that budget and nothing else: no literal beside it.
+    const spec = readFileSync(join(E2E_DIR, "overlay-gallery.spec.ts"), "utf8");
+    const at = spec.indexOf('test("check 4c');
+    expect(at, "overlay-gallery.spec.ts still holds check 4c").toBeGreaterThan(-1);
+    const rest = spec.slice(at + 1);
+    const next = rest.search(/\n {2}(?:\/\/ R51 \(G2b\)|for \(const|test\()/);
+    expect(next, "check 4c is followed by another test or a loop of them").toBeGreaterThan(0);
+    const body = rest.slice(0, next);
+    const timeouts = [...body.matchAll(/test\.setTimeout\((.*)\);/g)].map((m) => m[1]);
+    expect(timeouts, "check 4c states ONE timeout, derived from the budget helper").toEqual(["resultLadderBudgetMs(keysPerLocale)"]);
+    // One attempt: the setup the leg pays (the six minutes the walk's wiring above allows) plus every load at the MEASURED pace, under the job's timeout.
+    const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
+      .split("\n")
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    const start = yml.indexOf("\n  e2e-parallel:\n");
+    const end = yml.indexOf("\n  e2e-serial:\n");
+    expect(start, "no e2e-parallel job").toBeGreaterThan(-1);
+    expect(end, "no e2e-serial job after it").toBeGreaterThan(start);
+    const timeouts2 = [...yml.slice(start, end).matchAll(/^ {4}timeout-minutes: *(\d+)\s*$/gm)].map((m) => Number(m[1]));
+    expect(timeouts2, "e2e-parallel states ONE job timeout").toHaveLength(1);
+    const SETUP_ALLOWANCE_MS = 6 * 60_000;
+    const attemptMs = SETUP_ALLOWANCE_MS + loads * budget.RESULT_LADDER_MEASURED_LOAD_MS;
+    expect(
+      timeouts2[0]! * 60_000,
+      `one attempt of check 4c (${SETUP_ALLOWANCE_MS} ms setup + ${loads} loads x ${budget.RESULT_LADDER_MEASURED_LOAD_MS} ms) = ${attemptMs} ms must fit the ${timeouts2[0]}-minute job`,
+    ).toBeGreaterThan(attemptMs);
+  });
+});
+
 // 2026-12-01. e2e.yml's specs-only dispatch: `specs` runs ONLY the named files on ONE Linux leg (the e2e-specs job, which is
 // e2e-parallel's services, env and steps by YAML alias), and every other job is skipped. Three things must hold or it is a
 // seam nothing drives: the empty input leaves the four full jobs running (their guard is true on a push, where `inputs` is
