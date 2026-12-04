@@ -206,7 +206,7 @@ describe("the declared air bands contain what the stylesheets paint", () => {
         width: px(SET, ".st-moment-slot", "width"),
         height: px(SET, ".st-moment-slot", "height"),
       };
-      // A break card grows away from the stack: from `top: 306` down on a top corner, up from `bottom: 306` on a bottom one. Its first row is the 1px edge at the origin.
+      // A break card grows away from the stack: down from its `top` on a top corner, up from its `bottom` on a bottom one (one `ITEM_GAP` off the stack). Its first row is the 1px edge at the origin.
       const cardEdge = corner === "top" ? px(SET_CARDS, ".st--top .st-bc", "top") : 1080 - px(SET_CARDS, ".st--bottom .st-bc", "bottom") - 1;
       const card: CanvasBox = { x: px(SET_CARDS, ".st-bc", "left"), y: cardEdge, width: px(SET_CARDS, ".st-bc", "width"), height: 1 };
       const title: CanvasBox = { x: px(SET_CARDS, ".st-tb", "left"), y: cardEdge, width: px(SET_CARDS, ".st-tb", "max-width"), height: 1 };

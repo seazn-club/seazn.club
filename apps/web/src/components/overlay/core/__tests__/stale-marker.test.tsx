@@ -284,7 +284,7 @@ describe("the real stage: a stale score keeps the last panel and says so (phone 
 // ── I-2 (G10 review): a slab on air UNDER the stale marker ───────────────────────────────────────────────────────────────
 // The recovery order the review named: the channel rejoins, the first read carries a goal / a point, and the heartbeat that lifts the
 // stale has not landed yet - so the slab airs while Reconnecting is still up. The first build's marker hung where the slab's slot
-// is (clock-goal 180-276, set 288-384 / 696-792) and the opaque pill covered the slab. The wire is the engine's own (the ledger's
+// is (clock-goal 162-258, set 255-351 / 729-825 at the 85 % scorebug of 2026-12-04, derived from `slabSlotOf` / the design's own slot) and the opaque pill covered the slab. The wire is the engine's own (the ledger's
 // fold through `wireOf`), the stage the real one, and the marker's box is read from the MARKUP the stage drew.
 const SIDES: OverlayStageProps["sides"] = [
   { id: HOME, name: "Harbour Hawks" },
