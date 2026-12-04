@@ -34,7 +34,7 @@
 |---|---|---|---|
 | B0 Pre-flight, truth run, R24 | 0, 1, 2 | observe/strike every "today"; census; picks | ⏳ |
 | B1 Refusals, gate | 3, 4, 5 | C9; template chess; trap 2; refusal before gate; denied state; dead branch | ⏳ |
-| B2 Settings, absent mark | 6, 7 | new: settings, V570 | ⏳ |
+| B2 Settings, absent mark | 6, 7 | new: settings, V571 | ⏳ |
 | B3 Table and draw | 8, 9, 10 | tie order; FX-G11; query ≠ table; one terminal set; auto-progress; D2 server; E1 | ⏳ |
 | B4 Screens | 11 | D2 door; R4 copy; builder guidance (pick 5) | ⏳ |
 | B5 Proofs, docs | 12, 13, 14 | W4 carry; blog D2 tripwire | ⏳ |
@@ -68,7 +68,7 @@ Every "today" row opens with a driving test. **Green on `main` → the task stop
 - **Status sets:** a new fixture-status set is registered in `lib/__tests__/status-set-ledger.ts`; `src/lib/__tests__/status-set-sweep.test.ts` joins that task's VERIFY-WEB.
 - **Locale:** new or changed user strings go into `dictionaries/{en,es,fr,nl}/ui.json`, then `pnpm i18n:gen-keys && pnpm i18n:check`. Never hand-edit `lib/i18n-keys.ts`. Help and blog are English only.
 - **OpenAPI:** edit `server/api-v1/openapi.ts`, run `npm run openapi:gen`, commit `openapi/v1.json` + `openapi/v1.public.json`; `src/server/api-v1/__tests__/openapi-coverage.test.ts` joins that task's VERIFY-WEB.
-- **Migration: one, V570** (`db/migration/deltas/V570__w7a_fixture_absences.sql`, Task 7). Highest on `origin/main` 91b69f6960 is V567; **V568/V569 are held by the live branch `origin/feat/per-sport-overlay-contract`**; app PR B reserves **V571**. **Task 0 re-checks, and Task 7 re-checks right before its commit**, against `origin/main` **and every `origin/*` branch**: `git -C $WT fetch origin && for r in $(git -C $WT for-each-ref --format='%(refname)' refs/remotes/origin); do git -C $WT ls-tree --name-only $r db/migration/deltas/ 2>/dev/null; done | grep -a -o '^db/migration/deltas/V[0-9]*' | sort -uV | tail -5`. Taken → the next free number above V571, everywhere.
+- **Migration: one, V571** (renumbered at Task 7: V570 is on `origin/feat/cron-worker-db-gate`) (`db/migration/deltas/V571__w7a_fixture_absences.sql`, Task 7). Highest on `origin/main` 91b69f6960 is V567; **V568/V569 are held by the live branch `origin/feat/per-sport-overlay-contract`**; app PR B reserves **V571**. **Task 0 re-checks, and Task 7 re-checks right before its commit**, against `origin/main` **and every `origin/*` branch**: `git -C $WT fetch origin && for r in $(git -C $WT for-each-ref --format='%(refname)' refs/remotes/origin); do git -C $WT ls-tree --name-only $r db/migration/deltas/ 2>/dev/null; done | grep -a -o '^db/migration/deltas/V[0-9]*' | sort -uV | tail -5`. Taken → the next free number above V571, everywhere.
 
 ### Tests (TEST-STRATEGY.md; `_RULES.md` R9/R13/R17/R25/R27): all four types per task, or say why one does not apply
 
