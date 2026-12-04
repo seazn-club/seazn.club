@@ -29,7 +29,7 @@
 // Real Postgres AND a real placement service are required for these specs
 // (see `HAS_SOLVER` below) — the whole point is proving the REAL solver
 // respects the pins, not a mock standing in for it.
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -48,6 +48,17 @@ const HAS_DB = !!process.env.DATABASE_URL;
 const HAS_SOLVER = !!process.env.PLACEMENT_SERVICE_HOST;
 
 const T0 = "2026-08-01T09:00:00.000Z";
+// T0 is in the past, and a BUILD never starts before NOW (`floorAutoStart`, schedule/auto.ts): the stored
+// `startAt` is replaced by the wall clock rounded up to 5 minutes, so the CLOCK is the board's start. Left
+// to the real clock the board begins at whatever time of day the suite runs, and round 2's cleared card is
+// offered a slot after round 3: when that slot falls past midnight UTC (a board starting 22:30-22:55 UTC,
+// i.e. a run in a ~30-minute window each day, measured on the greedy fallback; CI went red at 2026-12-03
+// 22:38) the conflict is `round_order_day`, not the `round_order_same_day` asserted below. So the suite pins
+// its own clock, to a daytime instant, and every board is the one a mid-morning run builds. T0 stays in the
+// past on purpose: a future T0 is not floored, which changes the board the real solver is given (PR #1358's
+// CI re-placed the cleared card in its own freed slot), and the premises below were written for the floored
+// one.
+const PINNED_NOW = "2026-12-04T11:00:00.000Z";
 const MIN = 60_000;
 const at = (minutes: number) => new Date(Date.parse(T0) + minutes * MIN).toISOString();
 
@@ -155,6 +166,24 @@ const applyProposal = (auth: AuthCtx, stageId: string, out: Awaited<ReturnType<t
   });
 
 describe.skipIf(!HAS_DB)("REFLOW on the placement service (C4)", () => {
+  // Only `Date` is faked, so the real setTimeout, the DB driver and the placement client are untouched.
+  // `shouldAdvanceTime` keeps the faked clock moving at the real rate (a clock frozen at one instant would
+  // report every pass as instant: `reflow.ts` measures `elapsedMs` off `Date.now()`).
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(PINNED_NOW), shouldAdvanceTime: true });
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
+  it("builds its boards on the pinned daytime clock, whatever time of day the suite runs", () => {
+    expect(vi.isFakeTimers()).toBe(true);
+    // 08:00-14:59 UTC: far from the ~22:25-22:55 window above, with hours of room for the clock to advance.
+    const hour = new Date().getUTCHours();
+    expect(hour).toBeGreaterThanOrEqual(8);
+    expect(hour).toBeLessThanOrEqual(14);
+  });
+
   // Test 1 (the wiring switch itself — "the placement client was called,
   // never repairSchedule") lives in the dedicated
   // `schedule-reflow-cpsat-wiring.test.ts`: it needs a file-scoped
