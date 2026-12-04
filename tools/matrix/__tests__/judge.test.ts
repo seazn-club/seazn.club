@@ -342,6 +342,17 @@ describe("matchPlanIds (T4-IDS): the run's case ids are exactly the planner's fo
     expect(reseated.length, "cricket test cases the evidence ran on a seat the plan no longer has").toBe(7); // 6 before W7a Task 4 (the regenerated cover re-seated one more)
     expect(newSeats.length, "the plan's new seats for them").toBe(8); // 7 before W7a Task 4
     expect(reseated.every((c) => c.sport === "cricket" && c.scenario === "LIFECYCLE")).toBe(true);
+    // Pinned by name as well as counted (W7a Task 4 fix round 1): a drift in the catalogue or the evidence reds here. Owed a truth-run
+    // re-baseline before app PR A merges; after it both lists must be empty.
+    expect(reseated.map((c) => keyOf(c.caseId)).sort(), "the evidence's old seats").toEqual([
+      "group_group_ko|cricket|LIFECYCLE|cricket#072", "group_only|cricket|LIFECYCLE|cricket#068", "knockout_third_place|cricket|LIFECYCLE|cricket#076",
+      "ladder|cricket|LIFECYCLE|cricket#064", "league_ko|cricket|LIFECYCLE|cricket#107", "league|cricket|LIFECYCLE|cricket#106", "league|cricket|LIFECYCLE|cricket#113",
+    ].sort());
+    expect([...newSeats].sort(), "the plan's new seats").toEqual([
+      "group_group_ko|cricket|LIFECYCLE|cricket#060", "group_only|cricket|LIFECYCLE|cricket#008", "group_only|cricket|LIFECYCLE|cricket#073",
+      "knockout_third_place|cricket|LIFECYCLE|cricket#064", "ladder|cricket|LIFECYCLE|cricket#056", "league_ko|cricket|LIFECYCLE|cricket#092",
+      "league|cricket|LIFECYCLE|cricket#091", "league|cricket|LIFECYCLE|cricket#098",
+    ].sort());
     expect(newSeats.every((k) => /^[a-z_]+\|cricket\|LIFECYCLE\|cricket#\d+$/.test(k))).toBe(true);
     const settled = kept.filter((c) => planIds.has(keyOf(c.caseId)));
     // Two independent sources agree on everything else: the planner (derived from the registry) and the committed evidence.

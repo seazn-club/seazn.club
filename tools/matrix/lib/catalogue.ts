@@ -6,8 +6,8 @@
 // sport i) and the smoke slice's driven runs (swiss|badminton) stay where they were. The L2 COUNTS did move: the row's runs
 // left, and with the rows no longer a multiple of 7 pairs.ts's lap shift stops applying, so the committed widths were re-pinned.
 // A template row the builder does not OFFER on a sport (americano/mexicano where the engine entrant
-// model holds no individuals) is a no-organiser-path cell (noOrganiserPathCell below): every browser case on it is
-// 🚫, since the builder's picker has no radio to tick, and its HTTP cases run. Columns are
+// model holds no individuals) is a REFUSED cell since W7a Task 4 (RB7-R8; refusedCell below asks the server's pairFormatRefusal),
+// not a no-organiser-path one. noOrganiserPathCell stays for a future cell the builder omits but the product takes. Columns are
 // the engine's own registry order (builtinModules), which is the order the
 // offered matrix was written in.
 //
@@ -19,10 +19,8 @@
 // The grid stays rows × sports, but a cell the PRODUCT refuses (refusedCell:
 // chess americano/mexicano since the follow-up to #1027) is planned in no
 // layer: every scenario drops there with the refusal as its reason. A cell the
-// builder does not OFFER but the product does not refuse (noOrganiserPathCell:
-// americano/mexicano on a sport whose engine entrant model holds no individuals,
-// Match Day C9 review I5 and round 3's shared rule) stays offered and planned: its browser
-// cases are 🚫, its HTTP cases still run.
+// builder does not OFFER but the product does not refuse (noOrganiserPathCell; none today, W7a RB7-R8 refused the
+// americano/mexicano cells of Match Day C9 review I5) would stay offered and planned: its browser cases 🚫, its HTTP cases run.
 import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 // The product's own stage-kind rules (chess is individual-only; a pair-minting stage needs individual players),
@@ -262,7 +260,7 @@ export function sportEntrantKinds(sport: string): readonly string[] {
  *  cell the builder does not offer although the product takes it. Controller ruling 2026-11-03 (option 2). */
 export const NO_ORGANISER_PATH_ROUTE: Route = routeTo(
   "W7",
-  "no organiser path: the division builder does not offer americano or mexicano to a sport whose engine entrant model holds no individuals (Match Day C9 review I5, option 2; round 3's shared rule). Owed: the stage create refuses it for team-only sports, the cells become refused, and the evidence is re-recorded on CI",
+  "no organiser path: the division builder does not offer americano or mexicano to a sport whose engine entrant model holds no individuals (Match Day C9 review I5, option 2; round 3's shared rule). Done in W7a Task 4 (RB7-R8): the stage create refuses it for team-only sports and the cells are refused, so no cell reaches this route",
 );
 
 const noPathMemo = new Map<string, Route | null>();
@@ -276,6 +274,7 @@ export function noOrganiserPathCell(row: RowKey, sport: string): Route | null {
   const id = cellId(row, sport);
   let out = noPathMemo.get(id);
   if (out === undefined) {
+    // The older predicate, unreachable for the pair formats since RB7-R8: pairFormatRefusal (refusedCell) is THE rule for them.
     const kinds = sportEntrantKinds(sport);
     out = refusedCell(row, sport) !== null
       ? null

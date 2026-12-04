@@ -234,7 +234,7 @@ describe("planPrSample", () => {
     const committed = all.filter((c) => !isRefusedCell(`${c.row}|cricket`));
     expect(all.length - committed.length, "the held cricket test cases on a refused row").toBe(2);
     const rowsWithTests = [...new Set(committed.map((c) => c.row))];
-    expect(committed.length).toBe(20); // 22 before W7a Task 4 (the regenerated cover seats the cricket cases off the americano/mexicano rows: 22 of 22 variants less 2 held)
+    expect(committed.length).toBe(20); // 22 cricket test cases in all (variants.json), less the 2 held on the refused standalone rows, leaves 20 (24 and 22 before W7a Task 4)
     expect(rowsWithTests).toContain("league");
     let checked = 0;
     for (const row of ROW_KEYS) {
@@ -358,9 +358,23 @@ describe("the sample against the real baseline (review C3c)", () => {
     expect(lackedByW4.every((id) => /^[a-z_]+\|cricket\|test\|LIFECYCLE\|/.test(id))).toBe(true);
     const reseated = ids(planPrSample("all", offlineBuilderDefault)).filter((id) => !have.has(id));
     // W7a Task 4 (RB7-R8): the ten team-sport americano/mexicano cells left the catalogue, so the regenerated pairwise cover seats 7 cricket
-    // `test` cases on a row the committed baseline (W5 T25's run) does not have them on. A truth run on CI is the only thing that re-baselines
-    // (route: the controller / app PR A's CI matrix dispatch); until then they are counted here, each a cricket test case, never absent by accident.
-    expect(reseated.length, "cricket test cases seated on a row the baseline does not have them on (awaiting the CI re-baseline)").toBe(7);
+    // `test` cases on a row the committed baseline (W5 T25's run) does not have them on. THIS SET IS OWED A TRUTH-RUN RE-BASELINE before
+    // app PR A merges (only a CI run records it); after that run it MUST BE EMPTY and RESEATED_AWAITING_REBASELINE below goes to [] -
+    // the test then also reds if the set is not empty, so "awaiting" cannot become permanent. Two independent derivations must agree
+    // with the 7 names pinned here: the plan's ids absent from the baseline, and variants.json's cricket `test` cases (on an offered row)
+    // whose id is absent from the baseline.
+    const RESEATED_AWAITING_REBASELINE = [
+      "ladder|cricket|test|LIFECYCLE|cricket#056", "group_group_ko|cricket|test|LIFECYCLE|cricket#060", "knockout_third_place|cricket|test|LIFECYCLE|cricket#064",
+      "group_only|cricket|test|LIFECYCLE|cricket#073", "league|cricket|test|LIFECYCLE|cricket#091", "league_ko|cricket|test|LIFECYCLE|cricket#092",
+      "league|cricket|test|LIFECYCLE|cricket#098",
+    ];
+    const fromVariants = readVariantsFile().sports.find((x) => x.sport === "cricket")!.cases
+      .filter((c) => c.preset === "test" && !isRefusedCell(`${c.row}|cricket`))
+      .map((c) => `${c.row}|cricket|test|LIFECYCLE|${c.id}`)
+      .filter((id) => !have.has(id));
+    expect([...fromVariants].sort(), "variants.json's test cases the baseline lacks").toEqual([...RESEATED_AWAITING_REBASELINE].sort());
+    expect([...reseated].sort(), "the plan's ids the baseline lacks").toEqual([...RESEATED_AWAITING_REBASELINE].sort());
+    expect(reseated.length).toBe(7);
     expect(reseated.every((id) => /^[a-z_]+\|cricket\|test\|LIFECYCLE\|/.test(id))).toBe(true);
     let checked = 0;
     for (const rows of ["all", ...ROW_KEYS.map((r) => [r])] as const) {
