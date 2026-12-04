@@ -47,7 +47,6 @@ import {
   PUSH_CEILING_MS,
   SEED_MS,
   SLAB_LIFE_MS,
-  SPONSOR_LEAVE_MS,
   WRITE_MS,
   airingsFor,
   assignmentsFor,
@@ -55,6 +54,7 @@ import {
   hostLag,
   pairedPhoneSession,
   seqOfEvent,
+  sponsorLeaveMs,
   undoPullMs,
 } from "../helpers/overlay-seam-kit";
 import {
@@ -89,7 +89,7 @@ import { OVERLAY_MOMENT_FOLD_MS } from "../../src/components/overlay/moment-timi
 import { E2E_BRIDGE_RETRY_MS, KEEPALIVE_MS } from "../../src/lib/realtime-events";
 import { BREAK_CARD_HOLD_MS } from "../../src/lib/overlay-break-card";
 import { OVERLAY_TITLE_PREFIX } from "../../src/lib/overlay-title";
-import { SPONSOR_STYLE_BY_TIER } from "../../src/lib/sponsor-plan";
+import { SPONSOR_STYLE_BY_TIER, type BreakSize } from "../../src/lib/sponsor-plan";
 import { SPONSOR_TIERS, type SponsorTier } from "../../src/lib/sponsor-tiers";
 import { withDb } from "../helpers";
 
@@ -110,6 +110,9 @@ const CARD_TO_SPONSOR_MS = BREAK_CARD_LIFE_MS + OVERLAY_MOMENT_FOLD_MS + WRITE_M
 const STEP_MS = WRITE_MS;
 /** The slack on a test's whole budget. */
 const SLACK_MS = 60_000;
+/** The most advances H1's walk to the shoot-out may send (the loop's own cap): each opens at most one carded break, so the budget of the wait
+ *  that follows is sized by how many it sent, and the test's whole budget by this cap. */
+const SHOOTOUT_ADVANCE_CAP = 12;
 
 interface HostPage {
   ctx: BrowserContext;
@@ -193,8 +196,10 @@ async function expectAiringContract(host: Host, fixtureId: string, label: string
   return rows.length;
 }
 
-/** The sponsor's whole airing, off the recorder: the card of the assignment's OWN moment reaches hold in its tier's look, then leaves. */
-async function expectSponsorAired(page: Page, assigned: { moment_id: string; style: string; sponsor_id: string | null }, label: string, timeout: number): Promise<void> {
+/** The sponsor's whole airing, off the recorder: the card of the assignment's OWN moment reaches hold in its tier's look, then leaves. `size` is
+ *  the break's declared size (`breakSizeOf`): the card holds `SPONSOR_HOLD_MS_BY_SIZE[size]`, a major break's longer than a minor's, so the wait for
+ *  it to leave is sized the same way (a wait sized for a minor card timed out on every major break's). */
+async function expectSponsorAired(page: Page, assigned: { moment_id: string; style: string; sponsor_id: string | null }, label: string, timeout: number, size: BreakSize): Promise<void> {
   const air = await waitG12(page, (r) => r.onair.find((e) => e.id === assigned.moment_id && e.phase === "hold"), `${label}: the assignment's moment (${assigned.moment_id}) reaches hold on air`, timeout);
   const hold = (await pullG12(page)).sponsor.find((e) => e.present && e.phase === "hold" && e.t >= air.t - 250);
   expect(hold, `${label}: the sponsor card is drawn at that moment`).toBeTruthy();
@@ -202,7 +207,7 @@ async function expectSponsorAired(page: Page, assigned: { moment_id: string; sty
   expect(SPONSOR_TIERS, `${label}: the assigned sponsor's tier is a ticked tier`).toContain(tier);
   expect(assigned.style, `${label}: the assignment carries its tier's style`).toBe(SPONSOR_STYLE_BY_TIER[tier]);
   expect(hold!.style, `${label}: the card draws that style`).toBe(SPONSOR_STYLE_BY_TIER[tier]);
-  await waitG12(page, (r) => (r.sponsor.at(-1)?.present === false ? true : null), `${label}: the sponsor card leaves`, SPONSOR_LEAVE_MS);
+  await waitG12(page, (r) => (r.sponsor.at(-1)?.present === false ? true : null), `${label}: the sponsor card leaves`, sponsorLeaveMs(size));
 }
 
 /** After a break's sponsor: no frame held a break card and a sponsor card together; both were observed (the positive pair). */
@@ -220,11 +225,12 @@ async function expectNeverTogether(page: Page, label: string): Promise<void> {
 test.describe("group 1 seam: football (clock-and-goal design)", () => {
   for (const host of HOSTS) {
     test(`F1 ${host} host: a goal's slab with its minute, the bug equals the fold, one assignment; R40 a goal taken back ON AIR; the pad's Correct on air (headline swap, no second assignment); a finished goal's Correct re-airs nothing`, async ({ browser }) => {
-      expect(breakSizeOf("football", "after_goal"), "premise: a goal's break is the football module's MINOR break (a rotation look, the cooldown that thins the next)").toBe("minor");
+      const goalSize = breakSizeOf("football", "after_goal");
+      expect(goalSize, "premise: a goal's break is the football module's MINOR break (a rotation look, the cooldown that thins the next)").toBe("minor");
       const lag = hostLag(host);
       test.setTimeout(
         SEED_MS + (2 * SPONSOR_TIERS.length + 8) * WRITE_MS + 2 * LOAD_MS +
-          3 * (PUSH_CEILING_MS + SLAB_LIFE_MS + MINOR_CARD_LIFE_MS + SPONSOR_LEAVE_MS) + COOLDOWN_PAST_MS + 12 * SLAB_LIFE_MS + 8 * STEP_MS +
+          3 * (PUSH_CEILING_MS + SLAB_LIFE_MS + MINOR_CARD_LIFE_MS + sponsorLeaveMs(goalSize)) + COOLDOWN_PAST_MS + 12 * SLAB_LIFE_MS + 8 * STEP_MS +
           lag.delayMs + SLACK_MS,
       );
       const owner = await browser.newContext({ storageState: EMPTY_JAR });
@@ -252,7 +258,7 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
           .poll(async () => (await assignmentsFor(rig.fixtureId, `${seq1}:sponsor.after_goal`)).length, { message: "ONE assignment for the goal's break", timeout: PUSH_CEILING_MS + MINOR_CARD_LIFE_MS, intervals: [250] })
           .toBe(1);
         const assigned1 = (await assignmentsFor(rig.fixtureId, `${seq1}:sponsor.after_goal`))[0]!;
-        await expectSponsorAired(page, assigned1, "F1 goal 1", PUSH_CEILING_MS + SLAB_LIFE_MS + MINOR_CARD_LIFE_MS);
+        await expectSponsorAired(page, assigned1, "F1 goal 1", PUSH_CEILING_MS + SLAB_LIFE_MS + MINOR_CARD_LIFE_MS, goalSize);
         // Step 2: the page's health word.
         expect((await pullG12(page)).titles.map((t) => t.title), "Step 2: the page wrote its health word").toContain(`${OVERLAY_TITLE_PREFIX}ready`);
 
@@ -285,7 +291,8 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
         expect((await pullG12(page)).onair.filter((e) => e.id === moment2), "NEGATIVE: the undone goal's sponsor look was never on air").toHaveLength(0);
         expect((await assignmentsFor(rig.fixtureId, `${seq1}:sponsor.after_goal`)).length, "positive pair: goal 1's assignment is untouched").toBe(1);
         // Re-record: a NEW event, its slab holds exactly once and its new break writes one new assignment.
-        const goal3 = await sendEvent(req, rig.fixtureId, "football.goal", { by: rig.homeEntrantId, at: { period: "H1", elapsed: 41 * 60 } });
+        const at3 = { period: "H1", elapsed: 41 * 60 };
+        const goal3 = await sendEvent(req, rig.fixtureId, "football.goal", { by: rig.homeEntrantId, at: at3 });
         const seq3 = await seqOfEvent(rig.fixtureId, goal3);
         expect(seq3, "premise: the re-recorded goal is a NEW ledger event").toBeGreaterThan(seq2);
         await waitG12(page, (r) => r.slab.find((e) => e.present && e.seq === String(seq3) && e.phase === "hold"), "the re-recorded goal's slab holds", PUSH_CEILING_MS + SLAB_LIFE_MS);
@@ -294,7 +301,7 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
           .toBe(1);
 
         // ---- (g) the pad's Correct while goal 3's slab is on air: the scorer-side change is a kind change (R58) - goal -> OWN GOAL.
-        const correctedId = await correctEvent(req, rig.fixtureId, goal3, "football.goal", { by: rig.homeEntrantId, ownGoal: true, at: { period: "H1", elapsed: 41 * 60 } });
+        const correctedId = await correctEvent(req, rig.fixtureId, goal3, "football.goal", { by: rig.homeEntrantId, ownGoal: true, at: at3 });
         expect(correctedId, "premise: the Correct wrote a replacement").not.toBe(goal3);
         const fold3 = await expectBugEqualsFold(page, rig.fixtureId, "after the on-air Correct to an own goal", PUSH_CEILING_MS + WRITE_MS);
         expect(fold3, "premise: an own goal by the home side credits the AWAY side (goal 1 still stands for home)").toEqual(["1", "1"]);
@@ -304,12 +311,15 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
         expect(life3.words.length, `the headline SWAPPED within the one hold (words seen: ${life3.words.join(" / ")})`).toBeGreaterThanOrEqual(2);
         expect((await assignmentsFor(rig.fixtureId, "%:sponsor.after_goal")).map((a) => a.moment_id).sort(), "a corrected break takes NO second assignment (goal 1, the re-recorded goal)").toEqual([`${seq1}:sponsor.after_goal`, `${seq3}:sponsor.after_goal`].sort());
 
-        // A FINISHED goal corrected to an own goal: nothing airs, while the score box shows the corrected total.
+        // A FINISHED goal corrected: nothing airs, while the score box shows the corrected total. The pad offers a Correct on the NEWEST live event
+        // only (`canAmendRow`), and the engine refuses a replacement stamped before the newest accepted stamp (NON_MONOTONIC_TIME - the older goal's
+        // Correct, goal 1's, was refused on CI), so the finished goal is the own goal corrected above, whose slab left a whole slab ago: it is put right
+        // again - a goal for home - with its own stamp, as the pad re-sends it.
         await page.waitForTimeout(MINOR_CARD_LIFE_MS);
         const before = await pullG12(page);
-        await correctEvent(req, rig.fixtureId, goal1, "football.goal", { by: rig.homeEntrantId, ownGoal: true, at: at1 });
+        await correctEvent(req, rig.fixtureId, correctedId, "football.goal", { by: rig.homeEntrantId, at: at3 });
         const fold4 = await expectBugEqualsFold(page, rig.fixtureId, "after a finished goal's Correct", PUSH_CEILING_MS + WRITE_MS);
-        expect(fold4, "premise: both goals are own goals now, both credited to the away side").toEqual(["0", "2"]);
+        expect(fold4, "premise: both goals are the home side's again (goal 1, and the corrected one back to a goal)").toEqual(["2", "0"]);
         await page.waitForTimeout(SLAB_LIFE_MS + PUSH_CEILING_MS);
         const after = await pullG12(page);
         const framesAfter = after.frames - before.frames;
@@ -324,9 +334,10 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
     });
 
     test(`F2 ${host} host: half time - the clock cell reads HT, the break card holds BREAK_CARD_HOLD_MS, THEN the title sponsor; never together; one half_time assignment`, async ({ browser }) => {
-      expect(breakSizeOf("football", "half_time"), "premise: half time is the football module's MAJOR break (the title sponsor's first claim)").toBe("major");
+      const halfSize = breakSizeOf("football", "half_time");
+      expect(halfSize, "premise: half time is the football module's MAJOR break (the title sponsor's first claim)").toBe("major");
       const lag = hostLag(host);
-      test.setTimeout(SEED_MS + (2 * SPONSOR_TIERS.length + 6) * WRITE_MS + 2 * LOAD_MS + TO_CARD_MS + CARD_TO_SPONSOR_MS + SPONSOR_LEAVE_MS + lag.delayMs + SLACK_MS);
+      test.setTimeout(SEED_MS + (2 * SPONSOR_TIERS.length + 6) * WRITE_MS + 2 * LOAD_MS + TO_CARD_MS + CARD_TO_SPONSOR_MS + sponsorLeaveMs(halfSize) + lag.delayMs + SLACK_MS);
       const owner = await browser.newContext({ storageState: EMPTY_JAR });
       const ownerPage = await owner.newPage();
       let h: HostPage | null = null;
@@ -349,11 +360,11 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
         const assignments = await assignmentsFor(rig.fixtureId, `${seq}:sponsor.half_time`);
         expect(assignments, "ONE assignment for the half-time break").toHaveLength(1);
         expect(await tierOf(assignments[0]!.sponsor_id!), "a MAJOR break's first claim is the title tier's (spec 6.5, R21)").toBe("title");
-        await expectSponsorAired(page, assignments[0]!, "F2 half time", CARD_TO_SPONSOR_MS);
+        await expectSponsorAired(page, assignments[0]!, "F2 half time", CARD_TO_SPONSOR_MS, halfSize);
         await expectNeverTogether(page, "F2");
         if (host === "phone") {
           await expect
-            .poll(async () => (await airingsFor(rig.fixtureId)).filter((a) => a.ended_at !== null).length, { message: "the phone's report closed the airing", timeout: SPONSOR_LEAVE_MS + PUSH_CEILING_MS, intervals: [500] })
+            .poll(async () => (await airingsFor(rig.fixtureId)).filter((a) => a.ended_at !== null).length, { message: "the phone's report closed the airing", timeout: sponsorLeaveMs(halfSize) + PUSH_CEILING_MS, intervals: [500] })
             .toBe(1);
         }
         await expectAiringContract(host, rig.fixtureId, "F2");
@@ -372,10 +383,12 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
 test.describe("group 1 seam: ice hockey (clock-and-goal design)", () => {
   for (const host of HOSTS) {
     test(`H1 ${host} host: a minor penalty's power-play timer counts down; a period end - card, then the title; an undo of the period end on its card pulls it and deletes the assignment; a shoot-out to sudden death`, async ({ browser }) => {
-      expect(breakSizeOf("icehockey", "period_end"), "premise: a period's end is the ice hockey module's MAJOR break").toBe("major");
+      const periodEnd = breakSizeOf("icehockey", "period_end");
+      expect(periodEnd, "premise: a period's end is the ice hockey module's MAJOR break").toBe("major");
       const lag = hostLag(host);
       test.setTimeout(
-        SEED_MS + (2 * SPONSOR_TIERS.length + 24) * WRITE_MS + 2 * LOAD_MS + 3 * TO_CARD_MS + CARD_TO_SPONSOR_MS + SPONSOR_LEAVE_MS + 4 * BREAK_CARD_LIFE_MS + lag.delayMs + SLACK_MS,
+        SEED_MS + (2 * SPONSOR_TIERS.length + 24) * WRITE_MS + 2 * LOAD_MS + 3 * TO_CARD_MS + CARD_TO_SPONSOR_MS + sponsorLeaveMs(periodEnd) + 4 * BREAK_CARD_LIFE_MS +
+          SHOOTOUT_ADVANCE_CAP * (CARD_TO_SPONSOR_MS + sponsorLeaveMs(periodEnd)) + lag.delayMs + SLACK_MS,
       );
       const owner = await browser.newContext({ storageState: EMPTY_JAR });
       const ownerPage = await owner.newPage();
@@ -394,8 +407,10 @@ test.describe("group 1 seam: ice hockey (clock-and-goal design)", () => {
         };
         await sendEvent(req, rig.fixtureId, "icehockey.clock", { running: true, at: { period: "P1", elapsed: 0 } });
 
-        // ---- (c) a minor penalty: the power-play timer counts down against the clock.
-        await sendEvent(req, rig.fixtureId, "icehockey.suspension.start", { by: rig.awayEntrantId, class: "minor" });
+        // ---- (c) a minor penalty: the power-play timer counts down against the clock. The pad stamps a penalty with the clock's reading (`at`): the
+        // stamp is what makes it a TIMED suspension (the engine derives `expiresAt` from it; an unstamped one never expires, so it has no countdown
+        // to draw - the pill read the strength alone on CI). The clock was started at 0, so the stamp is the period's start.
+        await sendEvent(req, rig.fixtureId, "icehockey.suspension.start", { by: rig.awayEntrantId, class: "minor", at: { period: "P1", elapsed: 0 } });
         const timer = page.getByTestId("ovl-timer");
         await expect(timer, "the minor penalty draws ONE timer pill").toHaveCount(1, { timeout: PUSH_CEILING_MS + WRITE_MS });
         const secondsOf = async (): Promise<number> => {
@@ -415,12 +430,12 @@ test.describe("group 1 seam: ice hockey (clock-and-goal design)", () => {
         await waitG12(page, (r) => r.breakCard.find((e) => e.present && e.kind === "period_end" && e.phase === "hold"), "the period-end card reaches hold", TO_CARD_MS);
         const assignments = await assignmentsFor(rig.fixtureId, `${seq1}:sponsor.period_end`);
         expect(assignments, "ONE assignment for the period-end break").toHaveLength(1);
-        await expectSponsorAired(page, assignments[0]!, "H1 period end", CARD_TO_SPONSOR_MS);
+        await expectSponsorAired(page, assignments[0]!, "H1 period end", CARD_TO_SPONSOR_MS, periodEnd);
         await expectNeverTogether(page, "H1");
         await expectAiringContract(host, rig.fixtureId, "H1");
 
         // ---- R40: the NEXT period end taken back while its CARD is on air - the card is pulled, the sponsor never airs, the assignment DELETED.
-        await page.waitForTimeout(SPONSOR_LEAVE_MS);
+        await page.waitForTimeout(sponsorLeaveMs(periodEnd));
         const { openerId: end2 } = await playUntilBreak(req, rig.fixtureId, "period_end", advance);
         const seq2 = await seqOfEvent(rig.fixtureId, end2);
         await waitG12(page, (r) => r.breakCard.find((e) => e.present && e.seq === String(seq2)), "the second period-end card is on air", TO_CARD_MS);
@@ -435,10 +450,13 @@ test.describe("group 1 seam: ice hockey (clock-and-goal design)", () => {
         expect((await airingsFor(rig.fixtureId)).filter((a) => a.moment_id === `${seq2}:sponsor.period_end`), "and no airing row exists for it on any host").toHaveLength(0);
 
         // ---- the shoot-out to sudden death: the tracker's dots and tallies equal the ledger's, and the sudden-death flag is the engine's rule.
-        for (let i = 0; i < 12; i++) {
+        let queuedBreaks = 0;
+        for (let i = 0; i < SHOOTOUT_ADVANCE_CAP; i++) {
           if (((await foldSummary(rig.fixtureId)).detail as { phase?: string }).phase === "SHOOTOUT") break;
           await advance();
+          queuedBreaks++;
         }
+        expect(queuedBreaks, "anti-vacuity: the walk to the shoot-out sent at least one advance, each a carded break ahead of the tracker").toBeGreaterThan(0);
         expect(((await foldSummary(rig.fixtureId)).detail as { phase?: string }).phase, "premise: the engine reached its shoot-out").toBe("SHOOTOUT");
         const attempts = await shootoutAttempts(rig.fixtureId);
         // Every attempt scores, each taken by the side the ENGINE says kicks next (the order flips in sudden death): `attempts` each,
@@ -449,7 +467,7 @@ test.describe("group 1 seam: ice hockey (clock-and-goal design)", () => {
           await sendEvent(req, rig.fixtureId, "icehockey.shootout.attempt", { by: next === "away" ? rig.awayEntrantId : rig.homeEntrantId, scored: true });
         }
         const tracker = page.getByTestId("ovl-tracker");
-        await expect(tracker, "the shoot-out tracker is drawn (once the queued break cards and sponsors have left)").toHaveCount(1, { timeout: PUSH_CEILING_MS + TO_CARD_MS + CARD_TO_SPONSOR_MS + SPONSOR_LEAVE_MS });
+        await expect(tracker, "the shoot-out tracker is drawn (once the queued break cards and sponsors have left)").toHaveCount(1, { timeout: PUSH_CEILING_MS + TO_CARD_MS + queuedBreaks * (CARD_TO_SPONSOR_MS + sponsorLeaveMs(periodEnd)) });
         await expect(tracker, `level after ${attempts} each and one more kick: SUDDEN DEATH`).toHaveAttribute("data-sudden", "true", { timeout: PUSH_CEILING_MS + WRITE_MS });
         const scoredBy = async (entrantId: string): Promise<number> => {
           const [row] = await withDb((sql) => sql<{ n: string }[]>`
@@ -479,11 +497,14 @@ test.describe("group 1 seam: ice hockey (clock-and-goal design)", () => {
 test.describe("group 2 seam: the set design", () => {
   for (const host of HOSTS) {
     test(`B1 ${host} host: badminton - the interval card then one rotation look, the server marker follows the winner, a game's end card then the title, one assignment per break`, async ({ browser }) => {
-      expect(breakSizeOf("badminton", "interval"), "premise: badminton's interval is a MINOR break").toBe("minor");
-      expect(breakSizeOf("badminton", "game_end"), "premise: a game's end is a MAJOR break").toBe("major");
+      const intervalSize = breakSizeOf("badminton", "interval");
+      const gameEndSize = breakSizeOf("badminton", "game_end");
+      expect(intervalSize, "premise: badminton's interval is a MINOR break").toBe("minor");
+      expect(gameEndSize, "premise: a game's end is a MAJOR break").toBe("major");
       const lag = hostLag(host);
       test.setTimeout(
-        SEED_MS + (2 * SPONSOR_TIERS.length + 60) * WRITE_MS + 2 * LOAD_MS + 2 * (TO_CARD_MS + CARD_TO_SPONSOR_MS + SPONSOR_LEAVE_MS) + COOLDOWN_PAST_MS + lag.delayMs + SLACK_MS,
+        SEED_MS + (2 * SPONSOR_TIERS.length + 60) * WRITE_MS + 2 * LOAD_MS + (TO_CARD_MS + CARD_TO_SPONSOR_MS + sponsorLeaveMs(intervalSize)) + (TO_CARD_MS + CARD_TO_SPONSOR_MS + sponsorLeaveMs(gameEndSize)) +
+          COOLDOWN_PAST_MS + lag.delayMs + SLACK_MS,
       );
       const owner = await browser.newContext({ storageState: EMPTY_JAR });
       const ownerPage = await owner.newPage();
@@ -512,7 +533,7 @@ test.describe("group 2 seam: the set design", () => {
         await expectServer("home", "after home's rally");
         const aI = await assignmentsFor(rig.fixtureId, `${seqI}:sponsor.interval`);
         expect(aI, "ONE assignment for the interval").toHaveLength(1);
-        await expectSponsorAired(page, aI[0]!, "B1 interval", CARD_TO_SPONSOR_MS);
+        await expectSponsorAired(page, aI[0]!, "B1 interval", CARD_TO_SPONSOR_MS, intervalSize);
         // The marker moves with the winner: an away rally, then a home rally.
         await rally(rig.awayEntrantId);
         await expectServer("away", "after away's rally");
@@ -526,7 +547,7 @@ test.describe("group 2 seam: the set design", () => {
         const aG = await assignmentsFor(rig.fixtureId, `${seqG}:sponsor.game_end`);
         expect(aG, "ONE assignment for the game's end").toHaveLength(1);
         expect(await tierOf(aG[0]!.sponsor_id!), "a major break's first claim is the title tier's").toBe("title");
-        await expectSponsorAired(page, aG[0]!, "B1 game end", CARD_TO_SPONSOR_MS);
+        await expectSponsorAired(page, aG[0]!, "B1 game end", CARD_TO_SPONSOR_MS, gameEndSize);
         await expectNeverTogether(page, "B1");
         expect((await assignmentsFor(rig.fixtureId, "%:sponsor.%")).map((a) => a.moment_id).sort(), "ONE assignment per break, two breaks").toEqual([`${seqI}:sponsor.interval`, `${seqG}:sponsor.game_end`].sort());
         await expectAiringContract(host, rig.fixtureId, "B1");
@@ -537,10 +558,11 @@ test.describe("group 2 seam: the set design", () => {
     });
 
     test(`V1 ${host} host: volleyball - the set-winning point taken back ON AIR (card pulled, column removed, live cell back to the fold, sponsor never airs, assignment deleted); won again -> card then sponsor, once each`, async ({ browser }) => {
-      expect(breakSizeOf("volleyball", "set_end"), "premise: a set's end is volleyball's MAJOR break").toBe("major");
+      const setEndSize = breakSizeOf("volleyball", "set_end");
+      expect(setEndSize, "premise: a set's end is volleyball's MAJOR break").toBe("major");
       const lag = hostLag(host);
       test.setTimeout(
-        SEED_MS + (2 * SPONSOR_TIERS.length + 70) * WRITE_MS + 2 * LOAD_MS + 2 * (TO_CARD_MS + CARD_TO_SPONSOR_MS + SPONSOR_LEAVE_MS) + lag.delayMs + SLACK_MS,
+        SEED_MS + (2 * SPONSOR_TIERS.length + 70) * WRITE_MS + 2 * LOAD_MS + 2 * (TO_CARD_MS + CARD_TO_SPONSOR_MS + sponsorLeaveMs(setEndSize)) + lag.delayMs + SLACK_MS,
       );
       const owner = await browser.newContext({ storageState: EMPTY_JAR });
       const ownerPage = await owner.newPage();
@@ -590,7 +612,7 @@ test.describe("group 2 seam: the set design", () => {
         await waitG12(page, (r) => r.breakCard.find((e) => e.present && e.seq === String(seqA) && e.phase === "hold"), "the re-won set's card holds", TO_CARD_MS);
         const aA = await assignmentsFor(rig.fixtureId, `${seqA}:sponsor.set_end`);
         expect(aA, "ONE new assignment").toHaveLength(1);
-        await expectSponsorAired(page, aA[0]!, "V1 re-won", CARD_TO_SPONSOR_MS);
+        await expectSponsorAired(page, aA[0]!, "V1 re-won", CARD_TO_SPONSOR_MS, setEndSize);
         expect(breakCardLife(await pullG12(page), "set_end").spells, "the card aired once for the re-won set (the pulled one left before its hold)").toBeGreaterThanOrEqual(1);
         expect((await pullG12(page)).onair.filter((e) => e.id === `${seqA}:sponsor.set_end` && e.phase === "hold"), "the sponsor held ONCE").toHaveLength(1);
         await expectNeverTogether(page, "V1");
@@ -621,7 +643,8 @@ test.describe("group 2 seam: the set design", () => {
         await sendEvent(req, rig.fixtureId, "tennis.toss", { serving: rig.homeEntrantId });
         await sendEvent(req, rig.fixtureId, "core.start", {});
         const toss = await waitG12(page, (r) => r.toss.find((e) => e.present && e.phase === "hold"), "the toss card reaches hold before the first point", PUSH_CEILING_MS + 2 * SLAB_LIFE_MS);
-        expect(toss.side, "the toss card names the side the toss seated (home)").toBe("home");
+        // `data-side` is the model's side INDEX (`tossOf`: `tossSide` 0 | 1, sides[0] the home seat), never the word "home": the toss seated home.
+        expect(toss.side, "the toss card names the side the toss seated (home = side 0)").toBe("0");
         expect((await foldSummary(rig.fixtureId)).perSide.map((p) => bigOf(p.line)), "premise: no point has been played").toEqual(["0", "0"]);
 
         const point = (by: string) => sendEvent(req, rig.fixtureId, "tennis.point", { by });

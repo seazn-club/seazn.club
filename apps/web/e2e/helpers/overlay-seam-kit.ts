@@ -23,7 +23,7 @@ import { DRAIN_MS } from "../../src/components/overlay/core/use-presentation-del
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS, OVERLAY_TOSS_HOLD_MS } from "../../src/components/overlay/moment-timing";
 import { BATTER_CARD_HOLD_MS, OVER_CARD_HOLD_MS } from "../../src/lib/overlay-end-of-over";
 import { OVERLAY_KEY_PARAM } from "../../src/lib/realtime-purpose";
-import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE } from "../../src/lib/sponsor-plan";
+import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, type BreakSize } from "../../src/lib/sponsor-plan";
 import type { SponsorTier } from "../../src/lib/sponsor-tiers";
 import { overlayDelayDefaultMs } from "../../src/server/relay/config";
 
@@ -65,8 +65,14 @@ export function overToSponsorHoldMs(host: "phone" | "browser" | "compositor"): n
   const { delayMs, drainMs } = hostLag(host);
   return PUSH_CEILING_MS + delayMs + drainMs + QUEUE_AHEAD_MS + OVER_CARD_LIFE_MS + OVERLAY_MOMENT_FOLD_MS + WRITE_MS;
 }
-/** Everything the card does to the screen after it holds, and the rest of the queue behind it. */
-export const SPONSOR_LEAVE_MS = SPONSOR_HOLD_MS_BY_SIZE.minor + 2 * OVERLAY_MOMENT_FOLD_MS + WRITE_MS;
+/** Everything a sponsor card does to the screen after it holds, and the rest of the queue behind it: its hold is its break's SIZE's
+ *  (`SPONSOR_HOLD_MS_BY_SIZE`, the engine's declared `naturalBreaks` size picks it), never one size for every break. A MAJOR break's
+ *  card (a half, a period's or a game's or a set's end) holds longer than a minor's, so a wait sized for a minor one times out on it. */
+export function sponsorLeaveMs(size: BreakSize): number {
+  return SPONSOR_HOLD_MS_BY_SIZE[size] + 2 * OVERLAY_MOMENT_FOLD_MS + WRITE_MS;
+}
+/** `sponsorLeaveMs` of a MINOR break: cricket's over's end, a goal's. A major break's is `sponsorLeaveMs("major")`. */
+export const SPONSOR_LEAVE_MS = sponsorLeaveMs("minor");
 /** The recorder's own resolution plus the API round trip a test pays between "I saw it" and "the void is appended". */
 export const DETECT_SLACK_MS = 1_000;
 /** The undo's pull on a host: the void's push, the host's delay and its drain, one fold out. A moment pulled later than this
