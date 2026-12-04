@@ -6,6 +6,7 @@ import { signInStaff } from "./overlay-kit";
 import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 import { BOX_NAME_MAX_CHARS, teamShortOf } from "../src/lib/public-site";
 import { CODE_TEXT_FLOOR_PX } from "../src/components/overlay/name-ladder";
+import { FLOOR_EXCEPTIONS } from "../src/components/overlay/__tests__/_text-floor";
 import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
 import { GALLERY_CARD_SAMPLES, GALLERY_MOMENT_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, galleryCells, type GalleryCardKind, type GalleryCell } from "../src/components/overlay/gallery-matrix";
 import { reconnectingFeedFor } from "../src/components/overlay/core/phase";
@@ -27,7 +28,9 @@ import { resultLadderBudgetMs, resultLadderLoads } from "./helpers/overlay-galle
 // RENDERED page against the floors and the layout the design declares (per-sport overlay T1: one design per sport,
 // `designs/index.ts`; the bar template and its checks are gone):
 //   1. render fidelity      every cell the page declares is drawn, each with exactly one overlay root
-//   2. text floor           every visible text element in every cell computes ≥ 30 px (D9)
+//   2. text floor           every visible text element in every cell computes ≥ 30 px (D9), bar ONE named exemption:
+//                           the title lockup's PRESENTED BY label, exactly 20 px (owner ruling 2026-12-04, read off
+//                           `_text-floor.ts`'s allow-list, never retyped here)
 //   2b. priority            a chase/result line ellipsises only when it alone fills its row (§4)
 //   (3. bar lift            DELETED with the bar, per-sport overlay T1 — the sponsor slots' lift is check 9's)
 //   4. safe area            each design stays inside its declared box; every card stays out of it (G2), and fits
@@ -79,6 +82,13 @@ import { resultLadderBudgetMs, resultLadderLoads } from "./helpers/overlay-galle
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
 const TEXT_FLOOR_PX = 30; // spec §4.5 (D9)
+/** The ONE exemption from the 30 px floor, in EVERY design (owner ruling 2026-12-04: the lockup's PRESENTED BY label, exactly 20 px). Read off the allow-list the unit
+ *  tests hold (`overlay/__tests__/_text-floor.ts`) - the selector and the size are never retyped in this spec, so the two cannot drift apart. */
+const FLOOR_EXCEPTION: { readonly selector: string; readonly px: number } = ((): { selector: string; px: number } => {
+  if (FLOOR_EXCEPTIONS.length !== 1) throw new Error(`premise: the 30 px floor has exactly ONE exception (the allow-list holds ${FLOOR_EXCEPTIONS.length})`);
+  const [only] = FLOOR_EXCEPTIONS;
+  return { selector: only!.selector, px: only!.px };
+})();
 const BAR_BOTTOM_MIN_PX = 150; // spec §4.5 (D9) — the bar's lift once; check 9 still holds every sponsor card to it
 /** Sub-pixel rounding of a box scaled ×0.5 and read back. */
 const TOL = 1.5;
@@ -116,7 +126,8 @@ const UNREAD_DESIGN_SPORTS = ENGINE_SPORTS.filter(
  * D9 for cricket (plan T6b "Carried from T6a", orchestrator decision 2026-12-01; the plan's line: "the floor stays 30 px
  * (at 1920) for names, scores and headlines. The owner-approved v4 mock's secondary marks (chip 26.4, balls 26.4, extras
  * 21.6, lockup label 21.6, overs suffix 23) are listed as named exemptions in the gallery check, each pinned to its mock
- * size, not a blanket lower floor"), plus the mock v5 §5 long-name rule: "every name in a fixed box FITs — type shrinks to a
+ * size, not a blanket lower floor" - the lockup label has since become THE one exemption of every design, `FLOOR_EXCEPTION`: 20 px, owner ruling
+ * 2026-12-04, held to exactly that and counted apart), plus the mock v5 §5 long-name rule: "every name in a fixed box FITs — type shrinks to a
  * floor of 75 % of its normal size, then one line with an ellipsis". So under the 30 px floor, cricket text is one of:
  *   - a NAMED mark drawn at EXACTLY its pinned size (±0.1 px) — an exemption does not lower the floor, it pins a size;
  *   - FIT-shrunk text whose UNSHRUNK size (read with `--cx-fit` held at 1) is itself ≥ 30 px, or is a named mark's pinned
@@ -135,7 +146,8 @@ const CRICKET_TEXT_EXEMPTIONS = [
   { name: "extras chip", selector: ".cx-chip--extra", px: 21.6, inGallery: false },
   { name: "batter balls", selector: '[data-testid="cricket-balls"]', px: 26.4, inGallery: true },
   { name: "overs suffix", selector: ".cx-overs small", px: 23.04, inGallery: true },
-  { name: "lockup label", selector: ".cx-lockup .ovl-lockup-label", px: 21.6, inGallery: true },
+  // The label is the one exemption of every design (`FLOOR_EXCEPTION`, from the unit tests' allow-list); cricket's cells also count it here, at its exact size.
+  { name: "lockup label", selector: ".cx-lockup .ovl-lockup-label", px: FLOOR_EXCEPTION.px, inGallery: true },
   { name: "lockup name (beyond the plan's list)", selector: ".cx-lockup .ovl-lockup-name", px: 26.4, inGallery: true },
   { name: "lockup monogram (beyond the plan's list)", selector: ".cx-lockup .ovl-lockup-mono", px: 18, inGallery: true },
 ] as const;
@@ -148,6 +160,8 @@ interface FloorArgs {
   fitFloor: number;
   exempt: readonly { name: string; selector: string; px: number; inGallery: boolean }[];
   cricketSports: readonly string[];
+  /** The ONE exemption from the floor, in every design: an element matching `selector` must compute EXACTLY `px` (±0.1), not more and not less. null reads none. */
+  exception: { selector: string; px: number } | null;
 }
 interface FloorRead {
   key: string;
@@ -159,6 +173,8 @@ interface FloorRead {
   atFloor: number;
   fit: number;
   exempt: Record<string, number>;
+  /** How many text elements were read under the ONE exemption (`exception` in the args), each at exactly its size. */
+  exception: number;
 }
 
 /**
@@ -180,7 +196,7 @@ function probeTextFloor(a: FloorArgs): FloorRead[] {
   };
   for (const cell of document.querySelectorAll<HTMLElement>("[data-gallery-cell]")) {
     const root = cell.querySelector<HTMLElement>('[data-testid="ovl-root"]');
-    const read: FloorRead = { key: cell.dataset.galleryCell ?? "", sport: cell.dataset.sport ?? "", checked: 0, violators: [], atFloor: 0, fit: 0, exempt: {} };
+    const read: FloorRead = { key: cell.dataset.galleryCell ?? "", sport: cell.dataset.sport ?? "", checked: 0, violators: [], atFloor: 0, fit: 0, exempt: {}, exception: 0 };
     reads.push(read);
     if (!root) continue;
     const cricket = a.cricketSports.includes(read.sport);
@@ -193,6 +209,18 @@ function probeTextFloor(a: FloorArgs): FloorRead[] {
         read.checked++;
         const size = parseFloat(getComputedStyle(el).fontSize);
         const what = `${el.className || el.tagName} ${size}px "${(el.textContent ?? "").trim().slice(0, 32)}"`;
+        // The ONE exemption (owner ruling 2026-12-04): held to EXACTLY its size, so a label that drifts up toward the floor or down is a violator.
+        if (a.exception !== null && el.matches(a.exception.selector)) {
+          if (Math.abs(size - a.exception.px) > 0.1) {
+            read.violators.push(`${what} (the one exemption is exactly ${a.exception.px}px)`);
+            continue;
+          }
+          read.exception++;
+          // Cricket's table also names this mark: count it there too, so that mark's own "was read" guard keeps its teeth.
+          const named = cricket ? a.exempt.find((e) => el.matches(e.selector)) : undefined;
+          if (named !== undefined) read.exempt[named.name] = (read.exempt[named.name] ?? 0) + 1;
+          continue;
+        }
         if (size >= a.floor) {
           read.atFloor++;
           continue;
@@ -252,6 +280,8 @@ interface CellProbe {
   atFloor: number;
   fit: number;
   exempt: Record<string, number>;
+  /** 2 — text elements read under the ONE exemption (the lockup's PRESENTED BY label, exactly 20 px). */
+  exception: number;
   /** 2b — chase/result sentences read, and the ones cut while something beside them kept its width. */
   emphasisChecked: number;
   emphasisCut: string[];
@@ -540,11 +570,12 @@ async function readCells(page: Page): Promise<CellProbe[]> {
     fitFloor: FIT_FLOOR,
     exempt: CRICKET_TEXT_EXEMPTIONS,
     cricketSports: CRICKET_SPORTS,
+    exception: FLOOR_EXCEPTION,
   });
   expect(floor.map((f) => f.key), "the floor probe reads the same cells, in the same order").toEqual(cells.map((c) => c.key));
   return cells.map((c, i) => {
     const f = floor[i]!;
-    return { ...c, textChecked: f.checked, violators: f.violators, atFloor: f.atFloor, fit: f.fit, exempt: f.exempt };
+    return { ...c, textChecked: f.checked, violators: f.violators, atFloor: f.atFloor, fit: f.fit, exempt: f.exempt, exception: f.exception };
   });
 }
 
@@ -907,6 +938,17 @@ test.describe("the staff overlay gallery (R2007)", () => {
     for (const c of cricketCells) for (const [k, n] of Object.entries(c.exempt)) exemptReads[k] = (exemptReads[k] ?? 0) + n;
     const cricketFit = cricketCells.reduce((n, c) => n + c.fit, 0);
     const cricketAtFloor = cricketCells.reduce((n, c) => n + c.atFloor, 0);
+    // The ONE exemption (the lockup's label, exactly 20 px - `FLOOR_EXCEPTION`), counted per design: every design draws a lockup cell, so each must have read it.
+    const exceptionBy = {
+      bug: bugCells.reduce((n, c) => n + c.exception, 0),
+      "clock-and-goal": clockGoalCells.reduce((n, c) => n + c.exception, 0),
+      set: setCells.reduce((n, c) => n + c.exception, 0),
+      cricket: cricketCells.reduce((n, c) => n + c.exception, 0),
+    };
+    const exceptionReads = Object.values(exceptionBy).reduce((n, v) => n + v, 0);
+    console.log(`[2] the one exemption (${FLOOR_EXCEPTION.selector} at exactly ${FLOOR_EXCEPTION.px}px): read ${exceptionReads} times, ${JSON.stringify(exceptionBy)}`);
+    expect(exceptionReads, "anti-vacuity: the exemption was read (a lockup label was drawn and measured)").toBeGreaterThan(0);
+    for (const [design, n] of Object.entries(exceptionBy)) expect(n, `anti-vacuity: the ${design} design's lockup label was read under the exemption`).toBeGreaterThan(0);
     console.log(`[2] cells: ${cells.length}, text elements checked: ${textChecked} (bug ${bugText}, clock-and-goal ${clockGoalText}, set ${setText}, cricket ${cricketText}), below ${TEXT_FLOOR_PX}px: ${below.length}`);
     console.log(`[2] cricket: at or over the floor ${cricketAtFloor}, FIT-shrunk (unshrunk base ≥ ${TEXT_FLOOR_PX}, shrink ≥ ${FIT_FLOOR}) ${cricketFit}, named marks ${JSON.stringify(exemptReads)}`);
     expect(textChecked, "anti-vacuity: no text element was checked").toBeGreaterThan(0);
@@ -931,7 +973,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     }
     expect(marksRead, "anti-vacuity: no named mark was read").toBeGreaterThan(0);
     console.log(`[2] named marks read: ${marksRead} of ${CRICKET_TEXT_EXEMPTIONS.length}; not drawable by the gallery's seed (no extra ball): ${unreached.join(", ") || "none"}`);
-    expect.soft(below, `text below the ${TEXT_FLOOR_PX}px floor (cricket: and not a named mark at its pinned size, nor FIT-shrunk from a base over the floor)`).toEqual([]);
+    expect.soft(below, `text below the ${TEXT_FLOOR_PX}px floor (bar the one exemption, exactly ${FLOOR_EXCEPTION.px}px; cricket: and not a named mark at its pinned size, nor FIT-shrunk from a base over the floor)`).toEqual([]);
     const emphasisChecked = cells.reduce((n, c) => n + c.emphasisChecked, 0);
     const emphasisCut = cells.flatMap((c) => c.emphasisCut.map((e) => `${c.key}: ${e}`));
     console.log(`[2b] chase/result lines checked: ${emphasisChecked}, cut beside an entry: ${emphasisCut.length}`);
@@ -1212,6 +1254,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
       fitFloor: FIT_FLOOR,
       exempt: CRICKET_TEXT_EXEMPTIONS,
       cricketSports: CRICKET_SPORTS,
+      exception: null, // a sponsor card has no PRESENTED BY label: the exemption is not borrowed here
     });
     const floorByKey = new Map(floorReads.map((f) => [f.key, f]));
 
