@@ -2261,13 +2261,20 @@ test.describe("the staff overlay gallery (R2007)", () => {
       const probe = await page.evaluate(() => {
         // Football draws the clock-and-goal design since groups 1-2 G4b: its reading is `cg-clock-reading`, inside the cell
         // (`ovl-clock`) at the bug's right end. Both boxes are held: the reading inside its cell, the cell inside the bug.
+        // The reading box draws three things (`clock-cell.tsx`'s `data-cell`): the live clock ("reading" — the stressed match time), a decided
+        // shoot-out's tally ("pens", `3 – 0`, beneath the sport's PENS word) and the page's start label before the match starts ("scheduled").
+        // Each is read under its own kind; the stressed time is claimed only of the first.
         const cells = [...document.querySelectorAll<HTMLElement>('[data-gallery-cell] [data-testid="cg-clock-reading"]')];
         const misfit: string[] = [];
-        const texts = new Set<string>();
+        const textsByCell: Record<string, string[]> = {};
+        const counts: Record<string, number> = {};
         for (const el of cells) {
           const key = el.closest<HTMLElement>("[data-gallery-cell]")?.dataset.galleryCell ?? "?";
           const text = (el.textContent ?? "").trim();
-          texts.add(text);
+          const kind = el.closest<HTMLElement>('[data-testid="ovl-clock"]')?.dataset.cell ?? "none";
+          counts[kind] = (counts[kind] ?? 0) + 1;
+          const seen = (textsByCell[kind] ??= []);
+          if (!seen.includes(text)) seen.push(text);
           if (el.scrollWidth > el.clientWidth + 1) misfit.push(`${key}: "${text}" overflows its own box`);
           const r = el.getBoundingClientRect();
           // The reading is a flow box inside its cell: a reading wider than the cell reds here whether or not a clip catches it.
@@ -2291,11 +2298,17 @@ test.describe("the staff overlay gallery (R2007)", () => {
             if (a.dataset.testid === "ovl-root") break;
           }
         }
-        return { count: cells.length, texts: [...texts], misfit };
+        return { count: cells.length, counts, textsByCell, misfit };
       });
-      console.log(`[9] frame ${frame}: clock cells ${probe.count}, readings ${JSON.stringify(probe.texts)}, misfit ${probe.misfit.length}`);
+      console.log(`[9] frame ${frame}: clock cells ${probe.count} by kind ${JSON.stringify(probe.counts)}, readings ${JSON.stringify(probe.textsByCell)}, misfit ${probe.misfit.length}`);
       expect(probe.count, `anti-vacuity: frame ${frame} draws football's clock`).toBeGreaterThan(0);
-      expect(probe.texts, "every clock cell reads the stressed match time").toEqual(["120+15:00"]);
+      // Only the three kinds the cell can draw a reading in: a fourth is a new clock state this check does not yet read.
+      expect(Object.keys(probe.counts).filter((k) => !["reading", "pens", "scheduled"].includes(k)), `frame ${frame}: a reading in a clock-cell state this check does not read`).toEqual([]);
+      expect(probe.counts.reading ?? 0, `anti-vacuity: frame ${frame} draws football's live clock reading`).toBeGreaterThan(0);
+      expect(probe.textsByCell.reading, "every live clock cell reads the stressed match time").toEqual(["120+15:00"]);
+      // The decided shoot-out states (`shootout-decided`, `match-won-shootout`) draw the tally in the same box, and it has to fit it too.
+      expect(probe.counts.pens ?? 0, `anti-vacuity: frame ${frame} draws a decided shoot-out's tally in the clock box`).toBeGreaterThan(0);
+      expect((probe.textsByCell.pens ?? []).filter((t) => !/^\d+ – \d+$/.test(t)), "every decided shoot-out clock cell reads its tally as `n – n`").toEqual([]);
       expect(probe.misfit, `frame ${frame}`).toEqual([]);
     }
   });
