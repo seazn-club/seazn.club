@@ -1051,6 +1051,9 @@ async function sceneRegions(): Promise<{ name: string; box: Region }[]> {
 }
 
 const SCHEDULED_IN_MS = (3 * 3600 + 25 * 60 + 40) * 1000;
+/** The scene cards `sceneFrames` lists, typed once as the anti-vacuity pin (a card dropped from the list reds every count below):
+ *  upcoming x2 (counting, no start), result x2 (decided, abandoned), ended, reconnecting. */
+const SCENE_CARDS = 6;
 /** Every scene card the design draws, from the page's own frames; `stress` puts the plan's long names on every side. */
 async function sceneFrames(locale: string, stress: boolean): Promise<[string, OverlayFrame][]> {
   const { SC } = await scenesKit();
@@ -1066,8 +1069,9 @@ async function sceneFrames(locale: string, stress: boolean): Promise<[string, Ov
     ["result", SC.resultFrame(o)],
     ["result, abandoned", SC.voidFrame("abandoned", { kind: "no_result" }, o)],
     ["ended", SC.endedFrame(o)],
-    ["reconnecting, phone", SC.reconnectingFrame("phone", o)],
-    ["reconnecting, compositor", SC.reconnectingFrame("compositor", o)],
+    // The compositor's card (the stream dropped). A phone or browser whose score is stale draws no card (the core's marker rides
+    // beside the strip instead, proven in `overlay-preview-card.spec.ts` and the group-12 walkthrough), so there is one row, not two.
+    ["reconnecting", SC.reconnectingFrame(o)],
   ]);
 }
 
@@ -1148,7 +1152,7 @@ test("T6b-6 scene cards — 1920: every text >= 30 px (or FIT >= 75 %), nothing 
     }
   }
   report("T6b-6", `${boxes} plates placed, ${tagsRead} match tags read`);
-  expect(boxes, "anti-vacuity: 2 regions x 4 locales x 7 cards").toBe(2 * 4 * 7);
+  expect(boxes, `anti-vacuity: 2 regions x 4 locales x ${SCENE_CARDS} cards`).toBe(2 * 4 * SCENE_CARDS);
   expect(tagsRead, "anti-vacuity: a tag was read beside every plate").toBe(boxes);
   finish("T6b-6", t);
 });
@@ -1205,11 +1209,11 @@ test("T6b-7 scene floor — the card's box is the core's region trimmed to the m
     }
   }
   report("T6b-7", `checked ${checked} placements; the trim was binding in ${trimmed}; the box started below its region's top in ${startedBelowRegion}; ${gapsRead} tag gaps read, the plate filled its box in ${plateFilledItsBox}`);
-  expect(checked, "anti-vacuity: 3 regions x 7 cards").toBe(21);
+  expect(checked, `anti-vacuity: 3 regions x ${SCENE_CARDS} cards`).toBe(3 * SCENE_CARDS);
   expect(gapsRead, "anti-vacuity: a gap below the drawn tag was read for every placement").toBe(checked);
-  expect(startedBelowRegion, "the tag's floor is exercised: the tag reaches below all three regions' tops, for all twenty-one placements").toBe(21);
-  expect(trimmed, "the trim is exercised: the no-carousel region reaches below the floor, for all seven cards").toBe(7);
-  expect(plateFilledItsBox, "R77 is exercised where it bites: in the squeezed region every card is taller than its box, so every plate fills it").toBe(7);
+  expect(startedBelowRegion, "the tag's floor is exercised: the tag reaches below all three regions' tops, for every placement").toBe(3 * SCENE_CARDS);
+  expect(trimmed, "the trim is exercised: the no-carousel region reaches below the floor, for every card").toBe(SCENE_CARDS);
+  expect(plateFilledItsBox, "R77 is exercised where it bites: in the squeezed region every card is taller than its box, so every plate fills it").toBe(SCENE_CARDS);
   expect(bad).toEqual([]);
 });
 
@@ -1398,7 +1402,7 @@ test("T6b-11 scene cards paint on their own plate only — the video shows throu
     kinds++;
   }
   report("T6b-11", `${kinds} cards, ${bands} bands compared; ${bad.length} painted`);
-  expect(kinds, "anti-vacuity: seven cards").toBe(7);
+  expect(kinds, "anti-vacuity: every card").toBe(SCENE_CARDS);
   expect(bad).toEqual([]);
 });
 
