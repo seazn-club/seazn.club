@@ -620,6 +620,7 @@ Calls made after approval, during the W7a plan reviews (2026-12-03). They are no
 28. **Auto-progress and mexicano** (app A plan review I5). `auto_progress` never completes an open-ended mexicano stage; only Finish does.
 29. **A leaver's unstarted court** is recorded as a no-show, so the other three get the bye credit (OWNER 314).
 30. **`americano-night`** keeps 7 rounds with a 25-minute slot (about 3½ hours) on its one-short-set stage rules (OWNER 329).
+31. **A tennis match tie-break counts as one game to its winner** (engine T7 review). 6–4, 4–6, MTB 10–8 gives personal games 11–10, the same reading the engine's standings table already uses (TN-TB-2), so the americano number and the table agree. A set tie-break already ends its set at 7–6 (or 5–4 on a short set).
 
 ## 11. Left to the builder (verify at each re-pin)
 
