@@ -7,7 +7,9 @@ import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 import { BOX_NAME_MAX_CHARS, teamShortOf } from "../src/lib/public-site";
 import { CODE_TEXT_FLOOR_PX } from "../src/components/overlay/name-ladder";
 import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
-import { GALLERY_CARD_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, galleryCells, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
+import { GALLERY_CARD_SAMPLES, GALLERY_MOMENT_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, galleryCells, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
+import { reconnectingFeedFor } from "../src/components/overlay/core/phase";
+import type { OverlayHost } from "../src/components/overlay/live/overlay-live-transport";
 import { SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIERS } from "../src/lib/sponsor-tiers";
 import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
@@ -228,6 +230,11 @@ interface CellProbe {
   sport: string;
   drawn: "cricket" | "bug" | "clock-goal" | "set" | "none";
   snapshot: string;
+  /** The cell's scene (`data-scene`), the host its preview draws as (`data-host`; the gallery's is a browser source), and the
+   *  stale-score markers (`ovl-stale`) it draws: the Reconnecting scene's card is dropped on a host that keeps its video. */
+  scene: string;
+  host: string;
+  stale: number;
   moment: string;
   resultStatus: string;
   safeArea: Box;
@@ -310,6 +317,9 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           design: cell.dataset.design ?? "",
           sport,
           snapshot: cell.dataset.snapshot ?? "",
+          scene: cell.dataset.scene ?? "",
+          host: cell.querySelector<HTMLElement>('[data-testid="ovl-preview"]')?.dataset.host ?? "",
+          stale: cell.querySelectorAll('[data-testid="ovl-stale"]').length,
           moment: cell.dataset.moment ?? "",
           resultStatus: cell.dataset.resultStatus ?? "",
           safeArea: JSON.parse(cell.dataset.safeArea ?? "null"),
@@ -930,7 +940,23 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const outside = cells
       .filter((c) => c.templateBox === null || !inside(c.templateBox, c.safeArea))
       .map((c) => `${c.key}: design ${fmt(c.templateBox)} vs declared ${fmt(c.safeArea)}`);
-    const cardOwed = cells.filter((c) => c.snapshot === "warming" || c.snapshot === "ended" || c.resultStatus !== "");
+    // G10 F2 (capture finding 2): the Reconnecting scene draws NO centred match card on a host that keeps its video and loses the
+    // SCORE (the phone, a browser source — the gallery's own, `data-host`): `staleScoreDecision` drops the card and the core marks the
+    // score stale (`ovl-stale`) instead, beside the panel the design keeps drawing. So a Reconnecting cell that is not decided owes
+    // that marker and NO card; a decided one still airs its Result card (on every host), and the compositor's Reconnecting card
+    // ("camera") is drawn by no gallery cell. Which cells owe it is read off the host each cell DREW and the engine's own
+    // `reconnectingFeedFor`, never typed here.
+    const hostsRead = [...new Set(cells.map((c) => c.host))];
+    expect(hostsRead.filter((h) => h !== "browser" && h !== "phone" && h !== "compositor"), "every cell's preview names a host the stage knows").toEqual([]);
+    const staleOwed = cells.filter(
+      (c) => c.scene === "reconnecting" && c.snapshot !== "ended" && c.resultStatus === "" && reconnectingFeedFor(c.host as OverlayHost) === "score",
+    );
+    const staleOwedKeys = new Set(staleOwed.map((c) => c.key));
+    const staleBad = cells.filter((c) => (staleOwedKeys.has(c.key) ? c.stale !== 1 || c.cardBox !== null : c.stale !== 0)).map((c) => `${c.key}: ${c.stale} stale marker(s), card ${fmt(c.cardBox)}${staleOwedKeys.has(c.key) ? " (owes one marker and no card)" : " (owes none)"}`);
+    console.log(`[4] reconnecting cells: ${cells.filter((c) => c.scene === "reconnecting").length}, owing the stale marker instead of a card: ${staleOwed.length} (hosts ${hostsRead.join(", ")}), wrong: ${staleBad.length}`);
+    expect(staleOwed.length, "anti-vacuity: no Reconnecting cell owes the stale marker").toBeGreaterThan(0);
+    expect.soft(staleBad, "a Reconnecting cell with the wrong stale marker / card pair: the undecided owe one marker and no card, every other cell no marker").toEqual([]);
+    const cardOwed = cells.filter((c) => (c.snapshot === "warming" || c.snapshot === "ended" || c.resultStatus !== "") && !staleOwedKeys.has(c.key));
     const cardless = cardOwed.filter((c) => c.cardBox === null).map((c) => c.key);
     const withCard = cells.filter((c) => c.cardBox !== null);
     const overlapping = withCard
@@ -1045,7 +1071,14 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const placed = bugMomentCells.length - misplaced.length;
     console.log(`[5] moment cells checked: ${momentCells.length} (bug ${bugMomentCells.length}, cricket ${cricketMomentCells.length}), bug slab in exactly one --bug slot: ${placed}`);
     expect(momentCells.length, "anti-vacuity: no moment cell").toBeGreaterThan(0);
-    expect(bugMomentCells.length, "anti-vacuity: no legacy-bug moment cell").toBeGreaterThan(0);
+    // The legacy bug now draws only the sports no per-sport design claims (boardgame, carrom, generic), and the gallery declares a moment
+    // sample for none of them — so a legacy-bug moment cell is owed exactly when `GALLERY_MOMENT_SAMPLES` names a bug sport, and the
+    // samples drawn on the bug are exactly those declared for it (never "at least one" typed in: the declaration says how many).
+    const bugSamplesOwed = GALLERY_MOMENT_SAMPLES.filter((m) => BUG_SPORTS.includes(m.sportKey)).map((m) => m.id).sort();
+    const bugSamplesDrawn = [...new Set(bugMomentCells.map((c) => c.key.split("|moment|")[1]!))].sort();
+    console.log(`[5] legacy-bug moment samples declared: ${bugSamplesOwed.length} (bug sports ${BUG_SPORTS.join(", ")}), drawn on the bug: ${bugSamplesDrawn.length}`);
+    expect(bugSamplesDrawn, "the moment samples drawn on the legacy bug are exactly the ones declared for a legacy-bug sport").toEqual(bugSamplesOwed);
+    if (bugSamplesOwed.length > 0) expect(bugMomentCells.length, "anti-vacuity: no legacy-bug moment cell").toBeGreaterThan(0);
     expect(cricketMomentCells.length, "anti-vacuity: no cricket moment cell").toBeGreaterThan(0);
     expect.soft(misplaced, "moment cells whose slab is not drawn once, in one .ovl-moment-slot--bug").toEqual([]);
     // Cricket draws its moment ONCE, on its own stage (`.cx-event`), carrying its id (`data-moment` = `<seq>:<kind>`, the
