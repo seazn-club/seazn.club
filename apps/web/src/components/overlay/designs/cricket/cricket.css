@@ -928,13 +928,15 @@
   align-items: center;
   gap: 14.4px;
 }
+/* The connector is a word, not a label: it keeps the dictionary's case ("vs"), never "VS" (owner ruling 2026-12-04, with the set and clock-goal match tags).
+   The names beside it are upper-cased by their own class. `cricket-vs-connector.test.tsx` reads the cascade. */
 .cx-sn-vs {
   flex: none;
   align-self: flex-start;
   padding-top: 24px;
   font-size: 48px;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   color: #fb923c;
 }
 /* A side's code on its colour. */
