@@ -7,6 +7,7 @@
 // own kind sets and settle vocabulary, never from the code under test.
 import { afterAll, describe, expect, it } from "vitest";
 import { DRAW_KINDS, SETTLE_METHODS, type StageKind } from "@seazn/engine/core";
+import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
@@ -36,6 +37,9 @@ const SETTLE_BY_ORGANISER = SETTLE_METHODS.find((m) => m === "organiser")!;
 // table kinds (league, group, americano) the sweep below covers; the predicate itself is sport-blind (rowAwaitsSettle).
 type Kind = Extract<StageKind, "league" | "group" | "swiss" | "americano">;
 const KINDS: readonly Kind[] = ["league", "group", "swiss", "americano"];
+/** W7a Task 9 (G1, RB7-O3): the kinds that HOLD a plain abandon - every draw kind but the pair rounds, whose abandon is terminal with a
+ *  credit for each of the four (`stageSettleOffered`), so it never holds Complete and is never settled. */
+const HELD_KINDS: readonly Kind[] = KINDS.filter((k) => !(PAIR_MINTING_STAGE_KINDS as readonly string[]).includes(k));
 
 async function rig(kind: Kind) {
   const s = await seedBracket({
@@ -122,7 +126,7 @@ describe.skipIf(!HAS_DB)("a table stage does not complete while a match is held 
 
   it("a plain abandon holds the explicit Complete: it is REFUSED naming the match, and nothing moves; after the settle it completes", async () => {
     let checked = 0;
-    for (const kind of KINDS) {
+    for (const kind of HELD_KINDS) {
       const t = await rig(kind);
       const held = t.rows[0]!.id;
       await scorerAbandon(t, held);
@@ -145,8 +149,23 @@ describe.skipIf(!HAS_DB)("a table stage does not complete while a match is held 
       expect(await stageStatus(t.stageId), kind).toBe("complete");
       checked++;
     }
-    expect(checked).toBe(KINDS.length);
+    expect(checked).toBe(HELD_KINDS.length);
   }, 300_000);
+
+  it("RB7-O3 a pair round's plain abandon never holds Complete (W7a Task 9, G1): the stage completes around it", async () => {
+    let checked = 0;
+    for (const kind of KINDS.filter((k) => !HELD_KINDS.includes(k))) {
+      const t = await rig(kind);
+      const abandoned = t.rows[0]!.id;
+      await scorerAbandon(t, abandoned);
+      await playOutExcept(t, new Set([abandoned]));
+      expect(await statusOf(abandoned), `${kind}: premise`).toBe("abandoned");
+      expect(await tryComplete(t), kind).toEqual({ completed: true });
+      expect(await stageStatus(t.stageId), kind).toBe("complete");
+      checked++;
+    }
+    expect(checked, "a pair-round kind is swept").toBeGreaterThan(0);
+  }, 120_000);
 
   it("sequence: two held matches are named in order; settling one still refuses, naming the other; the void of an abandon is an ordinary open match", async () => {
     const t = await rig("league");
@@ -172,7 +191,7 @@ describe.skipIf(!HAS_DB)("a table stage does not complete while a match is held 
 
   it("a held match beside an UNPLAYED one is the soft not-ready (play it first) - the by-name refusal only when the held match is the sole blocker", async () => {
     let checked = 0;
-    for (const kind of KINDS) {
+    for (const kind of HELD_KINDS) {
       const t = await rig(kind);
       const [held, open] = [t.rows[0]!.id, t.rows[1]!.id];
       await scorerAbandon(t, held);
@@ -185,7 +204,7 @@ describe.skipIf(!HAS_DB)("a table stage does not complete while a match is held 
       });
       checked++;
     }
-    expect(checked).toBe(KINDS.length);
+    expect(checked).toBe(HELD_KINDS.length);
   }, 300_000);
 
   it("a withdrawal's EXPUNGE closes its matches for good: the stage completes with no settle owed (ruling 105)", async () => {

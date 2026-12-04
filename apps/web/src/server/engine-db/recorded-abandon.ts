@@ -1,9 +1,10 @@
 import "server-only";
 import type postgres from "postgres";
-import { settleOffered, type MatchOutcome } from "@seazn/engine/core";
+import type { MatchOutcome } from "@seazn/engine/core";
 import type { FixtureStatus } from "@seazn/engine/competition";
 import { engineFixtureStatus } from "@/lib/fixture-engine-status";
 import { ABANDON_RESULT_KINDS, ABANDON_WIN_METHODS } from "@/lib/forfeit-tag";
+import { stageSettleOffered } from "@/lib/pair-round-settle";
 
 type Tx = postgres.TransactionSql;
 
@@ -80,6 +81,8 @@ export function activeAbandonReasonSql(tx: postgres.Sql | Tx, on = "f") {
  * owed nothing; nor is the organiser's online No result (`no_result`, rebase ruling D3: that abandon IS the settle).
  * ONE predicate shared with the server's settle guard and the console's block (`settleOffered`). `no_result` is
  * REQUIRED so no reader can forget to ask: an omitted fact would silently hold every No result board again.
+ * W7a Task 9 (G1, RB7-O3): through `stageSettleOffered`, so an americano/mexicano abandon is owed nothing - it is terminal with a credit
+ * for each of the four, for the desk, the division page, `unsettledCount` (Finish, auto-advance) and the completion read alike.
  */
 export function rowAwaitsSettle(
   stageKind: string | null | undefined,
@@ -88,7 +91,7 @@ export function rowAwaitsSettle(
   return (
     f.status === "abandoned" &&
     f.has_active_abandon &&
-    settleOffered({}, stageKind, {
+    stageSettleOffered({}, stageKind, {
       outcome: f.outcome as MatchOutcome | null,
       abandoned: true,
       expunged: f.expunged === true,

@@ -6,6 +6,7 @@
 // nothing) and from the engine's own kind sets, never from the function under test.
 import { describe, expect, it } from "vitest";
 import { BRACKET_KINDS, DRAW_KINDS, StageKind, settleOffered } from "@seazn/engine/core";
+import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
 import { engineFixtureStatus } from "@/lib/fixture-engine-status";
 import { completionEngineStatus, rowAwaitsSettle } from "../recorded-abandon";
 import { fixtureAwaitsSettle } from "@/server/usecases/competition-desk";
@@ -14,6 +15,11 @@ type Row = { status: string; outcome: unknown; has_active_abandon: boolean; expu
 const DRAW = { kind: "draw" };
 const NO_RESULT = { kind: "no_result" };
 const WIN = { kind: "win", winner: "a", loser: "b", method: "normal" };
+// W7a Task 9 (G1, RB7-O3): a pair-round stage (americano/mexicano: the kinds that mint pairs) is owed NO settle - its abandon is terminal
+// with a credit for each of the four - so it holds no row at all, whatever the engine's table arm offers.
+const PAIR_ROUND: ReadonlySet<string> = new Set(PAIR_MINTING_STAGE_KINDS);
+const wantOf = (kind: string, inBracket: boolean | null, inTable: boolean) =>
+  PAIR_ROUND.has(kind) ? false : BRACKET_KINDS.has(kind as never) ? inBracket : inTable;
 
 // [name, row, held in a bracket, held in a table]. `null`: unreachable and so not asserted - a bracket's withdrawal
 // WALKS OVER (withdrawal.ts), it never expunges, so the kernel's own settle precondition is the only authority there.
@@ -49,7 +55,7 @@ describe("rowAwaitsSettle: the stored-row reading agrees with the engine's settl
     let held = 0;
     for (const kind of StageKind.options)
       for (const [why, row, inBracket, inTable] of ROWS) {
-        const want = BRACKET_KINDS.has(kind) ? inBracket : inTable;
+        const want = wantOf(kind, inBracket, inTable);
         if (want === null) continue;
         expect(rowAwaitsSettle(kind, row), `${kind}: ${why}`).toBe(want);
         expect(fixtureAwaitsSettle(kind, row), `${kind}: ${why} (the desk's entry)`).toBe(want);
@@ -68,11 +74,12 @@ describe("rowAwaitsSettle: the stored-row reading agrees with the engine's settl
     expect(rowAwaitsSettle(undefined, { ...abandoned, outcome: DRAW })).toBe(false);
   });
 
-  it("it IS the engine's settleOffered, fed the stored row: the two cannot drift (every kind x every row)", () => {
+  it("it IS the engine's settleOffered, fed the stored row, outside a pair round: the two cannot drift (every kind x every row)", () => {
     let checked = 0;
     for (const kind of StageKind.options)
       for (const [why, row] of ROWS) {
         const offered =
+          !PAIR_ROUND.has(kind) &&
           row.status === "abandoned" &&
           row.has_active_abandon &&
           settleOffered({}, kind, { outcome: row.outcome as never, abandoned: true, expunged: row.expunged === true, noResult: row.no_result, state: null });
@@ -87,7 +94,7 @@ describe("rowAwaitsSettle: the stored-row reading agrees with the engine's settl
     let held = 0;
     for (const kind of StageKind.options)
       for (const [why, row, inBracket, inTable] of ROWS) {
-        const want = BRACKET_KINDS.has(kind) ? inBracket : inTable;
+        const want = wantOf(kind, inBracket, inTable);
         if (want === null) continue; // an expunge in a bracket is unreachable (above)
         const got = completionEngineStatus(kind, row);
         // The expected value is the rule (held => in play) and the repo's own plain mapping, never the function under test.
@@ -99,13 +106,27 @@ describe("rowAwaitsSettle: the stored-row reading agrees with the engine's settl
     expect(held, "some rows are held").toBeGreaterThan(0);
     // The two rows a table stage must read DIFFERENTLY though they are stored alike (abandoned, no outcome): a scorer's
     // abandon is held (in play), a withdrawal's expunge is a void (settled) - this is the completion hole of N2.
-    for (const kind of DRAW_KINDS) {
+    for (const kind of [...DRAW_KINDS].filter((k) => !PAIR_ROUND.has(k))) {
       const plain = { status: "abandoned", outcome: null, has_active_abandon: true, no_result: false } satisfies Row;
       expect(completionEngineStatus(kind, plain), `${kind}: a plain abandon is in play`).toBe("in_play");
       expect(completionEngineStatus(kind, { ...plain, expunged: true }), `${kind}: an expunge is void`).toBe("void");
       expect(completionEngineStatus(kind, { ...plain, no_result: true }), `${kind}: the organiser's No result is void (D3)`).toBe("void");
       expect(completionEngineStatus(kind, { ...plain, has_active_abandon: false, no_result: false }), `${kind}: the generator's void is void`).toBe("void");
     }
+  });
+
+  it("RB7-O3 a pair round's abandon is terminal (G1): never held, a void for completion - though the engine's table arm offers a settle", () => {
+    const plain = { status: "abandoned", outcome: null, has_active_abandon: true, no_result: false } satisfies Row;
+    let checked = 0;
+    for (const kind of PAIR_MINTING_STAGE_KINDS) {
+      // differential: the engine's own offer (what rowAwaitsSettle read before Task 9) holds it.
+      expect(settleOffered({}, kind, { outcome: null, abandoned: true, expunged: false, noResult: false, state: null }), `${kind}: premise`).toBe(true);
+      expect(rowAwaitsSettle(kind, plain), kind).toBe(false);
+      expect(fixtureAwaitsSettle(kind, plain), `${kind} (the desk)`).toBe(false);
+      expect(completionEngineStatus(kind, plain), kind).toBe("void");
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("a fixture outside any stage reads as a table here too", () => {

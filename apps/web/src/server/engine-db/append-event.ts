@@ -21,6 +21,7 @@ import {
 import { LOCKED_FIXTURE_REFUSAL_CODE, LOCKED_FIXTURE_STATUSES } from "@/lib/fixture-status";
 import { LEVEL_RESULT_REASON } from "@/lib/level-result-reason";
 import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
+import { isPairRoundStageKind, stageSettleOffered } from "@/lib/pair-round-settle";
 import { resolveModule } from "./registry";
 import { loadLineupPair } from "./lineups";
 import { hasFrozenCfg, resolveFixtureCfg, stageForfeitAward } from "./fixture-cfg";
@@ -585,14 +586,24 @@ export async function appendEventInTx(
     if (!forbidsLevelResult(stageKind)) {
       const before = foldMatchWithStoppage(sportModule, cfg, lineups, prior, { strictFromSeq: candidate.seq });
       const activeAbandons = resolveVoids(prior).filter((e) => e.type === "core.abandon");
-      const offered = settleOffered(sportModule, stageKind, {
+      const facts = {
         outcome: outcomeOf(sportModule, before),
         abandoned: activeAbandons.length > 0,
         expunged: before.expunged === true,
         // Rebase ruling D3: the organiser's No result is already the settle (`noResult`, read off the payload).
         noResult: activeAbandons.some((e) => (e.payload as { noResult?: unknown } | null)?.noResult === true),
         state: before.state,
-      });
+      };
+      // W7a Task 9 (G1, RB7-O3): an americano/mexicano abandon is terminal with a credit for each of the four - never owed a settle, which
+      // would make it `decided` and the four credits a counted game. Refused by name where a table stage would have taken it.
+      if (isPairRoundStageKind(stageKind) && settleOffered(sportModule, stageKind, facts)) {
+        throw new EngineError("SETTLE_NOT_APPLICABLE", "an abandoned americano or mexicano match is finished - each of the four players is credited, so it is never settled", {
+          fixtureId,
+          reason: SETTLE_REFUSAL_REASON.pairRoundAbandon,
+          stage: stageKind,
+        });
+      }
+      const offered = stageSettleOffered(sportModule, stageKind, facts);
       if (!offered) {
         throw new EngineError("SETTLE_NOT_APPLICABLE", "only a knockout match is settled — a draw here is a result", {
           fixtureId,

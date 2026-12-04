@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { BRACKET_KINDS as LEVEL_FORBIDDEN_KINDS, DRAW_KINDS, StageKind, settleOffered } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
+import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
 import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import { sql, withTenant } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -126,11 +127,15 @@ const EXPECT: Record<ShapeName, { draw: number; levelForbidden: number | "throws
 };
 /** The ladder is level-forbidden but not bracket-shaped (no expunge guard), and the engine's level-forbidden arm does not read `expunged`: an
  *  expunge in a ladder reads owed, exactly as Complete's own guard reads it (a finding, recorded in the Task 6 report). */
-const wantOf = (kind: string, name: ShapeName): number | "throws" => {
+const engineWantOf = (kind: string, name: ShapeName): number | "throws" => {
   const half = LEVEL_FORBIDDEN.includes(kind) ? "levelForbidden" : "draw";
   const want = EXPECT[name][half];
   return name === "expunge" && want === "throws" && !BRACKETS.includes(kind) ? 1 : want;
 };
+/** W7a Task 9 (G1, RB7-O3): a pair round (americano/mexicano, the kinds that mint pairs) owes nothing on any abandoned shape - its abandon is
+ *  terminal with a credit for each of the four (`stageSettleOffered`) - though the engine's table arm offers a settle there. */
+const PAIR_ROUND: readonly string[] = PAIR_MINTING_STAGE_KINDS;
+const wantOf = (kind: string, name: ShapeName): number | "throws" => (PAIR_ROUND.includes(kind) ? 0 : engineWantOf(kind, name));
 const OPEN_STATUSES = ["scheduled", "in_play", "needs_decision"] as const;
 const SETTLED_STATUSES = ["decided", "forfeited", "finalized", "cancelled"] as const;
 
@@ -148,7 +153,7 @@ dbDescribe("W6 open count: the per-row table over every stage kind", () => {
     for (const kind of ALL_KINDS) {
       for (const [name, shape] of Object.entries(ABANDONED_SHAPES) as [ShapeName, (typeof ABANDONED_SHAPES)[ShapeName]][]) {
         // The generator's void has no ledger, so no abandon is "active": it is never asked of the engine. A bracket's expunge never reaches it.
-        const want = wantOf(kind, name);
+        const want = engineWantOf(kind, name);
         if (name === "generator_void" || want === "throws") continue;
         const owed = settleOffered({}, kind as never, {
           outcome: shape.outcome as never,

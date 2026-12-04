@@ -151,6 +151,22 @@ export function stageScopedCfgOf(
   return { ...(divisionCfg as Record<string, unknown>), ...overlay };
 }
 
+/** W7a Task 9 (G2, RB7-O3): the americano/mexicano stage kind. A literal, not `PAIR_MINTING_STAGE_KINDS` (chess-individual-only-rule.ts):
+ *  this file loads nothing but the engine's barrels (tools/matrix/__tests__/boundary.test.ts); americano-standings-db.test.ts pins the two
+ *  equal. */
+export const PAIR_ROUND_KIND = "americano";
+
+/** W7a Task 9 (G2): an americano or mexicano stage IGNORES `abandonPolicy: "share"` - it plays the replay (no outcome) instead. Sharing
+ *  turns an abandon into a decided draw at the running score: a counted game, where the rulebook gives an ordinary game-out abandon one
+ *  credit to each of the four seated (RB7-O3). Ignored here, not refused at a save: `share` reaches a stage from the division's config as
+ *  well as from the stage's own rules (a division holding a league beside its americano keeps sharing in the league), and this is the
+ *  one composition every fold, the freeze and the format matrix read - the same place the engine's own `bracketDeciders` turns `share`
+ *  into `replay` for a bracket (generic.ts, carrom.ts). Only `share` moves; `replay` is a value of both sports that take `share`. */
+function pairRoundAbandonCfg(scoped: unknown): unknown {
+  if (scoped === null || typeof scoped !== "object" || Array.isArray(scoped)) return scoped;
+  return (scoped as Record<string, unknown>).abandonPolicy === "share" ? { ...(scoped as Record<string, unknown>), abandonPolicy: "replay" } : scoped;
+}
+
 /** `division ⊕ stage.rules ⊕ bracketDeciders(kind)`: the cfg a fixture with no snapshot and no override folds (its
  *  STAGE's format; `engine-db/fixture-cfg.ts` `liveCfg`). A bracket stage kind (`forbidsLevelResult`) gets the sport's
  *  `bracketDeciders` over the safe-parse of the scoped cfg (W2a ruling 76): a throwing parse would make the read path
@@ -161,6 +177,7 @@ export function liveStageCfg(
   module: BracketDeciderSource,
 ): unknown {
   const scoped = stageScopedCfgOf(divisionCfg, stage?.config, module);
+  if (stage?.kind === PAIR_ROUND_KIND) return pairRoundAbandonCfg(scoped);
   if (!forbidsLevelResult(stage?.kind)) return scoped;
   if (scoped === null || typeof scoped !== "object" || Array.isArray(scoped)) return scoped; // a JSON-null division config stays as it is
   const parsed = module.configSchema.safeParse(scoped);

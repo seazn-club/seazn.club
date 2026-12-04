@@ -8,6 +8,7 @@ import {
   bracketAwaitsCompletion, openStageState, unsettledCount, type OpenStageFixtureRow, type StageFinalsRow,
 } from "@/server/engine-db/stage-finals";
 import { OPEN_STAGE_STATES } from "@/lib/open-stages";
+import { FIXTURE_STATUSES, PAIR_ROUND_TERMINAL_STATUSES } from "@/lib/fixture-status";
 import { BYE_LINE_SHAPES, rowOf } from "@/lib/__tests__/bye-line-shapes";
 
 const row = (o: Partial<StageFinalsRow> = {}): StageFinalsRow => ({
@@ -77,6 +78,29 @@ describe("unsettledCount (W4 T21)", () => {
   it("a bracket's recorded abandon that decided nobody is owed its settle, so it is counted; the generator's void is not", () => {
     expect(unsettledCount("knockout", [row({ status: "abandoned", has_active_abandon: true })])).toBe(1);
     expect(unsettledCount("knockout", [row({ status: "abandoned", has_active_abandon: false })])).toBe(0);
+  });
+  it("RB7-O3 an americano's open count IS the one terminal set: every status x every abandon shape (W7a Task 9, G1)", () => {
+    // Finish and auto-advance read `unsettledCount`; Draw next round reads `roundIsTerminal` over PAIR_ROUND_TERMINAL_STATUSES. They must
+    // agree on every row, or a round the draw calls finished is one Finish still waits on. The league beside it is the control: its plain
+    // abandon is still owed the organiser's settle.
+    const terminal: ReadonlySet<string> = new Set(PAIR_ROUND_TERMINAL_STATUSES);
+    const shapes: Partial<StageFinalsRow>[] = [
+      {},
+      { has_active_abandon: true },
+      { has_active_abandon: true, expunged: true },
+      { has_active_abandon: true, no_result: true },
+      { has_active_abandon: true, outcome: { kind: "draw" } },
+    ];
+    let checked = 0;
+    for (const status of FIXTURE_STATUSES)
+      for (const shape of shapes) {
+        const r = row({ status, ...shape });
+        expect(unsettledCount("americano", [r]) === 0, `${status} ${JSON.stringify(shape)}`).toBe(terminal.has(status));
+        checked++;
+      }
+    expect(checked).toBe(FIXTURE_STATUSES.length * shapes.length);
+    expect(terminal.has("abandoned"), "premise: the abandon is in the terminal set").toBe(true);
+    expect(unsettledCount("league", [row({ status: "abandoned", has_active_abandon: true })]), "control: a league's abandon is owed").toBe(1);
   });
 });
 

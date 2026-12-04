@@ -11,8 +11,9 @@
 // decided nobody. The server's settle guard (append-event.ts) calls the SAME function, so the block can never offer a
 // settle the server would refuse for a reason the block could have known - nor withhold one it would take.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { SETTLE_METHODS, forbidsLevelResult, settleOffered, type MatchOutcome, type SettleMethod } from "@seazn/engine/core";
+import { SETTLE_METHODS, forbidsLevelResult, type MatchOutcome, type SettleMethod } from "@seazn/engine/core";
 import type { MessageKey } from "@/lib/messages";
+import { stageSettleOffered } from "@/lib/pair-round-settle";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 type LedgerRow = { id: string; type: string; voids_event_id: string | null; payload?: unknown };
@@ -47,12 +48,13 @@ export function abandonNoResult(events: readonly LedgerRow[]): boolean {
 
 /** Controller ruling C12 + W2c P-7 / X-AB-5: the engine's stage-aware settle offer (`settleOffered`) fed the same facts
  *  the server's settle guard reads. A bracket kind: the kernel's precondition. A table stage: an active abandon that
- *  decided nobody, a withdrawal's expunge aside. */
+ *  decided nobody, a withdrawal's expunge aside. W7a Task 9 (G1, RB7-O3): an americano/mexicano stage holds nothing - its abandon is a
+ *  credit for the four, and the server refuses the settle (`stageSettleOffered`, the one predicate). */
 export function needsDecision(
   module: { awaitingDecider?(state: never): boolean },
   f: { outcome: unknown; state: unknown; stageKind: string | null; events: readonly LedgerRow[] },
 ): boolean {
-  return settleOffered(module, f.stageKind, {
+  return stageSettleOffered(module, f.stageKind, {
     outcome: f.outcome as MatchOutcome | null,
     abandoned: hasActiveAbandon(f.events),
     expunged: abandonExpunged(f.events),

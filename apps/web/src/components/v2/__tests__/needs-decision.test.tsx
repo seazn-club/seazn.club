@@ -4,6 +4,7 @@ import { boardgame } from "@seazn/engine/sports/boardgame"; // the "./sports/*" 
 import { declaredCfgs, defaultLineupPair, forEachSport, makeEnvelope } from "@seazn/engine/testkit";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HeldNote, NeedsDecisionBlock, SettleDialog, abandonExpunged, confirmBlocked, finalizeVisible, hasActiveAbandon, heldBodyKey, heldCause, heldWaitingKey, inTableStage, needsDecision, type HeldCause } from "../needs-decision";
+import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
 import en from "@/dictionaries/en/ui.json";
 import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
@@ -124,16 +125,21 @@ describe("needsDecision = bracket kind AND the kernel's settleApplies (ruling C1
       ["a voided abandon", null, [start, abandon, voidOfAbandon], false],
       ["a withdrawal's expunge", null, [start, expunge], false],
     ];
+    // W7a Task 9 (G1, RB7-O3): a pair round (americano/mexicano) is owed no settle - its abandon is terminal with a credit for each of the
+    // four, and the server refuses `core.settle` there (pair_round_abandon) - so no row of it needs a decision.
+    const pairRound: ReadonlySet<string> = new Set(PAIR_MINTING_STAGE_KINDS);
+    const tables = [...DRAW_KINDS].filter((k) => !pairRound.has(k));
     let checked = 0;
     let positives = 0;
     for (const kind of DRAW_KINDS)
       for (const [why, outcome, events, want] of rows) {
-        expect(needsDecision(plain, { outcome, state: {}, stageKind: kind, events }), `${kind}: ${why}`).toBe(want);
+        expect(needsDecision(plain, { outcome, state: {}, stageKind: kind, events }), `${kind}: ${why}`).toBe(pairRound.has(kind) ? false : want);
         checked++;
-        if (want) positives++;
+        if (want && !pairRound.has(kind)) positives++;
       }
     expect(checked).toBe(DRAW_KINDS.size * rows.length);
-    expect(positives, "both answers are reached").toBe(DRAW_KINDS.size * 2);
+    expect(pairRound.size, "a pair-round kind is in the sweep").toBeGreaterThan(0);
+    expect(positives, "both answers are reached").toBe(tables.length * 2);
     // A fixture outside any stage reads as a table; an unknown kind too.
     expect(needsDecision(plain, { outcome: null, state: {}, stageKind: null, events: [start, abandon] })).toBe(true);
   });

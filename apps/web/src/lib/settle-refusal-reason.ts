@@ -8,6 +8,9 @@
 export const SETTLE_REFUSAL_REASON = {
   /** The named winner has withdrawn — the settle or the decider goes to the remaining entrant. */
   withdrawn: "withdrawn",
+  /** W7a Task 9 (G1, RB7-O3): an americano or mexicano abandon is terminal with a credit for each of the four seated; a settle would
+   *  turn the four credits into a counted game, so it is refused (`stageSettleOffered`, lib/pair-round-settle.ts). Task 10 localises it. */
+  pairRoundAbandon: "pair_round_abandon",
 } as const;
 export type SettleRefusalReason = (typeof SETTLE_REFUSAL_REASON)[keyof typeof SETTLE_REFUSAL_REASON];
 const REASONS: ReadonlySet<string> = new Set(Object.values(SETTLE_REFUSAL_REASON));

@@ -18,7 +18,9 @@ interface OpenCountRow extends StageFinalsRow {
  * W7a (pre-flight F14): the pair-round terminal set `PAIR_ROUND_TERMINAL_STATUSES` (lib/fixture-status.ts) is not a list of its own
  * either - it is the same engine set read over the plain `engineFixtureStatus`, without `completionEngineStatus`'s hold - so it differs
  * from this reading on exactly one row: a recorded abandon that decided nobody, terminal for an americano/mexicano round (RB7-O3 credits
- * it) and open here. Until `unsettledCount`'s americano kind reads that set (W7a Task 9), the two disagree on that row.
+ * it) and open in a table stage. W7a Task 9 (G1): the settle offer's one predicate (`stageSettleOffered`, lib/pair-round-settle.ts) owes an
+ * americano/mexicano abandon nothing, so `rowAwaitsSettle` holds no americano row and `unsettledCount`'s americano reading IS that set
+ * (stage-finals.test.ts sweeps every status): Draw next round and Finish can never disagree on a round.
  *
  * `opts.roundNo` asks the same question of ONE round of the stage (the round recap: a round is complete when nothing in it is owed).
  *

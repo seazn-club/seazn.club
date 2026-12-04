@@ -118,7 +118,7 @@ describe.skipIf(!HAS_DB)("the desk reads a held bracket fixture as owed work (W2
     // The server's settle guard takes a settle there (abandon-swiss-settle.test.ts) and the console's block offers it
     // (needs-decision.tsx); the desk must not strike it as a void beside a console that demands a decision.
     let checked = 0;
-    for (const stageKind of ["league", "group", "swiss", "americano"] as const) {
+    for (const stageKind of ["league", "group", "swiss"] as const) {
       const t = await bracketOf(stageKind);
       expect((await desk(t)).held, `${stageKind}: nothing abandoned yet`).toBeUndefined();
       await abandonLevel(t);
@@ -127,8 +127,16 @@ describe.skipIf(!HAS_DB)("the desk reads a held bracket fixture as owed work (W2
       expect([...(await listFixturesAwaitingSettle(t.auth, t.divisionId))], `${stageKind}: the division page's read`).toEqual([t.f]);
       checked++;
     }
-    expect(checked).toBe(4);
+    expect(checked).toBe(3);
   }, 120_000);
+
+  it("RB7-O3 an americano's abandon is terminal (W7a Task 9, G1): no red row, nothing on the page's read - each of the four is credited instead", async () => {
+    const t = await bracketOf("americano");
+    await abandonLevel(t);
+    expect(await status(t.f), "premise: the abandon is stored").toBe("abandoned");
+    expect((await desk(t)).held).toBeUndefined();
+    expect([...(await listFixturesAwaitingSettle(t.auth, t.divisionId))]).toEqual([]);
+  }, 60_000);
 
   it("I1 sequence (league): the void of the abandon, a second abandon, and the settle each move the row; a settled match is a result (Finished again)", async () => {
     const t = await bracket("league", 2);
