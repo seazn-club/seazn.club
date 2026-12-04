@@ -40,7 +40,7 @@ import { CaptureRefusalError } from "@/server/api-v1/capture-http";
 import type { SessionDeps } from "../stream-sessions/deps";
 import { postBeat } from "../capture-phone";
 import { courtStreamsForDay, linkCourtStream, setCourtStream, withdrawCourtStream } from "../court-streams";
-import { ensureStreamCode, lockFixtureCode, reissueStreamCode } from "../stream-codes";
+import { endSilentOwnPairings, ensureStreamCode, lockFixtureCode, reissueStreamCode } from "../stream-codes";
 import { openStreamCodeTok, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { streamPhone } from "../stream-phone";
 import { phoneId } from "./_capture-rig";
@@ -86,6 +86,27 @@ const codesOf = async (fixtureId: string) => {
 const pairingsOf = async (fixtureId: string) =>
   (await sql<{ n: number }[]>`
     select count(*)::int as n from fixture_stream_pairings p join fixture_stream_codes c on c.id = p.code_id where c.fixture_id = ${fixtureId}`)[0]!.n;
+/** The CURRENT pairings (not ended) on the match's own codes. */
+const currentPairingsOf = async (fixtureId: string) =>
+  (await sql<{ n: number }[]>`
+    select count(*)::int as n from fixture_stream_pairings p join fixture_stream_codes c on c.id = p.code_id
+     where c.fixture_id = ${fixtureId} and p.ended_at is null`)[0]!.n;
+const pairingRow = async (id: string) =>
+  (await sql<{ ended: boolean; end_cause: string | null }[]>`select ended_at is not null as ended, end_cause from fixture_stream_pairings where id = ${id}`)[0]!;
+/** Waits (bounded) until THIS match's code lock (`lockFixtureCode`'s key, matched in pg_locks by its two halves) is `granted` to
+ *  some transaction or, with `granted` false, WAITED on — proof that a transaction is parked on it. Keyed by the fixture so another
+ *  test file's advisory locks, on the shared database, can never satisfy it. */
+async function waitForCodeLock(fixtureId: string, granted: boolean): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    const [r] = await sql<{ n: number }[]>`
+      select count(*)::int as n from pg_locks l
+       where l.locktype = 'advisory' and l.objsubid = 1 and l.granted = ${granted}
+         and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext(${"stream_code:" + fixtureId})::bigint`;
+    if (r!.n > 0) return;
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  throw new Error(`the match's code lock is not ${granted ? "held" : "waited on"}`);
+}
 /** §6.9's present window is at most max(60 s, 60 s far cadence + 30 s) = 90 s: ten minutes is silent at any cadence. */
 const SILENT_AGO_MS = 10 * 60_000;
 const NO_DRIVERS = new Proxy({}, { get: () => { throw new Error("no driver is reachable from a beat on an ended code"); } }) as SessionDeps["drivers"];
@@ -389,14 +410,47 @@ describe.skipIf(!HAS_DB)("court stream switch", () => {
     expect(n!.n, "and paired").toBe(1);
   });
 
-  it("only a NEW claim is refused: a paired phone that went silent before the switch keeps its resume and its plain beats; another phone's NEW claim is refused", async () => {
+  it("owner rule 2026-12-04, release: the ON ends the pairing of a phone silent past the window; its plain beat is answered replaced, its RESUME and any NEW claim are refused court_streamed — the court keeps the match", async () => {
     await linkCourt2();
     const qr = (await ensureStreamCode(day.auth, fx)).qr;
-    const { phone } = await pairPresentPhone(fx, { at: new Date(Date.now() - SILENT_AGO_MS) });
+    const { phone, pairingId } = await pairPresentPhone(fx, { at: new Date(Date.now() - SILENT_AGO_MS) });
+    expect(await currentPairingsOf(fx), "premise: the silent phone's pairing is still current").toBe(1);
     expect(await setCourtStream(day.auth, fx, true), "premise: a silent phone has released the match").toEqual({ on: true });
-    expect((await beatOn(qr, phone, new Date(), null)).state, "its plain beat").not.toBe("taken");
-    expect((await beatOn(qr, phone, new Date(), "resume")).state, "its resume").not.toBe("taken");
-    expect(await captureRefusal(beatOn(qr, `phone-other-${fx}`, new Date(), "new")), "another phone's NEW claim").toBe("409:court_streamed");
+    expect(await pairingRow(pairingId), "the ON ended the pairing it released").toEqual({ ended: true, end_cause: "operator_stopped" });
+    expect(await currentPairingsOf(fx)).toBe(0);
+    expect((await beatOn(qr, phone, new Date(), null)).state, "its plain beat finds no holder: §5.5 T7 answers replaced and stores nothing").toBe("replaced");
+    expect(await captureRefusal(beatOn(qr, phone, new Date(), "resume")), "its RESUME would pair it from nothing (§5.5 T5)").toBe("409:court_streamed");
+    expect(await captureRefusal(beatOn(qr, phoneId("other"), new Date(), "new")), "another phone's NEW claim").toBe("409:court_streamed");
+    expect(await currentPairingsOf(fx), "nobody holds the own code, whatever it sent").toBe(0);
+    expect(await deskOwnCode(fx), "the desk's switch stays free").toBe(false);
+    const panel = await streamPhone(day.auth, fx, { now: () => new Date() });
+    expect(panel.court, "the court still streams the match").toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(panel.phone, "and the released phone is not the match's phone").toBeNull();
+    // The positive pair: switched off, the same RESUME pairs the phone again and holds the match.
+    await setCourtStream(day.auth, fx, false);
+    expect((await beatOn(qr, phone, new Date(), "resume")).state, "switch off: the resume is served").toBe("waiting");
+    expect(await currentPairingsOf(fx)).toBe(1);
+    expect(await deskOwnCode(fx)).toBe(true);
+  });
+
+  it("the ON's release ends only a pairing that has NOT beaten inside the present window: a present one is never touched, a silent one is", async () => {
+    await ensureStreamCode(day.auth, fx);
+    const { pairingId } = await pairPresentPhone(fx);
+    const release = () => sql.begin((tx) => endSilentOwnPairings(tx, fx, new Date()));
+    expect(await release(), "a present phone").toBe(0);
+    expect(await pairingRow(pairingId)).toEqual({ ended: false, end_cause: null });
+    await sql`update fixture_stream_pairings set last_beat_at = now() - interval '10 minutes' where id = ${pairingId}`;
+    expect(await release(), "the same phone, silent").toBe(1);
+    expect(await pairingRow(pairingId)).toEqual({ ended: true, end_cause: "operator_stopped" });
+    expect(await release(), "a second release finds nothing").toBe(0);
+  });
+
+  it("an ON that is refused releases nothing: a silent phone's pairing stays current when the court is not streaming", async () => {
+    const qr = (await ensureStreamCode(day.auth, fx)).qr;   // Court 2 never linked
+    const { phone, pairingId } = await pairPresentPhone(fx, { at: new Date(Date.now() - SILENT_AGO_MS) });
+    expect((await failure(setCourtStream(day.auth, fx, true))).code).toBe("court_not_streaming");
+    expect(await pairingRow(pairingId), "refused: not ended").toEqual({ ended: false, end_cause: null });
+    expect((await beatOn(qr, phone, new Date(), null)).state, "the phone keeps its slot: its plain beat is stored").toBe("waiting");
   });
 
   it("a claim racing the switch's ON waits on the fixture's code lock and is then refused court_streamed — the ON's own transaction decides", async () => {
@@ -420,38 +474,56 @@ describe.skipIf(!HAS_DB)("court stream switch", () => {
     expect(await pairingsOf(fx), "nobody paired").toBe(0);
   });
 
-  it("a claim and a switch-on racing, both unheld: exactly one wins and the loser is refused by name", async () => {
+  it.each(["new", "resume"] as const)("an in-flight %s claim holds the switch's ON on the fixture's code lock: the claim pairs first and the ON is then refused has_own_stream_code", async (kind) => {
     await linkCourt2();
     const qr = (await ensureStreamCode(day.auth, fx)).qr;
-    const [claim, on] = await Promise.allSettled([beatOn(qr, `phone-race-${fx}`, new Date(), "new"), setCourtStream(day.auth, fx, true)]);
-    const fulfilled = [claim, on].filter((r) => r.status === "fulfilled");
-    expect(fulfilled, "exactly one wins").toHaveLength(1);
-    if (claim.status === "fulfilled") {
-      expect(on.status).toBe("rejected");
-      expect(((on as PromiseRejectedResult).reason as HttpError).code).toBe("has_own_stream_code");
-      expect(await pairingsOf(fx)).toBe(1);
-      expect(await settingsOf(fx)).toBeNull();
-    } else {
-      const reason = (claim as PromiseRejectedResult).reason;
-      expect(reason).toBeInstanceOf(CaptureRefusalError);
-      expect((reason as CaptureRefusalError).code).toBe("court_streamed");
-      expect(await pairingsOf(fx)).toBe(0);
-      expect(await settingsOf(fx)).toMatchObject({ court_stream: true });
-    }
+    // Park the claim INSIDE its transaction with the real database: a stranger holds the code row's lock, which the claim takes
+    // right after the fixture's code lock and its switch read. The claim then sits holding the code lock — the one the ON needs.
+    let held!: () => void;
+    const holding = new Promise<void>((r) => { held = r; });
+    let letGo!: () => void;
+    const gate = new Promise<void>((r) => { letGo = r; });
+    const stranger = sql.begin(async (tx) => {
+      await tx`select id from fixture_stream_codes where fixture_id = ${fx} and ended_at is null for update`;
+      held();
+      await gate;
+    });
+    try {
+      await holding;
+      const claim = beatOn(qr, phoneId("claimer"), new Date(), kind);
+      await waitForCodeLock(fx, true);    // the claim holds the fixture's code lock (and waits on the code row behind it)
+      let onSettled = false;
+      const on = failure(setCourtStream(day.auth, fx, true)).finally(() => { onSettled = true; });
+      await waitForCodeLock(fx, false);   // the ON is parked on that lock — a real wait, not a lucky order
+      expect(onSettled, "the ON has not answered while the claim is open").toBe(false);
+      expect(await currentPairingsOf(fx), "the claim has not paired yet").toBe(0);
+      letGo();
+      await stranger;
+      expect((await claim).state, "the claim paired").toBe("waiting");
+      const f = await on;
+      expect([f.status, f.code], "the ON found the phone it waited for").toEqual([409, "has_own_stream_code"]);
+    } finally { letGo(); }
+    expect(await currentPairingsOf(fx)).toBe(1);
+    expect(await settingsOf(fx), "no switch row written").toBeNull();
   });
 
-  it("racing a mint and a switch-on: the ON always succeeds; the mint is made first (and stays active) or is refused court_streamed — never both", async () => {
+  it("a mint arriving while the switch's ON is in flight waits on the lock and is then refused court_streamed", async () => {
     await linkCourt2();
-    const [mint, on] = await Promise.allSettled([ensureStreamCode(day.auth, fx), setCourtStream(day.auth, fx, true)]);
-    expect(on.status, "the ON: no phone can hold a code that was never paired").toBe("fulfilled");
-    if (mint.status === "fulfilled") {
-      expect(await activeCodes(fx)).toBe(1);
-    } else {
-      expect(mint.reason).toBeInstanceOf(HttpError);
-      expect((mint.reason as HttpError).code).toBe("court_streamed");
-      expect(await activeCodes(fx)).toBe(0);
-    }
-    expect(await settingsOf(fx)).toMatchObject({ court_stream: true });
+    let locked!: () => void;
+    const holding = new Promise<void>((r) => { locked = r; });
+    const on = sql.begin(async (tx) => {
+      await lockFixtureCode(tx, fx);
+      await tx`insert into fixture_stream_settings (fixture_id, org_id, court_stream, updated_by, updated_at, revision)
+               values (${fx}, ${day.orgId}, true, ${day.auth.userId}, now(), 1)`;
+      locked();
+      await waitForCodeLock(fx, false);   // the mint is parked on the lock; only then does the ON commit
+    });
+    await holding;
+    const mint = failure(ensureStreamCode(day.auth, fx));
+    await on;
+    const f = await mint;
+    expect([f.status, f.code]).toEqual([409, "court_streamed"]);
+    expect(await activeCodes(fx), "nothing minted").toBe(0);
   });
 
   it("a mint held open between its reads and its write holds the switch-on on the lock: the ON waits, then succeeds over the freshly minted, unpaired code", async () => {

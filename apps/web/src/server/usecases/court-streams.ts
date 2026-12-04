@@ -38,7 +38,7 @@ import { resolveCandidateCourts } from "./court-candidates";
 import { competitionZone, dayBounds } from "./match-day-codes";
 import { loadSettings } from "./schedule/settings";
 import {
-  CODE_RETRIES, SLOT, drawCode, fixtureOf, freshTok, isCodeCollision, lockFixtureCode, ownCodeCompetes, requireSessionEditor,
+  CODE_RETRIES, SLOT, drawCode, endSilentOwnPairings, fixtureOf, freshTok, isCodeCollision, lockFixtureCode, ownCodeCompetes, requireSessionEditor,
   sha256Hex,
 } from "./stream-codes";
 
@@ -288,8 +288,9 @@ export async function liveCourtLinkFor(
  * session of that phone runs (`has_own_stream_code`, `ownCodeCompetes`) or its court has no live link now
  * (`court_not_streaming`); off is never refused. "Whoever goes first wins" (owner, 2026-12-04): an own code nobody has paired
  * does not compete, so the ON succeeds and leaves that code ACTIVE (never retired); it cannot be paired while the switch is on
- * and the court is linked (the phone's NEW claim is refused `court_streamed`, capture-phone.ts), and pairs again once the
- * switch goes off. It takes the fixture's code lock first, the lock `ensureStreamCode` takes and a phone's claim takes, so a
+ * and the court is linked (a phone's NEW claim, or a RESUME that would pair it, is refused `court_streamed`, capture-phone.ts),
+ * and pairs again once the switch goes off. A pairing on it that has gone silent is released by the ON — it ends in the same
+ * transaction (`endSilentOwnPairings`), so no reader takes it for the match's phone. It takes the fixture's code lock first, the lock `ensureStreamCode` takes and a phone's claim takes, so a
  * mint or a claim and a switch-on cannot both win: the loser is refused by name. An upsert that
  * never touches `target_id` / `target_chosen` (plan R-1), bumping `revision`.
  *
@@ -316,6 +317,9 @@ export async function setCourtStream(
       if (!(await liveCourtLinkFor(tx, { orgId: auth.orgId, courtId: f?.court_id ?? null, now }))) {
         throw new HttpError(409, "This match's court is not streaming right now", "court_not_streaming");
       }
+      // A phone that has left (silent past the present window) is released with the ON: its pairing must not stay current, or the
+      // desk's Go live and the panel would read it as the match's phone. A present one was refused above.
+      await endSilentOwnPairings(tx, fixtureId, now);
     }
     await tx`
       insert into fixture_stream_settings (fixture_id, org_id, court_stream, updated_by, updated_at, revision)

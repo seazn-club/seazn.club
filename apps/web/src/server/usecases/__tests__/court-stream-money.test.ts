@@ -38,6 +38,7 @@ async function runTails(): Promise<void> {
 }
 import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { CaptureRefusalError } from "@/server/api-v1/capture-http";
 import { CaptureBeat, CaptureBeatAnswer } from "@/server/api-v1/capture-schemas";
 import { CreateStreamSession } from "@/server/api-v1/schemas/streaming";
 import { AUTO_START_RETRY_SECONDS, COURT_AUTO_STOP_AFTER_RESULT_SECONDS } from "@/server/relay/config";
@@ -46,7 +47,7 @@ import { rigTarget, rigUser, spendMonthlyStreamGrant } from "@/server/relay/__te
 import { connect } from "@/server/youtube/__tests__/_connect-rig";
 import { FakeYouTube } from "@/server/youtube/fake";
 import { postBeat } from "../capture-phone";
-import { linkCourtStream, setCourtStream } from "../court-streams";
+import { linkCourtStream, setCourtStream, withdrawCourtStream } from "../court-streams";
 import { ensureStreamCode } from "../stream-codes";
 import { creditBreakdown, grantCredits, revokeCredits } from "../stream-credits";
 import { createSession, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
@@ -332,6 +333,47 @@ describe.skipIf(!HAS_DB)("court stream: the tail, the latches, a desk restart, a
     expect(await beat(P)).toMatchObject({ state: "go-live", sid: sessionId });
     await publish(sessionId);
     expect(await activeOfLink()).toEqual([sessionId]);
+  });
+
+  it("owner rule 2026-12-04, release: an own phone silent past the window is ended by the ON — the desk's Go live starts on the court's phone, and the released phone's plain beat and resume take nothing back", async () => {
+    const own = (await ensureStreamCode(day.auth, A)).qr;
+    const ownPhone = phoneId("own");
+    const ownBeat = (claim: Beat["claim"], when: Date) => postBeat(own.code, own.tok, body(ownPhone, { code: own.code, claim, mode: "operator", at: when.toISOString() }), deps, when);
+    await ownBeat("new", at(-10));                                  // the own phone pairs ten minutes before the ON and goes quiet
+    const ownCurrent = async () => (await sql`select 1 from fixture_stream_pairings p join fixture_stream_codes c on c.id = p.code_id where c.fixture_id = ${A} and p.ended_at is null`).length;
+    expect(await ownCurrent(), "premise: its pairing is current").toBe(1);
+    atMin(0);
+    await streamOn(A);                                              // silent: the ON is allowed, and releases it
+    expect(await ownCurrent(), "the ON ended the pairing of the phone that left").toBe(0);
+    expect((await ownBeat(null, clock())).state, "its plain beat finds no holder (T7)").toBe("replaced");
+    const resume = await ownBeat("resume", clock()).then(() => "paired", (e: unknown) => (e instanceof CaptureRefusalError ? `${e.status}:${e.code}` : String(e)));
+    expect(resume, "its resume would pair it from nothing (T5): refused").toBe("409:court_streamed");
+    expect(await ownCurrent(), "it holds nothing").toBe(0);
+    await kickoff(A, 0);
+    const { sessionId } = await deskGoLive(A);
+    expect(await sessionRow(sessionId), "the desk's Go live rides the COURT's phone").toMatchObject({
+      fixture_id: A, court_link_id: linkId, target_id: targetId, start_cause: "organiser", pairing_id: (await pairingOf(P))[0]!.id,
+    });
+  });
+
+  it("a silent own pairing left current beside the switch (it paired while the court's link was withdrawn) is not the match's phone: the desk's Go live rides the court's phone", async () => {
+    const own = (await ensureStreamCode(day.auth, A)).qr;
+    const ownPhone = phoneId("own");
+    await streamOn(A);                                              // ON over an idle code
+    await withdrawCourtStream(day.auth, linkId);                    // no court streams it now, so the own code may pair
+    const when = at(-10);
+    await postBeat(own.code, own.tok, body(ownPhone, { code: own.code, claim: "new", mode: "operator", at: when.toISOString() }), deps, when);
+    const shown = await linkCourtStream(day.auth, day.comp.id, { courtId: day.courts.c2, targetId, day: DAY }, at(0));
+    qr = { code: shown.qr!.code, tok: shown.qr!.tok };
+    linkId = shown.id;
+    atMin(0);
+    await beat(P, { claim: "new" });                                // the court phone pairs on the court's new code
+    expect((await sql`select 1 from fixture_stream_pairings p join fixture_stream_codes c on c.id = p.code_id where c.fixture_id = ${A} and p.ended_at is null`).length, "premise: the own phone's silent pairing is current").toBe(1);
+    await kickoff(A, 0);
+    const { sessionId } = await deskGoLive(A);
+    expect(await sessionRow(sessionId), "not 'phone_not_responding' on the phone that left").toMatchObject({
+      fixture_id: A, court_link_id: linkId, target_id: targetId, pairing_id: (await pairingOf(P))[0]!.id,
+    });
   });
 
   it("a match-page restart of A while B's court session is live ends B (one active session per court link)", async () => {

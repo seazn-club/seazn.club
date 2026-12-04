@@ -158,16 +158,41 @@ export async function activeCodeOf(tx: Tx, fixtureId: string): Promise<ActiveCod
  * `courtFactsOf`). Built on the caller's executor, so a transaction reads its own rows.
  */
 export function ownCodeCompetes(q: Tx | typeof sql, fixtureRef: ReturnType<typeof sql>, now: Date): ReturnType<typeof sql> {
-  const floor = tunable("PHONE_SILENT_FLOOR_SECONDS", PHONE_SILENT_FLOOR_SECONDS);
   return q`exists (
     select 1 from fixture_stream_codes k
      where k.fixture_id = ${fixtureRef} and k.ended_at is null
        and (exists (select 1 from fixture_stream_sessions s
                      where s.fixture_id = k.fixture_id and s.court_link_id is null and s.state in ${q([...ACTIVE_STATES])})
             or exists (select 1 from fixture_stream_pairings p
-                        where p.code_id = k.id and p.ended_at is null
-                          and p.last_beat_at > ${now}::timestamptz
-                              - make_interval(secs => greatest(${floor}::int, p.answered_poll_seconds + ${PHONE_SILENT_SLACK_SECONDS}::int)))))`;
+                        where p.code_id = k.id and p.ended_at is null and ${pairingBeatPresent(q, now)})))`;
+}
+
+/** SQL: the pairing aliased `p` has beaten inside §6.9's present window at `now` (the window `isPresent` judges Go live by).
+ *  The ONE spelling of "present" for `ownCodeCompetes` and `endSilentOwnPairings`, so what holds a match and what the Stream
+ *  switch's ON may release can never disagree. */
+function pairingBeatPresent(q: Tx | typeof sql, now: Date): ReturnType<typeof sql> {
+  const floor = tunable("PHONE_SILENT_FLOOR_SECONDS", PHONE_SILENT_FLOOR_SECONDS);
+  return q`p.last_beat_at > ${now}::timestamptz
+           - make_interval(secs => greatest(${floor}::int, p.answered_poll_seconds + ${PHONE_SILENT_SLACK_SECONDS}::int))`;
+}
+
+/**
+ * The Stream switch's ON releases the match from a phone that has left ("whoever goes first wins", owner 2026-12-04): every
+ * CURRENT pairing on the match's active code that is no longer present (`pairingBeatPresent`) ends, inside the ON's own
+ * transaction under the fixture's code lock. Without it the silent pairing would stay current beside the switch, and the two
+ * places that pick the match's phone — the organiser's Go live (`currentPhoneOf`) and the panel (`phoneOf`) — would read a phone
+ * that has left as the match's phone. `operator_stopped` is the nearest cause the pairing table allows (the organiser's act ended
+ * it; the phone, if it returns, is told `replaced` by a plain beat and may claim again once the switch is off). Returns how
+ * many it ended. A present pairing is never touched (the ON refuses before this runs).
+ */
+export async function endSilentOwnPairings(tx: Tx, fixtureId: string, now: Date): Promise<number> {
+  const ended = await tx<{ id: string }[]>`
+    update fixture_stream_pairings p set ended_at = ${now}, end_cause = 'operator_stopped'
+      from fixture_stream_codes k
+     where p.code_id = k.id and k.fixture_id = ${fixtureId} and k.ended_at is null and p.ended_at is null
+       and not (${pairingBeatPresent(tx, now)})
+    returning p.id`;
+  return ended.length;
 }
 
 /** Court stream (spec §5.2): is this match streamed by its court's phone right now — its Stream switch is on AND its court has a

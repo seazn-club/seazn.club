@@ -158,7 +158,8 @@ export const MatchDayFixture = z.object({
   // Match Day C2: the format a playing match plays, in the fixture page's own rules line (the court's read-only Match format);
   // null for a match not in play, and for a format the line has no words for.
   format_line: z.string().nullable(),
-  // Court stream §5.2: the match's Stream switch, and whether it has its own ACTIVE stream code.
+  // Court stream §5.2: the match's Stream switch, and whether a phone holds the match's own stream code (paired and present, or
+  // running a session of its own) — the desk's switch is locked then. A code nobody has paired does not set it.
   court_stream: z.boolean(),
   own_stream_code: z.boolean(),
 });
