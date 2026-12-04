@@ -215,10 +215,8 @@ describe("the declared air bands contain what the stylesheets paint", () => {
         rects.push(["toss card", { x: px(SET, ".st-toss", "left"), y: px(SET, `.st--${corner} .st-toss`, "top"), width: px(SET, ".st-toss", "max-width"), height: px(SET, ".st-toss", "height") }]);
       }
       if (corner === "bottom") {
-        const sides = px(SET_CARDS, ".st-mt-sides", "line-height");
-        const label = px(SET_CARDS, ".st-mt-label", "line-height");
-        const pad = px(SET_CARDS, ".st-mt", "padding-top");
-        rects.push(["match tag", { x: px(SET_CARDS, ".st--bottom > .st-mt", "left"), y: px(SET_CARDS, ".st--bottom > .st-mt", "top"), width: px(SET_CARDS, ".st-mt", "max-width"), height: 2 * pad + sides + label }]);
+        // The tag is ONE line (`label · sides`) in a box one row high (the compact scorebug, owner ruling 2026-12-04): its height is the sheet's own.
+        rects.push(["match tag", { x: px(SET_CARDS, ".st--bottom > .st-mt", "left"), y: px(SET_CARDS, ".st--bottom > .st-mt", "top"), width: px(SET_CARDS, ".st-mt", "max-width"), height: px(SET_CARDS, ".st-mt", "height") }]);
       }
       for (const [what, rect] of rects) {
         expect(some(sport, rect), `${sport}: an air band contains the ${what} ${JSON.stringify(rect)}`).toBe(true);
