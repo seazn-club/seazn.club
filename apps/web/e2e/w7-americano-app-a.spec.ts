@@ -253,3 +253,58 @@ test.describe("W7a T6b withdrawal before round 1", () => {
     });
   });
 });
+
+// T7 (RB7-O13, O1): the organiser records a no-show over the real route (`POST /fixtures/{id}/no-show`, the fixture's write door). One
+// person of the home pair is absent: the answer names them, the match reads `forfeited` on the fixture's own route, and the walkover is
+// the home pair's on the ledger. The seat list is read off the entrant route (the stored members), never typed. Refusals by name: a
+// person seated in ANOTHER match is 422 NO_SHOW_PERSON_NOT_SEATED, an empty list is 400, and the match keeps its state.
+test.describe("W7a T7 no-show", () => {
+  test("a no-show forfeits the match as the absent player's pair's walkover; a player from another match is refused by name", async ({ request }) => {
+    const compId = await competition(request, "W7 T7 no-show");
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
+      name: "Padel",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    const players = [];
+    for (let i = 0; i < 8; i++) {
+      const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `T7 ${i + 1} ${TAG}`, consent: {} });
+      expect(p.status, JSON.stringify(p.error)).toBe(201);
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
+    }
+    const entrants = await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", players);
+    expect(entrants.status, JSON.stringify(entrants.error)).toBe(201);
+    const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", americano());
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    const gen = await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");
+    expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);
+    const started = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
+    expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
+
+    type Fx = { id: string; round_no: number; status: string; home_entrant_id: string; away_entrant_id: string };
+    const round1 = (await apiJson<Fx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!.filter((f) => f.round_no === 1);
+    expect(round1.length, "premise: round 1 holds two courts").toBe(2);
+    const [match, other] = round1 as [Fx, Fx];
+    const membersOf = async (entrantId: string) =>
+      (await apiJson<{ members: { person_id: string }[] }>(request, `/api/v1/entrants/${entrantId}`)).data!.members.map((m) => m.person_id);
+    const home = await membersOf(match.home_entrant_id);
+    const elsewhere = (await membersOf(other.home_entrant_id))[0]!;
+    expect(home.length, "premise: a pair of two").toBe(2);
+
+    const notSeated = await apiJson(request, `/api/v1/fixtures/${match.id}/no-show`, "POST", { absent: [elsewhere] });
+    expect([notSeated.status, notSeated.error?.code]).toEqual([422, "NO_SHOW_PERSON_NOT_SEATED"]);
+    const empty = await apiJson(request, `/api/v1/fixtures/${match.id}/no-show`, "POST", { absent: [] });
+    expect(empty.status).toBe(400);
+    expect((await apiJson<{ status: string }>(request, `/api/v1/fixtures/${match.id}`)).data!.status, "nothing written by a refusal").toBe("scheduled");
+
+    const noShow = await apiJson<{ fixture_id: string; status: string; absent: string[] }>(request, `/api/v1/fixtures/${match.id}/no-show`, "POST", { absent: [home[0]] });
+    expect(noShow.status, JSON.stringify(noShow.error)).toBe(200);
+    expect(noShow.data).toEqual({ fixture_id: match.id, status: "forfeited", absent: [home[0]] });
+    expect((await apiJson<{ status: string }>(request, `/api/v1/fixtures/${match.id}`)).data!.status).toBe("forfeited");
+    const events = await apiJson<{ type: string; payload: unknown }[]>(request, `/api/v1/fixtures/${match.id}/events`);
+    expect(events.data!.filter((e) => e.type === "core.forfeit").map((e) => e.payload)).toEqual([{ by: match.home_entrant_id, reason: "walkover" }]);
+  });
+});

@@ -562,3 +562,24 @@ export const JointWinnersUndoResult = z.object({
   status: z.string(),
 });
 export type JointWinnersUndoResult = z.infer<typeof JointWinnersUndoResult>;
+
+/** W7a app PR A T7 (RB7-O13, O1): `POST /fixtures/{id}/no-show` - the PERSONS absent from an americano or mexicano match. One to four
+ *  (a match seats four), each named once. The usecase parses it too, so a direct caller meets the same 400. */
+export const NoShowRequest = z
+  .object({
+    absent: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(4)
+      .refine((ids) => new Set(ids).size === ids.length, { message: "Name each absent player once" }),
+  })
+  .strict();
+export type NoShowRequest = z.infer<typeof NoShowRequest>;
+export const NoShowResult = z.object({
+  fixture_id: z.string().uuid(),
+  /** A no-show always leaves the match forfeited (a walkover by the pair holding the absentees, or by both pairs). */
+  status: z.literal("forfeited"),
+  /** The absence set as stored now (it replaces any earlier one). */
+  absent: z.array(z.string().uuid()),
+});
+export type NoShowResult = z.infer<typeof NoShowResult>;

@@ -25,12 +25,15 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * match starts (200), the scorer's `core.start` lands on a round-1 match, and the next `PATCH /stages/{id}` is 409 AMERICANO_SETTINGS_LOCKED with
  * the stored setting unchanged.
  *
+ * T7 (RB7-O13): the organiser's no-show. On a second started americano, one person of a round-1 match's home pair is recorded absent over
+ * `POST /fixtures/{id}/no-show`: 200 naming them, the match reads `forfeited`, and its ledger holds one walkover, the home pair's.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2. T5: 1. T6: 1.
-  const EXPECTED_CHECKS = 4;
+  // T3: 2. T5: 1. T6: 1. T7: 1.
+  const EXPECTED_CHECKS = 5;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -122,6 +125,42 @@ export async function w7AmericanoASuite(): Promise<void> {
     w7Check(
       `w7 RB7-B4 an americano's bye credit changes before round 1 (200) and is locked once a round-1 match starts: 409 AMERICANO_SETTINGS_LOCKED, the stored setting unchanged` +
         (ok ? "" : ` — entrants ${entrants?.status}, before ${before?.status}, start-div ${startedDiv?.status}, core.start ${start?.status}, after ${locked?.status} ${locked?.json?.error?.code}, stored ${stored}`),
+      ok,
+    );
+  }
+
+  // T7 / RB7-O13: the organiser's no-show over `POST /fixtures/{id}/no-show`. Its own americano (Pro from T6 on), started; one person of a
+  // round-1 match's home pair (read off the entrant route, the stored members) is absent: the answer names them, the match reads
+  // `forfeited`, and the walkover on its ledger is the home pair's.
+  {
+    const divId = await division("Americano no-show", "generic", "score", { points: { w: 3, d: 1, l: 0 }, progressScore: false });
+    const players: unknown[] = [];
+    for (let i = 0; i < 8; i++) {
+      const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7a T7 ${i + 1} ${tag}`, consent: {} }))?.id;
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+    }
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const stageId = divId ? v1data<{ id: string } | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", americano))?.id : undefined;
+    const gen = stageId ? v1data<{ fixtures?: { id: string; round_no: number }[] } | undefined>(await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST")) : undefined;
+    const startedDiv = divId ? await v1(owner, `/api/v1/divisions/${divId}/start`, "POST") : undefined;
+    const matchId = gen?.fixtures?.find((f) => f.round_no === 1)?.id;
+    const fixture = async () => (matchId ? v1data<{ status?: string; home_entrant_id?: string } | undefined>(await v1(owner, `/api/v1/fixtures/${matchId}`)) : undefined);
+    const homeId = (await fixture())?.home_entrant_id;
+    const absentId = homeId
+      ? v1data<{ members?: { person_id: string }[] } | undefined>(await v1(owner, `/api/v1/entrants/${homeId}`))?.members?.[0]?.person_id
+      : undefined;
+    const res = matchId && absentId ? await v1(owner, `/api/v1/fixtures/${matchId}/no-show`, "POST", { absent: [absentId] }) : undefined;
+    const answer = res ? v1data<{ status?: string; absent?: string[] } | undefined>(res) : undefined;
+    const status = (await fixture())?.status;
+    const ledger = matchId ? (v1data<{ type: string; payload: { by?: string; reason?: string } }[] | undefined>(await v1(owner, `/api/v1/fixtures/${matchId}/events`)) ?? []) : [];
+    const forfeits = ledger.filter((e) => e.type === "core.forfeit");
+    const ok =
+      entrants?.status === 201 && (startedDiv?.status ?? 500) < 300 && res?.status === 200 && answer?.status === "forfeited" &&
+      answer.absent?.length === 1 && answer.absent[0] === absentId && status === "forfeited" &&
+      forfeits.length === 1 && forfeits[0]!.payload.by === homeId && forfeits[0]!.payload.reason === "walkover";
+    w7Check(
+      `w7 RB7-O13 a no-show on a started americano's round-1 match answers 200 naming the absent player, and the match reads forfeited as the home pair's walkover` +
+        (ok ? "" : ` — entrants ${entrants?.status}, start-div ${startedDiv?.status}, no-show ${res?.status} ${res?.json?.error?.code}, status ${status}, forfeits ${JSON.stringify(forfeits.map((e) => e.payload))}`),
       ok,
     );
   }
