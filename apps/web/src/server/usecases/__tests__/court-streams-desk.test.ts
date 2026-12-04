@@ -66,6 +66,15 @@ describe.skipIf(!HAS_DB)("court streams (the desk's read)", () => {
       values (${day.orgId}, ${code!.id}, 0, ${randomUUID()}, 'new', ${at(beatMin)}, ${at(beatMin)}, 10)`;
   };
 
+  /** A phone's pairing on a FIXTURE's own live code: last beat at `beatMin`, polling every 10 s (the court `pair` above, for an own code). */
+  const pairOwn = async (codeId: string, beatMin: number): Promise<string> => {
+    const [p] = await sql<{ id: string }[]>`
+      insert into fixture_stream_pairings (org_id, code_id, slot, phone, claim_kind, claimed_at, last_beat_at, answered_poll_seconds)
+      values (${day.orgId}, ${codeId}, 0, ${randomUUID()}, 'new', ${at(beatMin)}, ${at(beatMin)}, 10)
+      returning id`;
+    return p!.id;
+  };
+
   it("a linked court with no phone reads unpaired; after a beat waiting; with a live session live; 3 missed beats offline", async () => {
     const shown = await link();
     expect((await courtOf()).stream_link).toEqual({
@@ -215,16 +224,24 @@ describe.skipIf(!HAS_DB)("court streams (the desk's read)", () => {
     expect(row!.r).toBe("not_entitled");
   });
 
-  it("court_stream and own_stream_code per match", async () => {
+  it("court_stream and own_stream_code per match: a minted code nobody has paired does not lock the switch; a phone paired to it does, until it is released", async () => {
     await link();
     await sql`insert into fixture_stream_settings (fixture_id, org_id, court_stream) values (${f0}, ${day.orgId}, true)`;
     const user = await rigUser();
     const f1Code = await sql.begin((tx) => insertStreamCode(tx, { orgId: day.orgId, fixtureId: f1, code: newCode(), tokHash: '0'.repeat(64), tokEnc: Buffer.from("sealed"), issuedBy: user }));
+    const ownCodeOf = async (now = at(0)) => (await courtOf("Court 2", now)).queue[0]!.own_stream_code;
     const court = await courtOf();
     expect([court.current!.court_stream, court.current!.own_stream_code]).toEqual([true, false]);
-    expect([court.queue[0]!.court_stream, court.queue[0]!.own_stream_code]).toEqual([false, true]);
+    expect([court.queue[0]!.court_stream, court.queue[0]!.own_stream_code], "an active code no phone has paired").toEqual([false, false]);
+    const pairingId = await pairOwn(f1Code.id, 0);
+    expect(await ownCodeOf(), "a phone beating within the present window holds it").toBe(true);
+    expect(await ownCodeOf(at(10)), "the same pairing, 10 minutes later: silent, so released").toBe(false);
+    await sql`update fixture_stream_pairings set ended_at = ${at(0)}, end_cause = 'operator_stopped' where id = ${pairingId}`;
+    expect(await ownCodeOf(), "unpaired").toBe(false);
+    await sql`update fixture_stream_pairings set ended_at = null, end_cause = null where id = ${pairingId}`;
+    expect(await ownCodeOf(), "premise: paired again").toBe(true);
     await sql.begin((tx) => wipeStreamCodeTok(tx, f1Code.id, "reissued", null));
-    expect((await courtOf()).queue[0]!.own_stream_code, "an ended code is not active").toBe(false);
+    expect(await ownCodeOf(), "an ended code is not active").toBe(false);
   });
 
   it("ruling O14: a waiting-to-be-called (candidate) row carries the match's real court_stream and own_stream_code, in the same read", async () => {
@@ -240,10 +257,13 @@ describe.skipIf(!HAS_DB)("court streams (the desk's read)", () => {
     const first = await candidate(f0);
     expect(first.source).toBe("this_court");
     expect([first.fixture.court_stream, first.fixture.own_stream_code]).toEqual([true, false]);
-    // Its own active code, the other flag; an ended one is not active (as for a queued row).
+    // Its own active code, the other flag: only a phone paired to it sets it, a never-paired one does not; an ended one is not
+    // active (as for a queued row).
     const user = await rigUser();
     const f0Code = await sql.begin((tx) => insertStreamCode(tx, { orgId: day.orgId, fixtureId: f0, code: newCode(), tokHash: '0'.repeat(64), tokEnc: Buffer.from("sealed"), issuedBy: user }));
-    expect((await candidate(f0)).fixture.own_stream_code).toBe(true);
+    expect((await candidate(f0)).fixture.own_stream_code, "a minted code nobody has paired").toBe(false);
+    await pairOwn(f0Code.id, 0);
+    expect((await candidate(f0)).fixture.own_stream_code, "a phone paired to it").toBe(true);
     await sql.begin((tx) => wipeStreamCodeTok(tx, f0Code.id, "reissued", null));
     await sql`update fixture_stream_settings set court_stream = false where fixture_id = ${f0}`;
     expect([ (await candidate(f0)).fixture.court_stream, (await candidate(f0)).fixture.own_stream_code ]).toEqual([false, false]);

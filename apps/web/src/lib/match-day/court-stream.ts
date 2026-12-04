@@ -15,15 +15,15 @@ export function canLinkCourt(c: { readOnly: boolean; frozen: boolean; orgId?: st
   return court.stream_link === null && canWriteCourtStream(c) && typeof c.orgId === "string" && c.orgId !== "";
 }
 
-/** Why a Stream switch cannot be turned: the match has its own stream code, its court has no link, or the desk is view-only /
+/** Why a Stream switch cannot be turned: a phone is paired to the match's own stream code, its court has no link, or the desk is view-only /
  *  frozen (nothing to say: the page is read-only as a whole). */
 export type SwitchLock = "own_code" | "not_streaming" | "locked";
 export type SwitchSpec = { on: boolean; lock: SwitchLock | null };
 
 /**
  * What a match's Stream switch looks like (Task 12): null for none.
- *  - a linked court's current or queued match always has one: on or off, free to turn for a writer; locked by its own stream
- *    code (`own_code`) whoever reads it; locked silently ("locked") for a view-only or frozen desk, and then only while it is ON
+ *  - a linked court's current or queued match always has one: on or off, free to turn for a writer; locked while a phone is
+ *    paired to its own stream code (`own_code`) whoever reads it; locked silently ("locked") for a view-only or frozen desk, and then only while it is ON
  *    (an OFF switch nobody can turn says nothing);
  *  - on a court with no link only a match whose switch is already ON shows it, locked, "Court not streaming" (an intent left
  *    behind by a withdrawn link: R5, the switch is the per-match intent and never ends a video).

@@ -260,20 +260,47 @@ describe.skipIf(!HAS_DB)("court stream codes", () => {
     expect(await factIds()).toEqual([fx[2]!]);
   });
 
-  it("courtFactsOf reads a match with its own active stream code as not streamed", async () => {
+  it("courtFactsOf (owner rule 2026-12-04): the switch on over an own code nobody has paired is streamed; a phone paired to it holds the match until it is released", async () => {
     await place(day, fx[0]!, 60, day.courts.c2);
     await setCourtStream(day.auth, fx[0]!, true, at(0));
-    expect((await courtFactsOf(sql, court.link))[0]).toMatchObject({ fixtureId: fx[0], streamed: true });
-    // A legacy own code the switch's guard never saw (written raw, as a race or an older build would leave it).
+    const streamedAt = async (now: Date) => (await courtFactsOf(sql, court.link, now))[0]!.streamed;
+    expect(await streamedAt(at(0)), "premise: the switch on, no own code").toBe(true);
+    // A code the match minted before the switch (written raw: the switch no longer retires it) — nobody has paired it.
+    const code = await sql.begin((tx) => insertStreamCode(tx, {
+      orgId: day.orgId, fixtureId: fx[0]!, code: Array.from({ length: 12 }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join(""),
+      tokHash: sha256Hex("t"), tokEnc: Buffer.from("not-a-real-envelope"), issuedBy: day.auth.userId!,
+    }));
+    expect(await streamedAt(at(0)), "an idle own code does not take the match from the court's phone").toBe(true);
+    // A phone paired to the own code before the court's link opened (the claim guard refuses it while the court streams the
+    // match): the match is that phone's, not streamed by the court.
+    const [pairing] = await sql<{ id: string }[]>`
+      insert into fixture_stream_pairings (org_id, code_id, slot, phone, claim_kind, claimed_at, last_beat_at, answered_poll_seconds)
+      values (${day.orgId}, ${code.id}, 0, ${"phone-" + randomUUID()}, 'new', ${at(0)}, ${at(0)}, 10) returning id`;
+    expect(await streamedAt(at(0)), "a phone present on the own code holds the match").toBe(false);
+    expect(await streamedAt(at(10)), "the same phone silent past the window has released it").toBe(true);
+    await sql`update fixture_stream_pairings set ended_at = ${at(0)}, end_cause = 'operator_stopped' where id = ${pairing!.id}`;
+    expect(await streamedAt(at(0)), "unpaired").toBe(true);
+    await sql`update fixture_stream_pairings set ended_at = null, end_cause = null where id = ${pairing!.id}`;
+    expect(await streamedAt(at(0)), "premise: paired again").toBe(false);
+    await sql.begin((tx) => wipeStreamCodeTok(tx, code.id, "reissued", null));
+    expect(await streamedAt(at(0)), "the code ended: the switch speaks again").toBe(true);
+  });
+
+  it("courtFactsOf: an own-code SESSION holds the match, but the court's own session on it does not", async () => {
+    await place(day, fx[0]!, 60, day.courts.c2);
+    await setStatus(fx[0]!, "in_play");
+    await setCourtStream(day.auth, fx[0]!, true, at(0));
     await sql.begin((tx) => insertStreamCode(tx, {
       orgId: day.orgId, fixtureId: fx[0]!, code: Array.from({ length: 12 }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join(""),
       tokHash: sha256Hex("t"), tokEnc: Buffer.from("not-a-real-envelope"), issuedBy: day.auth.userId!,
     }));
-    expect((await courtFactsOf(sql, court.link))[0]).toMatchObject({ fixtureId: fx[0], streamed: false });
-    // Once that code ends the switch speaks again.
-    const [own] = await sql<{ id: string }[]>`select id from fixture_stream_codes where fixture_id = ${fx[0]!} and ended_at is null`;
-    await sql.begin((tx) => wipeStreamCodeTok(tx, own!.id, "reissued", null));
-    expect((await courtFactsOf(sql, court.link))[0]).toMatchObject({ fixtureId: fx[0], streamed: true });
+    const sid = await courtSession(fx[0]!);
+    expect((await courtFactsOf(sql, court.link, at(0)))[0], "the court's own live session is not the own code competing").toMatchObject({ streamed: true, openSession: { sid } });
+    // One active session per match: the court's ends before the own phone's begins.
+    await sql`update fixture_stream_sessions set state = 'completed', ended_at = now() where id = ${sid}`;
+    const own = await sessionOnTarget(day.orgId, fx[0]!, (await rigTarget(day.orgId, "Own phone channel")), "live");
+    expect(await sql`select 1 from fixture_stream_sessions where id = ${own} and court_link_id is null`, "premise: the own session is no court's").toHaveLength(1);
+    expect((await courtFactsOf(sql, court.link, at(0)))[0], "an own-code session on the match holds it").toMatchObject({ streamed: false });
   });
 
   it("courtFactsOf: the open court session, its organiser start, the latch and the kickoff", async () => {

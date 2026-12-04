@@ -56,7 +56,7 @@ import { captureStageOf } from "./capture-stage";
 import { getCourtCode, postCourtBeat, postCourtScoringLink, postCourtStart } from "./capture-court";
 import { matchLabelOf } from "./court-stream-codes";
 import { provideDeviceLinkForPhone, type HolderVerifiedCode, type PhoneScoringLink } from "./device-links";
-import { fixtureStreamTarget, resolveAnyStreamCode, startModeFor, type ResolvedCode } from "./stream-codes";
+import { fixtureStreamTarget, isCourtStreamed, lockFixtureCode, resolveAnyStreamCode, startModeFor, type ResolvedCode } from "./stream-codes";
 import { maybeAutoStart } from "./stream-auto";
 import { apply, fireNudge, lastConnectedSampleAt, nudgePairings, reconcileSession, startBroadcast, tickSession, type SessionDeps } from "./stream-sessions";
 import { captureRealtimeFor, realtimePairingOf } from "./capture-realtime";
@@ -580,12 +580,26 @@ export type BeatScope = {
    *  W19's 15 minutes would only leave viewers a dead stream. The court's restart (`courtStartFacts`) then starts the match on
    *  the new phone. A court's scope only; a fixture's scope leaves it unset. */
   endsReplacedSession?: true;
+  /** A NEW claim's own refusal, inside the beat's transaction BEFORE the code row is locked (the advisory lock the Stream switch
+   *  and the mint take comes first everywhere, so no lock cycle). A fixture's scope refuses a match its court's phone streams
+   *  (`court_streamed`); a court's scope has none. */
+  claimGuard?: (tx: Tx) => Promise<void>;
 };
 
 /** A fixture's code: its fixture's sessions, `maybeAutoStart`, and the fixture's waiting fields. */
 function fixtureBeatScope(resolved: ResolvedCode, code: string, deps: SessionDeps, now: Date): BeatScope {
   return {
     orgId: resolved.orgId, codeId: resolved.codeId, issuedBy: resolved.issuedBy,
+    // Court stream, "whoever goes first wins" (owner, 2026-12-04): the Stream switch is on and the match's court is linked, so the
+    // court's phone streams this match and its own code, minted or printed earlier, cannot be PAIRED. Under the fixture's code lock
+    // the switch's own ON takes: a claim and an ON racing leave exactly one winner. Only a NEW claim: a resume, a plain beat, the
+    // descriptor and the start of an already-paired phone are judged as ever.
+    claimGuard: async (tx) => {
+      await lockFixtureCode(tx, resolved.fixtureId);
+      if (await isCourtStreamed(tx, resolved.orgId, resolved.fixtureId, now)) {
+        throw new CaptureRefusalError(409, "court_streamed", "this match is streamed by its court's phone; its own code cannot be paired");
+      }
+    },
     openSession: (exec) => openSessionOf(exec, resolved.fixtureId),
     namedSession: async (exec, sid) => (await exec<NamedRow[]>`
       select id, state, pairing_id, fixture_id, end_reason, fail_reason, mode from fixture_stream_sessions
@@ -654,6 +668,7 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
 
   const decided = (await sql.begin(async (tx) => {
     const replacedPairingIds: string[] = [];
+    if (body.claim === "new") await scope.claimGuard?.(tx);
     if (body.claim !== null || body.stopped !== null) {
       await tx`select id from fixture_stream_codes where id = ${scope.codeId} for update`;
     }

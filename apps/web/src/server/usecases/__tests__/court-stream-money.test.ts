@@ -47,6 +47,7 @@ import { connect } from "@/server/youtube/__tests__/_connect-rig";
 import { FakeYouTube } from "@/server/youtube/fake";
 import { postBeat } from "../capture-phone";
 import { linkCourtStream, setCourtStream } from "../court-streams";
+import { ensureStreamCode } from "../stream-codes";
 import { creditBreakdown, grantCredits, revokeCredits } from "../stream-credits";
 import { createSession, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
 import { override, phoneId } from "./_capture-rig";
@@ -314,6 +315,23 @@ describe.skipIf(!HAS_DB)("court stream: the tail, the latches, a desk restart, a
     expect(await prePick(A), "the match's own (archived) choice is untouched; the foreign one is never saved").toBe(archived);
     expect((await sql<{ n: number }[]>`select count(*)::int as n from fixture_stream_settings where target_id = ${foreign}`)[0]!.n).toBe(0);
     expect(await latchedAt(A), "the desk's start cleared the latch").toBeNull();
+  });
+
+  it("owner rule 2026-12-04: a match's own code minted before its switch stays active and unpaired — the desk's Go live still streams it on the court's phone", async () => {
+    await ensureStreamCode(day.auth, A);                         // printed before the switch
+    await streamOn(A);                                           // ON over an idle own code: it is not retired
+    expect((await sql`select 1 from fixture_stream_codes where fixture_id = ${A} and ended_at is null`).length, "premise: the code is still active").toBe(1);
+    expect((await sql`select 1 from fixture_stream_pairings p join fixture_stream_codes c on c.id = p.code_id where c.fixture_id = ${A}`).length, "premise: nobody paired it").toBe(0);
+    atMin(0);
+    await kickoff(A, 0);
+    const { sessionId } = await deskGoLive(A);
+    expect(await sessionRow(sessionId), "the court's phone is the match's phone, not 'phone_not_paired'").toMatchObject({
+      fixture_id: A, court_link_id: linkId, target_id: targetId, start_cause: "organiser", pairing_id: (await pairingOf(P))[0]!.id,
+    });
+    now += SEC;
+    expect(await beat(P)).toMatchObject({ state: "go-live", sid: sessionId });
+    await publish(sessionId);
+    expect(await activeOfLink()).toEqual([sessionId]);
   });
 
   it("a match-page restart of A while B's court session is live ends B (one active session per court link)", async () => {

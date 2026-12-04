@@ -132,7 +132,8 @@ export interface MatchDayFixture {
   format_line: string | null;
   /** The match's Stream switch (`fixture_stream_settings.court_stream`): the court's phone streams this match (court stream §5.2). */
   court_stream: boolean;
-  /** The match has its own ACTIVE stream code, so the switch cannot go on ("This match has its own stream code"). */
+  /** A phone holds the match's own stream code, or a session of that phone runs, so the switch cannot go on ("This match is paired
+   *  to its own phone"). A code minted and printed but never paired is not this: the switch may go on first (owner, 2026-12-04). */
   own_stream_code: boolean;
 }
 

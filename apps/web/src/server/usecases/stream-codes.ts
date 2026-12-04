@@ -144,43 +144,50 @@ export async function activeCodeOf(tx: Tx, fixtureId: string): Promise<ActiveCod
 }
 
 /**
- * Court stream, Web G (controller's rulings on the owner's "Ok", 2026-11-18): the one SQL answer to "does this match's own
- * code compete with its court's phone?". The guard exists so two phones never stream one match. An ACTIVE code
- * (`ended_at is null`) competes UNLESS it has been used and is now idle — free to retire only when ALL hold:
- *  - it has had a session: at least one session started on THIS code (`code_id`), so a session of a code it replaced does
- *    not count (an unscanned code, perhaps already printed, is never withdrawn silently: second ruling);
- *  - no session of the match is open (`ACTIVE_STATES`: requested, provisioning, warming, live, and `ending`, whose stop is
- *    still in flight);
- *  - no phone holds it: no current pairing (`ended_at is null`) PRESENT in §6.9's sense — last beat newer than
+ * Court stream, "whoever goes first wins" (owner, 2026-12-04; it replaces Web G's retire of an idle code): the one SQL answer
+ * to "has this match's own code been taken by a phone, so its court's phone must not stream it?". A minted code nobody has
+ * paired — printed or not, used by an earlier session or not — does NOT compete: the court's Stream switch may go on, the
+ * code stays ACTIVE and merely cannot pair while the switch is on and the court is linked (`isCourtStreamed`). An ACTIVE code
+ * (`ended_at is null`) competes only when it is in use:
+ *  - a phone holds it: a current pairing (`ended_at is null`) PRESENT in §6.9's sense — last beat newer than
  *    max(PHONE_SILENT_FLOOR_SECONDS, answered_poll_seconds + PHONE_SILENT_SLACK_SECONDS), the window `isPresent`
- *    (relay/domain/pairing.ts) judges Go live by. A pairing that went silent is a phone that has left.
- * A code that is not competing lets the switch turn on and retire it (`setCourtStream`). `fixtureRef` is the match's id as
- * SQL — a bound value, or a column of the caller's query (`courtStreamsForDay`). Built on the caller's executor, so a
- * transaction reads its own rows.
+ *    (relay/domain/pairing.ts) judges Go live by. A pairing that went silent is a phone that has left: the claim ended;
+ *  - a session of the code's own phone is open (`ACTIVE_STATES`: requested, provisioning, warming, live, and `ending`, whose
+ *    stop is still in flight). A court's session of the match (`court_link_id` set) is the COURT's, never the own code's.
+ * `fixtureRef` is the match's id as SQL — a bound value, or a column of the caller's query (`courtStreamsForDay`,
+ * `courtFactsOf`). Built on the caller's executor, so a transaction reads its own rows.
  */
 export function ownCodeCompetes(q: Tx | typeof sql, fixtureRef: ReturnType<typeof sql>, now: Date): ReturnType<typeof sql> {
   const floor = tunable("PHONE_SILENT_FLOOR_SECONDS", PHONE_SILENT_FLOOR_SECONDS);
   return q`exists (
     select 1 from fixture_stream_codes k
      where k.fixture_id = ${fixtureRef} and k.ended_at is null
-       and (not exists (select 1 from fixture_stream_sessions s where s.code_id = k.id)
-            or exists (select 1 from fixture_stream_sessions s where s.fixture_id = k.fixture_id and s.state in ${q([...ACTIVE_STATES])})
+       and (exists (select 1 from fixture_stream_sessions s
+                     where s.fixture_id = k.fixture_id and s.court_link_id is null and s.state in ${q([...ACTIVE_STATES])})
             or exists (select 1 from fixture_stream_pairings p
                         where p.code_id = k.id and p.ended_at is null
                           and p.last_beat_at > ${now}::timestamptz
                               - make_interval(secs => greatest(${floor}::int, p.answered_poll_seconds + ${PHONE_SILENT_SLACK_SECONDS}::int)))))`;
 }
 
+/** Court stream (spec §5.2): is this match streamed by its court's phone right now — its Stream switch is on AND its court has a
+ *  live link at `now`? A switch left on after its link ended or was withdrawn is not: no court is streaming it. The one
+ *  predicate of the mint's refusal (`refuseIfCourtStreamed`) and of the phone's NEW claim on the match's own code
+ *  (capture-phone.ts). Callers that decide something from it hold the fixture's code lock, the one `setCourtStream` takes. */
+export async function isCourtStreamed(q: Tx | typeof sql, orgId: string, fixtureId: string, now: Date): Promise<boolean> {
+  const [row] = await q<{ court_id: string | null; court_stream: boolean | null }[]>`
+    select f.court_id, s.court_stream from fixtures f
+      left join fixture_stream_settings s on s.fixture_id = f.id
+     where f.id = ${fixtureId}`;
+  if (!row?.court_stream) return false;
+  return (await liveCourtLinkFor(q, { orgId, courtId: row.court_id, now })) !== null;
+}
+
 /** Court stream (spec §5.2): a match whose Stream switch is on AND whose court has a live link is streamed by that court's
  *  phone, so it mints no code of its own. Runs inside the fixture's code lock, the same lock `setCourtStream` takes. A switch
  *  left on after its link ended or was withdrawn does not stop a mint: no court is streaming it. */
 async function refuseIfCourtStreamed(tx: Tx, orgId: string, fixtureId: string): Promise<void> {
-  const [row] = await tx<{ court_id: string | null; court_stream: boolean | null }[]>`
-    select f.court_id, s.court_stream from fixtures f
-      left join fixture_stream_settings s on s.fixture_id = f.id
-     where f.id = ${fixtureId}`;
-  if (!row?.court_stream) return;
-  if (await liveCourtLinkFor(tx, { orgId, courtId: row.court_id, now: new Date() })) {
+  if (await isCourtStreamed(tx, orgId, fixtureId, new Date())) {
     throw new HttpError(409, "This match is streamed by its court's phone; switch the court Stream off to give it its own code", "court_streamed");
   }
 }

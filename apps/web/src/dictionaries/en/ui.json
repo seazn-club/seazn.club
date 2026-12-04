@@ -8783,7 +8783,7 @@
   "matchDay.courtStream.phone.offline": "Phone offline",
   "matchDay.courtStream.switch": "Stream",
   "matchDay.courtStream.notStreaming": "Court not streaming",
-  "matchDay.courtStream.ownCode": "This match has its own stream code",
+  "matchDay.courtStream.ownCode": "This match is paired to its own phone",
   "matchDay.courtStream.linking": "Linking…",
   "matchDay.courtStream.withdrawing": "Stopping…",
   "matchDay.courtStream.alt": "Court stream QR",

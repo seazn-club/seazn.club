@@ -36,7 +36,7 @@ import { apply, startBroadcast, stopSession, type SessionDeps } from "../stream-
 import { grantCredits } from "../stream-credits";
 import { nudgePairings, nudgeReasonFor, nudgesSettled } from "../stream-sessions/nudge";
 import { corruptActiveCodeEnvelope } from "@/server/relay/__tests__/_corrupt-code-envelope";
-import { pairPresentPhone, rigApiTarget, rigUser, sessionOnTarget } from "@/server/relay/__tests__/_session-rig";
+import { rigUser } from "@/server/relay/__tests__/_session-rig";
 import { captureRig, override, phoneId, type CaptureRig } from "./_capture-rig";
 import { at, place, seedDay } from "./_match-day-seed";
 
@@ -632,28 +632,6 @@ describe.skipIf(!HAS_DB)("the default publish — the wire, and the kill switch"
     expect(end_cause, "PREMISE: the old court code ended by reissue").toBe("reissued");
     await settle();
     expect(sent().map((m) => [m.topic, m.event, m.private, reasonOf(m)])).toEqual([[`capture:${pid}`, "nudge", true, "over"]]);
-  });
-
-  it("switching a match's court Stream ON retires its used, idle own code: the silent phone's pairing on it is pinged `over`; a refused ON retires and pings nothing", async () => {
-    const day = await seedDay();
-    const fx = day.comp.fixtures[0]!.id;
-    await place(day, fx, 0, day.courts.c2);
-    const api = await rigApiTarget(day.orgId, "Club channel");
-    await linkCourtStream(day.auth, day.comp.id, { courtId: day.courts.c2, targetId: api.targetId });
-    await ensureStreamCode(day.auth, fx);
-    const { pairingId } = await pairPresentPhone(fx, { at: new Date(Date.now() - 10 * 60_000) });   // silent at any cadence
-    const sid = await sessionOnTarget(day.orgId, fx, (await rigApiTarget(day.orgId, "Own phone channel")).targetId, "failed");
-    await sql`update fixture_stream_sessions set code_id = (select id from fixture_stream_codes where fixture_id = ${fx} and ended_at is null) where id = ${sid}`;
-    await settle();
-    const { fetchMock, sent } = wire();
-    await setCourtStream(day.auth, fx, false);   // OFF retires nothing
-    await settle();
-    expect(fetchMock, "OFF ends nothing").not.toHaveBeenCalled();
-    expect(await setCourtStream(day.auth, fx, true)).toEqual({ on: true });
-    const [{ end_cause }] = await sql<{ end_cause: string }[]>`select end_cause from fixture_stream_codes where fixture_id = ${fx}`;
-    expect(end_cause, "PREMISE: ON retired the own code").toBe("withdrawn");
-    await settle();
-    expect(sent().map((m) => [m.topic, reasonOf(m)])).toEqual([[`capture:${pairingId}`, "over"]]);
   });
 });
 

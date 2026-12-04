@@ -8783,7 +8783,7 @@
   "matchDay.courtStream.phone.offline": "Teléfono sin conexión",
   "matchDay.courtStream.switch": "Retransmitir",
   "matchDay.courtStream.notStreaming": "La pista no retransmite",
-  "matchDay.courtStream.ownCode": "Este partido tiene su propio código de retransmisión",
+  "matchDay.courtStream.ownCode": "Este partido está emparejado con su propio teléfono",
   "matchDay.courtStream.linking": "Vinculando…",
   "matchDay.courtStream.withdrawing": "Deteniendo…",
   "matchDay.courtStream.alt": "QR de retransmisión de la pista",

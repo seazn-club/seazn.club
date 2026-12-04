@@ -109,7 +109,8 @@ const standingOf = (p: { last_beat_at: Date; answered_poll_seconds: number }, no
  *  expired, the first evaluation writes it (ended `expired`, tok wiped), as resolve, ensure and the panel's read do, and
  *  the code has no current phone: W5 answers `phone_not_paired`. An open session defers it (C2), so a Go live over one
  *  meets `active_session` as before.
- *  Court stream (Task 9): with NO active code of its own, the match's court phone (`courtPhoneOf`), with its `courtLinkId`. */
+ *  Court stream (Task 9): with NO active code of its own, or one no phone has paired, the match's court phone (`courtPhoneOf`),
+ *  with its `courtLinkId`. */
 async function currentPhoneOf(fixtureId: string, now: Date): Promise<CurrentPhone | null> {
   const [c] = await sql<{
     id: string; finished_at: Date | null; open: boolean; pairing_id: string | null; last_beat_at: Date | null; answered_poll_seconds: number | null;
@@ -127,7 +128,9 @@ async function currentPhoneOf(fixtureId: string, now: Date): Promise<CurrentPhon
     await sql.begin((tx) => wipeStreamCodeTok(tx, c.id, "expired", null));
     return null;
   }
-  if (c.pairing_id === null) return null;
+  // An own code nobody has paired holds nothing ("whoever goes first wins", owner 2026-12-04): a switched-on match's court phone is
+  // still its phone. With the switch off `courtPhoneOf` finds none, so the answer is unchanged: unpaired.
+  if (c.pairing_id === null) return courtPhoneOf(fixtureId, now);
   return { pairingId: c.pairing_id, standing: standingOf({ last_beat_at: c.last_beat_at!, answered_poll_seconds: c.answered_poll_seconds! }, now), courtLinkId: null };
 }
 

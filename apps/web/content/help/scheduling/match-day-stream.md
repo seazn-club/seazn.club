@@ -31,7 +31,7 @@ When the scorer starts a match whose switch is on, the phone starts that match's
 
 Each video needs a Seazn credit, the same as going live from the match's own page. Without one the match shows **You need a Seazn credit to go live.**
 
-A match that has its own stream code shows **This match has its own stream code**, and its switch stays off until that code is ended.
+Whoever goes first wins. A match can also stream from its own phone, with a stream code of its own. If that phone is already paired to the match, the match shows **This match is paired to its own phone** and its switch stays off until that phone lets go: it is unpaired, or it has been quiet for a minute or two. If you switch the match on first, its own stream code cannot be paired while the switch is on and the court is linked. The code stays valid, and it pairs again once you switch the match off. A match that only has a code nobody has paired does not stop you.
 
 > **Example**
 > Court 1 has a league match playing and two more waiting under **Up next here**. You select **Stream this court** and pick **Harbour Club channel**. The court reads **No phone yet**, **Harbour Club channel** and **Works until 23:59 today**. The three **Stream** switches are all off. Turn on the ones you want the phone to stream.

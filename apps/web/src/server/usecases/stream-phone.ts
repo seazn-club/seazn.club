@@ -23,7 +23,7 @@ import { phoneHealthOf } from "@/server/relay/domain/phone-health";
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
 import { codeStatus } from "@/server/relay/domain/stream-code";
 import { wipeStreamCodeTok } from "@/server/relay/secret-columns";
-import { fixtureStreamTarget, requireSessionEditor } from "./stream-codes";
+import { fixtureStreamTarget, ownCodeCompetes, requireSessionEditor } from "./stream-codes";
 import { frozenCompetitionIds } from "./entitlement-freeze";
 import { autoStopOf } from "./stream-sessions";
 import { liveCourtLinkFor } from "./court-streams";
@@ -220,11 +220,16 @@ export async function streamPhone(auth: AuthCtx, fixtureId: string, deps: { now:
     }
   }
 
-  // --- the court (spec 2026-11-14 §5.2): the switch is on, the match's court has a live link now, and the match has no ACTIVE
-  // code of its own — the order the resolver and the start path use (an own code wins), so the panel never hides the QR of a
-  // phone that is the one the server will start on. The link is not served: its court's name and its channel's label are all the panel is told.
+  // --- the court (spec 2026-11-14 §5.2): the switch is on, the match's court has a live link now, and no phone holds the match's
+  // own code — the order the resolver and the start path use (a paired own code wins), so the panel never hides the QR of a
+  // phone that is the one the server will start on. An own code nobody has paired does not hold the match ("whoever goes first
+  // wins", owner 2026-12-04): the switch came first, that code stays ACTIVE and cannot pair, and the court is named. The link is
+  // not served: its court's name and its channel's label are all the panel is told.
   const ownCode = code !== null && code.state !== "ended";
-  const courtLink = fx.court_stream === true && !ownCode ? await liveCourtLinkFor(sql, { orgId: auth.orgId, courtId: fx.court_id, now }) : null;
+  const ownCodeHeld = ownCode && fx.court_stream === true
+    ? (await sql<{ competes: boolean }[]>`select ${ownCodeCompetes(sql, sql`${fixtureId}::uuid`, now)} as competes`)[0]!.competes
+    : false;
+  const courtLink = fx.court_stream === true && !ownCodeHeld ? await liveCourtLinkFor(sql, { orgId: auth.orgId, courtId: fx.court_id, now }) : null;
 
   // --- the phone ---
   const { row: p, held, legacy, openId } = await phoneOf(fixtureId, courtLink?.id ?? null);

@@ -259,14 +259,27 @@ describe.skipIf(!HAS_DB)("GET …/stream-phone — a court-streamed match names 
     expect((await readCourt()).data.court).toBeNull();
   });
 
-  it("a match with its own active code reads as its own: the switch left on does not name the court (the resolver prefers the own code)", async () => {
+  it("owner rule 2026-12-04: a minted own code nobody has paired does not take the match from its court — the court is named and the code stays active", async () => {
     await fresh();
     await ensureStreamCode(day.auth, fx);
-    await sql`insert into fixture_stream_settings (fixture_id, org_id, court_stream, revision) values (${fx}, ${day.orgId}, true, 1)
-              on conflict (fixture_id) do update set court_stream = true`;
+    await setCourtStream(day.auth, fx, true);
     const { data } = await readCourt();
-    expect(data.court).toBeNull();
-    expect(data.code?.state).toBe("active");
+    expect(data.court, "the court's phone streams the match").toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(data.code?.state, "the printed code is still active (it pairs again once the switch is off)").toBe("active");
+  });
+
+  it("a phone paired to the match's own code holds it: the court is not named while it is present, and is again once it goes silent", async () => {
+    await fresh();
+    await ensureStreamCode(day.auth, fx);
+    await setCourtStream(day.auth, fx, true);
+    await withdrawCourtStream(day.auth, linked.id);              // no court is streaming it now, so the own code may pair
+    const held = await pairPresentPhone(fx);
+    linked = await linkCourt2();                                  // the court's link opens again, the switch still on
+    const { data } = await readCourt();
+    expect(data.court, "the own phone holds the match").toBeNull();
+    expect(data.phone, "and the panel reads that phone").toMatchObject({ present: true });
+    await sql`update fixture_stream_pairings set last_beat_at = now() - interval '10 minutes' where id = ${held.pairingId}`;
+    expect((await readCourt()).data.court, "silent past the window: released, the court is named").toEqual({ name: "Court 2", targetLabel: "Club channel" });
   });
 
   it("the court phone is the match's phone: paired and present on the court's code, so the panel's Go live has a phone to start on", async () => {
