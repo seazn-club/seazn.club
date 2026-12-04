@@ -16,6 +16,7 @@ import {
   digitRoom,
   digitsW,
   maxDigitPx,
+  minCellPx,
 } from "../digit-fit";
 import { faceOfWeight, inkGaps } from "./_digit-ink";
 
@@ -114,13 +115,13 @@ describe("maxDigitPx is the largest size that keeps 4 px of ink room above and b
 
   it("the trim is load-bearing: the same size in an UNTRIMMED line (line-height = the cell) leaves the baseline under 4 px from the cell's bottom", () => {
     let checked = 0;
-    for (const cellH of [66, 71]) {
+    for (const cellH of [31, 66, 71]) {
       const size = maxDigitPx(cellH);
       const g = inkGaps(barlowBold, size, cellH, cellH);
       expect(g.below, `cell ${cellH} at ${size} px untrimmed: the ink's bottom room`).toBeLessThan(DIGIT_GAP_MIN);
       checked++;
     }
-    expect(checked).toBe(2);
+    expect(checked).toBe(3);
   });
 
   it("digitsW holds the digits and the room: n tabular digits OF THE CELL'S WEIGHT, a whole pixel up, and the pad each side", () => {
@@ -138,5 +139,46 @@ describe("maxDigitPx is the largest size that keeps 4 px of ink room above and b
     }
     expect(checked).toBe(24);
     expect(digitsW(3, 78, 800), "the 800 cell is wider than the 700 one for the same digits").toBeGreaterThan(digitsW(3, 78, 700));
+  });
+});
+
+describe("minCellPx is the smallest cell that keeps 4 px of ink room above and below a line of digits (counted)", () => {
+  it("for every size a scorebug could set (20..80) and every weight set: the cell passes by the face's own room, and EVERY smaller cell down to a bare cap height fails", () => {
+    let checked = 0;
+    let smallerChecked = 0;
+    for (const weights of [[700], [800], [700, 800]] as const) {
+      for (let size = 20; size <= 80; size++) {
+        const cell = minCellPx(size, weights);
+        expect(room(cell, size, trimmed(cell, size), weights), `${size} px ${weights}: a ${cell} px cell keeps 4 px each side`).toBeGreaterThanOrEqual(DIGIT_GAP_MIN - EPS);
+        // Not one cell smaller passes - found by the face, not by the function under test (a cell shorter than the capitals' own height cannot hold them).
+        for (let smaller = Math.ceil((size * barlowBold.capHeight(1000)) / 1000); smaller < cell; smaller++) {
+          expect(room(smaller, size, trimmed(smaller, size), weights), `${size} px ${weights}: a ${smaller} px cell does not`).toBeLessThan(DIGIT_GAP_MIN - EPS);
+          smallerChecked++;
+        }
+        // The inverse of maxDigitPx: the size fits its own cell, and (the jitter aside) is no more than that cell's largest.
+        expect(maxDigitPx(cell, weights), `${size} px ${weights}: the cell's largest size is at least the size`).toBeGreaterThanOrEqual(size);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: 3 weight sets x 61 sizes").toBe(183);
+    expect(smallerChecked, "anti-vacuity: smaller cells were really tried").toBeGreaterThan(183);
+  });
+
+  it("the owner's 30 px line: the row is 31 in both weights, and 30 fails by less than a pixel above the ink (the demo's table, from the face)", () => {
+    expect(minCellPx(30, [700, 800])).toBe(31);
+    for (const weight of WEIGHTS) {
+      const at31 = inkGaps(faceOfWeight(String(weight)), 30, trimmed(31, 30), 31);
+      expect(Math.min(at31.above, at31.below), `w${weight} in 31`).toBeGreaterThanOrEqual(DIGIT_GAP_MIN - EPS);
+    }
+    const at30 = inkGaps(faceOfWeight("700"), 30, trimmed(30, 30), 30);
+    expect(at30.above, "30 px in a 30 px cell: short of the 4 px above the ink").toBeLessThan(DIGIT_GAP_MIN);
+    expect(DIGIT_GAP_MIN - at30.above, "...by under a pixel").toBeLessThan(1);
+    // The capitals a name is set in (700 above the baseline, nothing below) sit inside the digits' ink, so the digits' row holds the names.
+    const caps = { above: Math.floor(((31 - 0.1 * 30 - 36) / 2 + 30) + 1e-9) - (barlowBold.capHeight(1000) * 30) / 1000, below: 31 - Math.ceil(((31 - 0.1 * 30 - 36) / 2 + 30) - 1e-9) };
+    expect(Math.min(caps.above, caps.below), "a name's capitals keep 4 px in the same row").toBeGreaterThanOrEqual(DIGIT_GAP_MIN - EPS);
+  });
+
+  it("a size no cell can hold is a named refusal, never a silent number", () => {
+    expect(() => minCellPx(0)).toThrow();
   });
 });

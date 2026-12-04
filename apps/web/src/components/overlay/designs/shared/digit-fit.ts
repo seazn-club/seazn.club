@@ -70,6 +70,22 @@ export function maxDigitPx(cellH: number, weights: readonly DigitWeight[] = [700
   throw new Error(`no digit size keeps ${DIGIT_GAP_MIN} px above and below in a ${cellH} px cell`);
 }
 
+/** The smallest whole-px cell that holds a line of digits at `px` with `DIGIT_GAP_MIN` of ink room above and below in EVERY one of `weights` (the line
+ *  trimmed by `CAP_LINE_TRIM_EM`, the baseline on its worse whole pixel): the inverse of `maxDigitPx`. The compact scorebug (owner, 2026-12-04: every
+ *  text exactly 30 px) is the first caller - its ROW is this, 31 px for a 30 px line in 700 and 800 - so a row is never a number typed beside a size.
+ *  The capitals a name is set in rise 700 and sink 0, inside the digits' 713 / 11, so a cell that holds the digits holds the names too. It searches UP
+ *  from the capital-height bound (no cell under it can hold the ink), the whole-pixel snap again making the first fit the answer only because every
+ *  smaller cell was tried. */
+export function minCellPx(px: number, weights: readonly DigitWeight[] = [700]): number {
+  for (let cell = Math.ceil((px * CAP_HEIGHT_PERMILLE) / 1000) + 2 * DIGIT_GAP_MIN; cell <= 8 * px; cell++) {
+    if (weights.every((w) => {
+      const r = digitRoom(cell, px, w);
+      return r.above >= DIGIT_GAP_MIN - EPS && r.below >= DIGIT_GAP_MIN - EPS;
+    })) return cell;
+  }
+  throw new Error(`no cell holds a ${px} px digit with ${DIGIT_GAP_MIN} px above and below`);
+}
+
 /** The width a cell needs for `count` tabular digits of `weight` at `px`: their advance (a whole pixel up) and the room to each side. */
 export const digitsW = (count: number, px: number, weight: DigitWeight = 700): number =>
   Math.ceil((count * px * DIGIT_FACES[weight].advance) / 1000) + 2 * DIGIT_PAD_X;
