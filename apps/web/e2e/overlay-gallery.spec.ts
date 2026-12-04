@@ -20,6 +20,7 @@ import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../s
 import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../src/components/overlay/designs/cricket/cricket-design";
 import { FIT_FLOOR } from "../src/components/overlay/designs/cricket/fit";
 import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
+import { RESULT_RUNG_NAMES } from "../src/components/overlay/result-ladder";
 import { NAME_MAX_CHARS } from "../src/components/overlay/designs/shared/names";
 import { resultLadderBudgetMs, resultLadderLoads } from "./helpers/overlay-gallery-budget";
 
@@ -1813,17 +1814,35 @@ test.describe("the staff overlay gallery (R2007)", () => {
     // past one line in the narrowest card — the highlights give way, and the card still hides nothing. ÆÆÆÆ is the
     // face's widest four capitals (check 4d's `WIDE_CODE_PAIRS`).
     const reach = await sweep("fr", "fixture.decidedBy.settled.organiser", uiOf("fr")["fixture.decidedBy.settled.organiser"]!, { read: ["bug", "cricket"], extra: { code: "ÆÆÆÆ" } });
-    // The deepest rung each design's card reaches with the widest code. The bug's narrowest card reaches the LAST rung (yield).
-    // Cricket's Result card is the strip-wide plate (`.cx-sn-card`, 1920-wide canvas): the widest four-character code still fits
-    // its compact short sentence on one line, so its ladder stops at `compact` and `yield` is NOT reachable through this input
-    // (measured: 6 compact, 0 yield, 4c above; the `data-result-rung` ladder itself, `result-ladder.ts`, is the one authority
-    // both designs share and `result-ladder.test.ts` pins its fourth rung). So cricket is held to the deepest rung it CAN
-    // reach — a sweep that read only the full and short rungs here would be the vacuity this row exists to close.
-    const deepest = { bug: "yield", cricket: "compact" } as const;
+    // The deepest rung each design's card can reach is READ OFF THE LOADS, never typed: the deepest rung any of that design's ordinary
+    // loads (every locale x every decided sentence, above) reached, by the ladder's own declared order (`RESULT_RUNG_NAMES`). The
+    // widest-code load must reach AT LEAST that deep, so it is never a weaker probe than the sweep it sits beside; and the sweep itself
+    // must have reached `compact` (the floor, named from the same declaration), so a ladder that stopped early reds in both places.
+    //
+    // Why not a typed `yield` for the bug: this check used to type it, and CI run 47378088765 (the branch where only boardgame, carrom
+    // and generic still draw the legacy bug) measured the widest-code load at 12 cards, 12 compact, 0 yield. Its card is the one plate
+    // (`.ovl-slate-card`, 1100 wide at most, 48 px padding, in the 1180-wide region beside the scorebug: 1000 px of headline room), and
+    // by the repo's own Barlow ExtraBold metrics the widest of the 64 decided sentences, with the widest four-capital code, is 964 px at
+    // the compact size. The same load reached `yield` once in 45 cards on main, where every sport drew the bug. Cricket's plate is
+    // strip-wide and stops at `compact` the same way (measured: 6 compact, 0 yield). The ladder's fourth step is held by
+    // `result-ladder.test.ts` (`pickResultRung`), and the yield-only checks in the reader (the highlights give way, the clone of the
+    // compact rung) run wherever a load does reach it, counted on the line below.
+    const depthOf = (rungs: Record<string, number>) => RESULT_RUNG_NAMES.reduce((deepest, name, i) => ((rungs[name] ?? 0) > 0 ? i : deepest), -1);
+    const compactDepth = RESULT_RUNG_NAMES.indexOf("compact");
     for (const design of ["bug", "cricket"] as const) {
       const r = reach[design]!;
-      console.log(`[4c] ${design} last rung (fr, organiser, the widest four-character code): cards ${r.cells}, rungs ${JSON.stringify(r.rungs)}, hidden ${r.hidden.length}`);
-      expect(r.rungs[deepest[design]] ?? 0, `anti-vacuity: ${design}: its deepest reachable rung (${deepest[design]}) was reached`).toBeGreaterThan(0);
+      const sweepDepth = depthOf(totals[design].rungs);
+      const reachDepth = depthOf(r.rungs);
+      console.log(
+        `[4c] ${design} last rung (fr, organiser, the widest four-character code): cards ${r.cells}, rungs ${JSON.stringify(r.rungs)}, hidden ${r.hidden.length}; ` +
+          `deepest rung the sweep reached: ${RESULT_RUNG_NAMES[sweepDepth] ?? "none"}, the widest-code load: ${RESULT_RUNG_NAMES[reachDepth] ?? "none"}, yield cards in the sweep: ${totals[design].rungs.yield ?? 0}`,
+      );
+      expect(r.cells, `anti-vacuity: ${design}: the widest-code load drew Result cards`).toBeGreaterThan(0);
+      expect(sweepDepth, `anti-vacuity: ${design}: the sweep reached the ${RESULT_RUNG_NAMES[compactDepth]} rung at least`).toBeGreaterThanOrEqual(compactDepth);
+      expect(
+        reachDepth,
+        `anti-vacuity: ${design}: the widest-code load reached the deepest rung the sweep did (${RESULT_RUNG_NAMES[sweepDepth]}), reached ${RESULT_RUNG_NAMES[reachDepth] ?? "none"}`,
+      ).toBeGreaterThanOrEqual(sweepDepth);
       expect(r.hidden.slice(0, 25)).toEqual([]);
     }
     // The budget the timeout was derived from is the work the test did: the sentences of every locale, each locale's gs short pass, the reach load.
