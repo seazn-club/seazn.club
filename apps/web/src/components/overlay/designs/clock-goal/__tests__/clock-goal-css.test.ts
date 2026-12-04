@@ -13,8 +13,8 @@ import { designSheetPaths } from "../../__tests__/_design-sheets";
 import { FIT_FLOOR } from "../../cricket/fit";
 import { lineHeightPx } from "../../shared/__tests__/_digit-ink";
 import { CLOCK_GOAL_RULES, pxOf, valueOf } from "./_clock-goal-css";
+import { TEXT_FLOOR_PX, exceptionOf, floorViolation } from "../../../__tests__/_text-floor"; // spec 2026-10-15 §4.5 (D9): no overlay text below 30 px at 1920x1080 - bar ONE named exception (owner ruling 2026-12-04: the lockup's PRESENTED BY label, exactly 20)
 
-const TEXT_FLOOR_PX = 30; // spec 2026-10-15 §4.5 (D9): no overlay text below 30 px at 1920x1080 (overlay-gallery.spec.ts:69)
 
 /** [the selector whose size is the FIT form, the selector that declares the one-line ellipsis box]. */
 const FITTED: readonly (readonly [string, string])[] = [
@@ -30,6 +30,7 @@ describe("the 30 px text floor (D9) over the design's own sheet", () => {
     const unparsed: string[] = [];
     let checked = 0;
     let fitChecked = 0;
+    let excepted = 0;
     for (const rule of CLOCK_GOAL_RULES) {
       const shorthand = declaredValue(rule, "font");
       if (shorthand !== undefined) unparsed.push(`${rule.selector} { font: ${shorthand} } - unparsed font-size form`);
@@ -46,9 +47,12 @@ describe("the 30 px text floor (D9) over the design's own sheet", () => {
       }
       if (fit) fitChecked++;
       const shown = plain ? Number(plain[1]) : Number(fit![1]) * FIT_FLOOR;
-      if (shown < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size} -> ${shown}`);
+      const wrong = floorViolation(rule.selector, shown);
+      if (wrong !== undefined) below.push(`${wrong} <- ${size}`);
+      if (exceptionOf(rule.selector) !== undefined) excepted++;
     }
-    console.log(`clock-goal.css font-size declarations checked: ${checked}, of them FIT (held at base x ${FIT_FLOOR}): ${fitChecked}`);
+    console.log(`clock-goal.css font-size declarations checked: ${checked}, of them FIT (held at base x ${FIT_FLOOR}): ${fitChecked}, held to the one exception instead of the floor: ${excepted}`);
+    expect(excepted, "anti-vacuity: the sheet declares the exception's rule once, so the exception is exercised").toBe(1);
     expect(fitChecked, "anti-vacuity: every fitted selector's declaration was read at its floor").toBeGreaterThanOrEqual(FITTED.length);
     // G4b added the break card, tracker, timers, match tag and title banner: 12 sizes grew to 31 (measured). A floor, so a later trim of
     // an unused rule does not red this; a sheet that lost its new sections (the scan reading a stale file) does.
@@ -58,9 +62,11 @@ describe("the 30 px text floor (D9) over the design's own sheet", () => {
   });
 
   it("every selector the lockup and clock cell restyle is read (the floor reaches the borrowed .ovl- words too)", () => {
-    for (const selector of [".cg-lockup-slot .ovl-lockup-label", ".cg-lockup-slot .ovl-lockup-mono", ".cg-lockup-slot .ovl-lockup-name", ".cg-clock small"]) {
+    for (const selector of [".cg-lockup-slot .ovl-lockup-mono", ".cg-lockup-slot .ovl-lockup-name", ".cg-clock small"]) {
       expect(pxOf(selector, "font-size"), selector).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
     }
+    // ...and the lockup's label is the ONE exception: exactly 20 (owner ruling 2026-12-04), neither the floor nor anything near it.
+    expect(floorViolation(".cg-lockup-slot .ovl-lockup-label", pxOf(".cg-lockup-slot .ovl-lockup-label", "font-size"))).toBeUndefined();
   });
 
   // G4b: the floor reaches every NEW text selector by name — no exemptions (D9). The smallest text each new item draws.

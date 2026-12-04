@@ -20,6 +20,8 @@ import { designFor } from "../designs";
 import { findAll, findByClass, type Found } from "../designs/shared/__tests__/_shown-text";
 import { msgOf } from "../designs/clock-goal/__tests__/_group1-frames";
 import { cascadeWinner, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
+import { barlowExtraBold, barlowSemiBold } from "../designs/clock-goal/__tests__/_font-measure";
+import { FLOOR_EXCEPTIONS, floorViolation } from "./_text-floor";
 import { GALLERY_SPONSOR_CARDS } from "../gallery-matrix";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { createElement } from "react";
@@ -227,9 +229,10 @@ interface Look {
   beforeDisplay: string | undefined;
   beforeHeight: string | undefined;
   beforeBackground: string | undefined;
-  label: { color: string | undefined; weight: string | undefined };
-  name: { color: string | undefined; weight: string | undefined };
-  mono: { background: string | undefined; color: string | undefined };
+  alignItems: string | undefined;
+  label: { color: string | undefined; weight: string | undefined; size: string | undefined; lineHeight: string | undefined; alignSelf: string | undefined };
+  name: { color: string | undefined; weight: string | undefined; size: string | undefined; lineHeight: string | undefined; alignSelf: string | undefined };
+  mono: { background: string | undefined; color: string | undefined; size: string | undefined };
 }
 
 /** What `sport`'s own design draws for the title lockup, resolved through the page's cascade. */
@@ -253,9 +256,10 @@ function lookOf(sport: SportKey): Look {
     beforeDisplay: effective(BEFORE_RULES, chain, "display"),
     beforeHeight: effective(BEFORE_RULES, chain, "height"),
     beforeBackground: effective(BEFORE_RULES, chain, "background"),
-    label: { color: effective(PAGE_RULES, label, "color"), weight: effective(PAGE_RULES, label, "font-weight") },
-    name: { color: effective(PAGE_RULES, name, "color"), weight: effective(PAGE_RULES, name, "font-weight") },
-    mono: { background: effective(PAGE_RULES, mono, "background"), color: effective(PAGE_RULES, mono, "color") },
+    alignItems: effective(PAGE_RULES, chain, "align-items"),
+    label: { color: effective(PAGE_RULES, label, "color"), weight: effective(PAGE_RULES, label, "font-weight"), size: effective(PAGE_RULES, label, "font-size"), lineHeight: effective(PAGE_RULES, label, "line-height"), alignSelf: effective(PAGE_RULES, label, "align-self") },
+    name: { color: effective(PAGE_RULES, name, "color"), weight: effective(PAGE_RULES, name, "font-weight"), size: effective(PAGE_RULES, name, "font-size"), lineHeight: effective(PAGE_RULES, name, "line-height"), alignSelf: effective(PAGE_RULES, name, "align-self") },
+    mono: { background: effective(PAGE_RULES, mono, "background"), color: effective(PAGE_RULES, mono, "color"), size: effective(PAGE_RULES, mono, "font-size") },
   };
 }
 
@@ -374,6 +378,53 @@ describe("the effective lockup of EVERY sport's design clears the bars on EVERY 
       expect(ink).toBeLessThanOrEqual(0.1 + 1e-9);
       checked++;
     }
+    expect(checked, "anti-vacuity").toBe(11);
+  });
+
+  it("sizes, cascade-resolved for every design: the label is exactly 20 px (the one exception, owner ruling 2026-12-04), the name and the monogram letter are the sizes they were (counted)", () => {
+    // The owner's numbers, typed here: the label 20 everywhere; the name 30 (cricket: its 26.4 base, FIT-scaled); the monogram letter 30 (cricket 18).
+    expect(FLOOR_EXCEPTIONS.map((e) => e.selector), "the one exception is the label").toEqual([".ovl-lockup-label"]);
+    let checked = 0;
+    for (const { sport, look } of looks()) {
+      const cricket = sport === "cricket";
+      expect(look.label.size, `${sport}: the label is a plain 20px (a FIT or calc size could press it below)`).toBe("20px");
+      expect(floorViolation(".ovl-lockup-label", Number.parseFloat(look.label.size!)), `${sport}: the exception holds the label to exactly 20`).toBeUndefined();
+      expect(look.name.size, `${sport}: the name`).toBe(cricket ? "calc(26.4px * var(--cx-fit, 1))" : "30px");
+      expect(look.mono.size, `${sport}: the monogram letter`).toBe(cricket ? "18px" : "30px");
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(11);
+  });
+
+  it("the label sits centred beside the name and the monogram block: the strip centres its children, nothing sets the label apart, and its cap centre is within 1 px of the name's (the face's own metrics; counted)", () => {
+    // Where a text's caps centre sits against its own line box's centre, the way Blink lays a line (ascent/descent rounded, the slack split evenly), px below the centre.
+    const capCentreBelowBoxCentre = (face: typeof barlowSemiBold, size: number, lineHeight: number): number => {
+      const ascent = Math.round(face.ascent(size));
+      const descent = Math.round(face.descent(size));
+      const baseline = (lineHeight - (ascent + descent)) / 2 + ascent;
+      return baseline - face.capHeight(size) / 2 - lineHeight / 2;
+    };
+    let checked = 0;
+    for (const { sport, look } of looks()) {
+      expect(look.alignItems, `${sport}: the strip centres its children`).toBe("center");
+      expect(look.label.alignSelf, `${sport}: nothing sets the label apart`).toBeUndefined();
+      expect(look.name.alignSelf, `${sport}: nothing sets the name apart`).toBeUndefined();
+      const labelH = Number.parseFloat(look.label.lineHeight ?? "NaN") * Number.parseFloat(look.label.size!);
+      const nameBase = look.name.size!.startsWith("calc") ? Number(/calc\((\d+(?:\.\d+)?)px/.exec(look.name.size!)![1]) : Number.parseFloat(look.name.size!);
+      const nameH = Number.parseFloat(look.name.lineHeight ?? "NaN") * nameBase;
+      expect(Number.isFinite(labelH) && Number.isFinite(nameH), `${sport}: the line heights are ratios the check reads`).toBe(true);
+      const label = capCentreBelowBoxCentre(barlowSemiBold, 20, labelH);
+      const name = capCentreBelowBoxCentre(barlowSemiBold, nameBase, nameH);
+      // The monogram's letter is 800 weight in a block as tall as the strip's content (the logo's height): both boxes are centred, and the letter sits as the name does.
+      expect(Math.abs(label - name), `${sport}: the label's caps centre ${label.toFixed(2)} px below its box centre, the name's ${name.toFixed(2)}`).toBeLessThanOrEqual(1);
+      checked++;
+    }
+    // The control: the same arithmetic tells a label that is NOT centred. Top-aligned in the 36 px row the name's line makes, the 24 px label box has its centre 6 px
+    // above the row's, so its caps would stand ~6 px above the name's - far outside the 1 px the check allows.
+    const centredLabel = capCentreBelowBoxCentre(barlowSemiBold, 20, 24);
+    const topAlignedLabel = centredLabel - (36 - 24) / 2;
+    expect(Math.abs(topAlignedLabel - capCentreBelowBoxCentre(barlowSemiBold, 30, 36)), "premise: the check can see a top-aligned label").toBeGreaterThan(4);
+    expect(barlowExtraBold.capHeight(30), "premise: the faces are read").toBeGreaterThan(0);
     expect(checked, "anti-vacuity").toBe(11);
   });
 

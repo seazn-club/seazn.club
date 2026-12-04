@@ -299,9 +299,9 @@
 .cx-lockup .ovl-lockup::before {
   display: none;
 }
-/* PRESENTED BY is a D9 exemption pinned at the mock's 21.6px: it never shrinks with the name beside it (T6a review m1). */
+/* PRESENTED BY is 20px, a plain size (owner ruling 2026-12-04: the one exemption from the 30px floor, in every design): it never shrinks with the name beside it (T6a review m1). */
 .cx-lockup .ovl-lockup-label {
-  font-size: 21.6px;
+  font-size: 20px;
   letter-spacing: 2.4px;
 }
 .cx-lockup .ovl-lockup-logo,

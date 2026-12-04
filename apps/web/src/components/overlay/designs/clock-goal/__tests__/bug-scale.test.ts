@@ -13,6 +13,8 @@ import { DIVIDER_PX, ROW_PX, RULE_PX, STRIP_PX, TEXT_PX } from "../../shared/com
 import { GAP_SKEW_MAX, faceOfWeight, inkGaps, lineHeightPx } from "../../shared/__tests__/_digit-ink";
 import { barlowBold } from "./_font-measure";
 import { pxOf, valueOf } from "./_clock-goal-css";
+import { floorViolation } from "../../../__tests__/_text-floor";
+
 
 const TEXT_FLOOR_PX = 30; // spec 2026-10-15 4.5 (D9) and the owner's ruling 2026-12-04: every scorebug text exactly this
 
@@ -77,13 +79,14 @@ describe("the sheet follows the size tokens", () => {
     expect(valueOf(".cg-clock", "margin-left"), ".cg-clock margin-left").toBe("0");
   });
 
-  it("EVERY text the bug draws is exactly 30 px - the names, the scores, the reading, the period, every word the cell can show, the lockup (no Fit, no exemption; counted)", () => {
+  it("EVERY text the bug draws is exactly 30 px - the names, the scores, the reading, the period, every word the cell can show, the lockup's sponsor name (no Fit; counted) - and the lockup's PRESENTED BY label is the one named exception, exactly 20", () => {
     let checked = 0;
-    for (const selector of [".cg-code", ".cg-score", ".cg-clock b", ".cg-clock small", ".cg-clock--word b", ".cg-clock--status b", ".cg-lockup-slot .ovl-lockup-label", ".cg-lockup-slot .ovl-lockup-name"]) {
+    for (const selector of [".cg-code", ".cg-score", ".cg-clock b", ".cg-clock small", ".cg-clock--word b", ".cg-clock--status b", ".cg-lockup-slot .ovl-lockup-name"]) {
       expect(pxOf(selector, "font-size"), `${selector}: the owner's 30`).toBe(TEXT_FLOOR_PX);
       checked++;
     }
-    expect(checked, "anti-vacuity").toBe(8);
+    expect(checked, "anti-vacuity").toBe(7);
+    expect(floorViolation(".cg-lockup-slot .ovl-lockup-label", pxOf(".cg-lockup-slot .ovl-lockup-label", "font-size")), "the label: the owner's 20 (2026-12-04), exactly").toBeUndefined();
     for (const selector of [".cg-code", ".cg-score", ".cg-clock b", ".cg-clock small"]) expect(valueOf(selector, "font-size"), `${selector}: no Fit variable, a plain px`).not.toMatch(/--cx-fit/);
     expect(valueOf(".cg-code", "text-overflow"), "a name is never cut with an ellipsis").not.toBe("ellipsis");
   });

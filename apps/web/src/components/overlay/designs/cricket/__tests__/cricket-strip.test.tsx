@@ -28,6 +28,7 @@ import { CRICKET_DESIGN } from "../cricket-design";
 import { HOW_KEY } from "../moments";
 import { CricketWicket } from "@seazn/engine/sports/cricket";
 import { FIT_FLOOR, FIT_PASSES, fitScale, fitTo } from "../fit";
+import { floorViolation } from "../../../__tests__/_text-floor";
 import {
   CricketLedger,
   NAMES,
@@ -592,9 +593,11 @@ describe("FIT — every name in a fixed box", () => {
       expect(gap, `${box}: the gap scales`).toMatch(/var\(--cx-fit, 1\)/);
     }
     expect(cssValue(".cx-overs small", "letter-spacing"), "the OV suffix's spacing scales").not.toMatch(/\dpx/);
-    // T6a review m1: the lockup's PRESENTED BY label is a D9 exemption pinned at the mock's 21.6px — it never shrinks
-    // with the sponsor name it sits beside (it fell to 16.4px at the stress sponsor).
-    expect(cssValue(".cx-lockup .ovl-lockup-label", "font-size"), "the label, at the mock's size").toBe("21.6px");
+    // T6a review m1: the lockup's PRESENTED BY label is a plain px size, never a FIT size - it never shrinks with the sponsor name it sits beside (it fell to
+    // 16.4px at the stress sponsor). Its size is the owner's ruling 2026-12-04: exactly 20 px, in every design (it was the mock's 21.6), the one named
+    // exception to the 30 px floor (`overlay/__tests__/_text-floor.ts`); the FIT list above holds only the NAME of the lockup, so the label cannot be pressed below 20.
+    expect(cssValue(".cx-lockup .ovl-lockup-label", "font-size"), "the label: the owner's 20, a plain px").toBe("20px");
+    expect(floorViolation(".cx-lockup .ovl-lockup-label", Number.parseFloat(cssValue(".cx-lockup .ovl-lockup-label", "font-size")!))).toBeUndefined();
     let checked = 0;
     for (const selector of fitted.keys()) {
       const size = cssValue(selector, "font-size");

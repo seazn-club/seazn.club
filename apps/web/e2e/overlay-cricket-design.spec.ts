@@ -665,14 +665,14 @@ test("I7 (control) — reduced motion on FOUR and SIX: the banner, word and hidd
 // m1 — the lockup label never shrinks
 test("m1 — the title lockup's PRESENTED BY label keeps its declared size while the sponsor's name shrinks", async ({ page }) => {
   await open(page);
-  // The declared size, read off the design's own rule: its first px value (`21.6px`, or the base inside a `calc(...)`).
+  // The declared size, read off the design's own rule: its first px value (`20px`, or the base inside a `calc(...)`).
   const css = readFileSync(join(WEB_ROOT, "src/components/overlay/designs/cricket/cricket.css"), "utf8");
   const rule = /\.cx-lockup \.ovl-lockup-label\s*\{([^}]*)\}/.exec(css);
   expect(rule, "the design declares a rule for the lockup label").not.toBeNull();
   const declared = Number.parseFloat(/font-size:[^;]*?([\d.]+)px/.exec(rule![1]!)?.[1] ?? "NaN");
   expect(declared, "the rule declares a px size").toBeGreaterThan(0);
-  const MOCK_LABEL_PX = 21.6; // mock v4 `.pres` label (18 × 1.2), the size T6b's D9 exemption pins
-  expect(declared, "the declared size is the mock's").toBeCloseTo(MOCK_LABEL_PX, 2);
+  const LABEL_PX = 20; // owner ruling 2026-12-04: the PRESENTED BY label is 20 px in every sport (the one exemption from the 30 px floor; it was the mock's 21.6)
+  expect(declared, "the declared size is the owner's 20").toBeCloseTo(LABEL_PX, 2);
 
   const { frame } = firstInnings();
   // Every gallery sponsor, plus a made-up short one as the control: even the gallery's 29-character gold name needs FIT here.

@@ -46,8 +46,8 @@ import { NAME_MAX_CHARS } from "../../shared/names";
 import { setDesign } from "../set-design";
 import { SET_CSS_PATH, SET_CSS_TEXT, SET_RULES, pxOf, tokenPx, valueOf } from "./_set-css";
 import { AWAY, HOME, SET_SPORTS, SIDES, msgOf, point, points, setFrame, startedLedger, uiMsgOf, winMatch, winSet } from "./_set-frames";
+import { TEXT_FLOOR_PX, exceptionOf, floorViolation } from "../../../__tests__/_text-floor"; // spec 2026-10-15 4.5 (D9): no overlay text below 30 px at 1920x1080 - bar ONE named exception (owner ruling 2026-12-04: the lockup's PRESENTED BY label, exactly 20)
 
-const TEXT_FLOOR_PX = 30; // spec 2026-10-15 4.5 (D9): no overlay text below 30 px at 1920x1080 (overlay-gallery.spec.ts)
 const LOCALES = ["en", "es", "fr", "nl"] as const;
 const px = (selector: string, prop: string): number => pxOf(selector, prop);
 const spacingOf = (selector: string): number => {
@@ -63,11 +63,12 @@ function widthIn(selector: string, text: string): number {
   return face.width(shown, px(selector, "font-size"), spacingOf(selector));
 }
 
-describe("the 30 px text floor (D9), no exemptions", () => {
+describe("the 30 px text floor (D9), one named exception (the lockup's label, 20 px, owner ruling 2026-12-04)", () => {
   it("every font-size the sheet declares is px >= the floor, in a form the scan can read (count reported)", () => {
     const below: string[] = [];
     const unparsed: string[] = [];
     let checked = 0;
+    let excepted = 0;
     for (const rule of SET_RULES) {
       if (declaredValue(rule, "font") !== undefined) unparsed.push(`${rule.selector} { font } - unparsed font-size form`);
       const size = declaredValue(rule, "font-size");
@@ -81,9 +82,12 @@ describe("the 30 px text floor (D9), no exemptions", () => {
       }
       // A FIT size is shrunk to at most `FIT_FLOOR` (75 %, R23): the SHRUNK size is the one held to the floor.
       const shown = m !== null ? Number(m[1]) : Number(fit![1]) * FIT_FLOOR;
-      if (shown < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size} -> ${shown}`);
+      const wrong = floorViolation(rule.selector, shown);
+      if (wrong !== undefined) below.push(`${wrong} <- ${size}`);
+      if (exceptionOf(rule.selector) !== undefined) excepted++;
     }
-    console.log(`set.css font-size declarations checked: ${checked}`);
+    console.log(`set.css font-size declarations checked: ${checked}, held to the one exception instead of the floor: ${excepted}`);
+    expect(excepted, "anti-vacuity: the sheet declares the exception's rule once, so the exception is exercised").toBe(1);
     expect(checked, "anti-vacuity: the sheet declares its sizes").toBeGreaterThanOrEqual(15);
     expect(unparsed).toEqual([]);
     expect(below, `rules below ${TEXT_FLOOR_PX}px`).toEqual([]);
@@ -106,8 +110,12 @@ describe("the 30 px text floor (D9), no exemptions", () => {
       ".st-lockup-slot .ovl-lockup-mono",
       ".st-lockup-slot .ovl-lockup-name",
     ];
-    for (const s of selectors) expect(px(s, "font-size"), s).toBeGreaterThanOrEqual(selectorShrunkFloor(s));
+    for (const s of selectors) {
+      if (exceptionOf(s) !== undefined) expect(floorViolation(s, px(s, "font-size")), `${s}: the owner's exception is exactly 20`).toBeUndefined();
+      else expect(px(s, "font-size"), s).toBeGreaterThanOrEqual(selectorShrunkFloor(s));
+    }
     expect(selectors.length).toBe(14);
+    expect(selectors.filter((s) => exceptionOf(s) !== undefined), "exactly one of the named selectors is the exception").toEqual([".st-lockup-slot .ovl-lockup-label"]);
   });
 });
 /** A FIT selector's shrunk floor: its unshrunk size x FIT_FLOOR must stay at the floor; a plain selector's own size must. */
