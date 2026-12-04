@@ -38,7 +38,12 @@ function roster(...spec: string[]): StandingsPerson[] {
 }
 
 let seq = 0;
-/** One court of a round: `home` and `away` are the two pairs (person ids), `score` the pairs' recorded points. */
+/** The winner a decided generic match's fold names: the higher score; level (or no score) names none (T3). */
+const winnerOf = ([h, a]: readonly [number | null, number | null]): "home" | "away" | null =>
+  h === null || a === null || h === a ? null : h > a ? "home" : "away";
+
+/** One court of a round: `home` and `away` are the two pairs (person ids), `score` the pairs' recorded points; its winner is the
+ *  higher score unless `extra.winner` says otherwise (a sport PR A reads no points for, an organiser's settle). */
 function court(
   round: number,
   home: Seat,
@@ -58,6 +63,7 @@ function court(
     away: { entrant_id: `pair-a${seq}`, persons: away, score: score[1] },
     forfeit_by: null,
     absent: [],
+    winner: winnerOf(score),
     ...extra,
   };
 }
@@ -354,6 +360,33 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
     expect([ann.points, ann.games, ann.byes, ann.credit, ann.total]).toEqual([21, 4, 1, 5.3, 26.3]);
   });
 
+  it("RB7-L4a the rounded credit is the ranked one: two exact totals inside one tenth share it, and the diff orders them", () => {
+    // OWNER 328: shown AND ranked to one decimal. Eve joined one minute after round 1 was drawn (round 1 missed, B7).
+    // r1 (Eve not yet in): Ann, Bob 4–1 Cat, Dan;  r2 (Dan sits): Ann, Cat 4–6 Bob, Eve;  r3 (Cat sits): Ann, Eve 5–3 Bob, Dan;
+    // r4 (Ann sits): Bob, Cat 6–5 Dan, Eve;  r5 (Eve sits): Ann, Dan 4–1 Bob, Cat.
+    // Ann: 4+4+5+4 = 17 / 1+6+3+1 = 11, +6, won 3 (r1, r3, r5), 4 games, 1 bye ⇒ 17/4 = 4.25 ⇒ 4.3 ⇒ 21.3 (exact 21.25).
+    // Eve: 6+5+5 = 16 / 4+3+6 = 13, +3, won 2 (r2, r3), 3 games, 1 bye (r5) ⇒ 16/3 = 5.333 ⇒ 5.3 ⇒ 21.3 (exact 21.333…).
+    // Exact, Eve (21.333) is above Ann (21.25); on the shown, ranked 21.3 they are level and Ann's +6 beats Eve's +3.
+    // Bob: 4+6+3+6+1 = 20 / 1+4+5+5+4 = 19, +1, won 3 (r1, r2, r4), 5 games, no bye ⇒ 20.
+    // Dan: 1+3+5+4 = 13 / 4+5+6+1 = 16, −3, won 1 (r5), 4 games, 1 bye (r2) ⇒ 13/4 = 3.25 ⇒ 3.3 ⇒ 16.3.
+    // Cat: 1+4+6+1 = 12 / 4+6+5+4 = 19, −7, won 1 (r4), 4 games, 1 bye (r3) ⇒ 12/4 = 3 ⇒ 15.
+    const persons = five().map((p) => (p.person_id === "e" ? { ...p, joined_at: drawnAt(1, 1) } : p));
+    const fixtures = [
+      court(1, ["a", "b"], ["c", "d"], [4, 1]),
+      court(2, ["a", "c"], ["b", "e"], [4, 6]),
+      court(3, ["a", "e"], ["b", "d"], [5, 3]),
+      court(4, ["b", "c"], ["d", "e"], [6, 5]),
+      court(5, ["a", "d"], ["b", "c"], [4, 1]),
+    ];
+    expect(flat(americanoStandings(persons, fixtures, AVERAGE))).toEqual<Tuple[]>([
+      ["Ann", 1, false, 17, 4.3, 21.3, 6, 3, 4, 1, 0],
+      ["Eve", 2, false, 16, 5.3, 21.3, 3, 2, 3, 1, 0],
+      ["Bob", 3, false, 20, 0, 20, 1, 3, 5, 0, 0],
+      ["Dan", 4, false, 13, 3.3, 16.3, -3, 1, 4, 1, 0],
+      ["Cat", 5, false, 12, 3, 15, -7, 1, 4, 1, 0],
+    ]);
+  });
+
   it("RB7-B7 a person who joined after round 2 was drawn has no bye in rounds 1–2", () => {
     // Fay's entrant was created one minute after round 2 was drawn. r1: Ann, Bob 21–15 Cat, Dan (Eve sits); r2: Ann, Cat 21–15 Bob, Eve
     // (Dan sits); r3 (six now, one court, Ann and Bob sit): Cat, Fay 21–15 Dan, Eve.
@@ -390,6 +423,29 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
     ];
     const eve = byName(americanoStandings(persons, fixtures, AVERAGE)).get("Eve")!;
     expect([eve.points, eve.diff, eve.won, eve.games, eve.byes, eve.credits, eve.credit, eve.total]).toEqual([30, -33, 0, 3, 1, 0, 10, 40]);
+  });
+
+  it("RB7-B7 boundaries: a round is drawn at its earliest court; joined at the draw instant is in the field, left at it is not (F13)", () => {
+    // Round 1 seats eight on two courts created three minutes apart (10:05 and 10:08); the round was drawn at 10:05, its earliest.
+    // Ivy joined at 10:06 — after the draw, before the second court: missed, not sat (B7) ⇒ 0 byes.
+    // Jo joined at 10:05 exactly — the same instant (one transaction) as the draw: the plan's created_at ≤ draw ⇒ in the field ⇒ 1 bye.
+    // Kit left at 10:05 exactly — gone when the draw read the field (in the field ⇔ joined ≤ draw < left) ⇒ 0 byes.
+    const persons = [
+      ...roster("a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eda", "f:Fox", "g:Gil", "h:Hap"),
+      { person_id: "i", name: "Ivy", active: true, joined_at: drawnAt(1, 1), left_at: null },
+      { person_id: "j", name: "Jo", active: true, joined_at: drawnAt(1), left_at: null },
+      { person_id: "k", name: "Kit", active: false, joined_at: EARLY, left_at: drawnAt(1) },
+    ];
+    const fixtures = [
+      court(1, ["a", "b"], ["c", "d"], [21, 15]),
+      { ...court(1, ["e", "f"], ["g", "h"], [21, 15]), created_at: drawnAt(1, 3) },
+    ];
+    const rows = byName(americanoStandings(persons, fixtures, AVERAGE));
+    expect(["Ivy", "Jo", "Kit"].map((n) => [n, rows.get(n)!.byes])).toEqual([
+      ["Ivy", 0],
+      ["Jo", 1],
+      ["Kit", 0],
+    ]);
   });
 
   it("RB7-B10 a credit is not a game in the average", () => {
@@ -510,48 +566,79 @@ describe("roundIsTerminal — the one terminal set", () => {
 describe("americanoStandings — assumptions are guards", () => {
   const four = () => roster("a:Ann", "b:Bob", "c:Cat", "d:Dan");
   const base = () => court(1, ["a", "b"], ["c", "d"], [21, 15]);
-  const cases: { name: string; persons?: StandingsPerson[]; fixture: () => StandingsFixture; settings?: AmericanoSettings; message: RegExp }[] = [
-    { name: "a seated person who is not on the roster", fixture: () => court(1, ["a", "b"], ["c", "x"], [21, 15]), message: /not on the roster/ },
-    { name: "a person listed twice on the roster", persons: [...roster("a:Ann", "b:Bob", "c:Cat", "d:Dan"), ...roster("a:Ann")], fixture: base, message: /twice/ },
-    { name: "expunged at a status other than abandoned", fixture: () => ({ ...base(), expunged: true }), message: /expunged/ },
-    { name: "a walkover side on a status that holds none", fixture: () => ({ ...base(), forfeit_by: base().home.entrant_id }), message: /walkover/ },
-    { name: "a walkover by a side that is not in the fixture", fixture: () => ({ ...walkover(1, ["a", "b"], ["c", "d"], "home"), forfeit_by: "pair-x" }), message: /side/ },
-    { name: "an absentee not seated on the forfeiting side", fixture: () => walkover(1, ["a", "b"], ["c", "d"], "home", ["c"]), message: /absent/ },
-    { name: "absence rows without a standing walkover", fixture: () => ({ ...base(), absent: ["a"] }), message: /absent/ },
-    { name: "a forfeited fixture that names no side", fixture: () => court(1, ["a", "b"], ["c", "d"], [null, null], "forfeited"), message: /side/ },
-    { name: "a counted match with one score missing", fixture: () => court(1, ["a", "b"], ["c", "d"], [21, null]), message: /score/ },
-    { name: "a counted score that is not a whole number of points", fixture: () => court(1, ["a", "b"], ["c", "d"], [21.5, 15]), message: /score/ },
-    { name: "a negative counted score", fixture: () => court(1, ["a", "b"], ["c", "d"], [-1, 15]), message: /score/ },
+  // Every message is matched by its own words, so no guard's case is satisfied by a neighbour's message (one guard masking another).
+  const cases: { name: string; persons?: StandingsPerson[]; fixtures: () => StandingsFixture[]; settings?: AmericanoSettings; message: RegExp }[] = [
+    { name: "a seated person who is not on the roster", fixtures: () => [court(1, ["a", "b"], ["c", "x"], [21, 15])], message: /seated person x is not on the roster/ },
+    { name: "a person listed twice on the roster", persons: [...four(), ...roster("a:Ann")], fixtures: () => [base()], message: /person a is on the roster twice/ },
+    { name: "expunged at a status other than abandoned", fixtures: () => [{ ...base(), expunged: true }], message: /expunged is a withdrawal's abandon/ },
+    { name: "a walkover side on a status that holds none", fixtures: () => [{ ...base(), forfeit_by: "both" }], message: /a walkover side on a status that holds no walkover/ },
+    { name: "a walkover by a side that is not in the fixture", fixtures: () => [{ ...walkover(1, ["a", "b"], ["c", "d"], "home"), forfeit_by: "pair-x" }], message: /side "pair-x" is neither pair/ },
+    { name: "an absentee not seated on the forfeiting side", fixtures: () => [walkover(1, ["a", "b"], ["c", "d"], "home", ["c"])], message: /absent person c is not seated on the forfeiting side/ },
+    { name: "absence rows without a standing walkover", fixtures: () => [{ ...base(), absent: ["a"] }], message: /absent persons with no standing walkover/ },
+    { name: "a forfeited fixture that names no side", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [null, null], "forfeited")], message: /a forfeited fixture names no side/ },
+    { name: "a counted match with one score missing", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [21, null])], message: /one side's score missing/ },
+    { name: "a counted score that is not a whole number of points", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [21.5, 15])], message: /recorded points 21\.5 are not a whole non-negative number/ },
+    { name: "a negative counted score", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [-1, 15])], message: /recorded points -1 are not a whole non-negative number/ },
     {
       name: "an abandon in timed mode (RB7-O2 arrives with app PR B)",
-      fixture: () => court(1, ["a", "b"], ["c", "d"], [3, 1], "abandoned"),
+      fixtures: () => [court(1, ["a", "b"], ["c", "d"], [3, 1], "abandoned")],
       settings: { byeCredit: "average", matchLength: "timed", roundMinutes: 12 },
-      message: /RB7-O2/,
+      message: /abandon in timed mode is RB7-O2's/,
     },
-    { name: "a fixture time that is not a time", fixture: () => ({ ...base(), created_at: "yesterday" }), message: /time/ },
+    { name: "a fixture time that is not a time", fixtures: () => [{ ...base(), created_at: "yesterday" }], message: /created_at "yesterday" is not a time/ },
     {
       name: "a join time that is not a time",
       persons: four().map((p) => (p.person_id === "a" ? { ...p, joined_at: "soon" } : p)),
-      fixture: base,
-      message: /time/,
+      fixtures: () => [base()],
+      message: /joined_at "soon" is not a time/,
+    },
+    {
+      name: "a leave time that is not a time",
+      persons: four().map((p) => (p.person_id === "a" ? { ...p, active: false, left_at: "later" } : p)),
+      fixtures: () => [base()],
+      message: /left_at "later" is not a time/,
+    },
+    // G4 (fix round 1): a person merge of two individual entrants of one division can leave one person on two seats.
+    { name: "a person seated on both sides of one fixture", fixtures: () => [court(1, ["a", "b"], ["a", "d"], [21, 15])], message: /person a is seated twice in round 1/ },
+    {
+      name: "a person seated on two courts of one round",
+      persons: roster("a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eve", "f:Fay", "g:Gus"),
+      fixtures: () => [base(), court(1, ["e", "f"], ["g", "a"], [21, 15])],
+      message: /person a is seated twice in round 1/,
     },
   ];
 
   it("RB7-L3 each broken assumption throws by name instead of ranking a wrong table", () => {
     let checked = 0;
     for (const c of cases) {
-      expect(() => americanoStandings(c.persons ?? four(), [c.fixture()], c.settings ?? AVERAGE), c.name).toThrow(c.message);
+      expect(() => americanoStandings(c.persons ?? four(), c.fixtures(), c.settings ?? AVERAGE), c.name).toThrow(c.message);
       checked++;
     }
-    expect(checked).toBe(14);
+    expect(checked).toBe(17);
   });
 
-  it("RB7-L3 a counted match with no score recorded at all is a game at 0–0 (a sport whose points unit PR B reads)", () => {
-    // PR A reads `state.score` only; a non-generic sport's decided match has none. It counts as the game it was — no points, no win.
-    const rows = byName(americanoStandings(four(), [court(1, ["a", "b"], ["c", "d"], [null, null])], AVERAGE));
-    expect(["Ann", "Cat"].map((n) => [rows.get(n)!.points, rows.get(n)!.diff, rows.get(n)!.won, rows.get(n)!.games])).toEqual([
-      [0, 0, 0, 1],
-      [0, 0, 0, 1],
+  it("RB7-L3 interim (PR B flips): a decided match with no recorded score is 0–0 on points, and its decided winner still wins", () => {
+    // PR A reads `state.score` only, which a badminton, tennis, table tennis or carrom fold does not carry: the match counts as the game
+    // it was at 0–0 on points (app PR B reads the sport's points unit, spec §5.1, and flips this pin). "Matches won" reads the fold's
+    // winner, so Ann, Bob (the decided winners) have won 1 now; Cat, Dan 0. A level result (no winner) is T3's, at Time only.
+    const rows = byName(americanoStandings(four(), [court(1, ["a", "b"], ["c", "d"], [null, null], "decided", { winner: "home" })], AVERAGE));
+    expect(["Ann", "Bob", "Cat", "Dan"].map((n) => [n, rows.get(n)!.points, rows.get(n)!.diff, rows.get(n)!.won, rows.get(n)!.games])).toEqual([
+      ["Ann", 0, 0, 1, 1],
+      ["Bob", 0, 0, 1, 1],
+      ["Cat", 0, 0, 0, 1],
+      ["Dan", 0, 0, 0, 1],
+    ]);
+  });
+
+  it("RB7-L1 matches won reads the decided winner, not the larger recorded score (an organiser's settle of an abandon)", () => {
+    // A generic match abandoned at 5–7 and settled by the organiser for the home pair is decided with winner home: Ann, Bob won it,
+    // and the points stand as recorded — Ann, Bob 5 / 7 (−2), Cat, Dan 7 / 5 (+2). Order: Cat, Dan 7 above Ann, Bob 5.
+    const fixture = court(1, ["a", "b"], ["c", "d"], [5, 7], "decided", { winner: "home" });
+    expect(flat(americanoStandings(four(), [fixture], AVERAGE))).toEqual<Tuple[]>([
+      ["Cat", 1, true, 7, 0, 7, 2, 0, 1, 0, 0],
+      ["Dan", 1, true, 7, 0, 7, 2, 0, 1, 0, 0],
+      ["Ann", 3, true, 5, 0, 5, -2, 1, 1, 0, 0],
+      ["Bob", 3, true, 5, 0, 5, -2, 1, 1, 0, 0],
     ]);
   });
 });
@@ -641,5 +728,147 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
     );
     expect(sessions).toBeGreaterThanOrEqual(50);
     expect(withCounted).toBeGreaterThan(0);
+  });
+  it("RB7-B5 property: generated sessions with every off-script kind, joiners and leavers agree with test-side tallies and a place oracle", () => {
+    // Fix round 1 (m6). Each session: 4–12 players, some joining after a round was drawn or leaving after one; 1–6 rounds seating only
+    // those in the field at the draw; each court one of: decided/finalized (scored, or unscored with a winner), scheduled, in_play,
+    // needs_decision, a walkover (by a pair or both, with or without absence rows; forfeited or finalized), an abandon, an expunge,
+    // a cancelled court; the credit set to own average or nothing. Oracles, written from the rules (never from the module):
+    //  Σ byes = Σ over terminal rounds (every court in the rulebook's five) of the persons in the field at the round's draw
+    //    (joined ≤ draw < left, or active with no leave) and seated on none of its courts;
+    //  Σ credits = Σ walkovers (seated − absent: the rows, else the forfeiting pair or all four) + 4 × abandons (not expunged);
+    //  Σ games = 4 × counted; Σ won = 2 × counted with a winner; Σ diff = 0;
+    //  per row: credit = (s × p / g) to one decimal, half-up (0 with no game or credit "none"), total = points + credit;
+    //  place = 1 + rows strictly better on (total, diff, won); shared ⇔ another row ties all three; display by place then name.
+    const TERMINAL_RULEBOOK = new Set(["decided", "finalized", "forfeited", "abandoned", "cancelled"]);
+    const rng = (seed: number) => {
+      let a = seed | 0;
+      return () => {
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+    const build = (seed: number) => {
+      const r = rng(seed);
+      const int = (k: number) => Math.floor(r() * k);
+      const n = 4 + int(9);
+      const rounds = 1 + int(6);
+      const settings = r() < 0.5 ? AVERAGE : NONE;
+      const persons: StandingsPerson[] = Array.from({ length: n }, (_, i) => {
+        const late = r() < 0.2 && rounds > 1;
+        const leaves = r() < 0.2;
+        return {
+          person_id: `p${String(i).padStart(2, "0")}`,
+          name: `N${(i * 5) % n}`,
+          active: !leaves,
+          joined_at: late ? drawnAt(1 + int(rounds - 1), 1) : EARLY,
+          left_at: leaves ? drawnAt(1 + int(rounds), 2) : null,
+        };
+      });
+      const inField = (p: StandingsPerson, at: string) =>
+        Date.parse(p.joined_at) <= Date.parse(at) && (p.left_at === null ? p.active : Date.parse(at) < Date.parse(p.left_at));
+      const fixtures: StandingsFixture[] = [];
+      for (let rd = 1; rd <= rounds; rd++) {
+        const present = persons.filter((p) => inField(p, drawnAt(rd))).map((p) => p.person_id);
+        for (let i = present.length - 1; i > 0; i--) {
+          const j = int(i + 1);
+          [present[i], present[j]] = [present[j]!, present[i]!];
+        }
+        const courts = Math.floor(present.length / 4) - (r() < 0.2 ? 1 : 0);
+        for (let c = 0; c < courts; c++) {
+          const home: Seat = [present[4 * c]!, present[4 * c + 1]!];
+          const away: Seat = [present[4 * c + 2]!, present[4 * c + 3]!];
+          const kind = int(11);
+          const score: [number, number] = [int(22), int(22)];
+          if (kind <= 2) fixtures.push(court(rd, home, away, score, kind === 2 ? "finalized" : "decided"));
+          else if (kind === 3) fixtures.push(court(rd, home, away, [null, null], "decided", { winner: r() < 0.5 ? "home" : "away" }));
+          else if (kind === 4) fixtures.push(court(rd, home, away, [null, null], ["scheduled", "in_play", "needs_decision"][int(3)]!));
+          else if (kind <= 6) {
+            const by = (["home", "away", "both"] as const)[int(3)];
+            const side = by === "both" ? [...home, ...away] : by === "home" ? [...home] : [...away];
+            const absent = r() < 0.5 ? [] : side.filter(() => r() < 0.6);
+            fixtures.push(walkover(rd, home, away, by, absent, kind === 6 ? "finalized" : "forfeited"));
+          } else if (kind <= 8) fixtures.push(court(rd, home, away, score, "abandoned", { expunged: kind === 8 }));
+          else fixtures.push(court(rd, home, away, [null, null], "cancelled"));
+        }
+      }
+      return { persons, fixtures, settings };
+    };
+
+    let sessions = 0;
+    const reached = { byes: 0, credits: 0, creditValue: 0, shared: 0, joinOrLeave: 0 };
+    fc.assert(
+      fc.property(fc.integer(), (seed) => {
+        const { persons, fixtures, settings } = build(seed);
+        const rows = americanoStandings(persons, fixtures, settings);
+        expect(rows).toHaveLength(persons.length);
+        expect(new Set(rows.map((x) => x.person_id))).toEqual(new Set(persons.map((p) => p.person_id)));
+
+        // Σ byes, round by round
+        let byes = 0;
+        for (const rd of new Set(fixtures.map((f) => f.round_no))) {
+          const inRound = fixtures.filter((f) => f.round_no === rd);
+          if (!inRound.every((f) => TERMINAL_RULEBOOK.has(f.status))) continue;
+          const draw = Math.min(...inRound.map((f) => Date.parse(f.created_at)));
+          const seated = new Set(inRound.flatMap((f) => [...f.home.persons, ...f.away.persons]));
+          byes += persons.filter(
+            (p) =>
+              !seated.has(p.person_id) &&
+              Date.parse(p.joined_at) <= draw &&
+              (p.left_at === null ? p.active : draw < Date.parse(p.left_at)),
+          ).length;
+        }
+        expect(rows.reduce((s, x) => s + x.byes, 0), "Σ byes").toBe(byes);
+
+        // Σ credits, Σ games, Σ won, Σ diff
+        let credits = 0;
+        let counted = 0;
+        let withWinner = 0;
+        for (const f of fixtures) {
+          if (f.expunged) continue;
+          if (f.forfeit_by !== null) credits += 4 - (f.absent.length > 0 ? f.absent.length : f.forfeit_by === "both" ? 4 : 2);
+          else if (f.status === "abandoned") credits += 4;
+          else if (f.status === "decided" || f.status === "finalized") {
+            counted++;
+            if (f.winner !== null) withWinner++;
+          }
+        }
+        expect(rows.reduce((s, x) => s + x.credits, 0), "Σ credits").toBe(credits);
+        expect(rows.reduce((s, x) => s + x.games, 0), "Σ games").toBe(4 * counted);
+        expect(rows.reduce((s, x) => s + x.won, 0), "Σ won").toBe(2 * withWinner);
+        expect(rows.reduce((s, x) => s + x.diff, 0), "Σ diff").toBe(0);
+
+        // per row: the credit and the total
+        for (const x of rows) {
+          const sitOuts = x.byes + x.credits;
+          const credit = settings.byeCredit === "none" || x.games === 0 ? 0 : Math.round((10 * sitOuts * x.points) / x.games) / 10;
+          expect([x.person_id, x.credit, x.total]).toEqual([x.person_id, credit, (10 * x.points + Math.round(10 * credit)) / 10]);
+        }
+
+        // the place oracle and the display order
+        const strictlyBetter = (a: StandingsRow, b: StandingsRow) =>
+          a.total > b.total || (a.total === b.total && (a.diff > b.diff || (a.diff === b.diff && a.won > b.won)));
+        for (const x of rows) {
+          expect(x.place, x.person_id).toBe(1 + rows.filter((y) => strictlyBetter(y, x)).length);
+          expect(x.shared, x.person_id).toBe(rows.some((y) => y !== x && !strictlyBetter(y, x) && !strictlyBetter(x, y)));
+        }
+        for (let i = 1; i < rows.length; i++) {
+          const [a, b] = [rows[i - 1]!, rows[i]!];
+          expect(a.place < b.place || (a.place === b.place && a.name.localeCompare(b.name, "en") <= 0), `${a.name} before ${b.name}`).toBe(true);
+        }
+
+        sessions++;
+        if (byes > 0) reached.byes++;
+        if (credits > 0) reached.credits++;
+        if (rows.some((x) => x.credit > 0)) reached.creditValue++;
+        if (rows.some((x) => x.shared)) reached.shared++;
+        if (persons.some((p) => p.joined_at !== EARLY || p.left_at !== null)) reached.joinOrLeave++;
+      }),
+      { numRuns: 150, seed: 20261204 },
+    );
+    expect(sessions).toBeGreaterThanOrEqual(50);
+    for (const [what, count] of Object.entries(reached)) expect(count, `sessions reaching ${what}`).toBeGreaterThan(0);
   });
 });

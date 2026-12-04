@@ -4,7 +4,8 @@
 // carry-over's seeding and the mexicano draw input all read the rows it returns, so the table and the draw cannot order players apart.
 //
 // The rules, stated once in the plan and quoted where each is applied below:
-//  - counted (L3): decided or finalized, not a walkover; both pairs' recorded points count.
+//  - counted (L3): decided or finalized, not a walkover; both pairs' recorded points count, and the decided winner's pair wins a
+//    match (a level result: neither, T3). A sport whose points PR A cannot read yet scores 0–0 meanwhile (interim, PR B).
 //  - off-script, per seated person (O1, O3, B10, E15): a walkover — the persons its absence rows name, or with none the forfeiting pair
 //    (all four for "both"), get nothing, the rest one credit; an ordinary abandon (game-out) — all four one credit; cancelled — nobody;
 //    expunged — nobody, not counted.
@@ -16,7 +17,7 @@
 //    No head-to-head.
 import type { AmericanoSettings } from "./americano-settings";
 import { engineFixtureStatus } from "./fixture-engine-status";
-import { PAIR_ROUND_TERMINAL_STATUSES } from "./fixture-status";
+import { PAIR_ROUND_TERMINAL_STATUSES, type FixtureStatusValue } from "./fixture-status";
 
 export interface StandingsSide {
   entrant_id: string;
@@ -37,6 +38,10 @@ export interface StandingsFixture {
   forfeit_by: string | null;
   /** The standing walkover's absence rows (`standingAbsences`, Task 7); empty when none are recorded. */
   absent: readonly string[];
+  /** Fix round 1 (m2): the decided result's winning side, from the engine's fold (`fixtures.outcome`) — what "matches won" reads, so a
+   *  sport whose points PR A cannot read yet (score null) still credits its winner, and an organiser-settled abandon credits the side
+   *  the settle named. Null for a level result (T3: at Time). Read only on a counted fixture. */
+  winner: "home" | "away" | null;
 }
 
 export interface StandingsPerson {
@@ -75,6 +80,12 @@ export const TIE_LINE_KEY = "americano.tieLine";
 
 const TERMINAL: ReadonlySet<string> = new Set(PAIR_ROUND_TERMINAL_STATUSES);
 
+/** Fix round 1 (m7): the statuses a standing walkover sits on — forfeited, or finalized after it (Task 7). THE one list: the absence
+ *  reader (`standingAbsences`, server/usecases/americano-off-script.ts) filters its SQL on it, and this function reads a walkover's
+ *  side and rows only on it, so the reader and the table can never disagree about when an absence counts. */
+export const ABSENCE_READ_STATUSES: readonly FixtureStatusValue[] = ["forfeited", "finalized"];
+const ABSENCE_READ: ReadonlySet<string> = new Set(ABSENCE_READ_STATUSES);
+
 /** Every fixture of `round` is in the one terminal set (`PAIR_ROUND_TERMINAL_STATUSES`). Empty case first: a round with no fixture was
  *  never drawn, so it is not finished — a vacuous "all terminal" would offer a door on nothing. */
 export function roundIsTerminal(fixtures: readonly Pick<StandingsFixture, "round_no" | "status">[], round: number): boolean {
@@ -104,7 +115,7 @@ function readingOf(f: StandingsFixture, settings: AmericanoSettings): Reading {
   }
   if (f.forfeit_by !== null) {
     // A walkover stands on a forfeited fixture, or on one finalized after it (Task 7: absences count while forfeited OR finalized).
-    if (!(engineFixtureStatus(f.status) === "walkover" || f.status === "finalized")) refuse(f, "a walkover side on a status that holds no walkover");
+    if (!ABSENCE_READ.has(f.status)) refuse(f, "a walkover side on a status that holds no walkover");
     const both = f.forfeit_by === "both";
     const forfeiting = both ? seated : f.forfeit_by === f.home.entrant_id ? f.home.persons : f.forfeit_by === f.away.entrant_id ? f.away.persons : null;
     if (forfeiting === null) refuse(f, `the walkover's side "${f.forfeit_by}" is neither pair of the fixture`);
@@ -133,13 +144,14 @@ function readingOf(f: StandingsFixture, settings: AmericanoSettings): Reading {
 }
 
 /** A counted side's points: a whole, non-negative number. Both missing is a match whose sport's points unit PR A does not read yet
- *  (only generic `score` exposes `state.score`): a game at 0–0. One missing is a broken read. */
+ *  (only generic `score` exposes `state.score`): INTERIM, 0–0 on points until app PR B reads the sport's unit (spec §5.1); its winner
+ *  still wins (`winner`). One missing is a broken read. */
 function countedScores(f: StandingsFixture): readonly [number, number] {
   const h = f.home.score;
   const a = f.away.score;
   if (h === null && a === null) return [0, 0];
   if (h === null || a === null) refuse(f, "a counted match with one side's score missing");
-  for (const s of [h, a]) if (!Number.isInteger(s) || s < 0) refuse(f, `the score ${s} is not a whole number of points`);
+  for (const s of [h, a]) if (!Number.isInteger(s) || s < 0) refuse(f, `the recorded points ${s} are not a whole non-negative number`);
   return [h, a];
 }
 
@@ -170,9 +182,25 @@ export function americanoStandings(
     return t;
   };
 
+  // Per round: when it was drawn (its EARLIEST court — the draw seats a round at once, and a court added later does not move the
+  // moment the round's field was fixed) and who it seats. A cancelled or expunged court seats its four as much as a played one
+  // (E15: not a sit-out).
+  const rounds = new Map<number, { drawnAt: number; seated: Set<string> }>();
   for (const f of fixtures) {
-    timeOf(f.created_at, `fixture ${f.id}'s created_at`);
-    for (const p of [...f.home.persons, ...f.away.persons]) of(f, p);
+    const at = timeOf(f.created_at, `fixture ${f.id}'s created_at`);
+    const r = rounds.get(f.round_no) ?? { drawnAt: at, seated: new Set<string>() };
+    r.drawnAt = Math.min(r.drawnAt, at);
+    for (const p of [...f.home.persons, ...f.away.persons]) {
+      of(f, p);
+      // G4: one seat per person per round. Two seats (a merge of two individual entrants of one division, a stale redraw) would tally
+      // the person twice, silently.
+      if (r.seated.has(p)) refuse(f, `person ${p} is seated twice in round ${f.round_no}`);
+      r.seated.add(p);
+    }
+    rounds.set(f.round_no, r);
+  }
+
+  for (const f of fixtures) {
     const reading = readingOf(f, settings);
     if (reading.kind === "counted") {
       const [h, a] = countedScores(f);
@@ -182,7 +210,8 @@ export function americanoStandings(
           t.points += own;
           t.conceded += other;
           t.games += 1;
-          if (own > other) t.won += 1; // T3: a level score is neither a win nor a loss
+          // m2: the decided result's winner wins — a null winner is a level result, neither a win nor a loss (T3).
+          if (f.winner !== null && side === f[f.winner]) t.won += 1;
         }
       }
     } else if (reading.kind === "credit") {
@@ -190,16 +219,7 @@ export function americanoStandings(
     }
   }
 
-  // Byes (B7, F13): per terminal round, the persons in the field at its draw and seated on none of its courts — a cancelled or
-  // expunged court seats its four as much as a played one (E15: not a sit-out).
-  const rounds = new Map<number, { drawnAt: number; seated: Set<string> }>();
-  for (const f of fixtures) {
-    const at = Date.parse(f.created_at);
-    const r = rounds.get(f.round_no) ?? { drawnAt: at, seated: new Set<string>() };
-    r.drawnAt = Math.min(r.drawnAt, at);
-    for (const p of [...f.home.persons, ...f.away.persons]) r.seated.add(p);
-    rounds.set(f.round_no, r);
-  }
+  // Byes (B7, F13): per terminal round, the persons in the field at its draw and seated on none of its courts.
   const joined = new Map(persons.map((p) => [p.person_id, timeOf(p.joined_at, `person ${p.person_id}'s joined_at`)]));
   const left = new Map(persons.map((p) => [p.person_id, p.left_at === null ? null : timeOf(p.left_at, `person ${p.person_id}'s left_at`)]));
   for (const [roundNo, r] of rounds) {
@@ -207,9 +227,12 @@ export function americanoStandings(
     for (const t of tally.values()) {
       const id = t.person.person_id;
       if (r.seated.has(id)) continue;
-      if (joined.get(id)! > r.drawnAt) continue; // B7: a round drawn before the person joined was missed, not sat
+      // B7: a round drawn before the person joined was missed, not sat. Joined AT the draw instant (one transaction) = in the field
+      // the draw saw: the plan's "created_at ≤ the earliest fixtures.created_at of r".
+      if (joined.get(id)! > r.drawnAt) continue;
       const leftAt = left.get(id)!;
-      // F13: once left, no further byes — the byes sat before leaving stand. With no leave time, an inactive entrant was never in the field.
+      // F13: once left, no further byes — the byes sat before leaving stand. Left AT the draw instant = gone before the draw read the
+      // field (in the field ⇔ joined ≤ draw < left), so no bye. With no leave time, an inactive entrant was never in the field.
       const inField = leftAt === null ? t.person.active : r.drawnAt < leftAt;
       if (inField) t.byes += 1;
     }

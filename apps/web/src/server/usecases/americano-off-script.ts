@@ -32,6 +32,7 @@ import "server-only";
 // its lock row under it, withdrawal-cascade-lock.ts, so a running cascade is seen or has not started), then the stage's seats, then the
 // fixture's append lock; `appendEventInTx` re-takes the fixture lock (re-entrant) and takes `division-config:` shared after it.
 import { EngineError } from "@seazn/engine/core";
+import { ABSENCE_READ_STATUSES } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { DIVISION_GATE_REASON, divisionScoringClosed } from "@/lib/division-phase";
 import { HttpError } from "@/lib/errors";
@@ -299,7 +300,7 @@ async function afterAppend(orgId: string, fixtureId: string, { appended, firstRe
 
 /**
  * THE reading of a fixture's absence set (the rule at the head of this file; V571): the persons recorded absent from each of `fixtureIds`,
- * counted only while the fixture is `forfeited` (or `finalized` after it) and the forfeit event the rows name is not voided - i.e. it is
+ * counted only while the fixture is `forfeited` (or `finalized` after it: `ABSENCE_READ_STATUSES`, lib/americano-standings.ts, the one list the standings read too) and the forfeit event the rows name is not voided - i.e. it is
  * the fixture's standing forfeit. One statement, so the fixture's status, its ledger and its rows are read from one snapshot (Task 7 review m5). A fixture whose
  * rows do not count is absent from the map. Task 9's standings loader reads absences through this, never the table directly.
  */
@@ -312,7 +313,7 @@ export async function standingAbsences(tx: Tx, fixtureIds: readonly string[]): P
       join fixtures f on f.id = a.fixture_id
       join score_events e on e.id = a.forfeit_event_id and e.fixture_id = a.fixture_id and e.type = 'core.forfeit'
      where a.fixture_id in ${tx([...fixtureIds])}
-       and f.status in ('forfeited', 'finalized')
+       and f.status in ${tx([...ABSENCE_READ_STATUSES])}
        and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.forfeit_event_id)
      order by a.fixture_id, a.person_id`;
   for (const r of rows) out.set(r.fixture_id, [...(out.get(r.fixture_id) ?? []), r.person_id]);
