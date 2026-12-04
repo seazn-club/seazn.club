@@ -19,12 +19,23 @@ export interface Face {
   lineHeightNormal(size: number): number;
   /** The height of a capital (and a lining digit) set at `size` px: `OS/2` `sCapHeight` - what a score digit's glyph occupies of its cell. */
   capHeight(size: number): number;
+  /** The face's ascent and descent at `size` px (`hhea`, which the typo metrics equal here): where a line's baseline sits is
+   *  `(lineHeight - (ascent + descent)) / 2 + ascent` from the line's top, so where a digit's ink sits in a cell is computable. */
+  ascent(size: number): number;
+  descent(size: number): number;
+  /** The vertical extent of the ten digits' INK at `size` px, over every digit's outline as the page draws it (the tabular forms): `above` is how far
+   *  the highest digit rises over the baseline (the 8's top, a touch over the capitals' 700) and `below` how far the lowest drops under it (the 0's
+   *  overshoot). `OS/2` `sCapHeight` is the flat digits' height, so a guard that spends its room on it alone lets a round digit's curve through. */
+  digitInk(size: number): { above: number; below: number };
+  /** The advance of ONE digit set TABULAR - what `font-variant-numeric: tabular-nums` (on `.st` and `.cg`) turns the figures into, via the
+   *  `tnum` feature of `GSUB`. Every digit has the same width then, asserted here (a face whose tabular digits differ is a named premise). */
+  tabularDigitWidth(size: number): number;
   /** The face asks for its typographic (`OS/2` typo) metrics (fsSelection bit 7), so every platform's `normal` is the `hhea` one measured here. */
   useTypoMetrics: boolean;
 }
 
-export function loadFace(file: string): Face {
-  const b = readFileSync(join(FONTS, file));
+export function loadFace(file: string, dir: string = FONTS): Face {
+  const b = readFileSync(join(dir, file));
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const n = dv.getUint16(4);
   const tables: Record<string, { off: number; len: number }> = {};
@@ -69,17 +80,84 @@ export function loadFace(file: string): Face {
     }
     return 0;
   };
+  // The `tnum` feature: the glyphs a single-substitution lookup (GSUB type 1, or type 7's extension of one) turns into their tabular forms.
+  const tabularOf = (): Map<number, number> => {
+    const gsub = tables.GSUB?.off;
+    if (gsub === undefined) throw new Error(`premise: ${file} has a GSUB table (the tnum feature)`);
+    const featureList = gsub + dv.getUint16(gsub + 6);
+    const lookupList = gsub + dv.getUint16(gsub + 8);
+    const coverage = (o: number): number[] => {
+      if (dv.getUint16(o) === 1) return Array.from({ length: dv.getUint16(o + 2) }, (_, i) => dv.getUint16(o + 4 + 2 * i));
+      const out: number[] = [];
+      for (let i = 0; i < dv.getUint16(o + 2); i++) for (let g = dv.getUint16(o + 4 + 6 * i); g <= dv.getUint16(o + 6 + 6 * i); g++) out.push(g);
+      return out;
+    };
+    const lookups = new Set<number>();
+    for (let i = 0; i < dv.getUint16(featureList); i++) {
+      const tag = String.fromCharCode(b[featureList + 2 + 6 * i]!, b[featureList + 3 + 6 * i]!, b[featureList + 4 + 6 * i]!, b[featureList + 5 + 6 * i]!);
+      if (tag !== "tnum") continue;
+      const feature = featureList + dv.getUint16(featureList + 6 + 6 * i);
+      for (let j = 0; j < dv.getUint16(feature + 2); j++) lookups.add(dv.getUint16(feature + 4 + 2 * j));
+    }
+    if (lookups.size === 0) throw new Error(`premise: ${file} has a tnum feature`);
+    const map = new Map<number, number>();
+    for (const l of lookups) {
+      const lookup = lookupList + dv.getUint16(lookupList + 2 + 2 * l);
+      for (let k = 0; k < dv.getUint16(lookup + 4); k++) {
+        let subtable = lookup + dv.getUint16(lookup + 6 + 2 * k);
+        if (dv.getUint16(lookup) === 7) subtable += dv.getUint32(subtable + 4); // an extension lookup points at the real subtable
+        const glyphs = coverage(subtable + dv.getUint16(subtable + 2));
+        if (dv.getUint16(subtable) === 1) glyphs.forEach((g) => map.set(g, (g + dv.getInt16(subtable + 4)) & 0xffff));
+        else glyphs.forEach((g, i) => map.set(g, dv.getUint16(subtable + 6 + 2 * i)));
+      }
+    }
+    return map;
+  };
+  // A glyph's outline box (`glyf` header: xMin, yMin, xMax, yMax), through `loca`.
+  const boxOf = (g: number): { yMin: number; yMax: number } => {
+    const long = dv.getInt16(tables.head!.off + 50) === 1;
+    const loca = tables.loca!.off;
+    const from = long ? dv.getUint32(loca + 4 * g) : dv.getUint16(loca + 2 * g) * 2;
+    const to = long ? dv.getUint32(loca + 4 * g + 4) : dv.getUint16(loca + 2 * g + 2) * 2;
+    if (from === to) throw new Error(`premise: ${file} glyph ${g} has an outline`);
+    const o = tables.glyf!.off + from;
+    return { yMin: dv.getInt16(o + 4), yMax: dv.getInt16(o + 8) };
+  };
   return {
     width: (text, size, letterSpacing) => Array.from(text).reduce((w, ch) => w + (advance(glyphOf(ch.codePointAt(0)!)) / upm) * size + letterSpacing, 0),
     missing: (text) => Array.from(text).filter((ch) => glyphOf(ch.codePointAt(0)!) === 0),
     lineHeightNormal: (size) => lineBox * size,
     capHeight: (size) => capHeightEm * size,
+    ascent: (size) => (dv.getInt16(hhea + 4) / upm) * size,
+    descent: (size) => (-dv.getInt16(hhea + 6) / upm) * size,
+    digitInk: (size) => {
+      const tnum = tabularOf();
+      const boxes = [..."0123456789"].map((d) => {
+        const g = glyphOf(d.codePointAt(0)!);
+        return boxOf(tnum.get(g) ?? g);
+      });
+      return { above: (Math.max(...boxes.map((b) => b.yMax)) / upm) * size, below: (-Math.min(...boxes.map((b) => b.yMin)) / upm) * size };
+    },
+    tabularDigitWidth: (size) => {
+      const tnum = tabularOf();
+      const advances = [..."0123456789"].map((d) => {
+        const g = glyphOf(d.codePointAt(0)!);
+        if (!tnum.has(g)) throw new Error(`premise: ${file} has a tabular form of the digit ${d}`);
+        return advance(tnum.get(g)!);
+      });
+      if (new Set(advances).size !== 1) throw new Error(`premise: ${file}'s tabular digits share one width (got ${advances.join(", ")})`);
+      return (advances[0]! / upm) * size;
+    },
     useTypoMetrics,
   };
 }
 
 /** Barlow Condensed Bold: the weight the clock cell (700) and the slab words (800 -> the heaviest the page loads) are set in. */
 export const barlowBold: Face = loadFace("BarlowCondensed-Bold.ttf");
+
+/** Barlow Condensed ExtraBold (800): the weight the set box's live POINTS cell is set in. `assets/fonts` does not hold it (the app gets it from
+ *  next/font), so the same OFL design lives beside the digit guards as a test-only fixture (`shared/__tests__/fonts/README.txt`). */
+export const barlowExtraBold: Face = loadFace("BarlowCondensed-ExtraBold.ttf", join(dirname(fileURLToPath(import.meta.url)), "../../shared/__tests__/fonts"));
 
 /** Barlow Condensed SemiBold: the weight the break card's cell labels (600) are set in. */
 export const barlowSemiBold: Face = loadFace("BarlowCondensed-SemiBold.ttf");
