@@ -1,5 +1,6 @@
 // Groups 1-2 G4b review I-G (R23, owner call 2: build): a long name grows its box, then the text shrinks to 75 %, then an ellipsis cuts - on
-// the break card's two names, the title banner's name and the match tag. The mechanism is cricket's own `Fit` / `fitTo` (never copied);
+// the break card's two names and the title banner's name. (The match tag left Fit with the compact scorebug, owner ruling 2026-12-04: it is a plain
+// 30 px line in a one-row box and a too-long line is cut, never shrunk - `clock-goal-css.test.ts` holds that.) The mechanism is cricket's own `Fit` / `fitTo` (never copied);
 // the boxes and sizes are READ from the sheet, the glyph advances are the house face's own (`assets/fonts`, Barlow Condensed Bold), and
 // the name widths are built from the face (never a typed pixel count), so each case states WHY it lands where it does:
 //   - over at full size, fits at 75 %  -> the search returns a scale in (0.75, 1) at which the text fits and a hair more does not;
@@ -65,12 +66,9 @@ function cases(): Case[] {
   const cardInner = BREAK_CARD_INNER();
   const row = cardInner - px(".cg-bc-row b", "min-width") - px(".cg-bc-row", "gap");
   const tbAvail = TITLE_BANNER_MAX_W - 2 * parseFloat(valueOf(".cg-tb-card", "padding")!.split(/\s+/)[1]!) - px(".cg-tb-logo", "width") - px(".cg-tb-card", "gap");
-  const tagPad = valueOf(".cg-mt", "padding")!.split(/\s+/).map(parseFloat);
-  const tagAvail = px(".cg-mt", "max-width") - tagPad[1]! - tagPad[3]! - parseFloat(valueOf(".cg-mt", "border-left")!);
   return [
     { what: "break card name (two-line form)", size: baseSize(".cg-bc-teams--two .cg-bc-name"), spacing: px(".cg-bc-teams", "letter-spacing"), client: row },
     { what: "title banner name", size: baseSize(".cg-tb-name"), spacing: px(".cg-tb-name", "letter-spacing"), client: tbAvail },
-    { what: "match tag line", size: baseSize(".cg-mt-text"), spacing: px(".cg-mt", "letter-spacing"), client: tagAvail },
   ];
 }
 /** The card's inner width: 1200 less the head's horizontal padding. */
@@ -79,7 +77,7 @@ function BREAK_CARD_INNER(): number {
   return px(".cg-bc", "width") - pad[1]! - (pad[3] ?? pad[1]!);
 }
 
-describe("R23 over the three fitted texts: grow, then 75 %, then ellipsis", () => {
+describe("R23 over the fitted texts: grow, then 75 %, then ellipsis", () => {
   it("premise: the boxes are read off the sheet; the banner GROWS with its content up to the declared maximum before any text shrinks", () => {
     expect(valueOf(".cg-tb", "width"), "content-sized: it grows first").toBe("max-content");
     expect(px(".cg-tb", "max-width")).toBe(TITLE_BANNER_MAX_W);
@@ -115,7 +113,7 @@ describe("R23 over the three fitted texts: grow, then 75 %, then ellipsis", () =
       expect(fitTo(T.measureAt), `${c.what}: the floor, then the ellipsis`).toBe(FIT_FLOOR);
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
   });
 
   it("the review's 39-character sponsor name: over the banner's room at full size AND at 75 % -> the floor (72 px), the ellipsis cuts the rest", () => {
@@ -138,7 +136,7 @@ describe("production markup: the fitted texts are Fit boxes (the component is mo
     return at < 0 ? "" : html.slice(html.lastIndexOf("<", at), at);
   };
 
-  it("the break card's names (both forms), the title banner's name and the match tag text each sit in a `cx-fit` box with their class and testid (counted)", () => {
+  it("the break card's names (both forms), the title banner's name and the match tag text each carry their class and testid: the names in `cx-fit` boxes, the tag a plain one-line box (counted)", () => {
     let checked = 0;
     for (const sport of SPORTS) {
       const rig = started(sport);
@@ -157,7 +155,8 @@ describe("production markup: the fitted texts are Fit boxes (the component is mo
       expect(boxOf(banner, "ovl-sponsor-name"), `${sport}: banner name`).toMatch(/class="cx-fit cg-tb-name"/);
       checked++;
       const tag = draw(sport, { ...group1Frame(started(sport)), matchTag: { text: "", visible: true } });
-      expect(boxOf(tag, "ovl-match-tag-text"), `${sport}: match tag`).toMatch(/class="cx-fit cg-mt-text"/);
+      expect(tag, `${sport}: match tag is a plain one-line box, not a Fit`).toMatch(/<span data-testid="ovl-match-tag-text" class="cg-mt-text">/);
+      expect(tag, `${sport}: match tag has no Fit`).not.toMatch(/cx-fit[^"]*"[^>]*ovl-match-tag-text|ovl-match-tag-text"[^>]*cx-fit/);
       expect(tag).toContain(matchTagLineOf(group1Frame(started(sport))).replace(/&/g, "&amp;"));
       checked++;
     }

@@ -23,7 +23,8 @@ export function valueOf(selector: string, prop: string): string | undefined {
  *  75 % shrink is the rule's own (`fit.test.tsx`). */
 export function pxOf(selector: string, prop: string): number {
   const v = valueOf(selector, prop);
-  const m = v === undefined ? null : /^(-?\d+(?:\.\d+)?)px$/.exec(v) ?? /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(v);
+  // A unitless `0` is a zero length in CSS (`padding-left: 0`): read as 0 px.
+  const m = v === undefined ? null : v === "0" ? [v, "0"] : /^(-?\d+(?:\.\d+)?)px$/.exec(v) ?? /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(v);
   if (m === null) throw new Error(`premise: ${selector} { ${prop} } is a px value in clock-goal.css (got ${String(v)})`);
   return Number(m[1]);
 }

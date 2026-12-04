@@ -2,12 +2,12 @@
    `~/seazn-artifacts/2026-11-29_overlay-group1-clock-goals_g1c29b07/v2.html`; layout reference only, the build uses the
    house theme the cricket design set: Barlow Condensed, indigo #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede).
 
-   Canvas px (1920 × 1080). The mock draws at 1280 × 720, so its px × 1.5: the bug 60 → 90 under a 4 → 6 px lime rule, the
-   slab 64 → 96. The BUG is then drawn at 85 % of that (owner, 2026-12-04, demo variant C): the size token is `BUG_SCALE` in `bug-scale.ts` and
-   `bug-scale.test.ts` holds every scaled declaration to it - the rule 5 + the body 77, a side's row 71, the lockup 38. The names and the score
-   digit are not scaled with it (owner, the LED-scoreboard photo, 2026-12-04): the names are 40 and the digit 85, the largest the 71 px row holds
-   with 4 px of ink above and below (the digits' outlines, on Chrome's whole-pixel baseline), its line trimmed (`calc(71px - 0.1em)`) so the ink sits in the row's middle and its cell as wide as two
-   digits need (93). Colours: GOAL lime, caution orange #fb923c, yellow #facc15, green #22c55e, red #ef4444.
+   Canvas px (1920 × 1080). OWNER RULING 2026-12-04 (the compact scorebug, demo "one bar"; the reference is a beach-volleyball scorebug): ONE thin row - the kit
+   stripe, the name, the score in a dark cell, the other side, then the orange clock cell with the reading and the period on one line - and EVERY text in it
+   exactly 30 px (the names, the scores, the reading, the period), a name reading whole up to 12 characters (`bugLabelsOf`). The row is the smallest that holds a
+   30 px line with 4 px of ink above and below, in 700 and 800 (31), under a 3 px lime rule, a 2 px divider between the sides; the lockup strip under it is 38.
+   The size tokens are in `bug-scale.ts` (`shared/compact.ts`) and `bug-scale.test.ts` holds every declaration below to them. A digit's and a name's line is trimmed
+   (`calc(31px - 0.1em)`) so the ink sits in the row's middle. Colours: GOAL lime, caution orange #fb923c, yellow #facc15, green #22c55e, red #ef4444.
 
    Animation is transforms and opacity only, and one class (`.cg-frozen`) stops every one for reduced motion — the same DOM. */
 
@@ -38,7 +38,7 @@
    sheets ride the same page, `core/design-sheets.ts`) - and this sheet scales its five fitted declarations through that variable: the break
    card's names (one line and two), the title banner's name, the match tag and the forfeit line. `clock-goal-css.test.ts` reads each. */
 
-/* ---- the bug: flush left, top 36, 5 px lime rule + 77 body ---------------------------------------------------------- */
+/* ---- the bug: flush left, top 36, a 3 px lime rule and ONE row of 31 --------------------------------------------------------- */
 /* The top row (G4b): the bug and, beside it, the match tag - in flow, so the tag starts where the bug's own width ends. */
 .cg-top {
   position: absolute;
@@ -55,40 +55,43 @@
   flex: none;
   display: flex;
   align-items: center;
-  height: 82px;
+  height: 34px;
   width: max-content;
   max-width: 100%;
-  padding-left: 41px;
+  padding-left: 0;
   background: linear-gradient(#2c1a68, #1d1145);
-  border-top: 5px solid #9ae600;
-  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+  border-top: 3px solid #9ae600;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.35));
 }
 .cg-side {
   display: flex;
   align-items: center;
-  height: 71px;
+  height: 31px;
   min-width: 0;
 }
 .cg-side + .cg-side {
-  border-left: 1.5px solid #3a2a6e;
+  border-left: 2px solid #3a2a6e;
   padding-left: 0;
 }
 .cg-bar {
   flex: none;
-  width: 8px;
-  height: 46px;
-  margin-right: 15px;
+  width: 6px;
+  height: 31px;
   background: #b7aede;
 }
-/* R49 / R51: the label is `OverlaySide.short` — at most BOX_NAME_MAX_CHARS (8) code points — so the cell is sized for eight
-   condensed capitals and never clips a name that fits; a three-letter code just sits in the floor width. */
+/* The label is `bugLabelsOf`: the side's whole name up to 12 characters, else its code. The cell is as wide as its text, up to the cap that holds the 12 widest
+   capitals of the face (`bug-scale.test.ts`); it never ellipsises and never shrinks (the cut is a seatbelt for a label the model should not have handed over). */
 .cg-code {
   flex: none;
-  min-width: 117px;
-  font-size: 40px;
-  line-height: 71px;
+  max-width: 310px;
+  height: 31px;
+  padding: 0 12px 0 9px;
+  overflow: hidden;
+  text-overflow: clip;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
   font-weight: 700;
-  letter-spacing: 2.1px;
+  letter-spacing: 1px;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -96,13 +99,12 @@
    middle, its capitals 0.7 em tall), so the trim puts the ink's middle on the cell's, with the same room above and below. */
 .cg-score {
   flex: none;
-  width: 93px;
-  height: 71px;
-  margin: 0 20px 0 10px;
+  width: 38px;
+  height: 31px;
   background: #150b36;
   color: #f5f0e8;
-  font-size: 85px;
-  line-height: calc(71px - 0.1em);
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
   font-weight: 700;
   text-align: center;
 }
@@ -121,58 +123,65 @@
   }
 }
 
-/* ---- the clock cell: the reading large with the period small beside it, on ONE line — or one interval word --------------- */
-/* The 85 % bug (2026-12-04) has a 71 px side row: the reading over the period (48 + 30 = 81 px stacked) no longer fits, so the two stand
-   side by side, the sizes unchanged (48 / 30 / 60 / 30: the text floor is never scaled).
-   I1 (G4a review): the cell is as wide as its text. es / fr / nl words run past the English 264 px (fr "APRES PROL." 323 px at 60 px),
-   and a fixed cell WRAPPED them into 120 px of text in a tall cell, spilling onto the video and the lockup. It never wraps, and
-   `clock-cell-fit.test.ts` measures every word the dictionaries can put here against this box with the face's own advances.
+/* ---- the clock cell: the reading with the period beside it, on ONE line at 30 px — or one interval word ----------------------- */
+/* Every word is 30 px (the owner's compact scorebug, 2026-12-04): the reading, the period, an interval, a shoot-out word, a status word, the result's tag. The cell is a
+   row, its two texts side by side, as tall as a side row.
+   I1 (G4a review): the cell is as wide as its text. es / fr / nl words run past the English ones, and a fixed cell WRAPPED them into a tall cell, spilling onto the video
+   and the lockup. It never wraps, and `clock-cell-fit.test.ts` measures every word the dictionaries can put here against this box with the face's own advances.
+   Before the start the scheduled time is the page's own string (an organiser's, in the reader's locale): the reading is bounded at the width the bug can spare and CUT
+   there at 30 px - never shrunk below it - and the real label of every locale is measured to fit well inside it.
    I4: every size is at least TEXT_FLOOR_PX (30, D9) - `clock-goal-css.test.ts` holds each `.cg-` font-size to it. */
+/* The cell's texts are TOP-aligned, like every other cell of the row: each line is trimmed to `31px - 0.1em` so the ink sits in the row's middle when the line starts at
+   the row's top. Centred, the 28 px line would sit 1.5 px low (ink 6 px above, 3 below: seen in a browser), under the 4 px room the digits are given. */
 .cg-clock {
   flex: none;
   display: flex;
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   gap: 12px;
   width: max-content;
   min-width: 0px;
-  height: 71px;
-  padding: 0 16px;
-  margin-left: 10px;
+  height: 31px;
+  padding: 0 14px;
+  margin-left: 0;
   white-space: nowrap;
   background: #fb923c;
   color: #150b36;
 }
 .cg-clock b {
-  font-size: 48px;
-  line-height: 48px;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
   font-weight: 700;
 }
-/* Before the start: the scheduled time beside NOT STARTED. An empty time (the page has no start label) draws nothing, so its gap does not
-   push NOT STARTED off the cell's middle. */
+/* Before the start: the scheduled time beside NOT STARTED, the time cut at the width the bug can spare (30 px stays 30 px). An empty time (the page has no start
+   label) draws nothing, so its gap does not push NOT STARTED off the cell's middle. */
+.cg-clock--sched b {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: clip;
+}
 .cg-clock--sched b:empty {
   display: none;
 }
 .cg-clock small {
   font-size: 30px;
-  line-height: 30px;
-  letter-spacing: 4.5px;
+  line-height: calc(31px - 0.1em);
+  letter-spacing: 3px;
   font-weight: 700;
   text-transform: uppercase;
 }
 .cg-clock--word b {
-  font-size: 60px;
-  line-height: 60px;
-  letter-spacing: 4.5px;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  letter-spacing: 3px;
   text-transform: uppercase;
 }
-/* An ended match's status word ("Awaiting decision" is 640 px at 60 px in French — it would push the bug across the frame): the period
-   line's own 30 px (D9's floor) in the cell's one-word shape. */
+/* An ended match's status word ("Awaiting decision"): the same 30 px, in the cell's one-word shape. */
 .cg-clock--status b {
   font-size: 30px;
-  line-height: 30px;
-  letter-spacing: 4.5px;
+  line-height: calc(31px - 0.1em);
+  letter-spacing: 3px;
 }
 
 /* ---- the title lockup (R10), attached under the bug ------------------------------------------------------------------ */
@@ -222,11 +231,11 @@
 }
 
 /* ---- the moment slabs: a coloured word block, the side and what happened, the event's own time ---------------------------- */
-/* The slot CLIPS: the slab slides out from under the bug's edge rather than appearing beside it. Below the lockup (156) + 6. */
+/* The slot CLIPS: the slab slides out from under the bug's edge rather than appearing beside it. Below the lockup (108) + 6. */
 .cg-moment-slot {
   position: absolute;
   left: 0;
-  top: 162px;
+  top: 114px;
   width: 1344px;
   height: 96px;
   overflow: hidden;
@@ -359,21 +368,23 @@
 }
 
 /* ---- the match tag (G4b; mock `.tag.mt.A`): beside the bug, clear of the core's watermark (top-right) ------------------------- */
-/* Its line is a FIT text, so its base is 40 px (40 x 75 % = the 30 px floor, whole-branch review I-1); the box grew with it (33 -> 40 is
-   x1.21, so 660 -> 800 holds the same number of characters before the shrink) and is 66 tall (9 + 48 + 9), a timer pill's own height. */
+/* One 30 px line (the owner's compact scorebug, 2026-12-04), in a strip as tall as the bug's row (31) and level with it under the lime rule (3), so the tag
+   is no taller than the bug and never reaches the lockup under it. */
 .cg-mt {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 800px;
-  margin-top: 6px;
-  padding: 9px 24px 9px 21px;
+  margin-top: 3px;
+  height: 31px;
+  padding: 0 18px 0 15px;
+  overflow: hidden;
   background: rgba(21, 11, 54, 0.94);
   border-left: 6px solid #fb923c;
   color: #f5f0e8;
-  font-size: 40px;
-  line-height: 48px;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
   font-weight: 700;
-  letter-spacing: 3px;
+  letter-spacing: 1px;
   /* NOT upper-cased here. `matchTagLineOf` capitalises the label and the two NAMES one by one and leaves the connector in the
      dictionary's case ("SEMI-FINAL · M. RAO v P. NAIR"), so upper-casing the whole line turned the "v" into "V". */
   text-transform: none;
@@ -384,14 +395,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(40px * var(--cx-fit, 1));
 }
 
-/* ---- the break card (G4b; mock `.bcard.A`): left 48 / top 180 / 1200 wide, a lime top rule ---------------------------------- */
+/* ---- the break card (G4b; mock `.bcard.A`): left 48 / top 132 / 1200 wide, a lime top rule ---------------------------------- */
 .cg-bc {
   position: absolute;
   left: 48px;
-  top: 180px;
+  top: 132px;
   width: 1200px;
   z-index: 3;
   background: rgba(21, 11, 54, 0.97);
@@ -536,11 +546,11 @@
   }
 }
 
-/* ---- timers and the shoot-out tracker (G4b): stacked under the lockup and clear of the slab's slot (it ends at 258) ---------- */
+/* ---- timers and the shoot-out tracker (G4b): stacked under the lockup and clear of the slab's slot (it ends at 210) ---------- */
 .cg-under {
   position: absolute;
   left: 0;
-  top: 270px;
+  top: 222px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -736,7 +746,7 @@
 .cg-tb {
   position: absolute;
   left: 48px;
-  top: 180px;
+  top: 132px;
   width: max-content;
   max-width: 1440px;
   z-index: 3;

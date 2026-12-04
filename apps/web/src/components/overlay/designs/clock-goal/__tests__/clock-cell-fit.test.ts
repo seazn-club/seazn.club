@@ -13,6 +13,7 @@
 // Every figure prints its count and zero checked fails.
 import { describe, expect, it } from "vitest";
 import { FORFEIT_TAG_KEY } from "@/lib/forfeit-tag";
+import { overlayStartLabel } from "@/lib/overlay-model";
 import { BOX_NAME_MAX_CHARS } from "@/lib/public-site";
 import { periodPlanOf } from "@/server/overlay/clock-sport";
 import { moduleOf, newLedger } from "@/server/overlay/__tests__/_ledgers";
@@ -22,6 +23,7 @@ import { CLOCK_GOAL_BREAK_CARDS } from "../break-cards";
 import { STATUS_WORD_KEYS } from "../clock-cell";
 import { intervalLabel, periodLabel, shootoutWord } from "../labels";
 import { barlowBold } from "./_font-measure";
+import { lineHeightPx } from "../../shared/__tests__/_digit-ink";
 import { pxOf, valueOf } from "./_clock-goal-css";
 import { dictOf, msgOf, reachableCfgs } from "./_group1-frames";
 
@@ -143,72 +145,103 @@ describe("the clock cell fits every word it can draw, in every locale (I1)", () 
     expect(drawn, "anti-vacuity: drawn words checked").toBeGreaterThan(LOCALES.length * 40);
   });
 
-  it("the cell's box holds the widest word of each locale on ONE line, and the bug it ends stays inside the safe area, clear of the watermark and the lockup", () => {
+  it("the cell's box holds the widest word of each locale on ONE line at 30 px, and the bug it ends stays inside the safe area, clear of the watermark and the lockup", () => {
     const design = clockGoalDesign("football");
     const widthDecl = valueOf(".cg-clock", "width");
     const minWidth = pxOf(".cg-clock", "min-width");
     const [, padX] = parts(valueOf(".cg-clock", "padding"), ".cg-clock padding");
     expect(padX, "premise: the padding is `0 <x>px`").toBeGreaterThan(0);
+    expect(widthDecl, "premise: the cell is as wide as its text").toBe("max-content");
     const cellHeight = pxOf(".cg-clock", "height");
-    // The 85 % bug (2026-12-04) draws the reading and the period on ONE line: the cell is a row, its children as tall as their own lines.
+    // The compact bug (owner ruling 2026-12-04) draws the reading and the period on ONE line: the cell is a row, its children's lines trimmed inside the row's height.
     expect(valueOf(".cg-clock", "flex-direction"), "premise: the cell is one line").toBe("row");
     const gap = pxOf(".cg-clock", "gap");
-    for (const [what, lineHeight] of [[".cg-clock b", pxOf(".cg-clock b", "line-height")], [".cg-clock--word b", pxOf(".cg-clock--word b", "line-height")], [".cg-clock small", pxOf(".cg-clock small", "line-height")]] as const) {
-      expect(lineHeight, `${what}: its line fits the cell's ${cellHeight} px height`).toBeLessThanOrEqual(cellHeight);
+    for (const selector of [".cg-clock b", ".cg-clock--word b", ".cg-clock--status b", ".cg-clock small"]) {
+      expect(pxOf(selector, "font-size"), `${selector}: the owner's 30, in every state of the cell`).toBe(30);
+      expect(lineHeightPx(valueOf(selector, "line-height"), 30), `${selector}: its line fits the cell's ${cellHeight} px height`).toBeLessThanOrEqual(cellHeight);
     }
     expect(cellHeight, "the cell is a side row, no taller").toBeLessThanOrEqual(pxOf(".cg-side", "height"));
     // The reading is a number string, not a word: the widest the clock can print (three-digit minutes, two-digit seconds).
-    // ...and the widest shoot-out tally the cell can read (`88 – 88`, two-digit tallies: a long sudden-death shoot-out).
-    const tallyText = "88 – 88";
+    // ...and the widest shoot-out tally the cell can read (`88 - 88`, two-digit tallies: a long sudden-death shoot-out).
+    const tallyText = "88 \u2013 88";
     expect(barlowBold.missing(tallyText), "the face has the tally's glyphs").toEqual([]);
     const reading = Math.max(barlowBold.width("888:88", READING.size, 0), barlowBold.width(tallyText, READING.size, 0));
 
-    // The bug around the cell, read off the sheet: left padding, each side (bar, label box, score box), the divider, the cell's margin.
-    const widest = (ch: string[], size: number, spacing: number) => Math.max(...ch.map((c) => barlowBold.width(c, size, spacing)));
-    const caps = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
-    const codeSize = pxOf(".cg-code", "font-size");
-    const codeSpacing = pxOf(".cg-code", "letter-spacing");
-    const codeBox = Math.max(pxOf(".cg-code", "min-width"), BOX_NAME_MAX_CHARS * widest(caps, codeSize, codeSpacing));
-    const [, scoreRight, , scoreLeft] = parts(valueOf(".cg-score", "margin"), ".cg-score margin");
-    const side = pxOf(".cg-bar", "width") + pxOf(".cg-bar", "margin-right") + codeBox + scoreLeft! + pxOf(".cg-score", "width") + scoreRight!;
+    // The bug around the cell, read off the sheet: each side is the kit stripe, a name cell as wide as its text up to its cap, the score cell; the divider between them.
+    const side = pxOf(".cg-bar", "width") + pxOf(".cg-code", "max-width") + pxOf(".cg-score", "width");
     const divider = Number(/^([\d.]+)px/.exec(valueOf(".cg-side + .cg-side", "border-left") ?? "")?.[1]);
     expect(divider, "premise: the divider is `<n>px solid ...`").toBeGreaterThan(0);
     const bugLeft = pxOf(".cg-bug", "padding-left");
-    const cellMargin = pxOf(".cg-clock", "margin-left");
 
     let checked = 0;
     let widestWord = { locale: "", text: "", width: 0 };
     let widestCell = 0;
     for (const locale of LOCALES) {
       const words = keyWords(locale, numbers);
-      expect(words.length, `${locale}: anti-vacuity — words measured`).toBeGreaterThan(30);
+      expect(words.length, `${locale}: anti-vacuity - words measured`).toBeGreaterThan(30);
       // On one line a period (30 px) stands BESIDE the reading (a clock reading or a shoot-out tally), after the gap; an interval, shoot-out or
       // status word stands alone.
       const widthOf = (w: Measured): number => (w.role === "small" ? reading + gap + w.width : w.width);
       const content = Math.max(reading, ...words.map(widthOf));
       for (const w of words) if (widthOf(w) > widestWord.width) widestWord = { locale, text: w.text, width: widthOf(w) };
-      // The cell's width as the sheet lays it out: as wide as its text + padding (never under `min-width`), or a fixed box.
-      const cellWidth = widthDecl === "max-content" ? Math.max(minWidth, content + 2 * padX!) : px(widthDecl, ".cg-clock width");
-      expect(content + 2 * padX!, `${locale}: the widest line (${words.find((w) => widthOf(w) === content)?.text ?? "reading"}) plus padding fits the cell box (${cellWidth}px) on one line`).toBeLessThanOrEqual(cellWidth + 1e-6);
-      for (const w of words) expect(widthOf(w), `${locale} ${w.from} "${w.text}"`).toBeLessThanOrEqual(cellWidth - 2 * padX! + 1e-6);
+      // The cell's width as the sheet lays it out: as wide as its text + padding (never under `min-width`).
+      const cellWidth = Math.max(minWidth, content + 2 * padX!);
+      for (const w of words) expect(widthOf(w) + 2 * padX!, `${locale} ${w.from} "${w.text}": one line in the cell`).toBeLessThanOrEqual(cellWidth + 1e-6);
       widestCell = Math.max(widestCell, cellWidth);
       checked += words.length;
 
       // The bug's right edge: inside the safe area, left of the core's watermark.
-      const bugRight = bugLeft + 2 * side + divider + cellMargin + cellWidth;
+      const bugRight = bugLeft + 2 * side + divider + cellWidth;
       const safe = design.sceneCardSafeArea;
       expect(bugRight, `${locale}: the bug stays inside the safe area`).toBeLessThanOrEqual(safe.x + safe.width);
       expect(bugRight, `${locale}: the bug stops before the core's watermark (${WATERMARK_BOX.x})`).toBeLessThanOrEqual(WATERMARK_BOX.x);
     }
     // The cell's box clears the lockup slot vertically, and sits inside the safe band.
-    const cellBottom = BUG_TOP + BUG_RULE_H + (BUG_BODY_H - cellHeight) / 2 + cellHeight;
-    expect(cellBottom, "the cell ends above the lockup slot").toBeLessThanOrEqual(LOCKUP_BOX.y);
+    const cellBottom = BUG_TOP + BUG_RULE_H + cellHeight;
+    expect(cellBottom, "the cell ends where the lockup slot begins (no overlap)").toBeLessThanOrEqual(LOCKUP_BOX.y);
     expect(BUG_TOP, "the bug starts at the safe area's top").toBe(design.sceneCardSafeArea.y);
     console.log(
       `clock cell: ${checked} words over ${LOCALES.length} locales; widest "${widestWord.text}" (${widestWord.locale}) = ${Math.round(widestWord.width)}px; widest cell ${Math.round(widestCell)}px (min ${minWidth}px)`,
     );
     expect(checked, "anti-vacuity: words checked across locales").toBeGreaterThan(LOCALES.length * 30);
     expect(widestWord.width, "anti-vacuity: the widest word is a real measurement").toBeGreaterThan(100);
+  });
+
+  it("before the start the scheduled time (the page's own string, an organiser's time in the reader's locale) is cut at its bound, never shrunk; every real label of every locale fits inside the bound, beside NOT STARTED, in the safe area", () => {
+    const bound = pxOf(".cg-clock--sched b", "max-width");
+    expect(valueOf(".cg-clock--sched b", "overflow"), "the unbounded string is cut, not wrapped or shrunk").toBe("hidden");
+    expect(valueOf(".cg-clock--sched b", "font-size"), "the cut time keeps the cell's own 30").toBeUndefined();
+    const [, padX] = parts(valueOf(".cg-clock", "padding"), ".cg-clock padding");
+    const gap = pxOf(".cg-clock", "gap");
+    const design = clockGoalDesign("football");
+    const side = pxOf(".cg-bar", "width") + pxOf(".cg-code", "max-width") + pxOf(".cg-score", "width");
+    const divider = Number(/^([\d.]+)px/.exec(valueOf(".cg-side + .cg-side", "border-left") ?? "")?.[1]);
+    let labels = 0;
+    let widest = 0;
+    for (const locale of LOCALES) {
+      const notStarted = barlowBold.width(dictOf(locale)["overlay.header.notStarted"]!.toUpperCase(), SMALL.size, SMALL.spacing);
+      // The worst the cell can be before the start: the time cut at its bound, the gap, NOT STARTED, the padding.
+      const worst = bound + gap + notStarted + 2 * padX!;
+      expect(2 * side + divider + worst, `${locale}: the widest pre-start bug (time at its bound) stays left of the watermark and inside the safe area`).toBeLessThanOrEqual(Math.min(WATERMARK_BOX.x, design.sceneCardSafeArea.x + design.sceneCardSafeArea.width));
+      for (let day = 0; day < 7; day++) {
+        for (const minutes of [0, 30, 13 * 60 + 45]) {
+          for (const tz of ["UTC", "Pacific/Auckland", "America/Los_Angeles"]) {
+            const label = overlayStartLabel(new Date(Date.UTC(2026, 11, 6 + day, 0, minutes)).toISOString(), locale, tz);
+            expect(label, `${locale}: a label is made`).not.toBeNull();
+            expect(barlowBold.missing(label!), `${locale} "${label}": glyphs`).toEqual([]);
+            const w = barlowBold.width(label!, READING.size, 0);
+            expect(w, `${locale} ${tz} day ${day}: "${label}" fits the bound with room to spare`).toBeLessThanOrEqual(bound * 0.9);
+            widest = Math.max(widest, w);
+            labels++;
+          }
+        }
+      }
+    }
+    console.log(`pre-start labels checked: ${labels}; widest ${widest.toFixed(0)}px of ${bound}px`);
+    expect(labels, "anti-vacuity: 4 locales x 7 days x 3 times x 3 zones").toBe(4 * 7 * 3 * 3);
+    // A string past the bound is cut: an organiser's 80-character label cannot grow the bug past the watermark.
+    const absurd = barlowBold.width("Saturday the thirty-first of December at half past eleven in the evening".toUpperCase(), READING.size, 0);
+    expect(absurd, "premise: an absurd label is wider than the bound, so the bound is what holds the cell").toBeGreaterThan(bound);
   });
 
   it("the lockup slot holds its words: the presented-by label in every locale, the logo and a name of the bug's own bound, on one line", () => {

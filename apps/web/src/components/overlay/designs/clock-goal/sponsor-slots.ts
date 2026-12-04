@@ -1,8 +1,8 @@
 // Groups 1-2 G4b — where the clock-and-goal design draws what a break raises (1920 canvas), in one place so the contract, the slot
 // invariants (`sponsor-slots.test.ts`) and the stylesheet's own boxes read the same numbers.
 //
-// Every break item shares ONE corner: left 48, top 180 - the bug's band (36 to 156: the rule, the body and the lockup under it, the SIZE
-// TOKEN's heights in `bug-scale.ts`; it was 36 to 174 and top 198 before the owner's 85 % footprint, 2026-12-04), plus the house card
+// Every break item shares ONE corner: left 48, top 132 - the bug's band (36 to 108: the rule, the one row and the lockup under it, the SIZE
+// TOKENS' heights in `bug-scale.ts`; it was 36 to 156 and top 180 at the 85 % footprint, 36 to 174 and top 198 before it, 2026-12-04), plus the house card
 // clearance. The break card and the gold banner are 1200 wide (mock `.bcard.A` / `.gold.A` 800 × 1.5). The lower third and the chip are
 // T4's shared card (`SponsorCardView`) in a slot it FITS: the plan pinned cricket's 648 × 101 and 516 × 77, but cricket draws its own
 // silver and partner looks there, and the shared card's stack is 115.6 tall with a 43-character name 760 wide (`sponsor-card.test.tsx`

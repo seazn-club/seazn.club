@@ -11,6 +11,7 @@ import { BREAK_CARD_BOX, SLOT_LEFT, SLOT_TOP, SPONSOR_SLOTS, TITLE_BANNER_MAX_W 
 import { CARD_CLEARANCE_PX } from "../../../canvas-geometry";
 import { designSheetPaths } from "../../__tests__/_design-sheets";
 import { FIT_FLOOR } from "../../cricket/fit";
+import { lineHeightPx } from "../../shared/__tests__/_digit-ink";
 import { CLOCK_GOAL_RULES, pxOf, valueOf } from "./_clock-goal-css";
 
 const TEXT_FLOOR_PX = 30; // spec 2026-10-15 §4.5 (D9): no overlay text below 30 px at 1920x1080 (overlay-gallery.spec.ts:69)
@@ -20,7 +21,6 @@ const FITTED: readonly (readonly [string, string])[] = [
   [".cg-bc-name", ".cg-bc-name"],
   [".cg-bc-teams--two .cg-bc-name", ".cg-bc-name"],
   [".cg-tb-name", ".cg-tb-name"],
-  [".cg-mt-text", ".cg-mt-text"],
   [".cg-fo-text", ".cg-fo-text"],
 ];
 
@@ -155,9 +155,20 @@ describe("the sheet agrees with the design's own boxes (m9)", () => {
     const height = pxOf(".cg-clock", "height");
     expect(height, "inside the bug's body").toBeLessThanOrEqual(BUG_BODY_H);
     expect(height, "the cell is a side row, no taller").toBeLessThanOrEqual(pxOf(".cg-side", "height"));
-    expect(pxOf(".cg-clock b", "line-height"), "the reading's line").toBeLessThanOrEqual(height);
-    expect(pxOf(".cg-clock small", "line-height"), "the period's line").toBeLessThanOrEqual(height);
-    expect(pxOf(".cg-clock--word b", "line-height"), "the interval word").toBeLessThanOrEqual(height);
+    // Each line is trimmed (`calc(<row> - 0.1em)`), so it is read as the sheet's own formula at the cell's own 30 px.
+    for (const [what, selector] of [["the reading's line", ".cg-clock b"], ["the period's line", ".cg-clock small"], ["the interval word", ".cg-clock--word b"], ["the status word", ".cg-clock--status b"]] as const) {
+      expect(lineHeightPx(valueOf(selector, "line-height"), pxOf(selector, "font-size")), what).toBeLessThanOrEqual(height);
+    }
+  });
+
+  it("the match tag is ONE 30 px line in a box one row high, level with the bug under its rule - never shrunk by a Fit, never taller than the bug (so it cannot reach the lockup)", () => {
+    expect(pxOf(".cg-mt", "font-size"), "the owner's 30").toBe(TEXT_FLOOR_PX);
+    expect(pxOf(".cg-mt", "height"), "a row high").toBe(BUG_BODY_H);
+    expect(pxOf(".cg-mt", "margin-top"), "level with the row, under the bug's rule").toBe(BUG_RULE_H);
+    expect(pxOf(".cg-mt", "margin-top") + pxOf(".cg-mt", "height"), "ends where the bug ends").toBe(BUG_RULE_H + BUG_BODY_H);
+    expect(valueOf(".cg-mt-text", "font-size"), "inherits the 30; no Fit size of its own").toBeUndefined();
+    expect(valueOf(".cg-mt-text", "white-space"), "one line").toBe("nowrap");
+    expect(lineHeightPx(valueOf(".cg-mt", "line-height"), TEXT_FLOOR_PX), "its line fits the box").toBeLessThanOrEqual(pxOf(".cg-mt", "height"));
   });
 });
 

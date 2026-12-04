@@ -3,8 +3,10 @@
 // The core's `matchTag.text` carries the two side CODES; R22/R37 want the side NAMES here (a team in full, a person initial +
 // surname), so the design composes the line from the model's own slate label and `sideName`, in the core's order: the stage's
 // label, else the competition's, upper-cased, then the two sides. Only the VISIBILITY is the frame's; the words are read here.
+//
+// OWNER RULING 2026-12-04 (the compact scorebug): one 30 px line in a strip as tall as the bug's row (31), level with the bug - the 66 px tag of the 40 px
+// Fit text stood twice as tall as the 34 px bug and reached the lockup under it. A line too long for the strip is cut with an ellipsis (the full names).
 import type { ReactNode } from "react";
-import { Fit } from "../cricket/fit";
 import { sideName } from "../shared/names";
 import type { OverlayFrame } from "../types";
 
@@ -20,9 +22,9 @@ export function ClockGoalMatchTag({ frame }: { frame: OverlayFrame }): ReactNode
   if (!frame.matchTag.visible) return null;
   return (
     <div data-testid="ovl-match-tag" className="cg-mt">
-      <Fit className="cg-mt-text" testId="ovl-match-tag-text">
+      <span data-testid="ovl-match-tag-text" className="cg-mt-text">
         {matchTagLineOf(frame)}
-      </Fit>
+      </span>
     </div>
   );
 }

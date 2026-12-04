@@ -30,18 +30,18 @@ import { BREAK_CARD_BOX, SLOT_LEFT, SLOT_TOP, SPONSOR_SLOTS, TITLE_BANNER_MAX_W 
 import { ClockGoalTimers } from "./timers";
 import { ClockGoalTracker } from "./tracker";
 
-/** The bug's pinned placement (plan G4a, 1920 canvas): flush left, top 36, a lime rule and the body under it, the presented-by lockup
- *  attached beneath it, 720 wide (its 30 px words, D9, need the room). The heights are the SIZE TOKEN's (`bug-scale.ts`: the owner's 85 %
- *  footprint, 2026-12-04 - they were 6 + 90 and a 42 lockup at the mock's 1.5x), so the band's bottom and everything hung from it moves
- *  with the token. */
+/** The bug's pinned placement (plan G4a, 1920 canvas): flush left, top 36, a lime rule and the one row under it, the presented-by lockup
+ *  attached beneath it, 720 wide (its 30 px words, D9, need the room). The heights are the SIZE TOKENS' (`bug-scale.ts`: the owner's compact scorebug,
+ *  2026-12-04 - a 3 px rule, a 31 px row and a 38 lockup; they were 6 + 90 and a 42 lockup at the mock's 1.5x), so the band's bottom and everything hung from
+ *  it moves with the token. */
 export { BUG_BODY_H, BUG_RULE_H, BUG_TOP, LOCKUP_H };
 const LOCKUP_TOP = BUG_TOP + BUG_RULE_H + BUG_BODY_H;
 const LOCKUP_W = 720;
 
 /** The scorebug box scene and match cards keep clear: the bug and its lockup, as a band from the canvas's left edge to the core's
  *  watermark less the card clearance (the match tag sits inside it; the watermark does NOT: `core/__tests__/watermark.test.tsx` holds
- *  every design's scorebug box CARD_CLEARANCE_PX clear of it — 1920 − 48 − 130 = 1742, less 24). Its bottom (`BAND_BOTTOM`, 156 at the
- *  85 % token; 174 before it) plus the card clearance, is where a break card starts (`SLOT_TOP`, 180; 198 before the token, plan G4b). Narrowing it from the full width changes no card region: the strip beside
+ *  every design's scorebug box CARD_CLEARANCE_PX clear of it — 1920 − 48 − 130 = 1742, less 24). Its bottom (`BAND_BOTTOM`, 108 at the
+ *  compact token; 156 at the 85 % one, 174 before it) plus the card clearance, is where a break card starts (`SLOT_TOP`, 132; 180, then 198 before the token, plan G4b). Narrowing it from the full width changes no card region: the strip beside
  *  it is under CARD_MIN_W, and the one below is unchanged. */
 const SAFE_AREA: CanvasBox = { x: 0, y: BUG_TOP, width: 1718, height: BUG_RULE_H + BUG_BODY_H + LOCKUP_H };
 export const LOCKUP_BOX: CanvasBox = { x: 0, y: LOCKUP_TOP, width: LOCKUP_W, height: LOCKUP_H };
@@ -70,12 +70,12 @@ function ClockGoalDesign({ frame }: { frame: OverlayFrame }): ReactNode {
         <ClockGoalMatchTag frame={frame} />
       </div>
       <ClockGoalMoment frame={frame} />
-      {/* The break card (G4b), left 48 / top 180 (`SLOT_TOP`): the one item a break airs before its sponsor (R11). */}
+      {/* The break card (G4b), left 48 / top 132 (`SLOT_TOP`): the one item a break airs before its sponsor (R11). */}
       <ClockGoalBreakCard frame={frame} />
       {/* Under the lockup and the slab's slot: a credited result's sentence (a forfeit, a withdrawal), the timers (hockey, ice hockey) and the shoot-out tracker — state, not items. They
-          start at top 270, inside the band a break card or a sponsor card fills from 180 and inside the region a scene's match card
+          start at top 222, inside the band a break card or a sponsor card fills from 132 and inside the region a scene's match card
           lays out in (96, 180 — `OverlayMatchCard`), so they step aside while any of the three is on air (the card is the item; the
-          state is back the moment it leaves) and show under a slab, whose slot ends at 258 (G4b review I-E, owner 2026-12-03). */}
+          state is back the moment it leaves) and show under a slab, whose slot ends at 210 (G4b review I-E, owner 2026-12-03). */}
       {frame.onAir?.kind === "break-card" || frame.onAir?.kind === "sponsor" || scene.card !== null ? null : (
         <div className="cg-under">
           <ClockGoalResultLine frame={frame} />
