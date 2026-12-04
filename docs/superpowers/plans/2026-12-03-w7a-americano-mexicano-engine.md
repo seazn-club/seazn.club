@@ -228,7 +228,7 @@ export function timeCallAdmitted(module: { americano?: AmericanoDecl<never, neve
 export const CoreTimeCalled: z.ZodObject<{}>; // strict {}; type "core.time_called", kernel-owned
 export interface TimeCall { eventId: string; home: number; away: number; // pointsWon at the moment Time was called
   entrants: { home: string; away: string } } // the fixture's two sides from its lineups, so outcomeOf names the winner (engine T8)
-// SettleFacts gains an optional `timeCall` (engine T8). Time over an active abandon → WRONG_PHASE (plan's call).
+// SettleFacts gains an optional `timeCalled?: boolean` (engine T8). Time over an active abandon → WRONG_PHASE (plan's call).
 // foldMatchWithStoppage(…) result and FoldedOutcomeFacts gain `timeCall: TimeCall | null` — REQUIRED (I6), as does
 //   kernelOwnsEvent's `folded.timeCalled: boolean` and matchEndFacts' folded facts (sanction-ending.ts).
 // outcomeOf: expunged → settlement → levelWithdrawal → timeCall → module.outcome. timeCall: home > away →
