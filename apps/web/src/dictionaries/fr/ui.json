@@ -8696,6 +8696,7 @@
   "formatChange.err.FORMAT_CHANGE_CONFIRM": "Changer le format efface les matchs de cette division. Vérifiez ce qui sera effacé, puis confirmez.",
   "formatChange.err.FORMAT_CHANGE_STALE": "Les matchs ont changé depuis que vous avez ouvert ceci. Vérifiez à nouveau ce qui sera effacé.",
   "formatChange.err.FORMAT_STREAM_LIVE": "{match} est en cours de diffusion. Arrêtez la diffusion avant de changer le format.",
+  "formatChange.err.FORMAT_WITHDRAWAL_RUNNING": "Un retrait est encore en cours de traitement dans cette division. Réessayez dans un instant.",
   "formatChange.button": "Format",
   "formatChange.chip.custom": "Format personnalisé",
   "formatChange.chip.none": "Pas encore de format",

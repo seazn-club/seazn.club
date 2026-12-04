@@ -8696,6 +8696,7 @@
   "formatChange.err.FORMAT_CHANGE_CONFIRM": "Cambiar el formato borra los enfrentamientos de esta división. Revisa lo que se borrará y confirma.",
   "formatChange.err.FORMAT_CHANGE_STALE": "Los enfrentamientos han cambiado desde que abriste esto. Vuelve a revisar lo que se borrará.",
   "formatChange.err.FORMAT_STREAM_LIVE": "{match} se está transmitiendo. Termina la transmisión antes de cambiar el formato.",
+  "formatChange.err.FORMAT_WITHDRAWAL_RUNNING": "Todavía se está procesando una retirada en esta división. Inténtalo de nuevo en un momento.",
   "formatChange.button": "Formato",
   "formatChange.chip.custom": "Formato personalizado",
   "formatChange.chip.none": "Sin formato todavía",

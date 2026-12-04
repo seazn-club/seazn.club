@@ -61,6 +61,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { BOARD_SETTLED_REASON } from "@/server/email-outbox/cancel";
 import { cancelBoardInvites } from "./external-play/cancel-invites";
+import { cascadeLockKey } from "./withdrawal-cascade-lock";
 import { DEPARTED_STATUSES, getEntrant, listEntrants, writeEntrantPatch } from "./entrants";
 import {
   PAIR_DISSOLVE_OWED_ROW,
@@ -488,17 +489,22 @@ export function cascadeAuthFor(orgId: string, userId: string | null): AuthCtx {
 const CASCADE_LOCK_TTL_MINUTES = 10;
 const CASCADE_LOCK_WAIT_MS = 120_000;
 const CASCADE_LOCK_POLL_MS = 100;
-const cascadeLockKey = (entrantId: string) => `withdrawal-cascade:${entrantId}`;
-
+/** W7a T6b fix round 1 (m5): the row is TAKEN under the division's `division:` lock, in a transaction that holds nothing else (the
+ *  first lock of the global order, so it waits on nobody out of order). A Format change that holds `division:` therefore commits
+ *  first and this run reads the board it left, or it reads this row under that lock and refuses (FORMAT_WITHDRAWAL_RUNNING):
+ *  withdrawal-cascade-lock.ts. Only the take; the run itself still holds no advisory lock. */
 async function acquireCascadeLock(orgId: string, divisionId: string, entrantId: string): Promise<string | null> {
   const holder = randomUUID();
-  const [row] = await sql<{ holder: string }[]>`
-    insert into import_locks (division_id, import_id, org_id, holder, expires_at)
-    values (${divisionId}, ${cascadeLockKey(entrantId)}, ${orgId}, ${holder}, now() + make_interval(mins => ${CASCADE_LOCK_TTL_MINUTES}))
-    on conflict (division_id, import_id) do update
-      set holder = excluded.holder, org_id = excluded.org_id, acquired_at = now(), expires_at = excluded.expires_at
-      where import_locks.expires_at < now()
-    returning holder`;
+  const [row] = await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
+    return tx<{ holder: string }[]>`
+      insert into import_locks (division_id, import_id, org_id, holder, expires_at)
+      values (${divisionId}, ${cascadeLockKey(entrantId)}, ${orgId}, ${holder}, now() + make_interval(mins => ${CASCADE_LOCK_TTL_MINUTES}))
+      on conflict (division_id, import_id) do update
+        set holder = excluded.holder, org_id = excluded.org_id, acquired_at = now(), expires_at = excluded.expires_at
+        where import_locks.expires_at < now()
+      returning holder`;
+  });
   return row ? row.holder : null;
 }
 

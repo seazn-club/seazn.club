@@ -3624,6 +3624,7 @@ export type DictionaryKey =
   | "formatChange.err.FORMAT_CHANGE_STALE"
   | "formatChange.err.FORMAT_LOCKED"
   | "formatChange.err.FORMAT_STREAM_LIVE"
+  | "formatChange.err.FORMAT_WITHDRAWAL_RUNNING"
   | "formatChange.lead.noEntrants"
   | "formatChange.lead.one"
   | "formatChange.lead.other"

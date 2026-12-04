@@ -81,9 +81,10 @@ export const STAGE_POINTS_REPLACES: ReadonlySet<string> = new Set(["points", "po
  *
  * W7a T6b [critical] (owner ruling 2026-12-04): LESS an americano or mexicano match a withdrawal expunged before anyone played it
  * (`americanoExpungedBeforePlaySql`, fixture-started-sql.ts). The cascade voids it through the ledger, so PLAYED reads it as play,
- * and a withdrawal before round 1 locked the stage's rules for good. Still monotonic: the exclusion only ever stops holding (a
- * later event, report, mark, suspension, game or call on that match), never starts to, so a stage this reads as started stays so.
- * Other kinds are untouched (a league's expunge still locks; T6b evidence, the controller's call).
+ * and a withdrawal before round 1 locked the stage's rules for good. Monotonic in what D1 is about: a `core.start` is never deleted,
+ * so a stage that was PLAYED stays locked. The one way back (fix round 1, m1): an expunged, unplayed match whose only sign of being
+ * under way was an off-ledger record (a mark, a suspension, an online-game row) that is later deleted is again a match nobody played,
+ * and stops locking - correctly. Other kinds are untouched (a league's expunge still locks; T6b evidence, the controller's call).
  */
 export async function lockedStageIdsAmong(tx: Tx, stageIds: readonly string[]): Promise<Set<string>> {
   if (stageIds.length === 0) return new Set();

@@ -8696,6 +8696,7 @@
   "formatChange.err.FORMAT_CHANGE_CONFIRM": "Het formaat wijzigen wist de wedstrijden van deze divisie. Controleer wat er gewist wordt en bevestig dan.",
   "formatChange.err.FORMAT_CHANGE_STALE": "De wedstrijden zijn gewijzigd sinds je dit opende. Controleer opnieuw wat er gewist wordt.",
   "formatChange.err.FORMAT_STREAM_LIVE": "{match} wordt gestreamd. Beëindig de stream voordat je het formaat wijzigt.",
+  "formatChange.err.FORMAT_WITHDRAWAL_RUNNING": "Er wordt nog een terugtrekking verwerkt in deze divisie. Probeer het zo meteen opnieuw.",
   "formatChange.button": "Formaat",
   "formatChange.chip.custom": "Eigen formaat",
   "formatChange.chip.none": "Nog geen formaat",

@@ -14,7 +14,8 @@ import { t as tRuntime } from "@/lib/i18n-runtime";
 import type { MessageKey } from "@/lib/messages";
 
 // Typed here, not read from the table under test: a code dropped from the table, or one added without a ruling, fails.
-const CODES = ["FORMAT_LOCKED", "FORMAT_CHANGE_CONFIRM", "FORMAT_CHANGE_STALE", "FORMAT_STREAM_LIVE"] as const;
+// W7a T6b fix round 1 (m5): FORMAT_WITHDRAWAL_RUNNING, a withdrawal cascade settling the boards the change would clear.
+const CODES = ["FORMAT_LOCKED", "FORMAT_CHANGE_CONFIRM", "FORMAT_CHANGE_STALE", "FORMAT_STREAM_LIVE", "FORMAT_WITHDRAWAL_RUNNING"] as const;
 
 const LOCALES = { en, es, fr, nl } as Record<string, Record<string, string>>;
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

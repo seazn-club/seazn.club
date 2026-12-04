@@ -236,6 +236,11 @@ test.describe("W7a T6b withdrawal before round 1", () => {
       format: [409, "FORMAT_CHANGE_CONFIRM"],
       settings: [200, null],
     });
+    // Fix round 1 (I1): the confirm the dialog builds from the preview says "nothing has been played" (voided_scores 0), never that
+    // the withdrawal's expunges are voided scores to delete.
+    const preview = await apiJson<{ fixtures: number; voided_scores: number }>(request, `/api/v1/divisions/${divisionId}/stages?dry_run=1`, "PUT", [americano()]);
+    expect(preview.status, JSON.stringify(preview.error)).toBe(200);
+    expect([preview.data!.fixtures > 0, preview.data!.voided_scores]).toEqual([true, 0]);
 
     // Round 1 starts: the scorer's first event on a round-1 match the withdrawal left standing.
     const first = (await fixtures()).find((f) => f.round_no === 1 && f.status === "scheduled")!;

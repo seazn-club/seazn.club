@@ -8696,6 +8696,7 @@
   "formatChange.err.FORMAT_CHANGE_CONFIRM": "Changing the format clears this division's fixtures. Check what will be cleared, then confirm.",
   "formatChange.err.FORMAT_CHANGE_STALE": "The fixtures changed since you opened this. Check what will be cleared again.",
   "formatChange.err.FORMAT_STREAM_LIVE": "{match} is streaming. End the stream before you change the format.",
+  "formatChange.err.FORMAT_WITHDRAWAL_RUNNING": "A withdrawal is still being processed in this division. Try again in a moment.",
   "formatChange.button": "Format",
   "formatChange.chip.custom": "Custom format",
   "formatChange.chip.none": "No format yet",

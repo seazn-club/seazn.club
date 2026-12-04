@@ -49,6 +49,7 @@ import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lo
 import { validateStageProgression } from "../stage-seeding";
 import { fixtureHoldsStandingResultSql } from "../fixture-results-sql";
 import { americanoExpungedBeforePlaySql } from "../fixture-started-sql";
+import { withdrawalCascadeRunning } from "../withdrawal-cascade-lock";
 import { matchName, refuseOwnFormatLoss } from "../fixture-override-guards";
 import { FORMAT_CHANGE_REFUSALS, type FormatChangePreview } from "@/lib/format-change";
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
@@ -525,9 +526,12 @@ async function formatChangePreview(tx: Tx, divisionId: string): Promise<FormatCh
     // expired (device-links.ts `getActiveDeviceLink`). Every link cascades with its board; a dead one stops nothing, so
     // the confirm does not name it. Re-review r1-m1: `voided_scores` counts the recorded entries a void took back (a voided
     // Start or score; never the void rows themselves). It counts every non-void entry: the lock asked above (same tx,
-    // `fixtureHoldsStandingResultSql`) refuses any entry no void took back, so past it every one IS voided - a second
-    // "and a void names it" clause would be an equivalent mutant nothing can kill. These are the only recorded play the
-    // clear deletes, and the confirm must not call that "nothing played".
+    // `formatResultSql`) refuses any entry no void took back, so past it every one IS voided - a second "and a void names it"
+    // clause would be an equivalent mutant nothing can kill. These are the only recorded play the clear deletes, and the
+    // confirm must not call that "nothing played". W7a T6b fix round 1 (I1): the lock now ALSO lets through an americano match
+    // a withdrawal expunged before anyone played it (`americanoExpungedBeforePlaySql`) - its `core.abandon {expunge}` stands
+    // and is no voided score, and nobody played the match. Its row is left out here, so such a board's confirm says the
+    // plain "nothing has been played" (its fixtures are counted as the unplayed fixtures they are).
     const [c] = await tx<typeof counts[]>`
       select
         (select count(*) from fixture_officials where fixture_id in ${tx(ids)})::int as officials,
@@ -535,7 +539,9 @@ async function formatChangePreview(tx: Tx, divisionId: string): Promise<FormatCh
         (select count(*) from device_links
           where fixture_id in ${tx(ids)} and revoked_at is null and (expires_at is null or expires_at > now()))::int as device_links,
         (select count(*) from fixture_calls where fixture_id in ${tx(ids)})::int as calls,
-        (select count(*) from score_events where fixture_id in ${tx(ids)} and type <> 'core.void')::int as voided_scores`;
+        (select count(*) from score_events se join fixtures f on f.id = se.fixture_id
+          where se.fixture_id in ${tx(ids)} and se.type <> 'core.void'
+            and not ${americanoExpungedBeforePlaySql(tx, "f")})::int as voided_scores`;
     Object.assign(counts, c);
   }
   const slots = fixtures.filter((f) => f.scheduled_at !== null).length;
@@ -574,7 +580,8 @@ class FormatChangeDryRun extends Error {
  *  older board's 409 FORMAT_CHANGE_STALE (a sent token is checked even when nothing is left to clear), each carrying the
  *  fresh preview. A live remote-scoring link is not refused (controller ruling I1, the owner's one-confirm mock): it
  *  goes with its board, and the preview counts the live ones so the confirm names them. Refused outright while a stream session is
- *  active on a board (FORMAT_STREAM_LIVE), an online game stands behind one (ONLINE_GAME_EXISTS), a match carries its own
+ *  active on a board (FORMAT_STREAM_LIVE), a withdrawal cascade is running in the division (FORMAT_WITHDRAWAL_RUNNING, W7a T6b),
+ *  an online game stands behind one (ONLINE_GAME_EXISTS), a match carries its own
  *  format (FIXTURE_HAS_OWN_FORMAT) or the schedule is frozen (422 SCHEDULE_LOCKED). No fixtures: the stages are replaced
  *  as before, with no token and no freeze check.
  *
@@ -677,6 +684,15 @@ async function runReplaceStages(
             fixture_id: streaming.fixture_id,
             fixture_no: streaming.fixture_no,
           });
+        }
+        // W7a T6b fix round 1 (m5): a withdrawal cascade running in the division settles these boards one transaction at a time
+        // and holds no advisory lock between them. A withdrawal before round 1 no longer locks an americano's format, so the clear
+        // would delete the boards under it (its next settle meets a deleted fixture and the run dies before it writes her status).
+        // Refused while its row stands; no row can appear after this read - taking one needs the `division:` held here
+        // (withdrawal-cascade-lock.ts).
+        if (await withdrawalCascadeRunning(tx, divisionId)) {
+          const r = FORMAT_CHANGE_REFUSALS.FORMAT_WITHDRAWAL_RUNNING;
+          throw new HttpError(r.status, r.message, "FORMAT_WITHDRAWAL_RUNNING");
         }
         // The delete CASCADEs into fixture_external_play, and no result guard can see an online game in progress.
         await lockBoardsRefusingOnlineGames(tx, boardIds);

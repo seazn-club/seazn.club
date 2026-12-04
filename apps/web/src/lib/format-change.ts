@@ -10,6 +10,8 @@
 //  - A result anywhere in the division that STANDS: 409 FORMAT_LOCKED (`fixtureHoldsStandingResultSql`). Fix round 1
 //    (controller ruling I2): a board whose only events were all voided holds none, so the format opens again; history
 //    and rebuild's played set (`fixtureHasResultSql`) still keep such a board.
+//  - A withdrawal cascade running in the division: 409 FORMAT_WITHDRAWAL_RUNNING (W7a T6b fix round 1) - it settles the boards the
+//    change would clear.
 //  - A live remote-scoring link is not refused (controller ruling I1): it goes with its board, and the preview counts
 //    the live ones (`device_links`) so the confirm names them.
 //
@@ -20,7 +22,8 @@ export type FormatChangeCode =
   | "FORMAT_LOCKED"
   | "FORMAT_CHANGE_CONFIRM"
   | "FORMAT_CHANGE_STALE"
-  | "FORMAT_STREAM_LIVE";
+  | "FORMAT_STREAM_LIVE"
+  | "FORMAT_WITHDRAWAL_RUNNING";
 
 /** Each refusal's status, the server's English and the key the dialog says it with. The English equals `en/ui.json`
  *  for the key (`lib/__tests__/format-change-copy.test.ts`), with `{match}` filled by the server from the fixture number. */
@@ -44,6 +47,12 @@ export const FORMAT_CHANGE_REFUSALS: Readonly<Record<FormatChangeCode, { status:
     status: 409,
     message: "{match} is streaming. End the stream before you change the format.",
     key: "formatChange.err.FORMAT_STREAM_LIVE",
+  },
+  // W7a T6b fix round 1 (m5): a withdrawal is settling the division's boards (stage-graph.ts, withdrawal-cascade-lock.ts).
+  FORMAT_WITHDRAWAL_RUNNING: {
+    status: 409,
+    message: "A withdrawal is still being processed in this division. Try again in a moment.",
+    key: "formatChange.err.FORMAT_WITHDRAWAL_RUNNING",
   },
 };
 

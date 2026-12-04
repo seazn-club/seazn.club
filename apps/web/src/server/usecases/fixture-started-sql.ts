@@ -90,6 +90,13 @@ function startedBeyondResultSql(tx: Tx, on: string) {
   )`;
 }
 
+/** Aliases this predicate's own subqueries declare: an outer row under one of them would be shadowed inside that subquery and the
+ *  clause would read the inner table's row instead (fix round 1, m4; `fixtureCalledSql` guards its own `fc`/`g`). A guard, not a comment. */
+const EXPUNGE_SQL_ALIASES: readonly string[] = ["xs", "e", "mr", "om", "s", "x"];
+function refuseExpungeAlias(on: string): void {
+  if (EXPUNGE_SQL_ALIASES.includes(on)) throw new Error(`americanoExpungedBeforePlaySql: "${on}" is an alias its subqueries own`);
+}
+
 /**
  * W7a T6b [critical] (owner ruling 2026-12-04) — an AMERICANO or MEXICANO match a WITHDRAWAL expunged before anyone played it, as
  * SQL over the fixtures row `on`. Its readers AND-NOT it beside their own started or played predicate (the header's list), so a
@@ -107,8 +114,15 @@ function startedBeyondResultSql(tx: Tx, on: string) {
  *    `core.start` and stays started; a void of the expunge is another type and keeps it too (the safe side);
  *  - none of the evidence no event writes (T6 review): a match report, an official's mark, a suspension (`fixtureRecordsSql`),
  *    an online game or a live Match Day call (`startedBeyondResultSql`) - each still says the match was under way.
+ *
+ * NOT monotonic in either direction, and read that way (fix round 1, m1): it stops holding when a start, a report, a mark, a
+ * suspension or an online game lands on the match, and holds AGAIN if that off-ledger record is later deleted (an official's
+ * mark cleared, official-marks.ts; a suspension deleted, discipline.ts; a person merge; an online-game row re-armed). That is
+ * the right answer, not a leak: once the only sign the match was under way is gone, it is again a match nobody played. A
+ * `core.start` is never deleted from a match that still exists (a void appends), so a started match never comes back here.
  */
 export function americanoExpungedBeforePlaySql(tx: Tx, on = "f") {
+  refuseExpungeAlias(on);
   const f = tx(on);
   const expunge = tx`(e.type = 'core.abandon' and e.payload -> 'expunge' = 'true'::jsonb)`;
   return tx`(

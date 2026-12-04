@@ -27,13 +27,15 @@
 // Real Postgres; skipped without DATABASE_URL.
 import { afterAll, describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
-import { sql } from "@/lib/db";
+import { sql, withTenant, type Tx } from "@/lib/db";
 import { patchDivision } from "../divisions";
 import { divisionLockedFields } from "../rule-locks";
 import { formatLockedStageIds, putStageRules } from "../stage-rules";
 import { divisionFormatLocked, patchAmericanoStage, previewReplaceStages, replaceStages } from "../stages";
 import { scoreEvent } from "../scoring";
-import { withdrawEntrantCascade } from "../withdrawal";
+import { withCascadeLock, withdrawEntrantCascade } from "../withdrawal";
+import { lockSwissBoardAppends } from "../stages";
+import { americanoExpungedBeforePlaySql } from "../fixture-started-sql";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -163,6 +165,9 @@ describe("W7a T6b an americano withdrawal before round 1 leaves the format and t
       // the clear would be a worse dead end than the lock.
       const preview = await previewReplaceStages(r.auth, r.divisionId, bodyOf(mode));
       expect(preview.fixtures, `${label}: the preview names the fixtures it clears`).toBeGreaterThan(0);
+      // Fix round 1 (I1): the expunges are no voided scores, and nobody played - the confirm must say the plain "nothing has been
+      // played" (`formatChange.confirm.safe`, picked when this is 0), not "N voided scores will be deleted". differential: 3 before.
+      expect(preview.voided_scores, `${label}: no voided score is named`).toBe(0);
       const created = await replaceStages(r.auth, r.divisionId, bodyOf(mode), { clear: preview.token! });
       expect(created.length, label).toBe(1);
       const [{ n }] = await sql<{ n: number }[]>`
@@ -251,4 +256,95 @@ describe("W7a T6b after a real start every lock holds exactly as before", () => 
     }
     expect(checked).toBe(Object.keys(ARMS).length * SPORTS.length * MODES.length);
   }, 180_000);
+});
+
+describe("W7a T6b the shared predicate's alias guard", () => {
+  it.skipIf(!HAS_DB)("W7a T6b americanoExpungedBeforePlaySql refuses an outer alias its own subqueries declare", () => {
+    // Fix round 1 (m4): an outer fixtures row named like one of the predicate's inner aliases would be shadowed inside that subquery.
+    // Read off the predicate's SQL as written (its stage, event, report, mark, suspension and online-game subqueries, and the live
+    // call's `fc`/`g` that `fixtureCalledSql` guards itself) - typed here, not imported, so dropping one from the guard reds.
+    const OWNED = ["xs", "e", "mr", "om", "s", "x", "fc", "g"];
+    let checked = 0;
+    for (const alias of OWNED) {
+      expect(() => americanoExpungedBeforePlaySql(sql as never, alias), alias).toThrow(/alias/);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
+    expect(() => americanoExpungedBeforePlaySql(sql as never, "f"), "an alias it does not own is accepted").not.toThrow();
+  });
+});
+
+// ─── fix round 1 (m5): the unlock opened a race - two real connections ─────────────────────────────────────────────────────────────────
+
+/** Backends waiting on a lock `pid` holds. */
+async function waitersOn(pid: number): Promise<number[]> {
+  const rows = await sql<{ pid: number }[]>`select pid from pg_locks where not granted and ${pid} = any(pg_blocking_pids(pid))`;
+  return [...new Set(rows.map((x) => x.pid))];
+}
+/** A bounded poll on database state — it proves a wait, it never stands in for one. */
+async function until(what: string, done: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!(await done())) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await new Promise((res) => setTimeout(res, 25));
+  }
+}
+/** Launch `run` while the holder `tx` is open; resolve once it is parked behind the holder, or once it finished without waiting. */
+async function launchBehind<T>(holder: Tx, what: string, run: () => Promise<T>) {
+  const [held] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+  let settled = false;
+  const p = run();
+  p.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  await until(what, async () => settled || (await waitersOn(held!.pid)).length === 1);
+  return { p, settled, waiters: (await waitersOn(held!.pid)).length };
+}
+const entrantStatus = async (id: string) => (await sql<{ status: string }[]>`select status from entrants where id = ${id}`)[0]!.status;
+const boardCount = async (divisionId: string) =>
+  (await sql<{ n: number }[]>`select count(*)::int as n from fixtures f join stages st on st.id = f.stage_id where st.division_id = ${divisionId}`)[0]!.n;
+
+describe("W7a T6b a Format change and a withdrawal cascade never interleave", () => {
+  it.skipIf(!HAS_DB)("W7a T6b a Format change is refused FORMAT_WITHDRAWAL_RUNNING while a withdrawal cascade runs in the division", async () => {
+    // The cascade is many transactions and holds its per-entrant row (`withCascadeLock`) for the whole run; the change, on its own
+    // connection, must not clear the boards that run is settling. Held open here on the cascade's REAL row.
+    const r = await rigOf(SPORTS[0]!, "americano");
+    const boards = await boardCount(r.divisionId);
+    expect(boards, "premise: a board to clear").toBeGreaterThan(0);
+    const during = await withCascadeLock(r.auth.orgId, r.divisionId, r.ids[0]!, async () => ({
+      preview: await outcome(previewReplaceStages(r.auth, r.divisionId, bodyOf("americano"))),
+      replace: await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano"))),
+    }));
+    expect(during).toEqual({ preview: "409 FORMAT_WITHDRAWAL_RUNNING", replace: "409 FORMAT_WITHDRAWAL_RUNNING" });
+    expect(await boardCount(r.divisionId), "nothing cleared").toBe(boards);
+    // Once the run has let go, the change asks for its confirm and goes through with it, as before.
+    expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano")))).toBe("409 FORMAT_CHANGE_CONFIRM");
+    const preview = await previewReplaceStages(r.auth, r.divisionId, bodyOf("americano"));
+    await replaceStages(r.auth, r.divisionId, bodyOf("americano"), { clear: preview.token! });
+    expect(await boardCount(r.divisionId), "cleared after the run").toBe(0);
+  }, 60_000);
+
+  it.skipIf(!HAS_DB)("W7a T6b a withdrawal started while a Format change holds the division waits for it, then settles the board it left", async () => {
+    // The other order: the change holds `division:` and every board's append lock (as replaceStages does before its read) and clears
+    // the boards; a withdrawal launched meanwhile must park BEFORE it reads or writes anything, then run on the board as the change
+    // left it. Were it to start (its row taken, the old boards read), its first settle would park on a board's append lock and then
+    // meet a deleted fixture: the run dies and her status is never written.
+    const r = await rigOf(SPORTS[0]!, "americano");
+    const boardIds = (await fixturesOf(r.stageId)).map((f) => f.id);
+    expect(boardIds.length, "premise: boards to clear").toBeGreaterThan(0);
+    let parked!: Awaited<ReturnType<typeof launchBehind>>;
+    await withTenant(r.auth.orgId, async (holder) => {
+      await holder`select pg_advisory_xact_lock(hashtext(${"division:" + r.divisionId}))`;
+      await lockSwissBoardAppends(holder, boardIds);
+      parked = await launchBehind(holder, "the withdrawal parks behind the Format change", () => withdrawEntrantCascade(r.auth, r.ids[0]!));
+      expect((await ledgerOf(r.stageId)).expunged, "the parked run wrote nothing").toBe(0);
+      await holder`delete from fixtures where id in ${holder(boardIds)}`;
+    });
+    expect(parked.settled, "the withdrawal waited for the change in flight").toBe(false);
+    expect(parked.waiters).toBe(1);
+    await parked.p;
+    expect(await entrantStatus(r.ids[0]!), "the run finished and wrote her status").toBe("withdrawn");
+    expect(await boardCount(r.divisionId)).toBe(0);
+  }, 60_000);
 });
