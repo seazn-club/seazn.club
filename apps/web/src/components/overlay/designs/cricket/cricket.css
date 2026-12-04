@@ -290,11 +290,12 @@
   gap: 12px;
   padding: 0 16.8px;
   border-radius: 0;
-  border-top: 3.6px solid #9ae600;
-  background: #150b36;
-  color: #f5f0e8;
+  border-top: 3.6px solid color-mix(in srgb, var(--sport-ink) 55%, var(--sport-board));
   box-shadow: none;
 }
+/* The strip's colours (surface, label, name, monogram) are the core's, from the sport's own --sport-* tokens (`app/globals.css` .ovl-lockup*): a hex
+   here would hide a restyle of the core from this design (`overlay-lockup-style.test.ts` reads what WINS). This design draws the top rule as the
+   border (3.6 px, the mock's), so the core's ::before rule stays off - one rule, never two. */
 .cx-lockup .ovl-lockup::before {
   display: none;
 }
@@ -302,7 +303,6 @@
 .cx-lockup .ovl-lockup-label {
   font-size: 21.6px;
   letter-spacing: 2.4px;
-  color: #b7aede;
 }
 .cx-lockup .ovl-lockup-logo,
 .cx-lockup .ovl-lockup-mono {
@@ -312,13 +312,10 @@
 }
 .cx-lockup .ovl-lockup-mono {
   font-size: 18px;
-  background: #9ae600;
-  color: #150b36;
 }
 .cx-lockup .ovl-lockup-name {
   font-size: calc(26.4px * var(--cx-fit, 1));
   letter-spacing: calc(2.4em / 26.4);
-  color: #f5f0e8;
 }
 
 /* ---- the moments: a stage above the strip, 630 tall (mock v4 `.event`, × 1.5) ------------------------------------ */

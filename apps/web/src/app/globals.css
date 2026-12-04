@@ -2771,7 +2771,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-lockup-mono {
   display: grid;
   place-items: center;
-  background: var(--sport-led);
+  background: color-mix(in srgb, var(--sport-ink) 80%, var(--sport-board));
   color: var(--sport-board);
   font-family: var(--font-barlow), system-ui, sans-serif;
   font-size: 30px;

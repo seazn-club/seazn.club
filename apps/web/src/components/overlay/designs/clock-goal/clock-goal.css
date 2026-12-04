@@ -190,22 +190,18 @@
   justify-content: flex-start;
   height: 38px;
 }
+/* Size and position are this design's; every COLOUR of the lockup (surface, top rule, label, name, monogram) is the core's, from the sport's own
+   --sport-* tokens (`app/globals.css` .ovl-lockup*), so a restyle of the core reaches this design too (`overlay-lockup-style.test.ts` reads what WINS). */
 .cg-lockup-slot .ovl-lockup {
   height: 38px;
   gap: 10px;
   padding: 0 15px 0 41px;
   border-radius: 0;
-  background: #150b36;
-  color: #f5f0e8;
   box-shadow: none;
-}
-.cg-lockup-slot .ovl-lockup::before {
-  display: none;
 }
 .cg-lockup-slot .ovl-lockup-label {
   font-size: 30px;
   letter-spacing: 3px;
-  color: #b7aede;
 }
 .cg-lockup-slot .ovl-lockup-logo,
 .cg-lockup-slot .ovl-lockup-mono {
@@ -217,8 +213,6 @@
 .cg-lockup-slot .ovl-lockup-mono {
   font-size: 30px;
   line-height: 32px;
-  background: #9ae600;
-  color: #150b36;
 }
 .cg-lockup-slot .ovl-lockup-name {
   min-width: 0;
@@ -227,7 +221,6 @@
   white-space: nowrap;
   font-size: 30px;
   letter-spacing: 3px;
-  color: #f5f0e8;
 }
 
 /* ---- the moment slabs: a coloured word block, the side and what happened, the event's own time ---------------------------- */

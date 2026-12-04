@@ -15,6 +15,16 @@ import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepa
 import { blendOver, contrastRatio } from "@/lib/contrast";
 import { OVERLAY_TOKENS } from "../overlay-tokens";
 import { designSheetPaths } from "../designs/__tests__/_design-sheets";
+import { frameOf } from "../designs/__tests__/_frame";
+import { designFor } from "../designs";
+import { findAll, findByClass, type Found } from "../designs/shared/__tests__/_shown-text";
+import { msgOf } from "../designs/clock-goal/__tests__/_group1-frames";
+import { cascadeWinner, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
+import { GALLERY_SPONSOR_CARDS } from "../gallery-matrix";
+import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { SportKey } from "../designs/types";
 
 const { sportKeys: SPORTS, paletteFor } = OVERLAY_TOKENS;
 const RULES = parseCss(readGlobalsCss());
@@ -181,34 +191,201 @@ describe("weight, colour and the top rule", () => {
   });
 });
 
-describe("the designs' own lockup colours (house indigo, hex) clear the same bars", () => {
-  const HEX = /^#[0-9a-f]{6}$/i;
-  /** A design sheet's lockup colours: strip background, label colour, name colour (the name inherits the strip's `color` when it declares none). */
-  function readSheet(file: string, scope: string): { bg: string; label: string; name: string } {
-    const css = readFileSync(join(HERE, "../designs", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    const rules = parseCss(css);
-    const of = (selector: string, prop: string): string | undefined => {
-      let found: string | undefined;
-      for (const r of rules) if (r.selector === selector) found = declaredValue(r, prop) ?? found;
-      return found;
-    };
-    const bg = of(`${scope} .ovl-lockup`, "background");
-    const label = of(`${scope} .ovl-lockup-label`, "color");
-    const name = of(`${scope} .ovl-lockup-name`, "color") ?? of(`${scope} .ovl-lockup`, "color");
-    for (const [what, v] of [["background", bg], ["label colour", label], ["name colour", name]] as const) {
-      if (v === undefined || !HEX.test(v)) throw new Error(`premise: ${file} ${scope} lockup ${what} is a hex (got ${String(v)})`);
-    }
-    return { bg: bg!, label: label!, name: name! };
-  }
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The EFFECTIVE lockup of every sport's design: the real markup, drawn by the sport's own design, read through the cascade of the sheets
+// the page loads (`globals.css`, then `core/design-sheets.ts`'s sheets, in that order). The set, clock-and-goal and cricket designs each
+// carry rules of their own for the lockup, and a first restyle of `globals.css` alone never reached them (it painted the legacy design
+// only): a test that reads `globals.css` cannot see an override, so this one reads what WINS.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+const TITLE = { ...GALLERY_SPONSOR_CARDS[0]!, tier: SPONSOR_TIERS[0], logoUrl: null };
 
-  it("set, clock-and-goal and cricket: label >= 4.5:1 and name >= 7:1 on their own strip", () => {
+/** The cascade reader evaluates descendant combinators only (a `>`, `+` or `~` throws rather than guess): a rule using one is set aside - and none of them may be a lockup rule, or this reading would miss it. */
+const readable = (selector: string): boolean => !/[>+~]/.test(selector.replace(/\([^)]*\)/g, ""));
+const EVERY_RULE: readonly CssRule[] = [readGlobalsCss(), ...designSheetPaths().map((f) => readFileSync(f, "utf8"))]
+  .flatMap((css) => parseCss(css.replace(/\/\*[\s\S]*?\*\//g, "")))
+  .map((rule, order) => ({ ...rule, order }));
+/** Every sheet the page loads, in load order (`globals.css`, then the design sheets as `core/design-sheets.ts` imports them), comments stripped (a `;` inside one would split a declaration), `order` renumbered across them. */
+const PAGE_RULES: readonly CssRule[] = EVERY_RULE.filter((r) => readable(r.selector));
+/** The `::before` rules, as rules on the element they decorate (the cascade reader does not match a pseudo-element, and every one of these shares that suffix, so the comparison between them is the same). */
+const BEFORE_RULES: readonly CssRule[] = PAGE_RULES.filter((r) => r.selector.endsWith("::before")).map((r) => ({ ...r, selector: r.selector.slice(0, -"::before".length) }));
+
+const INHERITED = new Set(["color", "font-weight"]);
+/** The value `prop` has on the last element of `chain`: its own winning rule, else (for an inherited property) the nearest ancestor's. */
+function effective(rules: readonly CssRule[], chain: readonly Found["chain"][number][], prop: string): string | undefined {
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const winner = cascadeWinner(rules, prop, chain[i]!, chain.slice(0, i));
+    if (winner !== undefined) return declaredValue(winner, prop);
+    if (!INHERITED.has(prop)) return undefined;
+  }
+  return undefined;
+}
+
+interface Look {
+  background: string | undefined;
+  color: string | undefined;
+  borderTop: string | undefined;
+  beforeDisplay: string | undefined;
+  beforeHeight: string | undefined;
+  beforeBackground: string | undefined;
+  label: { color: string | undefined; weight: string | undefined };
+  name: { color: string | undefined; weight: string | undefined };
+  mono: { background: string | undefined; color: string | undefined };
+}
+
+/** What `sport`'s own design draws for the title lockup, resolved through the page's cascade. */
+function lookOf(sport: SportKey): Look {
+  const html = renderToStaticMarkup(createElement(designFor(sport).Component, { frame: frameOf({ sportKey: sport, msg: msgOf("en"), titleSponsor: TITLE }) }));
+  const strip = findAll(html, "ovl-title-lockup");
+  expect(strip, `${sport}: exactly one title lockup is drawn`).toHaveLength(1);
+  const chain = strip[0]!.chain;
+  const part = (cls: string): Found["chain"] => {
+    const found = findByClass(html, cls);
+    expect(found, `${sport}: exactly one .${cls}`).toHaveLength(1);
+    return found[0]!.chain;
+  };
+  const label = part("ovl-lockup-label");
+  const name = part("ovl-lockup-name");
+  const mono = part("ovl-lockup-mono");
+  return {
+    background: effective(PAGE_RULES, chain, "background"),
+    color: effective(PAGE_RULES, chain, "color"),
+    borderTop: effective(PAGE_RULES, chain, "border-top"),
+    beforeDisplay: effective(BEFORE_RULES, chain, "display"),
+    beforeHeight: effective(BEFORE_RULES, chain, "height"),
+    beforeBackground: effective(BEFORE_RULES, chain, "background"),
+    label: { color: effective(PAGE_RULES, label, "color"), weight: effective(PAGE_RULES, label, "font-weight") },
+    name: { color: effective(PAGE_RULES, name, "color"), weight: effective(PAGE_RULES, name, "font-weight") },
+    mono: { background: effective(PAGE_RULES, mono, "background"), color: effective(PAGE_RULES, mono, "color") },
+  };
+}
+
+/** A painted colour as the viewer sees it: a `--sport-*` token, or `color-mix(in srgb, A P%, B)` of tokens (B may be `transparent`, then `under` shows through).
+ *  Anything else - above all a hex literal of a design's own - is a named premise failure: the lockup carries no colour but the sport's. */
+function paint(value: string | undefined, p: Palette, what: string, under?: string): string {
+  if (value === undefined) throw new Error(`premise: ${what} is declared`);
+  const v = value.trim();
+  const tok = TOKEN.exec(v);
+  if (tok !== null) return token(v, p);
+  const m = /^color-mix\(in srgb, (var\(--sport-[\w-]+\)) (\d+(?:\.\d+)?)%, (var\(--sport-[\w-]+\)|transparent)\)$/.exec(v);
+  if (m === null) throw new Error(`premise: ${what} is a --sport-* token or a mix of two (got "${v}" - a hex of its own cannot follow the sport's palette)`);
+  const base = m[3] === "transparent" ? under : token(m[3]!, p);
+  if (base === undefined) throw new Error(`premise: ${what} is over a surface`);
+  return blendOver(token(m[1]!, p), base, Number(m[2]) / 100);
+}
+/** The colour component of `3.6px solid <colour>`. */
+const borderColour = (v: string | undefined): string | undefined => (v === undefined ? undefined : /^\S+\s+solid\s+(.+)$/.exec(v.trim())?.[1]);
+
+describe("the effective lockup of EVERY sport's design clears the bars on EVERY palette (cascade-resolved, counted)", () => {
+  // Lazy: a failure while reading must be a NAMED test failing, never a suite that fails to collect (and reports zero tests).
+  let memo: { sport: string; look: Look }[] | undefined;
+  const looks = (): { sport: string; look: Look }[] => (memo ??= SPORTS.map((sport) => ({ sport, look: lookOf(sport as SportKey) })));
+
+  it("premise: the rules the cascade reader cannot evaluate (a `+`, `>` or `~` combinator) include no lockup rule", () => {
+    const aside = EVERY_RULE.filter((r) => !readable(r.selector));
+    expect(aside.length, "anti-vacuity: some rules are set aside (the premise is exercised)").toBeGreaterThan(0);
+    expect(aside.filter((r) => /lockup/.test(r.selector)).map((r) => r.selector), "lockup rules the reading would miss").toEqual([]);
+  });
+
+  it("premise: the sweep reaches the four designs the registry holds (set, clock-and-goal, cricket, legacy) through their own components", () => {
+    expect(looks().length, "anti-vacuity").toBe(11);
+    const names = new Set(SPORTS.map((s) => designFor(s as SportKey).Component));
+    // Distinct components: three set/clock-goal factories share one per design - at least the four kinds must be present.
+    expect(new Set(SPORTS.map((s) => designFor(s as SportKey).lockupBox.width)).size, "the designs place their lockups differently").toBeGreaterThanOrEqual(3);
+    expect(names.size).toBeGreaterThanOrEqual(4);
+  });
+
+  it("no design paints a colour of its own: every effective lockup colour is a token or a mix of tokens, and lime is nowhere (counted)", () => {
+    let painted = 0;
+    for (const { sport, look } of looks()) {
+      const p = paletteFor(sport);
+      const surface = paint(look.background, p, `${sport}: the strip's background`);
+      const colours: [string, string | undefined, string | undefined][] = [
+        ["strip colour", look.color, undefined],
+        ["label colour", look.label.color, surface],
+        ["name colour", look.name.color, undefined],
+        ["monogram tile", look.mono.background, undefined],
+        ["monogram letter", look.mono.color, undefined],
+      ];
+      for (const [what, value, under] of colours) {
+        paint(value, p, `${sport}: ${what}`, under);
+        expect(value, `${sport}: ${what} is not the lime score colour`).not.toMatch(/--sport-led/);
+        painted++;
+      }
+      // The rule is whichever of the two a design draws, and exactly one of them (two would be a double rule, none no rule).
+      const viaBefore = look.beforeDisplay !== "none";
+      const viaBorder = borderColour(look.borderTop) !== undefined;
+      expect(Number(viaBefore) + Number(viaBorder), `${sport}: the top rule is drawn ONCE (a ::before, or the strip's border)`).toBe(1);
+      const ruleValue = viaBefore ? look.beforeBackground : borderColour(look.borderTop);
+      expect(ruleValue, `${sport}: the rule is not lime`).not.toMatch(/--sport-led/);
+      paint(ruleValue, p, `${sport}: the top rule`);
+      painted++;
+    }
+    expect(painted, "anti-vacuity: 11 sports x (5 colours + the rule)").toBe(11 * 6);
+  });
+
+  it(`label >= ${LABEL_FLOOR}:1 and name >= ${NAME_FLOOR}:1 on the strip, the rule and the monogram tile >= 3:1, the monogram's letter >= ${LABEL_FLOOR}:1 on its tile - every design's look on every palette`, () => {
     let checked = 0;
-    for (const [file, scope] of [["set/set.css", ".st-lockup-slot"], ["clock-goal/clock-goal.css", ".cg-lockup-slot"], ["cricket/cricket.css", ".cx-lockup"]] as const) {
-      const c = readSheet(file, scope);
-      expect(contrastRatio(c.label, c.bg), `${file} label ${c.label} on ${c.bg}`).toBeGreaterThanOrEqual(LABEL_FLOOR);
-      expect(contrastRatio(c.name, c.bg), `${file} name ${c.name} on ${c.bg}`).toBeGreaterThanOrEqual(NAME_FLOOR);
+    const least = { label: Infinity, name: Infinity, rule: Infinity, tile: Infinity, letter: Infinity };
+    for (const { sport: ofSport, look } of looks()) {
+      for (const palette of SPORTS) {
+        const p = paletteFor(palette);
+        const where = `${ofSport}'s design on ${palette}'s palette`;
+        const surface = paint(look.background, p, `${where}: surface`);
+        const label = paint(look.label.color, p, `${where}: label`, surface);
+        const name = paint(look.name.color, p, `${where}: name`);
+        const viaBefore = look.beforeDisplay !== "none";
+        const rule = paint(viaBefore ? look.beforeBackground : borderColour(look.borderTop), p, `${where}: rule`);
+        const tile = paint(look.mono.background, p, `${where}: tile`);
+        const letter = paint(look.mono.color, p, `${where}: letter`);
+        const r = {
+          label: contrastRatio(label, surface),
+          name: contrastRatio(name, surface),
+          rule: contrastRatio(rule, surface),
+          tile: contrastRatio(tile, surface),
+          letter: contrastRatio(letter, tile),
+        };
+        expect(r.label, `${where}: label ${label} on ${surface}`).toBeGreaterThanOrEqual(LABEL_FLOOR);
+        expect(r.name, `${where}: name ${name} on ${surface}`).toBeGreaterThanOrEqual(NAME_FLOOR);
+        expect(r.rule, `${where}: rule ${rule} on ${surface}`).toBeGreaterThanOrEqual(3);
+        expect(r.tile, `${where}: monogram tile ${tile} on ${surface}`).toBeGreaterThanOrEqual(3);
+        expect(r.letter, `${where}: monogram letter ${letter} on ${tile}`).toBeGreaterThanOrEqual(LABEL_FLOOR);
+        expect(r.label, `${where}: the label is MUTED against the name`).toBeLessThan(r.name);
+        for (const k of Object.keys(least) as (keyof typeof least)[]) least[k] = Math.min(least[k], r[k]);
+        checked++;
+      }
+    }
+    console.log(`lockup effective sweep ${checked} cells: ${Object.entries(least).map(([k, v]) => `${k} min ${v.toFixed(2)}`).join(", ")}`);
+    expect(checked, "anti-vacuity: 11 designs x 11 palettes").toBe(121);
+  });
+
+  it("weight and surface: every design's label and name are the lightest loaded weight, and the strip is the board with 6-10 % ink (counted)", () => {
+    const src = readFileSync(join(HERE, "../../../lib/fonts.ts"), "utf8");
+    const loaded = [...(/weight:\s*\[([^\]]+)\]/.exec(src)?.[1] ?? "").matchAll(/"(\d+)"/g)].map((x) => Number(x[1]));
+    expect(loaded.length, "anti-vacuity: the loader lists weights").toBeGreaterThan(0);
+    let checked = 0;
+    for (const { sport, look } of looks()) {
+      expect(Number(look.label.weight), `${sport}: the label's weight`).toBe(Math.min(...loaded));
+      expect(loaded, `${sport}: the name's weight is loaded (no faux)`).toContain(Number(look.name.weight));
+      expect(Number(look.name.weight), `${sport}: the name is not bold`).toBeLessThan(PANEL_WEIGHT);
+      const m = /^color-mix\(in srgb, var\(--sport-board\) (\d+(?:\.\d+)?)%, var\(--sport-ink\)\)$/.exec((look.background ?? "").trim());
+      expect(m, `${sport}: the strip is the board with ink mixed in (got ${look.background})`).not.toBeNull();
+      const ink = 1 - Number(m![1]) / 100;
+      expect(ink, `${sport}: 6-10 % ink`).toBeGreaterThanOrEqual(0.06 - 1e-9);
+      expect(ink).toBeLessThanOrEqual(0.1 + 1e-9);
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked, "anti-vacuity").toBe(11);
+  });
+
+  it("no design rule for the lockup carries a hex literal any more (the dead overrides are gone), counted over the design sheets", () => {
+    let rules = 0;
+    const hexed: string[] = [];
+    for (const rule of PAGE_RULES) {
+      if (!/(?:^|[\s.])(?:st|cg|cx)-lockup/.test(rule.selector) && !/\.(?:st|cg)-lockup-slot|\.cx-lockup/.test(rule.selector)) continue;
+      rules++;
+      if (/#[0-9a-f]{3,8}\b/i.test(rule.declarations)) hexed.push(`${rule.selector} { ${rule.declarations.trim().replace(/\s+/g, " ")} }`);
+    }
+    expect(rules, "anti-vacuity: the designs' own lockup rules").toBeGreaterThanOrEqual(10);
+    expect(hexed, "design lockup rules with a colour of their own").toEqual([]);
   });
 });

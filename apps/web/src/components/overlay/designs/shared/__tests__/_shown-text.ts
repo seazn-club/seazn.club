@@ -30,6 +30,15 @@ export interface Found {
 
 /** Every element carrying `data-testid="testId"` in `html`, each with its chain and text. */
 export function findAll(html: string, testId: string): Found[] {
+  return findWhere(html, (spec) => spec.attrs?.["data-testid"] === testId);
+}
+
+/** Every element carrying class `className` in `html`, each with its chain and text (a descendant that has no test id: a design's label, name or monogram). */
+export function findByClass(html: string, className: string): Found[] {
+  return findWhere(html, (spec) => spec.classes.includes(className));
+}
+
+function findWhere(html: string, wanted: (spec: ElementSpec) => boolean): Found[] {
   const found: Found[] = [];
   const stack: { spec: ElementSpec; texts: string[] | null }[] = [];
   const token = /<(\/?)([a-zA-Z][\w:-]*)((?:"[^"]*"|[^>"])*?)(\/?)>|([^<]+)/g;
@@ -50,7 +59,7 @@ export function findAll(html: string, testId: string): Found[] {
     for (const a of m[3]!.matchAll(/([\w:-]+)="([^"]*)"/g)) attrs[a[1]!] = decode(a[2]!);
     const spec: ElementSpec = { tag, classes: (attrs.class ?? "").split(/\s+/).filter((c) => c !== ""), attrs };
     if (VOID.has(tag) || m[4] === "/") continue;
-    stack.push({ spec, texts: attrs["data-testid"] === testId ? [] : null });
+    stack.push({ spec, texts: wanted(spec) ? [] : null });
   }
   return found;
 }
