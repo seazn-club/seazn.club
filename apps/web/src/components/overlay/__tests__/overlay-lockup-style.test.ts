@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { V3_SKINS } from "@/components/v2/scorepad/v3/registry";
 import { SPORT_PALETTES } from "@/components/v2/scorepad/v3/sport-theme";
-import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
+import { cascadeWinner, declaredValue, parseCss, readGlobalsCss, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { blendOver, contrastRatio } from "@/lib/contrast";
 import { OVERLAY_TOKENS } from "../overlay-tokens";
 import { designSheetPaths } from "../designs/__tests__/_design-sheets";
@@ -19,7 +19,6 @@ import { frameOf } from "../designs/__tests__/_frame";
 import { designFor } from "../designs";
 import { findAll, findByClass, type Found } from "../designs/shared/__tests__/_shown-text";
 import { msgOf } from "../designs/clock-goal/__tests__/_group1-frames";
-import { cascadeWinner, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { barlowExtraBold, barlowSemiBold } from "../designs/clock-goal/__tests__/_font-measure";
 import { FLOOR_EXCEPTIONS, floorViolation } from "./_text-floor";
 import { GALLERY_SPONSOR_CARDS } from "../gallery-matrix";
@@ -52,7 +51,8 @@ const TOKEN = /^var\(--sport-(board|board-2|ink|led)\)$/;
 function token(value: string, p: Palette): string {
   const m = TOKEN.exec(value.trim());
   if (m === null) throw new Error(`premise: "${value}" is a --sport-* token (the lockup carries no hex of its own)`);
-  return p[m[1] === "board-2" ? "board2" : (m[1] as "board" | "ink" | "led")];
+  // The palette's own keys are the sport-theme tokens: `board`, `board-2`, `ink`, `led` (hyphen, not camel case).
+  return p[m[1] as "board" | "board-2" | "ink" | "led"];
 }
 /** `color-mix(in srgb, <token> P%, <token | transparent>)` as the colour a viewer sees, `under` the surface a transparent stop lets through. */
 function mix(value: string, p: Palette, under?: string): { hex: string; share: number } {

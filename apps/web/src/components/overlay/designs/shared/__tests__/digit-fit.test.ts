@@ -3,7 +3,7 @@
 // of room above and below the digit's ink - by working out where the ink sits, never by trusting the constant that produced the size.
 // Every sweep reports how many it checked, and zero checked is a failure.
 import { describe, expect, it } from "vitest";
-import { barlowBold, barlowExtraBold } from "../../clock-goal/__tests__/_font-measure";
+import { barlowBold } from "../../clock-goal/__tests__/_font-measure";
 import {
   ASCENT_PERMILLE,
   CAP_HEIGHT_PERMILLE,

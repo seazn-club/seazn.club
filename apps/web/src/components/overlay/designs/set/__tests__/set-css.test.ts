@@ -40,7 +40,7 @@ import {
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID } from "../../../gallery-matrix";
 import { englishRunsIn, forbiddenIn } from "../../clock-goal/__tests__/_english-runs";
 import { FIT_FLOOR } from "../../cricket/fit";
-import { HEAD_LINE_MAX_CHARS, evenLines, headLinesOf, headOf } from "../box";
+import { HEAD_LINE_MAX_CHARS, headLinesOf, headOf } from "../box";
 import { HEAD_MAX, NAME_MAX } from "../box-scale";
 import { NAME_MAX_CHARS } from "../../shared/names";
 import { setDesign } from "../set-design";
