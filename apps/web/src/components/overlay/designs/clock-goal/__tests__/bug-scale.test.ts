@@ -1,15 +1,17 @@
-// The clock-and-goal design's SIZE TOKEN guard (owner ruling 2026-12-04, demo variant C: the scorebug at 85 % of its earlier footprint, the
-// names smaller, the score digit NOT scaled, the clock cell redrawn on one line). `bug-scale.ts` holds the one token (`BUG_SCALE`) and the
-// earlier sizes it scales (`BUG_BASE_PX`); `clock-goal.css` carries the numbers the browser draws. This test reads the sheet and holds EVERY
-// scaled declaration to `scaled(base)`, so a retune (change `BUG_SCALE`) or a stray edit names the declaration that no longer follows the
-// token - and it holds what the scale must NOT touch: the digit, the 30 px floor, the names' base, the clock cell's own text.
+// The clock-and-goal design's SIZE TOKEN guard (owner rulings 2026-12-04: demo variant C, the scorebug at 85 % of its earlier footprint, the clock cell
+// redrawn on one line; then the LED-scoreboard photo: the names SMALL, the score numbers BIG and bold, about two to one). `bug-scale.ts` holds the one
+// token (`BUG_SCALE`), the earlier sizes it scales (`BUG_BASE_PX`) and the digit's own size; `clock-goal.css` carries the numbers the browser draws. This
+// test reads the sheet and holds EVERY scaled declaration to `scaled(base)`, so a retune (change `BUG_SCALE`) or a stray edit names the declaration that
+// no longer follows the token - and it holds what the scale must NOT touch: the 30 px floor, the names' base, the clock cell's own text, the digit's room
+// (4 px of ink above and below, worked from the face's own metrics) and the score cell's width (the digits' tabular advance and a pad each side).
 //
-// Expected values come from the token and the earlier sizes the token scales (never from the sheet being checked); the digit and floor
-// figures are the owner's own rulings. Every figure reports how many it checked, and zero checked is a failure.
+// Expected values come from the token and the earlier sizes the token scales, and from the FACE (`_font-measure.ts`: `OS/2`, `hhea`, `GSUB` tnum), never
+// from the sheet being checked; the 40 px name is the owner's own pick. Every figure reports how many it checked, and zero checked is a failure.
 import { describe, expect, it } from "vitest";
 import { FIT_FLOOR } from "../../cricket/fit";
-import { BUG_BASE_PX, BUG_BODY_H, BUG_RULE_H, BUG_SCALE, BUG_TOP, CLOCK_PAD_X, DIGIT_PX, LOCKUP_H, NAME_MIN_PX, NAME_PX, SIDE_H, STRIP_MIN_H, scaled } from "../bug-scale";
-import { barlowBold } from "./_font-measure";
+import { BUG_BASE_PX, BUG_BODY_H, BUG_RULE_H, BUG_SCALE, BUG_TOP, CLOCK_PAD_X, DIGIT_PX, LOCKUP_H, NAME_MIN_PX, NAME_PX, SCORE_W, SIDE_H, STRIP_MIN_H, scaled } from "../bug-scale";
+import { DIGIT_GAP_MIN, DIGIT_PAD_X } from "../../shared/digit-fit";
+import { DIGIT_TO_NAME_MIN, GAP_SKEW_MAX, faceOfWeight, inkGaps, lineHeightPx } from "../../shared/__tests__/_digit-ink";
 import { pxOf, valueOf } from "./_clock-goal-css";
 
 const TEXT_FLOOR_PX = 30; // spec 2026-10-15 4.5 (D9): no overlay text below 30 px at 1920x1080
@@ -26,6 +28,9 @@ function pxList(selector: string, prop: string): number[] {
 }
 /** A tracking, to a tenth of a pixel. */
 const tenth = (n: number): number => Math.round(n * 10) / 10;
+
+/** The face the bug's score is drawn in, from the sheet's own `font-weight` (700: the bug has no 800 digit). */
+const scoreFace = () => faceOfWeight(valueOf(".cg-score", "font-weight"));
 
 describe("the sheet follows the size token", () => {
   it("premise: the token is a real shrink, the heights are the token's, the lockup lands on the floor-bound strip", () => {
@@ -55,9 +60,9 @@ describe("the sheet follows the size token", () => {
       [".cg-code font-size", pxOf(".cg-code", "font-size"), NAME_PX],
       [".cg-code line-height", pxOf(".cg-code", "line-height"), SIDE_H],
       [".cg-code letter-spacing", pxOf(".cg-code", "letter-spacing"), tenth((BUG_BASE_PX.nameSpacing * NAME_PX) / BUG_BASE_PX.name)],
-      [".cg-score width", pxOf(".cg-score", "width"), s(BUG_BASE_PX.scoreW)],
+      // The score cell is at least the scaled earlier width and as wide as its two digits need (the digit test below holds the second).
+      [".cg-score width", pxOf(".cg-score", "width"), SCORE_W],
       [".cg-score height", pxOf(".cg-score", "height"), s(BUG_BASE_PX.scoreH)],
-      [".cg-score line-height", pxOf(".cg-score", "line-height"), s(BUG_BASE_PX.scoreH)],
       [".cg-score margin right", pxList(".cg-score", "margin")[1]!, s(BUG_BASE_PX.scoreMarginR)],
       [".cg-score margin left", pxList(".cg-score", "margin")[3]!, s(BUG_BASE_PX.scoreMarginL)],
       [".cg-clock height", pxOf(".cg-clock", "height"), SIDE_H],
@@ -77,16 +82,37 @@ describe("the sheet follows the size token", () => {
     expect(rows.length, "anti-vacuity: the table ran").toBeGreaterThan(25);
   });
 
-  it("the score digit is NOT scaled: 72 px in a score cell the row now closes round, and its glyph sits inside with room (the face's own cap height)", () => {
-    expect(DIGIT_PX, "the owner's ruling: the number keeps its size").toBe(72);
+  it("the names and the digit keep the owner's ratio: names at the floor-bound 40, the digit the largest the side row's 4 px ink room allows", () => {
+    expect(NAME_PX, "the owner's pick (the photo: names about half the numbers' height)").toBe(40);
+    expect(pxOf(".cg-code", "font-size")).toBe(NAME_PX);
+    // The largest size whose capitals keep 4 px above and below in the score cell, found by scanning the face's own ink - never by the token's formula.
+    const cellH = pxOf(".cg-score", "height");
+    expect(cellH, "premise: the score cell is a side row tall").toBe(SIDE_H);
+    let largest = 0;
+    for (let size = 1; size <= 200; size++) {
+      const g = inkGaps(scoreFace(), size, lineHeightPx(valueOf(".cg-score", "line-height"), size), cellH);
+      if (Math.min(g.above, g.below) >= DIGIT_GAP_MIN - 1e-6) largest = size;
+    }
+    expect(DIGIT_PX, `the score digit: the largest the ${cellH} px cell holds with ${DIGIT_GAP_MIN} px each side`).toBe(largest);
+    expect(DIGIT_PX / NAME_PX, "the digit is about twice the name (the name about half its height)").toBeGreaterThanOrEqual(DIGIT_TO_NAME_MIN);
+    expect(DIGIT_PX, "bigger than the earlier 72").toBeGreaterThan(BUG_BASE_PX.digit);
+    expect(NAME_PX, "and the names ARE smaller than the earlier ones").toBeLessThan(BUG_BASE_PX.name);
     expect(pxOf(".cg-score", "font-size")).toBe(DIGIT_PX);
-    expect(DIGIT_PX / SIDE_H, "the digit fills more of its row than before").toBeGreaterThan(BUG_BASE_PX.digit / BUG_BASE_PX.side);
-    const glyph = barlowBold.capHeight(DIGIT_PX);
-    expect(glyph).toBeGreaterThan(0);
-    expect(glyph, `${glyph.toFixed(1)} px of glyph in a ${SIDE_H} px cell leaves at least 4 px each side`).toBeLessThanOrEqual(SIDE_H - 8);
-    // Two digits, the widest a score gets in these sports' own scale of play, fit the cell's width with the same room.
-    const widest = Math.max(...["00", "11", "22", "33", "44", "55", "66", "77", "88", "99"].map((d) => barlowBold.width(d, DIGIT_PX, 0)));
-    expect(widest, "two digits fit the score cell").toBeLessThanOrEqual(pxOf(".cg-score", "width") - 8);
+  });
+
+  it("the digit's ink has at least 4 px above and below it in the score cell and sits in the middle (the face's metrics, the sheet's own line-height)", () => {
+    const cellH = pxOf(".cg-score", "height");
+    const g = inkGaps(scoreFace(), DIGIT_PX, lineHeightPx(valueOf(".cg-score", "line-height"), DIGIT_PX), cellH);
+    expect(g.above, "room above the ink").toBeGreaterThanOrEqual(DIGIT_GAP_MIN - 1e-6);
+    expect(g.below, "room below the ink (the baseline's side, where an untrimmed line runs out first)").toBeGreaterThanOrEqual(DIGIT_GAP_MIN - 1e-6);
+    expect(Math.abs(g.above - g.below), "centred in the cell (within the baseline snap)").toBeLessThanOrEqual(GAP_SKEW_MAX);
+  });
+
+  it("the score cell is as wide as two digits (the tabular advance the page sets them at) and a pad each side, and no wider than the larger of that and the scaled earlier width", () => {
+    const width = pxOf(".cg-score", "width");
+    const ink = 2 * scoreFace().tabularDigitWidth(DIGIT_PX);
+    expect(ink + 2 * DIGIT_PAD_X, `two digits at ${DIGIT_PX} px = ${ink.toFixed(1)} px in a ${width} px cell`).toBeLessThanOrEqual(width + 1e-6);
+    expect(width, "no wider than it must be").toBeLessThanOrEqual(Math.max(scaled(BUG_BASE_PX.scoreW), Math.ceil(ink) + 2 * DIGIT_PAD_X));
   });
 
   it("the 30 px floor holds: the clock cell keeps its text sizes, the lockup its 30 px line, a name's base its fit floor (counted)", () => {

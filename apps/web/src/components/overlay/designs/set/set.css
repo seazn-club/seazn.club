@@ -5,8 +5,10 @@
 
    Canvas px (1920 x 1080). The mock draws at 1280 x 720, so its px x 1.5 (the rows 52 -> 78, the lime rule 4 -> 6, the header 28 -> 42, the
    cell figures 38 -> 57, the live points 44 -> 66), and the BOX is then drawn at 85 % of that (owner, 2026-12-04, demo variant C): the size token
-   is `BOX_SCALE` in `box-scale.ts`, and `set-box-scale.test.ts` holds every scaled declaration below to it. The score DIGITS are the 1.5x sizes
-   still (66 and 57: the numbers read relatively bigger in a smaller box) and the names are 43. EVERY TEXT IS 30 px OR MORE, the tab's and the header's included (the floor
+   is `BOX_SCALE` in `box-scale.ts`, and `set-box-scale.test.ts` holds every scaled declaration below to it. The names and the score DIGITS are not
+   scaled with it (owner, the LED-scoreboard photo, 2026-12-04): the names are 40 and the digits big - the live points and sets won 78, the largest
+   the 66 px row holds with 4 px of ink above and below (the digits' outlines, on Chrome's whole-pixel baseline, in both the 700 sets-won and the 800 points face), a finished set's figure 66 - their lines trimmed (`calc(<row> - 0.1em)`) so the ink sits in the
+   row's middle, and their cells as wide as the digits need (`--st-*-w`, `digit-fit.ts`). EVERY TEXT IS 30 px OR MORE, the tab's and the header's included (the floor
    the page holds on a TV across a room): `set-css.test.ts` reads each `font-size` below. A name that may be fitted (R23) is written
    `calc(N px * var(--cx-fit, 1))` and N x 0.75 is still 30 or more.
 
@@ -27,9 +29,9 @@
   --st-sv-w: 43px;
   --st-bar-col: 28px;
   --st-name-max: 298px;
-  --st-set-w: 69px;
-  --st-won-w: 82px;
-  --st-pts-w: 117px;
+  --st-set-w: 74px;
+  --st-won-w: 86px;
+  --st-pts-w: 130px;
   --st-row-h: 66px;
 }
 .st *,
@@ -153,7 +155,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 43px;
+  font-size: 40px;
   line-height: var(--st-row-h);
   font-weight: 700;
   letter-spacing: 1.3px;
@@ -164,12 +166,14 @@
 }
 
 /* ---- the columns: finished sets or games, tennis's games in the set, volleyball's sets won, the live points ----------------- */
+/* A digit's line is trimmed by 0.1 em (`digit-fit.test.ts`, `set-box-scale.test.ts`). Its ink sits low in a line as tall as its cell (the face's baseline is 0.4 em under the
+   middle, its capitals 0.7 em tall), so the trim puts the ink's middle on the cell's, with the same room above and below. */
 .st-c {
   min-width: 0;
   height: var(--st-row-h);
   text-align: center;
-  font-size: 57px;
-  line-height: var(--st-row-h);
+  font-size: 66px;
+  line-height: calc(var(--st-row-h) - 0.1em);
   font-weight: 700;
   color: #f5f0e8;
   white-space: nowrap;
@@ -186,12 +190,12 @@
 }
 .st-c--won {
   background: #150b36;
-  font-size: 66px;
+  font-size: 78px;
 }
 .st-c--points {
   background: #9ae600;
   color: #150b36;
-  font-size: 66px;
+  font-size: 78px;
   font-weight: 800;
 }
 .st-c--pop {

@@ -4,8 +4,10 @@
 
    Canvas px (1920 × 1080). The mock draws at 1280 × 720, so its px × 1.5: the bug 60 → 90 under a 4 → 6 px lime rule, the
    slab 64 → 96. The BUG is then drawn at 85 % of that (owner, 2026-12-04, demo variant C): the size token is `BUG_SCALE` in `bug-scale.ts` and
-   `bug-scale.test.ts` holds every scaled declaration to it - the rule 5 + the body 77, a side's row 71, the lockup 38. The score digit is the
-   1.5x 72 px still and the names are 43, so the number reads relatively bigger. Colours: GOAL lime, caution orange #fb923c, yellow #facc15, green #22c55e, red #ef4444.
+   `bug-scale.test.ts` holds every scaled declaration to it - the rule 5 + the body 77, a side's row 71, the lockup 38. The names and the score
+   digit are not scaled with it (owner, the LED-scoreboard photo, 2026-12-04): the names are 40 and the digit 85, the largest the 71 px row holds
+   with 4 px of ink above and below (the digits' outlines, on Chrome's whole-pixel baseline), its line trimmed (`calc(71px - 0.1em)`) so the ink sits in the row's middle and its cell as wide as two
+   digits need (93). Colours: GOAL lime, caution orange #fb923c, yellow #facc15, green #22c55e, red #ef4444.
 
    Animation is transforms and opacity only, and one class (`.cg-frozen`) stops every one for reduced motion — the same DOM. */
 
@@ -83,22 +85,24 @@
 .cg-code {
   flex: none;
   min-width: 117px;
-  font-size: 43px;
+  font-size: 40px;
   line-height: 71px;
   font-weight: 700;
-  letter-spacing: 2.3px;
+  letter-spacing: 2.1px;
   text-transform: uppercase;
   white-space: nowrap;
 }
+/* A digit's line is trimmed by 0.1 em (`digit-fit.test.ts`, `bug-scale.test.ts`). Its ink sits low in a line as tall as its cell (the face's baseline is 0.4 em under the
+   middle, its capitals 0.7 em tall), so the trim puts the ink's middle on the cell's, with the same room above and below. */
 .cg-score {
   flex: none;
-  width: 82px;
+  width: 93px;
   height: 71px;
   margin: 0 20px 0 10px;
   background: #150b36;
   color: #f5f0e8;
-  font-size: 72px;
-  line-height: 71px;
+  font-size: 85px;
+  line-height: calc(71px - 0.1em);
   font-weight: 700;
   text-align: center;
 }

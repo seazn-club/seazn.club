@@ -2,16 +2,24 @@
 //
 // OWNER RULING 2026-12-04 (demo variant C, "85 % footprint"): the bug was too big in every sport. It is drawn at 85 % of what the 1.5x mock
 // gave (`BUG_BASE_PX`, below, is that earlier size - the scale's input), with the owner's three exceptions:
-//   - the NAMES are smaller (43 px) but the SCORE DIGITS are not scaled at all (72 px), so the numbers read relatively bigger;
+//   - the NAMES and the SCORE DIGIT are not scaled with it: see the next ruling;
 //   - no text goes under the 30 px floor (D9): the lockup strip tightens only as far as a 30 px line with 4 px above and below allows
 //     (`STRIP_MIN_H`), a name's base stays at 40 px or more so its FIT floor (x 0.75) is still 30, and the clock cell's own words (48 / 60 / 30)
 //     keep their sizes - the cell is redrawn on ONE line instead (a stacked 48 + 30 is 81 px and cannot sit in a 71 px side row);
 //   - the bug's anchors (left edge, 36 from the top, the 1718 band) do not move.
 //
+// OWNER RULING 2026-12-04, second (a photo of a real LED scoreboard, table tennis): the NAME is small, about half the height of the numbers, and
+// the SCORE NUMBERS are big and bold in solid cells - "look at the font size". So the name goes to the floor-bound 40 (`NAME_PX`) and the digit grows
+// to the largest its side row holds with 4 px of ink above and below (`DIGIT_PX`, from `shared/digit-fit.ts`). The ROW DOES NOT GROW (the owner wanted
+// a smaller bug): the digit's line is trimmed so its ink sits in the row's middle, and the score cell widens to hold two digits (`SCORE_W`), the bug's
+// width the one thing that moves. The clock cell's own words (48 / 60 / 30) keep their sizes.
+//
 // To retune, change `BUG_SCALE`: the TS geometry below follows, and `bug-scale.test.ts` reads `clock-goal.css` and holds every scaled
 // declaration to `scaled(BUG_BASE_PX.x)`, so a number that no longer follows the token is named, never silently left behind. Everything TS-side
 // that hangs off the bug (the safe area, the lockup, the slab slot, the break items, the state column, the stale pill's bands) is derived from
 // the heights below.
+
+import { digitsW, maxDigitPx } from "../shared/digit-fit";
 
 /** The owner's pick: 85 % of the earlier footprint. */
 export const BUG_SCALE = 0.85;
@@ -44,7 +52,7 @@ export const BUG_BASE_PX = {
   /** The name's face size and tracking. */
   name: 57,
   nameSpacing: 3,
-  /** The score digit: the figure the scale does NOT touch. */
+  /** The score digit as the 1.5x mock drew it: what `DIGIT_PX` grew from (the scale never touches it). */
   digit: 72,
 } as const;
 
@@ -56,12 +64,8 @@ export const STRIP_MIN_H = 38;
 
 /** The least a name's base size may be: `FIT_FLOOR` (0.75) of it is still the 30 px text floor. */
 export const NAME_MIN_PX = 40;
-/** The name's face size: the owner's pick, 43 (demo C), smaller than the earlier 57 and over `NAME_MIN_PX`. It is NOT `scaled(57)` (48): the
- *  names shrink further than the box does, so the digits read relatively bigger. */
-export const NAME_PX = 43;
-
-/** The score digit, NOT scaled (owner, 2026-12-04): it keeps the earlier 72 px, in a score cell that is 71 tall (the row is now about as tall as the digit's own size). */
-export const DIGIT_PX = BUG_BASE_PX.digit;
+/** The name's face size: the owner's pick (the photo ruling), the smallest base the floor allows - smaller than the earlier 57 and than `scaled(57)` (48). */
+export const NAME_PX = NAME_MIN_PX;
 
 /** The clock cell's left and right padding on its one line (the demo's 16, a pixel over the scaled 15 so the reading is not tight on the edge). */
 export const CLOCK_PAD_X = 16;
@@ -75,3 +79,8 @@ export const SIDE_H = scaled(BUG_BASE_PX.side);
 export const LOCKUP_H = Math.max(scaled(BUG_BASE_PX.lockup), STRIP_MIN_H);
 /** The bottom of the bug's band: the bug and the lockup under it. Everything the design airs below starts from it. */
 export const BAND_BOTTOM = BUG_TOP + BUG_RULE_H + BUG_BODY_H + LOCKUP_H;
+
+/** The score digit, NOT scaled with the bug (the owner's two rulings): the largest the side row holds with 4 px of ink above and below. */
+export const DIGIT_PX = maxDigitPx(SIDE_H);
+/** The score cell's width: the scaled earlier width, or what two digits need (the face's tabular advance, a pad each side) - whichever is more. */
+export const SCORE_W = Math.max(scaled(BUG_BASE_PX.scoreW), digitsW(2, DIGIT_PX));

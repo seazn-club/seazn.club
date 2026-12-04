@@ -7,10 +7,11 @@
 // Cricket (phase 1) and the legacy bug are NOT in the ruling and are not swept: a single-design test is a named exclusion, not an omission.
 import { describe, expect, it } from "vitest";
 import { CARD_CLEARANCE_PX } from "../../canvas-geometry";
-import { BAND_BOTTOM, BUG_BASE_PX, BUG_BODY_H, BUG_RULE_H, BUG_SCALE, BUG_TOP, DIGIT_PX as BUG_DIGIT_PX, LOCKUP_H as BUG_LOCKUP_H } from "../clock-goal/bug-scale";
+import { DIGIT_TO_NAME_MIN } from "../shared/__tests__/_digit-ink";
+import { BAND_BOTTOM, BUG_BASE_PX, BUG_BODY_H, BUG_RULE_H, BUG_SCALE, BUG_TOP, DIGIT_PX as BUG_DIGIT_PX, LOCKUP_H as BUG_LOCKUP_H, NAME_PX as BUG_NAME_PX, SIDE_H as BUG_SIDE_H } from "../clock-goal/bug-scale";
 import { SLOT_TOP, SPONSOR_SLOTS } from "../clock-goal/sponsor-slots";
 import { clockGoalDesign, type ClockGoalSport } from "../clock-goal/clock-goal-design";
-import { BOX_BASE_PX, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_SCALE, DIGIT_PX as BOX_DIGIT_PX, LOCKUP_H as BOX_LOCKUP_H } from "../set/box-scale";
+import { BOX_BASE_PX, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_SCALE, DIGIT_PX as BOX_DIGIT_PX, LOCKUP_H as BOX_LOCKUP_H, NAME_PX as BOX_NAME_PX } from "../set/box-scale";
 import { SET_CORNER, STACK_H, setDesign, slabSlotOf, tossBoxOf } from "../set/set-design";
 import type { SetSport } from "../set/box";
 import type { CanvasBox } from "../../canvas-geometry";
@@ -36,11 +37,21 @@ describe("the footprint is the owner's, and the numbers did not shrink with the 
     expect(BUG_LOCKUP_H).toBeGreaterThanOrEqual(Math.round(BUG_BASE_PX.lockup * BUG_SCALE));
   });
 
-  it("the score digits are the earlier sizes in BOTH designs: the numbers read relatively bigger in a smaller box", () => {
-    expect(BOX_DIGIT_PX).toEqual({ live: BOX_BASE_PX.digitLive, set: BOX_BASE_PX.digitSet });
-    expect(BUG_DIGIT_PX).toBe(BUG_BASE_PX.digit);
-    expect(BOX_DIGIT_PX.live / BOX_ROW_H, "set: the digit's share of its row grew").toBeGreaterThan(BOX_BASE_PX.digitLive / BOX_BASE_PX.row);
-    expect(BUG_DIGIT_PX / Math.round(BUG_BASE_PX.side * BUG_SCALE), "bug: the digit's share of its row grew").toBeGreaterThan(BUG_BASE_PX.digit / BUG_BASE_PX.side);
+  it("the numbers read big against the names in BOTH designs (the owner's photo ruling): names at the 30 px floor's smallest base, the live digit about twice a name (a name about half its height) and bigger than before", () => {
+    const rows: [what: string, name: number, digit: number, earlierDigit: number][] = [
+      ["set live points / sets won", BOX_NAME_PX, BOX_DIGIT_PX.live, BOX_BASE_PX.digitLive],
+      ["clock-and-goal score", BUG_NAME_PX, BUG_DIGIT_PX, BUG_BASE_PX.digit],
+    ];
+    for (const [what, name, digit, earlier] of rows) {
+      expect(name, `${what}: the name's base (x 0.75 = the 30 px floor)`).toBe(40);
+      expect(digit / name, `${what}: ${digit} px against a ${name} px name`).toBeGreaterThanOrEqual(DIGIT_TO_NAME_MIN);
+      expect(digit, `${what}: bigger than the earlier ${earlier}`).toBeGreaterThan(earlier);
+    }
+    expect(BOX_DIGIT_PX.set, "the set's finished-set figure is bigger than before too").toBeGreaterThan(BOX_BASE_PX.digitSet);
+    expect(rows.length, "anti-vacuity: both designs swept").toBe(2);
+    // ...and in a smaller box, not a bigger one: the rows did not grow to make room.
+    expect(BOX_ROW_H, "set row is the 85 % row").toBe(Math.round(BOX_BASE_PX.row * BOX_SCALE));
+    expect(BUG_SIDE_H, "bug side row is the 85 % row").toBe(Math.round(BUG_BASE_PX.side * BUG_SCALE));
   });
 });
 

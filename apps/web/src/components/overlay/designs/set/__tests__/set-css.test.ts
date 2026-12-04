@@ -16,6 +16,7 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { moduleOf } from "@/server/overlay/__tests__/_ledgers";
 import { designSheetPaths } from "../../__tests__/_design-sheets";
 import { barlowBold } from "../../clock-goal/__tests__/_font-measure";
+import { faceOfWeight } from "../../shared/__tests__/_digit-ink";
 import { CLOCK_GOAL_CSS_PATH } from "../../clock-goal/__tests__/_clock-goal-css";
 import {
   BOX_H,
@@ -284,15 +285,19 @@ describe("FIT rows, measured with the real font (zero rows is a failure)", () =>
   });
 
   it("every figure fits its column: two or three digits, and the advantage word in every locale", () => {
-    const digit = [..."0123456789"].reduce((best, c) => (barlowBold.width(c, 57, 0) > barlowBold.width(best, 57, 0) ? c : best), "0");
+    // The figures are set TABULAR (`font-variant-numeric: tabular-nums` on `.st`), every digit the one advance the face's `tnum` gives - wider
+    // than the widest proportional digit, which is what this measured before and so under-read a cell by about 3 %.
+    // The face is the one the sheet's own `font-weight` draws: the live points are 800 (4 % wider digits than the 700 the other cells are set in).
+    const faceAt = (selector: string) => faceOfWeight(valueOf(selector, "font-weight") ?? valueOf(".st-c", "font-weight"));
+    const digitAt = (selector: string, count: number): number => count * faceAt(selector).tabularDigitWidth(px(selector, "font-size"));
     // A finished game's figure is two digits at most (badminton caps at 30, a table-tennis or volleyball game is a deuce away from 99); the
     // live points get three.
-    expect(barlowBold.width(digit.repeat(2), px(".st-c", "font-size"), 0), "a two-digit finished figure").toBeLessThanOrEqual(tokenPx("--st-set-w"));
-    expect(barlowBold.width(digit.repeat(3), px(".st-c--points", "font-size"), 0), "a three-digit live figure").toBeLessThanOrEqual(tokenPx("--st-pts-w"));
-    expect(barlowBold.width(digit.repeat(2), px(".st-c--won", "font-size"), 0), "sets won").toBeLessThanOrEqual(tokenPx("--st-won-w"));
+    expect(digitAt(".st-c", 2), "a two-digit finished figure").toBeLessThanOrEqual(tokenPx("--st-set-w"));
+    expect(digitAt(".st-c--points", 3), "a three-digit live figure").toBeLessThanOrEqual(tokenPx("--st-pts-w"));
+    expect(digitAt(".st-c--won", 2), "sets won").toBeLessThanOrEqual(tokenPx("--st-won-w"));
     for (const locale of LOCALES) {
       const word = msgOf(locale)("matchCentre.level.advantage").toUpperCase();
-      expect(barlowBold.width(word, px(".st-c--points", "font-size"), 0), `${locale}: ${word}`).toBeLessThanOrEqual(tokenPx("--st-pts-w"));
+      expect(faceAt(".st-c--points").width(word, px(".st-c--points", "font-size"), 0), `${locale}: ${word}`).toBeLessThanOrEqual(tokenPx("--st-pts-w"));
       rows++;
     }
     rows++;
