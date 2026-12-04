@@ -392,9 +392,14 @@ export async function playUntilBreak(
 ): Promise<{ openerId: string; sent: number }> {
   for (let sent = 1; sent <= cap; sent++) {
     const id = await next();
-    const res = await apiJson<{ recent?: { seq: number; derived?: { breaksOpened?: { kind: string }[] } }[] }>(request, `/api/v1/public/fixtures/${fixtureId}/overlay`);
-    const newest = res.data?.recent?.at(-1);
-    if (newest?.derived?.breaksOpened?.some((b) => b.kind === kind) === true) return { openerId: id, sent };
+    if ((await breaksOpenedByNewest(request, fixtureId)).includes(kind)) return { openerId: id, sent };
   }
   throw new Error(`premise: ${fixtureId} opened no "${kind}" break in ${cap} events`);
+}
+
+/** The break kinds the engine opened with the NEWEST event of the fixture's recent window, read from the public overlay wire (`recent[].derived.
+ *  breaksOpened`: the rules' own declaration, the one every break card is raised from) - never from a game number or a score typed in a spec. */
+export async function breaksOpenedByNewest(request: APIRequestContext, fixtureId: string): Promise<string[]> {
+  const res = await apiJson<{ recent?: { seq: number; derived?: { breaksOpened?: { kind: string }[] } }[] }>(request, `/api/v1/public/fixtures/${fixtureId}/overlay`);
+  return res.data?.recent?.at(-1)?.derived?.breaksOpened?.map((b) => b.kind) ?? [];
 }

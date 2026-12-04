@@ -27,8 +27,9 @@
 //       (card, then the title), one assignment per break.
 //   V1  VOLLEYBALL (f) R40: the set-winning point taken back ON AIR (card pulled, the finished column removed, the live cell back to the
 //       pre-point fold, the set-end sponsor never holds and its assignment is DELETED); win it again -> the card then the sponsor once each.
-//   T1  TENNIS (d): the toss card before the first point (the side the toss named); a changeover card; the points cell through deuce and
-//       advantage equal to the engine's game; the set's end card.
+//   T1  TENNIS (d): the toss card before the first point (the side the toss named); NO changeover after the set's first game (ITF Rule 29(a)),
+//       a changeover card where the engine opens each one (the wire's `breaksOpened`, never a game number typed here); the points cell through
+//       deuce and advantage equal to the engine's game; the set's end card.
 //   S1  STALE (G10 F2): the channel cut gives the stale MARKER (`ovl-stale`, role=status) beside the still-drawn score and NO centred card; the
 //       restore takes it away. (Bridge builds only: it cuts the e2e realtime bridge's channel.)
 //
@@ -67,6 +68,7 @@ import {
   boxCells,
   breakCardLife,
   breakSizeOf,
+  breaksOpenedByNewest,
   correctEvent,
   enWord,
   foldSummary,
@@ -628,7 +630,7 @@ test.describe("group 2 seam: the set design", () => {
       expect(breakSizeOf("tennis", "set_end"), "premise: a set's end is tennis's MAJOR break").toBe("major");
       const lag = hostLag(host);
       test.setTimeout(
-        SEED_MS + (2 * SPONSOR_TIERS.length + 80) * WRITE_MS + 2 * LOAD_MS + 2 * TO_CARD_MS + 2 * BREAK_CARD_LIFE_MS + 4 * SLAB_LIFE_MS + lag.delayMs + SLACK_MS,
+        SEED_MS + (2 * SPONSOR_TIERS.length + 80) * WRITE_MS + 2 * LOAD_MS + 3 * TO_CARD_MS + 3 * BREAK_CARD_LIFE_MS + 2 * sponsorLeaveMs(breakSizeOf("tennis", "changeover")) + 4 * SLAB_LIFE_MS + lag.delayMs + SLACK_MS,
       );
       const owner = await browser.newContext({ storageState: EMPTY_JAR });
       const ownerPage = await owner.newPage();
@@ -664,10 +666,11 @@ test.describe("group 2 seam: the set design", () => {
             .toBe(`${homeWant}|${awayWant}`);
           return game;
         };
-        // Game 1: four home points, then the first changeover.
+        // Game 1: four home points. NO break follows it: ITF Rule 29(a) gives no rest after the first game of a set, and the engine's
+        // `naturalBreaks` opens the first changeover later. That is read off the engine's own wire (`breaksOpened` of the newest event, the
+        // declaration every card is raised from), so a rule change moves this test with the engine and no game number is typed here.
         for (let i = 0; i < 4; i++) await point(rig.homeEntrantId);
-        await waitG12(page, (r) => r.breakCard.find((e) => e.present && e.kind === "changeover" && e.phase === "hold"), "the changeover card reaches hold", TO_CARD_MS);
-        await page.waitForTimeout(BREAK_CARD_LIFE_MS);
+        expect(await breaksOpenedByNewest(req, rig.fixtureId), "premise: the set's first game opens no break (no changeover after game 1)").toEqual([]);
         // Game 2 through deuce and advantage: A H A H A H (40-40), H (Ad-40), A (deuce again), H, H (the game).
         const seen = new Set<string>();
         for (const by of [rig.awayEntrantId, rig.homeEntrantId, rig.awayEntrantId, rig.homeEntrantId, rig.awayEntrantId, rig.homeEntrantId, rig.homeEntrantId, rig.awayEntrantId]) {
@@ -678,6 +681,28 @@ test.describe("group 2 seam: the set design", () => {
         expect([...seen].filter((g) => g === "40\u201340").length, "and deuce at least once").toBeGreaterThan(0);
         await point(rig.homeEntrantId);
         await point(rig.homeEntrantId);
+        // The changeovers, one at a time (a card is on air for its whole life before the next break opens, so none queues behind another):
+        // home wins every game from here, and the engine says where each change of ends opens. The first is NOT after game 1 and NOT after
+        // game 2 (the game just played through deuce): the games played when it opens are the engine's own count, read from the fold.
+        const gamesPlayed = async (): Promise<number> => {
+          const g = ((await foldSummary(rig.fixtureId)).detail as { games: { home: number; away: number } }).games;
+          return g.home + g.away;
+        };
+        const seenSeqs: string[] = [];
+        for (const nth of [1, 2]) {
+          const { openerId: changeover } = await playUntilBreak(req, rig.fixtureId, "changeover", () => point(rig.homeEntrantId), 12);
+          const seqC = String(await seqOfEvent(rig.fixtureId, changeover));
+          const played = await gamesPlayed();
+          expect(played, `changeover ${nth}: opened after a game other than the set's first (${played} played)`).toBeGreaterThan(1);
+          expect(played % 2, `changeover ${nth}: the players change ends after an ODD game (${played} played)`).toBe(1);
+          await waitG12(page, (r) => r.breakCard.find((e) => e.present && e.kind === "changeover" && e.seq === seqC && e.phase === "hold"), `changeover ${nth}: its card reaches hold`, TO_CARD_MS);
+          // The card's whole life, then its sponsor look's: the next break opens on an empty stage, so no card queues behind a sponsor.
+          await page.waitForTimeout(BREAK_CARD_LIFE_MS + sponsorLeaveMs(breakSizeOf("tennis", "changeover")));
+          seenSeqs.push(seqC);
+          // NEGATIVE + positive pair: exactly the changeovers the engine opened have aired, each its own card - a card after game 1 would be one more.
+          expect(breakCardLife(await pullG12(page), "changeover").spells, `changeover ${nth}: ${nth} card(s) so far, one per opened change of ends`).toBe(nth);
+        }
+        expect(new Set(seenSeqs).size, "anti-vacuity: the two changeovers are two different events").toBe(2);
         // The set: home wins every game from here, so the set closes and opens the set-end break.
         const { openerId } = await playUntilBreak(req, rig.fixtureId, "set_end", () => point(rig.homeEntrantId), 40);
         const seqE = await seqOfEvent(rig.fixtureId, openerId);
