@@ -88,7 +88,7 @@ const FIXTURE_BYE = "apps/web/src/lib/fixture-bye.ts";
 const DOUBLE_ELIM_REFUSALS_FILE = "apps/web/src/lib/double-elim-refusals.ts";
 const KNOCKOUT_REFUSALS_FILE = "apps/web/src/lib/knockout-refusals.ts";
 const JOINT_WINNERS_FILE = "apps/web/src/lib/joint-winners.ts";
-const ALLOWED_WEB = new Set(["apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE, DOUBLE_ELIM_REFUSALS_FILE, KNOCKOUT_REFUSALS_FILE, JOINT_WINNERS_FILE]);
+const ALLOWED_WEB = new Set(["apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, PAIR_FORMAT_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE, DOUBLE_ELIM_REFUSALS_FILE, KNOCKOUT_REFUSALS_FILE, JOINT_WINNERS_FILE]);
 const FORBIDDEN = ["run-suite", "pack-schema", "seed.ts", "seed-plan", "validate-pack", "scripts/smoke"];
 const TYPE_ONLY = new Set(["lib/invariants.ts", "lib/observed.ts"]);
 // The bench is also the @seazn/bench workspace (2026-10-04). A bare

@@ -19,7 +19,8 @@ import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { SPORT_RULES, configKeysFor } from "../../../apps/web/src/lib/match-rules/index.ts";
 import { effectiveEntrantModel, stageKeysFor } from "@seazn/engine/sport";
-import { REFUSED_CELL_REASON, ROW_KEYS, STANDALONE_REFUSED_REASON, SPORT_KEYS, TEMPLATE_ROW_KEYS, noOrganiserPathCell, refusedCell, stagesForRow, type RowKey } from "../lib/catalogue.ts";
+import { PAIR_FORMAT_REFUSED_REASON, REFUSED_CELL_REASON, ROW_KEYS, STANDALONE_REFUSED_REASON, SPORT_KEYS, TEMPLATE_ROW_KEYS, noOrganiserPathCell, refusedCell, stagesForRow, type RowKey } from "../lib/catalogue.ts";
+import { pairFormatRefusal } from "../../../apps/web/src/lib/pair-format-rule.ts";
 import { STAGE_TEMPLATES, templatesForSport } from "../../../apps/web/src/lib/format-templates.ts";
 import {
   ABANDON_RESULTS, DECIDERS, LEVEL_PROBES, MissingRule, P6_SPORTS, RULES, TABLE_KINDS, UnknownScenario, UnresolvedFeeder, cellFacts, decide, gapReason, planL3, rowCounts, scenarioCounts, stageFactsOf,
@@ -32,7 +33,7 @@ import { entrantKindsFor, resolveSportCfg, sportModule } from "../lib/sport-cfg.
 import { generateStream } from "../lib/streams/index.ts";
 import { ALL_OUTCOMES, GeneratorUnsupported, START, type StreamEvent } from "../lib/streams/types.ts";
 import { buildSportVariants, offlineBuilderDefault, type SportVariants } from "../lib/variants.ts";
-import { CHESS_REFUSED_CELLS, NO_ORGANISER_PATH_CELLS, PAIR_NO_PATH_CELLS, REFUSED_CELLS, REFUSED_REASON, STANDALONE_REASON, STANDALONE_REFUSED_CELLS, isNoOrganiserPathCell, isRefusedCell, offeredCells, offeredRows, refusedReasonOf } from "./refused-cells.ts";
+import { CHESS_REFUSED_CELLS, NO_ORGANISER_PATH_CELLS, PAIR_NO_PATH_CELLS, PAIR_REFUSED_CELLS, PAIR_FORMAT_REASON, REFUSED_CELLS, REFUSED_REASON, STANDALONE_REASON, STANDALONE_REFUSED_CELLS, isNoOrganiserPathCell, isRefusedCell, offeredCells, offeredRows, refusedReasonOf } from "./refused-cells.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const variants = SPORT_KEYS.map((s) => buildSportVariants(s));
@@ -382,7 +383,7 @@ describe("M5's tie arm — a level result supportsDraws does not declare (I-1)",
     expect(bracketRows).toBeGreaterThan(0);
     expect(drawRows).toBeGreaterThan(0);
     expect(dropped).toBeGreaterThan(0);
-    expect(refusedRows).toBe(2); // the standalone stepladder and the standalone page playoff
+    expect(refusedRows).toBe(4); // the standalone stepladder and page playoff, and (RB7-R8) americano and mexicano: cricket holds no individual player
     expect(bracketRows + drawRows + dropped + refusedRows).toBe(ROW_KEYS.length);
     // No drop anywhere is unscorable-only on cricket any more: nothing the harness cannot score enables M5 there.
     expect(base.drops.filter((x) => x.sport === "cricket" && x.scenario === "M5" && x.kind === "unscorable-only")).toEqual([]);
@@ -459,11 +460,11 @@ describe("applicability — the L3 plan", () => {
     expect(seen.size).toBe(ROW_KEYS.length * SPORT_KEYS.length * L3_IDS.length);
     expect([...seen.values()].every((n) => n === 1)).toBe(true);
   });
-  it("LIFECYCLE runs in every one of the 220 cells the product offers (196: chess americano/mexicano and the 22 standalone stepladder/page playoff cells refused); every drop has a non-empty reason", () => {
+  it("LIFECYCLE runs in every one of the 220 cells the product offers (186: chess americano/mexicano, the ten team-sport americano/mexicano cells (RB7-R8) and the 22 standalone stepladder/page playoff cells refused); every drop has a non-empty reason", () => {
     expect(base.cases.filter((c) => c.scenario === LIFECYCLE_ID).map((c) => c.cell)).toEqual(offeredCells(ROW_KEYS, SPORT_KEYS));
     expect(ROW_KEYS.length * SPORT_KEYS.length).toBe(220);
-    expect(REFUSED_CELLS.length).toBe(24);
-    expect(ROW_KEYS.length * SPORT_KEYS.length - REFUSED_CELLS.length).toBe(196);
+    expect(REFUSED_CELLS.length).toBe(34); // 2 chess + 10 pair-format (RB7-R8: 10 cells move from planned-no_path to refused) + 22 standalone
+    expect(ROW_KEYS.length * SPORT_KEYS.length - REFUSED_CELLS.length).toBe(186);
     expect(base.drops.length).toBeGreaterThan(0);
     expect(base.drops.every((d) => d.reason.length > 0)).toBe(true);
   });
@@ -609,7 +610,7 @@ describe("applicability — the L3 plan", () => {
 });
 
 describe("applicability — the cells the product refuses (chess is individual-only, owner ruling 2026-10-26; the standalone stepladder and page playoff, ruling 269)", () => {
-  it("empty case first: refusedCell answers null on every cell but the rulings' 24, over the whole grid (counts), each with its own reason", () => {
+  it("empty case first: refusedCell answers null on every cell but the rulings' 34, over the whole grid (counts), each with its own reason", () => {
     let judged = 0;
     const refused: string[] = [];
     for (const row of ROW_KEYS) for (const s of SPORT_KEYS) {
@@ -618,12 +619,17 @@ describe("applicability — the cells the product refuses (chess is individual-o
       const cell = `${row}|${s}`;
       if (why !== null) {
         refused.push(cell);
-        expect(why, cell).toBe(CHESS_REFUSED_CELLS.includes(cell) ? REFUSED_CELL_REASON : STANDALONE_REFUSED_REASON);
+        expect(why, cell).toBe(CHESS_REFUSED_CELLS.includes(cell) ? REFUSED_CELL_REASON : PAIR_REFUSED_CELLS.includes(cell) ? PAIR_FORMAT_REFUSED_REASON : STANDALONE_REFUSED_REASON);
       }
     }
     expect(judged).toBe(220);
     expect(refused.sort()).toEqual([...REFUSED_CELLS].sort());
-    expect(refused.length).toBe(CHESS_REFUSED_CELLS.length + STANDALONE_REFUSED_CELLS.length);
+    expect(refused.length).toBe(CHESS_REFUSED_CELLS.length + PAIR_REFUSED_CELLS.length + STANDALONE_REFUSED_CELLS.length);
+    expect(refused.length).toBe(34);
+    expect(PAIR_FORMAT_REASON.test(PAIR_FORMAT_REFUSED_REASON)).toBe(true);
+    expect(PAIR_FORMAT_REASON.test(REFUSED_CELL_REASON)).toBe(false);
+    expect(REFUSED_REASON.test(PAIR_FORMAT_REFUSED_REASON)).toBe(false);
+    expect(STANDALONE_REASON.test(PAIR_FORMAT_REFUSED_REASON)).toBe(false);
     expect(REFUSED_REASON.test(REFUSED_CELL_REASON)).toBe(true);
     expect(STANDALONE_REASON.test(STANDALONE_REFUSED_REASON)).toBe(true);
     // The two reasons are not interchangeable: each oracle pattern rejects the other's text.
@@ -652,22 +658,54 @@ describe("applicability — the cells the product refuses (chess is individual-o
       else if (isNoOrganiserPathCell(cell)) noPath++;
     }
     expect(judged).toBe(TEMPLATE_ROW_KEYS.length * SPORT_KEYS.length);
-    expect(refused).toBe(CHESS_REFUSED_CELLS.length); // the template rows carry only the chess refusals; the standalone rows are API-only
-    expect(noPath).toBe(PAIR_NO_PATH_CELLS.length);
-    expect(noPath).toBe(NO_ORGANISER_PATH_CELLS.length);
+    expect(refused).toBe(CHESS_REFUSED_CELLS.length + PAIR_REFUSED_CELLS.length); // the template rows carry the chess and (RB7-R8) the team-sport pair-format refusals; the standalone rows are API-only
+    expect(noPath).toBe(0); // RB7-R8: no cell is left with no organiser path
+    expect(PAIR_NO_PATH_CELLS.length).toBe(0);
+    expect(NO_ORGANISER_PATH_CELLS.length).toBe(0);
+  });
+  // differential: today no_path (C9 review I5: the ten cells were offered by the server and unreachable by the builder)
+  it("RB7-R8 the ten pair-format cells on team-only sports are refused by the product, with the server's code as reason, and no longer no-organiser-path", () => {
+    let checked = 0;
+    const refusedPair: string[] = [];
+    for (const row of ["americano", "mexicano"] as const) for (const s of SPORT_KEYS) {
+      const cell = `${row}|${s}`;
+      const kinds = engineKinds(s);
+      // The expectation is the engine's own declaration: a sport whose entrant model holds no individual player cannot be rotated into pairs.
+      const expectRefusedByServer = !kinds.includes("individual");
+      const code = pairFormatRefusal({ sportKey: s, entrantKinds: kinds, divisionConfig: null, stageKinds: stagesForRow(row).map((st) => st.kind) });
+      expect(noOrganiserPathCell(row, s), `${cell}: no longer no_path`).toBeNull();
+      const why = refusedCell(row, s);
+      if (expectRefusedByServer) {
+        expect(code, `${cell}: the server refuses`).toBe("PAIR_FORMAT_NEEDS_INDIVIDUALS");
+        expect(why, cell).toBe(PAIR_FORMAT_REFUSED_REASON);
+        expect(PAIR_FORMAT_REFUSED_REASON, cell).toContain("PAIR_FORMAT_NEEDS_INDIVIDUALS");
+        refusedPair.push(cell);
+      } else if (s === "boardgame") {
+        expect(why, cell).toBe(REFUSED_CELL_REASON);
+      } else {
+        expect(code, `${cell}: the server offers`).toBeNull();
+        expect(why, cell).toBeNull();
+      }
+      checked++;
+    }
+    expect(checked).toBe(22);
+    expect(refusedPair.length).toBe(10);
+    expect(refusedPair.sort()).toEqual([...PAIR_REFUSED_CELLS].sort());
   });
   it("the template rows are exactly the product's STAGE_TEMPLATES keys, in its order (a deleted template leaves no row behind)", () => {
     expect([...TEMPLATE_ROW_KEYS].sort()).toEqual(STAGE_TEMPLATES.map((t) => t.key).sort());
     expect(TEMPLATE_ROW_KEYS.length).toBeGreaterThan(0);
   });
-  it("a no-organiser-path cell keeps its HTTP (L3) plan: it is offered and the stage create takes it, so it plans cases and drops none for a refusal", () => {
+  it("RB7-R8 the ten pair-format cells plan no L3 case any more (they were planned over HTTP as no-organiser-path cells): each drops every L3 id with the server's code as the reason", () => {
     let checked = 0;
-    for (const cell of NO_ORGANISER_PATH_CELLS) {
-      expect(base.cases.filter((c) => c.cell === cell).length, cell).toBeGreaterThan(0);
-      expect(base.drops.filter((d) => d.cell === cell && REFUSED_REASON.test(d.reason)), cell).toEqual([]);
+    expect(NO_ORGANISER_PATH_CELLS).toEqual([]); // differential: today ten no_path cells
+    for (const cell of PAIR_REFUSED_CELLS) {
+      expect(base.cases.filter((c) => c.cell === cell), cell).toEqual([]);
+      const drops = base.drops.filter((d) => d.cell === cell);
+      expect(drops.map((d) => d.scenario).sort(), cell).toEqual([...L3_IDS].sort());
+      for (const d of drops) expect(d.reason, `${cell}#${d.scenario}`).toMatch(PAIR_FORMAT_REASON);
       checked++;
     }
-    // The ten pair-format cells (C9 review I5).
     expect(checked).toBe(10);
   });
   it("a refused cell plans no L3 case and drops EVERY L3 id with the refusal as the reason, kind inapplicable, even LIFECYCLE", () => {
@@ -682,7 +720,7 @@ describe("applicability — the cells the product refuses (chess is individual-o
     let judged = 0;
     for (const cell of REFUSED_CELLS) {
       const [row, sport] = cell.split("|") as [RowKey, string];
-      const why = CHESS_REFUSED_CELLS.includes(cell) ? REFUSED_CELL_REASON : STANDALONE_REFUSED_REASON;
+      const why = CHESS_REFUSED_CELLS.includes(cell) ? REFUSED_CELL_REASON : PAIR_REFUSED_CELLS.includes(cell) ? PAIR_FORMAT_REFUSED_REASON : STANDALONE_REFUSED_REASON;
       expect(decide(always, row, sport, variants), cell).toMatchObject({ applies: false, refused: why });
       judged++;
     }
@@ -691,7 +729,7 @@ describe("applicability — the cells the product refuses (chess is individual-o
     expect(decide(always, "mexicano", "badminton", variants)).toMatchObject({ applies: true, refused: null });
     expect(decide(always, "league", "boardgame", variants)).toMatchObject({ applies: true, refused: null });
     expect(decide(always, "knockout", "football", variants)).toMatchObject({ applies: true, refused: null }); // a knockout is not the standalone page playoff
-    expect(judged).toBe(24);
+    expect(judged).toBe(34);
   });
 });
 

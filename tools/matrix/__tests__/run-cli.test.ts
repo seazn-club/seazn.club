@@ -2367,7 +2367,7 @@ describe("runSlice — --scope slice|grid (W1d Task 3, ruling 64, item 2)", () =
     expect(checked).toBe(rows.length);
   });
 
-  it("--layer L1 --scope grid, through the real planner and runner: the 196 offered cells (220 less chess americano/mexicano and the 22 refused standalone cells) at 1280, the 10 with no organiser path (no API-only cell since the B4 merge; the 10 the builder does not offer: C9 review I5's ten) recorded 🚫 and never driven, every sport's variant order read once", async () => {
+  it("--layer L1 --scope grid, through the real planner and runner: the 186 offered cells (220 less chess americano/mexicano, the ten team-sport pair-format cells (RB7-R8) and the 22 refused standalone cells) at 1280, none with no organiser path (no API-only cell since the B4 merge; C9 review I5's ten are refused now), every one driven, every sport's variant order read once", async () => {
     capture();
     const dir = dirFor();
     const { d, reads, opened } = gridDeps();
@@ -2375,7 +2375,7 @@ describe("runSlice — --scope slice|grid (W1d Task 3, ruling 64, item 2)", () =
     const r = runIn(dir, "g1");
     expect(r.cases).toHaveLength(OFFERED);
     expect(CELLS).toBe(220);
-    expect(OFFERED).toBe(196);
+    expect(OFFERED).toBe(186);
     expect(r.cases.every((c) => c.layer === "L1" && c.width === 1280 && c.caseId.endsWith("@1280"))).toBe(true);
     expect(new Set(r.cases.map((c) => c.caseId)).size).toBe(OFFERED);
     expect(r.cases.map((c) => `${c.row}|${c.sport}`)).toEqual(offeredCells(ROW_KEYS, SPORT_KEYS));
@@ -2389,7 +2389,7 @@ describe("runSlice — --scope slice|grid (W1d Task 3, ruling 64, item 2)", () =
     const noPathPlanned = 0 + NO_ORGANISER_PATH_CELLS.length;
     expect(planned).toHaveLength(noPathPlanned);
     expect(planned.filter((c) => (API_ONLY_ROWS as readonly string[]).includes(c.row)), "no API-only cell is 🚫").toEqual([]);
-    expect(NO_ORGANISER_PATH_CELLS.length).toBeGreaterThan(0);
+    expect(NO_ORGANISER_PATH_CELLS.length).toBe(0); // RB7-R8: the ten pair-format cells are refused now (differential: today 10 no_path)
     expect(planned.every((c) => c.state === "no_path" && ((API_ONLY_ROWS as readonly string[]).includes(c.row) || isNoOrganiserPathCell(`${c.row}|${c.sport}`)))).toBe(true);
     expect(planned.filter((c) => isNoOrganiserPathCell(`${c.row}|${c.sport}`)).map((c) => `${c.row}|${c.sport}`)).toEqual([...NO_ORGANISER_PATH_CELLS]);
     // Every other case was handed to a driver: it is not marked planned, and its state is the scenario's.
@@ -2400,7 +2400,7 @@ describe("runSlice — --scope slice|grid (W1d Task 3, ruling 64, item 2)", () =
     expect(opened()).toBe(1);
   }, 120_000);
 
-  it("--layer L2 --scope grid, through the real planner and runner: 1,513 runs at their own widths — 47 driven, 207 🚫, 1,216 ░, 27 ⛔, 16 ⏳ — each recording the pair-run it is", async () => {
+  it("--layer L2 --scope grid, through the real planner and runner: 1,514 runs at their own widths — 53 driven, 72 🚫, 1,342 ░, 29 ⛔, 18 ⏳ — each recording the pair-run it is", async () => {
     capture();
     const dir = dirFor();
     const { d, reads } = gridDeps();
@@ -2415,12 +2415,14 @@ describe("runSlice — --scope slice|grid (W1d Task 3, ruling 64, item 2)", () =
     // 287) deletes the three-leg template's row: its 76 runs were all 🚫, so driven 48, ⛔ 27 and ⏳ 16 stay and 🚫 282 -> 206
     // (1,589 -> 1,513 runs; layers-grid.test.ts). Truth run 44411389618: group_group_ko|football F1 (an odd field a card's own 16 cannot seat)
     // moved from driven to 🚫: 48 -> 47 driven, 206 -> 207 🚫.
-    expect(r.cases.filter((c) => c.planned === undefined)).toHaveLength(47);
-    expect(r.cases.filter((c) => c.state === "no_path")).toHaveLength(207);
-    expect(r.cases.filter((c) => c.state === "not_run")).toHaveLength(1216);
-    expect(r.cases.filter((c) => c.state === "refused" && c.planned === true)).toHaveLength(27);
-    expect(r.cases.filter((c) => c.state === "later" && c.planned === true)).toHaveLength(16);
-    expect(r.cases.filter((c) => c.planned === true)).toHaveLength(207 + 1216 + 27 + 16);
+    // W7a Task 4 (RB7-R8): the ten pair-format cells are refused, so their runs leave the pair file's grid (🚫 207 -> 72, the D4a/D4b they held
+    // re-seated: ⛔ 27 -> 29, ⏳ 16 -> 18) and the regenerated pairwise cover drives 6 more and adds one run (47 -> 53, 1,513 -> 1,514).
+    expect(r.cases.filter((c) => c.planned === undefined)).toHaveLength(53);
+    expect(r.cases.filter((c) => c.state === "no_path")).toHaveLength(72);
+    expect(r.cases.filter((c) => c.state === "not_run")).toHaveLength(1342);
+    expect(r.cases.filter((c) => c.state === "refused" && c.planned === true)).toHaveLength(29);
+    expect(r.cases.filter((c) => c.state === "later" && c.planned === true)).toHaveLength(18);
+    expect(r.cases.filter((c) => c.planned === true)).toHaveLength(72 + 1342 + 29 + 18);
     expect(r.cases.filter((c) => c.state === "refused").every((c) => ["Q4b", "D4b"].includes(c.scenario))).toBe(true);
     expect(r.cases.filter((c) => c.state === "later").every((c) => c.scenario === "D4a")).toBe(true);
     expect(r.cases.filter((c) => isNoOrganiserPathCell(`${c.row}|${c.sport}`)).every((c) => c.state === "no_path")).toBe(true);

@@ -27,12 +27,12 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const TR = join(REPO, "docs/superpowers/specs/2026-09-27-format-matrix-prompts/truth-runs");
 const scripts = (JSON.parse(readFileSync(resolve(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 
-/** L3 is `--set w1-driving`: the 784 grid cases (220 cells x 4 scripts - the 24 refused cells x 4: chess americano/mexicano and, since W4 T16, the 22
+/** L3 is `--set w1-driving`: the 744 grid cases (220 cells x 4 scripts - the 34 refused cells x 4: chess americano/mexicano, the ten team-sport pair-format cells (W7a RB7-R8) and, since W4 T16, the 22
  *  standalone stepladder/page playoff cells, whose 11 F1 drops it subsumes; w1-driving-set.test.ts
  *  derives the same figure from the drop list) plus cricket's `test` variant cases, which the COMMITTED variants.json holds. Their count is READ from
  *  that file, not typed: a catalogue regen moves it (24 -> 25 at T36a, 29378e40ad, when T28's two cricket factors joined the pairwise cover and a
  *  typed L3 total of 929 went stale in three places). The file is read directly, not through the planner this total is checked against. */
-const L3_GRID = 784;
+const L3_GRID = 744;
 // A `test` case on a cell the product refuses is held, not planned (W4 T24: option A keeps the refused rows as variant levels).
 const L3_TEST_CASES = (JSON.parse(readFileSync(resolve(REPO, "tools/matrix/catalogue/variants.json"), "utf8")) as { sports: { sport: string; cases: { preset: string; row: string }[] }[] })
   .sports.find((s) => s.sport === "cricket")!.cases.filter((c) => c.preset === "test" && !isRefusedCell(`${c.row}|cricket`)).length;
@@ -412,13 +412,14 @@ describe("drivenInPlanOrder (lib/expected-plan.ts): the plan's items in the orde
     // the two cricket `test` cases on those rows are held, 25 -> 23). W5 T16 (ruling 287) takes the deleted template's row off the
     // grid: L1 grid 207 -> 196 (231 -> 220 cells), L2 grid 1,589 -> 1,513, the grid cases 828 -> 784 (the row's cricket `test` cases
     // leave with it); the slice's L2 plan 70 -> 69 (swiss|generic held 2 runs, now 1; still 3 driven).
+    // W7a Task 4 (RB7-R8) takes the ten team-sport americano/mexicano cells off: L1 grid 196 -> 186, the grid cases 784 -> 744 (10 cells x 4 scripts); the regenerated pairwise cover needs one more L2 run (1,513 -> 1,514, counts.json l2.value).
     expect(drivenInPlanOrder("--layer L1").length).toBe(6);
-    expect(drivenInPlanOrder("--layer L1 --scope grid").length).toBe(196);
+    expect(drivenInPlanOrder("--layer L1 --scope grid").length).toBe(186);
     // W4 app PR B T15 (c27aade8cc regenerated l2-pairs.json): the slice's L2 plan is 70 items, not 68 — 65 swiss|badminton + 2 swiss|generic
     // + 1 knockout|generic + 2 knockout|badminton (Q3@768, Q4a@390); the knockout cells held 1 run before. Still 3 driven.
     expect(drivenInPlanOrder("--layer L2").length).toBe(69);
     expect(drivenInPlanOrder("--layer L2").filter(Boolean).length).toBe(3);
-    expect(drivenInPlanOrder("--layer L2 --scope grid").length).toBe(1513);
+    expect(drivenInPlanOrder("--layer L2 --scope grid").length).toBe(1514);
     expect(L3_TEST_CASES, "the committed variants.json holds cricket `test` cases (zero would make L3_PLAN the grid alone)").toBeGreaterThan(0);
     expect(drivenInPlanOrder("--set w1-driving").length).toBe(L3_PLAN);
     expect(drivenInPlanOrder("--set pr-sample --rows none").length).toBe(33);
@@ -489,7 +490,7 @@ describe("the seam, through the REAL runner (class 1: a fixture on both ends pro
       const r = runs.get(j.layer)![j.k - 1];
       const workers = j.args.includes("--workers 4") ? 4 : 1;
       // L2's plan size is the regenerated 1,729 (X-DR-1, W2a; was 1,731 - layers-grid.test.ts:183).
-      expect(r.shard, `${j.layer} ${j.k}/${j.of}`).toEqual({ index: j.k, of: j.of, planSize: { L1: 196, L2: 1513, L3: L3_PLAN }[j.layer] });
+      expect(r.shard, `${j.layer} ${j.k}/${j.of}`).toEqual({ index: j.k, of: j.of, planSize: { L1: 186, L2: 1514, L3: L3_PLAN }[j.layer] });
       expect(r.cases.length).toBeGreaterThan(0);
       // The budget basis: the cases the stripe DROVE (no `planned` marker), counted from the evidence the runner wrote.
       const drivenReal = r.cases.filter((c) => c.planned !== true).length;
@@ -516,7 +517,7 @@ describe("the seam, through the REAL runner (class 1: a fixture on both ends pro
     expect(new Set(l1).size).toBeGreaterThan(1);
     // W4 T16 on top: the 22 refused standalone cells leave the L2 grid with 5 driven runs of their own (L2 53 -> 48;
     // layers-grid.test.ts). L1's driven count is untouched: those API-only cells were 🚫 there, never driven.
-    expect(runs.get("L2")!.map((r) => r.cases.filter((c) => c.planned !== true).length).reduce((a, b) => a + b, 0)).toBe(47); // 48 until the card-built group_group_ko|football F1 became 🚫 (truth run 44411389618)
+    expect(runs.get("L2")!.map((r) => r.cases.filter((c) => c.planned !== true).length).reduce((a, b) => a + b, 0)).toBe(53); // 47 before W7a Task 4 (RB7-R8: the regenerated pairwise cover drives 6 more; layers-grid.test.ts); 48 until the card-built group_group_ko|football F1 became 🚫 (truth run 44411389618)
   });
 
   it("the full scope's shards of each layer merge into the layer's plan: right count, right order, identity clean against the planner (the judge's own check)", { timeout: 300_000 }, async () => {
@@ -528,7 +529,7 @@ describe("the seam, through the REAL runner (class 1: a fixture on both ends pro
       const m = mergeShards(inputs, `ci-1-1-${l.toLowerCase()}`);
       expect(m.merged.shards, l).toBe(shards.length);
       // L2 checks the regenerated 1,729 (X-DR-1, W2a; was 1,731 - layers-grid.test.ts:183).
-      expect(m.checked, l).toBe({ L1: 196, L2: 1513, L3: L3_PLAN }[l]);
+      expect(m.checked, l).toBe({ L1: 186, L2: 1514, L3: L3_PLAN }[l]);
       expect(matchPlanIds(m.merged).compared, l).toBe(m.checked);
       merged++;
     }
@@ -594,7 +595,7 @@ describe("shard-matrix.ts the CLI: matrix=<json> for $GITHUB_OUTPUT (exit 0), or
     expect(m.include.map((j) => j.id)).toEqual(["l1-s1", "l1-s2", "l1-s3", "l1-s4", "l1-s5", "l1-s6", "l1-s7", "l1-s8", "l2-s1", "l2-s2", "l3-s1", "l3-s2"]);
     expect(m.include.every((j) => Object.keys(j).sort().join() === "args,id,k,layer,of,timeout")).toBe(true);
     expect(m.include.every((j) => j.timeout <= 300)).toBe(true);
-    expect(io.err).toMatch(/L1.*196.*186/);
+    expect(io.err).toMatch(/L1.*186.*/);
   });
 
   it("--scope smoke is 6 jobs; --scope pr-sample --rows <r> is one; and --rows beside full or smoke is ignored", () => {

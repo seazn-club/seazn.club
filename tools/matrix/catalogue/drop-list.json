@@ -7,14 +7,36 @@
     "harness-gap": "the scenario APPLIES in the cell, but the L3 generator cannot drive it yet (the rule's harness gap); L2 still owes the pair and marks its run l3Gap",
     "unscorable-only": "only committed variants the harness cannot score (variants.json scorable ≠ null) would enable the scenario in the cell — it may apply once they can be scored; the reason names them"
   },
-  "total": 5936,
-  "inapplicable": 5936,
+  "total": 6612,
+  "inapplicable": 6612,
   "harnessGap": 0,
   "unscorableOnly": 0,
   "groups": [
     {
       "scenario": "LIFECYCLE",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "LIFECYCLE",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -63,6 +85,28 @@
     {
       "scenario": "R1",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R1",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -111,6 +155,28 @@
     {
       "scenario": "R2",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R2",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -159,6 +225,28 @@
     {
       "scenario": "R3",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R3",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -199,6 +287,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R4a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -256,7 +366,7 @@
       "scenario": "R4b",
       "kind": "inapplicable",
       "reason": "only a league or group stage expunges an early withdrawal (engine withdrawTableEntrant: Swiss always walks over; no bracket stage has a threshold), so 'half or more played' is not a distinct input here — R4a covers the withdrawal",
-      "count": 119,
+      "count": 109,
       "cells": {
         "swiss": [
           "football",
@@ -350,28 +460,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -404,6 +504,28 @@
     {
       "scenario": "R4b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R4b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -452,6 +574,28 @@
     {
       "scenario": "R4c",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R4c",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -492,6 +636,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R5",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -549,7 +715,7 @@
       "scenario": "R6",
       "kind": "inapplicable",
       "reason": "single-stage row: there is no later stage (bracket or playoff) to be drawn into; a withdrawal between rounds of one stage is R4a's input",
-      "count": 97,
+      "count": 87,
       "cells": {
         "league": [
           "football",
@@ -617,28 +783,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -671,6 +827,28 @@
     {
       "scenario": "R6",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R6",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -719,6 +897,28 @@
     {
       "scenario": "R7",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R7",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -767,6 +967,28 @@
     {
       "scenario": "R8",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R8",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -807,6 +1029,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R9a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -1051,6 +1295,28 @@
     {
       "scenario": "R9b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R9b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -1099,6 +1365,28 @@
     {
       "scenario": "R10",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R10",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -1139,6 +1427,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R11a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -1196,7 +1506,7 @@
       "scenario": "R11b",
       "kind": "inapplicable",
       "reason": "no pair entrants in this sport's model: nobody can be in two partnerships",
-      "count": 88,
+      "count": 80,
       "cells": {
         "league": [
           "football",
@@ -1289,18 +1599,6 @@
           "icehockey",
           "hockey"
         ],
-        "americano": [
-          "football",
-          "cricket",
-          "icehockey",
-          "hockey"
-        ],
-        "mexicano": [
-          "football",
-          "cricket",
-          "icehockey",
-          "hockey"
-        ],
         "ladder": [
           "football",
           "cricket",
@@ -1319,6 +1617,28 @@
           "football",
           "cricket",
           "boardgame",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R11b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -1376,7 +1696,7 @@
       "scenario": "R12a",
       "kind": "inapplicable",
       "reason": "no pair entrants in this sport's model: there is no doubles partner",
-      "count": 88,
+      "count": 80,
       "cells": {
         "league": [
           "football",
@@ -1469,18 +1789,6 @@
           "icehockey",
           "hockey"
         ],
-        "americano": [
-          "football",
-          "cricket",
-          "icehockey",
-          "hockey"
-        ],
-        "mexicano": [
-          "football",
-          "cricket",
-          "icehockey",
-          "hockey"
-        ],
         "ladder": [
           "football",
           "cricket",
@@ -1499,6 +1807,28 @@
           "football",
           "cricket",
           "boardgame",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R12a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -1556,7 +1886,7 @@
       "scenario": "R12b",
       "kind": "inapplicable",
       "reason": "no pair entrants in this sport's model: there is no pair to dissolve",
-      "count": 88,
+      "count": 80,
       "cells": {
         "league": [
           "football",
@@ -1649,18 +1979,6 @@
           "icehockey",
           "hockey"
         ],
-        "americano": [
-          "football",
-          "cricket",
-          "icehockey",
-          "hockey"
-        ],
-        "mexicano": [
-          "football",
-          "cricket",
-          "icehockey",
-          "hockey"
-        ],
         "ladder": [
           "football",
           "cricket",
@@ -1679,6 +1997,28 @@
           "football",
           "cricket",
           "boardgame",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R12b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -1727,6 +2067,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R13",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -1822,6 +2184,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R14",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -2055,6 +2439,28 @@
     {
       "scenario": "R15",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R15",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -2235,6 +2641,28 @@
     {
       "scenario": "R16",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "R16",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -2283,6 +2711,28 @@
     {
       "scenario": "M1",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M1",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -2331,6 +2781,28 @@
     {
       "scenario": "M2",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M2",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -2379,6 +2851,28 @@
     {
       "scenario": "M3",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M3",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -2427,6 +2921,28 @@
     {
       "scenario": "M4a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M4a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -2467,6 +2983,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M4b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -2524,7 +3062,7 @@
       "scenario": "M4b",
       "kind": "inapplicable",
       "reason": "this config gives no abandon a result: football/hockey/icehockey need abandonPolicy \"award\" (hockey also \"q4_stands\"), which the editor's \"If a match is abandoned\" field sets; cricket needs DLS on with the abandon floor (minOversForResult) below the innings length, or two innings a side; every other sport's abandon replays or records no result (ABANDON_RESULTS) — no committed variant enables it",
-      "count": 124,
+      "count": 122,
       "cells": {
         "league": [
           "boardgame",
@@ -2646,7 +3184,6 @@
         "americano": [
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
           "tennis"
@@ -2654,7 +3191,6 @@
         "mexicano": [
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
           "tennis"
@@ -2692,7 +3228,7 @@
       "scenario": "M5",
       "kind": "inapplicable",
       "reason": "no level result the sport can reach under this config lands in a stage that cannot take it: draws (supportsDraws) are allowed in every stage of the row or in none, and a tie (a real fold of level scores) cannot happen here or meets no bracket stage (outside a bracket a tie has a place: a points table pays a tie, and a ladder's order moves only on a winner, so a tie leaves it standing) — no committed variant enables it",
-      "count": 105,
+      "count": 95,
       "cells": {
         "league": [
           "football",
@@ -2794,28 +3330,18 @@
           "tennis"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "volleyball",
@@ -2834,6 +3360,28 @@
           "badminton",
           "tabletennis",
           "tennis"
+        ]
+      }
+    },
+    {
+      "scenario": "M5",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
         ]
       }
     },
@@ -2880,6 +3428,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M6",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -2937,7 +3507,7 @@
       "scenario": "M6",
       "kind": "inapplicable",
       "reason": "the sport declares no tie decider (DECIDERS: it never finishes level, or — boardgame — a KO tie is closed by the fixture's tie-break rung, BG-KO-1, unit-proven in apps/web settle-seating.test.ts and tools/matrix w2a-scenarios.test.ts; boardgame's M6 case is not driven end to end because that run ends in the public standings API, which next dev cannot serve — owed: W10 app PR B, a prod-build e2e), or none is switched on under this config — no committed variant enables it",
-      "count": 106,
+      "count": 104,
       "cells": {
         "league": [
           "boardgame",
@@ -3045,14 +3615,12 @@
         ],
         "americano": [
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
           "tennis"
         ],
         "mexicano": [
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
           "tennis"
@@ -3086,6 +3654,28 @@
     {
       "scenario": "M7a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M7a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3134,6 +3724,28 @@
     {
       "scenario": "M7b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M7b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3182,6 +3794,28 @@
     {
       "scenario": "M8a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M8a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3230,6 +3864,28 @@
     {
       "scenario": "M8b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M8b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3278,6 +3934,28 @@
     {
       "scenario": "M9a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M9a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3326,6 +4004,28 @@
     {
       "scenario": "M9b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M9b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3374,6 +4074,28 @@
     {
       "scenario": "M10",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M10",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3414,6 +4136,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M11",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -3602,6 +4346,28 @@
     {
       "scenario": "M12a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M12a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3782,6 +4548,28 @@
     {
       "scenario": "M12b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M12b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -3822,6 +4610,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "M12c",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -3879,7 +4689,7 @@
       "scenario": "M12c",
       "kind": "inapplicable",
       "reason": "the sport declares no retired-hurt event (module eventSchemas has no cricket.retire; ruling 30: cricket only)",
-      "count": 178,
+      "count": 170,
       "cells": {
         "league": [
           "football",
@@ -4038,26 +4848,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -4092,6 +4894,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F1",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -4140,6 +4964,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F2",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -4197,7 +5043,7 @@
       "scenario": "F3",
       "kind": "inapplicable",
       "reason": "no knockout or double-elimination bracket in this row: nothing to size to a power of two",
-      "count": 97,
+      "count": 87,
       "cells": {
         "league": [
           "football",
@@ -4278,28 +5124,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -4311,6 +5147,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F3",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -4368,7 +5226,7 @@
       "scenario": "F4",
       "kind": "inapplicable",
       "reason": "no pooled (group) stage in this row",
-      "count": 163,
+      "count": 153,
       "cells": {
         "league": [
           "football",
@@ -4514,28 +5372,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -4560,6 +5408,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F4",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -4694,6 +5564,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F5a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -4828,6 +5720,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F5b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -4970,6 +5884,28 @@
     {
       "scenario": "F6",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F6",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5104,6 +6040,28 @@
     {
       "scenario": "F7",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F7",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5153,7 +6111,7 @@
       "scenario": "F8",
       "kind": "inapplicable",
       "reason": "no seeded placement in this row: everyone meets everyone, or pairing follows standings only",
-      "count": 42,
+      "count": 32,
       "cells": {
         "league": [
           "football",
@@ -5169,28 +6127,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -5210,6 +6158,28 @@
     {
       "scenario": "F8",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "F8",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5258,6 +6228,28 @@
     {
       "scenario": "D1",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D1",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5306,6 +6298,28 @@
     {
       "scenario": "D2",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D2",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5354,6 +6368,28 @@
     {
       "scenario": "D3",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D3",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5402,6 +6438,28 @@
     {
       "scenario": "D4a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D4a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5450,6 +6508,28 @@
     {
       "scenario": "D4b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D4b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5498,6 +6578,28 @@
     {
       "scenario": "D5a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D5a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5546,6 +6648,28 @@
     {
       "scenario": "D6",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D6",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5594,6 +6718,28 @@
     {
       "scenario": "D7",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "D7",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5634,6 +6780,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P1",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -5691,7 +6859,7 @@
       "scenario": "P2",
       "kind": "inapplicable",
       "reason": "no later stage fed by a points table: nothing qualifies from a table",
-      "count": 119,
+      "count": 109,
       "cells": {
         "league": [
           "football",
@@ -5785,28 +6953,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -5839,6 +6997,28 @@
     {
       "scenario": "P2",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P2",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5887,6 +7067,28 @@
     {
       "scenario": "P3",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P3",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5935,6 +7137,28 @@
     {
       "scenario": "P4",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P4",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -5975,6 +7199,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P5a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -6032,7 +7278,7 @@
       "scenario": "P5b",
       "kind": "inapplicable",
       "reason": "Pair next round (and its undo, /unpair) exists only for swiss stages",
-      "count": 163,
+      "count": 153,
       "cells": {
         "league": [
           "football",
@@ -6165,28 +7411,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -6224,6 +7460,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P5b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -6272,6 +7530,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P6",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -6329,7 +7609,7 @@
       "scenario": "P6",
       "kind": "inapplicable",
       "reason": "the sport has no best-of for a stage to override (the per-stage best-of final is for the four sets-based sports)",
-      "count": 124,
+      "count": 116,
       "cells": {
         "league": [
           "football",
@@ -6449,20 +7729,12 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
-          "generic",
-          "icehockey",
-          "hockey"
+          "generic"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
-          "generic",
-          "icehockey",
-          "hockey"
+          "generic"
         ],
         "ladder": [
           "football",
@@ -6569,6 +7841,28 @@
     {
       "scenario": "P7",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "P7",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -6618,7 +7912,7 @@
       "scenario": "Q1a",
       "kind": "inapplicable",
       "reason": "no later stage fed by a points table: no qualifier is decided by lots",
-      "count": 119,
+      "count": 109,
       "cells": {
         "league": [
           "football",
@@ -6712,28 +8006,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -6758,6 +8042,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q1a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -6815,7 +8121,7 @@
       "scenario": "Q1b",
       "kind": "inapplicable",
       "reason": "no later stage fed by a points table: no qualifier is decided by the organiser",
-      "count": 119,
+      "count": 109,
       "cells": {
         "league": [
           "football",
@@ -6909,28 +8215,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -6955,6 +8251,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q1b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -7012,7 +8330,7 @@
       "scenario": "Q2",
       "kind": "inapplicable",
       "reason": "no later stage fed by a points table: nobody qualifies from a group or table",
-      "count": 119,
+      "count": 109,
       "cells": {
         "league": [
           "football",
@@ -7106,28 +8424,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -7152,6 +8460,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q2",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -7209,7 +8539,7 @@
       "scenario": "Q3",
       "kind": "inapplicable",
       "reason": "no lone knockout stage in this row: no single bracket whose 3rd place the Third place choice settles",
-      "count": 174,
+      "count": 164,
       "cells": {
         "league": [
           "football",
@@ -7368,28 +8698,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -7414,6 +8734,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q3",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -7471,7 +8813,7 @@
       "scenario": "Q4a",
       "kind": "inapplicable",
       "reason": "no final in this row: league/swiss/rotation/ladder formats end on a table or order",
-      "count": 64,
+      "count": 54,
       "cells": {
         "league": [
           "football",
@@ -7513,28 +8855,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -7546,6 +8878,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q4a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -7603,7 +8957,7 @@
       "scenario": "Q4b",
       "kind": "inapplicable",
       "reason": "no table to fall back on: the final is not fed by a points-table stage",
-      "count": 119,
+      "count": 109,
       "cells": {
         "league": [
           "football",
@@ -7697,28 +9051,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -7743,6 +9087,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q4b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -7800,7 +9166,7 @@
       "scenario": "Q5a",
       "kind": "inapplicable",
       "reason": "no plate stage in this row",
-      "count": 185,
+      "count": 175,
       "cells": {
         "league": [
           "football",
@@ -7959,28 +9325,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -8018,6 +9374,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q5a",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -8075,7 +9453,7 @@
       "scenario": "Q5b",
       "kind": "inapplicable",
       "reason": "no plate stage in this row",
-      "count": 185,
+      "count": 175,
       "cells": {
         "league": [
           "football",
@@ -8234,28 +9612,18 @@
           "hockey"
         ],
         "americano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "mexicano": [
-          "football",
-          "cricket",
           "carrom",
           "generic",
-          "volleyball",
           "badminton",
           "tabletennis",
-          "tennis",
-          "icehockey",
-          "hockey"
+          "tennis"
         ],
         "ladder": [
           "football",
@@ -8293,6 +9661,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "Q5b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -8422,6 +9812,28 @@
     {
       "scenario": "X2",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "X2",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8470,6 +9882,28 @@
     {
       "scenario": "X3",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "X3",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8518,6 +9952,28 @@
     {
       "scenario": "X4a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "X4a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8566,6 +10022,28 @@
     {
       "scenario": "X4b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "X4b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8614,6 +10092,28 @@
     {
       "scenario": "X4c",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "X4c",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8662,6 +10162,28 @@
     {
       "scenario": "C1",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C1",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8710,6 +10232,28 @@
     {
       "scenario": "C2",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C2",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8758,6 +10302,28 @@
     {
       "scenario": "C3a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C3a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -8798,6 +10364,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C3b",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -8919,6 +10507,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C4",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]
@@ -9061,6 +10671,28 @@
     {
       "scenario": "C5",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C5",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -9109,6 +10741,28 @@
     {
       "scenario": "C6a",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C6a",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -9157,6 +10811,28 @@
     {
       "scenario": "C6b",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C6b",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -9205,6 +10881,28 @@
     {
       "scenario": "C7",
       "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "C7",
+      "kind": "inapplicable",
       "reason": "the product refuses this format for the sport: chess is individual-only (owner ruling 2026-10-26) and an americano or mexicano stage mints pair entrants, so the builder does not offer it and the stage create answers 422 CHESS_INDIVIDUAL_ONLY (PR #1027 and its follow-up)",
       "count": 2,
       "cells": {
@@ -9245,6 +10943,28 @@
           "badminton",
           "tabletennis",
           "tennis",
+          "icehockey",
+          "hockey"
+        ]
+      }
+    },
+    {
+      "scenario": "E2",
+      "kind": "inapplicable",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "count": 10,
+      "cells": {
+        "americano": [
+          "football",
+          "cricket",
+          "volleyball",
+          "icehockey",
+          "hockey"
+        ],
+        "mexicano": [
+          "football",
+          "cricket",
+          "volleyball",
           "icehockey",
           "hockey"
         ]

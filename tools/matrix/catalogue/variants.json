@@ -6,8 +6,8 @@
       "sport": "football",
       "defaultPreset": "11-a-side",
       "factors": 15,
-      "pairs": 2294,
-      "covered": 2288,
+      "pairs": 2190,
+      "covered": 2184,
       "cases": [
         {
           "id": "football#001",
@@ -2591,7 +2591,7 @@
         {
           "id": "football#053",
           "sport": "football",
-          "row": "americano",
+          "row": "ladder",
           "preset": "11-a-side",
           "classes": {
             "halfMinutes": "min",
@@ -2648,7 +2648,7 @@
         {
           "id": "football#054",
           "sport": "football",
-          "row": "americano",
+          "row": "ladder",
           "preset": "mini-soccer",
           "classes": {
             "halfMinutes": "max",
@@ -2705,7 +2705,7 @@
         {
           "id": "football#055",
           "sport": "football",
-          "row": "americano",
+          "row": "ladder",
           "preset": "small-sided",
           "classes": {
             "halfMinutes": "interior",
@@ -2751,7 +2751,7 @@
         {
           "id": "football#056",
           "sport": "football",
-          "row": "americano",
+          "row": "ladder",
           "preset": "youth",
           "classes": {
             "halfMinutes": "blank",
@@ -2788,7 +2788,7 @@
         {
           "id": "football#057",
           "sport": "football",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "11-a-side",
           "classes": {
             "halfMinutes": "min",
@@ -2845,7 +2845,7 @@
         {
           "id": "football#058",
           "sport": "football",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "mini-soccer",
           "classes": {
             "halfMinutes": "max",
@@ -2902,7 +2902,7 @@
         {
           "id": "football#059",
           "sport": "football",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "small-sided",
           "classes": {
             "halfMinutes": "interior",
@@ -2948,7 +2948,7 @@
         {
           "id": "football#060",
           "sport": "football",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "youth",
           "classes": {
             "halfMinutes": "blank",
@@ -2985,7 +2985,7 @@
         {
           "id": "football#061",
           "sport": "football",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "11-a-side",
           "classes": {
             "halfMinutes": "min",
@@ -3042,7 +3042,7 @@
         {
           "id": "football#062",
           "sport": "football",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "mini-soccer",
           "classes": {
             "halfMinutes": "max",
@@ -3099,7 +3099,7 @@
         {
           "id": "football#063",
           "sport": "football",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "small-sided",
           "classes": {
             "halfMinutes": "interior",
@@ -3145,7 +3145,7 @@
         {
           "id": "football#064",
           "sport": "football",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "youth",
           "classes": {
             "halfMinutes": "blank",
@@ -3182,7 +3182,7 @@
         {
           "id": "football#065",
           "sport": "football",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "11-a-side",
           "classes": {
             "halfMinutes": "min",
@@ -3239,7 +3239,7 @@
         {
           "id": "football#066",
           "sport": "football",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "mini-soccer",
           "classes": {
             "halfMinutes": "max",
@@ -3296,7 +3296,7 @@
         {
           "id": "football#067",
           "sport": "football",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "small-sided",
           "classes": {
             "halfMinutes": "interior",
@@ -3342,7 +3342,7 @@
         {
           "id": "football#068",
           "sport": "football",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "youth",
           "classes": {
             "halfMinutes": "blank",
@@ -3379,7 +3379,7 @@
         {
           "id": "football#069",
           "sport": "football",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "11-a-side",
           "classes": {
             "halfMinutes": "min",
@@ -3436,7 +3436,7 @@
         {
           "id": "football#070",
           "sport": "football",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "mini-soccer",
           "classes": {
             "halfMinutes": "max",
@@ -3493,7 +3493,7 @@
         {
           "id": "football#071",
           "sport": "football",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "small-sided",
           "classes": {
             "halfMinutes": "interior",
@@ -3539,7 +3539,7 @@
         {
           "id": "football#072",
           "sport": "football",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "youth",
           "classes": {
             "halfMinutes": "blank",
@@ -3575,400 +3575,6 @@
         },
         {
           "id": "football#073",
-          "sport": "football",
-          "row": "page_playoff_only",
-          "preset": "11-a-side",
-          "classes": {
-            "halfMinutes": "min",
-            "extraTime": "on",
-            "shootout": "on",
-            "shootoutAttempts": "min",
-            "teamSize": "min",
-            "maxSubs": "min",
-            "rollingSubs": "on",
-            "subWindows": "min",
-            "extraTimeSubs": "min",
-            "extraTimeWindows": "min",
-            "concussionSubs": "min",
-            "sinBinMinutes": "min",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "halfMinutes": "5",
-            "extraTime": "on",
-            "shootout": "on",
-            "shootoutAttempts": "1",
-            "teamSize": "5",
-            "maxSubs": "0",
-            "rollingSubs": "on",
-            "subWindows": "0",
-            "extraTimeSubs": "0",
-            "extraTimeWindows": "0",
-            "concussionSubs": "0",
-            "sinBinMinutes": "1",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "halfMinutes": 5,
-            "extraTime": {
-              "enabled": true,
-              "halfMinutes": 15
-            },
-            "shootout": true,
-            "shootoutAttempts": 1,
-            "teamSize": 5,
-            "maxSubs": 0,
-            "rollingSubs": true,
-            "subWindows": 0,
-            "extraTimeSubs": {
-              "subs": 0,
-              "windows": 0
-            },
-            "concussionSubs": 0,
-            "sinBinMinutes": 1,
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#074",
-          "sport": "football",
-          "row": "page_playoff_only",
-          "preset": "mini-soccer",
-          "classes": {
-            "halfMinutes": "max",
-            "extraTime": "off",
-            "shootout": "off",
-            "shootoutAttempts": "max",
-            "teamSize": "max",
-            "maxSubs": "max",
-            "rollingSubs": "off",
-            "subWindows": "max",
-            "extraTimeSubs": "max",
-            "extraTimeWindows": "max",
-            "concussionSubs": "max",
-            "sinBinMinutes": "max",
-            "abandon": "option:award"
-          },
-          "values": {
-            "halfMinutes": "60",
-            "extraTime": "off",
-            "shootout": "off",
-            "shootoutAttempts": "10",
-            "teamSize": "11",
-            "maxSubs": "10",
-            "rollingSubs": "off",
-            "subWindows": "10",
-            "extraTimeSubs": "3",
-            "extraTimeWindows": "3",
-            "concussionSubs": "5",
-            "sinBinMinutes": "15",
-            "abandon": "award"
-          },
-          "overrides": {
-            "halfMinutes": 60,
-            "extraTime": {
-              "enabled": false,
-              "halfMinutes": 15
-            },
-            "shootout": false,
-            "shootoutAttempts": 10,
-            "teamSize": 11,
-            "maxSubs": 10,
-            "rollingSubs": false,
-            "subWindows": 10,
-            "extraTimeSubs": {
-              "subs": 3,
-              "windows": 3
-            },
-            "concussionSubs": 5,
-            "sinBinMinutes": 15,
-            "abandonPolicy": "award"
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#075",
-          "sport": "football",
-          "row": "page_playoff_only",
-          "preset": "small-sided",
-          "classes": {
-            "halfMinutes": "interior",
-            "extraTime": "blank",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "teamSize": "interior",
-            "maxSubs": "interior",
-            "rollingSubs": "blank",
-            "subWindows": "interior",
-            "extraTimeSubs": "interior",
-            "extraTimeWindows": "interior",
-            "concussionSubs": "interior",
-            "sinBinMinutes": "interior",
-            "abandon": "blank"
-          },
-          "values": {
-            "halfMinutes": "33",
-            "shootoutAttempts": "6",
-            "teamSize": "8",
-            "maxSubs": "5",
-            "subWindows": "5",
-            "extraTimeSubs": "2",
-            "extraTimeWindows": "2",
-            "concussionSubs": "3",
-            "sinBinMinutes": "8"
-          },
-          "overrides": {
-            "halfMinutes": 33,
-            "shootoutAttempts": 6,
-            "teamSize": 8,
-            "maxSubs": 5,
-            "subWindows": 5,
-            "extraTimeSubs": {
-              "subs": 2,
-              "windows": 2
-            },
-            "concussionSubs": 3,
-            "sinBinMinutes": 8
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#076",
-          "sport": "football",
-          "row": "page_playoff_only",
-          "preset": "youth",
-          "classes": {
-            "halfMinutes": "blank",
-            "extraTime": "on",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "teamSize": "blank",
-            "maxSubs": "blank",
-            "rollingSubs": "on",
-            "subWindows": "blank",
-            "extraTimeSubs": "blank",
-            "extraTimeWindows": "blank",
-            "concussionSubs": "blank",
-            "sinBinMinutes": "blank",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "extraTime": "on",
-            "shootout": "on",
-            "rollingSubs": "on",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "extraTime": {
-              "enabled": true,
-              "halfMinutes": 15
-            },
-            "shootout": true,
-            "rollingSubs": true,
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#077",
-          "sport": "football",
-          "row": "stepladder_only",
-          "preset": "11-a-side",
-          "classes": {
-            "halfMinutes": "min",
-            "extraTime": "on",
-            "shootout": "on",
-            "shootoutAttempts": "min",
-            "teamSize": "min",
-            "maxSubs": "min",
-            "rollingSubs": "on",
-            "subWindows": "min",
-            "extraTimeSubs": "min",
-            "extraTimeWindows": "min",
-            "concussionSubs": "min",
-            "sinBinMinutes": "min",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "halfMinutes": "5",
-            "extraTime": "on",
-            "shootout": "on",
-            "shootoutAttempts": "1",
-            "teamSize": "5",
-            "maxSubs": "0",
-            "rollingSubs": "on",
-            "subWindows": "0",
-            "extraTimeSubs": "0",
-            "extraTimeWindows": "0",
-            "concussionSubs": "0",
-            "sinBinMinutes": "1",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "halfMinutes": 5,
-            "extraTime": {
-              "enabled": true,
-              "halfMinutes": 15
-            },
-            "shootout": true,
-            "shootoutAttempts": 1,
-            "teamSize": 5,
-            "maxSubs": 0,
-            "rollingSubs": true,
-            "subWindows": 0,
-            "extraTimeSubs": {
-              "subs": 0,
-              "windows": 0
-            },
-            "concussionSubs": 0,
-            "sinBinMinutes": 1,
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#078",
-          "sport": "football",
-          "row": "stepladder_only",
-          "preset": "mini-soccer",
-          "classes": {
-            "halfMinutes": "max",
-            "extraTime": "off",
-            "shootout": "off",
-            "shootoutAttempts": "max",
-            "teamSize": "max",
-            "maxSubs": "max",
-            "rollingSubs": "off",
-            "subWindows": "max",
-            "extraTimeSubs": "max",
-            "extraTimeWindows": "max",
-            "concussionSubs": "max",
-            "sinBinMinutes": "max",
-            "abandon": "option:award"
-          },
-          "values": {
-            "halfMinutes": "60",
-            "extraTime": "off",
-            "shootout": "off",
-            "shootoutAttempts": "10",
-            "teamSize": "11",
-            "maxSubs": "10",
-            "rollingSubs": "off",
-            "subWindows": "10",
-            "extraTimeSubs": "3",
-            "extraTimeWindows": "3",
-            "concussionSubs": "5",
-            "sinBinMinutes": "15",
-            "abandon": "award"
-          },
-          "overrides": {
-            "halfMinutes": 60,
-            "extraTime": {
-              "enabled": false,
-              "halfMinutes": 15
-            },
-            "shootout": false,
-            "shootoutAttempts": 10,
-            "teamSize": 11,
-            "maxSubs": 10,
-            "rollingSubs": false,
-            "subWindows": 10,
-            "extraTimeSubs": {
-              "subs": 3,
-              "windows": 3
-            },
-            "concussionSubs": 5,
-            "sinBinMinutes": 15,
-            "abandonPolicy": "award"
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#079",
-          "sport": "football",
-          "row": "stepladder_only",
-          "preset": "small-sided",
-          "classes": {
-            "halfMinutes": "interior",
-            "extraTime": "blank",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "teamSize": "interior",
-            "maxSubs": "interior",
-            "rollingSubs": "blank",
-            "subWindows": "interior",
-            "extraTimeSubs": "interior",
-            "extraTimeWindows": "interior",
-            "concussionSubs": "interior",
-            "sinBinMinutes": "interior",
-            "abandon": "blank"
-          },
-          "values": {
-            "halfMinutes": "33",
-            "shootoutAttempts": "6",
-            "teamSize": "8",
-            "maxSubs": "5",
-            "subWindows": "5",
-            "extraTimeSubs": "2",
-            "extraTimeWindows": "2",
-            "concussionSubs": "3",
-            "sinBinMinutes": "8"
-          },
-          "overrides": {
-            "halfMinutes": 33,
-            "shootoutAttempts": 6,
-            "teamSize": 8,
-            "maxSubs": 5,
-            "subWindows": 5,
-            "extraTimeSubs": {
-              "subs": 2,
-              "windows": 2
-            },
-            "concussionSubs": 3,
-            "sinBinMinutes": 8
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#080",
-          "sport": "football",
-          "row": "stepladder_only",
-          "preset": "youth",
-          "classes": {
-            "halfMinutes": "blank",
-            "extraTime": "on",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "teamSize": "blank",
-            "maxSubs": "blank",
-            "rollingSubs": "on",
-            "subWindows": "blank",
-            "extraTimeSubs": "blank",
-            "extraTimeWindows": "blank",
-            "concussionSubs": "blank",
-            "sinBinMinutes": "blank",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "extraTime": "on",
-            "shootout": "on",
-            "rollingSubs": "on",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "extraTime": {
-              "enabled": true,
-              "halfMinutes": 15
-            },
-            "shootout": true,
-            "rollingSubs": true,
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "football#081",
           "sport": "football",
           "row": "group_only",
           "preset": "11-a-side",
@@ -4023,7 +3629,7 @@
           "scorable": null
         },
         {
-          "id": "football#082",
+          "id": "football#074",
           "sport": "football",
           "row": "groups_ko",
           "preset": "11-a-side",
@@ -4076,7 +3682,7 @@
           "scorable": null
         },
         {
-          "id": "football#083",
+          "id": "football#075",
           "sport": "football",
           "row": "swiss",
           "preset": "11-a-side",
@@ -4129,7 +3735,7 @@
           "scorable": null
         },
         {
-          "id": "football#084",
+          "id": "football#076",
           "sport": "football",
           "row": "league_ko",
           "preset": "11-a-side",
@@ -4176,7 +3782,7 @@
           "scorable": null
         },
         {
-          "id": "football#085",
+          "id": "football#077",
           "sport": "football",
           "row": "group_playoffs",
           "preset": "11-a-side",
@@ -4225,7 +3831,7 @@
           "scorable": null
         },
         {
-          "id": "football#086",
+          "id": "football#078",
           "sport": "football",
           "row": "group_stepladder",
           "preset": "11-a-side",
@@ -4274,7 +3880,7 @@
           "scorable": null
         },
         {
-          "id": "football#087",
+          "id": "football#079",
           "sport": "football",
           "row": "swiss_playoff",
           "preset": "11-a-side",
@@ -4327,7 +3933,7 @@
           "scorable": null
         },
         {
-          "id": "football#088",
+          "id": "football#080",
           "sport": "football",
           "row": "group_stepladder",
           "preset": "11-a-side",
@@ -4384,7 +3990,7 @@
           "scorable": null
         },
         {
-          "id": "football#089",
+          "id": "football#081",
           "sport": "football",
           "row": "group_playoffs",
           "preset": "11-a-side",
@@ -4484,8 +4090,8 @@
       "sport": "cricket",
       "defaultPreset": "t20",
       "factors": 9,
-      "pairs": 993,
-      "covered": 987,
+      "pairs": 933,
+      "covered": 927,
       "cases": [
         {
           "id": "cricket#001",
@@ -6182,7 +5788,7 @@
         {
           "id": "cricket#053",
           "sport": "cricket",
-          "row": "americano",
+          "row": "ladder",
           "preset": "hundred",
           "classes": {
             "overs": "max",
@@ -6219,7 +5825,7 @@
         {
           "id": "cricket#054",
           "sport": "cricket",
-          "row": "americano",
+          "row": "ladder",
           "preset": "odi",
           "classes": {
             "overs": "interior",
@@ -6256,7 +5862,7 @@
         {
           "id": "cricket#055",
           "sport": "cricket",
-          "row": "americano",
+          "row": "ladder",
           "preset": "t20",
           "classes": {
             "overs": "blank",
@@ -6280,7 +5886,7 @@
         {
           "id": "cricket#056",
           "sport": "cricket",
-          "row": "americano",
+          "row": "ladder",
           "preset": "test",
           "classes": {
             "overs": "min",
@@ -6313,7 +5919,7 @@
         {
           "id": "cricket#057",
           "sport": "cricket",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "hundred",
           "classes": {
             "overs": "max",
@@ -6350,7 +5956,7 @@
         {
           "id": "cricket#058",
           "sport": "cricket",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "odi",
           "classes": {
             "overs": "interior",
@@ -6387,7 +5993,7 @@
         {
           "id": "cricket#059",
           "sport": "cricket",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "t20",
           "classes": {
             "overs": "blank",
@@ -6411,7 +6017,7 @@
         {
           "id": "cricket#060",
           "sport": "cricket",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "test",
           "classes": {
             "overs": "min",
@@ -6444,7 +6050,7 @@
         {
           "id": "cricket#061",
           "sport": "cricket",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "hundred",
           "classes": {
             "overs": "max",
@@ -6481,7 +6087,7 @@
         {
           "id": "cricket#062",
           "sport": "cricket",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "odi",
           "classes": {
             "overs": "interior",
@@ -6518,7 +6124,7 @@
         {
           "id": "cricket#063",
           "sport": "cricket",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "t20",
           "classes": {
             "overs": "blank",
@@ -6542,7 +6148,7 @@
         {
           "id": "cricket#064",
           "sport": "cricket",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "test",
           "classes": {
             "overs": "min",
@@ -6575,7 +6181,7 @@
         {
           "id": "cricket#065",
           "sport": "cricket",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "hundred",
           "classes": {
             "overs": "max",
@@ -6612,7 +6218,7 @@
         {
           "id": "cricket#066",
           "sport": "cricket",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "odi",
           "classes": {
             "overs": "interior",
@@ -6649,7 +6255,7 @@
         {
           "id": "cricket#067",
           "sport": "cricket",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "t20",
           "classes": {
             "overs": "blank",
@@ -6673,7 +6279,7 @@
         {
           "id": "cricket#068",
           "sport": "cricket",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "test",
           "classes": {
             "overs": "min",
@@ -6706,7 +6312,7 @@
         {
           "id": "cricket#069",
           "sport": "cricket",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "hundred",
           "classes": {
             "overs": "max",
@@ -6743,7 +6349,7 @@
         {
           "id": "cricket#070",
           "sport": "cricket",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "odi",
           "classes": {
             "overs": "interior",
@@ -6780,7 +6386,7 @@
         {
           "id": "cricket#071",
           "sport": "cricket",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "t20",
           "classes": {
             "overs": "blank",
@@ -6804,7 +6410,7 @@
         {
           "id": "cricket#072",
           "sport": "cricket",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "test",
           "classes": {
             "overs": "min",
@@ -6836,268 +6442,6 @@
         },
         {
           "id": "cricket#073",
-          "sport": "cricket",
-          "row": "page_playoff_only",
-          "preset": "hundred",
-          "classes": {
-            "overs": "max",
-            "maxOversPerBowler": "min",
-            "minOversForResult": "min",
-            "superOver": "on",
-            "superOverStillTied": "option:repeat",
-            "dls": "on",
-            "playersPerSide": "min"
-          },
-          "values": {
-            "overs": "100",
-            "maxOversPerBowler": "1",
-            "minOversForResult": "0",
-            "superOver": "on",
-            "superOverStillTied": "repeat",
-            "dls": "on",
-            "playersPerSide": "3"
-          },
-          "overrides": {
-            "ballsPerInnings": 500,
-            "maxOversPerBowler": 1,
-            "minOversForResult": 0,
-            "superOver": true,
-            "superOverStillTied": "repeat",
-            "dls": {
-              "enabled": true,
-              "edition": "standard"
-            },
-            "playersPerSide": 3
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#074",
-          "sport": "cricket",
-          "row": "page_playoff_only",
-          "preset": "odi",
-          "classes": {
-            "overs": "interior",
-            "maxOversPerBowler": "max",
-            "minOversForResult": "interior",
-            "superOver": "off",
-            "superOverStillTied": "option:boundary_count",
-            "dls": "off",
-            "playersPerSide": "max"
-          },
-          "values": {
-            "overs": "51",
-            "maxOversPerBowler": "50",
-            "minOversForResult": "50",
-            "superOver": "off",
-            "superOverStillTied": "boundary_count",
-            "dls": "off",
-            "playersPerSide": "11"
-          },
-          "overrides": {
-            "ballsPerInnings": 306,
-            "maxOversPerBowler": 50,
-            "minOversForResult": 50,
-            "superOver": false,
-            "superOverStillTied": "boundary_count",
-            "dls": {
-              "enabled": false,
-              "edition": "standard"
-            },
-            "playersPerSide": 11
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#075",
-          "sport": "cricket",
-          "row": "page_playoff_only",
-          "preset": "t20",
-          "classes": {
-            "overs": "blank",
-            "maxOversPerBowler": "blank",
-            "minOversForResult": "blank",
-            "superOver": "blank",
-            "superOverStillTied": "option:shared",
-            "dls": "blank",
-            "playersPerSide": "interior"
-          },
-          "values": {
-            "superOverStillTied": "shared",
-            "playersPerSide": "7"
-          },
-          "overrides": {
-            "superOverStillTied": "shared",
-            "playersPerSide": 7
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#076",
-          "sport": "cricket",
-          "row": "page_playoff_only",
-          "preset": "test",
-          "classes": {
-            "overs": "min",
-            "maxOversPerBowler": "min",
-            "minOversForResult": "min",
-            "superOver": "off",
-            "superOverStillTied": "blank",
-            "dls": "on",
-            "playersPerSide": "blank"
-          },
-          "values": {
-            "overs": "1",
-            "maxOversPerBowler": "1",
-            "minOversForResult": "0",
-            "superOver": "off",
-            "dls": "on"
-          },
-          "overrides": {
-            "ballsPerInnings": 6,
-            "maxOversPerBowler": 1,
-            "minOversForResult": 0,
-            "superOver": false,
-            "dls": {
-              "enabled": true,
-              "edition": "standard"
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#077",
-          "sport": "cricket",
-          "row": "stepladder_only",
-          "preset": "hundred",
-          "classes": {
-            "overs": "max",
-            "maxOversPerBowler": "min",
-            "minOversForResult": "min",
-            "superOver": "on",
-            "superOverStillTied": "option:repeat",
-            "dls": "on",
-            "playersPerSide": "min"
-          },
-          "values": {
-            "overs": "100",
-            "maxOversPerBowler": "1",
-            "minOversForResult": "0",
-            "superOver": "on",
-            "superOverStillTied": "repeat",
-            "dls": "on",
-            "playersPerSide": "3"
-          },
-          "overrides": {
-            "ballsPerInnings": 500,
-            "maxOversPerBowler": 1,
-            "minOversForResult": 0,
-            "superOver": true,
-            "superOverStillTied": "repeat",
-            "dls": {
-              "enabled": true,
-              "edition": "standard"
-            },
-            "playersPerSide": 3
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#078",
-          "sport": "cricket",
-          "row": "stepladder_only",
-          "preset": "odi",
-          "classes": {
-            "overs": "interior",
-            "maxOversPerBowler": "max",
-            "minOversForResult": "interior",
-            "superOver": "off",
-            "superOverStillTied": "option:boundary_count",
-            "dls": "off",
-            "playersPerSide": "max"
-          },
-          "values": {
-            "overs": "51",
-            "maxOversPerBowler": "50",
-            "minOversForResult": "50",
-            "superOver": "off",
-            "superOverStillTied": "boundary_count",
-            "dls": "off",
-            "playersPerSide": "11"
-          },
-          "overrides": {
-            "ballsPerInnings": 306,
-            "maxOversPerBowler": 50,
-            "minOversForResult": 50,
-            "superOver": false,
-            "superOverStillTied": "boundary_count",
-            "dls": {
-              "enabled": false,
-              "edition": "standard"
-            },
-            "playersPerSide": 11
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#079",
-          "sport": "cricket",
-          "row": "stepladder_only",
-          "preset": "t20",
-          "classes": {
-            "overs": "blank",
-            "maxOversPerBowler": "blank",
-            "minOversForResult": "blank",
-            "superOver": "blank",
-            "superOverStillTied": "option:shared",
-            "dls": "blank",
-            "playersPerSide": "interior"
-          },
-          "values": {
-            "superOverStillTied": "shared",
-            "playersPerSide": "7"
-          },
-          "overrides": {
-            "superOverStillTied": "shared",
-            "playersPerSide": 7
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#080",
-          "sport": "cricket",
-          "row": "stepladder_only",
-          "preset": "test",
-          "classes": {
-            "overs": "min",
-            "maxOversPerBowler": "min",
-            "minOversForResult": "min",
-            "superOver": "off",
-            "superOverStillTied": "blank",
-            "dls": "on",
-            "playersPerSide": "blank"
-          },
-          "values": {
-            "overs": "1",
-            "maxOversPerBowler": "1",
-            "minOversForResult": "0",
-            "superOver": "off",
-            "dls": "on"
-          },
-          "overrides": {
-            "ballsPerInnings": 6,
-            "maxOversPerBowler": 1,
-            "minOversForResult": 0,
-            "superOver": false,
-            "dls": {
-              "enabled": true,
-              "edition": "standard"
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#081",
           "sport": "cricket",
           "row": "group_only",
           "preset": "test",
@@ -7134,7 +6478,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#082",
+          "id": "cricket#074",
           "sport": "cricket",
           "row": "league",
           "preset": "odi",
@@ -7167,7 +6511,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#083",
+          "id": "cricket#075",
           "sport": "cricket",
           "row": "league_ko",
           "preset": "odi",
@@ -7198,7 +6542,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#084",
+          "id": "cricket#076",
           "sport": "cricket",
           "row": "group_stepladder",
           "preset": "odi",
@@ -7233,7 +6577,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#085",
+          "id": "cricket#077",
           "sport": "cricket",
           "row": "group_stepladder",
           "preset": "odi",
@@ -7268,7 +6612,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#086",
+          "id": "cricket#078",
           "sport": "cricket",
           "row": "group_playoffs",
           "preset": "odi",
@@ -7305,7 +6649,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#087",
+          "id": "cricket#079",
           "sport": "cricket",
           "row": "swiss",
           "preset": "odi",
@@ -7340,7 +6684,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#088",
+          "id": "cricket#080",
           "sport": "cricket",
           "row": "swiss_playoff",
           "preset": "odi",
@@ -7377,7 +6721,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#089",
+          "id": "cricket#081",
           "sport": "cricket",
           "row": "swiss_knockout",
           "preset": "odi",
@@ -7414,7 +6758,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#090",
+          "id": "cricket#082",
           "sport": "cricket",
           "row": "knockout",
           "preset": "odi",
@@ -7451,7 +6795,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#091",
+          "id": "cricket#083",
           "sport": "cricket",
           "row": "ko_plate",
           "preset": "odi",
@@ -7488,7 +6832,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#092",
+          "id": "cricket#084",
           "sport": "cricket",
           "row": "qualifying_main",
           "preset": "odi",
@@ -7525,7 +6869,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#093",
+          "id": "cricket#085",
           "sport": "cricket",
           "row": "double_elim",
           "preset": "odi",
@@ -7562,81 +6906,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#094",
-          "sport": "cricket",
-          "row": "americano",
-          "preset": "odi",
-          "classes": {
-            "overs": "max",
-            "maxOversPerBowler": "interior",
-            "minOversForResult": "max",
-            "superOver": "on",
-            "superOverStillTied": "option:repeat",
-            "dls": "on",
-            "playersPerSide": "min"
-          },
-          "values": {
-            "overs": "100",
-            "maxOversPerBowler": "26",
-            "minOversForResult": "100",
-            "superOver": "on",
-            "superOverStillTied": "repeat",
-            "dls": "on",
-            "playersPerSide": "3"
-          },
-          "overrides": {
-            "ballsPerInnings": 600,
-            "maxOversPerBowler": 26,
-            "minOversForResult": 100,
-            "superOver": true,
-            "superOverStillTied": "repeat",
-            "dls": {
-              "enabled": true,
-              "edition": "standard"
-            },
-            "playersPerSide": 3
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#095",
-          "sport": "cricket",
-          "row": "mexicano",
-          "preset": "odi",
-          "classes": {
-            "overs": "max",
-            "maxOversPerBowler": "interior",
-            "minOversForResult": "max",
-            "superOver": "on",
-            "superOverStillTied": "option:repeat",
-            "dls": "on",
-            "playersPerSide": "min"
-          },
-          "values": {
-            "overs": "100",
-            "maxOversPerBowler": "26",
-            "minOversForResult": "100",
-            "superOver": "on",
-            "superOverStillTied": "repeat",
-            "dls": "on",
-            "playersPerSide": "3"
-          },
-          "overrides": {
-            "ballsPerInnings": 600,
-            "maxOversPerBowler": 26,
-            "minOversForResult": 100,
-            "superOver": true,
-            "superOverStillTied": "repeat",
-            "dls": {
-              "enabled": true,
-              "edition": "standard"
-            },
-            "playersPerSide": 3
-          },
-          "scorable": null
-        },
-        {
-          "id": "cricket#096",
+          "id": "cricket#086",
           "sport": "cricket",
           "row": "ladder",
           "preset": "odi",
@@ -7673,7 +6943,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#097",
+          "id": "cricket#087",
           "sport": "cricket",
           "row": "group_group_ko",
           "preset": "odi",
@@ -7710,7 +6980,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#098",
+          "id": "cricket#088",
           "sport": "cricket",
           "row": "knockout_third_place",
           "preset": "odi",
@@ -7747,7 +7017,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#099",
+          "id": "cricket#089",
           "sport": "cricket",
           "row": "page_playoff_only",
           "preset": "odi",
@@ -7784,7 +7054,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#100",
+          "id": "cricket#090",
           "sport": "cricket",
           "row": "stepladder_only",
           "preset": "odi",
@@ -7821,7 +7091,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#101",
+          "id": "cricket#091",
           "sport": "cricket",
           "row": "league",
           "preset": "test",
@@ -7858,7 +7128,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#102",
+          "id": "cricket#092",
           "sport": "cricket",
           "row": "league_ko",
           "preset": "test",
@@ -7893,7 +7163,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#103",
+          "id": "cricket#093",
           "sport": "cricket",
           "row": "swiss",
           "preset": "odi",
@@ -7930,7 +7200,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#104",
+          "id": "cricket#094",
           "sport": "cricket",
           "row": "groups_ko",
           "preset": "hundred",
@@ -7967,7 +7237,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#105",
+          "id": "cricket#095",
           "sport": "cricket",
           "row": "league",
           "preset": "hundred",
@@ -8004,7 +7274,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#106",
+          "id": "cricket#096",
           "sport": "cricket",
           "row": "league",
           "preset": "odi",
@@ -8041,7 +7311,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#107",
+          "id": "cricket#097",
           "sport": "cricket",
           "row": "league",
           "preset": "t20",
@@ -8078,7 +7348,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#108",
+          "id": "cricket#098",
           "sport": "cricket",
           "row": "league",
           "preset": "test",
@@ -8115,7 +7385,7 @@
           "scorable": null
         },
         {
-          "id": "cricket#109",
+          "id": "cricket#099",
           "sport": "cricket",
           "row": "league",
           "preset": "t20",
@@ -14853,8 +14123,8 @@
       "sport": "volleyball",
       "defaultPreset": "beach",
       "factors": 7,
-      "pairs": 639,
-      "covered": 624,
+      "pairs": 595,
+      "covered": 580,
       "cases": [
         {
           "id": "volleyball#001",
@@ -15525,7 +14795,7 @@
         {
           "id": "volleyball#027",
           "sport": "volleyball",
-          "row": "americano",
+          "row": "ladder",
           "preset": "beach",
           "classes": {
             "bestOf": "option:1",
@@ -15552,7 +14822,7 @@
         {
           "id": "volleyball#028",
           "sport": "volleyball",
-          "row": "americano",
+          "row": "ladder",
           "preset": "indoor",
           "classes": {
             "bestOf": "option:3",
@@ -15578,7 +14848,7 @@
         {
           "id": "volleyball#029",
           "sport": "volleyball",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "beach",
           "classes": {
             "bestOf": "option:1",
@@ -15605,7 +14875,7 @@
         {
           "id": "volleyball#030",
           "sport": "volleyball",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "indoor",
           "classes": {
             "bestOf": "option:3",
@@ -15631,7 +14901,7 @@
         {
           "id": "volleyball#031",
           "sport": "volleyball",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "beach",
           "classes": {
             "bestOf": "option:1",
@@ -15658,7 +14928,7 @@
         {
           "id": "volleyball#032",
           "sport": "volleyball",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "indoor",
           "classes": {
             "bestOf": "option:3",
@@ -15684,7 +14954,7 @@
         {
           "id": "volleyball#033",
           "sport": "volleyball",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "beach",
           "classes": {
             "bestOf": "option:1",
@@ -15711,7 +14981,7 @@
         {
           "id": "volleyball#034",
           "sport": "volleyball",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "indoor",
           "classes": {
             "bestOf": "option:3",
@@ -15737,7 +15007,7 @@
         {
           "id": "volleyball#035",
           "sport": "volleyball",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "beach",
           "classes": {
             "bestOf": "option:1",
@@ -15764,7 +15034,7 @@
         {
           "id": "volleyball#036",
           "sport": "volleyball",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "indoor",
           "classes": {
             "bestOf": "option:3",
@@ -15790,112 +15060,6 @@
         {
           "id": "volleyball#037",
           "sport": "volleyball",
-          "row": "page_playoff_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "min",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "15",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 15,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#038",
-          "sport": "volleyball",
-          "row": "page_playoff_only",
-          "preset": "indoor",
-          "classes": {
-            "bestOf": "option:3",
-            "setTo": "min",
-            "finalSetTo": "max",
-            "cap": "blank",
-            "winBy": "max"
-          },
-          "values": {
-            "bestOf": "3",
-            "setTo": "5",
-            "finalSetTo": "100",
-            "winBy": "2"
-          },
-          "overrides": {
-            "bestOf": 3,
-            "setTo": 5,
-            "finalSetTo": 100,
-            "winBy": 2
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#039",
-          "sport": "volleyball",
-          "row": "stepladder_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "min",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "15",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 15,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#040",
-          "sport": "volleyball",
-          "row": "stepladder_only",
-          "preset": "indoor",
-          "classes": {
-            "bestOf": "option:3",
-            "setTo": "min",
-            "finalSetTo": "max",
-            "cap": "blank",
-            "winBy": "max"
-          },
-          "values": {
-            "bestOf": "3",
-            "setTo": "5",
-            "finalSetTo": "100",
-            "winBy": "2"
-          },
-          "overrides": {
-            "bestOf": 3,
-            "setTo": 5,
-            "finalSetTo": 100,
-            "winBy": 2
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#041",
-          "sport": "volleyball",
           "row": "league",
           "preset": "beach",
           "classes": {
@@ -15918,7 +15082,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#042",
+          "id": "volleyball#038",
           "sport": "volleyball",
           "row": "league",
           "preset": "beach",
@@ -15944,7 +15108,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#043",
+          "id": "volleyball#039",
           "sport": "volleyball",
           "row": "league",
           "preset": "beach",
@@ -15968,7 +15132,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#044",
+          "id": "volleyball#040",
           "sport": "volleyball",
           "row": "group_only",
           "preset": "beach",
@@ -15996,7 +15160,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#045",
+          "id": "volleyball#041",
           "sport": "volleyball",
           "row": "group_only",
           "preset": "beach",
@@ -16020,7 +15184,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#046",
+          "id": "volleyball#042",
           "sport": "volleyball",
           "row": "group_only",
           "preset": "beach",
@@ -16042,7 +15206,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#047",
+          "id": "volleyball#043",
           "sport": "volleyball",
           "row": "league_ko",
           "preset": "beach",
@@ -16067,7 +15231,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#048",
+          "id": "volleyball#044",
           "sport": "volleyball",
           "row": "league_ko",
           "preset": "beach",
@@ -16091,7 +15255,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#049",
+          "id": "volleyball#045",
           "sport": "volleyball",
           "row": "league_ko",
           "preset": "beach",
@@ -16117,7 +15281,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#050",
+          "id": "volleyball#046",
           "sport": "volleyball",
           "row": "groups_ko",
           "preset": "beach",
@@ -16144,7 +15308,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#051",
+          "id": "volleyball#047",
           "sport": "volleyball",
           "row": "groups_ko",
           "preset": "beach",
@@ -16168,7 +15332,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#052",
+          "id": "volleyball#048",
           "sport": "volleyball",
           "row": "groups_ko",
           "preset": "beach",
@@ -16192,7 +15356,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#053",
+          "id": "volleyball#049",
           "sport": "volleyball",
           "row": "group_stepladder",
           "preset": "beach",
@@ -16216,7 +15380,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#054",
+          "id": "volleyball#050",
           "sport": "volleyball",
           "row": "group_stepladder",
           "preset": "beach",
@@ -16242,7 +15406,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#055",
+          "id": "volleyball#051",
           "sport": "volleyball",
           "row": "group_stepladder",
           "preset": "beach",
@@ -16266,7 +15430,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#056",
+          "id": "volleyball#052",
           "sport": "volleyball",
           "row": "group_playoffs",
           "preset": "beach",
@@ -16294,7 +15458,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#057",
+          "id": "volleyball#053",
           "sport": "volleyball",
           "row": "group_playoffs",
           "preset": "beach",
@@ -16320,7 +15484,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#058",
+          "id": "volleyball#054",
           "sport": "volleyball",
           "row": "group_playoffs",
           "preset": "beach",
@@ -16348,7 +15512,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#059",
+          "id": "volleyball#055",
           "sport": "volleyball",
           "row": "swiss",
           "preset": "beach",
@@ -16372,7 +15536,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#060",
+          "id": "volleyball#056",
           "sport": "volleyball",
           "row": "swiss",
           "preset": "beach",
@@ -16398,7 +15562,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#061",
+          "id": "volleyball#057",
           "sport": "volleyball",
           "row": "swiss",
           "preset": "beach",
@@ -16422,7 +15586,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#062",
+          "id": "volleyball#058",
           "sport": "volleyball",
           "row": "swiss_playoff",
           "preset": "beach",
@@ -16446,7 +15610,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#063",
+          "id": "volleyball#059",
           "sport": "volleyball",
           "row": "swiss_playoff",
           "preset": "beach",
@@ -16470,7 +15634,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#064",
+          "id": "volleyball#060",
           "sport": "volleyball",
           "row": "swiss_playoff",
           "preset": "beach",
@@ -16496,7 +15660,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#065",
+          "id": "volleyball#061",
           "sport": "volleyball",
           "row": "swiss_knockout",
           "preset": "beach",
@@ -16522,7 +15686,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#066",
+          "id": "volleyball#062",
           "sport": "volleyball",
           "row": "swiss_knockout",
           "preset": "beach",
@@ -16548,7 +15712,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#067",
+          "id": "volleyball#063",
           "sport": "volleyball",
           "row": "swiss_knockout",
           "preset": "beach",
@@ -16574,7 +15738,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#068",
+          "id": "volleyball#064",
           "sport": "volleyball",
           "row": "knockout",
           "preset": "beach",
@@ -16600,7 +15764,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#069",
+          "id": "volleyball#065",
           "sport": "volleyball",
           "row": "knockout",
           "preset": "beach",
@@ -16622,7 +15786,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#070",
+          "id": "volleyball#066",
           "sport": "volleyball",
           "row": "knockout",
           "preset": "beach",
@@ -16648,7 +15812,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#071",
+          "id": "volleyball#067",
           "sport": "volleyball",
           "row": "ko_plate",
           "preset": "beach",
@@ -16672,7 +15836,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#072",
+          "id": "volleyball#068",
           "sport": "volleyball",
           "row": "ko_plate",
           "preset": "beach",
@@ -16691,6 +15855,106 @@
           "overrides": {
             "bestOf": 7,
             "setTo": 53,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#069",
+          "sport": "volleyball",
+          "row": "ko_plate",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#070",
+          "sport": "volleyball",
+          "row": "qualifying_main",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:5",
+            "setTo": "max",
+            "finalSetTo": "interior",
+            "cap": "blank",
+            "winBy": "blank"
+          },
+          "values": {
+            "bestOf": "5",
+            "setTo": "100",
+            "finalSetTo": "53"
+          },
+          "overrides": {
+            "bestOf": 5,
+            "setTo": 100,
+            "finalSetTo": 53
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#071",
+          "sport": "volleyball",
+          "row": "qualifying_main",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:7",
+            "setTo": "interior",
+            "finalSetTo": "blank",
+            "cap": "blank",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "7",
+            "setTo": "53",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 7,
+            "setTo": 53,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#072",
+          "sport": "volleyball",
+          "row": "qualifying_main",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
             "winBy": 1
           },
           "scorable": null
@@ -16698,33 +15962,7 @@
         {
           "id": "volleyball#073",
           "sport": "volleyball",
-          "row": "ko_plate",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#074",
-          "sport": "volleyball",
-          "row": "qualifying_main",
+          "row": "double_elim",
           "preset": "beach",
           "classes": {
             "bestOf": "option:5",
@@ -16746,9 +15984,9 @@
           "scorable": null
         },
         {
-          "id": "volleyball#075",
+          "id": "volleyball#074",
           "sport": "volleyball",
-          "row": "qualifying_main",
+          "row": "double_elim",
           "preset": "beach",
           "classes": {
             "bestOf": "option:7",
@@ -16765,6 +16003,32 @@
           "overrides": {
             "bestOf": 7,
             "setTo": 53,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#075",
+          "sport": "volleyball",
+          "row": "double_elim",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
             "winBy": 1
           },
           "scorable": null
@@ -16772,33 +16036,7 @@
         {
           "id": "volleyball#076",
           "sport": "volleyball",
-          "row": "qualifying_main",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#077",
-          "sport": "volleyball",
-          "row": "double_elim",
+          "row": "ladder",
           "preset": "beach",
           "classes": {
             "bestOf": "option:5",
@@ -16820,9 +16058,9 @@
           "scorable": null
         },
         {
-          "id": "volleyball#078",
+          "id": "volleyball#077",
           "sport": "volleyball",
-          "row": "double_elim",
+          "row": "ladder",
           "preset": "beach",
           "classes": {
             "bestOf": "option:7",
@@ -16839,6 +16077,32 @@
           "overrides": {
             "bestOf": 7,
             "setTo": 53,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#078",
+          "sport": "volleyball",
+          "row": "ladder",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
             "winBy": 1
           },
           "scorable": null
@@ -16846,33 +16110,7 @@
         {
           "id": "volleyball#079",
           "sport": "volleyball",
-          "row": "double_elim",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#080",
-          "sport": "volleyball",
-          "row": "americano",
+          "row": "group_group_ko",
           "preset": "beach",
           "classes": {
             "bestOf": "option:5",
@@ -16894,9 +16132,9 @@
           "scorable": null
         },
         {
-          "id": "volleyball#081",
+          "id": "volleyball#080",
           "sport": "volleyball",
-          "row": "americano",
+          "row": "group_group_ko",
           "preset": "beach",
           "classes": {
             "bestOf": "option:7",
@@ -16913,6 +16151,32 @@
           "overrides": {
             "bestOf": 7,
             "setTo": 53,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#081",
+          "sport": "volleyball",
+          "row": "group_group_ko",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
             "winBy": 1
           },
           "scorable": null
@@ -16920,33 +16184,7 @@
         {
           "id": "volleyball#082",
           "sport": "volleyball",
-          "row": "americano",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#083",
-          "sport": "volleyball",
-          "row": "mexicano",
+          "row": "knockout_third_place",
           "preset": "beach",
           "classes": {
             "bestOf": "option:5",
@@ -16968,9 +16206,9 @@
           "scorable": null
         },
         {
-          "id": "volleyball#084",
+          "id": "volleyball#083",
           "sport": "volleyball",
-          "row": "mexicano",
+          "row": "knockout_third_place",
           "preset": "beach",
           "classes": {
             "bestOf": "option:7",
@@ -16987,6 +16225,32 @@
           "overrides": {
             "bestOf": 7,
             "setTo": 53,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#084",
+          "sport": "volleyball",
+          "row": "knockout_third_place",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
             "winBy": 1
           },
           "scorable": null
@@ -16994,33 +16258,7 @@
         {
           "id": "volleyball#085",
           "sport": "volleyball",
-          "row": "mexicano",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#086",
-          "sport": "volleyball",
-          "row": "ladder",
+          "row": "page_playoff_only",
           "preset": "beach",
           "classes": {
             "bestOf": "option:5",
@@ -17042,9 +16280,9 @@
           "scorable": null
         },
         {
-          "id": "volleyball#087",
+          "id": "volleyball#086",
           "sport": "volleyball",
-          "row": "ladder",
+          "row": "page_playoff_only",
           "preset": "beach",
           "classes": {
             "bestOf": "option:7",
@@ -17061,6 +16299,32 @@
           "overrides": {
             "bestOf": 7,
             "setTo": 53,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#087",
+          "sport": "volleyball",
+          "row": "page_playoff_only",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
             "winBy": 1
           },
           "scorable": null
@@ -17068,327 +16332,79 @@
         {
           "id": "volleyball#088",
           "sport": "volleyball",
-          "row": "ladder",
+          "row": "stepladder_only",
           "preset": "beach",
           "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
+            "bestOf": "option:5",
+            "setTo": "max",
+            "finalSetTo": "interior",
+            "cap": "blank",
+            "winBy": "blank"
           },
           "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
+            "bestOf": "5",
+            "setTo": "100",
+            "finalSetTo": "53"
           },
           "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
+            "bestOf": 5,
+            "setTo": 100,
+            "finalSetTo": 53
           },
           "scorable": null
         },
         {
           "id": "volleyball#089",
           "sport": "volleyball",
-          "row": "group_group_ko",
+          "row": "stepladder_only",
           "preset": "beach",
           "classes": {
-            "bestOf": "option:5",
-            "setTo": "max",
-            "finalSetTo": "interior",
+            "bestOf": "option:7",
+            "setTo": "interior",
+            "finalSetTo": "blank",
             "cap": "blank",
-            "winBy": "blank"
+            "winBy": "min"
           },
           "values": {
-            "bestOf": "5",
-            "setTo": "100",
-            "finalSetTo": "53"
+            "bestOf": "7",
+            "setTo": "53",
+            "winBy": "1"
           },
           "overrides": {
-            "bestOf": 5,
-            "setTo": 100,
-            "finalSetTo": 53
+            "bestOf": 7,
+            "setTo": 53,
+            "winBy": 1
           },
           "scorable": null
         },
         {
           "id": "volleyball#090",
           "sport": "volleyball",
-          "row": "group_group_ko",
+          "row": "stepladder_only",
           "preset": "beach",
           "classes": {
-            "bestOf": "option:7",
-            "setTo": "interior",
-            "finalSetTo": "blank",
-            "cap": "blank",
+            "bestOf": "blank",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "max",
             "winBy": "min"
           },
           "values": {
-            "bestOf": "7",
-            "setTo": "53",
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "35",
             "winBy": "1"
           },
           "overrides": {
-            "bestOf": 7,
-            "setTo": 53,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
             "winBy": 1
           },
           "scorable": null
         },
         {
           "id": "volleyball#091",
-          "sport": "volleyball",
-          "row": "group_group_ko",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#092",
-          "sport": "volleyball",
-          "row": "knockout_third_place",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:5",
-            "setTo": "max",
-            "finalSetTo": "interior",
-            "cap": "blank",
-            "winBy": "blank"
-          },
-          "values": {
-            "bestOf": "5",
-            "setTo": "100",
-            "finalSetTo": "53"
-          },
-          "overrides": {
-            "bestOf": 5,
-            "setTo": 100,
-            "finalSetTo": 53
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#093",
-          "sport": "volleyball",
-          "row": "knockout_third_place",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:7",
-            "setTo": "interior",
-            "finalSetTo": "blank",
-            "cap": "blank",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "7",
-            "setTo": "53",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 7,
-            "setTo": 53,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#094",
-          "sport": "volleyball",
-          "row": "knockout_third_place",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#095",
-          "sport": "volleyball",
-          "row": "page_playoff_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:5",
-            "setTo": "max",
-            "finalSetTo": "interior",
-            "cap": "blank",
-            "winBy": "blank"
-          },
-          "values": {
-            "bestOf": "5",
-            "setTo": "100",
-            "finalSetTo": "53"
-          },
-          "overrides": {
-            "bestOf": 5,
-            "setTo": 100,
-            "finalSetTo": 53
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#096",
-          "sport": "volleyball",
-          "row": "page_playoff_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:7",
-            "setTo": "interior",
-            "finalSetTo": "blank",
-            "cap": "blank",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "7",
-            "setTo": "53",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 7,
-            "setTo": 53,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#097",
-          "sport": "volleyball",
-          "row": "page_playoff_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#098",
-          "sport": "volleyball",
-          "row": "stepladder_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:5",
-            "setTo": "max",
-            "finalSetTo": "interior",
-            "cap": "blank",
-            "winBy": "blank"
-          },
-          "values": {
-            "bestOf": "5",
-            "setTo": "100",
-            "finalSetTo": "53"
-          },
-          "overrides": {
-            "bestOf": 5,
-            "setTo": 100,
-            "finalSetTo": 53
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#099",
-          "sport": "volleyball",
-          "row": "stepladder_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:7",
-            "setTo": "interior",
-            "finalSetTo": "blank",
-            "cap": "blank",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "7",
-            "setTo": "53",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 7,
-            "setTo": 53,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#100",
-          "sport": "volleyball",
-          "row": "stepladder_only",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "blank",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#101",
           "sport": "volleyball",
           "row": "league",
           "preset": "indoor",
@@ -17416,9 +16432,279 @@
           "scorable": null
         },
         {
-          "id": "volleyball#102",
+          "id": "volleyball#092",
           "sport": "volleyball",
           "row": "group_only",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "interior",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "25",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 25,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#093",
+          "sport": "volleyball",
+          "row": "league_ko",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:5",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "5",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 5,
+            "finalSetTo": 5,
+            "cap": 35,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#094",
+          "sport": "volleyball",
+          "row": "group_stepladder",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:3",
+            "setTo": "min",
+            "finalSetTo": "min",
+            "cap": "min",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "3",
+            "setTo": "5",
+            "finalSetTo": "5",
+            "cap": "15",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 3,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 15,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#095",
+          "sport": "volleyball",
+          "row": "group_stepladder",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "interior",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "25",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 25,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#096",
+          "sport": "volleyball",
+          "row": "group_playoffs",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#097",
+          "sport": "volleyball",
+          "row": "swiss",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "max",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "35",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 35,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#098",
+          "sport": "volleyball",
+          "row": "swiss_playoff",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "interior",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "25",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 25,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#099",
+          "sport": "volleyball",
+          "row": "swiss_knockout",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "interior",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "25",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 25,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#100",
+          "sport": "volleyball",
+          "row": "knockout",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "interior",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "25",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 25,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#101",
+          "sport": "volleyball",
+          "row": "ko_plate",
+          "preset": "beach",
+          "classes": {
+            "bestOf": "option:1",
+            "setTo": "blank",
+            "finalSetTo": "min",
+            "cap": "interior",
+            "winBy": "min"
+          },
+          "values": {
+            "bestOf": "1",
+            "finalSetTo": "5",
+            "cap": "25",
+            "winBy": "1"
+          },
+          "overrides": {
+            "bestOf": 1,
+            "setTo": 5,
+            "finalSetTo": 5,
+            "cap": 25,
+            "winBy": 1
+          },
+          "scorable": null
+        },
+        {
+          "id": "volleyball#102",
+          "sport": "volleyball",
+          "row": "qualifying_main",
           "preset": "beach",
           "classes": {
             "bestOf": "option:1",
@@ -17445,276 +16731,6 @@
         {
           "id": "volleyball#103",
           "sport": "volleyball",
-          "row": "league_ko",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:5",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "5",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#104",
-          "sport": "volleyball",
-          "row": "group_stepladder",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:3",
-            "setTo": "min",
-            "finalSetTo": "min",
-            "cap": "min",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "3",
-            "setTo": "5",
-            "finalSetTo": "5",
-            "cap": "15",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 3,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 15,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#105",
-          "sport": "volleyball",
-          "row": "group_stepladder",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#106",
-          "sport": "volleyball",
-          "row": "group_playoffs",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#107",
-          "sport": "volleyball",
-          "row": "swiss",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "max",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "35",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 35,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#108",
-          "sport": "volleyball",
-          "row": "swiss_playoff",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#109",
-          "sport": "volleyball",
-          "row": "swiss_knockout",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#110",
-          "sport": "volleyball",
-          "row": "knockout",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#111",
-          "sport": "volleyball",
-          "row": "ko_plate",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#112",
-          "sport": "volleyball",
-          "row": "qualifying_main",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#113",
-          "sport": "volleyball",
           "row": "double_elim",
           "preset": "beach",
           "classes": {
@@ -17740,61 +16756,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#114",
-          "sport": "volleyball",
-          "row": "americano",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#115",
-          "sport": "volleyball",
-          "row": "mexicano",
-          "preset": "beach",
-          "classes": {
-            "bestOf": "option:1",
-            "setTo": "blank",
-            "finalSetTo": "min",
-            "cap": "interior",
-            "winBy": "min"
-          },
-          "values": {
-            "bestOf": "1",
-            "finalSetTo": "5",
-            "cap": "25",
-            "winBy": "1"
-          },
-          "overrides": {
-            "bestOf": 1,
-            "setTo": 5,
-            "finalSetTo": 5,
-            "cap": 25,
-            "winBy": 1
-          },
-          "scorable": null
-        },
-        {
-          "id": "volleyball#116",
+          "id": "volleyball#104",
           "sport": "volleyball",
           "row": "ladder",
           "preset": "beach",
@@ -17821,7 +16783,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#117",
+          "id": "volleyball#105",
           "sport": "volleyball",
           "row": "group_group_ko",
           "preset": "beach",
@@ -17848,7 +16810,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#118",
+          "id": "volleyball#106",
           "sport": "volleyball",
           "row": "knockout_third_place",
           "preset": "beach",
@@ -17875,7 +16837,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#119",
+          "id": "volleyball#107",
           "sport": "volleyball",
           "row": "page_playoff_only",
           "preset": "beach",
@@ -17902,7 +16864,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#120",
+          "id": "volleyball#108",
           "sport": "volleyball",
           "row": "stepladder_only",
           "preset": "beach",
@@ -17929,7 +16891,7 @@
           "scorable": null
         },
         {
-          "id": "volleyball#121",
+          "id": "volleyball#109",
           "sport": "volleyball",
           "row": "league",
           "preset": "beach",
@@ -27357,8 +26319,8 @@
       "sport": "icehockey",
       "defaultPreset": "iihf",
       "factors": 9,
-      "pairs": 857,
-      "covered": 857,
+      "pairs": 803,
+      "covered": 803,
       "cases": [
         {
           "id": "icehockey#001",
@@ -28270,7 +27232,7 @@
         {
           "id": "icehockey#027",
           "sport": "icehockey",
-          "row": "americano",
+          "row": "ladder",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "min",
@@ -28310,7 +27272,7 @@
         {
           "id": "icehockey#028",
           "sport": "icehockey",
-          "row": "americano",
+          "row": "ladder",
           "preset": "recreational",
           "classes": {
             "periodMinutes": "max",
@@ -28344,7 +27306,7 @@
         {
           "id": "icehockey#029",
           "sport": "icehockey",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "min",
@@ -28384,7 +27346,7 @@
         {
           "id": "icehockey#030",
           "sport": "icehockey",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "recreational",
           "classes": {
             "periodMinutes": "max",
@@ -28418,7 +27380,7 @@
         {
           "id": "icehockey#031",
           "sport": "icehockey",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "min",
@@ -28458,7 +27420,7 @@
         {
           "id": "icehockey#032",
           "sport": "icehockey",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "recreational",
           "classes": {
             "periodMinutes": "max",
@@ -28492,7 +27454,7 @@
         {
           "id": "icehockey#033",
           "sport": "icehockey",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "min",
@@ -28532,7 +27494,7 @@
         {
           "id": "icehockey#034",
           "sport": "icehockey",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "recreational",
           "classes": {
             "periodMinutes": "max",
@@ -28566,7 +27528,7 @@
         {
           "id": "icehockey#035",
           "sport": "icehockey",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "min",
@@ -28606,7 +27568,7 @@
         {
           "id": "icehockey#036",
           "sport": "icehockey",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "recreational",
           "classes": {
             "periodMinutes": "max",
@@ -28639,154 +27601,6 @@
         },
         {
           "id": "icehockey#037",
-          "sport": "icehockey",
-          "row": "page_playoff_only",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "min",
-            "overtime": "on",
-            "overtimeMinutes": "min",
-            "overtimeSkaters": "min",
-            "shootout": "on",
-            "shootoutAttempts": "min",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "periodMinutes": "5",
-            "overtime": "on",
-            "overtimeMinutes": "3",
-            "overtimeSkaters": "3",
-            "shootout": "on",
-            "shootoutAttempts": "3",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 5
-            },
-            "overtime": {
-              "kind": "sudden_death",
-              "minutes": 3,
-              "skaters": 3
-            },
-            "shootout": {
-              "attempts": 3
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#038",
-          "sport": "icehockey",
-          "row": "page_playoff_only",
-          "preset": "recreational",
-          "classes": {
-            "periodMinutes": "max",
-            "overtime": "off",
-            "overtimeMinutes": "max",
-            "overtimeSkaters": "max",
-            "shootout": "off",
-            "shootoutAttempts": "max",
-            "abandon": "option:award"
-          },
-          "values": {
-            "periodMinutes": "30",
-            "overtime": "off",
-            "overtimeMinutes": "20",
-            "overtimeSkaters": "5",
-            "shootout": "off",
-            "shootoutAttempts": "10",
-            "abandon": "award"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 30
-            },
-            "overtime": null,
-            "shootout": null,
-            "abandonPolicy": "award"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#039",
-          "sport": "icehockey",
-          "row": "stepladder_only",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "min",
-            "overtime": "on",
-            "overtimeMinutes": "min",
-            "overtimeSkaters": "min",
-            "shootout": "on",
-            "shootoutAttempts": "min",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "periodMinutes": "5",
-            "overtime": "on",
-            "overtimeMinutes": "3",
-            "overtimeSkaters": "3",
-            "shootout": "on",
-            "shootoutAttempts": "3",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 5
-            },
-            "overtime": {
-              "kind": "sudden_death",
-              "minutes": 3,
-              "skaters": 3
-            },
-            "shootout": {
-              "attempts": 3
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#040",
-          "sport": "icehockey",
-          "row": "stepladder_only",
-          "preset": "recreational",
-          "classes": {
-            "periodMinutes": "max",
-            "overtime": "off",
-            "overtimeMinutes": "max",
-            "overtimeSkaters": "max",
-            "shootout": "off",
-            "shootoutAttempts": "max",
-            "abandon": "option:award"
-          },
-          "values": {
-            "periodMinutes": "30",
-            "overtime": "off",
-            "overtimeMinutes": "20",
-            "overtimeSkaters": "5",
-            "shootout": "off",
-            "shootoutAttempts": "10",
-            "abandon": "award"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 30
-            },
-            "overtime": null,
-            "shootout": null,
-            "abandonPolicy": "award"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#041",
           "sport": "icehockey",
           "row": "league",
           "preset": "iihf",
@@ -28824,7 +27638,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#042",
+          "id": "icehockey#038",
           "sport": "icehockey",
           "row": "league",
           "preset": "iihf",
@@ -28847,7 +27661,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#043",
+          "id": "icehockey#039",
           "sport": "icehockey",
           "row": "group_only",
           "preset": "iihf",
@@ -28883,7 +27697,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#044",
+          "id": "icehockey#040",
           "sport": "icehockey",
           "row": "group_only",
           "preset": "iihf",
@@ -28918,7 +27732,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#045",
+          "id": "icehockey#041",
           "sport": "icehockey",
           "row": "league_ko",
           "preset": "iihf",
@@ -28953,7 +27767,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#046",
+          "id": "icehockey#042",
           "sport": "icehockey",
           "row": "league_ko",
           "preset": "iihf",
@@ -28992,7 +27806,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#047",
+          "id": "icehockey#043",
           "sport": "icehockey",
           "row": "groups_ko",
           "preset": "iihf",
@@ -29026,7 +27840,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#048",
+          "id": "icehockey#044",
           "sport": "icehockey",
           "row": "groups_ko",
           "preset": "iihf",
@@ -29061,7 +27875,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#049",
+          "id": "icehockey#045",
           "sport": "icehockey",
           "row": "group_stepladder",
           "preset": "iihf",
@@ -29091,7 +27905,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#050",
+          "id": "icehockey#046",
           "sport": "icehockey",
           "row": "group_stepladder",
           "preset": "iihf",
@@ -29124,7 +27938,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#051",
+          "id": "icehockey#047",
           "sport": "icehockey",
           "row": "group_playoffs",
           "preset": "iihf",
@@ -29158,7 +27972,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#052",
+          "id": "icehockey#048",
           "sport": "icehockey",
           "row": "group_playoffs",
           "preset": "iihf",
@@ -29192,7 +28006,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#053",
+          "id": "icehockey#049",
           "sport": "icehockey",
           "row": "swiss",
           "preset": "iihf",
@@ -29222,7 +28036,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#054",
+          "id": "icehockey#050",
           "sport": "icehockey",
           "row": "swiss",
           "preset": "iihf",
@@ -29255,7 +28069,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#055",
+          "id": "icehockey#051",
           "sport": "icehockey",
           "row": "swiss_playoff",
           "preset": "iihf",
@@ -29287,7 +28101,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#056",
+          "id": "icehockey#052",
           "sport": "icehockey",
           "row": "swiss_playoff",
           "preset": "iihf",
@@ -29315,7 +28129,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#057",
+          "id": "icehockey#053",
           "sport": "icehockey",
           "row": "swiss_knockout",
           "preset": "iihf",
@@ -29347,7 +28161,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#058",
+          "id": "icehockey#054",
           "sport": "icehockey",
           "row": "swiss_knockout",
           "preset": "iihf",
@@ -29377,7 +28191,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#059",
+          "id": "icehockey#055",
           "sport": "icehockey",
           "row": "knockout",
           "preset": "iihf",
@@ -29409,7 +28223,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#060",
+          "id": "icehockey#056",
           "sport": "icehockey",
           "row": "knockout",
           "preset": "iihf",
@@ -29442,7 +28256,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#061",
+          "id": "icehockey#057",
           "sport": "icehockey",
           "row": "ko_plate",
           "preset": "iihf",
@@ -29470,9 +28284,129 @@
           "scorable": null
         },
         {
-          "id": "icehockey#062",
+          "id": "icehockey#058",
           "sport": "icehockey",
           "row": "ko_plate",
+          "preset": "iihf",
+          "classes": {
+            "periodMinutes": "blank",
+            "overtime": "on",
+            "overtimeMinutes": "blank",
+            "overtimeSkaters": "blank",
+            "shootout": "on",
+            "shootoutAttempts": "blank",
+            "abandon": "option:replay"
+          },
+          "values": {
+            "overtime": "on",
+            "shootout": "on",
+            "abandon": "replay"
+          },
+          "overrides": {
+            "overtime": {
+              "kind": "sudden_death",
+              "minutes": 5,
+              "skaters": 3
+            },
+            "shootout": {
+              "attempts": 5
+            },
+            "abandonPolicy": "replay"
+          },
+          "scorable": null
+        },
+        {
+          "id": "icehockey#059",
+          "sport": "icehockey",
+          "row": "qualifying_main",
+          "preset": "iihf",
+          "classes": {
+            "periodMinutes": "interior",
+            "overtime": "blank",
+            "overtimeMinutes": "interior",
+            "overtimeSkaters": "interior",
+            "shootout": "blank",
+            "shootoutAttempts": "interior",
+            "abandon": "blank"
+          },
+          "values": {
+            "periodMinutes": "18",
+            "overtimeMinutes": "12",
+            "overtimeSkaters": "4",
+            "shootoutAttempts": "7"
+          },
+          "overrides": {
+            "periods": {
+              "count": 3,
+              "minutes": 18
+            }
+          },
+          "scorable": null
+        },
+        {
+          "id": "icehockey#060",
+          "sport": "icehockey",
+          "row": "qualifying_main",
+          "preset": "iihf",
+          "classes": {
+            "periodMinutes": "blank",
+            "overtime": "on",
+            "overtimeMinutes": "blank",
+            "overtimeSkaters": "blank",
+            "shootout": "on",
+            "shootoutAttempts": "blank",
+            "abandon": "option:replay"
+          },
+          "values": {
+            "overtime": "on",
+            "shootout": "on",
+            "abandon": "replay"
+          },
+          "overrides": {
+            "overtime": {
+              "kind": "sudden_death",
+              "minutes": 5,
+              "skaters": 3
+            },
+            "shootout": {
+              "attempts": 5
+            },
+            "abandonPolicy": "replay"
+          },
+          "scorable": null
+        },
+        {
+          "id": "icehockey#061",
+          "sport": "icehockey",
+          "row": "double_elim",
+          "preset": "iihf",
+          "classes": {
+            "periodMinutes": "interior",
+            "overtime": "blank",
+            "overtimeMinutes": "interior",
+            "overtimeSkaters": "interior",
+            "shootout": "blank",
+            "shootoutAttempts": "interior",
+            "abandon": "blank"
+          },
+          "values": {
+            "periodMinutes": "18",
+            "overtimeMinutes": "12",
+            "overtimeSkaters": "4",
+            "shootoutAttempts": "7"
+          },
+          "overrides": {
+            "periods": {
+              "count": 3,
+              "minutes": 18
+            }
+          },
+          "scorable": null
+        },
+        {
+          "id": "icehockey#062",
+          "sport": "icehockey",
+          "row": "double_elim",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "blank",
@@ -29504,7 +28438,7 @@
         {
           "id": "icehockey#063",
           "sport": "icehockey",
-          "row": "qualifying_main",
+          "row": "ladder",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "interior",
@@ -29532,7 +28466,7 @@
         {
           "id": "icehockey#064",
           "sport": "icehockey",
-          "row": "qualifying_main",
+          "row": "ladder",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "blank",
@@ -29564,7 +28498,7 @@
         {
           "id": "icehockey#065",
           "sport": "icehockey",
-          "row": "double_elim",
+          "row": "group_group_ko",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "interior",
@@ -29592,7 +28526,7 @@
         {
           "id": "icehockey#066",
           "sport": "icehockey",
-          "row": "double_elim",
+          "row": "group_group_ko",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "blank",
@@ -29624,7 +28558,7 @@
         {
           "id": "icehockey#067",
           "sport": "icehockey",
-          "row": "americano",
+          "row": "knockout_third_place",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "interior",
@@ -29652,7 +28586,7 @@
         {
           "id": "icehockey#068",
           "sport": "icehockey",
-          "row": "americano",
+          "row": "knockout_third_place",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "blank",
@@ -29684,7 +28618,7 @@
         {
           "id": "icehockey#069",
           "sport": "icehockey",
-          "row": "mexicano",
+          "row": "page_playoff_only",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "interior",
@@ -29712,7 +28646,7 @@
         {
           "id": "icehockey#070",
           "sport": "icehockey",
-          "row": "mexicano",
+          "row": "page_playoff_only",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "blank",
@@ -29744,7 +28678,7 @@
         {
           "id": "icehockey#071",
           "sport": "icehockey",
-          "row": "ladder",
+          "row": "stepladder_only",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "interior",
@@ -29772,7 +28706,7 @@
         {
           "id": "icehockey#072",
           "sport": "icehockey",
-          "row": "ladder",
+          "row": "stepladder_only",
           "preset": "iihf",
           "classes": {
             "periodMinutes": "blank",
@@ -29803,246 +28737,6 @@
         },
         {
           "id": "icehockey#073",
-          "sport": "icehockey",
-          "row": "group_group_ko",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "interior",
-            "overtime": "blank",
-            "overtimeMinutes": "interior",
-            "overtimeSkaters": "interior",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "abandon": "blank"
-          },
-          "values": {
-            "periodMinutes": "18",
-            "overtimeMinutes": "12",
-            "overtimeSkaters": "4",
-            "shootoutAttempts": "7"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 18
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#074",
-          "sport": "icehockey",
-          "row": "group_group_ko",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "blank",
-            "overtime": "on",
-            "overtimeMinutes": "blank",
-            "overtimeSkaters": "blank",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "overtime": "on",
-            "shootout": "on",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "overtime": {
-              "kind": "sudden_death",
-              "minutes": 5,
-              "skaters": 3
-            },
-            "shootout": {
-              "attempts": 5
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#075",
-          "sport": "icehockey",
-          "row": "knockout_third_place",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "interior",
-            "overtime": "blank",
-            "overtimeMinutes": "interior",
-            "overtimeSkaters": "interior",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "abandon": "blank"
-          },
-          "values": {
-            "periodMinutes": "18",
-            "overtimeMinutes": "12",
-            "overtimeSkaters": "4",
-            "shootoutAttempts": "7"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 18
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#076",
-          "sport": "icehockey",
-          "row": "knockout_third_place",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "blank",
-            "overtime": "on",
-            "overtimeMinutes": "blank",
-            "overtimeSkaters": "blank",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "overtime": "on",
-            "shootout": "on",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "overtime": {
-              "kind": "sudden_death",
-              "minutes": 5,
-              "skaters": 3
-            },
-            "shootout": {
-              "attempts": 5
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#077",
-          "sport": "icehockey",
-          "row": "page_playoff_only",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "interior",
-            "overtime": "blank",
-            "overtimeMinutes": "interior",
-            "overtimeSkaters": "interior",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "abandon": "blank"
-          },
-          "values": {
-            "periodMinutes": "18",
-            "overtimeMinutes": "12",
-            "overtimeSkaters": "4",
-            "shootoutAttempts": "7"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 18
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#078",
-          "sport": "icehockey",
-          "row": "page_playoff_only",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "blank",
-            "overtime": "on",
-            "overtimeMinutes": "blank",
-            "overtimeSkaters": "blank",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "overtime": "on",
-            "shootout": "on",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "overtime": {
-              "kind": "sudden_death",
-              "minutes": 5,
-              "skaters": 3
-            },
-            "shootout": {
-              "attempts": 5
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#079",
-          "sport": "icehockey",
-          "row": "stepladder_only",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "interior",
-            "overtime": "blank",
-            "overtimeMinutes": "interior",
-            "overtimeSkaters": "interior",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "abandon": "blank"
-          },
-          "values": {
-            "periodMinutes": "18",
-            "overtimeMinutes": "12",
-            "overtimeSkaters": "4",
-            "shootoutAttempts": "7"
-          },
-          "overrides": {
-            "periods": {
-              "count": 3,
-              "minutes": 18
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#080",
-          "sport": "icehockey",
-          "row": "stepladder_only",
-          "preset": "iihf",
-          "classes": {
-            "periodMinutes": "blank",
-            "overtime": "on",
-            "overtimeMinutes": "blank",
-            "overtimeSkaters": "blank",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "overtime": "on",
-            "shootout": "on",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "overtime": {
-              "kind": "sudden_death",
-              "minutes": 5,
-              "skaters": 3
-            },
-            "shootout": {
-              "attempts": 5
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "icehockey#081",
           "sport": "icehockey",
           "row": "league",
           "preset": "iihf",
@@ -30075,7 +28769,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#082",
+          "id": "icehockey#074",
           "sport": "icehockey",
           "row": "swiss_playoff",
           "preset": "iihf",
@@ -30114,7 +28808,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#083",
+          "id": "icehockey#075",
           "sport": "icehockey",
           "row": "groups_ko",
           "preset": "iihf",
@@ -30153,7 +28847,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#084",
+          "id": "icehockey#076",
           "sport": "icehockey",
           "row": "swiss_knockout",
           "preset": "iihf",
@@ -30192,7 +28886,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#085",
+          "id": "icehockey#077",
           "sport": "icehockey",
           "row": "group_stepladder",
           "preset": "iihf",
@@ -30232,7 +28926,7 @@
           "scorable": null
         },
         {
-          "id": "icehockey#086",
+          "id": "icehockey#078",
           "sport": "icehockey",
           "row": "group_playoffs",
           "preset": "iihf",
@@ -30277,8 +28971,8 @@
       "sport": "hockey",
       "defaultPreset": "fih-outdoor",
       "factors": 6,
-      "pairs": 489,
-      "covered": 489,
+      "pairs": 453,
+      "covered": 453,
       "cases": [
         {
           "id": "hockey#001",
@@ -31326,7 +30020,7 @@
         {
           "id": "hockey#040",
           "sport": "hockey",
-          "row": "americano",
+          "row": "ladder",
           "preset": "fih-outdoor",
           "classes": {
             "quarterMinutes": "min",
@@ -31356,7 +30050,7 @@
         {
           "id": "hockey#041",
           "sport": "hockey",
-          "row": "americano",
+          "row": "ladder",
           "preset": "fih-shootout",
           "classes": {
             "quarterMinutes": "max",
@@ -31383,7 +30077,7 @@
         {
           "id": "hockey#042",
           "sport": "hockey",
-          "row": "americano",
+          "row": "ladder",
           "preset": "youth",
           "classes": {
             "quarterMinutes": "interior",
@@ -31408,7 +30102,7 @@
         {
           "id": "hockey#043",
           "sport": "hockey",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "fih-outdoor",
           "classes": {
             "quarterMinutes": "min",
@@ -31438,7 +30132,7 @@
         {
           "id": "hockey#044",
           "sport": "hockey",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "fih-shootout",
           "classes": {
             "quarterMinutes": "max",
@@ -31465,7 +30159,7 @@
         {
           "id": "hockey#045",
           "sport": "hockey",
-          "row": "mexicano",
+          "row": "group_group_ko",
           "preset": "youth",
           "classes": {
             "quarterMinutes": "interior",
@@ -31490,7 +30184,7 @@
         {
           "id": "hockey#046",
           "sport": "hockey",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "fih-outdoor",
           "classes": {
             "quarterMinutes": "min",
@@ -31520,7 +30214,7 @@
         {
           "id": "hockey#047",
           "sport": "hockey",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "fih-shootout",
           "classes": {
             "quarterMinutes": "max",
@@ -31547,7 +30241,7 @@
         {
           "id": "hockey#048",
           "sport": "hockey",
-          "row": "ladder",
+          "row": "knockout_third_place",
           "preset": "youth",
           "classes": {
             "quarterMinutes": "interior",
@@ -31572,7 +30266,7 @@
         {
           "id": "hockey#049",
           "sport": "hockey",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "fih-outdoor",
           "classes": {
             "quarterMinutes": "min",
@@ -31602,7 +30296,7 @@
         {
           "id": "hockey#050",
           "sport": "hockey",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "fih-shootout",
           "classes": {
             "quarterMinutes": "max",
@@ -31629,7 +30323,7 @@
         {
           "id": "hockey#051",
           "sport": "hockey",
-          "row": "group_group_ko",
+          "row": "page_playoff_only",
           "preset": "youth",
           "classes": {
             "quarterMinutes": "interior",
@@ -31654,7 +30348,7 @@
         {
           "id": "hockey#052",
           "sport": "hockey",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "fih-outdoor",
           "classes": {
             "quarterMinutes": "min",
@@ -31684,7 +30378,7 @@
         {
           "id": "hockey#053",
           "sport": "hockey",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "fih-shootout",
           "classes": {
             "quarterMinutes": "max",
@@ -31711,7 +30405,7 @@
         {
           "id": "hockey#054",
           "sport": "hockey",
-          "row": "knockout_third_place",
+          "row": "stepladder_only",
           "preset": "youth",
           "classes": {
             "quarterMinutes": "interior",
@@ -31736,170 +30430,6 @@
         {
           "id": "hockey#055",
           "sport": "hockey",
-          "row": "page_playoff_only",
-          "preset": "fih-outdoor",
-          "classes": {
-            "quarterMinutes": "min",
-            "shootout": "on",
-            "shootoutAttempts": "min",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "quarterMinutes": "5",
-            "shootout": "on",
-            "shootoutAttempts": "3",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "periods": {
-              "count": 4,
-              "minutes": 5
-            },
-            "shootout": {
-              "attempts": 3,
-              "clockSeconds": 8
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#056",
-          "sport": "hockey",
-          "row": "page_playoff_only",
-          "preset": "fih-shootout",
-          "classes": {
-            "quarterMinutes": "max",
-            "shootout": "off",
-            "shootoutAttempts": "max",
-            "abandon": "option:award"
-          },
-          "values": {
-            "quarterMinutes": "20",
-            "shootout": "off",
-            "shootoutAttempts": "10",
-            "abandon": "award"
-          },
-          "overrides": {
-            "periods": {
-              "count": 4,
-              "minutes": 20
-            },
-            "shootout": null,
-            "abandonPolicy": "award"
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#057",
-          "sport": "hockey",
-          "row": "page_playoff_only",
-          "preset": "youth",
-          "classes": {
-            "quarterMinutes": "interior",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "abandon": "option:q4_stands"
-          },
-          "values": {
-            "quarterMinutes": "13",
-            "shootoutAttempts": "7",
-            "abandon": "q4_stands"
-          },
-          "overrides": {
-            "periods": {
-              "count": 4,
-              "minutes": 13
-            },
-            "abandonPolicy": "q4_stands"
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#058",
-          "sport": "hockey",
-          "row": "stepladder_only",
-          "preset": "fih-outdoor",
-          "classes": {
-            "quarterMinutes": "min",
-            "shootout": "on",
-            "shootoutAttempts": "min",
-            "abandon": "option:replay"
-          },
-          "values": {
-            "quarterMinutes": "5",
-            "shootout": "on",
-            "shootoutAttempts": "3",
-            "abandon": "replay"
-          },
-          "overrides": {
-            "periods": {
-              "count": 4,
-              "minutes": 5
-            },
-            "shootout": {
-              "attempts": 3,
-              "clockSeconds": 8
-            },
-            "abandonPolicy": "replay"
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#059",
-          "sport": "hockey",
-          "row": "stepladder_only",
-          "preset": "fih-shootout",
-          "classes": {
-            "quarterMinutes": "max",
-            "shootout": "off",
-            "shootoutAttempts": "max",
-            "abandon": "option:award"
-          },
-          "values": {
-            "quarterMinutes": "20",
-            "shootout": "off",
-            "shootoutAttempts": "10",
-            "abandon": "award"
-          },
-          "overrides": {
-            "periods": {
-              "count": 4,
-              "minutes": 20
-            },
-            "shootout": null,
-            "abandonPolicy": "award"
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#060",
-          "sport": "hockey",
-          "row": "stepladder_only",
-          "preset": "youth",
-          "classes": {
-            "quarterMinutes": "interior",
-            "shootout": "blank",
-            "shootoutAttempts": "interior",
-            "abandon": "option:q4_stands"
-          },
-          "values": {
-            "quarterMinutes": "13",
-            "shootoutAttempts": "7",
-            "abandon": "q4_stands"
-          },
-          "overrides": {
-            "periods": {
-              "count": 4,
-              "minutes": 13
-            },
-            "abandonPolicy": "q4_stands"
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#061",
-          "sport": "hockey",
           "row": "league",
           "preset": "fih-outdoor",
           "classes": {
@@ -31920,7 +30450,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#062",
+          "id": "hockey#056",
           "sport": "hockey",
           "row": "group_only",
           "preset": "fih-outdoor",
@@ -31950,7 +30480,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#063",
+          "id": "hockey#057",
           "sport": "hockey",
           "row": "league_ko",
           "preset": "fih-outdoor",
@@ -31980,7 +30510,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#064",
+          "id": "hockey#058",
           "sport": "hockey",
           "row": "groups_ko",
           "preset": "fih-outdoor",
@@ -32005,7 +30535,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#065",
+          "id": "hockey#059",
           "sport": "hockey",
           "row": "group_stepladder",
           "preset": "fih-outdoor",
@@ -32030,7 +30560,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#066",
+          "id": "hockey#060",
           "sport": "hockey",
           "row": "group_playoffs",
           "preset": "fih-outdoor",
@@ -32054,7 +30584,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#067",
+          "id": "hockey#061",
           "sport": "hockey",
           "row": "swiss",
           "preset": "fih-outdoor",
@@ -32079,7 +30609,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#068",
+          "id": "hockey#062",
           "sport": "hockey",
           "row": "swiss_playoff",
           "preset": "fih-outdoor",
@@ -32103,7 +30633,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#069",
+          "id": "hockey#063",
           "sport": "hockey",
           "row": "swiss_knockout",
           "preset": "fih-outdoor",
@@ -32125,7 +30655,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#070",
+          "id": "hockey#064",
           "sport": "hockey",
           "row": "knockout",
           "preset": "fih-outdoor",
@@ -32147,7 +30677,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#071",
+          "id": "hockey#065",
           "sport": "hockey",
           "row": "ko_plate",
           "preset": "fih-outdoor",
@@ -32169,7 +30699,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#072",
+          "id": "hockey#066",
           "sport": "hockey",
           "row": "qualifying_main",
           "preset": "fih-outdoor",
@@ -32191,7 +30721,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#073",
+          "id": "hockey#067",
           "sport": "hockey",
           "row": "double_elim",
           "preset": "fih-outdoor",
@@ -32213,51 +30743,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#074",
-          "sport": "hockey",
-          "row": "americano",
-          "preset": "fih-outdoor",
-          "classes": {
-            "quarterMinutes": "blank",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "abandon": "blank"
-          },
-          "values": {
-            "shootout": "on"
-          },
-          "overrides": {
-            "shootout": {
-              "attempts": 5,
-              "clockSeconds": 8
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#075",
-          "sport": "hockey",
-          "row": "mexicano",
-          "preset": "fih-outdoor",
-          "classes": {
-            "quarterMinutes": "blank",
-            "shootout": "on",
-            "shootoutAttempts": "blank",
-            "abandon": "blank"
-          },
-          "values": {
-            "shootout": "on"
-          },
-          "overrides": {
-            "shootout": {
-              "attempts": 5,
-              "clockSeconds": 8
-            }
-          },
-          "scorable": null
-        },
-        {
-          "id": "hockey#076",
+          "id": "hockey#068",
           "sport": "hockey",
           "row": "ladder",
           "preset": "fih-outdoor",
@@ -32279,7 +30765,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#077",
+          "id": "hockey#069",
           "sport": "hockey",
           "row": "group_group_ko",
           "preset": "fih-outdoor",
@@ -32301,7 +30787,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#078",
+          "id": "hockey#070",
           "sport": "hockey",
           "row": "knockout_third_place",
           "preset": "fih-outdoor",
@@ -32323,7 +30809,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#079",
+          "id": "hockey#071",
           "sport": "hockey",
           "row": "page_playoff_only",
           "preset": "fih-outdoor",
@@ -32345,7 +30831,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#080",
+          "id": "hockey#072",
           "sport": "hockey",
           "row": "stepladder_only",
           "preset": "fih-outdoor",
@@ -32367,7 +30853,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#081",
+          "id": "hockey#073",
           "sport": "hockey",
           "row": "groups_ko",
           "preset": "fih-outdoor",
@@ -32392,7 +30878,7 @@
           "scorable": null
         },
         {
-          "id": "hockey#082",
+          "id": "hockey#074",
           "sport": "hockey",
           "row": "group_stepladder",
           "preset": "fih-outdoor",

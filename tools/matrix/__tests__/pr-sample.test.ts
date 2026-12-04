@@ -234,7 +234,7 @@ describe("planPrSample", () => {
     const committed = all.filter((c) => !isRefusedCell(`${c.row}|cricket`));
     expect(all.length - committed.length, "the held cricket test cases on a refused row").toBe(2);
     const rowsWithTests = [...new Set(committed.map((c) => c.row))];
-    expect(committed.length).toBe(22);
+    expect(committed.length).toBe(20); // 22 before W7a Task 4 (the regenerated cover seats the cricket cases off the americano/mexicano rows: 22 of 22 variants less 2 held)
     expect(rowsWithTests).toContain("league");
     let checked = 0;
     for (const row of ROW_KEYS) {
@@ -354,10 +354,14 @@ describe("the sample against the real baseline (review C3c)", () => {
     // The W4 run is read by its own directory, so the 7 stay counted as the history this re-baseline closed (every one a cricket test case).
     const w4 = new Set((JSON.parse(readFileSync(resolve(REPO, "docs/superpowers/specs/2026-09-27-format-matrix-prompts/truth-runs/w4-final/ci/L3/results.json"), "utf8")) as { cases: { caseId: string }[] }).cases.map((c) => c.caseId));
     const lackedByW4 = ids(planPrSample("all", offlineBuilderDefault)).filter((id) => !w4.has(id));
-    expect(lackedByW4.length, "the sample cases the W4 baseline lacked").toBe(7);
+    expect(lackedByW4.length, "the sample cases the W4 baseline lacked").toBe(8); // 7 before W7a Task 4 (RB7-R8: the regenerated cover re-seated one more)
     expect(lackedByW4.every((id) => /^[a-z_]+\|cricket\|test\|LIFECYCLE\|/.test(id))).toBe(true);
     const reseated = ids(planPrSample("all", offlineBuilderDefault)).filter((id) => !have.has(id));
-    expect(reseated, "cricket test cases seated on a row the baseline does not have them on").toEqual([]);
+    // W7a Task 4 (RB7-R8): the ten team-sport americano/mexicano cells left the catalogue, so the regenerated pairwise cover seats 7 cricket
+    // `test` cases on a row the committed baseline (W5 T25's run) does not have them on. A truth run on CI is the only thing that re-baselines
+    // (route: the controller / app PR A's CI matrix dispatch); until then they are counted here, each a cricket test case, never absent by accident.
+    expect(reseated.length, "cricket test cases seated on a row the baseline does not have them on (awaiting the CI re-baseline)").toBe(7);
+    expect(reseated.every((id) => /^[a-z_]+\|cricket\|test\|LIFECYCLE\|/.test(id))).toBe(true);
     let checked = 0;
     for (const rows of ["all", ...ROW_KEYS.map((r) => [r])] as const) {
       const missing = ids(planPrSample(rows, offlineBuilderDefault)).filter((id) => !have.has(id));

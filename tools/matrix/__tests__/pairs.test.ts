@@ -19,7 +19,7 @@ import { GapUnbound, HeldPickCoversSport, L2_WIDTHS, UnknownL2Scenario, Variants
 import { routeTo } from "../lib/routing.ts";
 import { l2Atomic, l3Atomic } from "../lib/scenario-catalogue.ts";
 import { buildSportVariants, offlineBuilderDefault } from "../lib/variants.ts";
-import { offeredRows } from "./refused-cells.ts";
+import { PAIR_REFUSED_CELLS, offeredRows } from "./refused-cells.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const variants = SPORT_KEYS.map((s) => buildSportVariants(s));
@@ -138,7 +138,10 @@ describe("L2 pair file", () => {
     const p = planL2({ variants, rules: { ...RULES, [id]: gapped }, only: [id] });
     // One per row the sport is OFFERED, all on the one sport: the two standalone rows are refused (W4 T16) and hold their slots.
     const offered = offeredRows(ROW_KEYS, one);
-    expect(offered.length).toBe(ROW_KEYS.length - 2);
+    // W7a Task 4 (RB7-R8): hockey holds no individual player, so its americano and mexicano cells are refused too (derived from the ruling's list).
+    const pairRefusedHere = PAIR_REFUSED_CELLS.filter((c) => c.endsWith(`|${one}`)).length;
+    expect(pairRefusedHere).toBe(2);
+    expect(offered.length).toBe(ROW_KEYS.length - 2 - pairRefusedHere);
     expect(p.runs.length).toBe(offered.length);
     expect(p.held).toBe(2);
     expect(p.targets).toEqual({ rowScenario: offered.length, sportScenario: 1 });

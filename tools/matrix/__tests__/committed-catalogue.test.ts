@@ -30,7 +30,7 @@ import { EngineError, StageKind, forbidsLevelResult } from "@seazn/engine/core";
 import { writeConfigIssues } from "@seazn/engine/sport";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROW_KEYS, SPORT_KEYS, stagesForRow } from "../lib/catalogue.ts";
-import { CHESS_REFUSED_CELLS, REFUSED_CELLS, REFUSED_REASON, STANDALONE_REASON, STANDALONE_REFUSED_CELLS, isRefusedCell, offeredCells } from "./refused-cells.ts";
+import { CHESS_REFUSED_CELLS, PAIR_FORMAT_REASON, PAIR_REFUSED_CELLS, REFUSED_CELLS, REFUSED_REASON, STANDALONE_REASON, STANDALONE_REFUSED_CELLS, isRefusedCell, offeredCells } from "./refused-cells.ts";
 import { RULES, decide, gapReason, planL3 } from "../lib/applicability.ts";
 import { UnscorableUnclassified, computeCounts } from "../lib/counts.ts";
 import { foldStream } from "../lib/fold.ts";
@@ -51,7 +51,7 @@ const fresh = generateCatalogue(REPO);
 const L3_IDS = [LIFECYCLE_ID, ...l3Atomic().map((a) => a.id)];
 const L2_IDS = l2Atomic().map((a) => a.id);
 const CELLS = ROW_KEYS.length * SPORT_KEYS.length;
-/** The cells the product offers: every cell but chess americano/mexicano (owner ruling 2026-10-26; refused-cells.ts). */
+/** The cells the product offers: every cell but the refused ones (chess americano/mexicano, owner ruling 2026-10-26; the ten team-sport americano/mexicano cells, RB7-R8; the 22 standalone cells; refused-cells.ts). */
 const OFFERED = CELLS - REFUSED_CELLS.length;
 const VARIANTS = SPORT_KEYS.map((s) => buildSportVariants(s));
 const PLAN = planL3({ variants: VARIANTS });
@@ -286,7 +286,7 @@ describe("committed catalogue files (R11, Review Focus 1)", () => {
     // Ruling 39: L1 runs at 1280 only, so a cell is one case — never the 462 (cells × 2) this file once froze. A cell the
     // product refuses (chess americano/mexicano, follow-up to #1027) has none.
     expect(c.l1).toEqual({ formula: "offered cells (cells − refused) × 1 width (1280; ruling 39)", value: OFFERED });
-    expect(c.l1.value).toBe(196);
+    expect(c.l1.value).toBe(186);
     expect(c.l2.value).toBe(l2.runs.length);
     expect(c.l2.pairTargets).toBe(l2.targets.rowScenario + l2.targets.sportScenario);
     expect(c.l2.l3GapRuns).toBe(l2.runs.filter((r) => r.l3Gap !== null).length);
@@ -341,9 +341,9 @@ describe("committed catalogue files (R11, Review Focus 1)", () => {
     expect(Object.values(c.drops.byScenario).reduce((a, b) => a + b, 0)).toBe(c.drops.total);
     for (const id of L3_IDS) expect(c.drops.byScenario[id]! + floors.perScenarioL3[id]!, id).toBe(CELLS);
     // Every scenario drops on each refused cell, for the refusal (the drop list's own groups, recounted).
-    // Two refusals, each with its own reason (chess individual-only; the standalone stepladder / page playoff, ruling 269).
+    // Three refusals, each with its own reason (chess individual-only; the team-sport pair formats, RB7-R8; the standalone stepladder / page playoff, ruling 269).
     let refusedDrops = 0;
-    for (const [reason, want] of [[REFUSED_REASON, CHESS_REFUSED_CELLS], [STANDALONE_REASON, STANDALONE_REFUSED_CELLS]] as const) {
+    for (const [reason, want] of [[REFUSED_REASON, CHESS_REFUSED_CELLS], [PAIR_FORMAT_REASON, PAIR_REFUSED_CELLS], [STANDALONE_REASON, STANDALONE_REFUSED_CELLS]] as const) {
       const refusedGroups = d.groups.filter((g) => reason.test(g.reason));
       expect(refusedGroups.map((g) => g.scenario).sort(), String(reason)).toEqual([...L3_IDS].sort());
       for (const g of refusedGroups) {
@@ -355,6 +355,7 @@ describe("committed catalogue files (R11, Review Focus 1)", () => {
       }
     }
     expect(refusedDrops).toBe(REFUSED_CELLS.length * L3_IDS.length);
+    expect(REFUSED_CELLS.length).toBe(34); // 2 chess + 10 pair-format + 22 standalone
     expect(c.drops.byScenario[LIFECYCLE_ID]).toBe(REFUSED_CELLS.length);
   });
 
@@ -433,7 +434,7 @@ describe("committed catalogue files (R11, Review Focus 1)", () => {
     // counts.json alone cannot kill a counts.ts regression (CI's matrix:catalogue check is the only other witness), so the generator is run here.
     const out = computeCounts({ l3: PLAN, l2: planL2({ variants: VARIANTS }), variants: VARIANTS, regressions: [] });
     expect(out.l1).toEqual({ formula: "offered cells (cells − refused) × 1 width (1280; ruling 39)", value: OFFERED });
-    expect(out.l1.value).toBe(196);
+    expect(out.l1.value).toBe(186);
     expect(out.l1).toEqual(parsed<CountsFile>("counts.json").l1);
     expect(out.l1.value).not.toBe(CELLS * 2);
   });

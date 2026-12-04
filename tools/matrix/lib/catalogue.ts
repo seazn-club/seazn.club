@@ -27,7 +27,8 @@ import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 // The product's own stage-kind rules (chess is individual-only; a pair-minting stage needs individual players),
 // import-free so plain node loads them (boundary.test.ts).
-import { entrantKindsRefuseStageKind, sportRefusesStageKind } from "../../../apps/web/src/lib/chess-individual-only-rule.ts";
+import { entrantKindsRefuseStageKind } from "../../../apps/web/src/lib/chess-individual-only-rule.ts";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS, pairFormatRefusal } from "../../../apps/web/src/lib/pair-format-rule.ts";
 // The product's standalone-stage rule (W4 T16, X-SP-6): a stepladder or page playoff with no progression is refused by the
 // stage writers. Import-free, so plain node loads it (boundary.test.ts).
 import { standaloneStageRefusal } from "../../../apps/web/src/lib/stage-standalone.ts";
@@ -209,10 +210,16 @@ export const REFUSED_CELL_REASON =
 export const STANDALONE_REFUSED_REASON =
   "the product refuses this format: a stepladder or page playoff is not offered standalone, it needs a table to seed from (owner ruling 269, the knockout rulebook's RB4-S6), so the builder does not offer it and the stage create answers 422 STEPLADDER_NEEDS_TABLE_SOURCE / PAGE_PLAYOFF_NEEDS_TABLE_SOURCE (knockout app PR A, Task 16)";
 
+/** The drop reason of a cell whose sport's engine entrant model holds no individual player (football, cricket, hockey, ice
+ *  hockey, volleyball): an americano or mexicano stage rotates individuals into pairs, so the stage create answers 422
+ *  PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a Task 3; rulebook RB7-R8, which turned the ten cells from no-organiser-path to refused). */
+export const PAIR_FORMAT_REFUSED_REASON =
+  "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)";
+
 const refusedMemo = new Map<string, string | null>();
 /** Why the PRODUCT refuses this cell, or null when it is offered. Two product rules, each the predicate the stage create
- *  reads, over the row's own bodies (stagesForRow, the builder's or the API-only derivation): a stage is a kind the
- *  sport refuses (sportRefusesStageKind, chess is individual-only), or a stage is a stepladder or page playoff with no
+ *  reads, over the row's own bodies (stagesForRow, the builder's or the API-only derivation): a stage is a pair format the
+ *  sport refuses (pairFormatRefusal: chess is individual-only, or a sport with no individual players, RB7-R8), or a stage is a stepladder or page playoff with no
  *  progression (standaloneStageRefusal, W4 T16 — on every sport). A refused cell has no organiser path and no API path,
  *  so no layer plans a case on it (applicability.ts decide, layers.ts planL1Grid). */
 export function refusedCell(row: RowKey, sport: string): string | null {
@@ -220,7 +227,14 @@ export function refusedCell(row: RowKey, sport: string): string | null {
   let out = refusedMemo.get(id);
   if (out === undefined) {
     const stages = stagesForRow(row);
-    if (stages.some((s) => sportRefusesStageKind(sport, s.kind))) out = REFUSED_CELL_REASON;
+    // The ONE rule the server asks (pair-format-rule.ts pairFormatRefusal), over the row's own stage kinds and the sport's
+    // ENGINE entrant kinds with no division config (the catalogue's default division): never a second list of refused cells.
+    // A key no engine module declares is refused by name by its own callers (variants.ts UnknownSport); it is no pair-format cell.
+    const pair = builtinModules.some((m) => m.key === sport)
+      ? pairFormatRefusal({ sportKey: sport, entrantKinds: sportEntrantKinds(sport), divisionConfig: null, stageKinds: stages.map((s) => s.kind) })
+      : null;
+    if (pair === PAIR_FORMAT_NEEDS_INDIVIDUALS) out = PAIR_FORMAT_REFUSED_REASON;
+    else if (pair !== null) out = REFUSED_CELL_REASON;
     else if (stages.some((s) => standaloneStageRefusal({ kind: s.kind, progression: s.progression ?? null }) !== null)) out = STANDALONE_REFUSED_REASON;
     else out = null;
     refusedMemo.set(id, out);
@@ -243,8 +257,9 @@ export function sportEntrantKinds(sport: string): readonly string[] {
   return effectiveEntrantModel(m.entrantModel ?? null, null).kinds;
 }
 
-/** Where a no-organiser-path cell's browser cases are routed: the americano, mexicano and ladder wave owes the rest of
- *  Match Day C9 review I5 (option 1). Controller ruling 2026-11-03 (option 2). */
+/** Where a no-organiser-path cell's browser cases are routed. W7a Task 4 (RB7-R8): the ten pair-format cells that used to
+ *  be routed here are refused now (refusedCell), so no cell reaches this route today; it stays as the home of a FUTURE
+ *  cell the builder does not offer although the product takes it. Controller ruling 2026-11-03 (option 2). */
 export const NO_ORGANISER_PATH_ROUTE: Route = routeTo(
   "W7",
   "no organiser path: the division builder does not offer americano or mexicano to a sport whose engine entrant model holds no individuals (Match Day C9 review I5, option 2; round 3's shared rule). Owed: the stage create refuses it for team-only sports, the cells become refused, and the evidence is re-recorded on CI",

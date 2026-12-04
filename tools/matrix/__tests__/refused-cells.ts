@@ -9,6 +9,11 @@
 // neither format, and creating such a stage answers 422 CHESS_INDIVIDUAL_ONLY.
 // Those two cells are planned in no layer.
 //
+// W7a Task 4 (RB7-R8): a team-only sport (football, cricket, hockey, ice hockey and volleyball, whose engine entrant model
+// holds no individual player) cannot be rotated into pairs, so the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS
+// (Task 3). Those ten cells (americano and mexicano on the five sports) were the C9 review I5 "no organiser path" cells
+// (planned over HTTP, 🚫 in the browser); they are now refused like chess's two, and planned in no layer.
+//
 // W4 T16 (owner ruling 269, W4 rulebook RB4-S6): a stepladder or page playoff is not offered standalone — it needs a
 // table to seed from, so the stage create answers 422 STEPLADDER_NEEDS_TABLE_SOURCE / PAGE_PLAYOFF_NEEDS_TABLE_SOURCE
 // on every sport. The two API-only rows that build one standalone (`stepladder_only`, `page_playoff_only`) are refused
@@ -19,13 +24,18 @@ const SPORTS_11 = ["football", "cricket", "boardgame", "carrom", "generic", "vol
 
 /** The chess cells (ruling 2026-10-26). */
 export const CHESS_REFUSED_CELLS: readonly string[] = Object.freeze(["americano|boardgame", "mexicano|boardgame"]);
+/** The pair-format cells on team-only sports (RB7-R8), row-major. Typed from the ruling: the matrix's refusedCell derives the
+ *  same set from the server's rule (pairFormatRefusal), and applicability.test.ts proves the two agree cell by cell. */
+export const PAIR_REFUSED_CELLS: readonly string[] = Object.freeze(
+  (["americano", "mexicano"] as const).flatMap((row) => (["football", "cricket", "volleyball", "icehockey", "hockey"] as const).map((s) => `${row}|${s}`)),
+);
 /** The standalone cells (ruling 269), row-major. */
 export const STANDALONE_REFUSED_CELLS: readonly string[] = Object.freeze(
   (["page_playoff_only", "stepladder_only"] as const).flatMap((row) => SPORTS_11.map((s) => `${row}|${s}`)),
 );
 
 /** Every refused cell, `row|sport`. */
-export const REFUSED_CELLS: readonly string[] = Object.freeze([...CHESS_REFUSED_CELLS, ...STANDALONE_REFUSED_CELLS]);
+export const REFUSED_CELLS: readonly string[] = Object.freeze([...CHESS_REFUSED_CELLS, ...PAIR_REFUSED_CELLS, ...STANDALONE_REFUSED_CELLS]);
 
 /** Is this `row|sport` cell one the product refuses? */
 export function isRefusedCell(cell: string): boolean {
@@ -47,22 +57,21 @@ export const REFUSED_REASON = /chess is individual-only \(owner ruling 2026-10-2
 /** and the standalone one. */
 export const STANDALONE_REASON = /not offered standalone[\s\S]*ruling 269[\s\S]*STEPLADDER_NEEDS_TABLE_SOURCE[\s\S]*PAGE_PLAYOFF_NEEDS_TABLE_SOURCE/;
 
+/** the pair-format one (RB7-R8). */
+export const PAIR_FORMAT_REASON = /rotates individual players into pairs[\s\S]*PAIR_FORMAT_NEEDS_INDIVIDUALS[\s\S]*RB7-R8/;
+
 /** The reason pattern the oracle expects on a refused cell. */
 export function refusedReasonOf(cell: string): RegExp {
-  return CHESS_REFUSED_CELLS.includes(cell) ? REFUSED_REASON : STANDALONE_REASON;
+  return CHESS_REFUSED_CELLS.includes(cell) ? REFUSED_REASON : PAIR_REFUSED_CELLS.includes(cell) ? PAIR_FORMAT_REASON : STANDALONE_REASON;
 }
 
-// Match Day C9 review I5, option 2 (controller ruling 2026-11-03): the same two formats are not OFFERED to a sport
-// whose engine entrant model holds no individuals (round 3's shared rule) - the stage rotates individual players into pair
-// entrants. Football, cricket, ice hockey and hockey hold teams only and volleyball teams and pairs
-// (`entrantModel.kinds`). The stage create does not refuse them yet, so these cells stay offered and planned: every
-// browser case on them is 🚫 (no screen reaches them) and their HTTP cases run as before.
+// Match Day C9 review I5, option 2 (controller ruling 2026-11-03) made the pair formats on team-only sports "no organiser
+// path" cells: offered by the stage create, not by the builder. W7a Task 4 (RB7-R8) closed that gap from the other side:
+// the stage create refuses them (PAIR_REFUSED_CELLS above), so no cell is left with no organiser path. The list is empty
+// on purpose, and the helpers stay so a future gap is stated here, not in the catalogue.
 
-/** The pair-format cells with no organiser path (C9 review I5), `row|sport`, row-major in the grid's order. */
-export const PAIR_NO_PATH_CELLS: readonly string[] = Object.freeze([
-  "americano|football", "americano|cricket", "americano|volleyball", "americano|icehockey", "americano|hockey",
-  "mexicano|football", "mexicano|cricket", "mexicano|volleyball", "mexicano|icehockey", "mexicano|hockey",
-]);
+/** The pair-format cells with no organiser path (C9 review I5): none since RB7-R8 refused them. */
+export const PAIR_NO_PATH_CELLS: readonly string[] = Object.freeze([]);
 
 /** Every cell with no organiser path, `row|sport`, row-major in the grid's order: the pair formats' (a retired
  *  template's row that once preceded them left with its template, W5 T16). */

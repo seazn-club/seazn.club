@@ -28,7 +28,7 @@ import { planOf, runSlice, scopeOf } from "../run.ts";
 import { REPO, TRUTH_RUNS, livePlan } from "./committed-plans.ts";
 import { noVariant, noWidth } from "../lib/expected-plan.ts";
 import { deps, fakeBrowserRun } from "./run-deps.ts";
-import { CHESS_REFUSED_CELLS, REFUSED_CELLS, STANDALONE_REFUSED_CELLS, isRefusedCell } from "./refused-cells.ts";
+import { CHESS_REFUSED_CELLS, PAIR_REFUSED_CELLS, REFUSED_CELLS, STANDALONE_REFUSED_CELLS, isRefusedCell } from "./refused-cells.ts";
 
 // --- builders -----------------------------------------------------------------------------------------------
 
@@ -316,9 +316,13 @@ describe("matchPlanIds (T4-IDS): the run's case ids are exactly the planner's fo
     expect("plan" in real ? real.plan : undefined).toBe("--set w1-driving");
     // W4 T16 (ruling 269): the committed evidence ran the four scripts on the standalone stepladder and page playoff cells, which today's
     // planner refuses (22 cells, 79 cases): set aside, counted - NOT re-baselined, the evidence file is untouched. Chess holds none.
+    // W7a Task 4 (RB7-R8) adds the ten team-sport americano/mexicano cells: the evidence ran them too (4 scripts x 10 cells + the 2
+    // cricket `test` cases on them = 42), so 121 cases on 32 cells.
     const onRefused = real.cases.filter((c) => isRefusedCell(`${c.row}|${c.sport}`));
-    expect(onRefused.length).toBe(79);
-    expect([...new Set(onRefused.map((c) => `${c.row}|${c.sport}`))].sort()).toEqual([...STANDALONE_REFUSED_CELLS].sort());
+    expect(onRefused.filter((c) => STANDALONE_REFUSED_CELLS.includes(`${c.row}|${c.sport}`)).length).toBe(79);
+    expect(onRefused.filter((c) => PAIR_REFUSED_CELLS.includes(`${c.row}|${c.sport}`)).length).toBe(42);
+    expect(onRefused.length).toBe(121);
+    expect([...new Set(onRefused.map((c) => `${c.row}|${c.sport}`))].sort()).toEqual([...STANDALONE_REFUSED_CELLS, ...PAIR_REFUSED_CELLS].sort());
     // W5 T16 (ruling 287): the evidence also ran the four scripts on the row of the template since deleted (4 scripts x 11 sports + the
     // cricket `test` case), a row today's planner no longer has: set aside the same way, counted - the evidence file stays untouched.
     const inGrid = (c: { row: string }) => (ROW_KEYS as readonly string[]).includes(c.row);
@@ -335,20 +339,20 @@ describe("matchPlanIds (T4-IDS): the run's case ids are exactly the planner's fo
     const reseated = kept.filter((c) => !planIds.has(keyOf(c.caseId)));
     const evidenceIds = new Set(kept.map((c) => keyOf(c.caseId)));
     const newSeats = [...planIds].filter((k) => !evidenceIds.has(k));
-    expect(reseated.length, "cricket test cases the evidence ran on a seat the plan no longer has").toBe(6);
-    expect(newSeats.length, "the plan's new seats for them").toBe(7);
+    expect(reseated.length, "cricket test cases the evidence ran on a seat the plan no longer has").toBe(7); // 6 before W7a Task 4 (the regenerated cover re-seated one more)
+    expect(newSeats.length, "the plan's new seats for them").toBe(8); // 7 before W7a Task 4
     expect(reseated.every((c) => c.sport === "cricket" && c.scenario === "LIFECYCLE")).toBe(true);
     expect(newSeats.every((k) => /^[a-z_]+\|cricket\|LIFECYCLE\|cricket#\d+$/.test(k))).toBe(true);
     const settled = kept.filter((c) => planIds.has(keyOf(c.caseId)));
     // Two independent sources agree on everything else: the planner (derived from the registry) and the committed evidence.
     expect(plan.driven.size + plan.planned.size).toBe(settled.length + newSeats.length);
-    expect(settled.length).toBeGreaterThan(790);
+    expect(settled.length).toBeGreaterThan(750);
     expect(kept.length + onRefused.length + gone.length).toBe(real.cases.length);
     const asRun = { ...real, plan: "--set w1-driving", cases: kept } as unknown as RunResults;
-    // The judge names exactly that drift: the 7 new seats missing, the 6 old ones extra - and nothing more.
-    expect(() => matchPlanIds(asRun)).toThrow(expect.objectContaining({ name: "PlanIdsMismatch", message: expect.stringContaining("missing 7") }));
-    expect(() => matchPlanIds(asRun)).toThrow(expect.objectContaining({ name: "PlanIdsMismatch", message: expect.stringContaining("extra 6") }));
-    expect(kept.length).toBeGreaterThan(800);
+    // The judge names exactly that drift: the 8 new seats missing, the 7 old ones extra - and nothing more.
+    expect(() => matchPlanIds(asRun)).toThrow(expect.objectContaining({ name: "PlanIdsMismatch", message: expect.stringContaining("missing 8") }));
+    expect(() => matchPlanIds(asRun)).toThrow(expect.objectContaining({ name: "PlanIdsMismatch", message: expect.stringContaining("extra 7") }));
+    expect(kept.length).toBeGreaterThan(760);
     // …and it is a real check: one case dropped is refused, and so is the set-aside put back (extras).
     expect(() => matchPlanIds({ ...asRun, cases: asRun.cases.slice(1) })).toThrow(expect.objectContaining({ name: "PlanIdsMismatch" }));
     // Everything the planner no longer makes, put back: the refused cells, the deleted row, and the re-seated cricket cases.
@@ -359,18 +363,20 @@ describe("matchPlanIds (T4-IDS): the run's case ids are exactly the planner's fo
     // The w1drv evidence predates the follow-up to #1027 (chess is individual-only, owner ruling 2026-10-26): it ran the four
     // scripts on chess americano/mexicano too, cells today's planner refuses.
     const old = parseResults(JSON.parse(readFileSync(join(REPO, TRUTH_RUNS, "w1drv-l3", "results.json"), "utf8")));
-    // W4 T16 adds the 22 standalone stepladder / page playoff cells to the refused set: 24 cells, 87 cases (8 chess, 79 standalone).
+    // W4 T16 adds the 22 standalone stepladder / page playoff cells to the refused set: 24 cells, 87 cases (8 chess, 79 standalone);
+    // W7a Task 4 (RB7-R8) adds the ten team-sport americano/mexicano cells (4 scripts x 10 + 2 cricket `test` cases = 42): 129 cases.
     const onRefused = old.cases.filter((c) => isRefusedCell(`${c.row}|${c.sport}`));
-    expect(onRefused.length).toBe(87);
+    expect(onRefused.length).toBe(129);
+    expect(onRefused.filter((c) => PAIR_REFUSED_CELLS.includes(`${c.row}|${c.sport}`)).length).toBe(42);
     expect(onRefused.filter((c) => CHESS_REFUSED_CELLS.includes(`${c.row}|${c.sport}`)).length).toBe(CHESS_REFUSED_CELLS.length * 4);
     expect([...new Set(onRefused.map((c) => `${c.row}|${c.sport}`))].sort()).toEqual([...REFUSED_CELLS].sort());
     const current = parseResults(JSON.parse(readFileSync(join(REPO, TRUTH_RUNS, "w2e-final", "ci", "L3", "results.json"), "utf8")));
     const kept = current.cases.filter((c) => (ROW_KEYS as readonly string[]).includes(c.row) && !isRefusedCell(`${c.row}|${c.sport}`));
     const asRun = { ...current, plan: "--set w1-driving" } as unknown as RunResults;
-    // ...and the 6 cricket test cases the regenerated catalogue seats elsewhere (the first test of this pair counts them) are extras too.
+    // ...and the 7 cricket test cases the regenerated catalogue seats elsewhere (the first test of this pair counts them) are extras too.
     const planIds = new Set([...livePlan("--set w1-driving").driven, ...livePlan("--set w1-driving").planned.keys()]);
     const reseated = kept.filter((c) => !planIds.has(noWidth(noVariant(c.caseId))));
-    expect(reseated.length).toBe(6);
+    expect(reseated.length).toBe(7);
     expect(() => matchPlanIds({ ...asRun, cases: [...kept, ...onRefused] } as unknown as RunResults)).toThrow(expect.objectContaining({ name: "PlanIdsMismatch", message: expect.stringContaining(`extra ${onRefused.length + reseated.length}`) }));
   });
 
@@ -1041,17 +1047,17 @@ describe("the seam, end to end: runSlice's own shards, through the real merge, i
     expect(r.cases).toHaveLength(PLAN_IDS.length);
   }, 120_000);
 
-  it("L1 --scope grid, unsharded: 196 cases (the 220 cells less chess americano/mexicano and the 22 standalone stepladder/page playoff cells, refused), scope 'L1 (grid)', identity clean against the GRID planner", async () => {
+  it("L1 --scope grid, unsharded: 186 cases (the 220 cells less chess americano/mexicano, the ten team-sport americano/mexicano cells and the 22 standalone stepladder/page playoff cells, refused), scope 'L1 (grid)', identity clean against the GRID planner", async () => {
     const reportDir = mkdtempSync(join(tmpdir(), "w1d-judge-grid-"));
     const d = deps({ openBrowserRun: async () => fakeBrowserRun().run });
     const live = { ...d, openDb: async () => ({ ...(await d.openDb()), variantKeysInBuilderOrder: async (s: string) => [...(await import("../lib/variants.ts")).offlineVariantOrder(s)] }) };
     expect(await runSlice(live, ["--driver", "browser", "--layer", "L1", "--scope", "grid", "--run-id", "seamg", "--report-dir", reportDir])).toBe(0);
     const r = parseResults(JSON.parse(readFileSync(join(reportDir, "seamg", "results.json"), "utf8"))) as RunResults;
     expect(r.cases).toHaveLength(ROW_KEYS.length * SPORT_KEYS.length - REFUSED_CELLS.length);
-    expect(r.cases).toHaveLength(196);
+    expect(r.cases).toHaveLength(186);
     expect(r.cases.filter((c) => isRefusedCell(`${c.row}|${c.sport}`))).toEqual([]);
     expect(r.scope).toBe("L1 (grid)");
-    expect(matchPlanIds(r).compared).toBe(196);
+    expect(matchPlanIds(r).compared).toBe(186);
     expect(judgeCli(["faults", f(r)])).not.toBe(2);
   }, 180_000);
 });

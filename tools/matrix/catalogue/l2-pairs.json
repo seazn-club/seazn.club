@@ -11,7 +11,7 @@
     834
   ],
   "targets": {
-    "rowScenario": 1434,
+    "rowScenario": 1430,
     "sportScenario": 945
   },
   "runs": [
@@ -199,8 +199,8 @@
       "n": 14,
       "scenario": "R1",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -212,8 +212,8 @@
       "n": 15,
       "scenario": "R1",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -444,8 +444,8 @@
       "n": 34,
       "scenario": "R2",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -457,8 +457,8 @@
       "n": 35,
       "scenario": "R2",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -689,8 +689,8 @@
       "n": 54,
       "scenario": "R3",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -702,8 +702,8 @@
       "n": 55,
       "scenario": "R3",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -934,8 +934,8 @@
       "n": 74,
       "scenario": "R4a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -947,8 +947,8 @@
       "n": 75,
       "scenario": "R4a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -1329,8 +1329,8 @@
       "n": 105,
       "scenario": "R4c",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -1342,8 +1342,8 @@
       "n": 106,
       "scenario": "R4c",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -1574,8 +1574,8 @@
       "n": 125,
       "scenario": "R5",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -1587,8 +1587,8 @@
       "n": 126,
       "scenario": "R5",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -1971,8 +1971,8 @@
       "n": 156,
       "scenario": "R7",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -1984,8 +1984,8 @@
       "n": 157,
       "scenario": "R7",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -2216,8 +2216,8 @@
       "n": 176,
       "scenario": "R8",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -2229,8 +2229,8 @@
       "n": 177,
       "scenario": "R8",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -2460,8 +2460,8 @@
       "n": 196,
       "scenario": "R9a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -2473,8 +2473,8 @@
       "n": 197,
       "scenario": "R9a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -2700,8 +2700,8 @@
       "n": 216,
       "scenario": "R9b",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 768,
       "covers": [
@@ -2713,8 +2713,8 @@
       "n": 217,
       "scenario": "R9b",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 834,
       "covers": [
@@ -2945,8 +2945,8 @@
       "n": 236,
       "scenario": "R10",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -2958,8 +2958,8 @@
       "n": 237,
       "scenario": "R10",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -3190,8 +3190,8 @@
       "n": 256,
       "scenario": "R11a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -3203,8 +3203,8 @@
       "n": 257,
       "scenario": "R11a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -4155,8 +4155,8 @@
       "n": 336,
       "scenario": "R13",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -4168,8 +4168,8 @@
       "n": 337,
       "scenario": "R13",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -4374,8 +4374,8 @@
       "n": 354,
       "scenario": "R14",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -4387,8 +4387,8 @@
       "n": 355,
       "scenario": "R14",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -4749,8 +4749,8 @@
       "n": 383,
       "scenario": "R16",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 430,
       "covers": [
@@ -4762,8 +4762,8 @@
       "n": 384,
       "scenario": "R16",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 768,
       "covers": [
@@ -4994,8 +4994,8 @@
       "n": 403,
       "scenario": "M1",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -5007,8 +5007,8 @@
       "n": 404,
       "scenario": "M1",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -5239,8 +5239,8 @@
       "n": 423,
       "scenario": "M2",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -5252,8 +5252,8 @@
       "n": 424,
       "scenario": "M2",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -5484,8 +5484,8 @@
       "n": 443,
       "scenario": "M3",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -5497,8 +5497,8 @@
       "n": 444,
       "scenario": "M3",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -5729,8 +5729,8 @@
       "n": 463,
       "scenario": "M4a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -5742,8 +5742,8 @@
       "n": 464,
       "scenario": "M4a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -5966,7 +5966,7 @@
     {
       "n": 483,
       "scenario": "M4b",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "mini-soccer",
       "bound": "football#002",
@@ -5979,7 +5979,7 @@
     {
       "n": 484,
       "scenario": "M4b",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "mini-soccer",
       "bound": "football#002",
@@ -5992,7 +5992,7 @@
     {
       "n": 485,
       "scenario": "M4b",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "mini-soccer",
       "bound": "football#002",
@@ -6003,37 +6003,39 @@
       "l3Gap": null
     },
     {
-      "n": 486,
-      "scenario": "M4b",
-      "row": "group_group_ko",
+      "n": 488,
+      "scenario": "M5",
+      "row": "league_ko",
       "sport": "football",
-      "preset": "mini-soccer",
-      "bound": "football#002",
-      "width": 375,
+      "preset": "11-a-side",
+      "bound": null,
+      "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 487,
-      "scenario": "M4b",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "mini-soccer",
-      "bound": "football#002",
-      "width": 390,
+      "n": 489,
+      "scenario": "M5",
+      "row": "groups_ko",
+      "sport": "cricket",
+      "preset": "t20",
+      "bound": null,
+      "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 490,
       "scenario": "M5",
-      "row": "league_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "group_stepladder",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 834,
       "covers": [
@@ -6045,10 +6047,10 @@
     {
       "n": 491,
       "scenario": "M5",
-      "row": "groups_ko",
-      "sport": "cricket",
-      "preset": "t20",
-      "bound": null,
+      "row": "group_playoffs",
+      "sport": "carrom",
+      "preset": "icf",
+      "bound": "carrom#002",
       "width": 320,
       "covers": [
         "row",
@@ -6059,9 +6061,9 @@
     {
       "n": 492,
       "scenario": "M5",
-      "row": "group_stepladder",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "swiss_playoff",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 360,
       "covers": [
@@ -6073,10 +6075,10 @@
     {
       "n": 493,
       "scenario": "M5",
-      "row": "group_playoffs",
-      "sport": "carrom",
-      "preset": "icf",
-      "bound": "carrom#002",
+      "row": "swiss_knockout",
+      "sport": "icehockey",
+      "preset": "recreational",
+      "bound": "icehockey#002",
       "width": 375,
       "covers": [
         "row",
@@ -6087,9 +6089,9 @@
     {
       "n": 494,
       "scenario": "M5",
-      "row": "swiss_playoff",
-      "sport": "generic",
-      "preset": "score",
+      "row": "knockout",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 390,
       "covers": [
@@ -6101,35 +6103,33 @@
     {
       "n": 495,
       "scenario": "M5",
-      "row": "swiss_knockout",
-      "sport": "icehockey",
-      "preset": "recreational",
-      "bound": "icehockey#002",
+      "row": "ko_plate",
+      "sport": "football",
+      "preset": "11-a-side",
+      "bound": null,
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 496,
       "scenario": "M5",
-      "row": "knockout",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 497,
       "scenario": "M5",
-      "row": "ko_plate",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6142,7 +6142,7 @@
     {
       "n": 498,
       "scenario": "M5",
-      "row": "qualifying_main",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6155,7 +6155,7 @@
     {
       "n": 499,
       "scenario": "M5",
-      "row": "double_elim",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6168,7 +6168,7 @@
     {
       "n": 500,
       "scenario": "M5",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6179,38 +6179,40 @@
       "l3Gap": null
     },
     {
-      "n": 501,
-      "scenario": "M5",
-      "row": "group_group_ko",
+      "n": 503,
+      "scenario": "M6",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
-      "bound": null,
-      "width": 390,
+      "bound": "football#001",
+      "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 502,
-      "scenario": "M5",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": null,
-      "width": 430,
+      "n": 504,
+      "scenario": "M6",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "hundred",
+      "bound": "cricket#001",
+      "width": 834,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 505,
       "scenario": "M6",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": "football#001",
+      "row": "league_ko",
+      "sport": "carrom",
+      "preset": "club-29",
+      "bound": null,
       "width": 320,
       "covers": [
         "row",
@@ -6221,10 +6223,10 @@
     {
       "n": 506,
       "scenario": "M6",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "hundred",
-      "bound": "cricket#001",
+      "row": "groups_ko",
+      "sport": "icehockey",
+      "preset": "iihf",
+      "bound": null,
       "width": 360,
       "covers": [
         "row",
@@ -6235,10 +6237,10 @@
     {
       "n": 507,
       "scenario": "M6",
-      "row": "league_ko",
-      "sport": "carrom",
-      "preset": "club-29",
-      "bound": null,
+      "row": "group_stepladder",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
+      "bound": "hockey#001",
       "width": 375,
       "covers": [
         "row",
@@ -6249,35 +6251,33 @@
     {
       "n": 508,
       "scenario": "M6",
-      "row": "groups_ko",
-      "sport": "icehockey",
-      "preset": "iihf",
-      "bound": null,
+      "row": "group_playoffs",
+      "sport": "football",
+      "preset": "11-a-side",
+      "bound": "football#001",
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 509,
       "scenario": "M6",
-      "row": "group_stepladder",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
-      "bound": "hockey#001",
+      "row": "swiss",
+      "sport": "football",
+      "preset": "11-a-side",
+      "bound": "football#001",
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 510,
       "scenario": "M6",
-      "row": "group_playoffs",
+      "row": "swiss_playoff",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6290,7 +6290,7 @@
     {
       "n": 511,
       "scenario": "M6",
-      "row": "swiss",
+      "row": "swiss_knockout",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6303,7 +6303,7 @@
     {
       "n": 512,
       "scenario": "M6",
-      "row": "swiss_playoff",
+      "row": "knockout",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6316,7 +6316,7 @@
     {
       "n": 513,
       "scenario": "M6",
-      "row": "swiss_knockout",
+      "row": "ko_plate",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6329,7 +6329,7 @@
     {
       "n": 514,
       "scenario": "M6",
-      "row": "knockout",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6342,7 +6342,7 @@
     {
       "n": 515,
       "scenario": "M6",
-      "row": "ko_plate",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6355,10 +6355,10 @@
     {
       "n": 516,
       "scenario": "M6",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": "football#001",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
+      "bound": null,
       "width": 430,
       "covers": [
         "row"
@@ -6368,10 +6368,10 @@
     {
       "n": 517,
       "scenario": "M6",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": "football#001",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
+      "bound": null,
       "width": 768,
       "covers": [
         "row"
@@ -6381,7 +6381,7 @@
     {
       "n": 518,
       "scenario": "M6",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6394,7 +6394,7 @@
     {
       "n": 519,
       "scenario": "M6",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6407,7 +6407,7 @@
     {
       "n": 520,
       "scenario": "M6",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": "football#001",
@@ -6418,37 +6418,39 @@
       "l3Gap": null
     },
     {
-      "n": 521,
-      "scenario": "M6",
-      "row": "group_group_ko",
+      "n": 523,
+      "scenario": "M7a",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
-      "bound": "football#001",
-      "width": 375,
+      "bound": null,
+      "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 522,
-      "scenario": "M6",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": "football#001",
-      "width": 390,
+      "n": 524,
+      "scenario": "M7a",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
+      "bound": null,
+      "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 525,
       "scenario": "M7a",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 834,
       "covers": [
@@ -6460,9 +6462,9 @@
     {
       "n": 526,
       "scenario": "M7a",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -6474,9 +6476,9 @@
     {
       "n": 527,
       "scenario": "M7a",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 360,
       "covers": [
@@ -6488,9 +6490,9 @@
     {
       "n": 528,
       "scenario": "M7a",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 375,
       "covers": [
@@ -6502,9 +6504,9 @@
     {
       "n": 529,
       "scenario": "M7a",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 390,
       "covers": [
@@ -6516,9 +6518,9 @@
     {
       "n": 530,
       "scenario": "M7a",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 430,
       "covers": [
@@ -6530,9 +6532,9 @@
     {
       "n": 531,
       "scenario": "M7a",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 768,
       "covers": [
@@ -6544,9 +6546,9 @@
     {
       "n": 532,
       "scenario": "M7a",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 834,
       "covers": [
@@ -6558,9 +6560,9 @@
     {
       "n": 533,
       "scenario": "M7a",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 320,
       "covers": [
@@ -6572,37 +6574,35 @@
     {
       "n": 534,
       "scenario": "M7a",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 360,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 535,
       "scenario": "M7a",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 536,
       "scenario": "M7a",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -6613,9 +6613,9 @@
     {
       "n": 537,
       "scenario": "M7a",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -6626,7 +6626,7 @@
     {
       "n": 538,
       "scenario": "M7a",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6639,7 +6639,7 @@
     {
       "n": 539,
       "scenario": "M7a",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6652,7 +6652,7 @@
     {
       "n": 540,
       "scenario": "M7a",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6663,37 +6663,39 @@
       "l3Gap": null
     },
     {
-      "n": 541,
-      "scenario": "M7a",
-      "row": "group_group_ko",
+      "n": 543,
+      "scenario": "M7b",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 360,
+      "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 542,
-      "scenario": "M7a",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 544,
+      "scenario": "M7b",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 375,
+      "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 545,
       "scenario": "M7b",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 768,
       "covers": [
@@ -6705,9 +6707,9 @@
     {
       "n": 546,
       "scenario": "M7b",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -6719,9 +6721,9 @@
     {
       "n": 547,
       "scenario": "M7b",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 320,
       "covers": [
@@ -6733,9 +6735,9 @@
     {
       "n": 548,
       "scenario": "M7b",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 360,
       "covers": [
@@ -6747,9 +6749,9 @@
     {
       "n": 549,
       "scenario": "M7b",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 375,
       "covers": [
@@ -6761,9 +6763,9 @@
     {
       "n": 550,
       "scenario": "M7b",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 390,
       "covers": [
@@ -6775,9 +6777,9 @@
     {
       "n": 551,
       "scenario": "M7b",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 430,
       "covers": [
@@ -6789,9 +6791,9 @@
     {
       "n": 552,
       "scenario": "M7b",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 768,
       "covers": [
@@ -6803,9 +6805,9 @@
     {
       "n": 553,
       "scenario": "M7b",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 834,
       "covers": [
@@ -6817,37 +6819,35 @@
     {
       "n": 554,
       "scenario": "M7b",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 320,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 555,
       "scenario": "M7b",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 360,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 556,
       "scenario": "M7b",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -6858,9 +6858,9 @@
     {
       "n": 557,
       "scenario": "M7b",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -6871,7 +6871,7 @@
     {
       "n": 558,
       "scenario": "M7b",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6884,7 +6884,7 @@
     {
       "n": 559,
       "scenario": "M7b",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6897,7 +6897,7 @@
     {
       "n": 560,
       "scenario": "M7b",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -6908,37 +6908,39 @@
       "l3Gap": null
     },
     {
-      "n": 561,
-      "scenario": "M7b",
-      "row": "group_group_ko",
+      "n": 563,
+      "scenario": "M8a",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 320,
+      "width": 375,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 562,
-      "scenario": "M7b",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 564,
+      "scenario": "M8a",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 360,
+      "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 565,
       "scenario": "M8a",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 430,
       "covers": [
@@ -6950,9 +6952,9 @@
     {
       "n": 566,
       "scenario": "M8a",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -6964,9 +6966,9 @@
     {
       "n": 567,
       "scenario": "M8a",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 834,
       "covers": [
@@ -6978,9 +6980,9 @@
     {
       "n": 568,
       "scenario": "M8a",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 320,
       "covers": [
@@ -6992,9 +6994,9 @@
     {
       "n": 569,
       "scenario": "M8a",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7006,9 +7008,9 @@
     {
       "n": 570,
       "scenario": "M8a",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7020,9 +7022,9 @@
     {
       "n": 571,
       "scenario": "M8a",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 390,
       "covers": [
@@ -7034,9 +7036,9 @@
     {
       "n": 572,
       "scenario": "M8a",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 430,
       "covers": [
@@ -7048,9 +7050,9 @@
     {
       "n": 573,
       "scenario": "M8a",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 768,
       "covers": [
@@ -7062,37 +7064,35 @@
     {
       "n": 574,
       "scenario": "M8a",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 834,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 575,
       "scenario": "M8a",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 320,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 576,
       "scenario": "M8a",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7103,9 +7103,9 @@
     {
       "n": 577,
       "scenario": "M8a",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7116,7 +7116,7 @@
     {
       "n": 578,
       "scenario": "M8a",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7129,7 +7129,7 @@
     {
       "n": 579,
       "scenario": "M8a",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7142,7 +7142,7 @@
     {
       "n": 580,
       "scenario": "M8a",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7153,37 +7153,39 @@
       "l3Gap": null
     },
     {
-      "n": 581,
-      "scenario": "M8a",
-      "row": "group_group_ko",
+      "n": 583,
+      "scenario": "M8b",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 834,
+      "width": 360,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 582,
-      "scenario": "M8a",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 584,
+      "scenario": "M8b",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 320,
+      "width": 375,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 585,
       "scenario": "M8b",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 390,
       "covers": [
@@ -7195,9 +7197,9 @@
     {
       "n": 586,
       "scenario": "M8b",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -7209,9 +7211,9 @@
     {
       "n": 587,
       "scenario": "M8b",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 768,
       "covers": [
@@ -7223,9 +7225,9 @@
     {
       "n": 588,
       "scenario": "M8b",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 834,
       "covers": [
@@ -7237,9 +7239,9 @@
     {
       "n": 589,
       "scenario": "M8b",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 320,
       "covers": [
@@ -7251,9 +7253,9 @@
     {
       "n": 590,
       "scenario": "M8b",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7265,9 +7267,9 @@
     {
       "n": 591,
       "scenario": "M8b",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7279,9 +7281,9 @@
     {
       "n": 592,
       "scenario": "M8b",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 390,
       "covers": [
@@ -7293,9 +7295,9 @@
     {
       "n": 593,
       "scenario": "M8b",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 430,
       "covers": [
@@ -7307,37 +7309,35 @@
     {
       "n": 594,
       "scenario": "M8b",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 595,
       "scenario": "M8b",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 834,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 596,
       "scenario": "M8b",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -7348,9 +7348,9 @@
     {
       "n": 597,
       "scenario": "M8b",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7361,7 +7361,7 @@
     {
       "n": 598,
       "scenario": "M8b",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7374,7 +7374,7 @@
     {
       "n": 599,
       "scenario": "M8b",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7387,7 +7387,7 @@
     {
       "n": 600,
       "scenario": "M8b",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7398,37 +7398,39 @@
       "l3Gap": null
     },
     {
-      "n": 601,
-      "scenario": "M8b",
-      "row": "group_group_ko",
+      "n": 603,
+      "scenario": "M9a",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 768,
+      "width": 320,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 602,
-      "scenario": "M8b",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 604,
+      "scenario": "M9a",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 834,
+      "width": 360,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 605,
       "scenario": "M9a",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7440,9 +7442,9 @@
     {
       "n": 606,
       "scenario": "M9a",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -7454,9 +7456,9 @@
     {
       "n": 607,
       "scenario": "M9a",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 430,
       "covers": [
@@ -7468,9 +7470,9 @@
     {
       "n": 608,
       "scenario": "M9a",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 768,
       "covers": [
@@ -7482,9 +7484,9 @@
     {
       "n": 609,
       "scenario": "M9a",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 834,
       "covers": [
@@ -7496,9 +7498,9 @@
     {
       "n": 610,
       "scenario": "M9a",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 320,
       "covers": [
@@ -7510,9 +7512,9 @@
     {
       "n": 611,
       "scenario": "M9a",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7524,9 +7526,9 @@
     {
       "n": 612,
       "scenario": "M9a",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7538,9 +7540,9 @@
     {
       "n": 613,
       "scenario": "M9a",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 390,
       "covers": [
@@ -7552,37 +7554,35 @@
     {
       "n": 614,
       "scenario": "M9a",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 615,
       "scenario": "M9a",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 616,
       "scenario": "M9a",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -7593,9 +7593,9 @@
     {
       "n": 617,
       "scenario": "M9a",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -7606,7 +7606,7 @@
     {
       "n": 618,
       "scenario": "M9a",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7619,7 +7619,7 @@
     {
       "n": 619,
       "scenario": "M9a",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7632,7 +7632,7 @@
     {
       "n": 620,
       "scenario": "M9a",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7643,37 +7643,39 @@
       "l3Gap": null
     },
     {
-      "n": 621,
-      "scenario": "M9a",
-      "row": "group_group_ko",
+      "n": 623,
+      "scenario": "M9b",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 430,
+      "width": 834,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 622,
-      "scenario": "M9a",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 624,
+      "scenario": "M9b",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 768,
+      "width": 320,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 625,
       "scenario": "M9b",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7685,9 +7687,9 @@
     {
       "n": 626,
       "scenario": "M9b",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7699,9 +7701,9 @@
     {
       "n": 627,
       "scenario": "M9b",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 390,
       "covers": [
@@ -7713,9 +7715,9 @@
     {
       "n": 628,
       "scenario": "M9b",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 430,
       "covers": [
@@ -7727,9 +7729,9 @@
     {
       "n": 629,
       "scenario": "M9b",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 768,
       "covers": [
@@ -7741,9 +7743,9 @@
     {
       "n": 630,
       "scenario": "M9b",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 834,
       "covers": [
@@ -7755,9 +7757,9 @@
     {
       "n": 631,
       "scenario": "M9b",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 320,
       "covers": [
@@ -7769,9 +7771,9 @@
     {
       "n": 632,
       "scenario": "M9b",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7783,9 +7785,9 @@
     {
       "n": 633,
       "scenario": "M9b",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7797,37 +7799,35 @@
     {
       "n": 634,
       "scenario": "M9b",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 635,
       "scenario": "M9b",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 636,
       "scenario": "M9b",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -7838,9 +7838,9 @@
     {
       "n": 637,
       "scenario": "M9b",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -7851,7 +7851,7 @@
     {
       "n": 638,
       "scenario": "M9b",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7864,7 +7864,7 @@
     {
       "n": 639,
       "scenario": "M9b",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7877,7 +7877,7 @@
     {
       "n": 640,
       "scenario": "M9b",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -7888,37 +7888,39 @@
       "l3Gap": null
     },
     {
-      "n": 641,
-      "scenario": "M9b",
-      "row": "group_group_ko",
+      "n": 643,
+      "scenario": "M10",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 390,
+      "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 642,
-      "scenario": "M9b",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 644,
+      "scenario": "M10",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 430,
+      "width": 834,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 645,
       "scenario": "M10",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 320,
       "covers": [
@@ -7930,9 +7932,9 @@
     {
       "n": 646,
       "scenario": "M10",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -7944,9 +7946,9 @@
     {
       "n": 647,
       "scenario": "M10",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 375,
       "covers": [
@@ -7958,9 +7960,9 @@
     {
       "n": 648,
       "scenario": "M10",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 390,
       "covers": [
@@ -7972,9 +7974,9 @@
     {
       "n": 649,
       "scenario": "M10",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 430,
       "covers": [
@@ -7986,9 +7988,9 @@
     {
       "n": 650,
       "scenario": "M10",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 768,
       "covers": [
@@ -8000,9 +8002,9 @@
     {
       "n": 651,
       "scenario": "M10",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 834,
       "covers": [
@@ -8014,9 +8016,9 @@
     {
       "n": 652,
       "scenario": "M10",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 320,
       "covers": [
@@ -8028,9 +8030,9 @@
     {
       "n": 653,
       "scenario": "M10",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 360,
       "covers": [
@@ -8042,37 +8044,35 @@
     {
       "n": 654,
       "scenario": "M10",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 655,
       "scenario": "M10",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 656,
       "scenario": "M10",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -8083,9 +8083,9 @@
     {
       "n": 657,
       "scenario": "M10",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -8096,7 +8096,7 @@
     {
       "n": 658,
       "scenario": "M10",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8109,7 +8109,7 @@
     {
       "n": 659,
       "scenario": "M10",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8122,7 +8122,7 @@
     {
       "n": 660,
       "scenario": "M10",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8133,37 +8133,39 @@
       "l3Gap": null
     },
     {
-      "n": 661,
-      "scenario": "M10",
-      "row": "group_group_ko",
+      "n": 663,
+      "scenario": "M11",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 375,
+      "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 662,
-      "scenario": "M10",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 664,
+      "scenario": "M11",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 390,
+      "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 665,
       "scenario": "M11",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 834,
       "covers": [
@@ -8175,9 +8177,9 @@
     {
       "n": 666,
       "scenario": "M11",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -8189,9 +8191,9 @@
     {
       "n": 667,
       "scenario": "M11",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 360,
       "covers": [
@@ -8203,9 +8205,9 @@
     {
       "n": 668,
       "scenario": "M11",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 375,
       "covers": [
@@ -8217,9 +8219,9 @@
     {
       "n": 669,
       "scenario": "M11",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 390,
       "covers": [
@@ -8231,9 +8233,9 @@
     {
       "n": 670,
       "scenario": "M11",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 430,
       "covers": [
@@ -8245,9 +8247,9 @@
     {
       "n": 671,
       "scenario": "M11",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 768,
       "covers": [
@@ -8259,9 +8261,9 @@
     {
       "n": 672,
       "scenario": "M11",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 834,
       "covers": [
@@ -8273,9 +8275,9 @@
     {
       "n": 673,
       "scenario": "M11",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 320,
       "covers": [
@@ -8287,37 +8289,35 @@
     {
       "n": 674,
       "scenario": "M11",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 360,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 675,
       "scenario": "M11",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 676,
       "scenario": "M11",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -8328,9 +8328,9 @@
     {
       "n": 677,
       "scenario": "M11",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -8341,7 +8341,7 @@
     {
       "n": 678,
       "scenario": "M11",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8354,7 +8354,7 @@
     {
       "n": 679,
       "scenario": "M11",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8367,7 +8367,7 @@
     {
       "n": 680,
       "scenario": "M11",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8378,37 +8378,39 @@
       "l3Gap": null
     },
     {
-      "n": 681,
-      "scenario": "M11",
-      "row": "group_group_ko",
+      "n": 683,
+      "scenario": "M12a",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 360,
+      "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 682,
-      "scenario": "M11",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 684,
+      "scenario": "M12a",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 375,
+      "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 685,
       "scenario": "M12a",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 768,
       "covers": [
@@ -8420,9 +8422,9 @@
     {
       "n": 686,
       "scenario": "M12a",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 834,
       "covers": [
@@ -8434,9 +8436,9 @@
     {
       "n": 687,
       "scenario": "M12a",
-      "row": "league_ko",
-      "sport": "generic",
-      "preset": "score",
+      "row": "group_stepladder",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 320,
       "covers": [
@@ -8448,9 +8450,9 @@
     {
       "n": 688,
       "scenario": "M12a",
-      "row": "groups_ko",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_playoffs",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 360,
       "covers": [
@@ -8462,35 +8464,33 @@
     {
       "n": 689,
       "scenario": "M12a",
-      "row": "group_stepladder",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 690,
       "scenario": "M12a",
-      "row": "group_playoffs",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "swiss_playoff",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 691,
       "scenario": "M12a",
-      "row": "swiss",
+      "row": "swiss_knockout",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8503,7 +8503,7 @@
     {
       "n": 692,
       "scenario": "M12a",
-      "row": "swiss_playoff",
+      "row": "knockout",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8516,7 +8516,7 @@
     {
       "n": 693,
       "scenario": "M12a",
-      "row": "swiss_knockout",
+      "row": "ko_plate",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8529,7 +8529,7 @@
     {
       "n": 694,
       "scenario": "M12a",
-      "row": "knockout",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8542,7 +8542,7 @@
     {
       "n": 695,
       "scenario": "M12a",
-      "row": "ko_plate",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8555,9 +8555,9 @@
     {
       "n": 696,
       "scenario": "M12a",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 375,
       "covers": [
@@ -8568,9 +8568,9 @@
     {
       "n": 697,
       "scenario": "M12a",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 390,
       "covers": [
@@ -8581,7 +8581,7 @@
     {
       "n": 698,
       "scenario": "M12a",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8594,7 +8594,7 @@
     {
       "n": 699,
       "scenario": "M12a",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8607,7 +8607,7 @@
     {
       "n": 700,
       "scenario": "M12a",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8618,37 +8618,39 @@
       "l3Gap": null
     },
     {
-      "n": 701,
-      "scenario": "M12a",
-      "row": "group_group_ko",
+      "n": 703,
+      "scenario": "M12b",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 320,
+      "width": 375,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 702,
-      "scenario": "M12a",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 704,
+      "scenario": "M12b",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 360,
+      "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 705,
       "scenario": "M12b",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 430,
       "covers": [
@@ -8660,9 +8662,9 @@
     {
       "n": 706,
       "scenario": "M12b",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 768,
       "covers": [
@@ -8674,9 +8676,9 @@
     {
       "n": 707,
       "scenario": "M12b",
-      "row": "league_ko",
-      "sport": "generic",
-      "preset": "score",
+      "row": "group_stepladder",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 834,
       "covers": [
@@ -8688,9 +8690,9 @@
     {
       "n": 708,
       "scenario": "M12b",
-      "row": "groups_ko",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_playoffs",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 320,
       "covers": [
@@ -8702,35 +8704,33 @@
     {
       "n": 709,
       "scenario": "M12b",
-      "row": "group_stepladder",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 360,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 710,
       "scenario": "M12b",
-      "row": "group_playoffs",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "swiss_playoff",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 711,
       "scenario": "M12b",
-      "row": "swiss",
+      "row": "swiss_knockout",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8743,7 +8743,7 @@
     {
       "n": 712,
       "scenario": "M12b",
-      "row": "swiss_playoff",
+      "row": "knockout",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8756,7 +8756,7 @@
     {
       "n": 713,
       "scenario": "M12b",
-      "row": "swiss_knockout",
+      "row": "ko_plate",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8769,7 +8769,7 @@
     {
       "n": 714,
       "scenario": "M12b",
-      "row": "knockout",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8782,7 +8782,7 @@
     {
       "n": 715,
       "scenario": "M12b",
-      "row": "ko_plate",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8795,9 +8795,9 @@
     {
       "n": 716,
       "scenario": "M12b",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 360,
       "covers": [
@@ -8808,9 +8808,9 @@
     {
       "n": 717,
       "scenario": "M12b",
-      "row": "double_elim",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 375,
       "covers": [
@@ -8821,7 +8821,7 @@
     {
       "n": 718,
       "scenario": "M12b",
-      "row": "americano",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8834,7 +8834,7 @@
     {
       "n": 719,
       "scenario": "M12b",
-      "row": "mexicano",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8847,7 +8847,7 @@
     {
       "n": 720,
       "scenario": "M12b",
-      "row": "ladder",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -8858,26 +8858,27 @@
       "l3Gap": null
     },
     {
-      "n": 721,
-      "scenario": "M12b",
-      "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 723,
+      "scenario": "M12c",
+      "row": "league",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 834,
+      "width": 360,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
-      "n": 722,
-      "scenario": "M12b",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "n": 724,
+      "scenario": "M12c",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
-      "width": 320,
+      "width": 375,
       "covers": [
         "row"
       ],
@@ -8886,21 +8887,20 @@
     {
       "n": 725,
       "scenario": "M12c",
-      "row": "league",
+      "row": "league_ko",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 726,
       "scenario": "M12c",
-      "row": "group_only",
+      "row": "groups_ko",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -8913,7 +8913,7 @@
     {
       "n": 727,
       "scenario": "M12c",
-      "row": "league_ko",
+      "row": "group_stepladder",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -8926,7 +8926,7 @@
     {
       "n": 728,
       "scenario": "M12c",
-      "row": "groups_ko",
+      "row": "group_playoffs",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -8939,7 +8939,7 @@
     {
       "n": 729,
       "scenario": "M12c",
-      "row": "group_stepladder",
+      "row": "swiss",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -8952,7 +8952,7 @@
     {
       "n": 730,
       "scenario": "M12c",
-      "row": "group_playoffs",
+      "row": "swiss_playoff",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -8965,7 +8965,7 @@
     {
       "n": 731,
       "scenario": "M12c",
-      "row": "swiss",
+      "row": "swiss_knockout",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -8978,7 +8978,7 @@
     {
       "n": 732,
       "scenario": "M12c",
-      "row": "swiss_playoff",
+      "row": "knockout",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -8991,7 +8991,7 @@
     {
       "n": 733,
       "scenario": "M12c",
-      "row": "swiss_knockout",
+      "row": "ko_plate",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -9004,7 +9004,7 @@
     {
       "n": 734,
       "scenario": "M12c",
-      "row": "knockout",
+      "row": "qualifying_main",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -9017,7 +9017,7 @@
     {
       "n": 735,
       "scenario": "M12c",
-      "row": "ko_plate",
+      "row": "double_elim",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -9030,7 +9030,7 @@
     {
       "n": 736,
       "scenario": "M12c",
-      "row": "qualifying_main",
+      "row": "ladder",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -9043,7 +9043,7 @@
     {
       "n": 737,
       "scenario": "M12c",
-      "row": "double_elim",
+      "row": "group_group_ko",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -9056,7 +9056,7 @@
     {
       "n": 738,
       "scenario": "M12c",
-      "row": "americano",
+      "row": "knockout_third_place",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
@@ -9067,63 +9067,67 @@
       "l3Gap": null
     },
     {
-      "n": 739,
-      "scenario": "M12c",
-      "row": "mexicano",
-      "sport": "cricket",
-      "preset": "t20",
-      "bound": null,
-      "width": 390,
-      "covers": [
-        "row"
-      ],
-      "l3Gap": null
-    },
-    {
-      "n": 740,
-      "scenario": "M12c",
-      "row": "ladder",
-      "sport": "cricket",
-      "preset": "t20",
-      "bound": null,
-      "width": 430,
-      "covers": [
-        "row"
-      ],
-      "l3Gap": null
-    },
-    {
       "n": 741,
-      "scenario": "M12c",
-      "row": "group_group_ko",
-      "sport": "cricket",
-      "preset": "t20",
+      "scenario": "F1",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 742,
-      "scenario": "M12c",
-      "row": "knockout_third_place",
+      "scenario": "F1",
+      "row": "group_only",
       "sport": "cricket",
       "preset": "t20",
       "bound": null,
       "width": 834,
       "covers": [
-        "row"
+        "row",
+        "sport"
+      ],
+      "l3Gap": null
+    },
+    {
+      "n": 743,
+      "scenario": "F1",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
+      "bound": null,
+      "width": 320,
+      "covers": [
+        "row",
+        "sport"
+      ],
+      "l3Gap": null
+    },
+    {
+      "n": 744,
+      "scenario": "F1",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
+      "bound": null,
+      "width": 360,
+      "covers": [
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 745,
       "scenario": "F1",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 375,
       "covers": [
@@ -9135,9 +9139,9 @@
     {
       "n": 746,
       "scenario": "F1",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 390,
       "covers": [
@@ -9149,9 +9153,9 @@
     {
       "n": 747,
       "scenario": "F1",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 430,
       "covers": [
@@ -9163,9 +9167,9 @@
     {
       "n": 748,
       "scenario": "F1",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 768,
       "covers": [
@@ -9177,9 +9181,9 @@
     {
       "n": 749,
       "scenario": "F1",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 834,
       "covers": [
@@ -9191,9 +9195,9 @@
     {
       "n": 750,
       "scenario": "F1",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 320,
       "covers": [
@@ -9205,9 +9209,9 @@
     {
       "n": 751,
       "scenario": "F1",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 360,
       "covers": [
@@ -9219,63 +9223,59 @@
     {
       "n": 752,
       "scenario": "F1",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 753,
       "scenario": "F1",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 754,
       "scenario": "F1",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 755,
       "scenario": "F1",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 756,
       "scenario": "F1",
-      "row": "qualifying_main",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -9288,7 +9288,7 @@
     {
       "n": 757,
       "scenario": "F1",
-      "row": "double_elim",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -9301,7 +9301,7 @@
     {
       "n": 758,
       "scenario": "F1",
-      "row": "americano",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -9312,63 +9312,67 @@
       "l3Gap": null
     },
     {
-      "n": 759,
-      "scenario": "F1",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": null,
-      "width": 375,
-      "covers": [
-        "row"
-      ],
-      "l3Gap": null
-    },
-    {
       "n": 760,
-      "scenario": "F1",
-      "row": "ladder",
+      "scenario": "F2",
+      "row": "league",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
       "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 761,
-      "scenario": "F1",
-      "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "scenario": "F2",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 762,
-      "scenario": "F1",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "scenario": "F2",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
+      ],
+      "l3Gap": null
+    },
+    {
+      "n": 763,
+      "scenario": "F2",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
+      "bound": null,
+      "width": 834,
+      "covers": [
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 764,
       "scenario": "F2",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 320,
       "covers": [
@@ -9380,9 +9384,9 @@
     {
       "n": 765,
       "scenario": "F2",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 360,
       "covers": [
@@ -9394,9 +9398,9 @@
     {
       "n": 766,
       "scenario": "F2",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 375,
       "covers": [
@@ -9408,9 +9412,9 @@
     {
       "n": 767,
       "scenario": "F2",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 390,
       "covers": [
@@ -9422,9 +9426,9 @@
     {
       "n": 768,
       "scenario": "F2",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 430,
       "covers": [
@@ -9436,9 +9440,9 @@
     {
       "n": 769,
       "scenario": "F2",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 768,
       "covers": [
@@ -9450,9 +9454,9 @@
     {
       "n": 770,
       "scenario": "F2",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 834,
       "covers": [
@@ -9464,63 +9468,59 @@
     {
       "n": 771,
       "scenario": "F2",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "qualifying_main",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 320,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 772,
       "scenario": "F2",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "double_elim",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 360,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 773,
       "scenario": "F2",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 774,
       "scenario": "F2",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 775,
       "scenario": "F2",
-      "row": "qualifying_main",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -9533,7 +9533,7 @@
     {
       "n": 776,
       "scenario": "F2",
-      "row": "double_elim",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -9546,7 +9546,7 @@
     {
       "n": 777,
       "scenario": "F2",
-      "row": "americano",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -9557,63 +9557,67 @@
       "l3Gap": null
     },
     {
-      "n": 778,
-      "scenario": "F2",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": null,
-      "width": 320,
-      "covers": [
-        "row"
-      ],
-      "l3Gap": null
-    },
-    {
-      "n": 779,
-      "scenario": "F2",
-      "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": null,
-      "width": 360,
-      "covers": [
-        "row"
-      ],
-      "l3Gap": null
-    },
-    {
       "n": 780,
-      "scenario": "F2",
-      "row": "group_group_ko",
+      "scenario": "F3",
+      "row": "league_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 781,
-      "scenario": "F2",
-      "row": "knockout_third_place",
-      "sport": "football",
-      "preset": "11-a-side",
+      "scenario": "F3",
+      "row": "groups_ko",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
+      ],
+      "l3Gap": null
+    },
+    {
+      "n": 782,
+      "scenario": "F3",
+      "row": "swiss_knockout",
+      "sport": "boardgame",
+      "preset": "blitz",
+      "bound": null,
+      "width": 430,
+      "covers": [
+        "row",
+        "sport"
+      ],
+      "l3Gap": null
+    },
+    {
+      "n": 783,
+      "scenario": "F3",
+      "row": "knockout",
+      "sport": "carrom",
+      "preset": "club-29",
+      "bound": null,
+      "width": 768,
+      "covers": [
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 784,
       "scenario": "F3",
-      "row": "league_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "ko_plate",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 834,
       "covers": [
@@ -9625,9 +9629,9 @@
     {
       "n": 785,
       "scenario": "F3",
-      "row": "groups_ko",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "qualifying_main",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 320,
       "covers": [
@@ -9639,9 +9643,9 @@
     {
       "n": 786,
       "scenario": "F3",
-      "row": "swiss_knockout",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "double_elim",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 360,
       "covers": [
@@ -9653,9 +9657,9 @@
     {
       "n": 787,
       "scenario": "F3",
-      "row": "knockout",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_group_ko",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 375,
       "covers": [
@@ -9667,9 +9671,9 @@
     {
       "n": 788,
       "scenario": "F3",
-      "row": "ko_plate",
-      "sport": "generic",
-      "preset": "score",
+      "row": "knockout_third_place",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 390,
       "covers": [
@@ -9681,13 +9685,12 @@
     {
       "n": 789,
       "scenario": "F3",
-      "row": "qualifying_main",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "league_ko",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
         "sport"
       ],
       "l3Gap": null
@@ -9695,23 +9698,22 @@
     {
       "n": 790,
       "scenario": "F3",
-      "row": "double_elim",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "league_ko",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
         "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 791,
-      "scenario": "F3",
-      "row": "group_group_ko",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "scenario": "F4",
+      "row": "group_only",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 834,
       "covers": [
@@ -9722,10 +9724,10 @@
     },
     {
       "n": 792,
-      "scenario": "F3",
-      "row": "knockout_third_place",
-      "sport": "tennis",
-      "preset": "tour",
+      "scenario": "F4",
+      "row": "groups_ko",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 320,
       "covers": [
@@ -9736,23 +9738,24 @@
     },
     {
       "n": 793,
-      "scenario": "F3",
-      "row": "league_ko",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "scenario": "F4",
+      "row": "group_group_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 360,
       "covers": [
+        "row",
         "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 794,
-      "scenario": "F3",
-      "row": "league_ko",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "scenario": "F4",
+      "row": "group_only",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -9764,12 +9767,11 @@
       "n": 795,
       "scenario": "F4",
       "row": "group_only",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
         "sport"
       ],
       "l3Gap": null
@@ -9777,13 +9779,12 @@
     {
       "n": 796,
       "scenario": "F4",
-      "row": "groups_ko",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "group_only",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
         "sport"
       ],
       "l3Gap": null
@@ -9791,13 +9792,12 @@
     {
       "n": 797,
       "scenario": "F4",
-      "row": "group_group_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_only",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
         "sport"
       ],
       "l3Gap": null
@@ -9806,8 +9806,8 @@
       "n": 798,
       "scenario": "F4",
       "row": "group_only",
-      "sport": "carrom",
-      "preset": "club-29",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 834,
       "covers": [
@@ -9819,8 +9819,8 @@
       "n": 799,
       "scenario": "F4",
       "row": "group_only",
-      "sport": "generic",
-      "preset": "score",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 320,
       "covers": [
@@ -9832,8 +9832,8 @@
       "n": 800,
       "scenario": "F4",
       "row": "group_only",
-      "sport": "volleyball",
-      "preset": "beach",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 360,
       "covers": [
@@ -9845,8 +9845,8 @@
       "n": 801,
       "scenario": "F4",
       "row": "group_only",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 375,
       "covers": [
@@ -9856,52 +9856,56 @@
     },
     {
       "n": 802,
-      "scenario": "F4",
-      "row": "group_only",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "scenario": "F5a",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 390,
       "covers": [
+        "row",
         "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 803,
-      "scenario": "F4",
+      "scenario": "F5a",
       "row": "group_only",
-      "sport": "tennis",
-      "preset": "tour",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 430,
       "covers": [
+        "row",
         "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 804,
-      "scenario": "F4",
-      "row": "group_only",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "scenario": "F5a",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 768,
       "covers": [
+        "row",
         "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 805,
-      "scenario": "F4",
-      "row": "group_only",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "scenario": "F5a",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
+        "row",
         "sport"
       ],
       "l3Gap": null
@@ -9909,9 +9913,9 @@
     {
       "n": 806,
       "scenario": "F5a",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 320,
       "covers": [
@@ -9923,9 +9927,9 @@
     {
       "n": 807,
       "scenario": "F5a",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 360,
       "covers": [
@@ -9937,9 +9941,9 @@
     {
       "n": 808,
       "scenario": "F5a",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 375,
       "covers": [
@@ -9951,9 +9955,9 @@
     {
       "n": 809,
       "scenario": "F5a",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 390,
       "covers": [
@@ -9965,9 +9969,9 @@
     {
       "n": 810,
       "scenario": "F5a",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 430,
       "covers": [
@@ -9979,37 +9983,35 @@
     {
       "n": 811,
       "scenario": "F5a",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 812,
       "scenario": "F5a",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 813,
       "scenario": "F5a",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "group_group_ko",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 320,
       "covers": [
@@ -10021,23 +10023,22 @@
     {
       "n": 814,
       "scenario": "F5a",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "league",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 360,
       "covers": [
-        "row",
         "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 815,
-      "scenario": "F5a",
-      "row": "americano",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "scenario": "F5b",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
@@ -10048,10 +10049,10 @@
     },
     {
       "n": 816,
-      "scenario": "F5a",
-      "row": "mexicano",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "scenario": "F5b",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 390,
       "covers": [
@@ -10062,23 +10063,24 @@
     },
     {
       "n": 817,
-      "scenario": "F5a",
-      "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "scenario": "F5b",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 818,
       "scenario": "F5b",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -10090,9 +10092,9 @@
     {
       "n": 819,
       "scenario": "F5b",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 834,
       "covers": [
@@ -10104,9 +10106,9 @@
     {
       "n": 820,
       "scenario": "F5b",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 320,
       "covers": [
@@ -10118,9 +10120,9 @@
     {
       "n": 821,
       "scenario": "F5b",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 360,
       "covers": [
@@ -10132,9 +10134,9 @@
     {
       "n": 822,
       "scenario": "F5b",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 375,
       "covers": [
@@ -10146,9 +10148,9 @@
     {
       "n": 823,
       "scenario": "F5b",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 390,
       "covers": [
@@ -10160,37 +10162,35 @@
     {
       "n": 824,
       "scenario": "F5b",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 825,
       "scenario": "F5b",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 826,
       "scenario": "F5b",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "group_group_ko",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 834,
       "covers": [
@@ -10202,23 +10202,22 @@
     {
       "n": 827,
       "scenario": "F5b",
-      "row": "americano",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "league",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 320,
       "covers": [
-        "row",
         "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 828,
-      "scenario": "F5b",
-      "row": "mexicano",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "scenario": "F6",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 360,
       "covers": [
@@ -10229,23 +10228,24 @@
     },
     {
       "n": 829,
-      "scenario": "F5b",
-      "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "scenario": "F6",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 375,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 830,
       "scenario": "F6",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 390,
       "covers": [
@@ -10257,9 +10257,9 @@
     {
       "n": 831,
       "scenario": "F6",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -10271,9 +10271,9 @@
     {
       "n": 832,
       "scenario": "F6",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 768,
       "covers": [
@@ -10285,9 +10285,9 @@
     {
       "n": 833,
       "scenario": "F6",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 834,
       "covers": [
@@ -10299,9 +10299,9 @@
     {
       "n": 834,
       "scenario": "F6",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 320,
       "covers": [
@@ -10313,9 +10313,9 @@
     {
       "n": 835,
       "scenario": "F6",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 360,
       "covers": [
@@ -10327,9 +10327,9 @@
     {
       "n": 836,
       "scenario": "F6",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 375,
       "covers": [
@@ -10341,35 +10341,33 @@
     {
       "n": 837,
       "scenario": "F6",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 838,
       "scenario": "F6",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 839,
       "scenario": "F6",
-      "row": "americano",
+      "row": "group_group_ko",
       "sport": "icehockey",
       "preset": "iihf",
       "bound": null,
@@ -10383,11 +10381,24 @@
     {
       "n": 840,
       "scenario": "F6",
-      "row": "mexicano",
+      "row": "league",
       "sport": "hockey",
       "preset": "fih-outdoor",
       "bound": null,
       "width": 834,
+      "covers": [
+        "sport"
+      ],
+      "l3Gap": null
+    },
+    {
+      "n": 841,
+      "scenario": "F7",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
+      "bound": null,
+      "width": 320,
       "covers": [
         "row",
         "sport"
@@ -10395,24 +10406,11 @@
       "l3Gap": null
     },
     {
-      "n": 841,
-      "scenario": "F6",
-      "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": null,
-      "width": 320,
-      "covers": [
-        "row"
-      ],
-      "l3Gap": null
-    },
-    {
       "n": 842,
       "scenario": "F7",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 360,
       "covers": [
@@ -10424,9 +10422,9 @@
     {
       "n": 843,
       "scenario": "F7",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 375,
       "covers": [
@@ -10438,9 +10436,9 @@
     {
       "n": 844,
       "scenario": "F7",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -10452,9 +10450,9 @@
     {
       "n": 845,
       "scenario": "F7",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 430,
       "covers": [
@@ -10466,9 +10464,9 @@
     {
       "n": 846,
       "scenario": "F7",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 768,
       "covers": [
@@ -10480,9 +10478,9 @@
     {
       "n": 847,
       "scenario": "F7",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 834,
       "covers": [
@@ -10494,9 +10492,9 @@
     {
       "n": 848,
       "scenario": "F7",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 320,
       "covers": [
@@ -10508,9 +10506,9 @@
     {
       "n": 849,
       "scenario": "F7",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 360,
       "covers": [
@@ -10522,37 +10520,35 @@
     {
       "n": 850,
       "scenario": "F7",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 851,
       "scenario": "F7",
-      "row": "americano",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 852,
       "scenario": "F7",
-      "row": "mexicano",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "group_group_ko",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 430,
       "covers": [
@@ -10564,13 +10560,13 @@
     {
       "n": 853,
       "scenario": "F7",
-      "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "league",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 768,
       "covers": [
-        "row"
+        "sport"
       ],
       "l3Gap": null
     },
@@ -10951,8 +10947,8 @@
       "n": 883,
       "scenario": "D1",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -10964,8 +10960,8 @@
       "n": 884,
       "scenario": "D1",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -11196,8 +11192,8 @@
       "n": 903,
       "scenario": "D2",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -11209,8 +11205,8 @@
       "n": 904,
       "scenario": "D2",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -11441,8 +11437,8 @@
       "n": 923,
       "scenario": "D3",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -11454,8 +11450,8 @@
       "n": 924,
       "scenario": "D3",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -11686,8 +11682,8 @@
       "n": 943,
       "scenario": "D4a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -11699,8 +11695,8 @@
       "n": 944,
       "scenario": "D4a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -11931,8 +11927,8 @@
       "n": 963,
       "scenario": "D4b",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -11944,8 +11940,8 @@
       "n": 964,
       "scenario": "D4b",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -12176,8 +12172,8 @@
       "n": 983,
       "scenario": "D5a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -12189,8 +12185,8 @@
       "n": 984,
       "scenario": "D5a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -12421,8 +12417,8 @@
       "n": 1003,
       "scenario": "D5b",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -12434,8 +12430,8 @@
       "n": 1004,
       "scenario": "D5b",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -12666,8 +12662,8 @@
       "n": 1023,
       "scenario": "D6",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -12679,8 +12675,8 @@
       "n": 1024,
       "scenario": "D6",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -12911,8 +12907,8 @@
       "n": 1043,
       "scenario": "D7",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -12924,8 +12920,8 @@
       "n": 1044,
       "scenario": "D7",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -13156,8 +13152,8 @@
       "n": 1063,
       "scenario": "P1",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -13169,8 +13165,8 @@
       "n": 1064,
       "scenario": "P1",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -13551,8 +13547,8 @@
       "n": 1094,
       "scenario": "P3",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -13564,8 +13560,8 @@
       "n": 1095,
       "scenario": "P3",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -13796,8 +13792,8 @@
       "n": 1114,
       "scenario": "P4",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -13809,8 +13805,8 @@
       "n": 1115,
       "scenario": "P4",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -14041,8 +14037,8 @@
       "n": 1134,
       "scenario": "P5a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -14054,8 +14050,8 @@
       "n": 1135,
       "scenario": "P5a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -14425,8 +14421,8 @@
       "n": 1165,
       "scenario": "P6",
       "row": "americano",
-      "sport": "volleyball",
-      "preset": "beach",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 375,
       "covers": [
@@ -14438,8 +14434,8 @@
       "n": 1166,
       "scenario": "P6",
       "row": "mexicano",
-      "sport": "volleyball",
-      "preset": "beach",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 390,
       "covers": [
@@ -14616,13 +14612,12 @@
       "n": 1181,
       "scenario": "P7",
       "row": "americano",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -14630,13 +14625,12 @@
       "n": 1182,
       "scenario": "P7",
       "row": "mexicano",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -14644,12 +14638,13 @@
       "n": 1183,
       "scenario": "P7",
       "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 834,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
@@ -14657,12 +14652,13 @@
       "n": 1184,
       "scenario": "P7",
       "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 320,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
@@ -16050,8 +16046,8 @@
       "n": 1289,
       "scenario": "X1a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -16063,8 +16059,8 @@
       "n": 1290,
       "scenario": "X1a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -16295,8 +16291,8 @@
       "n": 1309,
       "scenario": "X1b",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -16308,8 +16304,8 @@
       "n": 1310,
       "scenario": "X1b",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -16486,13 +16482,12 @@
       "n": 1325,
       "scenario": "X2",
       "row": "americano",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -16500,13 +16495,12 @@
       "n": 1326,
       "scenario": "X2",
       "row": "mexicano",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -16514,12 +16508,13 @@
       "n": 1327,
       "scenario": "X2",
       "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
@@ -16527,12 +16522,13 @@
       "n": 1328,
       "scenario": "X2",
       "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
@@ -16720,8 +16716,8 @@
       "n": 1342,
       "scenario": "X3",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -16733,8 +16729,8 @@
       "n": 1343,
       "scenario": "X3",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -16965,8 +16961,8 @@
       "n": 1362,
       "scenario": "X4a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -16978,8 +16974,8 @@
       "n": 1363,
       "scenario": "X4a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -17210,8 +17206,8 @@
       "n": 1382,
       "scenario": "X4b",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -17223,8 +17219,8 @@
       "n": 1383,
       "scenario": "X4b",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -17455,8 +17451,8 @@
       "n": 1402,
       "scenario": "X4c",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -17468,8 +17464,8 @@
       "n": 1403,
       "scenario": "X4c",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -17700,8 +17696,8 @@
       "n": 1422,
       "scenario": "C1",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -17713,8 +17709,8 @@
       "n": 1423,
       "scenario": "C1",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -17945,8 +17941,8 @@
       "n": 1442,
       "scenario": "C2",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -17958,8 +17954,8 @@
       "n": 1443,
       "scenario": "C2",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -18190,8 +18186,8 @@
       "n": 1462,
       "scenario": "C3a",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -18203,8 +18199,8 @@
       "n": 1463,
       "scenario": "C3a",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -18435,8 +18431,8 @@
       "n": 1482,
       "scenario": "C3b",
       "row": "americano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -18448,8 +18444,8 @@
       "n": 1483,
       "scenario": "C3b",
       "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -18626,13 +18622,12 @@
       "n": 1498,
       "scenario": "C4",
       "row": "americano",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -18640,13 +18635,12 @@
       "n": 1499,
       "scenario": "C4",
       "row": "mexicano",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -18654,12 +18648,13 @@
       "n": 1500,
       "scenario": "C4",
       "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 360,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
@@ -18667,12 +18662,13 @@
       "n": 1501,
       "scenario": "C4",
       "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 375,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
@@ -18806,13 +18802,12 @@
       "n": 1511,
       "scenario": "C5",
       "row": "americano",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -18820,13 +18815,12 @@
       "n": 1512,
       "scenario": "C5",
       "row": "mexicano",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
@@ -18834,23 +18828,10 @@
       "n": 1513,
       "scenario": "C5",
       "row": "group_group_ko",
-      "sport": "football",
-      "preset": "11-a-side",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 320,
-      "covers": [
-        "row"
-      ],
-      "l3Gap": null
-    },
-    {
-      "n": 1514,
-      "scenario": "C6a",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": null,
-      "width": 360,
       "covers": [
         "row",
         "sport"
@@ -18858,11 +18839,24 @@
       "l3Gap": null
     },
     {
+      "n": 1514,
+      "scenario": "C5",
+      "row": "league",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
+      "bound": null,
+      "width": 360,
+      "covers": [
+        "sport"
+      ],
+      "l3Gap": null
+    },
+    {
       "n": 1515,
       "scenario": "C6a",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 375,
       "covers": [
@@ -18874,9 +18868,9 @@
     {
       "n": 1516,
       "scenario": "C6a",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 390,
       "covers": [
@@ -18888,9 +18882,9 @@
     {
       "n": 1517,
       "scenario": "C6a",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 430,
       "covers": [
@@ -18902,9 +18896,9 @@
     {
       "n": 1518,
       "scenario": "C6a",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -18916,9 +18910,9 @@
     {
       "n": 1519,
       "scenario": "C6a",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 834,
       "covers": [
@@ -18930,9 +18924,9 @@
     {
       "n": 1520,
       "scenario": "C6a",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 320,
       "covers": [
@@ -18944,9 +18938,9 @@
     {
       "n": 1521,
       "scenario": "C6a",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 360,
       "covers": [
@@ -18958,9 +18952,9 @@
     {
       "n": 1522,
       "scenario": "C6a",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 375,
       "covers": [
@@ -18972,9 +18966,9 @@
     {
       "n": 1523,
       "scenario": "C6a",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 390,
       "covers": [
@@ -18986,9 +18980,9 @@
     {
       "n": 1524,
       "scenario": "C6a",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 430,
       "covers": [
@@ -19000,20 +18994,21 @@
     {
       "n": 1525,
       "scenario": "C6a",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 768,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 1526,
       "scenario": "C6a",
-      "row": "double_elim",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19026,7 +19021,7 @@
     {
       "n": 1527,
       "scenario": "C6a",
-      "row": "americano",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19039,9 +19034,9 @@
     {
       "n": 1528,
       "scenario": "C6a",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19052,9 +19047,9 @@
     {
       "n": 1529,
       "scenario": "C6a",
-      "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -19065,7 +19060,7 @@
     {
       "n": 1530,
       "scenario": "C6a",
-      "row": "group_group_ko",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19078,7 +19073,7 @@
     {
       "n": 1531,
       "scenario": "C6a",
-      "row": "knockout_third_place",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19089,25 +19084,24 @@
       "l3Gap": null
     },
     {
-      "n": 1534,
-      "scenario": "C6b",
-      "row": "league",
+      "n": 1532,
+      "scenario": "C6a",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 320,
+      "width": 768,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 1535,
       "scenario": "C6b",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19119,9 +19113,9 @@
     {
       "n": 1536,
       "scenario": "C6b",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 375,
       "covers": [
@@ -19133,9 +19127,9 @@
     {
       "n": 1537,
       "scenario": "C6b",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 390,
       "covers": [
@@ -19147,9 +19141,9 @@
     {
       "n": 1538,
       "scenario": "C6b",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -19161,9 +19155,9 @@
     {
       "n": 1539,
       "scenario": "C6b",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 768,
       "covers": [
@@ -19175,9 +19169,9 @@
     {
       "n": 1540,
       "scenario": "C6b",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 834,
       "covers": [
@@ -19189,9 +19183,9 @@
     {
       "n": 1541,
       "scenario": "C6b",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 320,
       "covers": [
@@ -19203,9 +19197,9 @@
     {
       "n": 1542,
       "scenario": "C6b",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19217,9 +19211,9 @@
     {
       "n": 1543,
       "scenario": "C6b",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 375,
       "covers": [
@@ -19231,9 +19225,9 @@
     {
       "n": 1544,
       "scenario": "C6b",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 390,
       "covers": [
@@ -19245,20 +19239,21 @@
     {
       "n": 1545,
       "scenario": "C6b",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 430,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 1546,
       "scenario": "C6b",
-      "row": "double_elim",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19271,7 +19266,7 @@
     {
       "n": 1547,
       "scenario": "C6b",
-      "row": "americano",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19284,9 +19279,9 @@
     {
       "n": 1548,
       "scenario": "C6b",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -19297,9 +19292,9 @@
     {
       "n": 1549,
       "scenario": "C6b",
-      "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19310,7 +19305,7 @@
     {
       "n": 1550,
       "scenario": "C6b",
-      "row": "group_group_ko",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19323,7 +19318,7 @@
     {
       "n": 1551,
       "scenario": "C6b",
-      "row": "knockout_third_place",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19334,25 +19329,24 @@
       "l3Gap": null
     },
     {
-      "n": 1554,
-      "scenario": "C7",
-      "row": "league",
+      "n": 1552,
+      "scenario": "C6b",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 834,
+      "width": 430,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 1555,
       "scenario": "C7",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 320,
       "covers": [
@@ -19364,9 +19358,9 @@
     {
       "n": 1556,
       "scenario": "C7",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19378,9 +19372,9 @@
     {
       "n": 1557,
       "scenario": "C7",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 375,
       "covers": [
@@ -19392,9 +19386,9 @@
     {
       "n": 1558,
       "scenario": "C7",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -19406,9 +19400,9 @@
     {
       "n": 1559,
       "scenario": "C7",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 430,
       "covers": [
@@ -19420,9 +19414,9 @@
     {
       "n": 1560,
       "scenario": "C7",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 768,
       "covers": [
@@ -19434,9 +19428,9 @@
     {
       "n": 1561,
       "scenario": "C7",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 834,
       "covers": [
@@ -19448,9 +19442,9 @@
     {
       "n": 1562,
       "scenario": "C7",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 320,
       "covers": [
@@ -19462,9 +19456,9 @@
     {
       "n": 1563,
       "scenario": "C7",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19476,9 +19470,9 @@
     {
       "n": 1564,
       "scenario": "C7",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 375,
       "covers": [
@@ -19490,20 +19484,21 @@
     {
       "n": 1565,
       "scenario": "C7",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 390,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 1566,
       "scenario": "C7",
-      "row": "double_elim",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19516,7 +19511,7 @@
     {
       "n": 1567,
       "scenario": "C7",
-      "row": "americano",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19529,9 +19524,9 @@
     {
       "n": 1568,
       "scenario": "C7",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -19542,9 +19537,9 @@
     {
       "n": 1569,
       "scenario": "C7",
-      "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -19555,7 +19550,7 @@
     {
       "n": 1570,
       "scenario": "C7",
-      "row": "group_group_ko",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19568,7 +19563,7 @@
     {
       "n": 1571,
       "scenario": "C7",
-      "row": "knockout_third_place",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19579,25 +19574,24 @@
       "l3Gap": null
     },
     {
-      "n": 1574,
-      "scenario": "E1",
-      "row": "league",
+      "n": 1572,
+      "scenario": "C7",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 768,
+      "width": 390,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 1575,
       "scenario": "E1",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 834,
       "covers": [
@@ -19609,9 +19603,9 @@
     {
       "n": 1576,
       "scenario": "E1",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 320,
       "covers": [
@@ -19623,9 +19617,9 @@
     {
       "n": 1577,
       "scenario": "E1",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19637,9 +19631,9 @@
     {
       "n": 1578,
       "scenario": "E1",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -19651,9 +19645,9 @@
     {
       "n": 1579,
       "scenario": "E1",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 390,
       "covers": [
@@ -19665,9 +19659,9 @@
     {
       "n": 1580,
       "scenario": "E1",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 430,
       "covers": [
@@ -19679,9 +19673,9 @@
     {
       "n": 1581,
       "scenario": "E1",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 768,
       "covers": [
@@ -19693,9 +19687,9 @@
     {
       "n": 1582,
       "scenario": "E1",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 834,
       "covers": [
@@ -19707,9 +19701,9 @@
     {
       "n": 1583,
       "scenario": "E1",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 320,
       "covers": [
@@ -19721,9 +19715,9 @@
     {
       "n": 1584,
       "scenario": "E1",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 360,
       "covers": [
@@ -19735,20 +19729,21 @@
     {
       "n": 1585,
       "scenario": "E1",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 375,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 1586,
       "scenario": "E1",
-      "row": "double_elim",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19761,7 +19756,7 @@
     {
       "n": 1587,
       "scenario": "E1",
-      "row": "americano",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19774,9 +19769,9 @@
     {
       "n": 1588,
       "scenario": "E1",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 768,
       "covers": [
@@ -19787,9 +19782,9 @@
     {
       "n": 1589,
       "scenario": "E1",
-      "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -19800,7 +19795,7 @@
     {
       "n": 1590,
       "scenario": "E1",
-      "row": "group_group_ko",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19813,7 +19808,7 @@
     {
       "n": 1591,
       "scenario": "E1",
-      "row": "knockout_third_place",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -19824,26 +19819,25 @@
       "l3Gap": null
     },
     {
-      "n": 1594,
-      "scenario": "E3",
-      "row": "league",
-      "sport": "volleyball",
-      "preset": "beach",
-      "bound": "volleyball#001",
-      "width": 430,
+      "n": 1592,
+      "scenario": "E1",
+      "row": "knockout_third_place",
+      "sport": "football",
+      "preset": "11-a-side",
+      "bound": null,
+      "width": 375,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 1595,
       "scenario": "E3",
-      "row": "group_only",
-      "sport": "badminton",
-      "preset": "bwf",
-      "bound": "badminton#001",
+      "row": "league",
+      "sport": "volleyball",
+      "preset": "beach",
+      "bound": "volleyball#001",
       "width": 768,
       "covers": [
         "row",
@@ -19854,10 +19848,10 @@
     {
       "n": 1596,
       "scenario": "E3",
-      "row": "league_ko",
-      "sport": "tabletennis",
-      "preset": "bo5",
-      "bound": "tabletennis#001",
+      "row": "group_only",
+      "sport": "badminton",
+      "preset": "bwf",
+      "bound": "badminton#001",
       "width": 834,
       "covers": [
         "row",
@@ -19868,20 +19862,21 @@
     {
       "n": 1597,
       "scenario": "E3",
-      "row": "groups_ko",
-      "sport": "volleyball",
-      "preset": "beach",
-      "bound": "volleyball#001",
+      "row": "league_ko",
+      "sport": "tabletennis",
+      "preset": "bo5",
+      "bound": "tabletennis#001",
       "width": 320,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 1598,
       "scenario": "E3",
-      "row": "group_stepladder",
+      "row": "groups_ko",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19894,7 +19889,7 @@
     {
       "n": 1599,
       "scenario": "E3",
-      "row": "group_playoffs",
+      "row": "group_stepladder",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19907,7 +19902,7 @@
     {
       "n": 1600,
       "scenario": "E3",
-      "row": "swiss",
+      "row": "group_playoffs",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19920,7 +19915,7 @@
     {
       "n": 1601,
       "scenario": "E3",
-      "row": "swiss_playoff",
+      "row": "swiss",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19933,7 +19928,7 @@
     {
       "n": 1602,
       "scenario": "E3",
-      "row": "swiss_knockout",
+      "row": "swiss_playoff",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19946,7 +19941,7 @@
     {
       "n": 1603,
       "scenario": "E3",
-      "row": "knockout",
+      "row": "swiss_knockout",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19959,7 +19954,7 @@
     {
       "n": 1604,
       "scenario": "E3",
-      "row": "ko_plate",
+      "row": "knockout",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19972,7 +19967,7 @@
     {
       "n": 1605,
       "scenario": "E3",
-      "row": "qualifying_main",
+      "row": "ko_plate",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19985,7 +19980,7 @@
     {
       "n": 1606,
       "scenario": "E3",
-      "row": "double_elim",
+      "row": "qualifying_main",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -19998,7 +19993,7 @@
     {
       "n": 1607,
       "scenario": "E3",
-      "row": "americano",
+      "row": "double_elim",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -20011,10 +20006,10 @@
     {
       "n": 1608,
       "scenario": "E3",
-      "row": "mexicano",
-      "sport": "volleyball",
-      "preset": "beach",
-      "bound": "volleyball#001",
+      "row": "americano",
+      "sport": "badminton",
+      "preset": "bwf",
+      "bound": "badminton#001",
       "width": 430,
       "covers": [
         "row"
@@ -20024,10 +20019,10 @@
     {
       "n": 1609,
       "scenario": "E3",
-      "row": "ladder",
-      "sport": "volleyball",
-      "preset": "beach",
-      "bound": "volleyball#001",
+      "row": "mexicano",
+      "sport": "badminton",
+      "preset": "bwf",
+      "bound": "badminton#001",
       "width": 768,
       "covers": [
         "row"
@@ -20037,7 +20032,7 @@
     {
       "n": 1610,
       "scenario": "E3",
-      "row": "group_group_ko",
+      "row": "ladder",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -20050,7 +20045,7 @@
     {
       "n": 1611,
       "scenario": "E3",
-      "row": "knockout_third_place",
+      "row": "group_group_ko",
       "sport": "volleyball",
       "preset": "beach",
       "bound": "volleyball#001",
@@ -20061,25 +20056,24 @@
       "l3Gap": null
     },
     {
-      "n": 1614,
-      "scenario": "E4a",
-      "row": "league",
-      "sport": "football",
-      "preset": "11-a-side",
-      "bound": null,
-      "width": 390,
+      "n": 1612,
+      "scenario": "E3",
+      "row": "knockout_third_place",
+      "sport": "volleyball",
+      "preset": "beach",
+      "bound": "volleyball#001",
+      "width": 360,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 1615,
       "scenario": "E4a",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 430,
       "covers": [
@@ -20091,9 +20085,9 @@
     {
       "n": 1616,
       "scenario": "E4a",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 768,
       "covers": [
@@ -20105,9 +20099,9 @@
     {
       "n": 1617,
       "scenario": "E4a",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 834,
       "covers": [
@@ -20119,9 +20113,9 @@
     {
       "n": 1618,
       "scenario": "E4a",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 320,
       "covers": [
@@ -20133,9 +20127,9 @@
     {
       "n": 1619,
       "scenario": "E4a",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 360,
       "covers": [
@@ -20147,9 +20141,9 @@
     {
       "n": 1620,
       "scenario": "E4a",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 375,
       "covers": [
@@ -20161,9 +20155,9 @@
     {
       "n": 1621,
       "scenario": "E4a",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 390,
       "covers": [
@@ -20175,9 +20169,9 @@
     {
       "n": 1622,
       "scenario": "E4a",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 430,
       "covers": [
@@ -20189,9 +20183,9 @@
     {
       "n": 1623,
       "scenario": "E4a",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 768,
       "covers": [
@@ -20203,9 +20197,9 @@
     {
       "n": 1624,
       "scenario": "E4a",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 834,
       "covers": [
@@ -20217,20 +20211,21 @@
     {
       "n": 1625,
       "scenario": "E4a",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 320,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 1626,
       "scenario": "E4a",
-      "row": "double_elim",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -20243,7 +20238,7 @@
     {
       "n": 1627,
       "scenario": "E4a",
-      "row": "americano",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -20256,9 +20251,9 @@
     {
       "n": 1628,
       "scenario": "E4a",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -20269,9 +20264,9 @@
     {
       "n": 1629,
       "scenario": "E4a",
-      "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 430,
       "covers": [
@@ -20282,7 +20277,7 @@
     {
       "n": 1630,
       "scenario": "E4a",
-      "row": "group_group_ko",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -20295,7 +20290,7 @@
     {
       "n": 1631,
       "scenario": "E4a",
-      "row": "knockout_third_place",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -20306,25 +20301,24 @@
       "l3Gap": null
     },
     {
-      "n": 1634,
-      "scenario": "E4b",
-      "row": "league",
+      "n": 1632,
+      "scenario": "E4a",
+      "row": "knockout_third_place",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
-      "width": 375,
+      "width": 320,
       "covers": [
-        "row",
-        "sport"
+        "row"
       ],
       "l3Gap": null
     },
     {
       "n": 1635,
       "scenario": "E4b",
-      "row": "group_only",
-      "sport": "cricket",
-      "preset": "t20",
+      "row": "league",
+      "sport": "football",
+      "preset": "11-a-side",
       "bound": null,
       "width": 390,
       "covers": [
@@ -20336,9 +20330,9 @@
     {
       "n": 1636,
       "scenario": "E4b",
-      "row": "league_ko",
-      "sport": "boardgame",
-      "preset": "blitz",
+      "row": "group_only",
+      "sport": "cricket",
+      "preset": "t20",
       "bound": null,
       "width": 430,
       "covers": [
@@ -20350,9 +20344,9 @@
     {
       "n": 1637,
       "scenario": "E4b",
-      "row": "groups_ko",
-      "sport": "carrom",
-      "preset": "club-29",
+      "row": "league_ko",
+      "sport": "boardgame",
+      "preset": "blitz",
       "bound": null,
       "width": 768,
       "covers": [
@@ -20364,9 +20358,9 @@
     {
       "n": 1638,
       "scenario": "E4b",
-      "row": "group_stepladder",
-      "sport": "generic",
-      "preset": "score",
+      "row": "groups_ko",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 834,
       "covers": [
@@ -20378,9 +20372,9 @@
     {
       "n": 1639,
       "scenario": "E4b",
-      "row": "group_playoffs",
-      "sport": "volleyball",
-      "preset": "beach",
+      "row": "group_stepladder",
+      "sport": "generic",
+      "preset": "score",
       "bound": null,
       "width": 320,
       "covers": [
@@ -20392,9 +20386,9 @@
     {
       "n": 1640,
       "scenario": "E4b",
-      "row": "swiss",
-      "sport": "badminton",
-      "preset": "bwf-3x15",
+      "row": "group_playoffs",
+      "sport": "volleyball",
+      "preset": "beach",
       "bound": null,
       "width": 360,
       "covers": [
@@ -20406,9 +20400,9 @@
     {
       "n": 1641,
       "scenario": "E4b",
-      "row": "swiss_playoff",
-      "sport": "tabletennis",
-      "preset": "bo5",
+      "row": "swiss",
+      "sport": "badminton",
+      "preset": "bwf-3x15",
       "bound": null,
       "width": 375,
       "covers": [
@@ -20420,9 +20414,9 @@
     {
       "n": 1642,
       "scenario": "E4b",
-      "row": "swiss_knockout",
-      "sport": "tennis",
-      "preset": "tour",
+      "row": "swiss_playoff",
+      "sport": "tabletennis",
+      "preset": "bo5",
       "bound": null,
       "width": 390,
       "covers": [
@@ -20434,9 +20428,9 @@
     {
       "n": 1643,
       "scenario": "E4b",
-      "row": "knockout",
-      "sport": "icehockey",
-      "preset": "iihf",
+      "row": "swiss_knockout",
+      "sport": "tennis",
+      "preset": "tour",
       "bound": null,
       "width": 430,
       "covers": [
@@ -20448,9 +20442,9 @@
     {
       "n": 1644,
       "scenario": "E4b",
-      "row": "ko_plate",
-      "sport": "hockey",
-      "preset": "fih-outdoor",
+      "row": "knockout",
+      "sport": "icehockey",
+      "preset": "iihf",
       "bound": null,
       "width": 768,
       "covers": [
@@ -20462,20 +20456,21 @@
     {
       "n": 1645,
       "scenario": "E4b",
-      "row": "qualifying_main",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "ko_plate",
+      "sport": "hockey",
+      "preset": "fih-outdoor",
       "bound": null,
       "width": 834,
       "covers": [
-        "row"
+        "row",
+        "sport"
       ],
       "l3Gap": null
     },
     {
       "n": 1646,
       "scenario": "E4b",
-      "row": "double_elim",
+      "row": "qualifying_main",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -20488,7 +20483,7 @@
     {
       "n": 1647,
       "scenario": "E4b",
-      "row": "americano",
+      "row": "double_elim",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -20501,9 +20496,9 @@
     {
       "n": 1648,
       "scenario": "E4b",
-      "row": "mexicano",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "americano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 375,
       "covers": [
@@ -20514,9 +20509,9 @@
     {
       "n": 1649,
       "scenario": "E4b",
-      "row": "ladder",
-      "sport": "football",
-      "preset": "11-a-side",
+      "row": "mexicano",
+      "sport": "carrom",
+      "preset": "club-29",
       "bound": null,
       "width": 390,
       "covers": [
@@ -20527,7 +20522,7 @@
     {
       "n": 1650,
       "scenario": "E4b",
-      "row": "group_group_ko",
+      "row": "ladder",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
@@ -20540,11 +20535,24 @@
     {
       "n": 1651,
       "scenario": "E4b",
-      "row": "knockout_third_place",
+      "row": "group_group_ko",
       "sport": "football",
       "preset": "11-a-side",
       "bound": null,
       "width": 768,
+      "covers": [
+        "row"
+      ],
+      "l3Gap": null
+    },
+    {
+      "n": 1652,
+      "scenario": "E4b",
+      "row": "knockout_third_place",
+      "sport": "football",
+      "preset": "11-a-side",
+      "bound": null,
+      "width": 834,
       "covers": [
         "row"
       ],

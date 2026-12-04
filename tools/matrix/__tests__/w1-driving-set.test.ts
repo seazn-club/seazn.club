@@ -57,7 +57,7 @@ describe("planW1Driving — empty and unknown first", () => {
     expect(() => planW1Driving(variantFor, { only: "page_playoff_only|generic", scenario: "F1" })).toThrow(W1DrivingPlansNothing);
     expect(() => planW1Driving(variantFor, { only: "page_playoff_only|generic", scenario: "F1" })).toThrow(g!.reason);
   });
-  it("a cell the product refuses (chess americano/mexicano, owner ruling 2026-10-26; the standalone stepladder / page playoff, ruling 269) is refused by name with its own refusal as the reason, every scenario - and a chess row still plans for badminton", () => {
+  it("a cell the product refuses (chess americano/mexicano, owner ruling 2026-10-26; the ten team-sport americano/mexicano cells, RB7-R8; the standalone stepladder / page playoff, ruling 269) is refused by name with its own refusal as the reason, every scenario - and a chess row still plans for badminton", () => {
     let checked = 0;
     let chessRowsPlanned = 0;
     for (const cell of REFUSED_CELLS) {
@@ -72,8 +72,8 @@ describe("planW1Driving — empty and unknown first", () => {
       }
       checked++;
     }
-    // 2 chess cells + 22 standalone cells (2 rows x 11 sports); the standalone rows are refused on every sport, so no sport plans them.
-    expect(checked).toBe(24);
+    // 2 chess cells + 10 team-sport pair-format cells (RB7-R8) + 22 standalone cells (2 rows x 11 sports); the standalone rows are refused on every sport, so no sport plans them.
+    expect(checked).toBe(34);
     expect(chessRowsPlanned).toBe(2);
   });
   it("the set's scenarios are the four scripted ones, each the script of its catalogue atom", () => {
@@ -93,17 +93,18 @@ describe("planW1Driving — the whole set", () => {
     }
     const testCases = plannedCricketTests().filter((c) => c.scorable === null).length;
     const plan = planW1Driving(variantFor, {});
-    // The four scripts on each cell the product refuses (24: chess's two, ruling 2026-10-26, and the 22 standalone stepladder / page
+    // The four scripts on each cell the product refuses (34: chess's two, ruling 2026-10-26, the ten team-sport pair-format cells, RB7-R8, and the 22 standalone stepladder / page
     // playoff cells, ruling 269). The 11 F1 page_playoff_only odd-field drops of Task 2 are among them now, not a group of their own.
     expect(drops).toBe(REFUSED_CELLS.length * W1_DRIVING_SCENARIOS.length);
-    expect(REFUSED_CELLS.length).toBe(24);
-    // 24 committed cricket `test` cases (25 before W5 T16 deleted the three-leg row's one); 2 sit on a refused row and are held, never planned (option A).
-    expect(cricketTests().length).toBe(24);
-    expect(testCases).toBe(22);
+    expect(REFUSED_CELLS.length).toBe(34);
+    // 22 committed cricket `test` cases (25 before W5 T16 deleted the three-leg row's one; 24 before W7a Task 4 refused the americano and
+    // mexicano rows on cricket, so the regenerated cover seats those two elsewhere); 2 sit on a refused row and are held, never planned (option A).
+    expect(cricketTests().length).toBe(22);
+    expect(testCases).toBe(20);
     expect(plan.length).toBe(expected + testCases);
-    // 220×4 − 24×4 (the refused cells) + 22 (the cricket `test` cases of an offered row) — the typed pin must equal the derivation.
+    // 220×4 − 34×4 (the refused cells) + 20 (the cricket `test` cases of an offered row) — the typed pin must equal the derivation.
     expect(ROW_KEYS.length * SPORT_KEYS.length).toBe(220);
-    expect(plan.length).toBe(806);
+    expect(plan.length).toBe(764); // 186 offered cells x 4 + 20
     expect(plan.filter((c) => isRefusedCell(`${c.row}|${c.sport}`))).toEqual([]);
     expect(new Set(plan.map((c) => c.caseId)).size).toBe(plan.length);
   });
@@ -137,9 +138,9 @@ describe("planW1Driving — the whole set", () => {
       expect(c, vc.id).toEqual({ caseId: `${vc.row}|cricket|test|LIFECYCLE|${vc.id}`, row: vc.row, sport: "cricket", variant: "test", scenario: "LIFECYCLE", canary: false, overrides: vc.overrides });
       checked++;
     }
-    expect(checked).toBe(22);
+    expect(checked).toBe(20);
     // The 2 held ones are planned nowhere.
-    expect(cricketTests().filter((vc) => byId.has(`${vc.row}|cricket|test|LIFECYCLE|${vc.id}`)).length).toBe(22);
+    expect(cricketTests().filter((vc) => byId.has(`${vc.row}|cricket|test|LIFECYCLE|${vc.id}`)).length).toBe(20);
     // The grid's cricket cases ride the builder default, not `test` (else the count above would double-count).
     expect(variantFor("cricket")).not.toBe("test");
   });
@@ -179,9 +180,9 @@ describe("planW1Driving — --only and --scenario", () => {
     expect(planW1Driving(variantFor, { only: "league|cricket", scenario: "M1" }).map((c) => c.caseId)).toEqual([`league|cricket|${variantFor("cricket")}|M1`]);
   });
   it("--scenario alone narrows the whole grid to that scenario (and keeps the test cases only for LIFECYCLE)", () => {
-    // The offered cells: every cell but the 24 the product refuses (chess americano/mexicano, the standalone stepladder / page playoff).
+    // The offered cells: every cell but the 34 the product refuses (chess americano/mexicano, the ten team-sport pair-format cells, the standalone stepladder / page playoff).
     const cells = ROW_KEYS.length * SPORT_KEYS.length - REFUSED_CELLS.length;
-    expect(cells).toBe(196);
+    expect(cells).toBe(186);
     expect(planW1Driving(variantFor, { scenario: "M1" }).length).toBe(cells);
     expect(planW1Driving(variantFor, { scenario: "F1" }).length).toBe(cells);
     expect(planW1Driving(variantFor, { scenario: "LIFECYCLE" }).length).toBe(cells + plannedCricketTests().length);
@@ -291,7 +292,7 @@ describe("the w1-driving planner (run.ts --set w1-driving) and the slice planner
     const whole = makeW1DrivingPlanner()({});
     expect([...whole.sports]).toEqual([...SPORT_KEYS]);
     expect(whole.deniesFeatures).toBe(false);
-    expect(whole.plan(variantFor).length).toBe(806);
+    expect(whole.plan(variantFor).length).toBe(764);
     const one = makeW1DrivingPlanner()({ only: "league_ko|football", scenario: "LIFECYCLE" });
     expect([...one.sports]).toEqual(["football"]);
     expect(one.plan(variantFor).map((c) => c.caseId)).toEqual([`league_ko|football|${variantFor("football")}|LIFECYCLE`]);

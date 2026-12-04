@@ -24,7 +24,7 @@ import { offlineBuilderDefault } from "../lib/variants.ts";
 import { SLICE_ROWS, SLICE_SPORTS } from "../lib/slice.ts";
 import { livePlan } from "./committed-plans.ts";
 import { rawCatalogTemplate } from "./fake-driver.ts";
-import { CHESS_REFUSED_CELLS, NO_ORGANISER_PATH_CELLS, PAIR_NO_PATH_CELLS, REFUSED_CELLS, STANDALONE_REFUSED_CELLS, isNoOrganiserPathCell, isRefusedCell, noPathWaveOf, offeredCells } from "./refused-cells.ts";
+import { CHESS_REFUSED_CELLS, NO_ORGANISER_PATH_CELLS, PAIR_NO_PATH_CELLS, PAIR_REFUSED_CELLS, REFUSED_CELLS, STANDALONE_REFUSED_CELLS, isNoOrganiserPathCell, isRefusedCell, noPathWaveOf, offeredCells } from "./refused-cells.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** The committed pair file as plain JSON: never through layers.ts or pairs.ts. */
@@ -33,9 +33,9 @@ const COUNTS = JSON.parse(readFileSync(join(REPO, "tools/matrix/catalogue/counts
 
 /** Ruling 64: the grid is rows × sports, from the catalogue's own constants. */
 const CELLS = (TEMPLATE_ROW_KEYS.length + API_ONLY_ROWS.length) * SPORT_KEYS.length;
-/** The cells L1 plans: every cell but the ones the product refuses (chess americano/mexicano, owner ruling 2026-10-26). */
+/** The cells L1 plans: every cell but the ones the product refuses (chess americano/mexicano, owner ruling 2026-10-26; the ten team-sport americano/mexicano cells, RB7-R8; the 22 standalone cells, ruling 269). */
 const OFFERED = CELLS - REFUSED_CELLS.length;
-/** The refused BUILDER-row cells (chess americano and mexicano are templates), which come off the driven count. */
+/** The refused BUILDER-row cells (americano and mexicano are templates: chess's two and the ten team-sport cells, RB7-R8), which come off the driven count. */
 const REFUSED_TEMPLATE_CELLS = REFUSED_CELLS.filter((c) => (TEMPLATE_ROW_KEYS as readonly string[]).includes(c.split("|")[0]!)).length;
 /** The refused API-only cells (W4 T16, ruling 269: the standalone stepladder and page playoff on every sport), which come off the 🚫 count. */
 const REFUSED_API_ONLY_CELLS = REFUSED_CELLS.filter((c) => (API_ONLY_ROWS as readonly string[]).includes(c.split("|")[0]!)).length;
@@ -73,12 +73,12 @@ const stubVariant = (s: string): string => `v-${s}`;
 /** W4 app PR B, Task 15: knockout_third_place is a builder knob row now, so each of its non-refused cells is DRIVEN at L1 (the plan said 11; measured: every sport). */
 const KNOB_DRIVEN = API_ONLY_ROWS.filter((r) => isKnobRow(r)).length * SPORT_KEYS.length;
 
-describe("the full L1 grid (ruling 64: 220 cells @1280, ruling 39; 196 offered since the follow-up to #1027 and W4 T16)", () => {
+describe("the full L1 grid (ruling 64: 220 cells @1280, ruling 39; 186 offered since the follow-up to #1027, W4 T16 and W7a RB7-R8)", () => {
   const cases = planL1Grid(offlineBuilderDefault);
 
   it("plans one case per OFFERED cell — the count the corrected counts.json states — all at 1280, in ROW_KEYS × SPORT_KEYS order", () => {
     expect(CELLS).toBe(220);
-    expect(OFFERED).toBe(196);
+    expect(OFFERED).toBe(186); // 220 - 2 chess - 10 pair-format (RB7-R8) - 22 standalone
     expect(COUNTS.l1).toEqual({ formula: "offered cells (cells − refused) × 1 width (1280; ruling 39)", value: OFFERED });
     expect(cases).toHaveLength(OFFERED);
     expect(new Set(cases.map(layerCaseId)).size).toBe(OFFERED);
@@ -87,7 +87,7 @@ describe("the full L1 grid (ruling 64: 220 cells @1280, ruling 39; 196 offered s
     expect(cases.every((c) => identityOf(c).scenario === "LIFECYCLE")).toBe(true);
   });
 
-  it("a cell the product refuses (chess americano/mexicano, the 22 standalone stepladder/page playoff cells) has no L1 case at all — neither driven nor 🚫 — while the rest of its row and sport plan", () => {
+  it("a cell the product refuses (chess americano/mexicano, the ten team-sport americano/mexicano cells, the 22 standalone stepladder/page playoff cells) has no L1 case at all — neither driven nor 🚫 — while the rest of its row and sport plan", () => {
     expect(cases.filter((c) => isRefusedCell(cellOf(c)))).toEqual([]);
     let checked = 0;
     for (const cell of REFUSED_CELLS) {
@@ -96,8 +96,8 @@ describe("the full L1 grid (ruling 64: 220 cells @1280, ruling 39; 196 offered s
       expect(cases.filter((c) => identityOf(c).sport === sport).length, sport).toBe(ROW_KEYS.length - REFUSED_CELLS.filter((x) => x.endsWith(`|${sport}`)).length);
       checked++;
     }
-    expect(checked).toBe(CHESS_REFUSED_CELLS.length + STANDALONE_REFUSED_CELLS.length);
-    expect(checked).toBe(24);
+    expect(checked).toBe(CHESS_REFUSED_CELLS.length + PAIR_REFUSED_CELLS.length + STANDALONE_REFUSED_CELLS.length);
+    expect(checked).toBe(34);
   });
 
   it("ALL_CELLS is every catalogue cell, once: the set the L2 grid filters by (a refused cell has no committed pair-run to let through)", () => {
@@ -109,9 +109,10 @@ describe("the full L1 grid (ruling 64: 220 cells @1280, ruling 39; 196 offered s
 
   it("drives every builder row and every template-reached API-only cell; plans 🚫 for the rest, each naming the wave that owes it", () => {
     expect(TEMPLATE_CELLS.size).toBeGreaterThan(0);
-    expect(REFUSED_TEMPLATE_CELLS).toBe(CHESS_REFUSED_CELLS.length);
+    expect(REFUSED_TEMPLATE_CELLS).toBe(CHESS_REFUSED_CELLS.length + PAIR_REFUSED_CELLS.length);
     expect(REFUSED_API_ONLY_CELLS).toBe(STANDALONE_REFUSED_CELLS.length);
     expect(NO_PATH_TEMPLATE_CELLS).toBe(NO_ORGANISER_PATH_CELLS.length);
+    expect(NO_PATH_TEMPLATE_CELLS).toBe(0); // RB7-R8: the ten cells left the no-organiser-path set for the refused one
     expect(driven(cases)).toHaveLength(TEMPLATE_ROW_KEYS.length * SPORT_KEYS.length - REFUSED_TEMPLATE_CELLS - NO_PATH_TEMPLATE_CELLS + TEMPLATE_CELLS.size + KNOB_DRIVEN); // 176 (unchanged by W5 T16: the deleted row's 11 cells were all no-organiser-path, so none was driven)
     const p = planned(cases);
     expect(p).toHaveLength(API_ONLY_ROWS.length * SPORT_KEYS.length - REFUSED_API_ONLY_CELLS - TEMPLATE_CELLS.size + NO_PATH_TEMPLATE_CELLS - KNOB_DRIVEN); // 20 (31 before the three-leg row's 11 no-path cells left, W5 T16)
@@ -128,28 +129,23 @@ describe("the full L1 grid (ruling 64: 220 cells @1280, ruling 39; 196 offered s
       checked++;
     }
     expect(checked).toBe(p.length);
-    expect(checked).toBeGreaterThan(0);
+    // RB7-R8: the ten cells that were the only 🚫 L1 cases left for the refused set, so every offered cell has an organiser path and the loop above
+    // is empty by design (differential: today 10 planned, all no-organiser-path).
+    expect(p.length).toBe(0);
+    expect(driven(cases).length).toBe(OFFERED);
   });
 
-  it("a pair-format cell the builder does not offer (C9 review I5, option 2) is 🚫 under the driven case's own id, routed to the americano wave; the same rows elsewhere are driven", () => {
+  it("RB7-R8 a pair-format cell on a team-only sport (C9 review I5, was 🚫 no organiser path) has no L1 case at all: the product refuses it; the same rows elsewhere are driven", () => {
     // The oracle's cells, from the ENGINE's declarations: the pair formats on every sport whose entrant model holds no
-    // individuals or no pairs, chess left out (the product refuses those cells outright).
+    // individuals, chess left out (it holds individuals and is refused by key).
     const pairFormats = ["americano", "mexicano"];
-    const engineNoPath = pairFormats.flatMap((row) => builtinModules.filter((m) => {
-      const kinds = effectiveEntrantModel(m.entrantModel ?? null, null).kinds;
-      return !(kinds.includes("individual") && kinds.includes("pair")) && !isRefusedCell(`${row}|${m.key}`);
-    }).map((m) => `${row}|${m.key}`));
-    expect(engineNoPath).toEqual([...PAIR_NO_PATH_CELLS]);
+    const engineRefused = pairFormats.flatMap((row) => builtinModules.filter((m) => !effectiveEntrantModel(m.entrantModel ?? null, null).kinds.includes("individual")).map((m) => `${row}|${m.key}`));
+    expect(engineRefused.sort()).toEqual([...PAIR_REFUSED_CELLS].sort());
+    expect([...PAIR_NO_PATH_CELLS]).toEqual([]); // differential: today ten no_path cells
     let checked = 0;
-    for (const cell of PAIR_NO_PATH_CELLS) {
-      const [row, sport] = cell.split("|") as [string, string];
-      const c = cases.filter((x) => cellOf(x) === cell);
-      expect(c, cell).toHaveLength(1);
-      expect(c[0]!.spec, cell).toBeNull();
-      expect(c[0]!.notRun, cell).toBeNull();
-      expect(c[0]!.noPath?.wave, cell).toBe("W7");
-      expect(c[0]!.noPath?.reason, cell).toMatch(/no organiser path[\s\S]*americano or mexicano[\s\S]*review I5/);
-      expect(layerCaseId(c[0]!), cell).toBe(`${row}|${sport}|${offlineBuilderDefault(sport)}|LIFECYCLE@${L1_WIDTH}`);
+    for (const cell of PAIR_REFUSED_CELLS) {
+      expect(isRefusedCell(cell), cell).toBe(true);
+      expect(cases.filter((x) => cellOf(x) === cell), cell).toEqual([]);
       checked++;
     }
     expect(checked).toBe(10);
@@ -275,11 +271,11 @@ describe("the full L2 grid (ruling 64: every run of l2-pairs.json)", () => {
     expect(notRun.map(layerCaseId)).toEqual(wantNotRun.map(idOf));
     expect(settled.map(layerCaseId)).toEqual(wantSettled.map(idOf));
     // W4 T24: the settled runs, by atom (the cells moved off 🚫 - counted from the committed pair file, not typed from the code).
-    // Q4b -> ⛔ 11, D4b -> ⛔ 16, D4a -> ⏳ 16; the 3 D4a and 3 D4b runs on the no-organiser-path cells stay 🚫 (no screen reaches the
-    // cell): 2 each on the ten pair-format cells (C9 review I5)  (the retired three-leg row's two went with it, W5 T16).
+    // Q4b -> ⛔ 11, D4b -> ⛔ 18, D4a -> ⏳ 18. W7a Task 4 (RB7-R8): the ten pair-format cells are refused, not no-organiser-path, so the 2 D4a and 2 D4b
+    // runs that stayed 🚫 on them (C9 review I5) are gone from the grid and the regenerated pairwise cover seats them on offered cells: 16 -> 18 each.
     const settledBy = (id: string) => settled.filter((c) => c.run!.scenario === id);
-    expect({ Q4b: settledBy("Q4b").length, D4b: settledBy("D4b").length, D4a: settledBy("D4a").length }).toEqual({ Q4b: 11, D4b: 16, D4a: 16 });
-    expect(RAW.filter((r) => r.scenario === "D4a" || r.scenario === "D4b").filter(onNoPath).length).toBe(4);
+    expect({ Q4b: settledBy("Q4b").length, D4b: settledBy("D4b").length, D4a: settledBy("D4a").length }).toEqual({ Q4b: 11, D4b: 18, D4a: 18 });
+    expect(RAW.filter((r) => r.scenario === "D4a" || r.scenario === "D4b").filter(onNoPath).length).toBe(0); // differential: today 4
     for (const c of settled) expect(c.settled!.state, layerCaseId(c)).toBe(SETTLED_STATE[c.run!.scenario]);
     // W4 app PR B, Task 15: Q4a (joint winners) has an organiser path now (the W4B_Q4A opt-in script drives it, w4b-cells.ts), so it is no longer
     // 🚫 off the no-path cells: each such run is ░ naming its atom, counted against the committed pair file.
@@ -290,9 +286,9 @@ describe("the full L2 grid (ruling 64: every run of l2-pairs.json)", () => {
     for (const c of d) expect(c.spec!.scenario, layerCaseId(c)).toBe(HARNESS_SCENARIO[c.run!.scenario]);
     for (const c of noPath) expect(c.noPath!.wave, layerCaseId(c)).toBe(onNoPath(c.run!) ? noPathWaveOf(cellId(c.run!.row, c.run!.sport)) : cardCannotSeat(c.run!) ? "W5" : owningWave(c.run!));
     expect(noPath.filter((c) => !onNoPath(c.run!) && ["Q4b", "D4a", "D4b"].includes(c.run!.scenario))).toEqual([]); // a settled atom is never 🚫 off the no-path cells
-    // Both sides of the no-path rule were reached: runs on the cells, and runs elsewhere that stay as they were.
-    expect(RAW.filter(onNoPath).length).toBeGreaterThan(0);
-    expect(RAW.filter((r) => onNoPath(r) && hasScript(r)).length, "a run on a no-path cell that would have been driven").toBeGreaterThan(0);
+    // RB7-R8: no cell is left with no organiser path (the ten pair-format cells are refused), so the rule is empty and every run is judged on the "elsewhere" side.
+    expect(RAW.filter(onNoPath).length).toBe(0);
+    expect(RAW.length).toBeGreaterThan(0);
     for (const c of notRun) expect(c.notRun, layerCaseId(c)).toContain(`atom ${c.run!.scenario}`);
     // Ruling 65's figures: only the driven runs can go red; the rest are planned, never driven. W2a (X-DR-1, loop D) moved the
     // pairwise cover: 1731 -> 1729 cases, driven and no_path unchanged (the catalogue was regenerated, a reviewed change, R11).
@@ -307,9 +303,11 @@ describe("the full L2 grid (ruling 64: every run of l2-pairs.json)", () => {
     // row keeps its index - but the counts here MOVED, and the widths with them: every committed width is now the plain rotation
     // (pairs.ts's lap shift applied only while the rows were a multiple of 7), so these totals were re-pinned, not carried.
     // W4 app PR B, Task 15: Q4a's 12 runs off the no-path cells are ░ (an atom with an organiser path and no HARNESS_SCENARIO script).
-    expect({ driven: d.length, noPath: noPath.length, notRun: notRun.length, settled: settled.length, all: cases.length }).toEqual({ driven: 47, noPath: 207, notRun: 1216, settled: 43, all: 1513 });
-    expect(settled.filter((c) => c.settled!.state === "refused").length).toBe(27);
-    expect(settled.filter((c) => c.settled!.state === "later").length).toBe(16);
+    expect({ driven: d.length, noPath: noPath.length, notRun: notRun.length, settled: settled.length, all: cases.length }).toEqual({ driven: 53, noPath: 72, notRun: 1342, settled: 47, all: 1514 });
+    // W7a Task 4 (RB7-R8): 🚫 207 -> 72 (the ten pair-format cells' runs left the 🚫 set: they are refused cells now, and the pair file seats none on them; the
+    // settled D4a/D4b they held are re-seated on offered cells, 43 -> 47); driven 47 -> 53 and 1,513 -> 1,514 runs are the regenerated pairwise cover's.
+    expect(settled.filter((c) => c.settled!.state === "refused").length).toBe(29); // Q4b 11 + D4b 18
+    expect(settled.filter((c) => c.settled!.state === "later").length).toBe(18); // D4a 18
     console.log(`L2 grid: ${d.length} driven, ${noPath.length} no_path, ${notRun.length} not_run, ${settled.length} settled of ${cases.length}`);
   });
 
@@ -412,7 +410,7 @@ describe("committed-plans.ts reads the scope: --scope grid is the grid, a bare -
     expect(slice.planned.size).toBe(0);
   });
 
-  it("--layer L2 --scope grid is the 1,513 runs; --layer L2 is still the slice's cells only", () => {
+  it("--layer L2 --scope grid is the 1,514 runs; --layer L2 is still the slice's cells only", () => {
     const grid = livePlan("--layer L2 --scope grid");
     expect(grid.driven.size + grid.planned.size).toBe(RAW.length);
     expect(grid.driven.size).toBe(RAW.filter((r) => hasScript(r) && !isNoOrganiserPathCell(cellId(r.row, r.sport)) && !cardCannotSeat(r)).length);
