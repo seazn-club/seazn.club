@@ -10,7 +10,7 @@ import { CARD_CLEARANCE_PX } from "../../../canvas-geometry";
 import { WATERMARK_BOX } from "../../../core/watermark";
 import { CLOCK_GOAL_CSS_PATH } from "../../clock-goal/__tests__/_clock-goal-css";
 import { FIT_FLOOR, fitScale } from "../../cricket/fit";
-import { BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, ITEM_GAP, LOCKUP_H, SET_CORNER, STACK_H, safeAreaOf, setDesign } from "../set-design";
+import { BOX_DIV_H, BOX_ROW_H, BOX_RULE_H, ITEM_GAP, LOCKUP_H, SET_CORNER, STACK_H, safeAreaOf, setDesign } from "../set-design";
 import { SET_MAJOR_BREAKS } from "../sponsor-look";
 import { cardFrame, loadedSetWalks, setWalks, sponsorOnSet } from "./_set-card-frames";
 import { SET_CARDS_CSS_TEXT, SET_CARDS_RULES, pxOf, valueOf } from "./_set-cards-css";
@@ -65,9 +65,10 @@ function fitClassesDrawn(): { classes: Set<string>; drawn: number } {
 describe("R23 - every FIT text is wired to the fit variable, and its shrunk size holds the floor (counted)", () => {
   it("each class drawn through Fit is sized as calc(Npx * var(--cx-fit, 1)) by EVERY rule that sizes it, and N x the engine's floor is still 30 px", () => {
     const { classes, drawn } = fitClassesDrawn();
-    // The five fitted texts of the sheet: the card's names, its cells' values, a timeout's calling side, the tag's line, the banner's name.
-    expect([...classes].sort(), "the Fit classes the cards draw").toEqual(["st-bc-by-name", "st-bc-cell-value", "st-bc-name", "st-mt-sides", "st-tb-name"]);
-    expect(drawn, "anti-vacuity: fitted texts drawn").toBeGreaterThanOrEqual(50);
+    // The four fitted texts of the sheet: the card's names, its cells' values, a timeout's calling side, the banner's name. The tag is NOT one: it is a 30 px
+    // line in a 31 px box (the compact scorebug, owner ruling 2026-12-04), never shrunk - a too-long line is cut at its end, not made smaller.
+    expect([...classes].sort(), "the Fit classes the cards draw").toEqual(["st-bc-by-name", "st-bc-cell-value", "st-bc-name", "st-tb-name"]);
+    expect(drawn, "anti-vacuity: fitted texts drawn (the tag left Fit with the compact scorebug: 42 drawn, was 50+)").toBeGreaterThanOrEqual(40);
     const clamp = fitScale(1, 1e9); // the real clamp: a text a billion times too wide is held at the floor, never below
     expect(clamp).toBe(FIT_FLOOR);
     let rules = 0;
@@ -83,7 +84,7 @@ describe("R23 - every FIT text is wired to the fit variable, and its shrunk size
       }
     }
     console.log(`fit rules checked: ${rules} over ${drawn} drawn fitted texts`);
-    expect(rules, "anti-vacuity: rules checked").toBeGreaterThanOrEqual(6);
+    expect(rules, "anti-vacuity: rules checked (5 since the tag left Fit)").toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -147,7 +148,7 @@ describe("the card's geometry against the design's own boxes", () => {
       else expect(1080 - pxOf(".st--bottom .st-bc", "bottom"), `${sport}: one gap above the box's band`).toBe(area.y - ITEM_GAP);
     }
     expect(stackBottom.y).toBeLessThan(safeAreaOf("bottom").y);
-    expect(STACK_H, "the stack is the box and its lockup, from the token's four heights").toBe(BOX_RULE_H + BOX_HEAD_H + 2 * BOX_ROW_H + LOCKUP_H);
+    expect(STACK_H, "the stack is the box and its lockup, from the token's four heights").toBe(BOX_RULE_H + 2 * BOX_ROW_H + BOX_DIV_H + LOCKUP_H);
     // A top box's row is the watermark's clearance wide: the tag never reaches the mark.
     expect(1920 - 0 - pxOf(".st--top .st-stack", "max-width")).toBeGreaterThanOrEqual(1920 - WATERMARK_BOX.x + CARD_CLEARANCE_PX);
     // The card and the tag are above the box's own stacking (z-index 3), never under the picture's other items.

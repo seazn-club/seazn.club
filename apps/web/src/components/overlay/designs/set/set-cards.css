@@ -9,8 +9,8 @@
    (or the card's own four), and the one frozen rule that outranks each is spelled out. */
 
 /* ---- the break card: left 48, 1050 wide, 24 clear of the box on the side the picture leaves free ----------------------------------------- */
-/* The box's stack is 5 + 38 + 2 x 66 = 175 plus the 38 lockup = 213 tall, 36 off its edge (`set-design.tsx`): a top box ends at 249, a bottom
-   box starts at 831; a card keeps `ITEM_GAP` 24 clear. A bottom card is pinned by its BOTTOM edge (it grows upward), a top card by its top. */
+/* The box's stack is 3 + 2 x 31 + 2 = 67 plus the 38 lockup = 105 tall, 36 off its edge (`set-design.tsx`): a top box ends at 141, a bottom
+   box starts at 939; a card keeps `ITEM_GAP` 24 clear. A bottom card is pinned by its BOTTOM edge (it grows upward), a top card by its top. */
 .st-bc {
   position: absolute;
   left: 48px;
@@ -22,10 +22,10 @@
   filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
 }
 .st--top .st-bc {
-  top: 273px;
+  top: 165px;
 }
 .st--bottom .st-bc {
-  bottom: 273px;
+  bottom: 165px;
 }
 .st-bc-head {
   padding: 18px 42px 21px;
@@ -193,35 +193,28 @@
   flex: 0 1 auto;
   min-width: 0;
   max-width: 900px;
-  margin-top: 6px;
-  padding: 9px 24px 9px 21px;
+  /* Level with the box's first row, under its 3 px lime rule, and as tall as a row (31): the tag never stands taller than the box. */
+  margin-top: 3px;
+  height: 31px;
+  padding: 0 18px 0 15px;
+  overflow: hidden;
   background: rgba(21, 11, 54, 0.94);
   border-left: 6px solid #fb923c;
   color: #f5f0e8;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
   font-weight: 700;
-  letter-spacing: 3px;
+  letter-spacing: 1px;
   /* NOT upper-cased here. `matchTagPartsOf` capitalises the two NAMES (and the label) one by one and leaves the connector in the
      dictionary's case ("M. RAO v P. NAIR"), so a sheet that upper-cased the whole line turned the "v" into "V". */
   text-transform: none;
   white-space: nowrap;
 }
-.st-mt-sides {
+.st-mt-text {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(42px * var(--cx-fit, 1));
-  line-height: 48px;
-}
-.st-mt-label {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 30px;
-  line-height: 36px;
-  font-weight: 600;
-  color: #b7aede;
 }
 /* A top box carries the tag in its own row, to the right: the row is the watermark's clearance wide (1920 - 48 - 130 - 24), so the tag takes what
    the box leaves and never reaches the mark. */
@@ -255,10 +248,10 @@
   filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
 }
 .st--top .st-tb {
-  top: 273px;
+  top: 165px;
 }
 .st--bottom .st-tb {
-  bottom: 273px;
+  bottom: 165px;
 }
 .st-tb-card {
   display: flex;

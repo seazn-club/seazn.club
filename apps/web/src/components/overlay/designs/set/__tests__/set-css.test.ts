@@ -12,15 +12,16 @@ import { describe, expect, it } from "vitest";
 import { AWARD_REASONS } from "@seazn/engine/core";
 import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { BOX_NAME_MAX_CHARS } from "@/lib/public-site";
+import { overlayStartLabel } from "@/lib/overlay-model";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { moduleOf } from "@/server/overlay/__tests__/_ledgers";
 import { designSheetPaths } from "../../__tests__/_design-sheets";
-import { barlowBold } from "../../clock-goal/__tests__/_font-measure";
+import { barlowBold, barlowExtraBold } from "../../clock-goal/__tests__/_font-measure";
 import { faceOfWeight } from "../../shared/__tests__/_digit-ink";
 import { CLOCK_GOAL_CSS_PATH } from "../../clock-goal/__tests__/_clock-goal-css";
 import {
+  BOX_DIV_H,
   BOX_H,
-  BOX_HEAD_H,
   BOX_ROW_H,
   BOX_RULE_H,
   EDGE_INSET,
@@ -39,7 +40,9 @@ import {
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID } from "../../../gallery-matrix";
 import { englishRunsIn, forbiddenIn } from "../../clock-goal/__tests__/_english-runs";
 import { FIT_FLOOR } from "../../cricket/fit";
-import { headOf } from "../box";
+import { HEAD_LINE_MAX_CHARS, evenLines, headLinesOf, headOf } from "../box";
+import { HEAD_MAX, NAME_MAX } from "../box-scale";
+import { NAME_MAX_CHARS } from "../../shared/names";
 import { setDesign } from "../set-design";
 import { SET_CSS_PATH, SET_CSS_TEXT, SET_RULES, pxOf, tokenPx, valueOf } from "./_set-css";
 import { AWAY, HOME, SET_SPORTS, SIDES, msgOf, point, points, setFrame, startedLedger, uiMsgOf, winMatch, winSet } from "./_set-frames";
@@ -54,8 +57,10 @@ const spacingOf = (selector: string): number => {
 /** The advance width of `text` as `selector` sets it: its font size, letter-spacing, upper-cased where the sheet says so. */
 function widthIn(selector: string, text: string): number {
   const shown = valueOf(selector, "text-transform") === "uppercase" ? text.toUpperCase() : text;
-  expect(barlowBold.missing(shown), `${selector}: the face has every glyph of ${JSON.stringify(shown)}`).toEqual([]);
-  return barlowBold.width(shown, px(selector, "font-size"), spacingOf(selector));
+  // The face is the weight the sheet sets the text in: the orange cell and the tab are 800 (wider than the 700 the rest are set in).
+  const face = valueOf(selector, "font-weight") === "800" ? barlowExtraBold : barlowBold;
+  expect(face.missing(shown), `${selector}: the face has every glyph of ${JSON.stringify(shown)}`).toEqual([]);
+  return face.width(shown, px(selector, "font-size"), spacingOf(selector));
 }
 
 describe("the 30 px text floor (D9), no exemptions", () => {
@@ -79,7 +84,7 @@ describe("the 30 px text floor (D9), no exemptions", () => {
       if (shown < TEXT_FLOOR_PX) below.push(`${rule.selector} ${size} -> ${shown}`);
     }
     console.log(`set.css font-size declarations checked: ${checked}`);
-    expect(checked, "anti-vacuity: the sheet declares its sizes").toBeGreaterThanOrEqual(16);
+    expect(checked, "anti-vacuity: the sheet declares its sizes").toBeGreaterThanOrEqual(15);
     expect(unparsed).toEqual([]);
     expect(below, `rules below ${TEXT_FLOOR_PX}px`).toEqual([]);
   });
@@ -89,8 +94,6 @@ describe("the 30 px text floor (D9), no exemptions", () => {
       ".st-head",
       ".st-nm",
       ".st-c",
-      ".st-c--won",
-      ".st-c--points",
       ".st-tab",
       ".st-slab-word",
       ".st-slab-text",
@@ -104,7 +107,7 @@ describe("the 30 px text floor (D9), no exemptions", () => {
       ".st-lockup-slot .ovl-lockup-name",
     ];
     for (const s of selectors) expect(px(s, "font-size"), s).toBeGreaterThanOrEqual(selectorShrunkFloor(s));
-    expect(selectors.length).toBe(16);
+    expect(selectors.length).toBe(14);
   });
 });
 /** A FIT selector's shrunk floor: its unshrunk size x FIT_FLOOR must stay at the floor; a plain selector's own size must. */
@@ -161,7 +164,7 @@ describe("the sheet agrees with the design's own boxes", () => {
     for (const corner of ["top", "bottom"] as const) {
       const stack = px(`.st--${corner} .st-stack`, "top");
       expect(stack, `${corner}: the stack's top`).toBe(safeAreaOf(corner).y);
-      expect(lockupBoxOf(corner).y, `${corner}: the lockup hangs directly under the box`).toBe(stack + BOX_RULE_H + BOX_HEAD_H + 2 * BOX_ROW_H);
+      expect(lockupBoxOf(corner).y, `${corner}: the lockup hangs directly under the box`).toBe(stack + BOX_RULE_H + 2 * BOX_ROW_H + BOX_DIV_H);
       expect(px(`.st--${corner} .st-moment-slot`, "top"), `${corner}: slab slot`).toBe(slabSlotOf(corner).y);
       expect(px(`.st--${corner} .st-toss`, "top"), `${corner}: toss card`).toBe(tossBoxOf(corner).y);
       checked += 4;
@@ -175,10 +178,11 @@ describe("the sheet agrees with the design's own boxes", () => {
     expect(checked).toBe(8);
   });
 
-  it("the box's own rule, header, rows and lockup are the exports' sizes", () => {
+  it("the box's own rule, rows, divider, orange cell and lockup are the exports' sizes", () => {
     expect(/^(\d+)px solid /.exec(valueOf(".st-box", "border-top") ?? "")?.[1]).toBe(String(BOX_RULE_H));
-    expect(px(".st-head", "height")).toBe(BOX_HEAD_H);
+    expect(px(".st-head", "height"), "the orange cell's rows are a row high").toBe(BOX_ROW_H);
     expect(tokenPx("--st-row-h")).toBe(BOX_ROW_H);
+    expect(tokenPx("--st-div-h")).toBe(BOX_DIV_H);
     expect(px(".st-lockup-slot .ovl-lockup", "height")).toBe(LOCKUP_H);
     expect(EDGE_INSET).toBe(px(".st--top .st-stack", "top"));
     expect(EDGE_INSET + STACK_H + (1080 - EDGE_INSET - STACK_H - EDGE_INSET) + EDGE_INSET, "the bottom corner leaves the same inset").toBe(1080);
@@ -263,24 +267,25 @@ const bestOfs = (sport: string): number[] => {
   return [{}, ...Object.values((m.variants ?? {}) as Record<string, unknown>)].map((raw) => (m.configSchema.parse(raw) as { bestOf: number }).bestOf);
 };
 
-/** The share of the header's cap the longest ended sentence must leave spare. */
+/** The share of the orange cell's cap the longest ended line must leave spare. */
 const HEADER_HEADROOM = 0.1;
+/** The orange cell's padding, each side (the sheet's). */
+const headPad = (): number => Number(/^0 (\d+)px$/.exec(valueOf(".st-head", "padding") ?? "")?.[1]);
 
-/** The widest the header may draw: its own `max-width` when the sheet gives it one, else the box's (a block child of the box fills it). */
-const headCap = (): number => (valueOf(".st-head", "max-width") === undefined ? px(".st-box", "max-width") : px(".st-head", "max-width"));
-
-/** The widest 8-code-point label the box can receive: the widest glyph of the charset x 8 (a loose upper bound: advances only). */
+/** The widest 12-character name the bug can receive: the widest glyph of the charset x 12 (a loose upper bound: advances only). */
 const LABEL_CHARS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝŒŠŽÐÞ/.-' "].filter((c) => c !== " ");
 
 describe("FIT rows, measured with the real font (zero rows is a failure)", () => {
   let rows = 0;
-  it("the name column holds the widest 8-code-point label (BOX_NAME_MAX_CHARS) in the sheet's own box", () => {
-    expect(BOX_NAME_MAX_CHARS, "premise: the model's cap").toBe(8);
+  it("the name column holds the widest 12-character name (NAME_MAX_CHARS) in the sheet's own box", () => {
+    expect(NAME_MAX_CHARS, "premise: the owner's 12").toBe(12);
     const widest = LABEL_CHARS.reduce((best, c) => (widthIn(".st-nm", c) > widthIn(".st-nm", best) ? c : best), "A");
-    const worst = widthIn(".st-nm", widest.repeat(BOX_NAME_MAX_CHARS));
-    const room = tokenPx("--st-name-max") - px(".st-nm", "padding-right");
-    console.log(`name column: widest glyph ${widest}, 8 of them ${worst.toFixed(0)}px in ${room}px`);
-    expect(worst, `8 x ${widest} fits the name column`).toBeLessThanOrEqual(room);
+    const worst = widthIn(".st-nm", widest.repeat(NAME_MAX_CHARS));
+    const [, padRight, , padLeft] = (valueOf(".st-nm", "padding") ?? "").split(/\s+/).map((v) => (v === "0" ? 0 : Number(/^(\d+)px$/.exec(v)?.[1])));
+    const room = tokenPx("--st-name-max") - padLeft! - padRight!;
+    console.log(`name column: widest glyph ${widest}, 12 of them ${worst.toFixed(0)}px in ${room}px`);
+    expect(worst, `12 x ${widest} fits the name column`).toBeLessThanOrEqual(room);
+    expect(tokenPx("--st-name-max"), "the cap is the token's").toBe(NAME_MAX);
     rows++;
   });
 
@@ -289,7 +294,8 @@ describe("FIT rows, measured with the real font (zero rows is a failure)", () =>
     // than the widest proportional digit, which is what this measured before and so under-read a cell by about 3 %.
     // The face is the one the sheet's own `font-weight` draws: the live points are 800 (4 % wider digits than the 700 the other cells are set in).
     const faceAt = (selector: string) => faceOfWeight(valueOf(selector, "font-weight") ?? valueOf(".st-c", "font-weight"));
-    const digitAt = (selector: string, count: number): number => count * faceAt(selector).tabularDigitWidth(px(selector, "font-size"));
+    // Every cell is the one 30 px (`.st-c`; the modifiers declare no size of their own).
+    const digitAt = (selector: string, count: number): number => count * faceAt(selector).tabularDigitWidth(px(".st-c", "font-size"));
     // A finished game's figure is two digits at most (badminton caps at 30, a table-tennis or volleyball game is a deuce away from 99); the
     // live points get three.
     expect(digitAt(".st-c", 2), "a two-digit finished figure").toBeLessThanOrEqual(tokenPx("--st-set-w"));
@@ -297,45 +303,76 @@ describe("FIT rows, measured with the real font (zero rows is a failure)", () =>
     expect(digitAt(".st-c--won", 2), "sets won").toBeLessThanOrEqual(tokenPx("--st-won-w"));
     for (const locale of LOCALES) {
       const word = msgOf(locale)("matchCentre.level.advantage").toUpperCase();
-      expect(faceAt(".st-c--points").width(word, px(".st-c--points", "font-size"), 0), `${locale}: ${word}`).toBeLessThanOrEqual(tokenPx("--st-pts-w"));
+      expect(faceAt(".st-c--points").width(word, px(".st-c", "font-size"), 0), `${locale}: ${word}`).toBeLessThanOrEqual(tokenPx("--st-pts-w"));
       rows++;
     }
     rows++;
   });
 
-  it("the widest box a sport can draw fits the band the design reserves, every locale's tab included", () => {
-    const tabs = LOCALES.map((l) => Math.max(...msgOf(l)("overlay.box.tiebreak").split(" ").map((w) => widthIn(".st-tab", w))) + 2 * 18);
+  it("the widest box a sport can draw fits the band the design reserves, in play (every locale's tab and its widest live cell) and ended (the orange cell at its cap)", () => {
+    const tabs = LOCALES.map((l) => Math.max(...msgOf(l)("overlay.box.tiebreak").split(" ").map((w) => widthIn(".st-tab", w))) + 2 * 12);
     const tab = Math.max(...tabs);
-    const pad = 2 * 24;
     const name = tokenPx("--st-name-max");
-    const widest = (sport: string): number => {
+    // In play the orange cell reads a unit and a timer, or the scheduled time and NOT STARTED: the widest of those lines over every locale (the live-lines test below holds
+    // each against the cap). An ended match's cell can be as wide as its cap; it has no tab, no live cells.
+    const liveLines = LOCALES.flatMap((l) => [msgOf(l)("overlay.header.set", { n: 9 }), msgOf(l)("overlay.header.game", { n: 9 }), "99:59:59", msgOf(l)("overlay.header.notStarted")]);
+    const headLive = Math.max(...liveLines.map((line) => widthIn(".st-head", line))) + 2 * headPad();
+    const headEnded = tokenPx("--st-head-max");
+    const lead = tokenPx("--st-won-w") + tokenPx("--st-sv-w") + name;
+    const widest = (sport: string, ended: boolean): number => {
       const sets = Math.max(...bestOfs(sport));
-      // tennis: (bestOf - 1) finished + the games cell + the points + the tab; table tennis / badminton: (bestOf - 1) finished + points;
-      // volleyball: the kit bar + the sets-won cell + the points.
-      if (sport === "tennis") return pad + tokenPx("--st-sv-w") + name + sets * tokenPx("--st-set-w") + tab + tokenPx("--st-pts-w");
-      if (sport === "volleyball") return pad + tokenPx("--st-sv-w") + tokenPx("--st-bar-col") + name + tokenPx("--st-won-w") + tokenPx("--st-pts-w");
-      return pad + tokenPx("--st-sv-w") + name + (sets - 1) * tokenPx("--st-set-w") + tokenPx("--st-pts-w");
+      const head = ended ? headEnded : headLive;
+      // tennis, in play: the sets-won cell, (bestOf - 1) finished + the games cell + the tab + the points; ended: bestOf finished, nothing else.
+      // table tennis / badminton, in play: (bestOf - 1) finished + the points; ended: bestOf finished. Volleyball: the kit bar and the points (the tally is the left cell).
+      if (sport === "tennis") return lead + (ended ? sets * tokenPx("--st-set-w") : sets * tokenPx("--st-set-w") + tab + tokenPx("--st-pts-w")) + head;
+      if (sport === "volleyball") return lead + tokenPx("--st-bar-col") + (ended ? 0 : tokenPx("--st-pts-w")) + head;
+      return lead + (ended ? sets * tokenPx("--st-set-w") : (sets - 1) * tokenPx("--st-set-w") + tokenPx("--st-pts-w")) + head;
     };
     for (const sport of ["tennis", "badminton", "tabletennis", "volleyball"]) {
-      const w = widest(sport);
-      console.log(`${sport}: widest box ${w}px of ${SAFE_W}px (best of ${Math.max(...bestOfs(sport))})`);
-      expect(w, `${sport}: the widest box`).toBeLessThanOrEqual(SAFE_W);
-      rows++;
-    }
-  });
-
-  it("the header's longest LIVE line (a deciding game, the timer at 99:59:59) fits the box's cap in every locale", () => {
-    for (const locale of LOCALES) {
-      const msg = msgOf(locale);
-      for (const key of ["overlay.header.set", "overlay.header.game"] as const) {
-        const line = `${msg(key, { n: 9 })} · 99:59:59`;
-        expect(widthIn(".st-head", line) + 2 * 24, `${locale} ${key}`).toBeLessThanOrEqual(headCap());
+      for (const ended of [false, true]) {
+        const w = widest(sport, ended);
+        console.log(`${sport}${ended ? " ended" : ""}: widest box ${w}px of ${SAFE_W}px (best of ${Math.max(...bestOfs(sport))})`);
+        expect(w, `${sport}${ended ? " ended" : " in play"}: the widest box`).toBeLessThanOrEqual(SAFE_W);
         rows++;
       }
     }
   });
 
-  it("the header's longest ENDED line - every decided / forfeit / walkover / retired / DQ sentence the model words, 8-code-point names, 4 sports x 4 locales - fits with real slack", () => {
+  it("the orange cell's live lines (a deciding game, the timer at 99:59:59) and its before-the-start lines (the scheduled time, NOT STARTED) fit its cap in every locale", () => {
+    const room = tokenPx("--st-head-max") - 2 * headPad();
+    expect(headPad(), "premise: the padding is `0 <x>px`").toBeGreaterThan(0);
+    let lines = 0;
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      for (const key of ["overlay.header.set", "overlay.header.game"] as const) {
+        for (const line of [msg(key, { n: 9 }), "99:59:59"]) {
+          expect(widthIn(".st-head", line), `${locale} ${key}: ${line}`).toBeLessThanOrEqual(room);
+          lines++;
+        }
+      }
+      // Before the start: the page's own start label (weekday and time, in the reader's language and the venue's zone) over NOT STARTED. Every real label the
+      // formatter can make for this locale - each weekday, 24 hourly and half-hourly times, three zones - fits too.
+      expect(widthIn(".st-head", msg("overlay.header.notStarted")), `${locale}: NOT STARTED`).toBeLessThanOrEqual(room);
+      lines++;
+      let labels = 0;
+      for (let day = 0; day < 7; day++) {
+        for (const minutes of [0, 30, 13 * 60 + 45]) {
+          for (const tz of ["UTC", "Pacific/Auckland", "America/Los_Angeles"]) {
+            const label = overlayStartLabel(new Date(Date.UTC(2026, 11, 6 + day, 0, minutes)).toISOString(), locale, tz);
+            expect(label, `${locale}: a label is made`).not.toBeNull();
+            expect(widthIn(".st-head", label!), `${locale} ${tz} day ${day}: ${label}`).toBeLessThanOrEqual(room);
+            labels++;
+          }
+        }
+      }
+      expect(labels, `${locale}: anti-vacuity: the start labels were measured`).toBe(63);
+      lines += labels;
+      rows++;
+    }
+    expect(lines, "anti-vacuity: 4 locales x (4 live + NOT STARTED + 63 labels)").toBe(4 * (4 + 1 + 63));
+  });
+
+  it("the orange cell's ENDED lines - every decided / forfeit / walkover / retired / DQ sentence the model words, 8-code-point names, 4 sports x 4 locales, laid over both rows in two halves - fit with real slack", () => {
     // The sentence is the MODEL's (`header.period`, the short form of `result`: `overlayModel` over the page's own templates and forfeit
     // copy), the variants are the engine's and the dictionary's own lists (`AWARD_REASONS`, `decidedOutcomeTemplates`), never typed here.
     // The names in it are the 8-code-point labels (`BOX_NAME_MAX_CHARS`) in the widest glyph the header's face has, so a longer name is
@@ -350,7 +387,7 @@ describe("FIT rows, measured with the real font (zero rows is a failure)", () =>
     expect(awards.length, "premise: the engine declares forfeit reasons besides the bye").toBeGreaterThanOrEqual(4);
     // Real slack, not a hair: a tenth of the cap stays spare for the next, longer translation (the worst es line is a "retired from the
     // tournament - win by walkover" sentence, well past the 1000 px the header was first capped at).
-    const slack = headCap() * HEADER_HEADROOM;
+    const slack = tokenPx("--st-head-max") * HEADER_HEADROOM;
     let worst = { px: 0, locale: "", sport: "", what: "", text: "" };
     let lines = 0;
     const heads = new Map<string, string[]>();
@@ -376,9 +413,13 @@ describe("FIT rows, measured with the real font (zero rows is a failure)", () =>
           const head = headOf(frame);
           expect(head, `${locale}/${sport}/${v.what}: an ended match with a verdict says how it ended`).not.toBeNull();
           expect(head, `${locale}/${sport}/${v.what}: the head IS the model's short sentence`).toBe(frame.model.header.period);
-          const w = widthIn(".st-head", head!) + 2 * 24;
+          // The cell lays a sentence over both rows in two halves (`evenLines`): every word is kept, and the widest half is what the cell must be as wide as.
+          const halves = headLinesOf(frame)!;
+          expect(halves[1] === null ? halves[0] : `${halves[0]} ${halves[1]}`, `${locale}/${sport}/${v.what}: the halves are the whole sentence, no word lost`).toBe(head!.replace(/\s+/g, " "));
+          if (halves[1] !== null) expect(Array.from(head!).length, `${locale}/${sport}/${v.what}: only a sentence past ${HEAD_LINE_MAX_CHARS} characters is split`).toBeGreaterThan(HEAD_LINE_MAX_CHARS);
+          const w = Math.max(...halves.filter((l): l is string => l !== null).map((l) => widthIn(".st-head", l))) + 2 * headPad();
           if (w > worst.px) worst = { px: w, locale, sport, what: v.what, text: head! };
-          expect(w, `${locale}/${sport}/${v.what}: "${head}"`).toBeLessThanOrEqual(headCap() - slack);
+          expect(w, `${locale}/${sport}/${v.what}: "${head}"`).toBeLessThanOrEqual(tokenPx("--st-head-max") - slack);
           heads.set(locale, [...(heads.get(locale) ?? []), head!]);
           lines++;
           rows++;
@@ -393,8 +434,9 @@ describe("FIT rows, measured with the real font (zero rows is a failure)", () =>
       scanned += found.scanned;
     }
     expect(scanned, "anti-vacuity: the sentences were scanned").toBeGreaterThan(100);
-    console.log(`header ended lines checked: ${lines}; worst ${worst.px.toFixed(0)}px (${worst.locale}/${worst.sport}/${worst.what}: "${worst.text}") of ${headCap()}px, slack held ${slack.toFixed(0)}px`);
+    console.log(`header ended lines checked: ${lines}; worst ${worst.px.toFixed(0)}px (${worst.locale}/${worst.sport}/${worst.what}: "${worst.text}") of ${tokenPx("--st-head-max")}px, slack held ${slack.toFixed(0)}px`);
     expect(lines, "anti-vacuity: 4 locales x 4 sports x every variant").toBeGreaterThanOrEqual(4 * 4 * (3 + awards.length));
+    expect(tokenPx("--st-head-max"), "the cap is the token's").toBe(HEAD_MAX);
   });
 
   it("every slab word, in every locale, leaves its name room inside the slot: alone, with a set's score, with MATCH WON's sets tally (winner first)", () => {

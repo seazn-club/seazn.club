@@ -11,7 +11,7 @@
 //
 // The corner is the sport's (mock): tennis and table tennis bottom-left (the picture's floor is the empty part), badminton and
 // volleyball top-left (filmed from behind the baseline / the net and the rally fill the lower frame). Pinned placements, 1920 canvas
-// (the 85 % footprint of `box-scale.ts`): flush left, 36 off the edge, lime top rule 5, header 38, two rows of 66, the lockup 38 under the box
+// (the compact footprint of `box-scale.ts`): flush left, 36 off the edge, lime top rule 3, two rows of 31 with a 2 px divider, the lockup 38 under the box
 // (the mocks pin no lockup width: it takes the band's, see `LOCKUP_W`). Everything
 // else the screen draws (the core's watermark top-right, the scene's card) keeps clear of the box through `sceneCardSafeArea`.
 //
@@ -25,7 +25,7 @@ import { CARD_MIN_H, type CanvasBox } from "../../canvas-geometry";
 import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
 import { SetBox, type SetSport } from "./box";
-import { BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, LOCKUP_H } from "./box-scale";
+import { BOX_DIV_H, BOX_ROW_H, BOX_RULE_H, LOCKUP_H } from "./box-scale";
 import { SetBreakCard } from "./break-card";
 import { SET_BREAK_CARDS } from "./break-cards";
 import { SetMatchTag } from "./match-tag";
@@ -36,12 +36,12 @@ import { SetToss } from "./toss";
 
 const CANVAS_H = 1080;
 
-/** The box's pinned geometry (px, 1920 canvas). The four heights are the SIZE TOKEN's (`box-scale.ts`: the owner's 85 % footprint, 2026-12-04;
- *  they were 6 / 42 / 78 / 42 at the mock's 1.5x); the stylesheet's `--st-*` values and `set.css` are held to them by `set-css.test.ts` and
- *  `set-box-scale.test.ts`, which read the sheet. */
+/** The box's pinned geometry (px, 1920 canvas). The heights are the SIZE TOKENS' (`box-scale.ts`: the owner's compact scorebug, 2026-12-04 - every text 30 px,
+ *  so a 31 px row, a 3 px rule and a 2 px divider, no header strip; they were 6 / 42 / 78 / 42 at the mock's 1.5x); the stylesheet's `--st-*` values and
+ *  `set.css` are held to them by `set-css.test.ts` and `set-box-scale.test.ts`, which read the sheet. */
 export const EDGE_INSET = 36;
-export { BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, LOCKUP_H };
-export const BOX_H = BOX_RULE_H + BOX_HEAD_H + 2 * BOX_ROW_H;
+export { BOX_DIV_H, BOX_ROW_H, BOX_RULE_H, LOCKUP_H };
+export const BOX_H = BOX_RULE_H + 2 * BOX_ROW_H + BOX_DIV_H;
 /** The box and the lockup under it. */
 export const STACK_H = BOX_H + LOCKUP_H;
 /** The widest the box draws (the label cap, five columns, the tab and the lime cell; a decided match's longest sentence in the header):

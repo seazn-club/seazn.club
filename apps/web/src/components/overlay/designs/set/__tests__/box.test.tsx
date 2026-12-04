@@ -6,8 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { HOME, SET_SPORTS, SIDES, engineOf, msgOf, point, points, setFrame, setScript, startedLedger, winMatch, winSet } from "./_set-frames";
-import { boxOf, type BoxCell } from "../box";
+import { AWAY, HOME, SET_SPORTS, SIDES, engineOf, msgOf, point, points, setFrame, setScript, startedLedger, winMatch, winSet } from "./_set-frames";
+import { HEAD_LINE_MAX_CHARS, boxOf, evenLines, headLinesOf, type BoxCell } from "../box";
 import { valueOf } from "./_set-css";
 import { setDesign } from "../set-design";
 import type { OverlayFrame } from "../../types";
@@ -167,7 +167,7 @@ describe("tennis: the game, the tie-break and the match tie-break (pinned values
       const html = draw(frame, "tennis");
       // The tab: once, on the FIRST row's cell, the locale's words one per line.
       expect(html.match(/data-testid="st-tiebreak"/g), `${locale}: one tab`).toHaveLength(1);
-      for (const word of msg("overlay.box.tiebreak").split(" ")) expect(html, `${locale}: tab word ${word}`).toContain(`<span>${word}</span>`);
+      for (const word of msg("overlay.box.tiebreak").split(" ")) expect(html, `${locale}: tab word ${word}`).toContain(`<span class="st-tab-w">${word}</span>`);
       checked++;
     }
     expect(checked).toBe(4);
@@ -184,7 +184,7 @@ describe("tennis: the game, the tie-break and the match tie-break (pinned values
     const frame = setFrame(rig);
     const view = boxOf(frame, "tennis");
     expect(view.tiebreak).toBe(true);
-    expect(view.rows.map((r) => r.cells.map((c) => c.kind))).toEqual([["set", "set", "points"], ["set", "set", "points"]]);
+    expect(view.rows.map((r) => r.cells.map((c) => c.kind))).toEqual([["won", "set", "set", "points"], ["won", "set", "set", "points"]]);
     expect(view.rows.map((r) => cellOf(r.cells, "points")!.value)).toEqual(["3", "1"]);
     expect(draw(frame, "tennis")).toContain('data-testid="st-tiebreak"');
   });
@@ -356,19 +356,112 @@ describe("the empty ledger, ended and void matches, the sequence", () => {
   it("another sport, same frame shape: a frame is drawn by ITS sport's design (the box keeps the sport's columns)", () => {
     const tennis = startedLedger("tennis");
     const vb = startedLedger("volleyball");
-    expect(boxOf(setFrame(tennis), "tennis").rows[0].cells.map((c) => c.kind)).toEqual(["live", "points"]);
+    expect(boxOf(setFrame(tennis), "tennis").rows[0].cells.map((c) => c.kind)).toEqual(["won", "live", "points"]);
     expect(boxOf(setFrame(vb), "volleyball").rows[0].cells.map((c) => c.kind)).toEqual(["won", "points"]);
   });
 });
 
-describe("privacy (R37 / R49 / R51): the box draws the side's CODE, never a name", () => {
+describe("the orange cell (no header strip): its lines are the model's words laid over the two rows", () => {
+  /** The cell's markup: the testid and class of every cell that carries a line, with its text. */
+  const headCells = (html: string): { id: string; cls: string; text: string }[] =>
+    [...html.matchAll(/<span data-testid="(st-head(?:-2)?)" class="([^"]*)"[^>]*>([^<]*)<\/span>/g)].map((m) => ({ id: m[1]!, cls: m[2]!, text: m[3]! }));
+
+  it("in play: the unit on the first row, the timer on the second; no timer, the unit alone, centred over both rows", () => {
+    let checked = 0;
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      points(rig, "HA");
+      const timed = setFrame(rig, { matchElapsed: "24:12" });
+      const unit = timed.model.header.period!;
+      expect(headLinesOf(timed), `${sport}`).toEqual([unit, "24:12"]);
+      expect(headCells(draw(timed, sport)), `${sport}: two cells, the second row's marked`).toEqual([
+        { id: "st-head", cls: "st-head", text: unit },
+        { id: "st-head-2", cls: "st-head st-head--second", text: "24:12" },
+      ]);
+      const alone = setFrame(rig, { matchElapsed: null });
+      expect(headLinesOf(alone), `${sport}: no timer`).toEqual([unit, null]);
+      expect(headCells(draw(alone, sport)), `${sport}: one cell over both rows`).toEqual([{ id: "st-head", cls: "st-head st-head--tall", text: unit }]);
+      checked++;
+    }
+    expect(checked).toBe(SET_SPORTS.length);
+  });
+
+  it("before the start: the scheduled time over NOT STARTED, or NOT STARTED alone when the page has no label", () => {
+    let checked = 0;
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      const frame = setFrame(rig);
+      expect(frame.live.scoringStarted, "premise: no point played").toBe(false);
+      expect(headLinesOf(frame), `${sport}: no start label on an in-play frame`).toEqual([en("overlay.header.notStarted"), null]);
+      checked++;
+    }
+    expect(checked).toBe(SET_SPORTS.length);
+  });
+
+  it("decided: the result sentence, whole - one row when it is short, both rows halved (no word lost, none cut) when it is long", () => {
+    let checked = 0;
+    let split = 0;
+    let single = 0;
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      winMatch(rig, 0);
+      for (const outcome of [
+        { kind: "win", winner: HOME },
+        { kind: "award", winner: HOME, loser: AWAY, reason: "walkover" },
+      ]) {
+        const frame = setFrame(rig, { status: "finalized", outcome });
+        const sentence = frame.model.header.period!;
+        const lines = headLinesOf(frame)!;
+        expect(lines.filter((l): l is string => l !== null).join(" "), `${sport}: every word kept`).toBe(sentence.replace(/\s+/g, " "));
+        const cells = headCells(draw(frame, sport));
+        if (Array.from(sentence).length > HEAD_LINE_MAX_CHARS) {
+          expect(lines[1], `${sport}: "${sentence}" is split`).not.toBeNull();
+          expect(cells.map((c) => c.id), `${sport}`).toEqual(["st-head", "st-head-2"]);
+          split++;
+        } else {
+          expect(lines[1], `${sport}: "${sentence}" is one row`).toBeNull();
+          expect(cells.map((c) => c.cls), `${sport}`).toEqual(["st-head st-head--tall"]);
+          single++;
+        }
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity").toBe(SET_SPORTS.length * 2);
+    expect(split, "anti-vacuity: a sentence long enough to split was drawn").toBeGreaterThan(0);
+    expect(single, "anti-vacuity: a sentence short enough for one row was drawn").toBeGreaterThan(0);
+  });
+
+  it("evenLines: at the boundary (14 stays one row, 15 splits), a sentence with no space is never cut, the halves are the whole text and most nearly even", () => {
+    const fourteen = "abcdefg hijklm"; // 14 code points
+    expect(Array.from(fourteen).length, "premise").toBe(HEAD_LINE_MAX_CHARS);
+    expect(evenLines(fourteen), "at the cap").toEqual([fourteen, null]);
+    expect(evenLines("abcdefg hijklmn"), "one past the cap").toEqual(["abcdefg", "hijklmn"]);
+    expect(evenLines("a".repeat(30)), "no space to split at: kept whole").toEqual(["a".repeat(30), null]);
+    // The split is the space that leaves the halves nearest even in width (capitals and digits read wider, a dash wider still): the first space for 5 / 8 / 2, the second for 2 / 6 / 6.
+    expect(evenLines("abcde fghijklm no"), "first space").toEqual(["abcde", "fghijklm no"]);
+    expect(evenLines("ab cdefgh ijklmn"), "second space").toEqual(["ab cdefgh", "ijklmn"]);
+    // Code points, not UTF-16 units: 7 astral characters are 7, not 14, so this stays on one row.
+    expect(evenLines("\u{1d4d0}".repeat(7)), "astral code points count once").toEqual(["\u{1d4d0}".repeat(7), null]);
+    let checked = 0;
+    for (const text of ["no se present\u00f3 \u2014 victoria por incomparecencia", "ne s'est pas pr\u00e9sent\u00e9 \u2014 victoire par forfait", "wins by walkover after a disqualification"]) {
+      const [a, b] = evenLines(text);
+      expect(b, `"${text}" is split`).not.toBeNull();
+      expect(`${a} ${b}`, `"${text}": the halves are the whole sentence`).toBe(text);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+});
+
+describe("privacy (R37 / R22 / R49 / R51): the box draws the side's DISPLAYED name when it is at most 12 characters, else its code - never the stored full name", () => {
   const NAMED = "Nkechi Okonkwo";
-  it("a person, a masked youth, a pair and a letterless name: the label is `short` (8 code points at most), the full name never appears", () => {
-    const cases: { what: string; sides: typeof SIDES }[] = [
-      { what: "person", sides: [{ id: HOME, name: NAMED, kind: "person", masked: false, short: "OKONKWO" }, SIDES[1]] },
-      { what: "masked youth", sides: [{ id: HOME, name: "Arun K.", kind: "person", masked: true, short: "ARUN K." }, SIDES[1]] },
-      { what: "pair", sides: [{ id: HOME, name: `${NAMED} / Tom Ashdown`, kind: "pair", masked: false, short: "O/A" }, SIDES[1]] },
-      { what: "letterless", sides: [{ id: HOME, name: "1234", kind: "person", masked: false }, SIDES[1]] },
+  it("a person (initial + surname), a masked youth (as the policy made it), a pair too long to stand whole (its code), a long-named person (its code) and a number-only name", () => {
+    const cases: { what: string; sides: typeof SIDES; label: string; absent: string[] }[] = [
+      { what: "person", sides: [{ id: HOME, name: NAMED, kind: "person", masked: false, short: "OKONKWO" }, SIDES[1]], label: "N. OKONKWO", absent: ["Nkechi", "NKECHI"] },
+      { what: "masked youth", sides: [{ id: HOME, name: "Arun K.", kind: "person", masked: true, short: "ARUN K." }, SIDES[1]], label: "ARUN K.", absent: [] },
+      { what: "pair", sides: [{ id: HOME, name: `${NAMED} / Tom Ashdown`, kind: "pair", masked: false, short: "O/A" }, SIDES[1]], label: "O/A", absent: ["Nkechi", "NKECHI", "Tom", "TOM", "OKONKWO", "ASHDOWN"] },
+      { what: "long person", sides: [{ id: HOME, name: "Alexandra Kowalczyk-Fitzgerald", kind: "person", masked: false, short: "KOWA" }, SIDES[1]], label: "KOWA", absent: ["Alexandra", "ALEXANDRA", "KOWALCZYK"] },
+      { what: "number-only", sides: [{ id: HOME, name: "1234", kind: "person", masked: false }, SIDES[1]], label: "1234", absent: [] },
     ];
     let checked = 0;
     for (const c of cases) {
@@ -378,14 +471,31 @@ describe("privacy (R37 / R49 / R51): the box draws the side's CODE, never a name
         const frame = setFrame(rig, { sides: c.sides });
         const html = draw(frame, sport);
         const label = boxOf(frame, sport).rows[0].label;
-        expect(label, `${c.what}/${sport}: never blank`).not.toBe("");
-        expect(Array.from(label).length, `${c.what}/${sport}: at most 8 code points`).toBeLessThanOrEqual(8);
-        expect(label, `${c.what}/${sport}: the model's own code`).toBe(frame.model.sides[0].short);
-        for (const part of [NAMED, "Okonkwo", "Ashdown"]) if (c.what !== "person" || part === NAMED) expect(html, `${c.what}/${sport}: ${part} stays off`).not.toContain(part);
+        expect(label, `${c.what}/${sport}: the label (expected from the owner's 12-character rule, R22 and R49)`).toBe(c.label);
+        expect(Array.from(label).length, `${c.what}/${sport}: at most 12 characters`).toBeLessThanOrEqual(12);
+        expect(html, `${c.what}/${sport}: the label is what the row's cell reads`).toContain(`>${c.label}</span>`);
+        for (const part of c.absent) expect(html, `${c.what}/${sport}: ${part} stays off`).not.toContain(part);
         checked++;
       }
     }
-    expect(checked).toBe(16);
+    expect(checked).toBe(5 * SET_SPORTS.length);
+  });
+
+  it("a team reads its whole name up to 12 characters and its code from the 13th, on every sport; two equal names both read their codes (C16)", () => {
+    let checked = 0;
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      points(rig, "HA");
+      const label = (home: string, away: string, homeShort: string, awayShort: string): [string, string] => {
+        const frame = setFrame(rig, { sides: [{ id: HOME, name: home, kind: "team", masked: false, short: homeShort }, { id: AWAY, name: away, kind: "team", masked: false, short: awayShort }] });
+        const view = boxOf(frame, sport);
+        return [view.rows[0].label, view.rows[1].label];
+      };
+      expect(label("Riverside FC", "Harbour Hawks", "RIV", "HAR"), `${sport}: 12 whole, 13 the code`).toEqual(["RIVERSIDE FC", "HAR"]);
+      expect(label("Eagles", "EAGLES", "EA1", "EA2"), `${sport}: C16`).toEqual(["EA1", "EA2"]);
+      checked++;
+    }
+    expect(checked).toBe(SET_SPORTS.length);
   });
 });
 

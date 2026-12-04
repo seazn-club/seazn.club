@@ -3,17 +3,18 @@
    clock-and-goal designs set: Barlow Condensed, indigo #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede, orange
    #fb923c, ink #150b36).
 
-   Canvas px (1920 x 1080). The mock draws at 1280 x 720, so its px x 1.5 (the rows 52 -> 78, the lime rule 4 -> 6, the header 28 -> 42, the
-   cell figures 38 -> 57, the live points 44 -> 66), and the BOX is then drawn at 85 % of that (owner, 2026-12-04, demo variant C): the size token
-   is `BOX_SCALE` in `box-scale.ts`, and `set-box-scale.test.ts` holds every scaled declaration below to it. The names and the score DIGITS are not
-   scaled with it (owner, the LED-scoreboard photo, 2026-12-04): the names are 40 and the digits big - the live points and sets won 78, the largest
-   the 66 px row holds with 4 px of ink above and below (the digits' outlines, on Chrome's whole-pixel baseline, in both the 700 sets-won and the 800 points face), a finished set's figure 66 - their lines trimmed (`calc(<row> - 0.1em)`) so the ink sits in the
-   row's middle, and their cells as wide as the digits need (`--st-*-w`, `digit-fit.ts`). EVERY TEXT IS 30 px OR MORE, the tab's and the header's included (the floor
-   the page holds on a TV across a room): `set-css.test.ts` reads each `font-size` below. A name that may be fitted (R23) is written
-   `calc(N px * var(--cx-fit, 1))` and N x 0.75 is still 30 or more.
+   Canvas px (1920 x 1080). OWNER RULING 2026-12-04 (the compact scorebug, demo variant C "no header strip"; the reference is a beach-volleyball
+   scorebug): EVERY text in the box is exactly 30 px - the names, the digits, the sets-won cell, the unit and the timer - and a name reads whole up to 12
+   characters (`bugLabelsOf`). The box is two thin rows (the smallest that holds a 30 px line with 4 px of ink above and below, in 700 and 800: 31), under a 3 px
+   lime rule, a 2 px divider between them; the sets won lead the row, the serve marker and the name follow, then the finished sets, tennis's games and
+   the live points, and the header strip is gone - its words are the small orange cell at the right end, the unit on the first row and the timer on the second.
+   The size tokens are in `box-scale.ts` (`shared/compact.ts`) and `set-box-scale.test.ts` holds every declaration below to them. A digit's line is trimmed
+   (`calc(<row> - 0.1em)`) so the ink sits in the row's middle, and its cell is as wide as the digits need (`--st-*-w`, `digit-fit.ts`). `set-css.test.ts`
+   reads each `font-size` below: EVERY TEXT IS 30 px OR MORE (the floor the page holds on a TV across a room). A name that may be fitted (R23: the cards') is
+   written `calc(N px * var(--cx-fit, 1))` and N x 0.75 is still 30 or more.
 
    The box sits in the corner the sport's picture leaves free: `.st--bottom` (tennis, table tennis) or `.st--top` (badminton,
-   volleyball). The numbers per corner (the stack is 5 + 38 + 2 x 66 = 175 px of box and 38 of lockup) are pinned to `set-design.tsx`'s
+   volleyball). The numbers per corner (the stack is 3 + 2 x 31 + 2 = 67 px of box and 38 of lockup) are pinned to `set-design.tsx`'s
    constants by the test.
 
    Animation is transforms and opacity only, and one class (`.st-frozen`, the LAST rule) stops every one for reduced motion - the
@@ -26,13 +27,15 @@
   font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   color: #f5f0e8;
-  --st-sv-w: 43px;
-  --st-bar-col: 28px;
-  --st-name-max: 298px;
-  --st-set-w: 74px;
-  --st-won-w: 86px;
-  --st-pts-w: 130px;
-  --st-row-h: 66px;
+  --st-sv-w: 30px;
+  --st-bar-col: 6px;
+  --st-name-max: 300px;
+  --st-set-w: 38px;
+  --st-won-w: 38px;
+  --st-pts-w: 55px;
+  --st-head-max: 560px;
+  --st-row-h: 31px;
+  --st-div-h: 2px;
 }
 .st *,
 .st *::before,
@@ -40,7 +43,7 @@
   box-sizing: border-box;
 }
 
-/* ---- the box: flush left, a 5 px lime rule, the header, two rows -------------------------------------------------------- */
+/* ---- the box: flush left, a 3 px lime rule, two rows of 31 and the orange cell at the right end ------------------------------ */
 .st-stack {
   position: absolute;
   left: 0;
@@ -50,46 +53,26 @@
   top: 36px;
 }
 .st--bottom .st-stack {
-  top: 831px;
+  top: 939px;
 }
 .st-box {
   width: max-content;
   max-width: 1250px;
   background: linear-gradient(#2c1a68, #1d1145);
-  border-top: 5px solid #9ae600;
-  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
-}
-/* The header has no cap of its own: it fills the box, which is as wide as its widest child up to the band the design reserves (1250). A
-   decided match's sentence ("<code> didn't turn up - walkover", the organiser-decision line in es) can be the widest child, and a cap
-   tighter than the box cut the very words that say how the match ended; `set-css.test.ts` measures every sentence the model words. */
-.st-head {
-  display: block;
-  height: 38px;
-  padding: 0 20px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: #150b36;
-  color: #b7aede;
-  font-size: 30px;
-  line-height: 38px;
-  font-weight: 700;
-  letter-spacing: 3px;
-  text-transform: uppercase;
+  border-top: 3px solid #9ae600;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.35));
 }
 .st-grid {
   display: grid;
-  grid-template-rows: var(--st-row-h) var(--st-row-h);
-  padding: 0 20px;
+  grid-template-rows: var(--st-row-h) calc(var(--st-row-h) + var(--st-div-h));
 }
-/* A row is a real box (`ovl-side-home|away`) that borrows the box's column tracks, so the two rows' columns line up whatever the
-   names' widths. A browser without subgrid lays the cells straight into the box's grid instead (the rows still align; only their
-   own boxes are lost). */
+/* A row is a real box (`ovl-side-home|away`) that borrows the box's column tracks (the design places it: `grid-column` and `grid-row` are inline, the
+   tracks it spans are every one but the orange cell's), so the two rows' columns line up whatever the names' widths. A browser without subgrid lays
+   the cells straight into the box's grid instead (the rows still align; only their own boxes - and the divider - are lost). */
 .st-row {
   display: grid;
   grid-template-columns: subgrid;
   grid-template-rows: var(--st-row-h);
-  grid-column: 1 / -1;
   align-items: center;
   height: var(--st-row-h);
 }
@@ -109,8 +92,11 @@
     background: rgba(21, 11, 54, 0.35);
   }
 }
+/* The away row: its band, and the 2 px divider between the rows as its top border (the row is that much taller; its cells stay a row high). */
 .st-row--away {
+  height: calc(var(--st-row-h) + var(--st-div-h));
   background: rgba(21, 11, 54, 0.35);
+  border-top: var(--st-div-h) solid #3a2a6e;
 }
 .st-sv {
   display: flex;
@@ -120,59 +106,61 @@
 }
 .st-sv svg {
   display: block;
-  width: 31px;
-  height: 31px;
+  width: 20px;
+  height: 20px;
 }
 /* The decided match's winner: a lime tick in the serve marker's place. */
 .st-tick {
   display: grid;
   place-items: center;
-  width: 39px;
-  height: 39px;
+  width: 24px;
+  height: 24px;
   border-radius: 9999px;
   background: #9ae600;
 }
 .st-tick svg {
-  width: 24px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
 }
 .st-bar-cell {
   display: flex;
   align-items: center;
   justify-content: center;
 }
-/* Volleyball's kit bar: the side's colour, or the house lime when the organiser set none. */
+/* Volleyball's kit bar: the side's colour, or the house lime when the organiser set none; a thin stripe the row's height, as in the reference. */
 .st-bar {
   display: block;
-  width: 12px;
-  height: 45px;
-  border-radius: 6px;
+  width: 6px;
+  height: var(--st-row-h);
   background: #9ae600;
 }
+/* A name is whole up to 12 characters (`bugLabelsOf`) at 30 px: its column is as wide as the name, up to the cap that holds the 12 widest capitals; it
+   never ellipsises and never shrinks (the cut below is only a seatbelt for a name the model should not have handed over). */
 .st-nm {
   min-width: 0;
-  padding-right: 20px;
+  height: var(--st-row-h);
+  padding: 0 12px 0 3px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
-  font-size: 40px;
-  line-height: var(--st-row-h);
+  font-size: 30px;
+  line-height: calc(var(--st-row-h) - 0.1em);
   font-weight: 700;
-  letter-spacing: 1.3px;
+  letter-spacing: 1px;
   text-transform: uppercase;
 }
 .st-nm--win {
   color: #9ae600;
 }
 
-/* ---- the columns: finished sets or games, tennis's games in the set, volleyball's sets won, the live points ----------------- */
+/* ---- the columns: the sets won, finished sets or games, tennis's games in the set, the live points ------------------------------------ */
 /* A digit's line is trimmed by 0.1 em (`digit-fit.test.ts`, `set-box-scale.test.ts`). Its ink sits low in a line as tall as its cell (the face's baseline is 0.4 em under the
    middle, its capitals 0.7 em tall), so the trim puts the ink's middle on the cell's, with the same room above and below. */
 .st-c {
   min-width: 0;
   height: var(--st-row-h);
   text-align: center;
-  font-size: 66px;
+  font-size: 30px;
   line-height: calc(var(--st-row-h) - 0.1em);
   font-weight: 700;
   color: #f5f0e8;
@@ -190,12 +178,10 @@
 }
 .st-c--won {
   background: #150b36;
-  font-size: 78px;
 }
 .st-c--points {
   background: #9ae600;
   color: #150b36;
-  font-size: 78px;
   font-weight: 800;
 }
 .st-c--pop {
@@ -213,8 +199,37 @@
   }
 }
 
+/* The orange cell at the right end: the unit on the first row and the timer on the second (R25), each a row high, at 30 px. A match with one line to say
+   (NOT STARTED alone, a status word, a short result) stands over both rows with its words in the middle; a long result sentence is laid over both rows in
+   two halves (`evenLines`), so the cell is as narrow as half the sentence and no word is cut. The second row's cell carries the divider's border so the
+   line runs the box's whole width. */
+.st-head {
+  min-width: 0;
+  height: var(--st-row-h);
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  background: #fb923c;
+  color: #150b36;
+  font-size: 30px;
+  line-height: calc(var(--st-row-h) - 0.1em);
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-align: center;
+  text-transform: uppercase;
+}
+.st-head--second {
+  height: calc(var(--st-row-h) + var(--st-div-h));
+  border-top: var(--st-div-h) solid #3a2a6e;
+}
+.st-head--tall {
+  height: calc(var(--st-row-h) * 2 + var(--st-div-h));
+  line-height: calc(var(--st-row-h) * 2 + var(--st-div-h) - 0.1em);
+}
+
 /* The tie-break tab: one orange block across both rows, in its own track just before the live points. The first row's cell carries it
-   and lets it run on into the second row's (an empty spacer). */
+   and lets it run on into the second row's (an empty spacer). Each word is a row high, the divider's width between them. */
 .st-gap {
   position: relative;
   height: var(--st-row-h);
@@ -225,16 +240,21 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  height: calc(var(--st-row-h) * 2);
-  padding: 0 18px;
+  gap: var(--st-div-h);
+  height: calc(var(--st-row-h) * 2 + var(--st-div-h));
+  padding: 0 12px;
   background: #fb923c;
   color: #150b36;
   font-size: 30px;
-  line-height: 36px;
   font-weight: 800;
-  letter-spacing: 3px;
+  letter-spacing: 1px;
   text-transform: uppercase;
   white-space: nowrap;
+}
+.st-tab-w {
+  display: block;
+  height: var(--st-row-h);
+  line-height: calc(var(--st-row-h) - 0.1em);
 }
 
 /* ---- the title lockup (R10), attached under the box ------------------------------------------------------------------- */
@@ -299,10 +319,10 @@
   z-index: 3;
 }
 .st--top .st-moment-slot {
-  top: 255px;
+  top: 147px;
 }
 .st--bottom .st-moment-slot {
-  top: 729px;
+  top: 837px;
 }
 .st-slab {
   display: flex;
@@ -415,10 +435,10 @@
   z-index: 3;
 }
 .st--top .st-toss {
-  top: 255px;
+  top: 147px;
 }
 .st--bottom .st-toss {
-  top: 669px;
+  top: 777px;
 }
 .st-toss-coin {
   flex: none;
