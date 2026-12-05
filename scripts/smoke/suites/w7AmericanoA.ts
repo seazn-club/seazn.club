@@ -75,7 +75,7 @@ export async function w7AmericanoASuite(): Promise<void> {
   // T3 / RB7-R1: a team-only sport, read off the engine's registry (never typed here).
   {
     const team = builtinModules.find((m) => m.key !== CHESS_SPORT_KEY && !effectiveEntrantModel(m.entrantModel ?? null, null).kinds.includes("individual"));
-    const divId = team ? await division("Team americano", team.key, Object.keys(team.variants)[0]!) : undefined;
+    const divId = team ? await division("Team americano", team.key, Object.keys(team.variants)[0]) : undefined;
     const res = divId ? await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", americano) : undefined;
     const stages = divId ? await listed<unknown>(`/api/v1/divisions/${divId}/stages`) : undefined;
     const ok =
@@ -105,7 +105,7 @@ export async function w7AmericanoASuite(): Promise<void> {
   {
     const badminton = builtinModules.find((m) => m.key === "badminton");
     const divId = badminton
-      ? await division("Badminton americano", badminton.key, Object.keys(badminton.variants)[0]!, { entrants: { kinds: ["individual"], defaultKind: "individual" } })
+      ? await division("Badminton americano", badminton.key, Object.keys(badminton.variants)[0], { entrants: { kinds: ["individual"], defaultKind: "individual" } })
       : undefined;
     const res = divId ? await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", americano) : undefined;
     const stages = divId ? await listed<unknown>(`/api/v1/divisions/${divId}/stages`) : undefined;
@@ -174,7 +174,7 @@ export async function w7AmericanoASuite(): Promise<void> {
     const ok =
       entrants?.status === 201 && (startedDiv?.status ?? 500) < 300 && res?.status === 200 && answer?.status === "forfeited" &&
       answer.absent?.length === 1 && answer.absent[0] === absentId && status === "forfeited" &&
-      ledger?.status === 200 && forfeits.length === 1 && forfeits[0]!.payload.by === homeId && forfeits[0]!.payload.reason === "walkover";
+      ledger?.status === 200 && forfeits.length === 1 && forfeits[0].payload.by === homeId && forfeits[0].payload.reason === "walkover";
     w7Check(
       `w7 RB7-O13 a no-show on a started americano's round-1 match answers 200 naming the absent player, and the match reads forfeited as the home pair's walkover` +
         (ok ? "" : ` — entrants ${entrants?.status}, start-div ${startedDiv?.status}, no-show ${res?.status} ${res?.json?.error?.code}, status ${status}, events GET ${ledger?.status}, forfeits ${JSON.stringify(forfeits.map((e) => e.payload))}`),
@@ -236,7 +236,8 @@ export async function w7AmericanoASuite(): Promise<void> {
     );
     const before = await fixtureCount();
     const again = stageId ? await v1(owner, `/api/v1/stages/${stageId}/next-round`, "POST") : undefined;
-    const err = again?.json?.error as { code?: string; round?: number; courts?: number[] } | undefined;
+    // The refusal's facts beside its code (MEXICANO_ROUND_OPEN's round and courts), read through a declared shape - no cast.
+    const err: { code?: string; round?: number; courts?: number[] } | undefined = again?.json?.error;
     const after = await fixtureCount();
     const againOk = again?.status === 409 && err?.code === "MEXICANO_ROUND_OPEN" && err.round === 2 && JSON.stringify(err.courts) === "[1,2]" && before === after && before > 0;
     w7Check(
