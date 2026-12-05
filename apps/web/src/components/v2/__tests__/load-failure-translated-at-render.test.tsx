@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { ApiV1Error } from "@/lib/client-v1";
+import { PaymentRequiredError } from "@/lib/errors";
 import { msgFor } from "@/lib/messages-i18n";
 
 const h = vi.hoisted(() => ({
@@ -120,11 +121,13 @@ describe("AmericanoPanel — no paywall branch (W7a T5)", () => {
   });
 
   it("RB7-R5 a PAYMENT_REQUIRED answer is shown as the server's sentence, never a plan card", async () => {
-    h.throws = new ApiV1Error("Plan upgrade required: formats.advanced", 402, "PAYMENT_REQUIRED", { feature_key: "formats.advanced" });
+    // The sentence is the server's own, read off the error the gate throws (never typed here).
+    const gate = new PaymentRequiredError("formats.advanced");
+    h.throws = new ApiV1Error(gate.message, 402, "PAYMENT_REQUIRED", { feature_key: gate.featureKey });
     const panel = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
     await flush();
     expect(h.gets).toHaveLength(1);
-    expect(panel.text().trim()).toBe("Plan upgrade required: formats.advanced");
+    expect(panel.text().trim()).toBe(gate.message);
   });
 
   it("RB7-R5 americano-panel.tsx imports no UpgradeGate and has no PAYMENT_REQUIRED branch", () => {
