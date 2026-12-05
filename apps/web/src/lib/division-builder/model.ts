@@ -5,6 +5,7 @@ import type { EntrantKind } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { STAGE_TEMPLATES, type TemplateKnobs } from "@/lib/format-templates";
 import { PAIR_MINTING_STAGE_KINDS, entrantKindsPlayPairMinting } from "@/lib/chess-individual-only-rule";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatTakes, type PairFormatTakes } from "@/lib/pair-format-rule";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
 import { estimateMinutes, estimateTemplate, type FormatEstimate } from "./format-estimate";
 
@@ -109,9 +110,15 @@ export function openingKnobs(entrants: number): TemplateKnobs {
  * Americano that Next would refuse). With nothing passing both, League (C9 review 2, n4: never the offer's first, which
  * is then unplayable or locked by construction).
  */
-export function openingTemplate(offered: readonly string[], matchMinutes: number, entrantKinds: readonly string[], locked: readonly string[]): string {
+export function openingTemplate(
+  offered: readonly string[],
+  matchMinutes: number,
+  entrantKinds: readonly string[],
+  locked: readonly string[],
+  refusal?: { needsScore: boolean },
+): string {
   const playable = (key: string) =>
-    STAGE_TEMPLATES.some((x) => x.key === key) && !locked.includes(key) && divisionPlaysTemplate(key, entrantKinds);
+    STAGE_TEMPLATES.some((x) => x.key === key) && !locked.includes(key) && pairRotationGate(key, entrantKinds, refusal) === null;
   const ranked = rankTemplates(offered, { ...OPENING_PLAN, matchMinutes }, openingKnobs(OPENING_PLAN.entrants));
   return formatPickerOrder(ranked.map((r) => r.key)).find(playable) ?? "league";
 }
@@ -144,9 +151,26 @@ export function divisionPlaysTemplate(key: string, divisionKinds: readonly strin
   return !isPairRotationTemplate(key) || entrantKindsPlayPairMinting(divisionKinds);
 }
 
-/** The Format step's offer for the division: the sport's offer, less what the division's kinds cannot play (N1). The
- *  cards, the ranking, the suggested five, the opening and Next all read this one list. */
-export function divisionFormatOffer(sportOffer: readonly string[], divisionKinds: readonly string[]): string[] {
+/** W7a Task 11 (RB7-S5, R1; OWNER 330 pick 5 "A"): why a division cannot play a partner-rotation format (Americano, Mexicano) - it takes
+ *  no individual players (`PAIR_FORMAT_NEEDS_INDIVIDUALS`, naming what it takes instead), or it records only a winner
+ *  (`PAIR_FORMAT_NEEDS_SCORE`: a generic Win/Loss division has no points to rank by). Null for every other format, and for a division
+ *  that can play it. Both are the server's own rule (`pairFormatRefusal`, lib/pair-format-rule.ts), asked once per card. */
+export type PairRotationGate = { code: "PAIR_FORMAT_NEEDS_INDIVIDUALS"; takes: PairFormatTakes } | { code: "PAIR_FORMAT_NEEDS_SCORE" };
+
+export function pairRotationGate(key: string, divisionKinds: readonly string[], refusal?: { needsScore: boolean }): PairRotationGate | null {
+  if (!isPairRotationTemplate(key)) return null;
+  if (!entrantKindsPlayPairMinting(divisionKinds)) return { code: PAIR_FORMAT_NEEDS_INDIVIDUALS, takes: pairFormatTakes(divisionKinds) };
+  if (refusal?.needsScore === true) return { code: PAIR_FORMAT_NEEDS_SCORE };
+  return null;
+}
+
+/** The Format step's offer for the division. Without `refusal` (the old callers), the sport's offer less what the division's kinds cannot
+ *  play (N1): a card the division cannot play is gone. With `refusal` (the builder and the Format dialog, owner pick 5 "A" of R24, ruling
+ *  330) the cards STAY - Americano and Mexicano are shown disabled with the reason and a help link (`pairRotationGate` says why per card)
+ *  - so the organiser learns they exist and what unlocks them; nothing but the sport's own offer is filtered. The cards, the ranking,
+ *  the suggested five, the opening and Next all read this one list. */
+export function divisionFormatOffer(sportOffer: readonly string[], divisionKinds: readonly string[], refusal?: { needsScore: boolean }): string[] {
+  if (refusal !== undefined) return [...sportOffer];
   return sportOffer.filter((key) => divisionPlaysTemplate(key, divisionKinds));
 }
 

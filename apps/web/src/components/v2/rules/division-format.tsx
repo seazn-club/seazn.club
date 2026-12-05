@@ -30,7 +30,7 @@ import {
   formatStagesFor,
   type SavedStage,
 } from "@/lib/division-builder/format-choice";
-import { OPENING_PLAN, openingTemplate } from "@/lib/division-builder/model";
+import { OPENING_PLAN, openingTemplate, pairRotationGate } from "@/lib/division-builder/model";
 import { FORMAT_CHANGE_REFUSALS, previewOf, type FormatChangePreview } from "@/lib/format-change";
 import { formatChangeRefusalText } from "@/lib/format-change-copy";
 import { detectTemplate } from "@/lib/format-templates";
@@ -71,6 +71,9 @@ export interface DivisionFormatProps {
   initialOpen?: boolean;
   /** The division plays Online Chess (its stored online play is Lichess): the picker greys the formats Online Chess does not run. */
   onlinePlay?: boolean;
+  /** W7a Task 11 (RB7-S5; owner pick 5 "A"): the division records only a winner (a generic Win/Loss division, `pairFormatNeedsScore`), so Americano and
+   *  Mexicano are shown disabled with the reason. Absent: false. */
+  pairNeedsScore?: boolean;
 }
 
 type Msg = ReturnType<typeof useMsg>;
@@ -148,6 +151,7 @@ export function DivisionFormatDialog({
   places,
   matchMinutes,
   onlinePlay = false,
+  pairNeedsScore = false,
   onClose,
 }: DivisionFormatProps & { onClose: () => void }) {
   const msg = useMsg();
@@ -160,7 +164,9 @@ export function DivisionFormatDialog({
   const [stored] = useState(() => formatChoiceFromStages(stages));
   const current = stored.template !== null && offer.includes(stored.template) ? stored.template : null;
   const knobs = useFormatKnobs({ ...stored, template: current });
-  const template = knobs.templatePicked ?? openingTemplate(offer, matchMinutes, entrantKinds, Object.keys(templateLocks));
+  const pairRefusal = { needsScore: pairNeedsScore };
+  const pairGateOf = (key: string) => pairRotationGate(key, entrantKinds, pairRefusal);
+  const template = knobs.templatePicked ?? openingTemplate(offer, matchMinutes, entrantKinds, Object.keys(templateLocks), pairRefusal);
   // The plan the estimates are worked out for: the division's own entrants and courts. Before anyone has entered, the
   // builder's opening field stands in, and the lead says so.
   const counted = entrants >= 2;
@@ -174,7 +180,7 @@ export function DivisionFormatDialog({
   const shown = formatKnobsShown(template);
   const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset };
   const drafts = formatStagesFor(template, values, counted ? entrants : 0);
-  const view = formatPickerView({ offer, plan, template, stages: drafts, showAll: knobs.showAll, templateLocks, carryAllowed, standingsCarry: knobs.standingsCarry });
+  const view = formatPickerView({ offer, plan, template, stages: drafts, showAll: knobs.showAll, templateLocks, carryAllowed, standingsCarry: knobs.standingsCarry, pairGated: new Set(offer.filter((k) => pairGateOf(k) !== null)) });
   const venue = venueNoun(sportKey);
   const placesText = (n: number) => msgPlural(`divBuilder.places.${venue}`, n, { count: n });
 
@@ -400,6 +406,7 @@ export function DivisionFormatDialog({
           templateLocks,
           viewerPlan,
           onlineChess: onlinePlay,
+          pairGate: pairGateOf,
         })}
         {feedback}
       </div>

@@ -26,7 +26,7 @@ import { STAGE_TEMPLATES, templatesForSport } from "@/lib/format-templates";
 import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
 import { sportOptionsFrom } from "@/lib/sport-options";
 import uiEn from "@/dictionaries/en/ui.json";
-import { byTestId, click, next, pickTemplate, pickedTemplate, selectSport, setName, templateKeys, visibleTemplateKeys } from "./_division-builder-driver";
+import { byTestId, click, next, pickTemplate, pickedTemplate, selectSport, setName, templateCards, templateKeys, visibleTemplateKeys } from "./_division-builder-driver";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
@@ -275,18 +275,25 @@ describe("Format: five cards, then Show more as the sixth cell of the cards' gri
 
   it("every sport, collapsed: five visible, the Show more tile the grid's last cell naming the rest; opened, every card and Show fewer (counts)", () => {
     let checked = 0;
+    let checkedRefused = 0;
     for (const k of REGISTRY) {
       const h = onSport(k);
       toFormat(h);
       const offer = templatesForSport(k, modelOf(k).kinds).map((t) => t.key);
       expect([...templateKeys(h)].sort(), k).toEqual([...offer].sort());
-      expect(visibleTemplateKeys(h).length, k).toBe(Math.min(5, offer.length));
+      // W7a Task 11 (owner pick 5 "A"): a partner-rotation card the division cannot play is never folded away, so it is shown past the five
+      // (a generic division opens on Win/Loss, which records no points). Every other card keeps the five.
+      const refused = templateCards(h).filter((e) => propsOf(e)["data-pair-refused"] !== undefined).map((e) => propsOf(e)["data-template"] as string);
+      const beyondFive = refused.filter((x) => templateKeys(h).indexOf(x) >= 5);
+      expect(visibleTemplateKeys(h).length, k).toBe(Math.min(5, offer.length) + beyondFive.length);
+      for (const r of refused) expect(visibleTemplateKeys(h), `${k}: ${r} is on show`).toContain(r);
+      checkedRefused += refused.length;
       const grid = cells(h, "division-builder-templates");
       const last = grid.at(-1)!;
       expect(isTile(last, "division-builder-show-all"), `${k}: Show more is the grid's last cell, not a button under it`).toBe(true);
       expect(String(propsOf(last).className), k).toMatch(/(^|\s)border-dashed(\s|$)/);
       // m5: the Sport tile's wording ("Show N more sports"), for formats.
-      expect(textOf(last).trim(), k).toBe(plural("divBuilder.format.showMore", offer.length - 5));
+      expect(textOf(last).trim(), k).toBe(plural("divBuilder.format.showMore", offer.length - 5 - beyondFive.length));
       expect(propsOf(last)["aria-expanded"], k).toBe(false);
       click(h, "division-builder-show-all");
       expect(visibleTemplateKeys(h).length, k).toBe(offer.length);
@@ -296,6 +303,7 @@ describe("Format: five cards, then Show more as the sixth cell of the cards' gri
       checked++;
     }
     expect(checked).toBe(REGISTRY.length);
+    expect(checkedRefused, "anti-vacuity: the generic division's two disabled cards were counted").toBeGreaterThan(0);
   });
 
   it("Americano and Mexicano come after every other card in the grid, for every sport that offers them (counts)", () => {
@@ -381,6 +389,7 @@ describe("tile icons: grey at rest, lime on hover, focus and pick (round 4)", ()
 
   it("every sport's Format grid: the picked card's diagram is lime, every other card's grey with lime on hover; picking moves it (counts)", () => {
     let cards = 0;
+    let disabled = 0;
     for (const k of REGISTRY) {
       const h = onSport(k);
       setName(h, "Open");
@@ -389,15 +398,20 @@ describe("tile icons: grey at rest, lime on hover, focus and pick (round 4)", ()
         const on = pickedTemplate(h);
         for (const card of h.tree().filter((e) => e.type === "label" && typeof propsOf(e)["data-template"] === "string")) {
           const key = propsOf(card)["data-template"];
-          expect(tone(card, FormatShape, "text-slate-400"), `${k}: ${String(key)}`).toBe(key === on ? "picked" : "resting");
+          // A card the division cannot play (owner pick 5 "A") is greyed out, not lime-on-hover: its icon is the disabled card's slate-300.
+          if (propsOf(card)["data-pair-refused"] !== undefined) {
+            expect(classes(walk(card).find((e) => e.type === FormatShape)!), `${k}: ${String(key)} is disabled`).toContain("text-slate-300");
+            disabled++;
+          } else expect(tone(card, FormatShape, "text-slate-400"), `${k}: ${String(key)}`).toBe(key === on ? "picked" : "resting");
           cards++;
         }
       };
       check();
       // The sequence: another card picked, the lime moves with the pick.
-      pickTemplate(h, templateKeys(h).find((x) => x !== pickedTemplate(h))!);
+      pickTemplate(h, propsOf(templateCards(h).find((e) => propsOf(e)["data-template"] !== pickedTemplate(h) && propsOf(e)["data-pair-refused"] === undefined)!)["data-template"] as string);
       check();
     }
     expect(cards).toBeGreaterThan(REGISTRY.length * 10);
+    expect(disabled, "anti-vacuity: a disabled card was met").toBeGreaterThan(0);
   });
 });

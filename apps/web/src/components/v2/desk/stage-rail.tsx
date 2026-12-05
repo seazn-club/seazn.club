@@ -84,6 +84,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { stageActions } from "@/lib/stage-card/summaries";
+import { americanoErrorText } from "@/lib/americano-error";
 import { WithReasonTip } from "./reason-tip";
 import { SWISS_PAIRINGS, type SwissPairingMode } from "@/lib/swiss-pairing";
 import {
@@ -144,9 +145,14 @@ export interface StageRailProps {
    *  lost to a failed press, and the retry quietly paired the default. */
   onAct: (
     stageId: string,
-    action: "generate" | "complete" | "delete" | "unpair",
+    action: "generate" | "complete" | "delete" | "unpair" | "draw_next",
     opts?: { pairing?: SwissPairingMode },
   ) => Promise<boolean>;
+  /** W7a Task 11 (RB7-M5, M6; owner pick 1 "A", ruling 330): a MEXICANO stage's door - `mexicanoDoor(fixtures)` over the stage's fixtures
+   *  (lib/americano-door.ts) plus the highest round the door waits on. Present only for a mexicano; then "Draw next round" LEADS the rail
+   *  (enabled once every court of that round is terminal, disabled naming the open courts while one is not) and Finish moves into More.
+   *  Absent: every other stage, byte for byte as before. */
+  mexicano?: { drawable: boolean; openCourts: readonly number[] | null; round: number };
   /** Swiss-only: lowest round still has unseated shells — drives Pair next label. */
   swissHasUnseated: boolean;
   /** Swiss-only: latest seated round has no played results — shows Unpair. */
@@ -227,6 +233,7 @@ export function stageRailActions(p: {
   deletable: boolean;
   swissRounds?: Pick<SwissRoundsRail, "control">;
   updateDraw?: boolean;
+  mexicano?: Pick<NonNullable<StageRailProps["mexicano"]>, "drawable" | "openCourts">;
 }) {
   const { primary, secondary } = stageActions({
     status: p.stage.status,
@@ -238,12 +245,13 @@ export function stageRailActions(p: {
     pairNext: p.stage.kind === "swiss" && p.swissHasUnseated,
     canUnpair: p.stage.kind === "swiss" && p.canUnpairSwiss,
     updateDraw: p.updateDraw ?? false,
+    ...(p.mexicano === undefined ? {} : { mexicano: { drawable: p.mexicano.drawable, openCourts: p.mexicano.openCourts } }),
   });
   const showGenerate = primary?.action === "generate" || primary?.action === "pair_next";
   const completeButton = [primary, ...secondary].find((b) => b?.action === "complete");
   const hasActions =
     (p.stage.status !== "complete" &&
-      (showGenerate || (p.stage.kind === "swiss" && p.canUnpairSwiss) || completeButton !== undefined)) ||
+      (showGenerate || primary?.action === "draw_next" || (p.stage.kind === "swiss" && p.canUnpairSwiss) || completeButton !== undefined)) ||
     p.deletable ||
     (p.swissRounds !== undefined && !p.swissRounds.control.started);
   return { primary, secondary, showGenerate, completeButton, hasActions };
@@ -272,6 +280,7 @@ export function StageRail({
   swissRounds,
   updateDraw = false,
   onAdjustPoints,
+  mexicano,
 }: StageRailProps) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -339,7 +348,9 @@ export function StageRail({
   // W5 app PR B Task 7: this component's More holds the late add and/or Adjust points (and a Swiss stage's two round items beside
   // them); the fed-Swiss More (`SwissMoreMenu`) is drawn only when neither is offered, and owns its own dismissal.
   const lateAddShown = lateEntry !== undefined && lateEntryOffered;
-  const moreShown = lateAddShown || onAdjustPoints !== undefined;
+  // W7a Task 11 (owner pick 1 "A"): on a mexicano the lead is Draw next round and Finish lives in More.
+  const finishInMore = mexicano !== undefined && stage.status !== "complete" && fixtureCount > 0;
+  const moreShown = lateAddShown || onAdjustPoints !== undefined || finishInMore;
   const moreRoot = useStagePopover(moreOpen && moreShown, (how) => {
     setMoreOpen(false);
     if (how === "escape") moreToggleRef.current?.focus();
@@ -373,8 +384,16 @@ export function StageRail({
     deletable,
     swissRounds,
     updateDraw,
+    mexicano,
   });
   const completeHintId = `stage-complete-hint-${stage.id}`;
+  const drawHintId = `stage-draw-next-hint-${stage.id}`;
+  // The door's reason, in the reader's language off the SAME sentence the server's refusal says (MEXICANO_ROUND_OPEN: the round and the
+  // courts still open; with no court numbered, the sentence that names none) - reused, never a second copy of the words.
+  const drawReason =
+    mexicano === undefined || mexicano.drawable
+      ? null
+      : americanoErrorText({ code: "MEXICANO_ROUND_OPEN", extra: { round: mexicano.round, ...(mexicano.openCourts === null ? {} : { courts: [...mexicano.openCourts] }) } }, msg);
 
   // Review finding M4. Below `md` this sheet BEHAVES modally — a
   // `fixed inset-0` backdrop swallows every tap on the page behind it — but it
@@ -644,6 +663,33 @@ export function StageRail({
               )}
               </div>
               )}
+              {primary?.action === "draw_next" &&
+                (() => {
+                  const draw = (
+                    // `aria-disabled`, as Complete's: stays in the tab order so the reason is reachable; the press does nothing while a court plays.
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      aria-disabled={!primary.enabled || undefined}
+                      aria-describedby={primary.enabled ? undefined : drawHintId}
+                      onClick={() => {
+                        if (!primary.enabled) return;
+                        void onAct(stage.id, "draw_next");
+                      }}
+                      data-testid="stage-draw-next"
+                      className="btn btn-primary min-h-11 px-3 py-1.5 text-xs aria-disabled:cursor-help aria-disabled:opacity-50 max-md:grow"
+                    >
+                      {busy === stage.id ? msg("schedule.working") : msg("americano.drawNext")}
+                    </button>
+                  );
+                  return primary.enabled || drawReason === null ? (
+                    draw
+                  ) : (
+                    <WithReasonTip id={drawHintId} reason={drawReason} reasonTestId="stage-draw-next-hint">
+                      {draw}
+                    </WithReasonTip>
+                  );
+                })()}
               {stage.kind === "swiss" && canUnpairSwiss && (
                 <button
                   type="button"
@@ -656,6 +702,7 @@ export function StageRail({
                 </button>
               )}
               {completeButton &&
+                !finishInMore &&
                 (() => {
                   const complete = (
                     // `aria-disabled`, not `disabled`, while a match is open (E1 item 1): it stays in the tab order and on the hover
@@ -741,6 +788,26 @@ export function StageRail({
                 className={popoverClasses(moreAlign)}
               >
                 <div className={`flex flex-col overflow-hidden rounded-xl border border-purple-200 bg-white ${POPOVER_RAISED}`}>
+                  {finishInMore && completeButton && (
+                    // Owner pick 1 "A": Finish sits in the stage menu on a mexicano. While a match is open it is present but waiting, the
+                    // reason in view beside it (a menu item has no hover to carry a bubble on a phone).
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      aria-disabled={!completeButton.enabled || undefined}
+                      onClick={() => {
+                        if (!completeButton.enabled) return;
+                        void onAct(stage.id, "complete");
+                      }}
+                      data-testid="stage-complete"
+                      className="flex min-h-11 flex-col items-start justify-center border-b border-purple-100 px-4 py-2 text-left last:border-b-0 hover:bg-purple-50 aria-disabled:cursor-help aria-disabled:opacity-60"
+                    >
+                      <span className="text-sm font-medium text-purple-700">{msg("americano.finish")}</span>
+                      <span className="text-xs text-slate-500" data-testid="stage-complete-hint">
+                        {completeButton.enabled ? msg("americano.finish.hint") : msgPlural("stageCard.completeHint", matchCount)}
+                      </span>
+                    </button>
+                  )}
                   {lateAddShown && (
                     <Link
                       href={lateEntry.href}

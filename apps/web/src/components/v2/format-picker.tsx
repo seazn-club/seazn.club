@@ -21,6 +21,8 @@ import { LegsChoice } from "@/components/v2/legs-choice";
 import { doubleElimFormatReason } from "@/lib/feature-copy";
 import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { STAGE_TEMPLATES, type StageDraft, type StandingsCarry } from "@/lib/format-templates";
+import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
+import type { PairRotationGate } from "@/lib/division-builder/model";
 import { thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
 import { crossPoolDrawCanRefuse } from "@/lib/cross-pool-draw-risk";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
@@ -138,6 +140,7 @@ export function formatPickerFields({
   templateLocks,
   viewerPlan,
   onlineChess = false,
+  pairGate,
 }: {
   msg: ReturnType<typeof useMsg>;
   msgPlural: ReturnType<typeof useMsgPlural>;
@@ -162,6 +165,10 @@ export function formatPickerFields({
    *  and unpickable, saying "Not available for Online Chess" - Online Chess runs Swiss and knockout events. A pick made before the
    *  division went online keeps its picked look (the screen's Next / Save says why it cannot go on). */
   onlineChess?: boolean;
+  /** W7a Task 11 (RB7-S5, R1; owner pick 5 "A", ruling 330): why this division cannot play a partner-rotation card (Americano,
+   *  Mexicano) - it takes no individual players, or records only a winner (`pairRotationGate`, lib/division-builder/model.ts). Such a
+   *  card stays on show, greyed and unpickable, saying why and linking the guide; null or absent: no card is held back. */
+  pairGate?: (key: string) => PairRotationGate | null;
 }): ReactNode {
   const hoursText = (minutes: number) =>
     new Intl.NumberFormat(locale, { style: "unit", unit: "hour", unitDisplay: "short", maximumFractionDigits: 1 }).format(Math.round((minutes / 60) * 10) / 10);
@@ -189,7 +196,8 @@ export function formatPickerFields({
             // what unlocks it. A pick made before the plan shrank keeps its picked look, and Next says why it cannot go on.
             const sizeGate = view.sizeGate(t.key);
             const onlineRefused = onlineChess && sizeGate === null && templateRefusedOnline(t.key);
-            const gated = sizeGate !== null || onlineRefused;
+            const pairRefused = sizeGate === null && !onlineRefused ? (pairGate?.(t.key) ?? null) : null;
+            const gated = sizeGate !== null || onlineRefused || pairRefused !== null;
             const surface = picked
               ? "border-purple-500 bg-purple-50 text-purple-900"
               : gated
@@ -202,6 +210,7 @@ export function formatPickerFields({
                 data-suggested={suggested.includes(t.key) ? "" : undefined}
                 data-size-gated={sizeGate?.code}
                 data-online-refused={onlineRefused ? "" : undefined}
+                data-pair-refused={pairRefused?.code}
                 aria-disabled={gated ? "true" : undefined}
                 className={`${folded(t.key) ? "hidden" : "flex"} group min-h-11 min-w-0 ${gated ? "cursor-not-allowed" : "cursor-pointer"} gap-3 rounded-lg border p-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${surface}`}
               >
@@ -221,6 +230,13 @@ export function formatPickerFields({
                   {sizeGate !== null ? (
                     <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-size-reason-${t.key}`}>
                       {msg("divBuilder.card.needsEntrants", { min: sizeGate.min, count: view.planEntrants })}
+                    </span>
+                  ) : pairRefused !== null ? (
+                    <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-pair-reason-${t.key}`}>
+                      {msg(pairFormatRefusalKey(pairRefused.code, pairRefused) as MessageKey)}{" "}
+                      <a href="/help/formats/americano" target="_blank" rel="noreferrer" className="font-medium text-purple-700 underline underline-offset-2" data-testid={`division-builder-pair-help-${t.key}`}>
+                        {msg("divBuilder.card.pairHelp")}
+                      </a>
                     </span>
                   ) : onlineRefused ? (
                     <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-online-reason-${t.key}`}>

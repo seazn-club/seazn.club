@@ -18,8 +18,16 @@ export interface AmericanoMatch {
   fixture_id: string;
   court: number;
   status: string;
-  team1: { entrant_id: string; label: string; score: number | null };
-  team2: { entrant_id: string; label: string; score: number | null };
+  team1: AmericanoSide;
+  team2: AmericanoSide;
+}
+/** One pair of a court: the entrant, its label, its score and the persons seated (the no-show control names them). */
+export interface AmericanoSide {
+  entrant_id: string;
+  label: string;
+  score: number | null;
+  /** The persons seated on this side, in name order. */
+  players: { person_id: string; name: string }[];
 }
 export interface AmericanoRound {
   round_no: number;
@@ -308,6 +316,15 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       where f.stage_id = ${stageId}
       order by f.round_no, f.seq_in_round`;
 
+    // W7a Task 11 (RB7-O13): the persons of each pair, so the court row's no-show checklist names its four players.
+    const seatRows = await tx<{ entrant_id: string; person_id: string; name: string }[]>`
+      select em.entrant_id, em.person_id, p.full_name as name
+        from entrant_members em join persons p on p.id = em.person_id
+       where em.entrant_id in (select home_entrant_id from fixtures where stage_id = ${stageId} union select away_entrant_id from fixtures where stage_id = ${stageId})
+       order by p.full_name, em.person_id`;
+    const playersOf = (entrantId: string | null) =>
+      seatRows.filter((r) => r.entrant_id === entrantId).map((r) => ({ person_id: r.person_id, name: r.name }));
+
     const roundMap = new Map<number, AmericanoMatch[]>();
     for (const f of fixtures) {
       const round = f.round_no ?? 0;
@@ -316,8 +333,8 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
         fixture_id: f.id,
         court: f.seq_in_round ?? 1,
         status: f.status,
-        team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: f.home_score },
-        team2: { entrant_id: f.away_entrant_id ?? "", label: f.away_label ?? "TBD", score: f.away_score },
+        team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: f.home_score, players: playersOf(f.home_entrant_id) },
+        team2: { entrant_id: f.away_entrant_id ?? "", label: f.away_label ?? "TBD", score: f.away_score, players: playersOf(f.away_entrant_id) },
       });
       roundMap.set(round, list);
     }

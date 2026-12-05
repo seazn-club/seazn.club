@@ -138,7 +138,7 @@ import type { DivisionFormatProps } from "@/components/v2/rules/division-format"
 import { resolveModule } from "@/server/engine-db";
 import { builtinModules } from "@seazn/engine/sports";
 import { engineEntrantKinds } from "@/lib/__tests__/_engine-entrant-kinds";
-import { divisionFormatOffer, OPENING_PLAN } from "@/lib/division-builder/model";
+import { divisionFormatOffer, OPENING_PLAN, pairRotationGate } from "@/lib/division-builder/model";
 import { templatesForSport, buildTemplateStages } from "@/lib/format-templates";
 import { templateLocksFor } from "@/server/usecases/format-gates";
 
@@ -336,12 +336,16 @@ describe("the Format button's offer is the builder's, over THIS division's entra
     expect(format!.offer).toEqual(expect.arrayContaining(["americano", "mexicano", "league"]));
   });
 
-  it("a Pairs-only division is offered no pair-rotation format (americano and mexicano mint pairs from individuals)", async () => {
+  it("a Pairs-only division keeps the pair-rotation cards but can play neither (americano and mexicano mint pairs from individuals; owner pick 5 \"A\")", async () => {
     division.config = { entrants: { kinds: ["pair"], defaultKind: "pair" } };
     const format = await withEngineModel("badminton", () => formatProp());
     expect(format!.entrantKinds).toEqual(["pair"]);
-    expect(format!.offer).not.toContain("americano");
-    expect(format!.offer).not.toContain("mexicano");
+    // W7a Task 11: the offer no longer drops them - the dialog shows both disabled, each with the reason `pairRotationGate` says.
+    for (const key of ["americano", "mexicano"]) {
+      expect(format!.offer, `${key} stays on the cards`).toContain(key);
+      expect(pairRotationGate(key, format!.entrantKinds), `${key} cannot be played by pairs`).toEqual({ code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", takes: "pairs" });
+    }
+    expect(pairRotationGate("league", format!.entrantKinds), "the positive pair: the rest is playable").toBeNull();
     expect(format!.offer, "the positive pair: the rest of the offer stands").toContain("league");
   });
 

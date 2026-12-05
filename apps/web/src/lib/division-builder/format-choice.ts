@@ -238,13 +238,17 @@ export function formatPickerView(input: {
   templateLocks: Readonly<Record<string, string>>;
   carryAllowed: boolean;
   standingsCarry: StandingsCarry;
+  /** W7a Task 11 (owner pick 5 "A"): the offered cards the division cannot play (`pairRotationGate`); never folded away behind Show more (its order is unchanged: Americano and Mexicano stay after every other card). */
+  pairGated?: ReadonlySet<string>;
 }): FormatPickerView {
   const ranked = rankTemplates(input.offer, input.plan, openingKnobs(input.plan.entrants));
   const sizeGates = new Map(input.offer.map((key) => [key, stageGraphSizeGate(buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants)]));
   const gated = new Set(input.offer.filter((key) => sizeGates.get(key) !== null));
   const pickerOrder = keepSizeGatedInView(formatPickerOrder(ranked.map((r) => r.key)), gated);
   const shownKeys = collapsedPicks(pickerOrder, input.template, gated);
-  const folded = (key: string) => !input.showAll && !shownKeys.includes(key);
+  // Owner pick 5 "A": a card the division cannot play (`pairGated`) is never folded away - it stays on show, last (C9 R2: Americano and Mexicano
+  // after every other card), so the organiser reads why it is disabled without opening Show more.
+  const folded = (key: string) => !input.showAll && !shownKeys.includes(key) && input.pairGated?.has(key) !== true;
   const estimate = estimateStages(input.stages, input.plan.entrants);
   return {
     ranked,

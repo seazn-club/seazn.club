@@ -1016,3 +1016,66 @@ describe("StageRail — Adjust points in the More menu (W5 app PR B Task 7)", ()
     expect(fed).not.toContain("stage-adjust-points");
   });
 });
+
+// W7a app PR A Task 11 (RB7-M5, M6; OWNER 330 pick 1 "A"): a MEXICANO leads with Draw next round; Finish sits in the stage menu.
+describe("StageRail - a mexicano's door", () => {
+  const mex = { id: "m1", name: "Mexicano", kind: "americano", seq: 1, status: "active", config: { mode: "mexicano" }, progression: null } as never;
+  const render = (door: { drawable: boolean; openCourts: readonly number[] | null; round: number } | undefined, counts = { played: 2, inPlay: 0, unplayed: 0 }) =>
+    renderToStaticMarkup(
+      <StageRail stage={mex} canEdit busy={null} fixtureCount={2} deletable={false}
+        onAct={async () => true} onDelete={() => {}} addingTo={null} onToggleAddMatch={() => {}}
+        adhoc={false} {...NEUTRAL} counts={counts} matchCount={2} mexicano={door} />,
+    );
+  const button = (html: string, id: string) => new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`).exec(html)?.[0] ?? null;
+
+  it("RB7-M5 the rail renders Draw next round for a terminal mexicano round", () => {
+    const html = render({ drawable: true, openCourts: [], round: 1 });
+    const draw = button(html, "stage-draw-next");
+    expect(draw, "the lead is rendered").not.toBeNull();
+    expect(draw).toMatch(/\bbtn-primary\b/);
+    expect(draw, "enabled: no aria-disabled attribute").not.toMatch(/\saria-disabled=/);
+    expect(html).toContain(en["americano.drawNext"]);
+    // Finish moved into the stage menu (More), enabled, and Complete is no inline lead.
+    expect(html).toContain('data-testid="stage-more"');
+    expect(html.indexOf('data-testid="stage-more"')).toBeLessThan(html.indexOf('data-testid="stage-complete"'));
+    expect(button(html, "stage-complete")).not.toMatch(/\saria-disabled=/);
+    expect(html).not.toContain('data-testid="stage-generate"');
+  });
+
+  it("RB7-M6 the rail disables Draw next round with the open courts named", () => {
+    const one = render({ drawable: false, openCourts: [2], round: 1 }, { played: 1, inPlay: 1, unplayed: 0 });
+    expect(button(one, "stage-draw-next")).toContain('aria-disabled="true"');
+    expect(one).toContain('aria-describedby="stage-draw-next-hint-m1"');
+    expect(one).toContain("Round 1 is still being played on court 2.");
+    const many = render({ drawable: false, openCourts: [1, 3], round: 4 }, { played: 0, inPlay: 1, unplayed: 1 });
+    expect(many).toContain("Round 4 is still being played on courts 1, 3.");
+    // An open court with no number: the sentence that names none - never "court null".
+    const unnamed = render({ drawable: false, openCourts: null, round: 1 }, { played: 0, inPlay: 1, unplayed: 1 });
+    expect(unnamed).toContain(en["americano.err.MEXICANO_ROUND_OPEN.unnamed"]);
+    expect(unnamed).not.toMatch(/court(s)? (null|undefined)/);
+    // Finish waits too, its reason in view.
+    expect(button(many, "stage-complete")).toContain('aria-disabled="true"');
+  });
+
+  it("without a door (any other stage) the rail never draws Draw next round", () => {
+    expect(render(undefined, { played: 2, inPlay: 0, unplayed: 0 })).not.toContain("stage-draw-next");
+  });
+
+  it("a press on the enabled lead sends draw_next; a press while a court plays sends nothing", () => {
+    const calls: string[] = [];
+    const press = (door: { drawable: boolean; openCourts: readonly number[] | null; round: number }) => {
+      const h = renderIsland(StageRail, {
+        stage: mex, canEdit: true, busy: null, fixtureCount: 2, deletable: false,
+        onAct: async (_id: string, action: string) => { calls.push(action); return true; }, onDelete: () => {}, addingTo: null, onToggleAddMatch: () => {},
+        adhoc: false, ...NEUTRAL, counts: { played: 1, inPlay: 1, unplayed: 0 }, matchCount: 2, mexicano: door,
+      });
+      const el = h.tree().find((e) => propsOf(e)["data-testid"] === "stage-draw-next");
+      expect(el, "the lead is on screen").toBeDefined();
+      (propsOf(el!).onClick as () => void)();
+    };
+    press({ drawable: false, openCourts: [2], round: 1 });
+    expect(calls, "waiting: nothing sent").toEqual([]);
+    press({ drawable: true, openCourts: [], round: 1 });
+    expect(calls).toEqual(["draw_next"]);
+  });
+});

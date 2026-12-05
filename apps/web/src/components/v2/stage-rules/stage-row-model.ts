@@ -235,9 +235,12 @@ export interface AbandonOptionState {
  * one of the share refusals (generic needs draws allowed; carrom needs the tie board to be 'Drawn game'). `values` is the
  * effective cfg; a partial one is filled from the module's first variant so the schema has a whole cfg to judge.
  */
-export function abandonOptionStates(module: AnySportModule, values: Record<string, unknown>): readonly AbandonOptionState[] {
+export function abandonOptionStates(module: AnySportModule, values: Record<string, unknown>, kind?: string): readonly AbandonOptionState[] {
   const base = Object.values(module.variants)[0] ?? {};
   return (module.abandonOptions ?? []).map((value) => {
+    // W7a Task 11 (RB7-G2; Task 9's carry): an americano or mexicano abandon credits each of the four players, so the server refuses
+    // `share` on the stage's own rules (CONFIG_INVALID, `PAIR_ROUND_SHARE_REFUSED`) - never offered here, with the reason beside it.
+    if (kind === "americano" && value === "share") return { value, disabled: true, reasonKey: "rules.err.pairRoundShare" as MessageKey };
     const parsed = module.configSchema.safeParse({ ...base, ...values, abandonPolicy: value });
     // The two share refusals are raised only on `abandonPolicy` (generic.ts, carrom.ts), and the lookup is keyed on their
     // exact sentences, so any other issue the schema reports finds no reason and the option stays offered.

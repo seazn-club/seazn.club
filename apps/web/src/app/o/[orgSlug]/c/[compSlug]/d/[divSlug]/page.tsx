@@ -90,6 +90,7 @@ import type { DivisionFormatProps } from "@/components/v2/rules/division-format"
 import { competitionCameraPolicy } from "@/server/external-play/camera-policy";
 import { detectTemplate, templatesForSport, type StageDraft } from "@/lib/format-templates";
 import { divisionFormatOffer, OPENING_PLAN } from "@/lib/division-builder/model";
+import { pairFormatNeedsScore } from "@/lib/pair-format-rule";
 import { formatDialogAsked, formatDialogHref, isOldFormatAddress } from "@/lib/division-format-url";
 import { templateLocksForOrg } from "@/server/usecases/format-gates";
 import { redirect } from "next/navigation";
@@ -842,7 +843,11 @@ export default async function DivisionPage({
       divisionId: id,
       sportKey: division.sport_key,
       stages: savedStages,
-      offer: divisionFormatOffer(templatesForSport(division.sport_key, sportKinds, current).map((t) => t.key), entrantModel.kinds),
+      // Owner pick 5 "A" (R24, ruling 330): a pair format the division cannot play stays on the cards, disabled with its reason.
+      offer: divisionFormatOffer(templatesForSport(division.sport_key, sportKinds, current).map((t) => t.key), entrantModel.kinds, {
+        needsScore: pairFormatNeedsScore(division.sport_key, division.config as Record<string, unknown> | null),
+      }),
+      pairNeedsScore: pairFormatNeedsScore(division.sport_key, division.config as Record<string, unknown> | null),
       entrantKinds: entrantModel.kinds,
       templateLocks,
       carryAllowed,
@@ -1166,7 +1171,12 @@ export default async function DivisionPage({
             {stages
               .filter((st) => st.kind === "americano")
               .map((st) => (
-                <AmericanoPanel key={st.id} stageId={st.id} canEdit={editable} />
+                <AmericanoPanel
+                  key={st.id}
+                  stageId={st.id}
+                  canEdit={editable}
+                  revision={fixtures.filter((f) => f.stage_id === st.id).map((f) => `${f.id}:${f.status}`).join(",")}
+                />
               ))}
             {stages
               .filter((st) => st.kind === "ladder")

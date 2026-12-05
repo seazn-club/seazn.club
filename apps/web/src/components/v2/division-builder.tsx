@@ -23,6 +23,7 @@ import { unitLabelKey } from "@/lib/stage-card/summaries";
 import { DivisionRulesStrip } from "./rules/division-rules-strip";
 import { CAMERA_INHERIT, cameraSelectOptions, cameraSummary, type CameraChoice } from "./division-settings";
 import type { CameraPolicy } from "@/lib/camera-policy";
+import { pairFormatNeedsScore, pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import { stageTakesPoints } from "./stage-rules/stage-points-model";
 import { divisionSummaryClauses } from "./stage-rules/stage-row-model";
 import { moduleFor } from "@/lib/rule-scope";
@@ -74,6 +75,7 @@ import {
   entrantsConfigFor,
   divisionEntrantKinds,
   divisionFormatOffer,
+  pairRotationGate,
   divisionPlaysTemplate,
   OPENING_PLAN,
   openingTemplate,
@@ -140,9 +142,10 @@ function kindsFor(sport: SportOption | undefined, kind: EntrantKind | null): rea
   return sport?.entrants === undefined ? [] : divisionEntrantKinds(sport.entrants, kind);
 }
 
-/** The Format step's offer (C9 review 2, N1): what the sport is offered (its engine model), less what a division taking
- *  `kinds` cannot play. The cards, the ranking, the suggested five, the opening and Next all read it. */
-function formatOfferFor(sport: SportOption | undefined, kinds: readonly string[]): string[] {
+/** The formats a division taking `kinds` can play (C9 review 2, N1): the sport's offer less what its kinds cannot play - what a pick
+ *  survives a change of sport or kind against. (The Format step's own offer keeps the unplayable pair formats, shown disabled -
+ *  owner pick 5 "A" - so this is NOT the cards, only what a stale pick is judged on.) */
+function playableOfferFor(sport: SportOption | undefined, kinds: readonly string[]): string[] {
   return sport === undefined ? [] : divisionFormatOffer(templatesForSport(sport.key, offerKinds(sport)).map((t) => t.key), kinds);
 }
 
@@ -403,18 +406,6 @@ export function DivisionBuilder({
     thirdPlace,
     bracketReset,
   } = formatKnobs;
-  // C9 review 2 (N1): the kinds the division will take, and the formats it can play - the offer, the ranking, the
-  // opening and Next all read this one list, so a division narrowed to Pairs or Teams is never offered Americano.
-  const divisionKinds = kindsFor(sport, entrantKind);
-  const formatOffer = formatOfferFor(sport, divisionKinds);
-  const template =
-    templatePicked ??
-    openingTemplate(
-      formatOffer,
-      defaultMatchMinutes(sportKey, sport ? pickVariant(sport.key, sport.variants) : ""),
-      divisionKinds,
-      Object.keys(templateLocks),
-    );
   // C9 fix round 1 (I2): the Rounds box is null until the organiser types in it (`swissRoundsPicked`); until then it
   // follows the plan's entrant count (swissRoundsDefault), as the match length follows the sport until it is touched.
   // The plan the estimates are worked out for (builder-only: nothing here is sent). The entrant count is also the
@@ -430,6 +421,29 @@ export function DivisionBuilder({
   // --- 3 Division rules ---
   const [variantKey, setVariantKey] = useState(sport ? pickVariant(sport.key, sport.variants) : "");
   const [ruleValues, setRuleValues] = useState<Record<string, string>>({});
+  // C9 review 2 (N1): the kinds the division will take, and the formats it can play - the offer, the ranking, the
+  // opening and Next all read this one list. W7a Task 11 (RB7-S5, R1; owner pick 5 "A"): Americano and Mexicano STAY on the Format
+  // step when the division cannot play them - a team-only division, or a generic division that records only a winner - disabled, each with
+  // its reason (`pairGateOf`), never absent.
+  const divisionKinds = kindsFor(sport, entrantKind);
+  const presetOf = sport?.variants.find((v) => v.key === variantKey)?.config;
+  const pairRefusal = {
+    needsScore: pairFormatNeedsScore(sportKey, {
+      ...(presetOf ?? {}),
+      ...Object.fromEntries(Object.entries(buildRuleOverride(sportKey, ruleValues, ruleContextFor(sportKey, presetOf))).filter(([, v]) => v !== undefined)),
+    }),
+  };
+  const formatOffer = sport === undefined ? [] : divisionFormatOffer(templatesForSport(sport.key, offerKinds(sport)).map((t) => t.key), divisionKinds, pairRefusal);
+  const pairGateOf = (key: string) => pairRotationGate(key, divisionKinds, pairRefusal);
+  const template =
+    templatePicked ??
+    openingTemplate(
+      formatOffer,
+      defaultMatchMinutes(sportKey, sport ? pickVariant(sport.key, sport.variants) : ""),
+      divisionKinds,
+      Object.keys(templateLocks),
+      pairRefusal,
+    );
   const [onlinePlay, setOnlinePlay] = useState<"off" | "lichess">("off");
   // Online Chess size: the organiser's pick (null untouched - the size then follows the drafted rounds, `onlineSizeChoice`).
   const [onlineSizePicked, setOnlineSizePicked] = useState<OnlineSize | null>(null);
@@ -496,7 +510,7 @@ export function DivisionBuilder({
     // Chess and the team sports are offered no americano/mexicano (templatesForSport), nor is a division of pairs or
     // teams (N1): a pick the new sport's division is not offered is dropped rather than staying selected behind a card
     // that is no longer rendered - to the opening format (n1), not a picked League. Untouched, the opening follows (Q5).
-    setTemplatePicked((t) => pickAfterChange(t, formatOfferFor(next, kindsFor(next, nextKind))));
+    setTemplatePicked((t) => pickAfterChange(t, playableOfferFor(next, kindsFor(next, nextKind))));
     if (!matchMinutesTouched) setMatchMinutes(defaultMatchMinutes(key, firstVariant));
   }
 
@@ -590,6 +604,7 @@ export function DivisionBuilder({
     templateLocks,
     carryAllowed,
     standingsCarry,
+    pairGated: new Set(offered.filter((k) => pairGateOf(k) !== null)),
   });
   const { estimate, estimateMins, templateLock, carryLocked } = formatView;
 
@@ -620,6 +635,9 @@ export function DivisionBuilder({
       if (templateLock !== undefined) return msg("divBuilder.err.formatLocked", { format: templateLabel(template) });
       // N1: a format the division's kinds cannot play (a stale pick that outlived a change of kind) never passes.
       if (!divisionPlaysTemplate(template, divisionKinds)) return msg("divBuilder.err.formatKind", { format: templateLabel(template) });
+      // RB7-S5: a generic Win/Loss division records no points, so a stale pick of Americano or Mexicano is refused here, with the rule's sentence.
+      const gate = pairGateOf(template);
+      if (gate !== null) return msg(pairFormatRefusalKey(gate.code, gate) as MessageKey);
       if (carryLocked) return msg("divBuilder.err.carryLocked");
       // Online Chess runs Swiss and knockout events: a division that plays online cannot be made with another format (the stage door
       // would refuse it AFTER the division exists, leaving an online division with no stages).
@@ -1076,7 +1094,7 @@ export function DivisionBuilder({
                           setEntrantKindTouched(true);
                           // N1: a pick the division of this kind cannot play (Americano, once it takes pairs or teams)
                           // is dropped, so the opening format applies again (n1).
-                          setTemplatePicked((t) => pickAfterChange(t, formatOfferFor(sport, kindsFor(sport, k))));
+                          setTemplatePicked((t) => pickAfterChange(t, playableOfferFor(sport, kindsFor(sport, k))));
                         }}
                         className="sr-only"
                       />
@@ -1252,6 +1270,7 @@ export function DivisionBuilder({
             templateLocks,
             viewerPlan,
             onlineChess: lichess,
+            pairGate: pairGateOf,
           })}
 
           <div className="flex flex-wrap items-center gap-3">

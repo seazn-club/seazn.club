@@ -23,7 +23,7 @@ import { templatesForSport } from "@/lib/format-templates";
 import { rankTemplates } from "@/lib/division-builder/model";
 import { STAGE_TEMPLATES } from "@/lib/format-templates";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
-import { byTestId, currentStep, goToStep, next, pickTemplate, pickedTemplate, pressCreate, selectSport, setName, stepError, templateKeys, visibleTemplateKeys } from "./_division-builder-driver";
+import { byTestId, currentStep, goToStep, next, pickTemplate, pickedTemplate, pressCreate, selectSport, setName, stepError, templateCards, templateKeys, visibleTemplateKeys } from "./_division-builder-driver";
 
 const { apiV1Mock } = vi.hoisted(() => ({ apiV1Mock: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -156,8 +156,12 @@ describe("Q5: the builder opens on the top suggestion", () => {
     (propsOf(teams!).onChange as () => void)();
     goToStep(h, "format");
     // Since I1 the untouched division never opened on Americano either, so the narrowed one may open on the same card; what
-    // narrowing changes is the OFFER - teams are offered no partner-rotation format - and the opening is still its first.
-    expect(templateKeys(h).some(isRotation), "the Teams division is offered no Americano/Mexicano").toBe(false);
+    // narrowing changes is what is USABLE - teams can play no partner-rotation format (owner pick 5 "A" of R24: the cards stay, disabled with
+    // their reason) - and the opening is still its first.
+    const rotation = templateCards(h).filter((e) => isRotation(propsOf(e)["data-template"] as string));
+    expect(rotation.length, "anti-vacuity: both cards are on show").toBe(2);
+    expect(rotation.every((e) => propsOf(e)["aria-disabled"] === "true" && propsOf(e)["data-pair-refused"] === "PAIR_FORMAT_NEEDS_INDIVIDUALS"), "the Teams division can play no Americano/Mexicano").toBe(true);
+    expect(isRotation(pickedTemplate(h)!), "and never opens on one").toBe(false);
     expect(pickedTemplate(h)).toBe(suggestersPick(h, "generic", ["team"]));
     expect(pickedTemplate(h)).toBe(visibleTemplateKeys(h)[0]);
   });

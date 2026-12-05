@@ -102,8 +102,8 @@ export function StageRuleFields({
     const built = buildRuleOverride(sportKey, values, divisionConfig);
     const effective: Record<string, unknown> = { ...divisionConfig };
     for (const [k, v] of Object.entries(built)) if (v !== undefined) effective[k] = v;
-    return new Map<string, OptionState>(abandonOptionStates(module, effective).map((o) => [o.value, o] as const));
-  }, [module, sportKey, values, divisionConfig]);
+    return new Map<string, OptionState>(abandonOptionStates(module, effective, kind).map((o) => [o.value, o] as const));
+  }, [module, sportKey, values, divisionConfig, kind]);
   const reasons = [...optionStates.entries()].filter(([, s]) => s.disabled && s.reasonKey !== null);
   // W2e T33a: what a write door would refuse the cfg this stage would play with, beside the fields it is about (a best of 1 with a
   // match tie-break; a set target under the floor), not only after Save. The save's own refusal is unchanged.

@@ -71,6 +71,7 @@ import { scoringErrorText } from "@/lib/scoring-vocab";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";
 import { americanoErrorText } from "@/lib/americano-error";
+import { doorRound, mexicanoDoor } from "@/lib/americano-door";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import { DEFAULT_MATCH_MINUTES, isUnscheduledFixture } from "@/lib/division-phase";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
@@ -1100,7 +1101,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
 
   async function act(
     stageId: string,
-    action: "generate" | "complete" | "delete" | "unpair",
+    action: "generate" | "complete" | "delete" | "unpair" | "draw_next",
     // Swiss round 1 only: the organiser's split-button pick, already reduced
     // to "the non-default mode, or nothing" by `swissPairingOverride`.
     opts?: { pairing?: SwissPairingMode },
@@ -1134,6 +1135,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // W3 app-B T7 (X-SW-10): and the look-ahead's caution, in its own line. Pair next is pressed inside the phone's
         // Stage-tools sheet and the line is said outside it; since W5 T17c every settled action closes the sheet (`finally`).
         setNextRound(nextRoundNoticeOf(out));
+      } else if (action === "draw_next") {
+        // W7a Task 11 (RB7-M5, M6): a mexicano's door. The server reads the same door (`mexicanoDoorVerdict`) and refuses a court still
+        // open by name; that refusal is said in `classifyActError` (americanoErrorText), with a refresh for the board that offered the press.
+        await apiV1(`/api/v1/stages/${stageId}/next-round`, { method: "POST", json: {} });
+        setNotice(msg("americano.drawNext.done"));
       } else if (action === "unpair") {
         const out = await apiV1<{ cleared: number; round: number }>(
           `/api/v1/stages/${stageId}/unpair`,
@@ -1901,9 +1907,16 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // that group's first child, below), so it can never be stranded on a line of its own when the header wraps. It is drawn when the actions
         // group draws a control - the rail's own answer (`stageRailActions`), asked here with the same facts - because a divider beside nothing
         // is a stray line. A viewer has no actions group at all.
+        // W7a Task 11 (RB7-M5, M6; owner pick 1 "A"): a MEXICANO's door, read off the stage's own fixtures (`mexicanoDoor`, the reading the
+        // server's refusal shares); absent for every other stage, so their rail is unchanged.
+        const mexicanoRail =
+          stage.kind === "americano" && stage.config.mode === "mexicano"
+            ? { ...mexicanoDoor(stageFixtures), round: doorRound(stageFixtures) }
+            : undefined;
         const railHasActions =
           canEdit &&
           stageRailActions({
+            mexicano: mexicanoRail,
             stage,
             counts,
             fixtureCount: stageRowCount,
@@ -1924,6 +1937,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
             counts={counts}
             matchCount={stageNonByeCount}
             deletable={deletable}
+            mexicano={mexicanoRail}
             onAct={(stageId, action, opts) => act(stageId, action, opts)}
             onDelete={(s) => {
               void (async () => {

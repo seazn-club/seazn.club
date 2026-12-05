@@ -22,6 +22,7 @@ import {
   isPairRotationTemplate,
   openingKnobs,
   openingTemplate,
+  pairRotationGate,
   pickAfterChange,
   rankTemplates,
   sportPickerOrder,
@@ -511,5 +512,56 @@ describe("the default sport is the first tile shown (C9 round 3)", () => {
       listed++;
     }
     expect(listed).toBe(REGISTRY.length);
+  });
+});
+
+// W7a app PR A Task 11 (RB7-S5, R1; OWNER 330 pick 5 "A"): with a `refusal` the offer KEEPS the partner-rotation cards, and
+// `pairRotationGate` says per card why the division cannot play it; the opening never lands on one. Oracle: the server's own pair-minting
+// stage kinds and the engine's declared kinds, never the module's own functions.
+describe("pick 5 A: the cards stay, each with its reason (divisionFormatOffer with a refusal, pairRotationGate)", () => {
+  const mintsPairs = (key: string) => STAGE_TEMPLATES.find((t) => t.key === key)!.build(KNOBS).some((s) => PAIR_MINTING_STAGE_KINDS.includes(s.kind));
+
+  it("every sport x kind x score mode: the offer is the sport's whole offer; the gate names why, individuals before score (counts)", () => {
+    let checked = 0;
+    let gated = 0;
+    for (const m of builtinModules) {
+      const model = modelOf(m.key);
+      const sportOffer = templatesForSport(m.key, model.kinds).map((t) => t.key);
+      for (const kind of model.kinds) {
+        const kinds = divisionEntrantKinds(model, kind);
+        for (const needsScore of [false, true]) {
+          expect(divisionFormatOffer(sportOffer, kinds, { needsScore }), `${m.key} ${kind}`).toEqual(sportOffer);
+          for (const key of sportOffer) {
+            const gate = pairRotationGate(key, kinds, { needsScore });
+            if (!mintsPairs(key)) expect(gate, `${key} needs no gate`).toBeNull();
+            else if (!kinds.includes("individual")) expect(gate?.code, `${m.key} ${kind} ${key}`).toBe("PAIR_FORMAT_NEEDS_INDIVIDUALS");
+            else expect(gate?.code ?? null, `${m.key} ${kind} ${key}`).toBe(needsScore ? "PAIR_FORMAT_NEEDS_SCORE" : null);
+            if (gate !== null) gated++;
+            checked++;
+          }
+        }
+      }
+    }
+    expect(checked, "anti-vacuity").toBeGreaterThan(100);
+    expect(gated, "anti-vacuity: some card was gated").toBeGreaterThan(0);
+  });
+
+  it("the gate names what the division takes instead (teams, pairs, teams and pairs, nothing)", () => {
+    expect(pairRotationGate("americano", ["team"])).toEqual({ code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", takes: "teams" });
+    expect(pairRotationGate("mexicano", ["pair"])).toEqual({ code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", takes: "pairs" });
+    expect(pairRotationGate("americano", ["team", "pair"])).toEqual({ code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", takes: "teamsPairs" });
+    expect(pairRotationGate("americano", [])).toEqual({ code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", takes: "none" });
+    expect(pairRotationGate("americano", ["individual"], { needsScore: true })).toEqual({ code: "PAIR_FORMAT_NEEDS_SCORE" });
+    expect(pairRotationGate("americano", ["individual"], { needsScore: false })).toBeNull();
+    expect(pairRotationGate("americano", ["individual"])).toBeNull();
+  });
+
+  it("the opening skips a card the division cannot play, for Win/Loss as for Teams; with nothing playable it is League", () => {
+    const offer = templatesForSport("generic", modelOf("generic").kinds).map((t) => t.key);
+    for (const refusal of [{ needsScore: true }, { needsScore: false }]) {
+      const opened = openingTemplate(offer, 30, ["individual"], [], refusal);
+      expect(pairRotationGate(opened, ["individual"], refusal), `needsScore ${String(refusal.needsScore)}`).toBeNull();
+    }
+    expect(openingTemplate(["americano", "mexicano"], 30, ["individual"], [], { needsScore: true })).toBe("league");
   });
 });
