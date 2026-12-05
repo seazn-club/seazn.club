@@ -563,14 +563,14 @@ describe("bracketChampion — the engine's rule, and the one authority for a bra
     ).toBeNull();
   });
 
-  it("BRACKET_SETTLED is the repo's own settled set — `usecases/stages/swiss-gen.ts`'s DECIDED, read from source", () => {
-    // `stages/swiss-gen.ts` is a server-only usecase and cannot be imported into this
-    // pure module, so its declaration is read as TEXT: a status added to or
-    // removed from that set reds here instead of drifting silently.
-    const source = readFileSync(new URL("../../usecases/stages/swiss-gen.ts", import.meta.url), "utf8");
+  it("BRACKET_SETTLED is the repo's own settled set — `usecases/stages/decided-statuses.ts`'s DECIDED, read from source", () => {
+    // The set is a usecase's and cannot be imported into this pure module, so its declaration is read as TEXT: a status added to
+    // or removed from that set reds here instead of drifting silently. W7a moved it out of `stages/swiss-gen.ts` (which re-exports
+    // it) into `stages/decided-statuses.ts`, a file with no imports; T15 round 2 points this read at the declaration's new home.
+    const source = readFileSync(new URL("../../usecases/stages/decided-statuses.ts", import.meta.url), "utf8");
     // W3 T9 exported it with a type (`export const DECIDED: ReadonlySet<string> = new Set([...])`); the annotation is optional.
     const match = /const DECIDED(?::[^=]*)? = new Set\(\[([^\]]*)\]\)/.exec(source);
-    expect(match, "stages/swiss-gen.ts still declares DECIDED").not.toBeNull();
+    expect(match, "stages/decided-statuses.ts still declares DECIDED").not.toBeNull();
     const declared = [...match![1]!.matchAll(/"([a-z_]+)"/g)].map(([, s]) => s!);
     expect(declared.length).toBeGreaterThan(0);
     expect([...BRACKET_SETTLED].sort()).toEqual(declared.sort());
@@ -1013,5 +1013,33 @@ describe("poolWinnersOf — each pool's winner of a finished Groups only divisio
     const pools = [...poolsOf(2), { id: "q1", stage_id: "other", key: "A" }, { id: "q2", stage_id: "other", key: "B" }, { id: "q3", stage_id: "other", key: "C" }];
     const w = poolWinnersOf(stages, [], [...tablesOf(2), snapshot({ stage_id: "other", pool_id: "q1", rows: [{ entrantId: "z", rank: 1 }] })], pools)!;
     expect(w.length).toBe(2);
+  });
+});
+
+// W7a T15 round 2 (re-review N1): an americano or mexicano table ranks with no lots - players level on every criterion SHARE a place
+// (L4), so its stored table can hold two or more rank-1 rows. The first of them used to be crowned CHAMPION on the public banner. A
+// two-way shared first place is the joint title every reader already renders ("Joint winners", "A and B"); three or more crown
+// nobody - the title shape names two winners at most, and the table's shared "1=" is the result. A league (lots: one rank 1) is
+// unchanged.
+describe("W7a T15 N1 a shared first place on a table", () => {
+  const am = stage({ id: "am", seq: 1, kind: "americano", status: "complete" });
+  const played = [fixture({ stage_id: "am", status: "decided", outcome: { winner: "x" } })];
+  it("W7a T15 N1 two players sharing place 1 are joint winners, in the table's order", () => {
+    const rows = [{ entrantId: "b", rank: 1 }, { entrantId: "a", rank: 1 }, { entrantId: "c", rank: 3 }];
+    expect(divisionTitle([am], played, [snapshot({ stage_id: "am", rows })], null)).toEqual({ kind: "joint", winners: ["b", "a"] });
+  });
+  it("W7a T15 N1 three or more sharing place 1 crown nobody (never the first of them)", () => {
+    const rows = ["p", "q", "r", "s", "t"].map((entrantId) => ({ entrantId, rank: 1 }));
+    expect(divisionTitle([am], played, [snapshot({ stage_id: "am", rows })], null)).toBeNull();
+  });
+  it("W7a T15 N1 a single rank 1 is still the champion; a league's lots-broken table is unchanged", () => {
+    const rows = [{ entrantId: "a", rank: 1 }, { entrantId: "b", rank: 2 }, { entrantId: "c", rank: 2 }];
+    expect(divisionTitle([am], played, [snapshot({ stage_id: "am", rows })], null)).toEqual({ kind: "champion", champion: "a" });
+    const league = stage({ id: "lg", seq: 1, kind: "league", status: "complete" });
+    const lgRows = [{ entrantId: "y", rank: 2, tieUnbroken: true }, { entrantId: "z", rank: 1, tieUnbroken: true }];
+    expect(divisionTitle([league], [fixture({ stage_id: "lg", status: "decided", outcome: { winner: "z" } })], [snapshot({ stage_id: "lg", rows: lgRows })], null)).toEqual({
+      kind: "champion",
+      champion: "z",
+    });
   });
 });

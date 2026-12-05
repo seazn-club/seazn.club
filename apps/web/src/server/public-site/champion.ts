@@ -28,6 +28,7 @@
 
 import type { BracketTitle } from "@seazn/engine/competition";
 import { comparePools } from "@/lib/pool-order";
+import { PAIR_ROUND_KIND } from "@/lib/stage-decider-off";
 import { RESET_EXT_KEY, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
 
 /** Stage kinds whose rounds are BRACKET POSITIONS — the champion is the last
@@ -338,7 +339,8 @@ export function decisiveStageOf<S extends ChampionStage>(stages: readonly S[]): 
  * fixtures is already decided — a fully-played stage is not always flipped to
  * `complete` — and its champion is rank 1 of the stage's overall snapshot,
  * falling back to the stage's only pool table when no overall one was
- * computed (a stage of several pools and no overall table crowns nobody). A table never answers joint or vacant.
+ * computed (a stage of several pools and no overall table crowns nobody). A table never answers vacant, and only an americano or
+ * mexicano table answers joint: two rows sharing its lot-less rank 1 (W7a T15 N1); three or more crown nobody.
  */
 export function divisionTitle(
   stages: readonly ChampionStage[],
@@ -397,7 +399,17 @@ export function divisionTitleRead(
   const snap = mine.find((s) => !s.pool_id) ?? (lone && mine.length === 1 ? mine[0] : undefined);
   if (!snap) return null;
   const top = rankOneOf(snap.rows);
-  return top ? { kind: "champion", champion: top.entrantId } : null;
+  if (!top) return null;
+  // W7a T15 round 2 (N1): an americano or mexicano table ranks with no lots - players level on every criterion share a place (L4) -
+  // so its rank 1 can be held by several rows. Two sharing first are the joint title every reader renders ("Joint winners"); three or
+  // more crown nobody (the title names two winners at most, and the table's shared "1=" is the result) - never the first of them.
+  // Only there: a lots-broken table (a league, a group, a Swiss) always has one rank 1, and its rule is unchanged.
+  if (decisive.kind === PAIR_ROUND_KIND) {
+    const firsts = snap.rows.filter((r) => r.rank === 1);
+    if (firsts.length === 2) return { kind: "joint", winners: [firsts[0]!.entrantId, firsts[1]!.entrantId] };
+    if (firsts.length > 2) return null;
+  }
+  return { kind: "champion", champion: top.entrantId };
 }
 
 /** THE rule for who a table's winner is, shared by the champion and every pool winner: the row the standings fold ranked 1.
