@@ -15,7 +15,7 @@
     {
       "scenario": "LIFECYCLE",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -85,7 +85,7 @@
     {
       "scenario": "R1",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -155,7 +155,7 @@
     {
       "scenario": "R2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -225,7 +225,7 @@
     {
       "scenario": "R3",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -295,7 +295,7 @@
     {
       "scenario": "R4a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -504,7 +504,7 @@
     {
       "scenario": "R4b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -574,7 +574,7 @@
     {
       "scenario": "R4c",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -644,7 +644,7 @@
     {
       "scenario": "R5",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -827,7 +827,7 @@
     {
       "scenario": "R6",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -897,7 +897,7 @@
     {
       "scenario": "R7",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -967,7 +967,7 @@
     {
       "scenario": "R8",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -1037,7 +1037,7 @@
     {
       "scenario": "R9a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -1295,7 +1295,7 @@
     {
       "scenario": "R9b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -1365,7 +1365,7 @@
     {
       "scenario": "R10",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -1435,7 +1435,7 @@
     {
       "scenario": "R11a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -1625,7 +1625,7 @@
     {
       "scenario": "R11b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -1815,7 +1815,7 @@
     {
       "scenario": "R12a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2005,7 +2005,7 @@
     {
       "scenario": "R12b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2075,7 +2075,7 @@
     {
       "scenario": "R13",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2192,7 +2192,7 @@
     {
       "scenario": "R14",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2439,7 +2439,7 @@
     {
       "scenario": "R15",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2641,7 +2641,7 @@
     {
       "scenario": "R16",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2711,7 +2711,7 @@
     {
       "scenario": "M1",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2781,7 +2781,7 @@
     {
       "scenario": "M2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2851,7 +2851,7 @@
     {
       "scenario": "M3",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2921,7 +2921,7 @@
     {
       "scenario": "M4a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -2991,7 +2991,7 @@
     {
       "scenario": "M4b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -3366,7 +3366,7 @@
     {
       "scenario": "M5",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -3436,7 +3436,7 @@
     {
       "scenario": "M6",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -3654,7 +3654,7 @@
     {
       "scenario": "M7a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -3724,7 +3724,7 @@
     {
       "scenario": "M7b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -3794,7 +3794,7 @@
     {
       "scenario": "M8a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -3864,7 +3864,7 @@
     {
       "scenario": "M8b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -3934,7 +3934,7 @@
     {
       "scenario": "M9a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4004,7 +4004,7 @@
     {
       "scenario": "M9b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4074,7 +4074,7 @@
     {
       "scenario": "M10",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4144,7 +4144,7 @@
     {
       "scenario": "M11",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4346,7 +4346,7 @@
     {
       "scenario": "M12a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4548,7 +4548,7 @@
     {
       "scenario": "M12b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4618,7 +4618,7 @@
     {
       "scenario": "M12c",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4902,7 +4902,7 @@
     {
       "scenario": "F1",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -4972,7 +4972,7 @@
     {
       "scenario": "F2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -5155,7 +5155,7 @@
     {
       "scenario": "F3",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -5416,7 +5416,7 @@
     {
       "scenario": "F4",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -5572,7 +5572,7 @@
     {
       "scenario": "F5a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -5728,7 +5728,7 @@
     {
       "scenario": "F5b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -5884,7 +5884,7 @@
     {
       "scenario": "F6",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6040,7 +6040,7 @@
     {
       "scenario": "F7",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6158,7 +6158,7 @@
     {
       "scenario": "F8",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6228,7 +6228,7 @@
     {
       "scenario": "D1",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6298,7 +6298,7 @@
     {
       "scenario": "D2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6368,7 +6368,7 @@
     {
       "scenario": "D3",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6438,7 +6438,7 @@
     {
       "scenario": "D4a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6508,7 +6508,7 @@
     {
       "scenario": "D4b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6578,7 +6578,7 @@
     {
       "scenario": "D5a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6648,7 +6648,7 @@
     {
       "scenario": "D6",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6718,7 +6718,7 @@
     {
       "scenario": "D7",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6788,7 +6788,7 @@
     {
       "scenario": "P1",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -6997,7 +6997,7 @@
     {
       "scenario": "P2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -7067,7 +7067,7 @@
     {
       "scenario": "P3",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -7137,7 +7137,7 @@
     {
       "scenario": "P4",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -7207,7 +7207,7 @@
     {
       "scenario": "P5a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -7468,7 +7468,7 @@
     {
       "scenario": "P5b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -7538,7 +7538,7 @@
     {
       "scenario": "P6",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -7841,7 +7841,7 @@
     {
       "scenario": "P7",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -8050,7 +8050,7 @@
     {
       "scenario": "Q1a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -8259,7 +8259,7 @@
     {
       "scenario": "Q1b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -8468,7 +8468,7 @@
     {
       "scenario": "Q2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -8742,7 +8742,7 @@
     {
       "scenario": "Q3",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -8886,7 +8886,7 @@
     {
       "scenario": "Q4a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -9095,7 +9095,7 @@
     {
       "scenario": "Q4b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -9382,7 +9382,7 @@
     {
       "scenario": "Q5a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -9669,7 +9669,7 @@
     {
       "scenario": "Q5b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -9812,7 +9812,7 @@
     {
       "scenario": "X2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -9882,7 +9882,7 @@
     {
       "scenario": "X3",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -9952,7 +9952,7 @@
     {
       "scenario": "X4a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10022,7 +10022,7 @@
     {
       "scenario": "X4b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10092,7 +10092,7 @@
     {
       "scenario": "X4c",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10162,7 +10162,7 @@
     {
       "scenario": "C1",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10232,7 +10232,7 @@
     {
       "scenario": "C2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10302,7 +10302,7 @@
     {
       "scenario": "C3a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10372,7 +10372,7 @@
     {
       "scenario": "C3b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10515,7 +10515,7 @@
     {
       "scenario": "C4",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10671,7 +10671,7 @@
     {
       "scenario": "C5",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10741,7 +10741,7 @@
     {
       "scenario": "C6a",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10811,7 +10811,7 @@
     {
       "scenario": "C6b",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10881,7 +10881,7 @@
     {
       "scenario": "C7",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [
@@ -10951,7 +10951,7 @@
     {
       "scenario": "E2",
       "kind": "inapplicable",
-      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)",
+      "reason": "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)",
       "count": 10,
       "cells": {
         "americano": [

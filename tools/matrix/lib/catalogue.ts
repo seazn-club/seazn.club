@@ -212,7 +212,7 @@ export const STANDALONE_REFUSED_REASON =
  *  hockey, volleyball): an americano or mexicano stage rotates individuals into pairs, so the stage create answers 422
  *  PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a Task 3; rulebook RB7-R8, which turned the ten cells from no-organiser-path to refused). */
 export const PAIR_FORMAT_REFUSED_REASON =
-  "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (W7a, RB7-R8)";
+  "the product refuses this format for the sport: an americano or mexicano stage rotates individual players into pairs and the sport's entrant model holds no individuals (teams only, or teams and pairs), so the builder does not offer it and the stage create answers 422 PAIR_FORMAT_NEEDS_INDIVIDUALS (RB7-R8)";
 
 const refusedMemo = new Map<string, string | null>();
 /** Why the PRODUCT refuses this cell, or null when it is offered. Two product rules, each the predicate the stage create
@@ -260,7 +260,7 @@ export function sportEntrantKinds(sport: string): readonly string[] {
  *  cell the builder does not offer although the product takes it. Controller ruling 2026-11-03 (option 2). */
 export const NO_ORGANISER_PATH_ROUTE: Route = routeTo(
   "W7",
-  "no organiser path: the division builder does not offer americano or mexicano to a sport whose engine entrant model holds no individuals (Match Day C9 review I5, option 2; round 3's shared rule). Done in W7a Task 4 (RB7-R8): the stage create refuses it for team-only sports and the cells are refused, so no cell reaches this route",
+  "no organiser path: the division builder does not offer americano or mexicano to a sport whose engine entrant model holds no individuals (Match Day C9 review I5, option 2; round 3's shared rule). Done (RB7-R8): the stage create refuses it for team-only sports and the cells are refused, so no cell reaches this route",
 );
 
 const noPathMemo = new Map<string, Route | null>();
