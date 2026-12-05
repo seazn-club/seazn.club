@@ -295,6 +295,25 @@ describe("W7a Task 10: too few players, no courts (RB7-E1, E2, E3, E5, E6; F10)"
     const got = await refusal(generateStageFixtures(r.auth, r.stageId));
     expect(got && [got.code, (got.data ?? got.extra)?.reason]).toEqual(["STAGE_NOT_READY", "americano_no_courts"]);
     expect(await fixtureCount(r.stageId)).toBe(0);
+    // Fix round 1 (m2): on the wire too - the reason rides the envelope (api-v1/http.ts forwards it), as E2's does.
+    const res = await post(generateRoute, "generate", r.stageId, await manageKey(r));
+    const body = (await res.json()) as { error?: { code?: string; reason?: string } };
+    expect([res.status, body.error?.code, body.error?.reason]).toEqual([422, "STAGE_NOT_READY", "americano_no_courts"]);
+    expect(await fixtureCount(r.stageId)).toBe(0);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-M5 next-round on a mexicano with no round drawn is refused STAGE_NOT_READY mexicano_not_drawn; Generate then draws round 1", async () => {
+    // Fix round 1 (m1): the door used to draw round 1 here while the card (`mexicanoDoor([])`) said the door was shut.
+    const r = await truthRig({ mode: "mexicano", generate: false, start: false });
+    const secret = await manageKey(r);
+    const res = await post(nextRoundRoute, "next-round", r.stageId, secret);
+    const body = (await res.json()) as { error?: { code?: string; reason?: string } };
+    expect([res.status, body.error?.code, body.error?.reason]).toEqual([422, "STAGE_NOT_READY", "mexicano_not_drawn"]);
+    expect(await fixtureCount(r.stageId), "nothing written").toBe(0);
+    // The first round is Generate's: it still draws it.
+    const gen = await post(generateRoute, "generate", r.stageId, secret);
+    expect(gen.status, await gen.clone().text()).toBe(200);
+    expect(await roundCount(r, 1)).toBeGreaterThan(0);
   });
 
   it.skipIf(!HAS_DB)("RB7-E5 every player withdrawn: next-round is refused americano_too_few_players, players 0", async () => {

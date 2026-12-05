@@ -4346,6 +4346,7 @@
   "americano.err.tooFewPlayersUnnamed": "An americano or mexicano needs at least 4 players. Add players, or complete a session that has started.",
   "americano.err.noPlayers": "There are no players left to draw. An americano or mexicano needs at least 4 players: add players, or complete a session that has started.",
   "americano.err.noCourts": "This session has no courts. Set at least 1 court for the stage, then generate.",
+  "americano.err.notDrawn": "No round of this mexicano is drawn yet. Use Generate fixtures to draw the first round; Draw next round draws the rounds after it.",
   "lineup.avail.in": "available",
   "lineup.avail.out": "unavailable",
   "lineup.avail.maybe": "maybe available",

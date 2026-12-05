@@ -30755,7 +30755,7 @@
     },
     "/api/v1/stages/{id}/next-round": {
       "post": {
-        "summary": "W7a Task 10 (RB7-M5..M7) — the mexicano \"Draw next round\" door: draws round N + 1 once every court of round N is terminal (decided, finalized, forfeited, abandoned or cancelled), and answers the Generate diff. No body; no round cap (a mexicano is open-ended - Complete ends it, and `auto_progress` never does). Refused, nothing written: 409 MEXICANO_ROUND_OPEN `{stage_id, round, courts}` while a court of the highest round is still open (a second press for a round already drawn is this refusal, never a duplicate round); 422 STAGE_NOT_MEXICANO on any other stage; 422 STAGE_NOT_READY `{reason: americano_too_few_players, players}` under 4 active players (0 included) or `{reason: americano_no_courts}`; 422 SCHEDULE_LOCKED (frozen timetable)",
+        "summary": "W7a Task 10 (RB7-M5..M7) — the mexicano \"Draw next round\" door: draws round N + 1 once every court of round N is terminal (decided, finalized, forfeited, abandoned or cancelled), and answers the Generate diff. No body; no round cap (a mexicano is open-ended - Complete ends it, and `auto_progress` never does). Refused, nothing written: 409 MEXICANO_ROUND_OPEN `{stage_id, round, courts}` while a court of the highest round is still open (a second press for a round already drawn is this refusal, never a duplicate round); 422 STAGE_NOT_MEXICANO on any other stage; 422 STAGE_NOT_READY `{reason: mexicano_not_drawn}` before round 1 is drawn (the first round is Generate's), `{reason: americano_too_few_players, players}` under 4 active players (0 included) or `{reason: americano_no_courts}`; 422 SCHEDULE_LOCKED (frozen timetable)",
         "tags": [
           "stages"
         ],

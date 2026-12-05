@@ -4293,6 +4293,7 @@
   "americano.err.tooFewPlayersUnnamed": "Een americano of mexicano heeft minstens 4 spelers nodig. Voeg spelers toe, of rond een begonnen sessie af.",
   "americano.err.noPlayers": "Er zijn geen spelers meer om te loten. Een americano of mexicano heeft minstens 4 spelers nodig: voeg spelers toe, of rond een begonnen sessie af.",
   "americano.err.noCourts": "Deze sessie heeft geen banen. Stel minstens 1 baan in voor de fase en genereer opnieuw.",
+  "americano.err.notDrawn": "Er is nog geen ronde van deze mexicano geloot. Gebruik Wedstrijden genereren om de eerste ronde te loten; Volgende ronde loten loot de rondes daarna.",
   "lineup.avail.in": "beschikbaar",
   "lineup.avail.out": "niet beschikbaar",
   "lineup.avail.maybe": "misschien beschikbaar",

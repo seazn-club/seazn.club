@@ -5,7 +5,7 @@
 // (court 2 still playing)"), typed by hand.
 import { describe, expect, it } from "vitest";
 import { FIXTURE_STATUSES } from "@/lib/fixture-status";
-import { mexicanoDoor, type DoorFixture } from "@/lib/americano-door";
+import { mexicanoDoor, mexicanoDoorVerdict, type DoorFixture } from "@/lib/americano-door";
 import { stageActions, stageCounts, type StageActionInput, type StageButton } from "@/lib/stage-card/summaries";
 
 const on = (action: StageButton["action"]): StageButton => ({ action, enabled: true });
@@ -70,7 +70,10 @@ describe("RB7-M5 the mexicano door on the stage card", () => {
     expect(mexicanoDoor([])).toEqual({ drawable: false, openCourts: [] });
     // An earlier round's state is not the door's question (it was terminal when the next was drawn).
     expect(mexicanoDoor([{ round_no: 1, seq_in_round: 1, status: "in_play" }, { round_no: 2, seq_in_round: 1, status: "decided" }])).toEqual({ drawable: true, openCourts: [] });
-    expect(() => mexicanoDoor([{ round_no: 1, seq_in_round: null, status: "scheduled" }])).toThrow(/no court number/);
+    // Fix round 1 (m5): an open court with no number shuts the door and names no court (null) - never a throw (a 500 at Start/Generate).
+    expect(mexicanoDoor([{ round_no: 1, seq_in_round: null, status: "scheduled" }, { round_no: 1, seq_in_round: 2, status: "in_play" }])).toEqual({ drawable: false, openCourts: null });
+    // A terminal court with no number is not a question: the round is done.
+    expect(mexicanoDoor([{ round_no: 1, seq_in_round: null, status: "decided" }])).toEqual({ drawable: true, openCourts: [] });
   });
 
   it("RB7-M5 stageActions without mexicano input answers exactly as before", () => {
@@ -98,5 +101,37 @@ describe("RB7-M5 the mexicano door on the stage card", () => {
       mexicano: mexicanoDoor([]),
     };
     expect(stageActions(notStarted)).toEqual({ primary: on("generate"), secondary: [] });
+  });
+});
+
+// Fix round 1 (m1, m5): the server's verdict over the same rows - every caller other than the door waits quietly (today's `[]`); the door
+// refuses by name. Pure: `fixtures.seq_in_round` is NOT NULL in the schema, so the unnumbered-court case is reachable only here.
+describe("W7a Task 10 fix round 1: the server's door verdict", () => {
+  const thrown = (f: () => unknown): { status?: number; code?: string; extra?: Record<string, unknown> } | null => {
+    try {
+      f();
+      return null;
+    } catch (err) {
+      return err as { status?: number; code?: string; extra?: Record<string, unknown> };
+    }
+  };
+  it("RB7-M5 no round drawn: Generate and Start draw round 1; the door is refused STAGE_NOT_READY mexicano_not_drawn", () => {
+    expect(mexicanoDoorVerdict([], "s1", false)).toBe("draw");
+    const e = thrown(() => mexicanoDoorVerdict([], "s1", true));
+    expect(e && [e.status, e.code, e.extra]).toEqual([422, "STAGE_NOT_READY", { stage_id: "s1", reason: "mexicano_not_drawn" }]);
+  });
+  it("RB7-M6 an open court with no number: every other caller waits quietly; the door is refused naming no court, never a plain Error", () => {
+    const rows: DoorFixture[] = [{ round_no: 2, seq_in_round: null, status: "scheduled" }, { round_no: 2, seq_in_round: 1, status: "decided" }];
+    expect(mexicanoDoorVerdict(rows, "s1", false)).toBe("wait");
+    const e = thrown(() => mexicanoDoorVerdict(rows, "s1", true));
+    expect(e && [e.status, e.code, e.extra]).toEqual([409, "MEXICANO_ROUND_OPEN", { stage_id: "s1", round: 2 }]);
+  });
+  it("RB7-M6 a numbered open court: wait, or the door's refusal naming it; a finished round: draw for both", () => {
+    const open: DoorFixture[] = [{ round_no: 1, seq_in_round: 1, status: "decided" }, { round_no: 1, seq_in_round: 2, status: "in_play" }];
+    expect(mexicanoDoorVerdict(open, "s1", false)).toBe("wait");
+    const e = thrown(() => mexicanoDoorVerdict(open, "s1", true));
+    expect(e && [e.status, e.code, e.extra]).toEqual([409, "MEXICANO_ROUND_OPEN", { stage_id: "s1", round: 1, courts: [2] }]);
+    const done: DoorFixture[] = [{ round_no: 1, seq_in_round: 1, status: "decided" }, { round_no: 1, seq_in_round: 2, status: "abandoned" }];
+    expect([mexicanoDoorVerdict(done, "s1", false), mexicanoDoorVerdict(done, "s1", true)]).toEqual(["draw", "draw"]);
   });
 });

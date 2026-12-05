@@ -49,6 +49,10 @@ const SHAPES: readonly Case[] = [
   { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players", players: 0 }, key: "americano.err.noPlayers" },
   { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players" }, key: "americano.err.tooFewPlayersUnnamed" },
   { code: "STAGE_NOT_READY", extra: { reason: "americano_no_courts" }, key: "americano.err.noCourts" },
+  // Fix round 1 (m1): the door pressed before round 1 is drawn.
+  { code: "STAGE_NOT_READY", extra: { stage_id: "s", reason: "mexicano_not_drawn" }, key: "americano.err.notDrawn" },
+  // Fix round 1 (m5): an open court with no number - the refusal leaves the courts out.
+  { code: "MEXICANO_ROUND_OPEN", extra: { stage_id: "s", round: 2 }, key: "americano.err.MEXICANO_ROUND_OPEN.unnamed" },
   { code: "MEXICANO_ROUND_OPEN", extra: { round: 4, courts: [1, 3] }, key: "americano.err.MEXICANO_ROUND_OPEN.many", vars: { round: 4, courts: "1, 3" } },
   { code: "MEXICANO_ROUND_OPEN", extra: { round: 4, courts: ["2"] }, key: "americano.err.MEXICANO_ROUND_OPEN.unnamed" },
   { code: "MEXICANO_ROUND_OPEN", extra: {}, key: "americano.err.MEXICANO_ROUND_OPEN.unnamed" },
@@ -79,9 +83,9 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
         checked++;
       }
     }
-    // 15 codes + 10 shapes, × 4 locales.
+    // 15 codes + 12 shapes, × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(100);
+    expect(checked).toBe(108);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {
@@ -151,5 +155,15 @@ describe("RB7-R4 each screen's reader says its americano refusal in the reader's
       }
     expect(checked).toBe(screens.length * 4);
     expect(checked).toBe(36);
+  });
+
+  it("RB7-M6 the stage card refreshes on an open round (its board may be stale) and on no other americano refusal", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    const { classifyActError } = await import("@/components/v2/stages-panel");
+    const m = msgIn("es");
+    const open = classifyActError(new ApiV1Error(SERVER, 409, "MEXICANO_ROUND_OPEN", { stage_id: "s", round: 1, courts: [2] }), m, "es");
+    expect(open).toEqual({ tone: "warning", text: t(DICTS.es, "americano.err.MEXICANO_ROUND_OPEN.one", { round: 1, courts: "2" }), refresh: true });
+    const few = classifyActError(new ApiV1Error(SERVER, 422, "STAGE_NOT_READY", { reason: "americano_too_few_players", players: 3 }), m, "es");
+    expect(few).toEqual({ tone: "warning", text: t(DICTS.es, "americano.err.tooFewPlayers", { players: 3 }), refresh: false });
   });
 });

@@ -4293,6 +4293,7 @@
   "americano.err.tooFewPlayersUnnamed": "Un americano o mexicano necesita al menos 4 jugadores. Añade jugadores o completa una sesión ya empezada.",
   "americano.err.noPlayers": "No quedan jugadores para sortear. Un americano o mexicano necesita al menos 4 jugadores: añade jugadores o completa una sesión ya empezada.",
   "americano.err.noCourts": "Esta sesión no tiene pistas. Configura al menos 1 pista para la fase y vuelve a generar.",
+  "americano.err.notDrawn": "Todavía no se ha sorteado ninguna ronda de este mexicano. Usa Generar enfrentamientos para sortear la primera ronda; Sortear la siguiente ronda sortea las rondas posteriores.",
   "lineup.avail.in": "disponible",
   "lineup.avail.out": "no disponible",
   "lineup.avail.maybe": "quizás disponible",

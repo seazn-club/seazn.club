@@ -160,6 +160,7 @@ export type DictionaryKey =
   | "americano.err.STAGE_NOT_MEXICANO"
   | "americano.err.noCourts"
   | "americano.err.noPlayers"
+  | "americano.err.notDrawn"
   | "americano.err.tooFewPlayers"
   | "americano.err.tooFewPlayersUnnamed"
   | "americano.failedLoad"

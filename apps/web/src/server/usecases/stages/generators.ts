@@ -22,8 +22,7 @@ import {
   AMERICANO_NO_COURTS,
   AMERICANO_TOO_FEW_PLAYERS,
   doorRound,
-  mexicanoDoor,
-  mexicanoDoorRefusal,
+  mexicanoDoorVerdict,
   type DoorFixture,
 } from "@/lib/americano-door";
 import { americanoFieldEntrantSql, americanoTeamEntrantError, mexicanoSeatedDrawInput } from "../americano";
@@ -159,8 +158,6 @@ export async function americanoGen(
 
   let planned: AmericanoRound[];
   if (mode === "americano") {
-    // The door is a mexicano's (the pre-flight refuses it on any other stage, generate.ts); a mode changed under it reads the same.
-    if (opts.requireNextRound) throw mexicanoDoorRefusal("STAGE_NOT_MEXICANO", { stage_id: stageId, kind: "americano", mode });
     planned = generateAmericano(players, { mode, courtCount, rounds });
   } else {
     // W7a Task 9 (RB7-O4, E7, E15, M5; FX-G11): the next round is drawn once every court of the HIGHEST round is terminal - the one set
@@ -175,13 +172,9 @@ export async function americanoGen(
     const existing = await tx<DoorFixture[]>`
       select f.round_no, f.seq_in_round, f.status from fixtures f where f.stage_id = ${stageId}`;
     const highest = doorRound(existing);
-    if (highest > 0) {
-      const door = mexicanoDoor(existing);
-      if (!door.drawable) {
-        if (opts.requireNextRound) throw mexicanoDoorRefusal("MEXICANO_ROUND_OPEN", { stage_id: stageId, round: highest, courts: door.openCourts });
-        return []; // every other caller (Start, the Generate route): the quiet wait
-      }
-    }
+    // Fix round 1 (m1, m5): the verdict (`mexicanoDoorVerdict`): the door on a session with no round drawn is refused by name (the first
+    // round is Generate's); an open round waits quietly for every other caller (Start, the Generate route) and is refused by name for the door.
+    if (mexicanoDoorVerdict(existing, stageId, opts.requireNextRound === true) === "wait") return [];
     // Fix round 1 (Q5) - INTERIM, PR B deletes for engine 12's rotation: the app picks the 4·courts who play (fewest sit-outs sit, the
     // lowest placed among them), so the engine's tail-bench never sits one player every round.
     planned = [pairMexicanoRound(await mexicanoSeatedDrawInput(tx, stageId, players, courtCount), { courtCount }, highest + 1)];

@@ -1,8 +1,9 @@
 // W7a app PR A Task 10 (RB7-M5..M8, E1..E3, E5, E6): the mexicano "Draw next round" door, read the same way on both sides of the wire.
 //
-// `mexicanoDoor` is the ONE reading of whether the next round can be drawn: every fixture of the HIGHEST round is in the one terminal set
-// (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`, the set `stageOpenCount`'s americano reading - Finish, auto-advance - reads too), so an
-// abandoned or cancelled court can never hold the door shut while Finish is offered, nor open it while Finish refuses. The server's door
+// `mexicanoDoor` is the ONE reading of whether the next round can be drawn: every fixture of the HIGHEST (current) round is in the one terminal
+// set (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`, the set `stageOpenCount`'s americano reading - Finish, auto-advance - reads too),
+// so an abandoned or cancelled court of the current round never holds the door shut while Finish is offered. The door reads the current
+// round only (M5): a void that reopens a court of an EARLIER round holds Finish (the open count reads every round) but not the door. The server's door
 // (`americanoGen` under `requireNextRound`, usecases/stages/generators.ts) refuses with the courts THIS function names, and the stage card
 // (`stageActions`' `mexicano` input) disables the button naming the same courts.
 //
@@ -24,19 +25,37 @@ export interface DoorFixture {
  *
  * Empty case first: a stage with no fixture has no round to finish - its first round is Generate's, not the door's - so the door is shut
  * and names no court (a vacuous "every court is terminal" would offer the door on nothing). A fixture with no round number reads as round
- * 0, as the generator reads it; a court with no number is not nameable and is refused by name (an assumption made a guard).
+ * 0, as the generator reads it. An open court with no number cannot be named: `openCourts` is then `null` (the door still shut), and the
+ * refusal says the sentence that names no court - never a 500 on a Start or a Generate that should wait.
  */
-export function mexicanoDoor(fixtures: readonly DoorFixture[]): { drawable: boolean; openCourts: number[] } {
+export function mexicanoDoor(fixtures: readonly DoorFixture[]): { drawable: boolean; openCourts: number[] | null } {
   if (fixtures.length === 0) return { drawable: false, openCourts: [] };
   const rows = fixtures.map((f) => ({ round_no: f.round_no ?? 0, seq_in_round: f.seq_in_round, status: f.status }));
   const highest = Math.max(...rows.map((f) => f.round_no));
   if (roundIsTerminal(rows, highest)) return { drawable: true, openCourts: [] };
   const open = rows.filter((f) => f.round_no === highest && !roundIsTerminal([f], highest));
-  const openCourts = open.map((f) => {
-    if (f.seq_in_round === null) throw new Error(`mexicanoDoor: an open fixture of round ${highest} has no court number`);
-    return f.seq_in_round;
-  });
-  return { drawable: false, openCourts: openCourts.sort((a, b) => a - b) };
+  if (open.some((f) => f.seq_in_round === null)) return { drawable: false, openCourts: null };
+  return { drawable: false, openCourts: open.map((f) => f.seq_in_round as number).sort((a, b) => a - b) };
+}
+
+/**
+ * The server's door verdict over a mexicano's stored fixtures (generators.ts `americanoGen`, under the `division:` lock): `"draw"` the next
+ * round, `"wait"` quietly (today's `[]` for Start and the Generate route), or - only for Draw next round (`requireNextRound`) - a named
+ * refusal. Fix round 1 (m1, m5):
+ *  - no round drawn: Generate/Start draw round 1; the door refuses (STAGE_NOT_READY `mexicano_not_drawn` - the first round is Generate's);
+ *  - an open court of the current round: the door refuses MEXICANO_ROUND_OPEN naming the open courts, or naming none when one has no
+ *    number (`openCourts: null`; `fixtures.seq_in_round` is NOT NULL in the schema today, so that is the client type's case) - never a 500.
+ */
+export function mexicanoDoorVerdict(fixtures: readonly DoorFixture[], stageId: string, requireNextRound: boolean): "draw" | "wait" {
+  const highest = doorRound(fixtures);
+  if (highest === 0) {
+    if (requireNextRound) throw mexicanoNotDrawnRefusal(stageId);
+    return "draw";
+  }
+  const door = mexicanoDoor(fixtures);
+  if (door.drawable) return "draw";
+  if (!requireNextRound) return "wait";
+  throw mexicanoDoorRefusal("MEXICANO_ROUND_OPEN", { stage_id: stageId, round: highest, ...(door.openCourts === null ? {} : { courts: door.openCourts }) });
 }
 
 /** The highest round of a stage's fixtures (0 when it has none) - the round the door waits on. */
@@ -62,6 +81,16 @@ export const MEXICANO_DOOR_REFUSALS: Readonly<Record<MexicanoDoorRefusalCode, { 
 export function mexicanoDoorRefusal(code: MexicanoDoorRefusalCode, details: Record<string, unknown>): HttpError {
   const { status, en } = MEXICANO_DOOR_REFUSALS[code];
   return new HttpError(status, en, code, details);
+}
+
+/** Fix round 1 (m1): the door pressed on a mexicano with no round drawn yet. STAGE_NOT_READY (re-sendable once Generate draws round 1),
+ *  named by its reason so the organiser reads "generate the first round" in their language (lib/americano-error.ts). */
+export const MEXICANO_NOT_DRAWN = "mexicano_not_drawn";
+export function mexicanoNotDrawnRefusal(stageId: string): HttpError {
+  return new HttpError(422, "No round of this mexicano is drawn yet. Generate draws the first round; Draw next round draws the ones after it.", "STAGE_NOT_READY", {
+    stage_id: stageId,
+    reason: MEXICANO_NOT_DRAWN,
+  });
 }
 
 /** RB7-M8: Add match on an americano or mexicano names the door that exists. One code, the session's mode in `extra.mode`. */

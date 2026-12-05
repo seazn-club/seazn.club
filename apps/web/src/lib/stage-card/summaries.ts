@@ -255,7 +255,7 @@ export interface StageActionInput {
   /** W7a Task 10 (RB7-M5, M6): a mexicano session's door - `mexicanoDoor` (lib/americano-door.ts) over the stage's fixtures: whether
    *  every court of the highest round is terminal, and the courts still open. Optional: only a mexicano caller passes it, and every
    *  other caller (absent) gets today's answer byte for byte. */
-  readonly mexicano?: { readonly drawable: boolean; readonly openCourts: readonly number[] };
+  readonly mexicano?: { readonly drawable: boolean; readonly openCourts: readonly number[] | null };
 }
 
 /** The stage's lifecycle (`stages.status`: pending -> active when its fixtures are generated -> complete). */
