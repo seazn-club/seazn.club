@@ -19,6 +19,10 @@ primary_region = "lhr"
     # Revshare affiliate tracking: "1" = load the tracking script on affiliate landings (public pages with ?via= / ?ref=,
     # apps/web/src/lib/revshare-script.ts), capture ref_codes, report sales.
     NEXT_PUBLIC_REVSHARE_ENABLED       = "1"
+    # "Open in app" buttons beside stream, scoring and Match Day codes (Android phones): on in production as on staging (owner,
+    # 2026-12-05; the phone release that handles /app/* links is on Play). Keep it on a line of its own, no trailing comment:
+    # prod.yml's build-args step only reads lines that are exactly KEY = "value" (lib/__tests__/open-in-app-release.test.ts).
+    NEXT_PUBLIC_OPEN_IN_APP            = "1"
     NEXT_PUBLIC_SENTRY_DSN          = "https://7ce8d8933b2291575f99fd0e7e1c6447@o4512107033198592.ingest.de.sentry.io/4512107042963536"  # uncomment when Sentry project created
     # Cloudflare Turnstile widget site key: public by design (it is in every page that renders the widget). The SECRET and the
     # hostname allow-list are runtime `fly secrets` (TURNSTILE_SECRET, TURNSTILE_HOSTNAMES), never here.

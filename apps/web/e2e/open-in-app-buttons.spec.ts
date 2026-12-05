@@ -5,8 +5,8 @@
 // panel's OWN live code: each one is compared with what the server answered, and the scoring one is TAPPED through to the
 // real /app/score fallback page (the page a phone without the app gets) and on through it to the remote pad.
 //
-// THE BUTTONS ARE BEHIND A BUILD FLAG (`NEXT_PUBLIC_OPEN_IN_APP`, baked into the client bundle; fly.stg.toml sets it,
-// production does not). This runner reads the same variable. Under CI it must be "1" — the beforeAll FAILS rather than
+// THE BUTTONS ARE BEHIND A BUILD FLAG (`NEXT_PUBLIC_OPEN_IN_APP`, baked into the client bundle; fly.stg.toml and
+// fly.toml both set it). This runner reads the same variable. Under CI it must be "1" — the beforeAll FAILS rather than
 // skips, so a job that loses the variable cannot pass by testing nothing. Locally, run it against a build made WITHOUT the
 // flag and the same walk asserts ZERO buttons on every panel.
 //
