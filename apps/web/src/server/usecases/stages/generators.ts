@@ -166,7 +166,7 @@ export async function americanoGen(
     // (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`: decided, finalized, forfeited, abandoned, cancelled), the same the open count
     // (Finish, auto-advance) reads - and never otherwise. A walkover, an abandon, a finalize or a cancelled court never holds the session
     // back. NO round cap: a mexicano is open-ended (M5), `config.rounds` is the americano's rotation length only; the organiser's Finish ends
-    // it. The draw ranks by the table's own totals (`mexicanoSeatedDrawInput`, F11's `mexicanoDrawInput` over the seated), so the
+    // it. The draw ranks by the table's own totals (`mexicanoSeatedDrawInput`: F11's input, each seated player at the table's `total`), so the
     // draw and the table count the same results (L3).
     // W7a Task 10 (RB7-M6, M7): the door's ONE reading (`mexicanoDoor`, lib/americano-door.ts - the stage card reads the same). Read under
     // the `division:` lock this Generate holds (generate-tx.ts), so the check and the insert are one atomic step: of two presses for the

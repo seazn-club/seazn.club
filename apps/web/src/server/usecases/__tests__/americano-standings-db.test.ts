@@ -1,7 +1,7 @@
 // W7a app PR A Task 9 (RB7-L3 both halves, O1, O3, O4, O13 reader, E7, E11, E15, L1 carry-over, M5 no cap; FX-G11): ONE standings predicate,
 // wired. The loader (`loadAmericanoStandings`, usecases/americano.ts) reads the fixtures, the ledger's walkover side, the standing absences
 // and the roster in one statement and hands them to `americanoStandings` (lib/americano-standings.ts, Task 8). The panel's view, the carry-over's
-// seeding (`americanoPlacementTables`) and the mexicano draw's input (`mexicanoDrawInput`) all read its rows; the mexicano door waits on
+// seeding (`americanoPlacementTables`) and the mexicano draw's input (`mexicanoSeatedDrawInput`, the draw's real path) all read its rows; the mexicano door waits on
 // `roundIsTerminal` over the highest round and has no round cap; `unsettledCount` (Finish, auto-advance) reads an americano abandon as
 // terminal (G1, through `rowAwaitsSettle`'s one settle predicate).
 //
@@ -25,7 +25,7 @@ import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { POST as noShowRoute } from "@/app/api/v1/fixtures/[id]/no-show/route";
 import { createApiKey } from "../api-keys";
-import { americanoView, loadAmericanoStandings, mexicanoDrawInput } from "../americano";
+import { americanoView, loadAmericanoStandings, mexicanoSeatedDrawInput } from "../americano";
 import { recordAmericanoNoShow, standingAbsences } from "../americano-off-script";
 import { createEntrants } from "../entrants";
 import { mergePersons } from "../person-merge";
@@ -85,8 +85,10 @@ async function tableOf(r: TruthRig) {
 async function loaded(r: TruthRig) {
   return withTenant(r.auth.orgId, (tx) => loadAmericanoStandings(tx, r.stageId));
 }
+/** The draw's input as production builds it (stages/generators.ts americanoGen -> `mexicanoSeatedDrawInput`, T15 fix wave m3: the
+ *  dead `mexicanoDrawInput` is gone). The rig's stage has two courts; eight players fill them, so every player is seated, in field order. */
 async function drawInput(r: TruthRig, players: readonly string[]) {
-  return withTenant(r.auth.orgId, (tx) => mexicanoDrawInput(tx, r.stageId, players));
+  return withTenant(r.auth.orgId, (tx) => mexicanoSeatedDrawInput(tx, r.stageId, players, 2));
 }
 async function roundCount(r: TruthRig, round: number): Promise<number> {
   return (await fixturesOf(r.stageId)).filter((f) => f.round_no === round).length;

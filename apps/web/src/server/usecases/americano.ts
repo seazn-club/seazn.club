@@ -4,7 +4,7 @@ import "server-only";
 //
 // W7a app PR A Task 9 (RB7-L3 both halves, O1, O3, O13 reader, E11): the table is THE one standings function (`americanoStandings`,
 // lib/americano-standings.ts) over one read (`loadAmericanoStandings`, below). Its rows feed the panel's view (`americanoView`), the
-// carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoDrawInput`, read by
+// carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoSeatedDrawInput`, read by
 // stages/generators.ts) — so the table, the next stage and the next round can never count different results.
 import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-settings";
 import { ABSENCE_READ_STATUSES, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
@@ -284,18 +284,6 @@ export async function americanoStoredTable(tx: Tx, stageId: string): Promise<(En
     });
   }
   return rows;
-}
-
-/** F11: the mexicano draw's input — each of the draw's `players` with the table's `total` from the same rows (fractional credits are legal
- *  input at engine ^11.2.0; the engine still splits a tie inside its own sort until app PR B). A player the table does not hold is a broken
- *  read: the roster holds every active player, so it is refused by name. */
-export async function mexicanoDrawInput(tx: Tx, stageId: string, players: readonly string[]): Promise<{ playerId: string; points: number }[]> {
-  const total = new Map((await loadAmericanoStandings(tx, stageId)).map((r) => [r.person_id, r.total]));
-  return players.map((p) => {
-    const points = total.get(p);
-    if (points === undefined) throw new Error(`mexicanoDrawInput: player ${p} is not on stage ${stageId}'s table`);
-    return { playerId: p, points };
-  });
 }
 
 /**
