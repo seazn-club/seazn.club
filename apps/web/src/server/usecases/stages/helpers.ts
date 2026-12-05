@@ -7,6 +7,7 @@ import { withTenant } from "@/lib/db";
 import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 import { recomputeStandings, type SnapshotCause } from "@/server/engine-db";
 import { log } from "@/server/logger";
+import { PAIR_ROUND_KIND } from "@/lib/stage-decider-off";
 import { readStageRoundByes, snapshotFixtures } from "../fixture-snapshot";
 import { REAL_TABLE_KINDS, type Tx } from "./types";
 
@@ -95,7 +96,10 @@ export async function refoldStageTable(
   /** B5 fix wave fix round 2/3 (m4, m5): why the table refolds - a roster change unless the caller says a bye was awarded. */
   cause: SnapshotCause = "roster",
 ): Promise<void> {
-  if (!REAL_TABLE_KINDS.has(stage.kind)) return;
+  // W7a T15 round 2 (review I1): an americano or mexicano stage stores the panel's one table too (`rankWithStoredLots`), so a write
+  // that seats or unseats its players (the generate, a withdrawal's status) refolds it. Not added to REAL_TABLE_KINDS: that set is
+  // pinned equal to scoring's league gate and carries a league's seeding semantics.
+  if (!REAL_TABLE_KINDS.has(stage.kind) && stage.kind !== PAIR_ROUND_KIND) return;
   try {
     await recomputeStandings(orgId, stage.id, undefined, { emptyFold, cause });
   } catch (err) {

@@ -14,8 +14,11 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
 import { americanoView } from "../americano";
+import { recordAmericanoNoShow } from "../americano-off-script";
 import { buildDivisionDocModel } from "../exports";
+import { scoreEvent } from "../scoring";
 import { completeStage, generateStageFixtures, getStandings } from "../stages";
+import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -165,5 +168,55 @@ describe("W7a T15 I1: one americano table on every surface", () => {
     await expect(buildDivisionDocModel(r.auth, r.divisionId, "standings", { printedAt: "2026-12-05T09:00:00.000Z" })).rejects.toMatchObject({
       code: "STANDINGS_NOT_AVAILABLE",
     });
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("W7a T15 round 2 the stored table follows the session mid-way: after a result, a no-show, an abandon, a cancel and a withdrawal", async () => {
+    // The review's scenario: a GET /standings on a miss stores the table before play (here: level, every player); without a refold
+    // on each write it then stayed that way until Finish while the panel moved on. After EACH write, the stored table, the public
+    // view and GET /standings equal the panel's table (whose values the Task 8/9 suites work by hand).
+    const r = await truthRig({ mode: "americano", players: 5, rounds: 6 });
+    await sql`update competitions set visibility = 'public' where id = ${r.competitionId}`;
+    const courts = await fixturesOf(r.stageId);
+    expect(courts.map((c) => c.round_no), "premise: six courts, one a round").toEqual([1, 2, 3, 4, 5, 6]);
+    expect((await getStandings(r.auth, r.stageId)).rows.length, "premise: a GET stored the level table before play").toBe(5);
+    let checked = 0;
+    const parity = async (after: string) => {
+      const want = (await panel(r)).map((x) => [x.person_id, x.place, x.total, x.won, x.games, x.diff]);
+      expect(await asPanel(r, await storedRows(r.stageId)), `${after}: the stored table`).toEqual(want);
+      const [pub] = await sql<{ rows: Stored[] }[]>`select rows from public_standings_v where division_id = ${r.divisionId}`;
+      expect(await asPanel(r, pub!.rows), `${after}: the public Standings tab's read`).toEqual(want);
+      expect(await asPanel(r, (await getStandings(r.auth, r.stageId)).rows as Stored[]), `${after}: GET /standings`).toEqual(want);
+      checked++;
+    };
+
+    await playGeneric(r.auth, courts[0]!.id, 24, 18);
+    await parity("a result");
+    await playGeneric(r.auth, courts[1]!.id, 21, 15);
+    await parity("a second result");
+    // A no-show: the absent player gets nothing, the other three a credit (L4a) - the table moves without a counted game.
+    await recordAmericanoNoShow(r.auth, courts[2]!.id, [courts[2]!.people[0]!]);
+    await parity("a no-show");
+    // An abandon: started, then abandoned - each of the four credited, no outcome.
+    await scoreEvent(r.auth, courts[3]!.id, { expected_seq: 0, type: "core.start", payload: {} });
+    await scoreEvent(r.auth, courts[3]!.id, { expected_seq: 1, type: "core.abandon", payload: { reason: "rain" } });
+    expect((await fixturesOf(r.stageId))[3]!.status, "premise").toBe("abandoned");
+    await parity("an abandon");
+    // A cancel: no product path cancels an americano court in PR A (the one `cancelled` writer is the quick-match skip, a league's),
+    // so it is SQL-seeded; it credits nobody, and the table it leaves is the one the next write stores.
+    await sql`update fixtures set status = 'cancelled' where id = ${courts[4]!.id}`;
+    await playGeneric(r.auth, courts[5]!.id, 10, 21);
+    await parity("a cancel, then a result");
+    // A withdrawal. Every court is settled, so the cascade writes no fixture - only her status, last. Her leave is read by round (her
+    // last seat + 1, `left_before_round`), so a later sit-out no longer earns its credit: the panel moves on the status write alone.
+    // The leaver: one who has played and sat out a round after her last seat.
+    const lastSeat = (p: string) => Math.max(0, ...courts.filter((c) => c.people.includes(p)).map((c) => c.round_no!));
+    const before = await panel(r);
+    const leaver = r.persons.find((p) => before.find((x) => x.person_id === p)!.games > 0 && lastSeat(p) < 6);
+    expect(leaver, `premise: a player who played and sat out after her last seat: ${JSON.stringify(courts.map((c) => c.people))}`).toBeDefined();
+    await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(leaver!)]!);
+    const totalOf = (rows: Awaited<ReturnType<typeof panel>>) => rows.find((x) => x.person_id === leaver)!.total;
+    expect(totalOf(await panel(r)), "premise: the status write alone moved her total (the later credit went)").toBeLessThan(totalOf(before));
+    await parity("a withdrawal");
+    expect(checked, "anti-vacuity: every write checked").toBe(6);
   }, 120_000);
 });

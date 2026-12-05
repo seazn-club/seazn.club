@@ -19,6 +19,7 @@ import { epochFloorOverrideOrOff, judgeEngineEpoch } from "./engine-epoch-overri
 import { appendEvent, replayOutcomeFor, resolveModule, rulesVersionNow } from "@/server/engine-db";
 import type { CascadeWriter } from "@/server/engine-db/append-event";
 import { recomputeStandings, type SnapshotCause } from "@/server/engine-db";
+import { PAIR_ROUND_KIND } from "@/lib/stage-decider-off";
 import { PLACEMENT_REFRESH_KINDS, parseStageKind, refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
 import { advancingSides, lockStageSeats } from "@/server/engine-db/fed-seats";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
@@ -447,6 +448,10 @@ export async function scoreEvent(
         );
       }
       await refreshNews(auth, fixtureId);
+    } else if (input.type === "core.abandon") {
+      // W7a T15 round 2: an americano abandon decides nothing (no outcome, so no `onDecided`), yet credits each of the four seated -
+      // the panel moves, so the stored table refolds. Every other kind: a no-op read.
+      await refoldAmericanoTableOf(auth, fixtureId, opts.writer !== undefined ? "roster" : "result");
     }
 
     if (cacheKey) await cacheSet(cacheKey, out, IDEM_TTL_SECONDS);
@@ -473,6 +478,26 @@ export async function scoreEvent(
   // DQ runs no cascade, and a failed one leaves the stage to the organiser like any not-ready stage.
   if (advanceOwed) await autoAdvanceFixtureStage(auth, fixtureId);
   return out;
+}
+
+/** W7a T15 round 2: refold an americano/mexicano stage's stored table. Best-effort after the commit, like the league refold: the write
+ *  already stands, and a refold that throws leaves the table as it was until the stage's next refold (its next write, or Finish). */
+async function refoldAmericanoTable(orgId: string, stageId: string, fixtureId: string, cause: SnapshotCause): Promise<void> {
+  try {
+    await recomputeStandings(orgId, stageId, undefined, { cause });
+  } catch (err) {
+    log.error(
+      { err, event: "standings_recompute_failed", fixtureId, stageId },
+      "scoring: the americano table did not refold after the write (write unaffected; the stored table is stale until its next refold)",
+    );
+  }
+}
+
+/** The fixture's stage, refolded when it is an americano or mexicano (one read; any other kind: nothing). */
+async function refoldAmericanoTableOf(auth: AuthCtx, fixtureId: string, cause: SnapshotCause): Promise<void> {
+  const [stage] = await withTenant(auth.orgId, (tx) => tx<{ id: string; kind: string }[]>`
+    select s.id, s.kind from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId}`);
+  if (stage?.kind === PAIR_ROUND_KIND) await refoldAmericanoTable(auth.orgId, stage.id, fixtureId, cause);
 }
 
 /** Does this write change what the stats snapshot should say?
@@ -1291,6 +1316,11 @@ export async function onDecided(
   // index) must not answer that score with a 500 and skip the hooks after it. The stored table then stays as it was until
   // the stage's next refold: its next result or void, or its completion, which ranks it afresh from its fixtures. When this
   // result finished the stage, auto-advance below IS that completion, so it runs regardless and heals the table here.
+  // W7a T15 round 2 (review I1, mid-session): an americano or mexicano stage's stored table is the panel's one table
+  // (`rankWithStoredLots` -> `americanoStoredTable`), so every write that moves the panel refolds it - a result, a void, a no-show's
+  // walkover (all through here), and an abandon (`refoldAmericanoTableOf`, from scoreEvent: it decides nothing). Its own gate, not
+  // `TABLE_KINDS`: that set is pinned equal to REAL_TABLE_KINDS and carries a league's seed-proposal and cut-drift semantics below.
+  if (context && context.kind === PAIR_ROUND_KIND) await refoldAmericanoTable(auth.orgId, context.stage_id, fixtureId, opts.standingsCause ?? "result");
   if (context && TABLE_KINDS.has(context.kind)) {
     // B5 fix wave fix round 2 (m4): the refold a decided write causes - a scorer's result rolls the step "Biggest climber" reads;
     // a cascade's or a Reinstate's write (`standingsCause: "roster"`) rebases it.

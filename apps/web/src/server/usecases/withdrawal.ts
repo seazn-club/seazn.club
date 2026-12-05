@@ -538,6 +538,13 @@ export async function withCascadeLock<T>(orgId: string, divisionId: string, entr
   }
 }
 
+/** W7a T15 round 2: refold every americano/mexicano stage of the division that is not complete (after a status change of a player). */
+async function refoldOpenAmericanoTables(auth: AuthCtx, divisionId: string): Promise<void> {
+  for (const st of await listStages(auth, divisionId)) {
+    if (st.kind === "americano" && st.status !== "complete") await refoldStageTable(auth.orgId, st, "skip");
+  }
+}
+
 export async function withdrawEntrantCascade(
   auth: AuthCtx,
   entrantId: string,
@@ -943,6 +950,9 @@ async function runWithdrawEntrantCascade(
   // Asked once per table stage settled, AFTER the status write: the completion reads the departed status (the cut skips her).
   // RB5-W1: and her row now ranks last — the stored table was folded by the settles while she was still in the field.
   for (const stage of settledTables) await refoldStageTable(auth.orgId, stage, "skip");
+  // W7a T15 round 2 (review I1): an americano or mexicano table reads the field, so her status (written last, above) moves it; every
+  // open one refolds now. A complete one stands as it finished, as a finished league does (RB5-L8).
+  await refoldOpenAmericanoTables(auth, division.id);
   // B4 fix wave (C1): the cascade's writes held their advance back (`CASCADE`), so every stage it wrote to - a table its walkover
   // or expunge finished, a bracket its walkover decided - is asked once now, in stage order, with her departed and ranked last.
   for (const stageId of writtenStages) await advanceAfterSettle(auth, stageId, division.id);
@@ -1373,6 +1383,8 @@ export async function reinstateTableEntrant(auth: AuthCtx, entrantId: string): P
   for (const record of rows) touched.set(record.stage_id, { id: record.stage_id, kind: open.get(record.stage_id)!.kind });
   // RB5-W1's reverse: back in the field, she ranks by her results again.
   for (const stage of touched.values()) await refoldStageTable(auth.orgId, stage, "skip");
+  // W7a T15 round 2: back in the field, she is on every open americano table again.
+  await refoldOpenAmericanoTables(auth, entrant.division_id);
   // B3 re-review: the reverse's writes held their auto-advance back; the stage is asked once, now every line is back.
   for (const stage of touched.values()) await maybeAutoAdvance(auth, stage.id, entrant.division_id);
   return out;
