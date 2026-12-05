@@ -1043,3 +1043,27 @@ describe("W7a T15 N1 a shared first place on a table", () => {
     });
   });
 });
+
+describe("W7a T15 N3 an americano/mexicano is decided only when its stage is complete", () => {
+  // A mexicano draws a round at a time: between rounds every drawn court is decided, yet the session is not over. Its stored table is
+  // live (round 2, I1), so "every fixture decided" must not crown its leader after round 1. Only the stage's own complete flag does.
+  const rows = [{ entrantId: "a", rank: 1 }, { entrantId: "b", rank: 2 }];
+  const allDecided = (id: string) => [
+    fixture({ stage_id: id, status: "decided", outcome: { winner: "a" } }),
+    fixture({ stage_id: id, status: "finalized", outcome: { winner: "b" } }),
+  ];
+  it("W7a T15 N3 an ACTIVE americano with every drawn court decided names nobody (champion, joint, pool winners)", () => {
+    const active = stage({ id: "am", seq: 1, kind: "americano", status: "active" });
+    expect(divisionTitle([active], allDecided("am"), [snapshot({ stage_id: "am", rows })], null)).toBeNull();
+    const shared = [{ entrantId: "a", rank: 1 }, { entrantId: "b", rank: 1 }];
+    expect(divisionTitle([active], allDecided("am"), [snapshot({ stage_id: "am", rows: shared })], null)).toBeNull();
+  });
+  it("W7a T15 N3 the same americano, complete, names its champion", () => {
+    const done = stage({ id: "am", seq: 1, kind: "americano", status: "complete" });
+    expect(divisionTitle([done], allDecided("am"), [snapshot({ stage_id: "am", rows })], null)).toEqual({ kind: "champion", champion: "a" });
+  });
+  it("W7a T15 N3 a league is unchanged: active with every fixture decided still names its champion", () => {
+    const league = stage({ id: "lg", seq: 1, kind: "league", status: "active" });
+    expect(divisionTitle([league], allDecided("lg"), [snapshot({ stage_id: "lg", rows })], null)).toEqual({ kind: "champion", champion: "a" });
+  });
+});

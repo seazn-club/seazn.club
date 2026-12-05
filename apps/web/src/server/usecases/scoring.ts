@@ -494,9 +494,21 @@ async function refoldAmericanoTable(orgId: string, stageId: string, fixtureId: s
 }
 
 /** The fixture's stage, refolded when it is an americano or mexicano (one read; any other kind: nothing). */
-async function refoldAmericanoTableOf(auth: AuthCtx, fixtureId: string, cause: SnapshotCause): Promise<void> {
-  const [stage] = await withTenant(auth.orgId, (tx) => tx<{ id: string; kind: string }[]>`
-    select s.id, s.kind from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId}`);
+/** The abandon's refold (an abandon never reaches `onDecided`). Never rejects (W7a T15 round 3, m-r2a): the stage READ is inside the
+ *  best-effort try too - it runs after the abandon committed, and a throw here must not 500 the request or skip its idempotency write.
+ *  Exported for its never-rejects test only. */
+export async function refoldAmericanoTableOf(auth: AuthCtx, fixtureId: string, cause: SnapshotCause): Promise<void> {
+  let stage: { id: string; kind: string } | undefined;
+  try {
+    [stage] = await withTenant(auth.orgId, (tx) => tx<{ id: string; kind: string }[]>`
+      select s.id, s.kind from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId}`);
+  } catch (err) {
+    log.error(
+      { err, event: "standings_recompute_failed", fixtureId },
+      "scoring: the abandoned court's stage could not be read for its americano refold (write unaffected)",
+    );
+    return;
+  }
   if (stage?.kind === PAIR_ROUND_KIND) await refoldAmericanoTable(auth.orgId, stage.id, fixtureId, cause);
 }
 

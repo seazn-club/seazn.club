@@ -62,6 +62,7 @@ import { log } from "@/server/logger";
 import { BOARD_SETTLED_REASON } from "@/server/email-outbox/cancel";
 import { cancelBoardInvites } from "./external-play/cancel-invites";
 import { cascadeLockKey } from "./withdrawal-cascade-lock";
+import { PAIR_ROUND_KIND } from "@/lib/stage-decider-off";
 import { DEPARTED_STATUSES, getEntrant, listEntrants, writeEntrantPatch } from "./entrants";
 import {
   PAIR_DISSOLVE_OWED_ROW,
@@ -541,7 +542,7 @@ export async function withCascadeLock<T>(orgId: string, divisionId: string, entr
 /** W7a T15 round 2: refold every americano/mexicano stage of the division that is not complete (after a status change of a player). */
 async function refoldOpenAmericanoTables(auth: AuthCtx, divisionId: string): Promise<void> {
   for (const st of await listStages(auth, divisionId)) {
-    if (st.kind === "americano" && st.status !== "complete") await refoldStageTable(auth.orgId, st, "skip");
+    if (st.kind === PAIR_ROUND_KIND && st.status !== "complete") await refoldStageTable(auth.orgId, st, "skip");
   }
 }
 

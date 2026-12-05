@@ -16,7 +16,7 @@ import { sql } from "@/lib/db";
 import { americanoView } from "../americano";
 import { recordAmericanoNoShow } from "../americano-off-script";
 import { buildDivisionDocModel } from "../exports";
-import { scoreEvent } from "../scoring";
+import { refoldAmericanoTableOf, scoreEvent } from "../scoring";
 import { completeStage, generateStageFixtures, getStandings } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
@@ -219,4 +219,18 @@ describe("W7a T15 I1: one americano table on every surface", () => {
     await parity("a withdrawal");
     expect(checked, "anti-vacuity: every write checked").toBe(6);
   }, 120_000);
+});
+
+describe("W7a T15 round 3 (m-r2a) the abandon's americano refold never rejects", () => {
+  it("W7a T15 m-r2a a stage read that THROWS (after the abandon committed) is logged, never thrown into the request", async () => {
+    const r = await truthRig({ players: 4, rounds: 1 });
+    // A malformed fixture id makes the stage read itself throw (invalid uuid) - the read the fix moved inside the best-effort try.
+    let threw: unknown = null;
+    await refoldAmericanoTableOf(r.auth, "not-a-uuid", "result").catch((e: unknown) => {
+      threw = e;
+    });
+    expect(threw, "the read's failure must not reach the caller (a 500 that skips the idempotency write)").toBeNull();
+    // Premise: that read really does throw on this id (else the test proves nothing).
+    await expect(sql`select 1 from fixtures where id = ${"not-a-uuid"}`).rejects.toThrow();
+  });
 });

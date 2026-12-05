@@ -424,7 +424,10 @@ function rankOneOf<R extends { entrantId: string; rank?: number; level?: boolean
 }
 
 /** The decisive TABLE stage's snapshots once the stage is DONE (flagged complete, or every fixture decided), else null.
- *  Shared by the champion and the pool winners so the two can never disagree on "decided". */
+ *  Shared by the champion and the pool winners so the two can never disagree on "decided".
+ *  W7a T15 round 3 (N3): an americano or mexicano is done only when FLAGGED complete. It draws a round at a time, so between rounds
+ *  every drawn court is decided while the session goes on, and its stored table is live (refolded on every write): "every fixture
+ *  decided" would crown round 1's leader. */
 function tableStageRead(
   decisive: ChampionStage,
   stageFixtures: readonly ChampionFixture[],
@@ -434,7 +437,7 @@ function tableStageRead(
     f.status === "decided" || f.status === "finalized" || f.outcome?.winner != null;
   const stageDone =
     decisive.status === "complete" ||
-    (stageFixtures.length > 0 && stageFixtures.every(finished));
+    (decisive.kind !== PAIR_ROUND_KIND && stageFixtures.length > 0 && stageFixtures.every(finished));
   if (!stageDone) return null;
   return standings.filter((s) => s.stage_id === decisive.id);
 }
