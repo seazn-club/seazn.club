@@ -10,6 +10,11 @@ import "server-only";
 // driven, a badminton league moved to 11-point games while her reinstated lines still played to 21, one stage on two formats.
 // `bumpMovedRules` cannot see these lines: it reads only matches with no frozen cfg.
 //
+// Since fix round 1 a Reinstate also UN-FREEZES the lines its voids leave with nothing recorded (void-lines.ts), so the line it
+// hands back follows the live format until its first event that counts freezes it (append-event.ts `ledgerCountsNothing`), and
+// `bumpMovedRules` sees it. This re-freeze still keeps the snapshot of every line whose expunge STANDS current, and of a line a
+// person voided back on the console (not a Reinstate: no un-freeze), which plays under that snapshot.
+//
 // WHAT. After a format save's writes, in its transaction (beside `bumpMovedRules`), every line of the save's scope that is
 // expunged-before-play is re-frozen onto what it resolves to NOW — the live resolution, as its first event would have frozen it
 // had it come after the save (`resolveFixtureCfg` over the row with no snapshot, "stored" form, as a freeze writes) — through the
@@ -56,8 +61,9 @@ export async function refreezeExpungedBeforePlay(tx: Tx, scope: RulesScope): Pro
      order by f.id`;
   const moved: string[] = [];
   for (const r of rows) {
-    // An expunge always freezes (it is the line's first event); a division whose config is a JSON null freezes nothing and the
-    // line follows the live config already (fixture-cfg.ts), so there is nothing to move.
+    // Not this function's line (M-5: a reason, not a skip of something stale): a line with no frozen cfg follows the
+    // live format already, and the save's `bumpMovedRules` read it before the save's writes and bumps it if the save moved it -
+    // a line a Reinstate un-froze (void-lines.ts), or one whose division config was a JSON null when its expunge landed.
     if (!hasFrozenCfg(r.config_snapshot)) continue;
     const module_ = resolveModule(r.sport_key, r.module_version);
     const now = resolveFixtureCfg(
@@ -67,6 +73,8 @@ export async function refreezeExpungedBeforePlay(tx: Tx, scope: RulesScope): Pro
       module_,
       "stored",
     );
+    // A save that moved nothing this line plays re-freezes nothing and bumps no version (M-5, pinned by the test). A null
+    // resolution (a division config that is a JSON null) freezes nothing either, as the append's freeze refuses to (append-event.ts).
     if (now == null || canonicalJson(now) === canonicalJson(r.config_snapshot)) continue;
     await refreezeFixture(tx, r.id, now);
     moved.push(r.id);

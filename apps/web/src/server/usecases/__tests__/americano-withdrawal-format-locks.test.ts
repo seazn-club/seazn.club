@@ -200,6 +200,38 @@ describe("W7a T6b an americano withdrawal before round 1 leaves the format and t
   }, 120_000);
 });
 
+describe("a rules save after an americano withdrawal before round 1 re-freezes the expunged matches and leaves them expunged", () => {
+  it.skipIf(!HAS_DB)("the expunged matches stay abandoned with no outcome and carry the new rules", async () => {
+    // League/group fix, fix round 1 (M-6): the re-freeze (expunged-line-refreeze.ts) runs over every kind the predicate opens, the
+    // americano's too; its refold must not move an expunged match off its shape (abandoned, no outcome - nobody is credited) or
+    // the next save would find the stage started. Expected rules: what a match nobody touched freezes when it starts after the save.
+    const s = SPORTS.find((x) => x.sport === "badminton")!;
+    let checked = 0;
+    for (const mode of MODES) {
+      const label = `${s.label} ${mode}`;
+      const r = await rigOf(s, mode);
+      await withdrawBeforeRoundOne(r, label);
+      const expunged = async () =>
+        sql<{ id: string; status: string; outcome: unknown; s: unknown }[]>`
+          select f.id, f.status, f.outcome, f.config_snapshot as s from fixtures f
+           where f.stage_id = ${r.stageId}
+             and exists (select 1 from score_events e where e.fixture_id = f.id and e.type = 'core.abandon' and e.payload -> 'expunge' = 'true'::jsonb)
+           order by f.id`;
+      const before = await expunged();
+      expect(before.length, `${label}: premise, expunged matches`).toBeGreaterThan(0);
+      expect(await outcome(putStageRules(r.auth, r.stageId, { rules: { setTo: 11, finalSetTo: 11, cap: 15 } } as never)), `${label}: the save`).toBe("ok");
+      const other = await startAnotherRoundOneMatch(r);
+      const [{ s: now }] = await sql<{ s: unknown }[]>`select config_snapshot as s from fixtures where id = ${other}`;
+      expect(before.every((f) => JSON.stringify(f.s) !== JSON.stringify(now)), `${label}: premise, the save moved the rules`).toBe(true);
+      const after = await expunged();
+      expect(after.map((f) => [f.id, f.status, f.outcome]), `${label}: still expunged`).toEqual(before.map((f) => [f.id, "abandoned", null]));
+      for (const f of after) expect(f.s, `${label}: ${f.id} carries the new rules`).toEqual(now);
+      checked += after.length;
+    }
+    expect(checked).toBeGreaterThan(0);
+  }, 120_000);
+});
+
 describe("W7a T6b after a real start every lock holds exactly as before", () => {
   it.skipIf(!HAS_DB)("W7a T6b a withdrawal after round 1 started locks every door (the withdrawn player's started match, expunged, still counts)", async () => {
     let checked = 0;

@@ -150,6 +150,21 @@ interface EventRow {
   voids_event_id: string | null;
 }
 
+/**
+ * Fix round 1 of the league/group withdrawal fix (the review's Reinstate re-lock): a ledger that records nothing yet - empty, or
+ * only a withdrawal's expunges (`core.abandon {expunge: true}`) and voids OF those expunges. The second shape is a Reinstate's:
+ * it voids the expunges of a line nobody played and un-freezes it (usecases/void-lines.ts), so the line's next event is its first
+ * that counts and freezes the live cfg, as the first event of a line with no ledger does. The ledger half of the usecases'
+ * `expungedBeforePlaySql` (fixture-started-sql.ts), which engine-db cannot import; only a line with nothing frozen asks it, and
+ * only the un-freeze leaves such a line unfrozen with a ledger.
+ */
+export function ledgerCountsNothing(rows: readonly Pick<EventRow, "id" | "type" | "payload" | "voids_event_id">[]): boolean {
+  const isExpunge = (r: (typeof rows)[number]) =>
+    r.type === "core.abandon" && (r.payload as { expunge?: unknown } | null)?.expunge === true;
+  const expunges = new Set(rows.filter(isExpunge).map((r) => r.id));
+  return rows.every((r) => isExpunge(r) || (r.voids_event_id !== null && expunges.has(r.voids_event_id)));
+}
+
 // Terminal DB statuses that lock the ledger against further appends. Re-exported
 // because the V347 config-snapshot escape hatch must refuse on exactly this
 // set — rewriting the cfg a FINALIZED result was computed under is the very
@@ -552,7 +567,11 @@ export async function appendEventInTx(
   // while `config_snapshot` still read as "never frozen" — a row claiming a
   // freeze that did not happen, and a fixture that quietly keeps following
   // live config. Better to leave both columns honestly null.
-  const freezeSnapshot = !hasFrozenCfg(fixture.config_snapshot) && lastSeq === 0 && frozenCfg != null;
+  // `ledgerCountsNothing` widens "the first event" to the first that counts on a line a Reinstate un-froze (fix round 1): with
+  // nothing frozen and a ledger of only expunges and their voids, this event freezes the live cfg too, or the line would play
+  // its whole match unfrozen, refolded under every later save.
+  const freezeSnapshot =
+    !hasFrozenCfg(fixture.config_snapshot) && (lastSeq === 0 || ledgerCountsNothing(priorRows)) && frozenCfg != null;
   // W4a (#425) §3.3 — the strict-on-write seam. A refusal computed from cfg
   // cannot tell "the scorer just typed a period this sport does not have"
   // from "an organiser lowered bestOf after the match was scored". The first

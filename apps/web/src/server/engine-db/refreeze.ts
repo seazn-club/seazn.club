@@ -18,6 +18,15 @@ import { foldFixture } from "./fold";
  * in `LOCKED_FIXTURE_STATUSES`; this function asks neither again. It takes no lock itself, so it can run under
  * whatever lock order its caller already holds (stage, division, then fixture).
  *
+ * One caller is exempt from the fixture lock, by design (fix round 1, M-1): `refreezeExpungedBeforePlay`
+ * (usecases/expunged-line-refreeze.ts), a division or stage format save re-freezing the lines a withdrawal expunged before
+ * anyone played them. It holds `division:` and `division-config:` EXCLUSIVE, and a `fixture:` lock taken after them would break
+ * the order every append keeps (division: → stage seats → fixture: → division-config:): a first tap holding its `fixture:` lock
+ * and waiting on `division-config:` SHARED would deadlock the save. It needs none against the cascade and a Reinstate, which
+ * write those lines under `division:` (held by the save), and a line a Reinstate voided back is un-frozen (void-lines.ts), so
+ * it is not re-frozen here. The one writer left is the console: a person voiding the expunge, or tapping a line they voided
+ * back, at that instant - the residual that module's header accepts (review M-2).
+ *
  * What it writes, in this order, all on `tx`:
  *  1. `config_snapshot` = `cfg` (and its stamp), `rules_version + 1`.
  *  2. The READ fold of the recorded ledger, through the ordinary read path (`foldFixture` → `resolveFixtureCfg`), so it

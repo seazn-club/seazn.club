@@ -25,6 +25,7 @@ import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { appendEventInTx, type CascadeWriter } from "@/server/engine-db/append-event";
 import { log } from "@/server/logger";
+import { expungedBeforePlaySql } from "./fixture-started-sql";
 import { broadcastWithMatchDay } from "./match-day-nudges";
 import { schedulePlayerStatsRefresh } from "./player-stats-refresh";
 import { invalidatePublicCache, refreshDiscipline, refreshNews } from "./scoring";
@@ -54,6 +55,10 @@ export interface VoidLinesOptions {
  * append lock in sorted id order (`lockSwissBoardAppends`). A void of a line that FEEDS a match would take the stage-seat lock
  * after its fixture lock (`lockStageSeatsForVoid`), against that order — so a feeding line is refused by name, never written:
  * only table lines (a league, a group, a Swiss board), which feed nothing, come here.
+ *
+ * After the voids, in the same transaction: every line they left on the expunged-before-play shape (`expungedBeforePlaySql`:
+ * only a withdrawal's expunges and voids of those, nobody played) is UN-FROZEN (`unfreezeLinesNobodyPlayed`), so a Reinstate
+ * hands the line back as an ordinary unstarted match (fix round 1, the review's Reinstate re-lock).
  */
 export async function voidLineEvents(
   auth: AuthCtx,
@@ -114,6 +119,7 @@ export async function voidLineEvents(
         out.push(id);
       }
     }
+    if (out.length > 0) await unfreezeLinesNobodyPlayed(tx, divisionId, [...new Set(out)]);
     if (opts.alsoInTx !== undefined) await opts.alsoInTx(tx);
     const stageIds = [...new Set(lines.filter((l) => out.includes(l.id)).map((l) => l.stage_id))];
     const touched = stageIds.length === 0 ? [] : await tx<Stage[]>`select id, kind, status from stages where id in ${tx(stageIds)}`;
@@ -121,6 +127,37 @@ export async function voidLineEvents(
   });
   if (written.length > 0) await afterVoids(auth, divisionId, [...new Set(written)], touched);
   return written;
+}
+
+/**
+ * Fix round 1 of the league/group withdrawal fix (the review's Reinstate re-lock). A withdrawal's expunge is the first event on a
+ * line nobody played, so it FROZE the cfg that stood then (append-event.ts). Voiding it gave the line back still frozen: still
+ * "started" for every format and rules lock (a void is an event), and still playing the frozen cfg. Of `lineIds` (the lines this
+ * batch voided), every one now on the expunged-before-play shape - the one predicate, so a line someone played, marked or
+ * reported keeps its snapshot - drops it (`config_snapshot` and its stamp to null). It reads the live format again, the save's
+ * `unfrozenRules`/`bumpMovedRules` see it, and its next event that counts freezes the live cfg (append-event.ts
+ * `ledgerCountsNothing`).
+ *
+ * `rules_version` moves by one: the format the line plays now comes from the division, not from its snapshot, so a pad loaded
+ * before is refused on its first tap and reloads (rules-version.ts), never folding one format while the line freezes another.
+ *
+ * Locks: this transaction already holds `division:` and every line's `fixture:` lock (`lockSwissBoardAppends`); it takes
+ * `division-config:` EXCLUSIVE last, the order every writer keeps (`division:` -> stage seats -> `fixture:` -> `division-config:`).
+ * No deadlock: a format save takes `division:` first, so it waits for this transaction holding nothing it needs; a first tap on
+ * one of these lines waits on its `fixture:` lock before it asks `division-config:`; a first tap or a withdrawal's expunge on
+ * another line holds `division-config:` SHARED and takes nothing after it, so this waits for it to commit; and a withdrawal
+ * cascade writes its rows under `division:`.
+ */
+async function unfreezeLinesNobodyPlayed(tx: Tx, divisionId: string, lineIds: readonly string[]): Promise<void> {
+  const rows = await tx<{ id: string }[]>`
+    select f.id from fixtures f
+     where f.id in ${tx(lineIds)} and f.config_snapshot is not null and ${expungedBeforePlaySql(tx, "f")}
+     order by f.id`;
+  if (rows.length === 0) return;
+  await tx`select pg_advisory_xact_lock(hashtext(${"division-config:" + divisionId}))`;
+  await tx`
+    update fixtures set config_snapshot = null, config_snapshot_at = null, rules_version = rules_version + 1
+     where id in ${tx(rows.map((r) => r.id))}`;
 }
 
 /** The after-commit work of a batch, once (see the head of this file). Best-effort like `scoreEvent`'s hooks: the voids already

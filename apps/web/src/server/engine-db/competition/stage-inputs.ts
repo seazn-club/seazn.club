@@ -174,6 +174,14 @@ export async function loadStageInputs(tx: Tx, stageId: string): Promise<StageInp
   // points save through after the stage starts, or drop that re-fold, and
   // this line becomes the same defect again: a table ranked under two rules.
   //
+  // One exception to "no fixture holds a ledger" (league/group withdrawal fix,
+  // review M-3): a line a withdrawal expunged before anyone played it - only
+  // `core.abandon {expunge}` events and their Reinstate voids
+  // (`expungedBeforePlaySql`) - does not lock the stage, so the award CAN
+  // change while that ledger exists. Harmless: an expunge folds to no outcome
+  // (nobody won, no walkover), so no fold of that ledger ever reads the award,
+  // and it ranks nothing under either rule.
+  //
   // Per-stage match rules (design 2026-09-17 §T1) widened what the resolved
   // cfg can contain: `stageScopedCfg` now also overlays `stage.config.rules`
   // per key, so it is no longer "division config plus shootout/extraTime".
