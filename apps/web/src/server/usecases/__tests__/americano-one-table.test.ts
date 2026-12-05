@@ -222,7 +222,7 @@ describe("W7a T15 I1: one americano table on every surface", () => {
 });
 
 describe("W7a T15 round 3 (m-r2a) the abandon's americano refold never rejects", () => {
-  it("W7a T15 m-r2a a stage read that THROWS (after the abandon committed) is logged, never thrown into the request", async () => {
+  it.skipIf(!HAS_DB)("W7a T15 m-r2a a stage read that THROWS (after the abandon committed) is logged, never thrown into the request", async () => {
     const r = await truthRig({ players: 4, rounds: 1 });
     // A malformed fixture id makes the stage read itself throw (invalid uuid) - the read the fix moved inside the best-effort try.
     let threw: unknown = null;
