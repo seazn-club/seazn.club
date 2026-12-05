@@ -9,107 +9,13 @@
 //   voided  — the deciding event taken back.
 // `TODAY` is what the unmodified code produced, read off a run and committed; H1 must leave every cell as it is (its own
 // producer only stages for a design that LISTS it, and no registered design lists it yet — group 3's H6-H8 do).
-//
-// The ledgers are real: a decision the engine's own walk reached (`walkToDecision`), written through the module's schemas and
-// the write path's strict gate (`newLedger`), folded and projected the way the loader does (`wireOf`). The deciding event is the
-// walk's last; the winner and the outcome kind are the ENGINE's fold, never typed.
 import { describe, expect, it } from "vitest";
-import { stageIncoming, type StageIncomingInput } from "@/lib/overlay-incoming";
-import { CLOSED_OVER_BASELINE_NONE } from "@/lib/overlay-end-of-over";
-import { walkToDecision } from "@/server/overlay/gallery-snapshots";
-import { moduleOf, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import { newLedger } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
-import type { SportDesign, SportKey } from "../designs/types";
+import type { OutcomeMoment, SportDesign, SportKey } from "../designs/types";
 import { momentIdOf } from "../moment-queue";
-import { readOf } from "./_reads";
-
-const msg = (key: string) => key;
-
-/** The kinds an outcome producer raises. Group 3 widens the producers; the oracle's cells are about THESE kinds only. */
-export const END_KINDS: readonly string[] = ["matchWon", "matchDrawn"];
-
-/** The outcome moments (by kind) `stageIncoming` stages for a design on one wire and mount tip. */
-function stagedEnd(sportKey: string, design: SportDesign, wire: ReturnType<typeof wireOf>, baseline: number) {
-  const input: StageIncomingInput = {
-    sportKey,
-    recent: wire.recent,
-    lastClosedOver: null,
-    toss: null,
-    scoringStarted: false,
-    sponsorPlan: null,
-    momentBaseline: baseline,
-    sponsorsAtMount: new Set<string>(),
-    inningsBreaksAtMount: new Set<number>(),
-    closedOverBaseline: CLOSED_OVER_BASELINE_NONE,
-    cricketLive: null,
-    cricketInningsBreak: null,
-    batterBaseline: null,
-    overCard: design.overCard,
-    draws: design.draws,
-    breakCards: design.breakCards,
-    outcomeMoments: design.outcomeMoments,
-    decision: wire,
-    departed: false,
-    read: readOf({}, sportKey),
-    msg,
-    sideShorts: ["HAR", "RID"],
-    sideNames: ["Harbour XI", "Ridge XI"],
-    showMatchCard: false,
-    awaitingDelay: false,
-  };
-  return stageIncoming(input).filter((m) => END_KINDS.includes(m.kind));
-}
-
-/** Every variant of a sport the engine declares, plus its default config. */
-const variantsOf = (sportKey: string): (string | undefined)[] => [
-  undefined,
-  ...Object.keys((moduleOf(sportKey).variants ?? {}) as Record<string, unknown>),
-];
-const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
-
-/** A ledger the engine's walk decided, with the variant it was built under (so a test can rebuild it fresh). */
-export interface Decided {
-  rig: LedgerRig;
-  variant: string | undefined;
-  /** The deciding event: the walk's last, appended through the rig. */
-  deciding: LedgerRig["events"][number];
-  /** The ENGINE's fold of the outcome. */
-  outcome: { kind: string; winner?: string };
-}
-
-/** Builds the ledger for (sport, variant, seed) through the real walk. */
-function walked(sportKey: string, variant: string | undefined, seed: number): LedgerRig {
-  const probe = newLedger(sportKey, { variant });
-  const rig = newLedger(sportKey, { variant });
-  for (const ev of walkToDecision(sportKey, probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
-  return rig;
-}
-
-const decidedCache = new Map<string, Omit<Decided, "rig"> & { seed: number } | null>();
-/** A fresh ledger the engine's own walk decides with the outcome kind the ENGINE's fold reads, or null when no (variant, seed)
- *  reaches it. Fresh on every call: a caller may void or append without touching another's. */
-export function decidedLedger(sportKey: string, kind: "win" | "draw"): Decided | null {
-  const key = `${sportKey}:${kind}`;
-  if (!decidedCache.has(key)) {
-    let found: (Omit<Decided, "rig"> & { seed: number }) | null = null;
-    search: for (const variant of variantsOf(sportKey)) {
-      for (const seed of SEEDS) {
-        const rig = walked(sportKey, variant, seed);
-        const outcome = rig.fold().outcome as { kind: string; winner?: string } | null;
-        if (outcome?.kind === kind) {
-          found = { variant, deciding: rig.events.at(-1)!, outcome, seed };
-          break search;
-        }
-      }
-    }
-    decidedCache.set(key, found);
-  }
-  const hit = decidedCache.get(key)!;
-  if (hit === null) return null;
-  const rig = walked(sportKey, hit.variant, hit.seed);
-  return { rig, variant: hit.variant, deciding: rig.events.at(-1)!, outcome: hit.outcome };
-}
+import { decidedLedger, stagedEnd } from "./_decided";
 
 type Cell = readonly string[];
 interface Row {
@@ -218,5 +124,114 @@ describe("the characterisation oracle — what staging stages for each registere
       cells += 3 + (got.draw === null ? 0 : 1);
     }
     expect(cells, "cells compared").toBeGreaterThan(SPORTS.length * 3 - 1);
+  });
+});
+
+// ── H1: the producers are gated BY THE DESIGN's list, and the registered designs list no draw yet ──────────────────────────────
+// A design copy that lists a set of outcome producers: every registry sport's decided ledger, staged under it. The kinds come off
+// `stagedEnd` (the REAL `stageIncoming`), the winner and the deciding seq off the engine's own fold.
+const withMoments = (design: SportDesign, outcomeMoments: readonly OutcomeMoment[]): SportDesign => ({ ...design, outcomeMoments });
+
+describe("H1: each outcome producer is staged only for a design that LISTS it (counted, every registry sport)", () => {
+  const SPORTS = Object.keys(DESIGN_BY_SPORT);
+
+  it("a design with outcomeMoments [] stages neither a win's MATCH WON nor a draw's DRAW", () => {
+    let cells = 0;
+    for (const sportKey of SPORTS) {
+      const got = casesOf(sportKey, withMoments(designFor(sportKey as SportKey), []));
+      expect(got.win, `${sportKey}: win`).toEqual([]);
+      expect(got.draw ?? [], `${sportKey}: draw`).toEqual([]);
+      cells += got.draw === null ? 1 : 2;
+    }
+    expect(cells, "(sport, case) cells: a win everywhere, a draw where the engine's walk reaches one").toBeGreaterThan(SPORTS.length);
+  });
+
+  it('["matchWon"] stages the win and NOT the draw; ["matchDrawn"] the draw and NOT the win; both stage both — each kind exactly once', () => {
+    let wins = 0;
+    let draws = 0;
+    for (const sportKey of SPORTS) {
+      const base = designFor(sportKey as SportKey);
+      const won = casesOf(sportKey, withMoments(base, ["matchWon"]));
+      const drawn = casesOf(sportKey, withMoments(base, ["matchDrawn"]));
+      const both = casesOf(sportKey, withMoments(base, ["matchWon", "matchDrawn"]));
+      expect(won.win, `${sportKey}: matchWon lists the win`).toEqual(["matchWon"]);
+      expect(won.draw ?? [], `${sportKey}: matchWon alone stages no DRAW`).toEqual([]);
+      expect(drawn.win, `${sportKey}: matchDrawn alone stages no MATCH WON`).toEqual([]);
+      expect(both.win, `${sportKey}: both — the win`).toEqual(["matchWon"]);
+      if (TODAY[sportKey]!.draw !== null) {
+        expect(drawn.draw, `${sportKey}: matchDrawn lists the draw`).toEqual(["matchDrawn"]);
+        expect(both.draw, `${sportKey}: both — the draw`).toEqual(["matchDrawn"]);
+        draws++;
+      } else {
+        expect(both.draw, `${sportKey}: a sport that never draws has no draw cell`).toBeNull();
+      }
+      wins++;
+    }
+    expect(wins, "every registry sport's win was driven").toBe(SPORTS.length);
+    expect(draws, "anti-vacuity: sports that draw by play were driven").toBeGreaterThan(2);
+  });
+
+  it("the id a staged DRAW carries is the deciding seq plus its kind, with no winner (the engine's seq, never the code's)", () => {
+    let checked = 0;
+    for (const sportKey of SPORTS) {
+      const drawn = decidedLedger(sportKey, "draw");
+      if (drawn === null) continue;
+      const design = withMoments(designFor(sportKey as SportKey), ["matchDrawn"]);
+      const ids = stagedEnd(sportKey, design, wireOf(drawn.rig), drawn.deciding.seq - 1).map(momentIdOf);
+      expect(ids, sportKey).toEqual([`${drawn.deciding.seq}:matchDrawn`]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBeGreaterThan(2);
+  });
+
+  it("ONE end moment per decided ledger: a win stages exactly one (≤ 1 of the two producers), a draw at most one, on every registry sport with both listed", () => {
+    let ledgers = 0;
+    for (const sportKey of SPORTS) {
+      const design = withMoments(designFor(sportKey as SportKey), ["matchWon", "matchDrawn"]);
+      const win = decidedLedger(sportKey, "win")!;
+      expect(stagedEnd(sportKey, design, wireOf(win.rig), win.deciding.seq - 1).length, `${sportKey}: a win`).toBe(1);
+      const draw = decidedLedger(sportKey, "draw");
+      if (draw !== null) expect(stagedEnd(sportKey, design, wireOf(draw.rig), draw.deciding.seq - 1).length, `${sportKey}: a draw`).toBeLessThanOrEqual(1);
+      ledgers += draw === null ? 1 : 2;
+    }
+    expect(ledgers).toBeGreaterThan(SPORTS.length);
+  });
+
+  it("a decision the page MOUNTED on and a deciding event taken back stage neither kind, under a design listing both", () => {
+    let cells = 0;
+    for (const sportKey of SPORTS) {
+      const design = withMoments(designFor(sportKey as SportKey), ["matchWon", "matchDrawn"]);
+      for (const kind of ["win", "draw"] as const) {
+        const d = decidedLedger(sportKey, kind);
+        if (d === null) continue;
+        expect(stagedEnd(sportKey, design, wireOf(d.rig), d.deciding.seq), `${sportKey} ${kind}: mounted on it`).toEqual([]);
+        d.rig.voidOf(d.deciding);
+        expect(stagedEnd(sportKey, design, wireOf(d.rig), d.deciding.seq - 1), `${sportKey} ${kind}: taken back`).toEqual([]);
+        cells += 2;
+      }
+    }
+    expect(cells).toBeGreaterThan(SPORTS.length * 2 - 1);
+  });
+
+  it("the registered designs list NO draw yet (group 3's H6-H8 switch them): the committed oracle stands, and the legacy bug lists none", () => {
+    let checked = 0;
+    for (const sportKey of SPORTS) {
+      expect(designFor(sportKey as SportKey).outcomeMoments, `${sportKey}`).not.toContain("matchDrawn");
+      checked++;
+    }
+    expect(checked).toBe(SPORTS.length);
+    expect(LEGACY_BUG_DESIGN.outcomeMoments).toEqual([]);
+  });
+
+  it("chess, carrom and generic map to the legacy bug until H6-H8: the row RECORDS their end-moment counts by name — win 0, draw 0", () => {
+    // Named and counted, never skipped (review-3 I3): H5 and each switch step moves these.
+    const RECORDED = ["boardgame", "carrom", "generic"] as const;
+    for (const sportKey of RECORDED) {
+      expect(designFor(sportKey), `${sportKey} is still on the legacy bug`).toBe(LEGACY_BUG_DESIGN);
+      const win = decidedLedger(sportKey, "win")!;
+      expect(stagedEnd(sportKey, designFor(sportKey), wireOf(win.rig), win.deciding.seq - 1).length, `${sportKey}: win`).toBe(0);
+      const draw = decidedLedger(sportKey, "draw");
+      if (draw !== null) expect(stagedEnd(sportKey, designFor(sportKey), wireOf(draw.rig), draw.deciding.seq - 1).length, `${sportKey}: draw`).toBe(0);
+    }
   });
 });

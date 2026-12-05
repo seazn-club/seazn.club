@@ -22,6 +22,7 @@ import type { OverlayClosedOver, OverlayCricketLive } from "../overlay-cricket";
 import { BATTER_CARD_BASELINE_NONE, batterCardMoment, inningsCardMoment } from "../overlay-cricket-cards";
 import { breakCardMoment } from "../overlay-break-card";
 import { matchWonMoment } from "../overlay-match-won";
+import { matchDrawnMoment } from "../overlay-match-drawn";
 import { CLOCK_GOAL_BREAK_CARDS } from "@/components/overlay/designs/clock-goal/break-cards";
 import { walkToDecision } from "@/server/overlay/gallery-snapshots";
 import { newLedger } from "@/server/overlay/__tests__/_ledgers";
@@ -156,7 +157,7 @@ describe("the registration sweep (POSITION_OF)", () => {
 });
 
 describe("the moment-source sweep (rule 4): each producer stamps its carrier's source", () => {
-  it("momentsFor, breakCardMoment and matchWonMoment → window (absent); endOfOverMoment, inningsCardMoment and batterCardMoment → cricket; tossMoment → its sport's toss source (cricket cricket; tennis and carrom fold); sponsorMoments → plan", () => {
+  it("momentsFor, breakCardMoment, matchWonMoment and matchDrawnMoment → window (absent); endOfOverMoment, inningsCardMoment and batterCardMoment → cricket; tossMoment → its sport's toss source (cricket cricket; tennis and carrom fold); sponsorMoments → plan", () => {
     const four = momentsFor("cricket", [{ seq: 9, type: "cricket.ball", at: "2026-11-30T10:00:00.000Z", payload: { boundary: 4, runs: 4 } }], 0, msg, SIDES)[0]!;
     // T4: the look is the card's tier's (gold), the hold the break's size's (over_end is a minor).
     const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
@@ -181,10 +182,18 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       throw new Error("premise: no football walk in 24 seeds decided a win");
     })();
     const matchWon = matchWonMoment({ live: decided, baselineSeq: 0, departed: false, msg })!;
+    // Group 3 (H1): DRAW off a level full-time whistle's wire (a sport event decides it).
+    const level = newLedger("football");
+    level.add("core.start", {});
+    level.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    level.add("football.period", { phase: "HT" });
+    level.add("football.period", { phase: "FT" });
+    const matchDrawn = matchDrawnMoment({ live: wireOf(level), baselineSeq: 0, departed: false, msg })!;
     const producerRows: [string, OverlayMoment | null, string][] = [
       ["momentsFor", four, "window"],
       ["breakCardMoment", breakCard ?? null, "window"],
       ["matchWonMoment", matchWon ?? null, "window"],
+      ["matchDrawnMoment", matchDrawn ?? null, "window"],
       ["endOfOverMoment", (PRODUCER.endOfOver as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["tossMoment", (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["inningsCardMoment", inningsCardMoment({ brk: D.cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg }), "cricket"],
@@ -203,9 +212,9 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       checked++;
     }
     expect(four.source, "a slab leaves its source absent (the `priority` precedent)").toBeUndefined();
-    // Guard v3 rule 1: the two ledger-keyed producers carry NO `retractBy` (a position-keyed stamp would let a redo's re-derived
+    // Guard v3 rule 1: the three ledger-keyed producers carry NO `retractBy` (a position-keyed stamp would let a redo's re-derived
     // id be forgotten without proof) and an ABSENT source (a "plan" or "cricket" stamp would pull them on the wrong fallback).
-    for (const [name, m] of [["breakCardMoment", breakCard], ["matchWonMoment", matchWon]] as const) {
+    for (const [name, m] of [["breakCardMoment", breakCard], ["matchWonMoment", matchWon], ["matchDrawnMoment", matchDrawn]] as const) {
       expect(m, `premise: ${name} raised a moment`).toBeDefined();
       expect(m, name).not.toHaveProperty("retractBy");
       expect(m, name).not.toHaveProperty("source");
