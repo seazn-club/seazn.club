@@ -348,3 +348,76 @@ describe("W7a T6b a Format change and a withdrawal cascade never interleave", ()
     expect(await boardCount(r.divisionId)).toBe(0);
   }, 60_000);
 });
+
+// ─── Task 15 fix wave (review m1, m5): the predicate's NULL-safe expunge test and its kind scope ────────────────────────────────────────
+
+/** A league of `n` generic individuals, drawn and started, nothing played (the same real usecases the americano rig drives). */
+async function leagueRig(n: number) {
+  const { seedOrg } = await import("./_seed");
+  const { setOrgPlan } = await import("@/lib/__tests__/_billing-group");
+  const { invalidateOrgEntitlements } = await import("@/lib/entitlements");
+  const { createCompetition } = await import("../competitions");
+  const { createDivision } = await import("../divisions");
+  const { createEntrants } = await import("../entrants");
+  const { createStages, generateStageFixtures } = await import("../stages");
+  const { startDivision } = await import("../schedule");
+  const { GENERIC_CONFIG } = await import("./_seed");
+  const { auth } = await seedOrg("pro");
+  await setOrgPlan(auth.orgId, "pro");
+  await invalidateOrgEntitlements(auth.orgId);
+  const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "M5 league", visibility: "private", branding: {} });
+  const division = await createDivision(auth, comp.id, { name: "League", slug: `m5-${Date.now()}`, sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG } as never);
+  const persons: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${auth.orgId}, ${"League " + (i + 1)}, ${sql.json({})}) returning id`;
+    persons.push(p!.id);
+  }
+  const rows = await createEntrants(
+    auth,
+    division.id,
+    persons.map((person_id, i) => ({ kind: "individual" as const, display_name: `L${i + 1}`, seed: i + 1, members: [{ person_id, is_captain: false, roles: [] }] })),
+  );
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "league" as never, name: "League", config: {} });
+  await generateStageFixtures(auth, stage!.id);
+  await startDivision(auth, division.id);
+  return { auth, divisionId: division.id, stageId: stage!.id, ids: rows.map((x) => x.id) };
+}
+
+describe("W7a T15 fix wave: americanoExpungedBeforePlaySql reads only a TRUE expunge, and only on an americano", () => {
+  it.skipIf(!HAS_DB)("W7a T15 m1 an expunge plus a core.abandon WITHOUT an `expunge` key still locks the rules and the format (NULL is not an expunge)", async () => {
+    // NO PRODUCT PATH at engine 11.2.0 (review m1): after a no-result abandon the engine accepts only a void or a settle
+    // (@seazn/engine dist/core/phase-tokens.js), and the cascade never expunges an abandoned no-result line (withdrawal.ts X-AB-5), so the
+    // ledger below is SQL-seeded - the shape a raw or imported ledger can hold. The key-less abandon is "an event of another type than
+    // the expunge" and must keep the lock: before the fix `e.payload -> 'expunge' = 'true'` was NULL for it, `not NULL` skipped it,
+    // and the match read as expunged-before-play.
+    const r = await rigOf(SPORTS[0]!, "americano");
+    await withdrawBeforeRoundOne(r, "generic americano");
+    const open = await locksOf(r, SPORTS[0]!, "americano");
+    expect([open.putStageRules, open.replaceStages], "premise: the withdrawal alone leaves the doors open").toEqual(["ok", "409 FORMAT_CHANGE_CONFIRM"]);
+    const [target] = await sql<{ id: string; seq: number }[]>`
+      select f.id, (select max(e.seq)::int from score_events e where e.fixture_id = f.id) as seq
+        from fixtures f where f.stage_id = ${r.stageId} and f.status = 'abandoned' order by f.round_no, f.seq_in_round limit 1`;
+    expect(target, "premise: an expunged match").toBeDefined();
+    await sql`
+      insert into score_events (fixture_id, seq, type, payload, recorded_at)
+      values (${target!.id}, ${target!.seq + 1}, 'core.abandon', ${sql.json({ reason: "rain" })}, now())`;
+    const [{ keyless }] = await sql<{ keyless: number }[]>`
+      select count(*)::int as keyless from score_events where fixture_id = ${target!.id} and type = 'core.abandon' and not (payload ? 'expunge')`;
+    expect(keyless, "premise: one abandon carries no expunge key").toBe(1);
+    // differential: before the fix, "ok" and "409 FORMAT_CHANGE_CONFIRM".
+    expect(await outcome(putStageRules(r.auth, r.stageId, { rules: {} })), "the stage's rules").toBe(LOCKED.putStageRules);
+    expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano"))), "the division's format").toBe(LOCKED.replaceStages);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("W7a T15 m5 a LEAGUE withdrawal before any play still locks STAGE_FORMAT_LOCKED and FORMAT_LOCKED (the predicate is americano-scoped; lane B decides other kinds)", async () => {
+    // The kind clause (`xs.kind = 'americano'`) is no equivalent mutant: a league's cascade expunges its leaver's unplayed matches the same
+    // way, so without the clause the league's locks would open. Lane B widens this on purpose; until then this pins it.
+    const l = await leagueRig(4);
+    await withdrawEntrantCascade(l.auth, l.ids[0]!);
+    const ledger = await ledgerOf(l.stageId);
+    expect(ledger.expunged, "premise: the league withdrawal expunged a match").toBeGreaterThan(0);
+    expect(ledger.starts, "premise: nothing was started").toBe(0);
+    expect(await outcome(putStageRules(l.auth, l.stageId, { rules: {} })), "the stage's rules").toBe(LOCKED.putStageRules);
+    expect(await outcome(replaceStages(l.auth, l.divisionId, [{ seq: 1, kind: "league" as never, name: "League", config: {} }])), "the division's format").toBe(LOCKED.replaceStages);
+  }, 120_000);
+});

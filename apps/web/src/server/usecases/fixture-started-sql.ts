@@ -124,7 +124,9 @@ function refuseExpungeAlias(on: string): void {
 export function americanoExpungedBeforePlaySql(tx: Tx, on = "f") {
   refuseExpungeAlias(on);
   const f = tx(on);
-  const expunge = tx`(e.type = 'core.abandon' and e.payload -> 'expunge' = 'true'::jsonb)`;
+  // T15 fix wave (review m1): `is true`, never the bare comparison - an abandon with no `expunge` key reads NULL there, `not NULL` is
+  // NULL, and the `not exists` below would skip it: a key-less abandon beside an expunge read as expunged-before-play.
+  const expunge = tx`(e.type = 'core.abandon' and (e.payload -> 'expunge' = 'true'::jsonb) is true)`;
   return tx`(
     exists (select 1 from stages xs where xs.id = ${f}.stage_id and xs.kind = 'americano')
     and ${f}.status = 'abandoned' and ${f}.outcome is null
