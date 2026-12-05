@@ -17,7 +17,15 @@ import { roundRobinRefusal } from "../roundrobin-refusal";
 import { HttpError } from "@/lib/errors";
 // The draw primitives moved to the engine-db layer (competition.ts reads them; usecases import engine-db, never the reverse).
 import { drawsRootField, knockoutDraws, knockoutDrawOrder } from "@/server/engine-db/knockout-draw";
-import { roundIsTerminal } from "@/lib/americano-standings";
+import {
+  AMERICANO_MIN_PLAYERS,
+  AMERICANO_NO_COURTS,
+  AMERICANO_TOO_FEW_PLAYERS,
+  doorRound,
+  mexicanoDoor,
+  mexicanoDoorRefusal,
+  type DoorFixture,
+} from "@/lib/americano-door";
 import { americanoFieldEntrantSql, americanoTeamEntrantError, mexicanoSeatedDrawInput } from "../americano";
 export { drawsRootField, knockoutDraws, knockoutDrawOrder };
 
@@ -99,6 +107,9 @@ export async function americanoGen(
   stageId: string,
   cfg: Record<string, unknown>,
   entrants: ActiveEntrant[],
+  /** W7a Task 10: `requireNextRound` is the mexicano door's (`drawNextMexicanoRound`): an open highest round is refused by name instead
+   *  of answering no fixture. */
+  opts: { requireNextRound?: true } = {},
 ): Promise<GenFixture[]> {
   // This stage mints `pair` entrants of INDIVIDUAL players for every rotation (pairEntrantsFor below) and ranks them by
   // points. Every stage writer refuses it where it cannot be played (W7a RB7-R1/R2/S5, lib/pair-format-refusal.ts: chess,
@@ -107,7 +118,6 @@ export async function americanoGen(
   await refusePairFormat(tx, divisionId, ["americano"], cfg);
   // players = the PERSONS behind the individual entrants
   const entrantIds = entrants.map((e) => e.id);
-  if (entrantIds.length === 0) return [];
   // NOT the `pair` entrants: the division's active field also holds the pairs an earlier round minted
   // (`pairEntrantsFor`), and counting a pair's members as players put the same person twice in a mexicano's second
   // round (a [a, a] pair: duplicate `entrant_members` key) and made an americano's regenerate rotate a larger field.
@@ -116,7 +126,7 @@ export async function americanoGen(
   // drawn (`americanoTeamEntrantError`), read in this same statement (the Generate's round-trip budget, generate-roundtrips.test.ts).
   // A division with no individual kind at all (a team-only sport, or one narrowed to pairs) never gets here: the backstop above
   // refuses it.
-  const memberRows = await tx<{ entrant_id: string; person_id: string; in_field: boolean }[]>`
+  const memberRows = entrantIds.length === 0 ? [] : await tx<{ entrant_id: string; person_id: string; in_field: boolean }[]>`
     select em.entrant_id, em.person_id, ${americanoFieldEntrantSql(tx, "e")} as in_field from entrant_members em
     join entrants e on e.id = em.entrant_id
     where em.entrant_id in ${tx(entrantIds)} and e.kind <> 'pair'`;
@@ -126,18 +136,31 @@ export async function americanoGen(
   // One seat per PERSON (W7a Task 9, T8 review Q4): a person merge can leave one person behind two individual entrants of the division; the
   // draw seats them once, as the table holds them once (`loadAmericanoStandings`).
   const players = [...new Set(entrantIds.map((id) => personOf.get(id)).filter((p): p is string => p !== undefined))];
-  if (players.length < 4) {
-    throw new EngineError("STAGE_NOT_READY", "americano needs at least 4 individual players with linked persons", {
+  // W7a Task 10 (RB7-E1, E2, E5, E6): fewer than 4 players - none at all included - is refused by name at every Generate and at the door,
+  // never an empty draw (E1: "an empty draw is a failure"). The reason and the count ride the envelope (api-v1/http.ts), so the organiser
+  // reads it in their language (lib/americano-error.ts). Before Task 10 an empty field returned no fixture here and a short one was refused
+  // with no reason the client could name.
+  if (players.length < AMERICANO_MIN_PLAYERS) {
+    throw new EngineError("STAGE_NOT_READY", `an americano or mexicano needs at least ${AMERICANO_MIN_PLAYERS} players; ${players.length} can play`, {
+      stageId,
+      reason: AMERICANO_TOO_FEW_PLAYERS,
       players: players.length,
     });
   }
   const mode = cfg.mode === "mexicano" ? "mexicano" : "americano";
+  // W7a Task 10 (RB7-E3): a stored court count under 1 seats nobody. The create doors refuse it (`courtCount` min 1); a stage stored
+  // another way is refused here by name, before a pair is minted, never drawn as an empty round.
+  if (typeof cfg.courtCount === "number" && cfg.courtCount < 1) {
+    throw new EngineError("STAGE_NOT_READY", "an americano or mexicano needs at least one court", { stageId, reason: AMERICANO_NO_COURTS, courtCount: cfg.courtCount });
+  }
   const courtCount =
     typeof cfg.courtCount === "number" ? cfg.courtCount : Math.max(1, Math.floor(players.length / 4));
   const rounds = typeof cfg.rounds === "number" ? cfg.rounds : Math.max(3, players.length - 1);
 
   let planned: AmericanoRound[];
   if (mode === "americano") {
+    // The door is a mexicano's (the pre-flight refuses it on any other stage, generate.ts); a mode changed under it reads the same.
+    if (opts.requireNextRound) throw mexicanoDoorRefusal("STAGE_NOT_MEXICANO", { stage_id: stageId, kind: "americano", mode });
     planned = generateAmericano(players, { mode, courtCount, rounds });
   } else {
     // W7a Task 9 (RB7-O4, E7, E15, M5; FX-G11): the next round is drawn once every court of the HIGHEST round is terminal - the one set
@@ -146,11 +169,19 @@ export async function americanoGen(
     // back. NO round cap: a mexicano is open-ended (M5), `config.rounds` is the americano's rotation length only; the organiser's Finish ends
     // it. The draw ranks by the table's own totals (`mexicanoSeatedDrawInput`, F11's `mexicanoDrawInput` over the seated), so the
     // draw and the table count the same results (L3).
-    const existing = await tx<{ round_no: number | null; status: string }[]>`
-      select f.round_no, f.status from fixtures f where f.stage_id = ${stageId}`;
-    const rows = existing.map((f) => ({ round_no: f.round_no ?? 0, status: f.status }));
-    const highest = rows.length > 0 ? Math.max(...rows.map((f) => f.round_no)) : 0;
-    if (highest > 0 && !roundIsTerminal(rows, highest)) return []; // wait
+    // W7a Task 10 (RB7-M6, M7): the door's ONE reading (`mexicanoDoor`, lib/americano-door.ts - the stage card reads the same). Read under
+    // the `division:` lock this Generate holds (generate-tx.ts), so the check and the insert are one atomic step: of two presses for the
+    // same round, the second sees the round the first drew, open, and is refused by name - never a duplicate round.
+    const existing = await tx<DoorFixture[]>`
+      select f.round_no, f.seq_in_round, f.status from fixtures f where f.stage_id = ${stageId}`;
+    const highest = doorRound(existing);
+    if (highest > 0) {
+      const door = mexicanoDoor(existing);
+      if (!door.drawable) {
+        if (opts.requireNextRound) throw mexicanoDoorRefusal("MEXICANO_ROUND_OPEN", { stage_id: stageId, round: highest, courts: door.openCourts });
+        return []; // every other caller (Start, the Generate route): the quiet wait
+      }
+    }
     // Fix round 1 (Q5) - INTERIM, PR B deletes for engine 12's rotation: the app picks the 4·courts who play (fewest sit-outs sit, the
     // lowest placed among them), so the engine's tail-bench never sits one player every round.
     planned = [pairMexicanoRound(await mexicanoSeatedDrawInput(tx, stageId, players, courtCount), { courtCount }, highest + 1)];

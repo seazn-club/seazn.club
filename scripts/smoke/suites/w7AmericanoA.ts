@@ -31,12 +31,16 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * T7 (RB7-O13): the organiser's no-show. On a second started americano, one person of a round-1 match's home pair is recorded absent over
  * `POST /fixtures/{id}/no-show`: 200 naming them, the match reads `forfeited`, and its ledger holds one walkover, the home pair's.
  *
+ * T10 (RB7-M5, M7): the mexicano "Draw next round" door. An eight-player, two-court mexicano is generated and started; round 1 is decided on
+ * the scorer's events route; `POST /stages/{id}/next-round` draws round 2 (200, `created: 2`); a second press for the same round is 409
+ * MEXICANO_ROUND_OPEN naming round 2 and both its courts, and writes nothing.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1.
-  const EXPECTED_CHECKS = 6;
+  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1. T10: 2.
+  const EXPECTED_CHECKS = 8;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -186,6 +190,49 @@ export async function w7AmericanoASuite(): Promise<void> {
       `w7 RB7-L3 the americano table lists all 8 players with diff, won and byes, settings.byeCredit average, and the walkover credits the three present (the absentee none)` +
         (tableOk ? "" : ` — byeCredit ${view?.settings?.byeCredit}, rows ${rows.length}, top ${JSON.stringify(top)}, absentee credits ${creditsOf(absentId)}, credited ${credited}`),
       tableOk,
+    );
+  }
+
+  // T10 / RB7-M5, M7: the mexicano door over its real route. Pro from T6 on.
+  {
+    const divId = await division("Mexicano door", "generic", "score", { points: { w: 3, d: 1, l: 0 }, progressScore: false });
+    const players: unknown[] = [];
+    for (let i = 0; i < 8; i++) {
+      const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7a T10 ${i + 1} ${tag}`, consent: {} }))?.id;
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+    }
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const mexicano = { ...americano, name: "Mexicano", config: { ...americano.config, mode: "mexicano" } };
+    const stageId = divId ? v1data<{ id: string } | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", mexicano))?.id : undefined;
+    const gen = stageId ? v1data<{ fixtures?: { id: string; round_no: number }[] } | undefined>(await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST")) : undefined;
+    const startedDiv = divId ? await v1(owner, `/api/v1/divisions/${divId}/start`, "POST") : undefined;
+    const round1 = (gen?.fixtures ?? []).filter((f) => f.round_no === 1);
+    const decided: number[] = [];
+    for (const f of round1) {
+      const start = await appendScoreEvent(owner, f.id, "core.start", {});
+      const result = await appendScoreEvent(owner, f.id, "generic.result", { p1Score: 21, p2Score: 15 });
+      decided.push(start.status === 201 && result.status === 201 ? 1 : 0);
+    }
+    const fixtureCount = async () => (divId ? (v1data<unknown[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/fixtures`)) ?? []).length : -1);
+    const next = stageId ? await v1(owner, `/api/v1/stages/${stageId}/next-round`, "POST") : undefined;
+    const created = next ? v1data<{ created?: number } | undefined>(next)?.created : undefined;
+    const drawOk =
+      entrants?.status === 201 && (startedDiv?.status ?? 500) < 300 && round1.length === 2 && decided.every((d) => d === 1) &&
+      next?.status === 200 && created === 2;
+    w7Check(
+      `w7 RB7-M5 once every court of a mexicano's round 1 is decided, POST /stages/{id}/next-round draws round 2: 200, created 2` +
+        (drawOk ? "" : ` — entrants ${entrants?.status}, start-div ${startedDiv?.status}, round1 ${round1.length}, decided ${decided.join(",")}, next ${next?.status} ${next?.json?.error?.code} created ${created}`),
+      drawOk,
+    );
+    const before = await fixtureCount();
+    const again = stageId ? await v1(owner, `/api/v1/stages/${stageId}/next-round`, "POST") : undefined;
+    const err = again?.json?.error as { code?: string; round?: number; courts?: number[] } | undefined;
+    const after = await fixtureCount();
+    const againOk = again?.status === 409 && err?.code === "MEXICANO_ROUND_OPEN" && err.round === 2 && JSON.stringify(err.courts) === "[1,2]" && before === after && before > 0;
+    w7Check(
+      `w7 RB7-M7 a second next-round press for the same round is 409 MEXICANO_ROUND_OPEN naming round 2, courts [1,2], and writes nothing` +
+        (againOk ? "" : ` — ${again?.status} ${err?.code} round ${err?.round} courts ${JSON.stringify(err?.courts)}, fixtures ${before} -> ${after}`),
+      againOk,
     );
   }
 

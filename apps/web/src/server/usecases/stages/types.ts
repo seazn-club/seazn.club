@@ -409,6 +409,11 @@ export interface GenerateOptions {
    *  connection by `generateStageFixturesWrite`'s prelude — a knockout redraw refuses over it as over the rest. Never sent
    *  by a client. */
   sealedSetup?: SealedSetupCounts;
+  /** W7a Task 10 (RB7-M5..M7): the mexicano "Draw next round" door (`drawNextMexicanoRound`). Set, a mexicano whose highest round
+   *  is not terminal is REFUSED by name - 409 MEXICANO_ROUND_OPEN `{stage_id, round, courts}` - instead of answering `created: 0`, and a
+   *  stage that is not a mexicano is 422 STAGE_NOT_MEXICANO. Unset, every other caller (Start, the Generate route, completion, undo)
+   *  keeps today's quiet wait. Server-internal: never sent by a client (`GenerateStageInput` has no such key). */
+  requireNextRound?: true;
 }
 
 export interface StageRosterDriftEntrant {

@@ -223,7 +223,7 @@ export function stageCardCollapse(i: {
 // Stage actions (item 8): the buttons follow the stage's state.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type StageAction = "generate" | "pair_next" | "unpair" | "complete" | "add_match";
+export type StageAction = "generate" | "pair_next" | "unpair" | "complete" | "add_match" | "draw_next";
 
 /** One button: the action, and whether it can be pressed now. Both slots (`primary`, `secondary`) hold this one shape, so
  *  the card renders them with one component and never re-derives a flag. */
@@ -252,6 +252,10 @@ export interface StageActionInput {
   readonly pairNext: boolean;
   readonly canUnpair: boolean;
   readonly updateDraw: boolean;
+  /** W7a Task 10 (RB7-M5, M6): a mexicano session's door - `mexicanoDoor` (lib/americano-door.ts) over the stage's fixtures: whether
+   *  every court of the highest round is terminal, and the courts still open. Optional: only a mexicano caller passes it, and every
+   *  other caller (absent) gets today's answer byte for byte. */
+  readonly mexicano?: { readonly drawable: boolean; readonly openCourts: readonly number[] };
 }
 
 /** The stage's lifecycle (`stages.status`: pending -> active when its fixtures are generated -> complete). */
@@ -281,6 +285,8 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isI
  *   whether the stage has started).
  * - **Add match** is secondary, for a stage kind that takes one, once the stage has fixtures.
  * - A complete stage offers nothing; a started stage with no fixtures has nothing to complete or add to.
+ * - **Draw next round** (`draw_next`, W7a Task 10) leads a started MEXICANO with fixtures (`mexicano` given), enabled per the door;
+ *   Complete (the organiser's Finish) is then its one secondary. Without `mexicano` nothing here changes.
  *
  * A status the stage lifecycle does not have, and a count that is not a whole number, are refused by name: a card that
  * quietly offered nothing - or a button on a guess - would look right and be wrong.
@@ -295,6 +301,13 @@ export function stageActions(s: StageActionInput): { primary: StageButton | null
   const nothingOpen = s.inPlay + s.unplayed === 0;
   const pairing = s.pairNext && s.hasFixtures;
   const on = (action: StageAction): StageButton => ({ action, enabled: true });
+
+  // W7a Task 10 (RB7-M5, M6; OWNER 321): a started mexicano with fixtures leads with Draw next round - enabled once every court of the
+  // highest round is terminal, disabled (the card names `openCourts`) while one is not - and offers Finish (Complete) beside it, enabled
+  // when no match is open. A mexicano is open-ended: Complete never leads, and Generate (its first draw) is gone once it started.
+  if (s.mexicano !== undefined && started && s.hasFixtures) {
+    return { primary: { action: "draw_next", enabled: s.mexicano.drawable }, secondary: [{ action: "complete", enabled: nothingOpen }] };
+  }
 
   let primary: StageButton | null = null;
   if (pairing) primary = on("pair_next");

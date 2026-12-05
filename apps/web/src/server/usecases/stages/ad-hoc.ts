@@ -4,6 +4,7 @@ import "server-only";
 
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { americanoAdhocRefusal } from "@/lib/americano-door";
 import { requireFeature } from "@/lib/entitlements";
 import { swissRefusal } from "../swiss-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
@@ -254,17 +255,17 @@ export async function addFixture(
 ): Promise<{ fixture_id: string }> {
   const roundDefault: AdhocRoundDefault = opts.roundDefault ?? "latest_free";
   const write = await withTenant(auth.orgId, async (tx) => {
-    const [stage] = await tx<{ division_id: string; kind: string; status: string; competition_id: string }[]>`
-      select s.division_id, s.kind, s.status, d.competition_id
+    const [stage] = await tx<{ division_id: string; kind: string; status: string; competition_id: string; mode: string | null }[]>`
+      select s.division_id, s.kind, s.status, d.competition_id, s.config->>'mode' as mode
       from stages s join divisions d on d.id = s.division_id
       where s.id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
     if (stage.kind === "ladder") {
       throw new HttpError(422, "ladder matches are created with challenges, not ad-hoc fixtures");
     }
-    if (stage.kind === "americano") {
-      throw new HttpError(422, "americano matches are generated round by round — generate another round instead");
-    }
+    // W7a Task 10 (RB7-M8): the refusal names the door that exists - Draw next round on a mexicano, Generate on an americano - by code
+    // (AMERICANO_ADHOC_REFUSED, `{mode}`), so the organiser reads it in their language (lib/americano-error.ts).
+    if (stage.kind === "americano") throw americanoAdhocRefusal(stage.mode === "mexicano" ? "mexicano" : "americano");
     // X-SW-21: before the generic bracket refusal, so the organiser reads why
     // and where friendlies go instead of "no slot in the tree".
     if (stage.kind === "swiss") throw swissRefusal("SWISS_ADHOC_REFUSED");

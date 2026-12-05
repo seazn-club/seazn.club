@@ -21592,7 +21592,7 @@
     },
     "/api/v1/stages/{id}/generate": {
       "post": {
-        "summary": "Generate fixtures (idempotent, returns diff). Optional body `{pairing}` — Swiss only, ROUND 1 only (422 SWISS_PAIRING_ROUND_ONE_ONLY / SWISS_PAIRING_NOT_SWISS otherwise); never stored. An americano or mexicano stage stored where it cannot be played is refused before a pair is minted: 422 CHESS_INDIVIDUAL_ONLY (chess), PAIR_FORMAT_NEEDS_INDIVIDUALS (no individual players), PAIR_FORMAT_NEEDS_SCORE (results record only a winner). A Swiss whose rounds exceed the hard maximum of the field being paired (n − 1 for an even field, n for an odd one) is refused SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish}` — 422 as sent (the first Generate, or any before Start); in a running Swiss whose field shrank, only a round beyond the shrunk field's hard maximum is refused, 409 `canFinish: true`, and a round still within it is paired with `swiss_rounds` (verdict shrunk, `{rounds, field, hardMax, canFinish}` — canFinish false for round 1, where nothing is played); above the safe maximum ⌊n/2⌋ it goes through with `swiss_rounds` (verdict warn). A Swiss round with no legal pairing is refused by name, never seated empty (W3 app-B, X-SW-3): SWISS_NO_LEGAL_PAIRING `{round, reason, field, finishAfter, canFinish}` — `reason` is rematch, colour, no_bye_candidate or search_limit (a field under two players is refused STAGE_NOT_READY first); `finishAfter` is the round `POST /stages/{id}/swiss/finish` ends the Swiss after, and `canFinish` is true only when that call goes through from here — 409 when `canFinish` (Finish after round `finishAfter` is the way out), else 422. The refusal is raised before any shell is reshaped or seated, so nothing is written. The first Generate of a Swiss stage of an Online Chess division, whose package has not frozen yet, is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX when the Swiss rounds the division declares are over the size's included rounds, and mints nothing. A double elimination with fewer than 2 entrants is 422 DE_TOO_FEW_ENTRANTS.",
+        "summary": "Generate fixtures (idempotent, returns diff). Optional body `{pairing}` — Swiss only, ROUND 1 only (422 SWISS_PAIRING_ROUND_ONE_ONLY / SWISS_PAIRING_NOT_SWISS otherwise); never stored. An americano or mexicano stage stored where it cannot be played is refused before a pair is minted: 422 CHESS_INDIVIDUAL_ONLY (chess), PAIR_FORMAT_NEEDS_INDIVIDUALS (no individual players), PAIR_FORMAT_NEEDS_SCORE (results record only a winner). A Swiss whose rounds exceed the hard maximum of the field being paired (n − 1 for an even field, n for an odd one) is refused SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish}` — 422 as sent (the first Generate, or any before Start); in a running Swiss whose field shrank, only a round beyond the shrunk field's hard maximum is refused, 409 `canFinish: true`, and a round still within it is paired with `swiss_rounds` (verdict shrunk, `{rounds, field, hardMax, canFinish}` — canFinish false for round 1, where nothing is played); above the safe maximum ⌊n/2⌋ it goes through with `swiss_rounds` (verdict warn). A Swiss round with no legal pairing is refused by name, never seated empty (W3 app-B, X-SW-3): SWISS_NO_LEGAL_PAIRING `{round, reason, field, finishAfter, canFinish}` — `reason` is rematch, colour, no_bye_candidate or search_limit (a field under two players is refused STAGE_NOT_READY first); `finishAfter` is the round `POST /stages/{id}/swiss/finish` ends the Swiss after, and `canFinish` is true only when that call goes through from here — 409 when `canFinish` (Finish after round `finishAfter` is the way out), else 422. The refusal is raised before any shell is reshaped or seated, so nothing is written. The first Generate of a Swiss stage of an Online Chess division, whose package has not frozen yet, is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX when the Swiss rounds the division declares are over the size's included rounds, and mints nothing. A double elimination with fewer than 2 entrants is 422 DE_TOO_FEW_ENTRANTS. An americano or mexicano under 4 active players (0 included: never an empty draw) is 422 STAGE_NOT_READY `{reason: americano_too_few_players, players}`, one stored with no court `{reason: americano_no_courts}`, and one holding a team entrant of several players 422 AMERICANO_TEAM_ENTRANT `{entrant_ids}`; a mexicano's later rounds are drawn by `POST /stages/{id}/next-round` (here an open round answers `created: 0`).",
         "tags": [
           "stages"
         ],
@@ -22317,6 +22317,851 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stages/{id}/next-round": {
+      "post": {
+        "summary": "W7a Task 10 (RB7-M5..M7) — the mexicano \"Draw next round\" door: draws round N + 1 once every court of round N is terminal (decided, finalized, forfeited, abandoned or cancelled), and answers the Generate diff. No body; no round cap (a mexicano is open-ended - Complete ends it, and `auto_progress` never does). Refused, nothing written: 409 MEXICANO_ROUND_OPEN `{stage_id, round, courts}` while a court of the highest round is still open (a second press for a round already drawn is this refusal, never a duplicate round); 422 STAGE_NOT_MEXICANO on any other stage; 422 STAGE_NOT_READY `{reason: americano_too_few_players, players}` under 4 active players (0 included) or `{reason: americano_no_courts}`; 422 SCHEDULE_LOCKED (frozen timetable)",
+        "tags": [
+          "stages"
+        ],
+        "x-required-scope": "manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "created": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "existing": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "fixtures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "stage_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "division_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "pool_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "round_no": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "seq_in_round": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "fixture_no": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "home_entrant_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "away_entrant_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "home_slot_label": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string"
+                                      },
+                                      "params": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {}
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "params"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "away_slot_label": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string"
+                                      },
+                                      "params": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {}
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "params"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "scheduled_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "court_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "court_name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "venue_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "venue_name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "officials": {
+                                "type": "array",
+                                "items": {}
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "scheduled",
+                                  "in_play",
+                                  "decided",
+                                  "finalized",
+                                  "abandoned",
+                                  "forfeited",
+                                  "cancelled",
+                                  "needs_decision"
+                                ]
+                              },
+                              "outcome": {
+                                "anyOf": [
+                                  {},
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "schedule_source": {
+                                "type": "string",
+                                "enum": [
+                                  "none",
+                                  "auto",
+                                  "manual",
+                                  "ai"
+                                ]
+                              },
+                              "schedule_locked": {
+                                "type": "boolean"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "ext_key": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lane": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "WB",
+                                      "LB",
+                                      "GF"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "is_final": {
+                                "type": "boolean"
+                              },
+                              "third_place": {
+                                "type": "boolean"
+                              },
+                              "conditional": {
+                                "type": "boolean"
+                              },
+                              "joint_winners_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "stage_id",
+                              "division_id",
+                              "pool_id",
+                              "round_no",
+                              "seq_in_round",
+                              "fixture_no",
+                              "home_entrant_id",
+                              "away_entrant_id",
+                              "home_slot_label",
+                              "away_slot_label",
+                              "scheduled_at",
+                              "court_id",
+                              "court_name",
+                              "venue_id",
+                              "venue_name",
+                              "officials",
+                              "status",
+                              "outcome",
+                              "schedule_source",
+                              "schedule_locked",
+                              "created_at"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "reshaped": {
+                          "type": "object",
+                          "properties": {
+                            "matches_added": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "matches_removed": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "byes_added": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "byes_removed": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "matches_added",
+                            "matches_removed",
+                            "byes_added",
+                            "byes_removed"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "swiss_rounds": {
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "warn",
+                                "shrunk"
+                              ]
+                            },
+                            "recommended": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "safeMax": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "hardMax": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "rounds": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "field": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "canFinish": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "recommended",
+                            "safeMax",
+                            "hardMax"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "swiss_next_round": {
+                          "type": "string",
+                          "enum": [
+                            "unpairable",
+                            "unknown"
+                          ]
+                        },
+                        "swiss_paired_round": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "reconcile": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "noop",
+                                "in_place",
+                                "regenerated"
+                              ]
+                            },
+                            "placed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "vacated": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "vacated_seats": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "slots": {
+                              "type": "object",
+                              "properties": {
+                                "kept": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "freed": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "unscheduled": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "kept",
+                                "freed",
+                                "unscheduled"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "reason": {
+                              "type": "string",
+                              "const": "pools_below_minimum"
+                            },
+                            "groups": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "entrants": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "required": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "suggested": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "setups_removed": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "names": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "names"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "pins_cleared": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "placed",
+                            "vacated",
+                            "vacated_seats"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "created",
+                        "existing",
+                        "fixtures"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "created": -9007199254740991,
+                    "existing": -9007199254740991,
+                    "fixtures": [
+                      {
+                        "id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "stage_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "division_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "pool_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "round_no": -9007199254740991,
+                        "seq_in_round": -9007199254740991,
+                        "fixture_no": -9007199254740991,
+                        "home_entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "away_entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "home_slot_label": {
+                          "key": "example",
+                          "params": {}
+                        },
+                        "away_slot_label": {
+                          "key": "example",
+                          "params": {}
+                        },
+                        "scheduled_at": "example",
+                        "court_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "court_name": "example",
+                        "venue_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "venue_name": "example",
+                        "officials": [
+                          null
+                        ],
+                        "status": "scheduled",
+                        "outcome": null,
+                        "schedule_source": "none",
+                        "schedule_locked": true,
+                        "created_at": "example"
+                      }
+                    ],
+                    "reshaped": {
+                      "matches_added": -9007199254740991,
+                      "matches_removed": -9007199254740991,
+                      "byes_added": -9007199254740991,
+                      "byes_removed": -9007199254740991
+                    }
+                  },
+                  "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
             "content": {
               "application/json": {
                 "schema": {
@@ -98385,7 +99230,7 @@
     },
     "/api/v1/stages/{id}/fixtures": {
       "post": {
-        "summary": "Ad-hoc single fixture (replay / friendly / tie-breaker) on a league or group stage; the match folds into the standings. Bracket kinds 422. A Swiss stage 422 SWISS_ADHOC_REFUSED: the system pairs Swiss rounds, so friendlies go in another stage (W3 RB3-15)",
+        "summary": "Ad-hoc single fixture (replay / friendly / tie-breaker) on a league or group stage; the match folds into the standings. Bracket kinds 422. A Swiss stage 422 SWISS_ADHOC_REFUSED: the system pairs Swiss rounds, so friendlies go in another stage (W3 RB3-15). An americano or mexicano stage 422 AMERICANO_ADHOC_REFUSED `{mode}`, naming the door that exists: Draw next round (`POST /stages/{id}/next-round`) on a mexicano, Generate on an americano (W7a RB7-M8)",
         "tags": [
           "stages"
         ],

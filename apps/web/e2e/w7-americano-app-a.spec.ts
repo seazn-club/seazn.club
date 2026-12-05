@@ -308,3 +308,64 @@ test.describe("W7a T7 no-show", () => {
     expect(events.data!.filter((e) => e.type === "core.forfeit").map((e) => e.payload)).toEqual([{ by: match.home_entrant_id, reason: "walkover" }]);
   });
 });
+
+// T10 (RB7-M5, M6, M7): the mexicano "Draw next round" door over its real route (`POST /stages/{id}/next-round`, the stage's write door).
+// Round 1 of an eight-player, two-court mexicano is decided on the scorer's own events route; the door then draws round 2 (200, `created: 2`
+// - two courts, the rulebook's 8 ÷ 4), and a second press for the same round is refused by name (409 MEXICANO_ROUND_OPEN naming the round
+// and both of round 2's courts, still unplayed) with nothing written. Before round 1 is decided the door is refused the same way.
+test.describe("W7a T10 next round", () => {
+  test("decide round 1, Draw next round draws round 2 (created 2); a second press is 409 MEXICANO_ROUND_OPEN and writes nothing", async ({ request }) => {
+    const compId = await competition(request, "W7 T10 next round");
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
+      name: "Padel",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    const players = [];
+    for (let i = 0; i < 8; i++) {
+      const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `T10 ${i + 1} ${TAG}`, consent: {} });
+      expect(p.status, JSON.stringify(p.error)).toBe(201);
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
+    }
+    expect((await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", players)).status).toBe(201);
+    const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", americano("mexicano"));
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    const stageId = stage.data!.id;
+    const gen = await apiJson(request, `/api/v1/stages/${stageId}/generate`, "POST");
+    expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);
+    expect((await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST")).status).toBeLessThan(300);
+
+    type Fx = { id: string; round_no: number; seq_in_round: number };
+    const fixtures = async () => (await apiJson<Fx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
+    const round1 = (await fixtures()).filter((f) => f.round_no === 1);
+    expect(round1.length, "premise: round 1 holds two courts").toBe(2);
+    type Refusal = { code?: string; round?: number; courts?: number[] };
+
+    // M6: the door is shut while round 1 is open.
+    const early = await apiJson(request, `/api/v1/stages/${stageId}/next-round`, "POST");
+    expect([early.status, (early.error as Refusal | undefined)?.code, (early.error as Refusal | undefined)?.courts]).toEqual([409, "MEXICANO_ROUND_OPEN", [1, 2]]);
+
+    for (const f of round1) {
+      const start = await apiJson(request, `/api/v1/fixtures/${f.id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+      expect(start.status, JSON.stringify(start.error)).toBe(201);
+      const result = await apiJson(request, `/api/v1/fixtures/${f.id}/events`, "POST", { expected_seq: 1, type: "generic.result", payload: { p1Score: 21, p2Score: 15 } });
+      expect(result.status, JSON.stringify(result.error)).toBe(201);
+    }
+
+    // M5: every court of round 1 is terminal - the door draws round 2.
+    const next = await apiJson<{ created: number }>(request, `/api/v1/stages/${stageId}/next-round`, "POST");
+    expect(next.status, JSON.stringify(next.error)).toBe(200);
+    expect(next.data!.created).toBe(2);
+    const afterDraw = await fixtures();
+    expect(afterDraw.filter((f) => f.round_no === 2).map((f) => f.seq_in_round).sort()).toEqual([1, 2]);
+
+    // M7: a second press for the same round is refused by name, and nothing is written.
+    const again = await apiJson(request, `/api/v1/stages/${stageId}/next-round`, "POST");
+    const refusal = again.error as Refusal | undefined;
+    expect([again.status, refusal?.code, refusal?.round, refusal?.courts]).toEqual([409, "MEXICANO_ROUND_OPEN", 2, [1, 2]]);
+    expect((await fixtures()).length, "nothing written").toBe(afterDraw.length);
+  });
+});

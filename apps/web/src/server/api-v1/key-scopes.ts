@@ -279,6 +279,8 @@ const RULES: RouteRule[] = [
   { method: "PUT", path: "/stages/:id/court-tags", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/fixtures", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/generate", scope: "manage", pin: "stage" },
+  // W7a Task 10 (RB7-M5): the mexicano "Draw next round" door - Generate with the door's refusals, so Generate's scope and pin.
+  { method: "POST", path: "/stages/:id/next-round", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/unpair", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/swiss/add-round", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/swiss/finish", scope: "manage", pin: "stage" },

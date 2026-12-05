@@ -1411,9 +1411,13 @@ export async function maybeAutoAdvance(auth: AuthCtx, stageId: string, divisionI
     const [division] = await tx<{ auto_progress: boolean }[]>`
       select auto_progress from divisions where id = ${divisionId}`;
     if (!division?.auto_progress) return false;
-    const [stage] = await tx<{ status: string; kind: string }[]>`
-      select status, kind from stages where id = ${stageId}`;
+    const [stage] = await tx<{ status: string; kind: string; mexicano: boolean }[]>`
+      select status, kind, (kind = 'americano' and config->>'mode' = 'mexicano') as mexicano from stages where id = ${stageId}`;
     if (stage === undefined || stage.status === "complete") return false;
+    // W7a Task 10 (RB7-M5, OWNER 321): a mexicano is open-ended - only the organiser's Finish (Complete) ends it, never `auto_progress`.
+    // Every round ending reaches an open count of 0 (an abandoned or cancelled court included, Task 9 G1), so without this a session
+    // completed itself after round 1. An americano's fixed rotation still auto-completes after its last round.
+    if (stage.mexicano) return false;
     // W2b D18 (spec §13 premise 9) and W6 app PR A Task 6 (call 32, ruling 306(d)): "open" is the completion readers' one reading of
     // a stored row, for EVERY stage kind (`stageOpenCount`): a result, a locked result and a cancelled fixture are finished, and so is
     // a stored void line (the generator's, a cascade's, an organiser's online No result) - which used to hold the stage forever. A

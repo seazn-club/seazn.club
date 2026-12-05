@@ -15,6 +15,7 @@ import { isDivisionGateReason } from "@/lib/division-phase";
 import { forfeitPhaseRefusalOf } from "@/lib/forfeit-phase-refusal";
 import { SWISS_ABANDONED_BOARDS_REASON, abandonedBoardsOf } from "@/lib/swiss-abandoned-refusal";
 import { ABANDONED_MATCHES_REASON, heldMatchesOf } from "@/lib/abandoned-matches-refusal";
+import { AMERICANO_NO_COURTS, AMERICANO_TOO_FEW_PLAYERS } from "@/lib/americano-door";
 import { configIssuesOf } from "@/lib/config-issue-copy";
 import { refusedFieldsOf } from "@/lib/rule-errors";
 import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
@@ -289,6 +290,13 @@ async function v1Inner<T>(
       ) {
         const d = err.data as { stageId: string; previousStageId: string };
         extra = { reason: "previous_stage_incomplete", stageId: d.stageId, previousStageId: d.previousStageId };
+      }
+      // W7a Task 10 (RB7-E1, E2, E3, E5, E6, R4): an americano or mexicano Generate (or Draw next round) refused for too few players or no
+      // court names its reason and the count, so the organiser reads it in their language (lib/americano-error.ts) - never the English.
+      if (err.code === "STAGE_NOT_READY") {
+        const d = err.data as { reason?: unknown; players?: unknown } | undefined;
+        if (d?.reason === AMERICANO_TOO_FEW_PLAYERS && typeof d.players === "number") extra = { reason: AMERICANO_TOO_FEW_PLAYERS, players: d.players };
+        if (d?.reason === AMERICANO_NO_COURTS) extra = { reason: AMERICANO_NO_COURTS };
       }
       // W2c P-7 / X-AB-5 (fix round 1, I2): the next Swiss round is refused while an abandoned board has no result; the
       // refusal names the boards (round and board number) so the desk can say which to settle. Forwarded only when the

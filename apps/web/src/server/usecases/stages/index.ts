@@ -21,7 +21,7 @@ import "server-only";
 //   draw-dead.ts       a late entry into a double elimination: the draw's dead seats read off stored rows, planned and re-worked
 //   generate-tx.ts     in-transaction generate/rebuild core, root-knockout reconcile, cross feeds, the format-max gates
 //   carry-over.ts      carry-over into the next stage: bracket losers, placement tables, seedNextStage
-//   generate.ts        public generate/rebuild doors: write, commit + revalidate, Unpublished, rebuild (+ its shared body)
+//   generate.ts        public generate/rebuild doors: write, commit + revalidate, Unpublished, rebuild (+ its shared body), the mexicano's Draw next round
 //   seed-proposal.ts   seed proposals: compute, read, confirm
 //   seed-stale.ts      marking seed proposals stale on a source-stage or field change
 //   completion.ts      guarded completion and its progression, standings reads, rank overrides
@@ -123,6 +123,8 @@ export { loadBracketFixtures, americanoPlacementTables } from "./carry-over";
 export type { SeededStage } from "./carry-over";
 export {
   generateStageFixtures,
+  // W7a Task 10 (RB7-M5..M7): the mexicano "Draw next round" door - Generate with `requireNextRound`.
+  drawNextMexicanoRound,
   generateStageFixturesUnpublished,
   afterGenerateCommit,
   rebuildStageFixtures,

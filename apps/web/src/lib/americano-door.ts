@@ -1,0 +1,83 @@
+// W7a app PR A Task 10 (RB7-M5..M8, E1..E3, E5, E6): the mexicano "Draw next round" door, read the same way on both sides of the wire.
+//
+// `mexicanoDoor` is the ONE reading of whether the next round can be drawn: every fixture of the HIGHEST round is in the one terminal set
+// (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`, the set `stageOpenCount`'s americano reading - Finish, auto-advance - reads too), so an
+// abandoned or cancelled court can never hold the door shut while Finish is offered, nor open it while Finish refuses. The server's door
+// (`americanoGen` under `requireNextRound`, usecases/stages/generators.ts) refuses with the courts THIS function names, and the stage card
+// (`stageActions`' `mexicano` input) disables the button naming the same courts.
+//
+// The refusals' codes and English sentences live here, beside the door, so the server and the organiser's copy
+// (`lib/americano-error.ts`) read one list. The English is for API clients; the organiser reads the code in their own language (RB7-R4).
+// No `server-only`: the stage card reads `mexicanoDoor`.
+import { HttpError } from "@/lib/errors";
+import { roundIsTerminal } from "@/lib/americano-standings";
+
+/** A stage's fixture as the door reads it: its round, its court (`seq_in_round`) and its stored status. */
+export interface DoorFixture {
+  readonly round_no: number | null;
+  readonly seq_in_round: number | null;
+  readonly status: string;
+}
+
+/**
+ * Whether "Draw next round" can be pressed, and the courts of the highest round still open (sorted, by `seq_in_round`).
+ *
+ * Empty case first: a stage with no fixture has no round to finish - its first round is Generate's, not the door's - so the door is shut
+ * and names no court (a vacuous "every court is terminal" would offer the door on nothing). A fixture with no round number reads as round
+ * 0, as the generator reads it; a court with no number is not nameable and is refused by name (an assumption made a guard).
+ */
+export function mexicanoDoor(fixtures: readonly DoorFixture[]): { drawable: boolean; openCourts: number[] } {
+  if (fixtures.length === 0) return { drawable: false, openCourts: [] };
+  const rows = fixtures.map((f) => ({ round_no: f.round_no ?? 0, seq_in_round: f.seq_in_round, status: f.status }));
+  const highest = Math.max(...rows.map((f) => f.round_no));
+  if (roundIsTerminal(rows, highest)) return { drawable: true, openCourts: [] };
+  const open = rows.filter((f) => f.round_no === highest && !roundIsTerminal([f], highest));
+  const openCourts = open.map((f) => {
+    if (f.seq_in_round === null) throw new Error(`mexicanoDoor: an open fixture of round ${highest} has no court number`);
+    return f.seq_in_round;
+  });
+  return { drawable: false, openCourts: openCourts.sort((a, b) => a - b) };
+}
+
+/** The highest round of a stage's fixtures (0 when it has none) - the round the door waits on. */
+export function doorRound(fixtures: readonly Pick<DoorFixture, "round_no">[]): number {
+  return fixtures.length === 0 ? 0 : Math.max(...fixtures.map((f) => f.round_no ?? 0));
+}
+
+export type MexicanoDoorRefusalCode = "MEXICANO_ROUND_OPEN" | "STAGE_NOT_MEXICANO";
+
+/** Each door refusal's status and the server's English sentence. 409 when the stage's state refuses it (a court is still playing: press
+ *  again once it finishes); 422 when re-sending can never succeed (the stage is not a mexicano). */
+export const MEXICANO_DOOR_REFUSALS: Readonly<Record<MexicanoDoorRefusalCode, { status: number; en: string }>> = {
+  MEXICANO_ROUND_OPEN: {
+    status: 409,
+    en: "This round is still being played. Draw next round once every court of the round has finished.",
+  },
+  STAGE_NOT_MEXICANO: {
+    status: 422,
+    en: "Draw next round is for a mexicano session only. Generate draws every other stage.",
+  },
+};
+
+export function mexicanoDoorRefusal(code: MexicanoDoorRefusalCode, details: Record<string, unknown>): HttpError {
+  const { status, en } = MEXICANO_DOOR_REFUSALS[code];
+  return new HttpError(status, en, code, details);
+}
+
+/** RB7-M8: Add match on an americano or mexicano names the door that exists. One code, the session's mode in `extra.mode`. */
+export const AMERICANO_ADHOC_REFUSED = "AMERICANO_ADHOC_REFUSED";
+export const AMERICANO_ADHOC_REFUSED_EN: Readonly<Record<"americano" | "mexicano", string>> = {
+  mexicano: "Mexicano rounds are drawn with Draw next round, once every court of the round has finished.",
+  americano: "Every round of an americano is drawn when you generate it; a single match can't be added.",
+};
+
+export function americanoAdhocRefusal(mode: "americano" | "mexicano"): HttpError {
+  return new HttpError(422, AMERICANO_ADHOC_REFUSED_EN[mode], AMERICANO_ADHOC_REFUSED, { mode });
+}
+
+/** RB7-E1, E2, E5, E6, E3: the two `STAGE_NOT_READY` reasons an americano or mexicano Generate (and the door) is refused with - fewer than
+ *  4 active individual players (`{ players }`, 0 included: never an empty draw), and a stored court count under 1. */
+export const AMERICANO_TOO_FEW_PLAYERS = "americano_too_few_players";
+export const AMERICANO_NO_COURTS = "americano_no_courts";
+/** The fewest players an americano or mexicano round seats (one court of two pairs). */
+export const AMERICANO_MIN_PLAYERS = 4;

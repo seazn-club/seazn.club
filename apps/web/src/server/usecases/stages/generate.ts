@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { withTenant, type Tx } from "@/lib/db";
 import { isSwissBoardSeated, nextUnseatedSwissRound } from "@/lib/swiss-shell";
 import { HttpError } from "@/lib/errors";
+import { mexicanoDoorRefusal } from "@/lib/americano-door";
 import { isReconcilingBracketKind } from "@/lib/bracket-reconcile";
 import { ROSTER_DRIFT_INELIGIBLE_KINDS } from "@/lib/roster-drift-eligibility";
 import { captureServer } from "@/lib/posthog-server";
@@ -66,6 +67,15 @@ export async function generateStageFixtures(
   return write.outcome;
 }
 
+/** W7a Task 10 (RB7-M5..M7): the mexicano "Draw next round" door, `POST /stages/{id}/next-round`. It IS Generate - the same pre-flight,
+ *  transaction, `division:` lock, generator and publish - with `requireNextRound`, so the draw is refused by name where Generate would
+ *  answer `created: 0`: 409 MEXICANO_ROUND_OPEN `{stage_id, round, courts}` while a court of the highest round is not terminal (a second
+ *  press for a round already drawn is that refusal), 422 STAGE_NOT_MEXICANO on any other stage. Fewer than 4 players or no court is the
+ *  Generate's own STAGE_NOT_READY (reason `americano_too_few_players` / `americano_no_courts`). No round cap: Finish ends a mexicano. */
+export async function drawNextMexicanoRound(auth: AuthCtx, stageId: string): Promise<GenerateOutcome> {
+  return generateStageFixtures(auth, stageId, { requireNextRound: true });
+}
+
 /** `generateStageFixtures` without its publish, for a caller that publishes
  *  the whole write itself (see above). */
 export async function generateStageFixturesUnpublished(
@@ -117,6 +127,10 @@ async function generateStageFixturesWrite(
       // (`timing: "setup"`, `seedNextStage`) write before the main transaction.
       if (opts.pairing !== undefined && stage.kind !== "swiss") {
         throw new HttpError(422, SWISS_PAIRING_NOT_SWISS_MESSAGE, SWISS_PAIRING_NOT_SWISS_CODE);
+      }
+      // W7a Task 10: the mexicano door on any other stage, refused here for the same reason - before a progression branch below writes.
+      if (opts.requireNextRound && !(stage.kind === "americano" && stage.config.mode === "mexicano")) {
+        throw mexicanoDoorRefusal("STAGE_NOT_MEXICANO", { stage_id: stageId, kind: stage.kind, ...(stage.kind === "americano" ? { mode: stage.config.mode ?? "americano" } : {}) });
       }
       // Generating a stage's fixtures IS writing the timetable — the widest
       // schedule write there is — so a frozen division refuses it.

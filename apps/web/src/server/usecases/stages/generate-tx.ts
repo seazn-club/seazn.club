@@ -418,7 +418,10 @@ export async function generateStageFixturesTx(
   if (stage.kind === "double_elim" && entrants.length < 2) {
     throw doubleElimRefusal("DE_TOO_FEW_ENTRANTS", { entrants: entrants.length, stage_id: stageId });
   }
-  if (entrants.length < 2) {
+  // W7a Task 10 (RB7-E1, E2): an americano or mexicano counts PLAYERS, not entrants (its field is the persons behind the individual
+  // entrants), and refuses fewer than 4 by name with the count (`americanoGen`) - so it is not answered here, where an empty or one-player
+  // field got the generic sentence with no reason the organiser's copy could name.
+  if (entrants.length < 2 && stage.kind !== "americano") {
     throw new EngineError("STAGE_NOT_READY", "need at least 2 active entrants to generate", {
       stageId,
       entrants: entrants.length,
@@ -553,7 +556,8 @@ export async function generateStageFixturesTx(
           }
         : undefined;
   } else if (stage.kind === "americano") {
-    gen = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants);
+    // W7a Task 10: the mexicano door's option rides through to the generator, which reads the round under the `division:` lock taken above.
+    gen = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants, opts.requireNextRound ? { requireNextRound: true } : {});
   } else if (stage.kind === "ladder") {
     gen = []; // Jul3/08 §6: ladder fixtures come from challenges, on demand
   } else if (stage.kind === "league" || stage.kind === "group") {
