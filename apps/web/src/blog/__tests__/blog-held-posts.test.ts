@@ -19,8 +19,8 @@
 //       declarations (`eventSchemas`) and the builder's own offer (`templatesForSport`), never typed here.
 //   D2 (mexicano round two) is CLOSED: W7a app PR A Task 11 put "Draw next round" on a mexicano's rail (`desk/stage-rail.tsx`,
 //       `stage-draw-next`; its render test is `RB7-M5 the rail renders Draw next round` in desk/__tests__/stage-rail.test.tsx).
-//       Its two tripwire legs were deleted in that commit, so the gate stays green; the held post #23's release (the help pages and
-//       the hand-off) belongs to Task 13. D1 below still waits on app PR B's per-sport scoring.
+//       Its two tripwire legs were deleted in that commit, so the gate stays green. D2 is fixed by W7a PR A; post #23 handed to the
+//       blog session (the help page is help/divisions/americano-and-mexicano; the hand-off names the recipe above). D1 below still waits on app PR B's per-sport scoring.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { effectiveEntrantModel } from "@seazn/engine/sport";

@@ -50,7 +50,7 @@ Replay is the default where there is a choice, with one exception: field hockey'
 Two things follow from the stage the match is in:
 
 - **Knockout, double elimination, page playoff, stepladder, ladder:** A bracket cannot end level, so sharing is ignored and an abandoned match is always held. Open it and press **Settle the match** to pick who advances, or use **Void last entry** on the abandon to play the match on.
-- **League, group, Swiss, americano:** A shared or standing result is simply a result. A match that decided nobody is held, and **Settle the match** records who won. In a Swiss stage the next round is not drawn while an abandoned board is unsettled, and the message names the round and the board.
+- **League, group, Swiss, americano:** A shared or standing result is simply a result. A match that decided nobody is held, and **Settle the match** records who won. An americano or mexicano court is the exception: an abandoned court credits each of its four players, so it is never held, **Share the points** is not offered, and it cannot be settled (see [Americano and Mexicano](/help/divisions/americano-and-mexicano)). In a Swiss stage the next round is not drawn while an abandoned board is unsettled, and the message names the round and the board.
 
 If a player withdraws while one of their boards is waiting, the withdrawal report lists that board as left to you. Settle it for the opponent (the withdrawn player cannot be chosen as the winner), or void the abandon.
 

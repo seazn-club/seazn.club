@@ -89,6 +89,7 @@ export const HELP_ARTICLE_SLUGS = [
   "divisions/qualify-from-any-stage",
   "divisions/bracket-view",
   "divisions/add-a-match",
+  "divisions/americano-and-mexicano",
   "divisions/discipline",
   "sharing/visibility",
   "sharing/dashboard",

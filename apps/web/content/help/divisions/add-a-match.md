@@ -2,7 +2,7 @@
 title: Add a one-off match
 description: Add a replay, a friendly or a decider to a league or group stage, and why other formats refuse it.
 order: 7
-related: divisions/lifecycle, scoring/basics
+related: divisions/lifecycle, divisions/americano-and-mexicano, scoring/basics
 ---
 
 Sometimes the generated schedule is not the whole story. A match needs a replay, a tie needs a decider, or you want one extra game. On a **league** or **group** stage you can add a single match.
@@ -25,6 +25,7 @@ You can add a match while the stage is running. It is a real fixture, so it coun
 - **Knockout.** The app refuses with "can't add a loose fixture to a bracket — it has no slot in the tree".
 - **Swiss.** The app refuses with "Swiss rounds are paired by the system. Add friendlies in another stage."
 - **Ladder.** The app refuses with "ladder matches are created with challenges, not ad-hoc fixtures".
+- **Americano and Mexicano.** The app refuses with "Every round of an americano is drawn when you generate it, so a single match can't be added." A Mexicano says "Mexicano rounds are drawn with Draw next round, once every court of the round has finished." Rounds are drawn, not added. See [Americano and Mexicano](/help/divisions/americano-and-mexicano).
 - **Group, different pools.** The app refuses with "both entrants must be in the same pool of this stage".
 - **Completed stage.** The app refuses with "this stage is complete — a completed table doesn't take new matches".
 - **Frozen schedule.** The app refuses with "the division schedule is locked — unlock it to edit". Unfreeze the schedule, then add the match.
