@@ -5713,7 +5713,7 @@ describe("The parked stream-mode prefs (the PUT still works, nothing places the 
 });
 
 // ─── PR #989 review: the stored preference under real timing (I2, m3, confirm N1/N2) ──
-// Per-sport overlay T7b (R27): the stored delay is no longer read or written, so the hook has ONE field — the mode (Camera only, R31). The rules
+// Per-sport overlay T7b (R27, V573): the stored delay is gone, so the hook has ONE field — the mode (Camera only, R31). The rules
 // these cases pin are the hook's own and are value-agnostic (the newest save lands, a newer read re-seeds, reads and answers are
 // ordered by revision), so they run through the one field that has a producer. The hook is driven through a probe component (the
 // harness runs its reducer, refs and state exactly as the panel's own render does). Three values exist — null (the default),

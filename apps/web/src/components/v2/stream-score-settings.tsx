@@ -2,8 +2,8 @@
 
 // R2006 (owner ruling 2026-10-19, "Option C"): the fixture's stored score preference on the organiser's panel — the
 // stream mode (the score by default, "Camera only" the organiser's opt-out). Per-sport overlay T7 and T7b (R26, R27): the
-// score style is gone (a sport has one design) and so is the Score timing (its controls, its running-session summary and its
-// stored value: the delay is the server's alone). The mode is all that is stored.
+// score style is gone (a sport has one design) and so is the Score timing (its controls, its running-session summary and,
+// with V573, its stored value: the delay is the server's alone). The mode is all that is stored.
 //
 //  - `useStreamPrefs` holds it as the panel shows it: seeded from the page's read (StreamPanelContext
 //    `streamPrefs`), each change shown at once and saved through the ONE settings route (PUT …/stream-settings, a body

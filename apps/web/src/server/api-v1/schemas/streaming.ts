@@ -264,7 +264,7 @@ export type SeaznHosted = z.infer<typeof SeaznHosted>;
 /** R2006 (owner ruling 2026-10-19, "Option C"): one more preference, written only when the body names it. `streamMode` —
  *  null resets to the default (the score whenever the deployment can run it), `passthrough` is "Camera only", `composed` is
  *  "Add the score back"; every start path reads it (V466). (There is no style preference — a sport has one design, per-sport
- *  overlay T7 — and no stored Score timing: the delay is the server's alone, T7b / R27.) */
+ *  overlay T7 — and no stored Score timing: the delay is the server's alone, T7b / R27, V573.) */
 export const PutStreamSettings = z
   .object({
     targetId: z.string().uuid().nullable().optional(),
