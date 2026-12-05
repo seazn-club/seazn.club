@@ -16,6 +16,12 @@ import { sponsorMomentId, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type S
 import { buildOverlayRecent, overlayCricketBundleIds, replayDerived } from "@/server/overlay/recent";
 import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
 import { readOf } from "@/components/overlay/__tests__/_reads";
+import { DESIGN_BY_SPORT } from "@/components/overlay/designs";
+import type { SportDesign } from "@/components/overlay/designs/types";
+import { CLOCK_GOAL_BREAK_CARDS } from "@/components/overlay/designs/clock-goal/break-cards";
+import { walkToDecision } from "@/server/overlay/gallery-snapshots";
+import { newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import { wireOf } from "@/server/overlay/__tests__/_wire";
 
 const msg = (key: string) => key;
 const CARD = { id: "c1", sponsorId: "c1", name: "Quay Fisheries", logoUrl: null, tier: "gold" as const, onStream: true, shortCode: "QUAY" };
@@ -30,7 +36,7 @@ const base = (over: Partial<StageIncomingInput> = {}): StageIncomingInput => ({
   sportKey: "generic",
   recent: [],
   lastClosedOver: null,
-  cricketToss: null,
+  toss: null,
   scoringStarted: false,
   sponsorPlan: null,
   momentBaseline: 0,
@@ -48,6 +54,11 @@ const base = (over: Partial<StageIncomingInput> = {}): StageIncomingInput => ({
   sideNames: ["Harbour XI", "Ridge XI"],
   showMatchCard: false,
   awaitingDelay: false,
+  // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+  breakCards: [],
+  outcomeMoments: [],
+  decision: { outcome: null, decidedSeq: null, decidedType: null },
+  departed: false,
   ...over,
 });
 const sponsorIds = (list: readonly { seq: number; kind: string }[]) => list.filter((m) => m.kind.startsWith("sponsor.")).map((m) => `${m.seq}:${m.kind}`);
@@ -55,7 +66,7 @@ const sponsorIds = (list: readonly { seq: number; kind: string }[]) => list.filt
 describe("stageIncoming", () => {
   it("EMPTY FIRST: nothing in, nothing out — and an awaited delay empties a list that has content", () => {
     expect(stageIncoming(base())).toEqual([]);
-    const full = base({ sponsorPlan: planAt(6), cricketToss: { wonBySide: 0, elected: "bat" } });
+    const full = base({ sponsorPlan: planAt(6), toss: { sport: "cricket", toss: { wonBySide: 0, elected: "bat" } } });
     expect(stageIncoming(full).length, "premise: the input carries a card and a toss").toBe(2);
     expect(stageIncoming({ ...full, awaitingDelay: true })).toEqual([]);
   });
@@ -67,15 +78,15 @@ describe("stageIncoming", () => {
   });
 
   it("the toss joins only while no match card is up, and goes once scoring has started", () => {
-    const toss = { wonBySide: 1 as const, elected: "bowl" as const };
-    const graphics = (over: Partial<StageIncomingInput>) => stageIncoming(base({ cricketToss: toss, ...over })).map((m) => m.graphic);
+    const toss = { sport: "cricket" as const, toss: { wonBySide: 1 as const, elected: "bowl" as const } };
+    const graphics = (over: Partial<StageIncomingInput>) => stageIncoming(base({ toss, ...over })).map((m) => m.graphic);
     expect(graphics({})).toEqual(["toss"]);
     expect(graphics({ showMatchCard: true })).toEqual([]);
     expect(graphics({ scoringStarted: true })).toEqual([]);
   });
 
   it("the cards come LAST, after the toss (the ONE list's order)", () => {
-    const list = stageIncoming(base({ sponsorPlan: planAt(6), cricketToss: { wonBySide: 0, elected: "bat" } }));
+    const list = stageIncoming(base({ sponsorPlan: planAt(6), toss: { sport: "cricket", toss: { wonBySide: 0, elected: "bat" } } }));
     expect(list.map((m) => m.graphic)).toEqual(["toss", "sponsor"]);
   });
 });
@@ -142,5 +153,132 @@ describe("incomingKey — what the queue hook dispatches on", () => {
     const later = stageIncoming(base({ sponsorPlan: planAt(7) }));
     expect(later[0]!.kind, "premise: one kind").toBe(card[0]!.kind);
     expect(incomingKey(later), "same kind, another seq").not.toBe(incomingKey(card));
+  });
+});
+
+// Groups 1-2 (G3, C14): the break card and MATCH WON are staged only for a design that DRAWS and DECLARES them. The rows run over the
+// REAL wire (a ledger → the loader's own pure body, `wireOf`) for EVERY registry sport, each under its own registered design.
+describe("groups 1-2 G3 — the break card and MATCH WON, staged through the real stage input (counted per design)", () => {
+  const VARIANTS: Record<string, string | undefined> = { cricket: "t20", boardgame: "classical", carrom: "icf", volleyball: "indoor", badminton: "bwf", tabletennis: "bo5", tennis: "tour", hockey: "fih-shootout", icehockey: "iihf" };
+  /** A decided-by-play ledger whose outcome the ENGINE reads as a win, or null when no walk in 24 seeds wins. */
+  function decidedWin(sportKey: string): LedgerRig | null {
+    for (let seed = 1; seed <= 24; seed++) {
+      const probe = newLedger(sportKey, { variant: VARIANTS[sportKey] });
+      const rig = newLedger(sportKey, { variant: VARIANTS[sportKey] });
+      for (const ev of walkToDecision(sportKey, probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
+      if ((rig.fold().outcome as { kind?: string } | null)?.kind === "win") return rig;
+    }
+    return null;
+  }
+  const stageFor = (sportKey: string, design: Pick<SportDesign, "draws" | "breakCards" | "outcomeMoments">, wire: ReturnType<typeof wireOf>, baseline: number) =>
+    stageIncoming(
+      base({
+        sportKey,
+        recent: wire.recent,
+        momentBaseline: baseline,
+        draws: design.draws,
+        breakCards: design.breakCards,
+        outcomeMoments: design.outcomeMoments,
+        decision: wire,
+      }),
+    );
+  const matchWonIn = <T extends { graphic?: string }>(list: readonly T[]): T[] => list.filter((m) => m.graphic === "matchWon");
+
+  it("EVERY registered design: a decided-after-mount win stages MATCH WON iff the design lists `matchWon` (today: none do, so none); a test design that lists it stages ONE", () => {
+    let designs = 0;
+    let decided = 0;
+    let staged = 0;
+    for (const [sportKey, design] of Object.entries(DESIGN_BY_SPORT)) {
+      const rig = decidedWin(sportKey);
+      designs++;
+      if (rig === null) continue; // a sport whose walk never wins has no MATCH WON to gate; the count below names how many did
+      decided++;
+      const wire = wireOf(rig);
+      const seq = rig.events.at(-1)!.seq;
+      const list = stageFor(sportKey, { ...design, draws: [...design.draws, "moment"] }, wire, seq - 1);
+      expect(matchWonIn(list), `${sportKey}: staged iff the design's own outcomeMoments lists it`).toHaveLength(design.outcomeMoments.includes("matchWon") ? 1 : 0);
+      // The pair: the SAME decision under a design that lists `matchWon` stages exactly one, on the deciding seq.
+      const withIt = stageFor(sportKey, { ...design, draws: [...design.draws, "moment"], outcomeMoments: ["matchWon"] }, wire, seq - 1);
+      expect(matchWonIn(withIt), `${sportKey}: the pair`).toHaveLength(1);
+      expect(matchWonIn(withIt)[0]!.seq).toBe(seq);
+      // Mounted AT the decision: none, whichever design.
+      expect(matchWonIn(stageFor(sportKey, { ...design, outcomeMoments: ["matchWon"] }, wire, seq)), `${sportKey}: mounted decided`).toEqual([]);
+      staged++;
+    }
+    expect(designs, "every registry sport was visited").toBe(Object.keys(DESIGN_BY_SPORT).length);
+    expect(decided, "anti-vacuity: most sports' walks reach a win").toBeGreaterThanOrEqual(7);
+    expect(staged).toBe(decided);
+  });
+
+  it("the design's `draws` is the second gate: a design that lists `matchWon` but does not draw `moment` stages none (N6)", () => {
+    const rig = decidedWin("football")!;
+    const wire = wireOf(rig);
+    const seq = rig.events.at(-1)!.seq;
+    expect(matchWonIn(stageFor("football", { draws: ["moment"], breakCards: [], outcomeMoments: ["matchWon"] }, wire, seq - 1))).toHaveLength(1);
+    expect(matchWonIn(stageFor("football", { draws: ["sponsor"], breakCards: [], outcomeMoments: ["matchWon"] }, wire, seq - 1))).toEqual([]);
+  });
+
+  it("a departed side stages no MATCH WON even under a design that lists it (C9)", () => {
+    const rig = decidedWin("football")!;
+    const wire = wireOf(rig);
+    const seq = rig.events.at(-1)!.seq;
+    const design = { draws: ["moment" as const], breakCards: [], outcomeMoments: ["matchWon" as const] };
+    expect(matchWonIn(stageIncoming(base({ sportKey: "football", recent: wire.recent, momentBaseline: seq - 1, ...design, decision: wire, departed: true })))).toEqual([]);
+    expect(matchWonIn(stageIncoming(base({ sportKey: "football", recent: wire.recent, momentBaseline: seq - 1, ...design, decision: wire, departed: false })))).toHaveLength(1);
+  });
+
+  it("a half-time whistle's break card is staged only where the design BOTH draws `break-card` and names the kind; the design's breakOrder is not the stage's concern", () => {
+    const rig = newLedger("football");
+    rig.add("core.start", {});
+    rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    const ht = rig.add("football.period", { phase: "HT" });
+    const wire = wireOf(rig);
+    const cards = CLOCK_GOAL_BREAK_CARDS.football!;
+    const drawsIt = [...LEGACY_BUG_DESIGN.draws, "break-card" as const];
+    const cardsOf = <T extends { graphic?: string }>(list: readonly T[]): T[] => list.filter((m) => m.graphic === "breakCard");
+    let checked = 0;
+    // Every registered design, as it is today: since the G4b switch the three clock-and-goal sports draw break cards, so a half-time
+    // whistle stages ONE under a design whose declared table (`CLOCK_GOAL_BREAK_CARDS`, held to the engine by `break-mapping.test.ts`)
+    // names `half_time` - football's and hockey's - and none under ice hockey's (its breaks are periods) or any design that draws no card.
+    let staged = 0;
+    for (const [sportKey, design] of Object.entries(DESIGN_BY_SPORT)) {
+      const names = CLOCK_GOAL_BREAK_CARDS[sportKey]?.includes("half_time") === true;
+      expect(cardsOf(stageFor("football", design, wire, ht.seq - 1)), `${sportKey}'s design`).toHaveLength(names ? 1 : 0);
+      if (names) staged++;
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(Object.keys(DESIGN_BY_SPORT).length);
+    expect(staged, "anti-vacuity: the designs that name half-time stage a card").toBe(2);
+    const row = (draws: readonly SportDesign["draws"][number][], breakCards: readonly string[], baseline = ht.seq - 1) =>
+      cardsOf(stageFor("football", { draws, breakCards, outcomeMoments: [] }, wire, baseline));
+    expect(row(drawsIt, cards), "draws it and names the kind: ONE").toHaveLength(1);
+    expect(row(LEGACY_BUG_DESIGN.draws, cards), "names the kind but does not draw break cards").toEqual([]);
+    expect(row(drawsIt, []), "draws break cards but names no kind").toEqual([]);
+    expect(row(drawsIt, ["period_end"]), "names another kind").toEqual([]);
+    expect(row(drawsIt, cards, ht.seq), "mounted at the whistle").toEqual([]);
+  });
+
+  it("the ONE list's order: a goal's slabs, then MATCH WON, then the break card, then the break's sponsor (score moments first)", () => {
+    const rig = newLedger("football", { cfg: { shootout: false } });
+    rig.add("core.start", {});
+    rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    rig.add("football.goal", { by: "H", scorer: "H-p4", at: { period: "H1", elapsed: 100 } });
+    const ht = rig.add("football.period", { phase: "HT" });
+    const wire = wireOf(rig);
+    // A decision the wire does not carry (HT is no decision): MATCH WON is exercised by the rows above; here the order of the rest.
+    const list = stageIncoming(
+      base({
+        sportKey: "football",
+        recent: wire.recent,
+        momentBaseline: 0,
+        draws: [...LEGACY_BUG_DESIGN.draws, "break-card"],
+        breakCards: CLOCK_GOAL_BREAK_CARDS.football!,
+        outcomeMoments: ["matchWon"],
+        decision: { outcome: { kind: "win", winner: "H" }, decidedSeq: ht.seq, decidedType: "football.goal" },
+        sponsorPlan: planAt(ht.seq),
+        read: readOf({ sponsorPlan: planAt(ht.seq) }, "football"),
+      }),
+    );
+    expect(list.map((m) => m.graphic ?? "slab")).toEqual(["slab", "slab", "matchWon", "breakCard", "sponsor"]);
   });
 });

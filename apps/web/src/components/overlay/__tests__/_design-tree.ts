@@ -13,11 +13,17 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import { ClockGoalMoment } from "../designs/clock-goal/moments";
 import type { OverlayFrame } from "../designs/types";
+import { OverlaySceneBackdrop } from "../overlay-scene";
 
 const DESIGN_COMPONENTS: ReadonlySet<unknown> = new Set(
   [...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN].map((d) => d.Component),
 );
+/** Hookless CHILDREN a design draws its moment slot through: the clock-and-goal design (groups 1-2 G4b: football, hockey, ice hockey)
+ *  keeps its slot in `ClockGoalMoment`, a child component, where the legacy bug draws it inline. Expanded in place so a stage test reads
+ *  `ovl-moment-slot` and its slab element where the design draws them, exactly as it does for the legacy design. */
+const EXPANDED_CHILDREN: ReadonlySet<unknown> = new Set([ClockGoalMoment]);
 
 export function expandDesigns(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
   if (Array.isArray(node)) {
@@ -26,7 +32,7 @@ export function expandDesigns(node: ReactNode, out: ReactElement[] = []): ReactE
   }
   if (!isValidElement(node)) return out;
   out.push(node);
-  if (DESIGN_COMPONENTS.has(node.type)) {
+  if (DESIGN_COMPONENTS.has(node.type) || EXPANDED_CHILDREN.has(node.type)) {
     return expandDesigns((node.type as (p: unknown) => ReactNode)(node.props), out);
   }
   return expandDesigns((node.props as { children?: ReactNode }).children, out);
@@ -47,7 +53,20 @@ export function designMarkupOf(tree: readonly ReactElement[]): string {
 }
 
 /** Is a scene's match card (warming, Result, Stream ended, Reconnecting) drawn, as the design draws it: the legacy bug's
- *  `OverlayMatchCard` (`ovl-slate`), or cricket's own scene card (`cricket-scene`, since T6b's switch). */
+ *  `OverlayMatchCard` (`ovl-slate`), cricket's own scene card (`cricket-scene`, since T6b's switch), or the clock-and-goal / set
+ *  designs' signed cards (`gs-scene`, G6 - which draw no Reconnecting card on the score feed: the core's stale marker says it). */
 export function sceneCardDrawn(tree: readonly ReactElement[]): boolean {
-  return /data-testid="(ovl-slate|cricket-scene)"/.test(designMarkupOf(tree));
+  return /data-testid="(ovl-slate|cricket-scene|gs-scene)"/.test(designMarkupOf(tree));
+}
+
+/** Is `scene` the one the core staged for the design (`frame.scene.scene`) - a scene is a decision, drawn or not by the design. */
+export function sceneIs(tree: readonly ReactElement[], scene: string): boolean {
+  return frameOf(tree)?.scene.scene === scene;
+}
+
+/** G10 F2: is the Reconnecting SCENE up — its backdrop mounted with `scene="reconnecting"`? On the phone and a browser source it is
+ *  the one thing the scene draws (the card went; the stale marker is the line), so a test that asks "is Reconnecting on the
+ *  screen" asks this, not `sceneCardDrawn`. */
+export function reconnectingSceneUp(tree: readonly ReactElement[]): boolean {
+  return tree.some((e) => e.type === OverlaySceneBackdrop && (e.props as { scene?: string }).scene === "reconnecting");
 }

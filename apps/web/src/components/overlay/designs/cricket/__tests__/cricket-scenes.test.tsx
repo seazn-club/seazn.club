@@ -21,6 +21,7 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { CARD_CLEARANCE_PX, cardRegionBeside, cardRegionFor } from "../../../canvas-geometry";
 import { OverlayStage, type OverlayStageProps } from "../../../overlay-stage";
 import { OverlaySceneBackdrop } from "../../../overlay-scene";
+import { OverlayStaleMarker } from "../../../core/stale-marker";
 import { resultLadderTexts, RESULT_RUNG_NAMES } from "../../../result-ladder";
 import { manualChannel } from "../../../__tests__/_live-harness";
 import type { OverlayFrame } from "../../types";
@@ -96,7 +97,7 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
       ["upcoming", startingFrame(START)],
       ["result", resultFrame()],
       ["ended", endedFrame()],
-      ["reconnecting", reconnectingFrame("phone")],
+      ["reconnecting", reconnectingFrame()],
     ];
     let checked = 0;
     for (const [kind, frame] of frames) {
@@ -114,15 +115,14 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
     expect(readFileSync(join(HERE, "../scenes.tsx"), "utf8")).not.toContain("cricket-scene-panel");
   });
 
-  it("R14: no scene card draws a Seazn word, mark or watermark — the core's watermark is the one mark (counted 7 frames)", () => {
+  it("R14: no scene card draws a Seazn word, mark or watermark — the core's watermark is the one mark (counted 6 frames)", () => {
     const frames = [
       startingFrame(START),
       startingFrame(null),
       resultFrame(),
       voidFrame("abandoned", { kind: "no_result" }),
       endedFrame(),
-      reconnectingFrame("phone"),
-      reconnectingFrame("compositor"),
+      reconnectingFrame(),
     ];
     for (const frame of frames) {
       const html = draw(frame);
@@ -131,7 +131,7 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
       expect(card, `${frame.scene.card}: no image at all`).not.toContain("<img");
       expect(html, `${frame.scene.card}: no watermark from the design`).not.toContain("ovl-watermark");
     }
-    expect(frames.length).toBe(7);
+    expect(frames.length).toBe(6);
   });
 
   it("the plate paints in its own box only: the wrapper takes the core's card region and paints nothing, no rule is full-frame", () => {
@@ -202,7 +202,7 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
   });
 
   it("the top component stays hookless: a scene frame draws when the design is called as a plain function (counted 4)", () => {
-    const frames = [startingFrame(START), resultFrame(), endedFrame(), reconnectingFrame("compositor")];
+    const frames = [startingFrame(START), resultFrame(), endedFrame(), reconnectingFrame()];
     for (const frame of frames) {
       expect(() => CRICKET_DESIGN.Component({ frame }), frame.scene.card ?? "").not.toThrow();
     }
@@ -562,23 +562,15 @@ describe("Stream ended (Option A): the score as it stands, never a winner (compo
 });
 
 // =====================================================================================================================
-describe("Reconnecting (Option A): the line the frame's feed names (I-2)", () => {
-  it("one row per host: the card draws the line key frame.reconnectingFeed names, from the dictionary (counted 3)", () => {
-    // The ruling (R63): phone and browser keep their video and lose the SCORE; the compositor loses the camera / stream.
-    const want = { phone: "overlay.scene.reconnecting.scoreLine", browser: "overlay.scene.reconnecting.scoreLine", compositor: "overlay.scene.reconnecting.line" } as const;
-    let checked = 0;
-    for (const host of ["phone", "browser", "compositor"] as const) {
-      const frame = reconnectingFrame(host, { slateMeta: META });
-      expect(frame.reconnectingFeed, `${host}: the core's feed`).toBe(host === "compositor" ? "camera" : "score");
-      const plate = plateOf(draw(frame));
-      expect(textOf(oneByTestId(plate, "cricket-scene-line")), host).toBe(EN[want[host]]);
-      expect(byTestId(plate, "cricket-scene-lamp"), `${host}: the signal lamp`).toHaveLength(1);
-      expect(byTestId(plate, "cricket-scene-name").map(textOf), `${host}: the pairing in full`).toEqual([SIDES[0].name, SIDES[1].name]);
-      expect(textOf(oneByTestId(plate, "cricket-scene-context")), host).toBe(`${META.competition} · ${META.stage}`);
-      expect(textOf(plate), `${host}: no score on the card (the strip has it)`).not.toContain(dashed(frame.model.sides[0].big));
-      checked++;
-    }
-    expect(checked).toBe(3);
+describe("Reconnecting (Option A): the compositor's card — the stream that dropped (I-2, R63)", () => {
+  it("the card draws the stream line from the dictionary, the lamp, the pairing and the context, and no score", () => {
+    const frame = reconnectingFrame({ slateMeta: META });
+    const plate = plateOf(draw(frame));
+    expect(textOf(oneByTestId(plate, "cricket-scene-line"))).toBe(EN["overlay.scene.reconnecting.line"]);
+    expect(byTestId(plate, "cricket-scene-lamp"), "the signal lamp").toHaveLength(1);
+    expect(byTestId(plate, "cricket-scene-name").map(textOf), "the pairing in full").toEqual([SIDES[0].name, SIDES[1].name]);
+    expect(textOf(oneByTestId(plate, "cricket-scene-context"))).toBe(`${META.competition} · ${META.stage}`);
+    expect(textOf(plate), "no score on the card (the strip has it)").not.toContain(dashed(frame.model.sides[0].big));
   });
 });
 
@@ -588,7 +580,7 @@ describe("long names: FIT on every name the cards draw (Batch 3 stress data)", (
     const stress = { names: STRESS_NAMES, sides: STRESS_SIDES };
     const frames: [string, OverlayFrame][] = [
       ["starting", startingFrame(START, stress)],
-      ["reconnecting", reconnectingFrame("phone", stress)],
+      ["reconnecting", reconnectingFrame(stress)],
     ];
     let checked = 0;
     for (const [kind, frame] of frames) {
@@ -655,7 +647,7 @@ describe("through the real core: scene × host (R20, I-1 — counted 9)", () => 
   const CARD = { starting: "upcoming", reconnecting: "reconnecting", final: "ended" } as const;
 
   function props(scene: (typeof SCENES)[number], host: (typeof HOSTS)[number]): OverlayStageProps {
-    const frame = scene === "starting" ? startingFrame(START) : scene === "final" ? endedFrame() : reconnectingFrame("phone");
+    const frame = scene === "starting" ? startingFrame(START) : scene === "final" ? endedFrame() : reconnectingFrame();
     return {
       fixtureId: "f1",
       initial: frame.live,
@@ -696,10 +688,15 @@ describe("through the real core: scene × host (R20, I-1 — counted 9)", () => 
         const design = tree.find((el) => el.type === CRICKET_DESIGN.Component);
         expect(design, `${host}/${scene}: the stage drew the cricket design`).toBeDefined();
         const frame = (design!.props as { frame: OverlayFrame }).frame;
-        expect(frame.scene.card, `${host}/${scene}: the core's card`).toBe(CARD[scene]);
+        // G10 F2: on the hosts that keep their video (phone, browser) a Reconnecting score draws NO centred card — the strip stays and
+        // the core's stale marker is the line; the compositor (camera lost) keeps its card.
+        const noCard = scene === "reconnecting" && host !== "compositor";
+        const markers = tree.filter((el) => el.type === OverlayStaleMarker);
+        expect(markers, `${host}/${scene}: the stale marker, only where the card went`).toHaveLength(noCard ? 1 : 0);
+        expect(frame.scene.card, `${host}/${scene}: the core's card`).toBe(noCard ? null : CARD[scene]);
         const html = renderToStaticMarkup(design!);
-        expect(byTestId(html, "cricket-scene-card"), `${host}/${scene}: one plate`).toHaveLength(1);
-        expect(attrOf(oneByTestId(html, "cricket-scene-card"), "data-cover"), `${host}/${scene}`).toBe("card");
+        expect(byTestId(html, "cricket-scene-card"), `${host}/${scene}: the plate`).toHaveLength(noCard ? 0 : 1);
+        if (!noCard) expect(attrOf(oneByTestId(html, "cricket-scene-card"), "data-cover"), `${host}/${scene}`).toBe("card");
         expect(html, `${host}/${scene}: no panel`).not.toContain("cricket-scene-panel");
         checked++;
       }

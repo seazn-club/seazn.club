@@ -37,6 +37,7 @@
 import type { ReactNode } from "react";
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { lookup, t } from "@/lib/i18n-runtime";
+import { headOf } from "@/lib/public-site";
 import type { MatchCentreDocT, SideT } from "@/server/public-site/match-centre-schema";
 import type { LiveFixtureData } from "../live-score-data";
 import { TabPanel } from "./tab-panel";
@@ -120,28 +121,32 @@ const EMPHASIS_CLASS: Record<string, string> = {
 /**
  * The entrant chip. `min-w-[24px] px-0.5`, never a fixed `w-6`: it stays square for
  * the two- and three-character codes that are the common case, and GROWS for a
- * four-character one rather than spilling its glyphs outside the box. A fixed
- * 24px box is narrower than the widest label the abbreviation ladder can
- * produce (`public-site.ts`'s `BADGE_MAX_CHARS`), and every screenshot this
- * programme has taken happened to be cricket, whose team codes are three
- * characters — so the overflow was real and invisible at the same time.
+ * longer one rather than spilling its glyphs outside the box. R51 (groups 1-2
+ * G2b): the chip now carries the side's LABEL — its name itself up to
+ * `BOX_NAME_MAX_CHARS` (8) code points, else its code — so the widest chip is
+ * eight capitals, about 56px at 10px type. A fixed 24px box is narrower than the
+ * widest label (`public-site.ts`'s `BOX_NAME_MAX_CHARS`), and every screenshot
+ * this programme took for a long while happened to be cricket, whose team codes
+ * are three characters — so the overflow was real and invisible at the same time.
  * Sizing to the CONTENT settles it without depending on anyone's measurement
  * of a font at 10px. `sets-tab.tsx`'s row badge is the same chip and carries
  * the same classes; they are two renderings of one object.
  *
- * `tabular-nums` is not decoration. A content-sized chip is only as wide as its
- * glyphs, and the disambiguation tie-break's whole output differs by exactly
- * one digit — `AND1` against `AND2`. Driving the real page measured those at
- * 30px and 32px, because "2" is wider than "1" in a proportional face, so the
- * two chips in the Sets table's stacked rows started their names 2px apart.
- * Tabular figures make every ordinal the same advance, which removes the
- * raggedness for exactly the case the tie-break creates.
+ * `tabular-nums` and the monospace face are not decoration. A content-sized chip
+ * is only as wide as its glyphs, and two stacked chips in the Sets table whose
+ * labels have the SAME length differ only in their letters or digits — the tie-break
+ * codes `HAW1` / `HAW2` (two equal team names, or `ARU1` / `ARU2` for two masked
+ * players), or two surnames of eight letters (`ANDERSEN` / `ANDERSON`, which since R51
+ * air whole). In a proportional face "2" is wider than "1", and "E" than "O", so the
+ * two chips started their names a pixel or two apart (the walkthrough measured 30px
+ * and 32px). Tabular figures fix the ordinals, and the Sets row's monospace family
+ * the letters.
  *
- * What `tabular-nums` does NOT fix, and is accepted: two sides whose labels
- * differ in LENGTH (`KY` against `ANDE`) still produce different widths. That
- * is inherent to sizing by content, and the alternative — one fixed width wide
- * enough for four characters — turns every two-character label into a lozenge.
- * The floor keeps the common case square; the ragged case is the rarer one.
+ * What neither fixes, and is accepted: two sides whose labels differ in LENGTH
+ * (`KY` against `ANDERSEN`) still produce different widths. That is inherent to
+ * sizing by content, and the alternative — one fixed width wide enough for eight
+ * characters — turns every two-character label into a lozenge. The floor keeps
+ * the common case square; the ragged case is the rarer one.
  */
 function SideBadge({ side, position }: { side: SideT; position: number }): ReactNode {
   return (
@@ -150,7 +155,7 @@ function SideBadge({ side, position }: { side: SideT; position: number }): React
       title={side.name}
       className="inline-flex h-6 min-w-[24px] shrink-0 items-center justify-center rounded-md bg-accent/15 px-0.5 text-[10px] font-bold uppercase tabular-nums"
     >
-      {side.short || side.name.slice(0, 3)}
+      {side.short || headOf(side.name, 3)}
     </span>
   );
 }

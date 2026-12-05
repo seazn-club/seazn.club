@@ -21,7 +21,7 @@ import { resolveFixtureCfg, type FixtureCfgSource } from "@/server/engine-db/fix
 import { resolveVenueTz } from "@/lib/tz";
 import { disambiguatedShorts } from "@/lib/public-site";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
-import { resolvePersonDisplayName, anyOptedOut } from "@/lib/name-display";
+import { resolvePersonDisplayName, anyOptedOut, isEntrantNameMasked } from "@/lib/name-display";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { getDictionary, toLocale } from "@/lib/i18n";
 import { t } from "@/lib/i18n-runtime";
@@ -116,7 +116,7 @@ async function maskSideNames(
   sql: Sql,
   entrants: { id: string; kind: string; display_name: string }[],
   division: { youth: boolean; playerNameDisplay: string | null },
-): Promise<Map<string, string>> {
+): Promise<{ names: Map<string, string>; flags: Map<string, boolean> }> {
   const nonTeamIds = entrants.filter((e) => e.kind !== "team").map((e) => e.id);
   const consentRows =
     nonTeamIds.length > 0
@@ -133,9 +133,13 @@ async function maskSideNames(
     consentsByEntrant.set(r.entrant_id, list);
   }
   const names = new Map<string, string>();
+  // R37 (groups 1-2 G2): the DECISION beside each name, from the one shared predicate (`isEntrantNameMasked`), never
+  // from the name's shape — `Side.masked`.
+  const flags = new Map<string, boolean>();
   for (const e of entrants) {
     if (e.kind === "team") {
       names.set(e.id, e.display_name);
+      flags.set(e.id, false);
       continue;
     }
     const optedOut = anyOptedOut(consentsByEntrant.get(e.id) ?? []);
@@ -148,8 +152,9 @@ async function maskSideNames(
         division.youth,
       ),
     );
+    flags.set(e.id, isEntrantNameMasked({ kind: e.kind, optedOut }, division.playerNameDisplay, division.youth));
   }
-  return names;
+  return { names, flags };
 }
 
 /**
@@ -190,11 +195,15 @@ interface SidePre {
   colour: string | null;
   badgeUrl: string | null;
   isPerson: boolean;
+  /** R49: the entrant is a pair (`entrants.kind === "pair"`) — its label is its partners' initials (`ShortSide.pair`). */
+  pair: boolean;
   /** The seat holds an entrant the read returned; a slot sentence or the lost entrant's "?" is a placeholder, which
    *  `disambiguatedShorts` never widens (#987 review I1). */
   seated: boolean;
   /** I4: the entrant's departure, when she has left (`Side.departed`). */
   departed?: "withdrawn" | "disqualified";
+  /** R37: the masking decision behind `name` (`isEntrantNameMasked`); a placeholder seat is never masked. */
+  masked: boolean;
 }
 
 interface SideRow {
@@ -207,6 +216,13 @@ interface SideRow {
   team_display: { logo_path: string | null; colors: unknown } | null;
 }
 
+/** One read of entrant rows: their masked names and, beside each, the masking DECISION (R37, `Side.masked`). */
+interface SidesRead {
+  rows: SideRow[];
+  maskedNames: Map<string, string>;
+  maskedFlags: Map<string, boolean>;
+}
+
 /** The two sides' entrant rows and their masked names — the database half of
  *  the sides, read beside the loader's other reads (T4); {@link buildSides}
  *  is the rest. */
@@ -214,7 +230,7 @@ async function readSides(
   sql: Sql,
   fixture: Pick<PublicFixture, "home_entrant_id" | "away_entrant_id">,
   division: { youth: boolean; playerNameDisplay: string | null },
-): Promise<{ rows: SideRow[]; maskedNames: Map<string, string> }> {
+): Promise<SidesRead> {
   const ids = [fixture.home_entrant_id, fixture.away_entrant_id].filter(
     (id): id is string => id !== null,
   );
@@ -224,8 +240,9 @@ async function readSides(
           select id, kind, status, display_name, badge_url, team_display
           from public_entrants_v where id in ${sql(ids)}`
       : [];
-  const maskedNames = rows.length > 0 ? await maskSideNames(sql, rows, division) : new Map<string, string>();
-  return { rows, maskedNames };
+  const { names: maskedNames, flags: maskedFlags } =
+    rows.length > 0 ? await maskSideNames(sql, rows, division) : { names: new Map<string, string>(), flags: new Map<string, boolean>() };
+  return { rows, maskedNames, maskedFlags };
 }
 
 /**
@@ -264,7 +281,7 @@ async function readUnseatedForfeitLoser(
   sql: Sql,
   fixture: Pick<PublicFixture, "outcome" | "home_entrant_id" | "away_entrant_id">,
   division: { youth: boolean; playerNameDisplay: string | null },
-): Promise<{ id: string; name: string; seat: "home" | "away"; read: { rows: SideRow[]; maskedNames: Map<string, string> } } | null> {
+): Promise<{ id: string; name: string; seat: "home" | "away"; read: SidesRead } | null> {
   const home = unseatedForfeitLoser(fixture, "home");
   const seat = home !== null ? "home" : "away";
   const loser = home ?? unseatedForfeitLoser(fixture, "away");
@@ -282,14 +299,15 @@ async function readUnseatedForfeitLoser(
  *  as a team for the abbreviation rule, same as before this fix. */
 function buildSides(
   fixture: Pick<PublicFixture, "home_entrant_id" | "away_entrant_id" | "home_slot_label" | "away_slot_label">,
-  { rows, maskedNames }: { rows: SideRow[]; maskedNames: Map<string, string> },
+  { rows, maskedNames, maskedFlags }: SidesRead,
   slot: (label: SlotLabel | null, seat: "home" | "away") => string,
-  unseated: { readonly id: string; readonly seat: "home" | "away"; readonly read: { rows: SideRow[]; maskedNames: Map<string, string> } } | null,
+  unseated: { readonly id: string; readonly seat: "home" | "away"; readonly read: SidesRead } | null,
 ): [SideT, SideT] {
   // R116-1: the seat a walkover was won over (ruling 116's withdrawn winner) is HER side — her name, crest and colour,
   // read like any seated side's — never its bye label, and never the waiting-slot `entrantId: ""`.
   const byId = new Map([...rows, ...(unseated?.read.rows ?? [])].map((r) => [r.id, r]));
   const masked = new Map([...maskedNames, ...(unseated?.read.maskedNames ?? [])]);
+  const maskedBy = new Map([...maskedFlags, ...(unseated?.read.maskedFlags ?? [])]);
   const seatOf = (seated: string | null, seat: "home" | "away"): string | null =>
     seated ?? (unseated !== null && unseated.seat === seat ? unseated.id : null);
 
@@ -299,14 +317,14 @@ function buildSides(
     seat: "home" | "away",
   ): SidePre => {
     if (entrantId === null) {
-      return { entrantId: "", name: slot(slotLabel, seat), colour: null, badgeUrl: null, isPerson: false, seated: false };
+      return { entrantId: "", name: slot(slotLabel, seat), colour: null, badgeUrl: null, isPerson: false, pair: false, seated: false, masked: false };
     }
     const row = byId.get(entrantId);
     // Defensive fallback (contract notes: "never a blank row") — an
     // entrant a stale ledger/lineup reference names but the view no longer
     // returns (deleted, or its division/competition dropped out of
     // public/unlisted visibility since the fixture was scored).
-    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, seated: false };
+    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, pair: false, seated: false, masked: false };
     const name = masked.get(entrantId) ?? row.display_name;
     const colors = row.team_display?.colors as { home_primary?: string } | null | undefined;
     return {
@@ -318,7 +336,10 @@ function buildSides(
       colour: colors?.home_primary ?? null,
       badgeUrl: resolveEntrantBadge({ badge_url: row.badge_url, team_logo_path: row.team_display?.logo_path ?? null }),
       isPerson: row.kind !== "team",
+      pair: row.kind === "pair",
       seated: true,
+      // Every row `readSides` returned was decided by `maskSideNames` (its flag map holds each), so no default can fire.
+      masked: maskedBy.get(entrantId) ?? false,
       ...(row.status === "withdrawn" || row.status === "disqualified" ? { departed: row.status } : {}),
     };
   };
@@ -335,6 +356,7 @@ function buildSides(
     short,
     colour: s.colour,
     badgeUrl: s.badgeUrl,
+    masked: s.masked,
     ...(s.departed === undefined ? {} : { departed: s.departed }),
   });
   return [wire(home, homeShort), wire(away, awayShort)];

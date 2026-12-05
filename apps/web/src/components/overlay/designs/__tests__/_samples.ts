@@ -15,6 +15,8 @@ import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { GALLERY_SPONSOR_CARDS } from "../../gallery-matrix";
 import type { OnAirItem, OverlayFrame } from "../types";
 import { arrival, batterOn, breakLedger, inningsOn } from "../cricket/__tests__/_card-frames";
+import { onAirBreakCard, started } from "../clock-goal/__tests__/_break-frames";
+import { group1Frame } from "../clock-goal/__tests__/_group1-frames";
 import { ON_AIR_SAMPLES, frameOf } from "./_frame";
 
 type CardKind = Exclude<OnAirItem["kind"], "sponsor">;
@@ -23,6 +25,13 @@ type CardKind = Exclude<OnAirItem["kind"], "sponsor">;
 const FACE_SAMPLES: Partial<Record<CardKind, () => OverlayFrame>> = {
   "batter-card": () => batterOn(arrival().l),
   "innings-card": () => inningsOn(breakLedger()),
+  // Groups 1-2 G4b: the clock-and-goal break card draws from the moment's payload and the row's fields — a real football
+  // ledger's half-time, the card the real producer raises (`_break-frames.ts`).
+  "break-card": () => {
+    const rig = started("football");
+    rig.add("football.period", { phase: "HT" });
+    return onAirBreakCard(group1Frame(rig));
+  },
 };
 
 /** The sample frame with `kind` on air, or undefined when there is none — the contract sweep reds on that BY NAME. */

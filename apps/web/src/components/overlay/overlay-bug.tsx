@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { OverlayDetailLine, OverlayModel, OverlayMsg } from "@/lib/overlay-model";
 import { detailCopy, detailEntryClass } from "./overlay-detail-copy";
 import { strikerLineOf } from "@/lib/overlay-cricket";
-import { codeFitScale } from "./name-ladder";
+import { CODE_TEXT_FLOOR_PX, codeColumnWidth, codeFitScale } from "./name-ladder";
 
 const halfOf = (value: string, row: 0 | 1): string => {
   const parts = value.split("–");
@@ -15,21 +15,34 @@ const halfOf = (value: string, row: 0 | 1): string => {
 };
 
 /**
- * The row's code, fitted to `.ovl-bug-code`'s 96 px column (#987 confirm pass N2; `codeFitScale` says why and how).
- * Both widths are read from the COMPUTED style — layout px, sub-pixel, and blind to any transform (this one, or a
- * gallery preview's) — so the scale it applies never feeds back into the width it is computed from. Observed, because
- * the face can load after the first measurement and change the code's width under it.
+ * The row's code, fitted to `.ovl-bug-code`'s column (#987 confirm pass N2; `codeFitScale` says why and how). R51: the
+ * label may be the name itself, up to `BOX_NAME_MAX_CHARS` (8) code points — about 200 px of capitals at 48 px, which the
+ * 96 px column holds only at 23 px type, below the 30 px text floor (D9). So the scale is held at the floor (the floor
+ * over the code's COMPUTED font size, read at the call, never typed) and a code that still does not fit there WIDENS the
+ * column to the scaled code (`codeColumnWidth`): it never paints into the cells and never drops under 30 px.
+ *
+ * The widths are read from the COMPUTED style — layout px, sub-pixel, and blind to any transform (this one, or a
+ * gallery preview's) — so the scale it applies never feeds back into the width it is computed from. The column's
+ * DECLARED width is its own custom property (`--ovl-bug-code-w`), not its current width: an inline widening would
+ * otherwise become the next measurement's room, and the column could never shrink back for a shorter label. Observed,
+ * because the face can load after the first measurement and change the code's width under it.
  */
 function BugCode({ code }: { code: string }) {
   const columnRef = useRef<HTMLSpanElement>(null);
   const inkRef = useRef<HTMLSpanElement>(null);
-  const [scale, setScale] = useState(1);
+  const [fit, setFit] = useState<{ scale: number; width: number | null }>({ scale: 1, width: null });
   useLayoutEffect(() => {
     const column = columnRef.current;
     const ink = inkRef.current;
     if (column === null || ink === null) return;
-    const measure = () =>
-      setScale(codeFitScale(parseFloat(getComputedStyle(ink).width), parseFloat(getComputedStyle(column).width)));
+    const measure = () => {
+      const columnStyle = getComputedStyle(column);
+      const natural = parseFloat(getComputedStyle(ink).width);
+      const room = parseFloat(columnStyle.getPropertyValue("--ovl-bug-code-w"));
+      const scale = codeFitScale(natural, room, CODE_TEXT_FLOOR_PX / parseFloat(columnStyle.fontSize));
+      const width = codeColumnWidth(natural, room, scale);
+      setFit((prev) => (prev.scale === scale && prev.width === width ? prev : { scale, width }));
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -38,8 +51,14 @@ function BugCode({ code }: { code: string }) {
     return () => observer.disconnect();
   }, [code]);
   return (
-    <span ref={columnRef} className="ovl-bug-code" data-code-scale={scale < 1 ? scale.toFixed(3) : undefined}>
-      <span ref={inkRef} className="ovl-bug-code-ink" style={scale < 1 ? { transform: `scale(${scale})` } : undefined}>
+    <span
+      ref={columnRef}
+      className="ovl-bug-code"
+      data-code-scale={fit.scale < 1 ? fit.scale.toFixed(3) : undefined}
+      data-code-widened={fit.width === null ? undefined : fit.width.toFixed(1)}
+      style={fit.width === null ? undefined : { width: `${fit.width}px` }}
+    >
+      <span ref={inkRef} className="ovl-bug-code-ink" style={fit.scale < 1 ? { transform: `scale(${fit.scale})` } : undefined}>
         {code}
       </span>
     </span>

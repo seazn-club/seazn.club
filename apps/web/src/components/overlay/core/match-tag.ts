@@ -14,10 +14,10 @@ export function matchTagText(meta: { competition?: string; stage?: string } | nu
   return label === "" ? sides : `${label} · ${sides}`;
 }
 
-/** R9: with the over card and the innings card; otherwise only in the page's first `MATCH_TAG_ON_LOAD_MS`. A moment,
- *  a sponsor or a batter card on air does not raise it. */
+/** R9: with the over card, the innings card and (groups 1-2, G1) a break card — a period, half-time, set or game break's —
+ *  otherwise only in the page's first `MATCH_TAG_ON_LOAD_MS`. A moment, a sponsor or a batter card on air does not raise it. */
 export function matchTagVisible(i: { onAir: OnAirItem | null; sinceMountMs: number }): boolean {
   const kind = i.onAir?.kind;
-  if (kind === "over-card" || kind === "innings-card") return true;
+  if (kind === "over-card" || kind === "innings-card" || kind === "break-card") return true;
   return i.sinceMountMs < MATCH_TAG_ON_LOAD_MS;
 }

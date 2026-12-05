@@ -44,7 +44,7 @@ import { loadOverlayLiveData } from "@/server/overlay/load";
 import { GET as overlayRoute } from "@/app/api/v1/public/fixtures/[id]/overlay/route";
 import { GET as tokenRoute } from "@/app/api/v1/public/fixtures/[id]/realtime-token/route";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
-import { expandDesigns, sceneCardDrawn } from "./_design-tree";
+import { expandDesigns, frameOf, sceneCardDrawn } from "./_design-tree";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayModel } from "@/lib/overlay-model";
 import { OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
@@ -56,7 +56,6 @@ import { ensureRelaySecret } from "@/server/overlay/__tests__/_relay-overlay-rig
 import { createHash, randomBytes } from "node:crypto";
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { OverlaySceneBackdrop } from "../overlay-scene";
-import { OverlayBug } from "../overlay-bug";
 import { DRAIN_MS } from "../core/use-presentation-delay";
 import { RESULT_TO_FINAL_MS } from "../core/phase";
 import { realPathHarness, type RealPath } from "./_live-harness";
@@ -252,9 +251,6 @@ const serverStatus = async (fixtureId: string) =>
 // The stage, mounted exactly as the OBS page mounts it: `initial` from `loadOverlayLiveData`, the sport's own default
 // theme, no realtime (the poll is the transport every overlay falls back to).
 // ---------------------------------------------------------------------------------------------------------------------
-// The scorebug every design draws today (per-sport overlay T1: the legacy bug is the only one).
-const THEME_COMPONENTS = new Set<unknown>([OverlayBug]);
-
 type Host = "phone" | "browser";
 
 /** The phone's key, as its door mints it: from an ACTIVE stream code on the fixture (`load-sponsor-plan.test.ts`). */
@@ -318,10 +314,10 @@ async function mountOverlay(r: Rig, extra: Partial<OverlayStageProps> = {}, host
     cardUp: () => sceneCardDrawn(tree()),
     /** The scene backdrop on air (`final` once the Result has held), or null. */
     scene: () => (propsOf(tree().find((el) => el.type === OverlaySceneBackdrop) ?? { props: {} } as ReactElement).scene as string | undefined) ?? null,
-    /** What the stage handed its theme — for the failure message, never for the verdict. */
+    /** What the stage handed its design (the `model` of the frame the core draws it through, whichever design the sport has: the legacy
+     *  bug, the clock-and-goal design, the set design, cricket's) — the verdict of the row below reads it. */
     model: () => {
-      const theme = tree().find((el) => THEME_COMPONENTS.has(el.type));
-      const m = theme ? (propsOf(theme).model as OverlayModel) : null;
+      const m = (frameOf(tree())?.model ?? null) as OverlayModel | null;
       return m ? { decided: m.decided, voided: m.voided, live: m.live } : null;
     },
   };

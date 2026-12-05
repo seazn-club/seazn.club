@@ -24,6 +24,10 @@ export interface ManualChannel {
   deps: Partial<OverlayLiveDeps>;
   /** A change message on the channel: the page makes one read. */
   changed: () => void;
+  /** G3u: stop the keep-alive (nothing is heard on any open channel), so the page goes stale after `STALE_AFTER_MS` — the
+   *  Reconnecting scene. `unmute` restarts it and says the channel is heard again; the NEXT change read then lifts the stale. */
+  mute: () => void;
+  unmute: () => void;
   /** How many channels the stage opened, and the targets it opened them for. */
   targets: OverlayLiveTarget[];
   /** Every title the live module wrote. */
@@ -34,14 +38,17 @@ export function manualChannel(): ManualChannel {
   const handlers: ChannelEvents[] = [];
   const targets: OverlayLiveTarget[] = [];
   const titles: string[] = [];
+  const beats = new Map<ChannelEvents, ReturnType<typeof setInterval>>();
+  let muted = false;
   const connect = vi.fn(async (target: OverlayLiveTarget, on: ChannelEvents) => {
     targets.push(target);
     handlers.push(on);
     const join = setTimeout(() => on.joined(), 0);
-    const beat = setInterval(() => on.heard(), KEEPALIVE_MS);
+    if (!muted) beats.set(on, setInterval(() => on.heard(), KEEPALIVE_MS));
     return () => {
       clearTimeout(join);
-      clearInterval(beat);
+      clearInterval(beats.get(on));
+      beats.delete(on);
       const i = handlers.indexOf(on);
       if (i >= 0) handlers.splice(i, 1);
     };
@@ -51,6 +58,18 @@ export function manualChannel(): ManualChannel {
     changed: () => {
       if (handlers.length === 0) throw new Error("manualChannel: no open channel to send a change on");
       for (const on of handlers) on.changed();
+    },
+    mute: () => {
+      muted = true;
+      for (const id of beats.values()) clearInterval(id);
+      beats.clear();
+    },
+    unmute: () => {
+      muted = false;
+      for (const on of handlers) {
+        if (!beats.has(on)) beats.set(on, setInterval(() => on.heard(), KEEPALIVE_MS));
+        on.heard();
+      }
     },
     targets,
     titles,

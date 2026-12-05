@@ -1,0 +1,500 @@
+/* Groups 1-2 G6 - the MATCH-SCREEN cards of the clock-and-goal design (football, hockey, ice hockey) and the set design (tennis, badminton,
+   table tennis, volleyball): Starting soon, Result, Stream ended and (the compositor's) Reconnecting. Signed mock `g12m30a1` (R59), px x 1.5 on
+   the 1920 canvas, the house theme (Barlow Condensed, indigo plate, lime lip, orange accent, lavender labels).
+
+   R20 + R53: a card sits ALONE on its own plate. `.gs-scene` is the core's card region (`--ovl-card-x/y/w/h`, written on the canvas) and
+   paints nothing; `.gs-card` is the only painted box, so the video shows everywhere the card is not. D9: every text is 30 px or more, a FIT
+   box's base too (`--cx-fit`, floor 75 %: a base of 40 floors at 30). R23: a FIT text grows its box, shrinks to 75 %, then ellipsises -
+   `cricket/fit.tsx` writes `--cx-fit`, `.cx-fit` in `cricket.css` is the one-line ellipsis box. The countdown is cricket's (`cx-count*`). */
+
+/* The region: the core's card region, nothing painted. The plate stands in its middle (the end cards are centred, R59 g). */
+.gs-scene {
+  position: absolute;
+  left: var(--ovl-card-x);
+  top: var(--ovl-card-y);
+  width: var(--ovl-card-w);
+  height: var(--ovl-card-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  pointer-events: none;
+}
+/* The plate (mock `.oplate`): night fill, lime lip, content-sized, centred; a card taller than its region is clipped, never spilled. */
+.gs-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(1440px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  padding: 21px 60px 27px;
+  background: rgba(21, 11, 54, 0.9);
+  border-top: 9px solid #9ae600;
+  filter: drop-shadow(0 12px 21px rgba(0, 0, 0, 0.35));
+  text-align: center;
+  color: #f5f0e8;
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.gs-card > * + * {
+  margin-top: 15px;
+}
+/* A child never gives up height to its neighbours: the plate may CLIP at its region (it never does by construction - `scene-geometry.test.ts`
+   sums every child against the region), but a line is never squashed below its own face (G6 review I-2: a pill 55 -> 23 px). */
+.gs-card > * {
+  flex-shrink: 0;
+}
+/* Starting soon shares the picture with the sponsor carousel: the core narrows its region to `cardRegionBeside` (536 px tall on a set design's
+   canvas, 644 on a clock-and-goal one). The card is laid out to fit THE SMALLEST of those, at its natural size - the countdown's digits at the
+   R23 rung (the FIT floor of their 108 px: 81 px), the rows and tiles one step closer - and `scene-geometry.test.ts` sums the children against
+   each design's own `cardRegionBeside`, so a change that grows the card past the region fails there, not on a stream. */
+.gs-card--upcoming {
+  padding: 15px 60px 18px;
+}
+.gs-card--upcoming > * + * {
+  margin-top: 12px;
+}
+.gs-card--upcoming .gs-pill {
+  padding: 3px 21px;
+}
+.gs-card--upcoming .gs-tile {
+  height: 99px;
+}
+.gs-card--upcoming .gs-tile b {
+  font-size: 90px;
+  line-height: 96px;
+}
+.gs-card--upcoming .gs-vs {
+  line-height: 99px;
+}
+.gs-card--upcoming .gs-row {
+  height: 66px;
+}
+.gs-card--upcoming .gs-row-bar {
+  height: 42px;
+}
+.gs-card--upcoming .gs-row-name {
+  font-size: calc(60px * var(--cx-fit, 1));
+  line-height: 63px;
+}
+.gs-card--upcoming .gs-vsr {
+  height: 33px;
+  line-height: 33px;
+}
+.gs-card--upcoming .cx-reel,
+.gs-card--upcoming .cx-count-colon {
+  font-size: 81px;
+}
+
+/* The stage pill: competition · stage (· RESULT). */
+.gs-pill {
+  max-width: 100%;
+  padding: 6px 21px;
+  background: #150b36;
+  border-left: 9px solid #fb923c;
+  font-size: calc(40px * var(--cx-fit, 1));
+  line-height: 45px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+
+/* Starting soon: two teams as code tiles over their full names ... */
+.gs-tiles {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 30px;
+  width: 100%;
+}
+.gs-team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: 585px;
+  min-width: 0;
+}
+.gs-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 495px;
+  max-width: 100%;
+  height: 129px;
+  border-top: 9px solid #9ae600;
+  color: #150b36;
+}
+.gs-tile b {
+  font-size: 111px;
+  line-height: 117px;
+  font-weight: 800;
+  letter-spacing: 7.5px;
+}
+.gs-team-name {
+  width: 100%;
+  padding: 3px 0;
+  background: rgba(21, 11, 54, 0.9);
+  font-size: calc(45px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+/* The tiles' "v" sits between them, level with the tile. */
+.gs-vs {
+  align-self: flex-start;
+  font-size: 78px;
+  line-height: 129px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  /* The connector is the dictionary's word in its own case ("v", "vs", "contre", "tegen") and is never upper-cased. */
+  text-transform: none;
+  color: #fb923c;
+}
+/* ... or two people as named rows (a singles player or a pair), a "v" between. */
+.gs-rows {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.gs-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 90px;
+  border-bottom: 1.5px solid #3a2a6e;
+}
+.gs-row-bar {
+  flex: none;
+  width: 15px;
+  height: 54px;
+}
+.gs-row-name {
+  flex: 1;
+  text-align: left;
+  font-size: calc(81px * var(--cx-fit, 1));
+  line-height: 87px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.gs-vsr {
+  display: block;
+  height: 36px;
+  font-size: 39px;
+  line-height: 36px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: none; /* the connector keeps the dictionary's case, as .gs-vs does */
+  color: #fb923c;
+}
+/* STARTING SOON with no start time, and the cancelled word. */
+.gs-big {
+  margin: 0;
+  font-size: 144px;
+  line-height: 150px;
+  font-weight: 800;
+  letter-spacing: 10.5px;
+  text-transform: uppercase;
+}
+.gs-sched {
+  max-width: 100%;
+  font-size: calc(45px * var(--cx-fit, 1));
+  line-height: 51px;
+  font-weight: 700;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+
+/* Result and Stream ended: the headline (the result sentence on its measured ladder, or the plain line), the method / unit line, the sides. */
+.gs-headbox {
+  position: relative;
+  width: 100%;
+}
+.gs-head {
+  font-size: calc(108px * var(--cx-fit, 1));
+  line-height: 114px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+}
+/* The ladder's hidden probe: one unwrapped line in the headline's own face, never painted. */
+.gs-head-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-block;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+  font-size: 108px;
+}
+.gs-method,
+.gs-unit,
+.gs-kicker {
+  display: block;
+  font-size: 42px;
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 9px;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.gs-method {
+  margin-top: 3px;
+}
+/* A result credited after play: the reason line under the winner (the forfeit sentence naming the side that left). */
+.gs-reason {
+  max-width: 100%;
+  font-size: calc(48px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.gs-kicker {
+  letter-spacing: 13.5px;
+}
+.gs-sides {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+}
+.gs-side {
+  display: flex;
+  align-items: center;
+  height: 87px;
+  background: rgba(10, 5, 30, 0.55);
+  border-left: 12px solid #3a2a6e;
+}
+.gs-side[data-led="true"] {
+  border-left-color: #9ae600;
+}
+.gs-side-tile {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 162px;
+  height: 100%;
+  padding: 0 21px;
+  font-size: 60px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  color: #150b36;
+}
+.gs-side-name {
+  flex: 1;
+  padding: 0 27px;
+  text-align: left;
+  font-size: calc(51px * var(--cx-fit, 1));
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.gs-side[data-led="true"] .gs-side-name {
+  color: #f5f0e8;
+}
+.gs-figure {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 15px;
+  min-width: 225px;
+  padding-right: 33px;
+  font-size: 78px;
+  font-weight: 700;
+  color: #d8d1ef;
+}
+.gs-side[data-led="true"] .gs-figure {
+  color: #9ae600;
+}
+.gs-figure small {
+  font-size: 45px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.gs-mark {
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 12px 0 12px 18px;
+  border-color: transparent transparent transparent #9ae600;
+}
+/* Group 1: the per-period cells and the scorers' row. */
+.gs-cells {
+  display: grid;
+  width: 100%;
+  background: rgba(10, 5, 30, 0.45);
+}
+.gs-cell {
+  min-width: 0;
+  padding: 11px 21px 14px;
+  border-right: 1.5px solid #3a2a6e;
+}
+.gs-cell:last-child {
+  border-right: 0;
+}
+.gs-cell-label {
+  display: block;
+  font-size: 30px;
+  line-height: 33px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #b7aede;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gs-cell b {
+  display: block;
+  margin-top: 4px;
+  font-size: 45px;
+  line-height: 48px;
+  font-weight: 700;
+}
+.gs-cell .gs-cell-live {
+  color: #9ae600;
+}
+.gs-scorers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 33px;
+  width: 100%;
+}
+.gs-scorer-row {
+  display: flex;
+  align-items: baseline;
+  gap: 15px;
+  min-width: 0;
+}
+.gs-scorer-row em {
+  flex: none;
+  font-size: 30px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #9ae600;
+}
+.gs-scorer-list {
+  flex: 1;
+  text-align: left;
+  font-size: calc(40px * var(--cx-fit, 1));
+  line-height: 45px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+/* Group 2: the set table - a head row, a row per side (the winner ticked), one column per set the engine's table holds, the totals. */
+.gs-table {
+  --gs-tick-w: 66px;
+  --gs-col-w: 126px;
+  --gs-tot-w: 144px;
+  display: grid;
+  width: 100%;
+}
+.gs-th {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 39px;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  color: #b7aede;
+  white-space: nowrap;
+}
+.gs-td {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 84px;
+  font-size: 57px;
+  font-weight: 700;
+  background: rgba(10, 5, 30, 0.45);
+  border-bottom: 1.5px solid #3a2a6e;
+  color: #cfc7ea;
+}
+.gs-td--w {
+  color: #f5f0e8;
+}
+.gs-td--d {
+  font-weight: 600;
+  color: #a99fd4;
+}
+.gs-td--name {
+  justify-content: flex-start;
+  padding: 0 21px;
+  text-align: left;
+}
+.gs-td-name {
+  width: 100%;
+  font-size: calc(51px * var(--cx-fit, 1));
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.gs-td--win .gs-td-name {
+  color: #f5f0e8;
+}
+.gs-td--tot {
+  font-size: 69px;
+  background: #150b36;
+  color: #f5f0e8;
+}
+.gs-td--totwin {
+  background: #9ae600;
+  color: #150b36;
+}
+.gs-tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  background: #9ae600;
+}
+.gs-tick svg {
+  width: 24px;
+  height: 24px;
+}
+/* Reconnecting (the compositor's): a calm lamp, the pairing, the one line naming what dropped. */
+.gs-lamp {
+  flex: none;
+  width: 51px;
+  height: 51px;
+  border-radius: 50%;
+  background: #9ae600;
+  box-shadow: 0 0 0 11px rgba(154, 230, 0, 0.22);
+  animation: cx-lamp 3.6s ease-in-out infinite;
+}
+.gs-pairing {
+  max-width: 100%;
+  font-size: calc(72px * var(--cx-fit, 1));
+  line-height: 84px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  /* NOT upper-cased here. scene-card.tsx capitalises the two NAMES and leaves the connector in the dictionary's case. */
+  text-transform: none;
+}
+.gs-line {
+  margin: 0;
+  font-size: 60px;
+  line-height: 66px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  color: #d8d1ef;
+}

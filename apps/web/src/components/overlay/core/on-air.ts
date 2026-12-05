@@ -27,6 +27,8 @@ export function onAirOf(current: OverlayMoment | null, plan: SponsorPlan): OnAir
       return { kind: "innings-card", moment: current };
     case "batterCard":
       return { kind: "batter-card", moment: current };
+    case "breakCard":
+      return { kind: "break-card", moment: current };
     case "endOfOver":
       if (current.endOfOver) return { kind: "over-card", moment: current };
       return { kind: "moment", moment: current };

@@ -56,6 +56,8 @@ import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
 import { RELAY_OVERLAY_DELAY_DEFAULT_MS } from "../src/server/relay/config";
 import { designFor } from "../src/components/overlay/designs";
 import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../src/components/overlay/designs/set/set-design";
+import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../src/components/overlay/designs/clock-goal/clock-goal-design";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -65,9 +67,21 @@ const FINAL_HOLD_MS = 10_000;
 /** The phase a script serves, typed from compositor spec §4.3 (C08's `ProgrammePhase`). */
 type Phase = "waiting" | "live" | "frozen" | "reconnecting" | "final";
 type Card = "upcoming" | "result" | "reconnecting" | "ended" | null;
-/** The design a sport's page draws (T6b step 5): cricket its own, every other sport the legacy bug. Read off the registry. */
-type DrawnDesign = "bug" | "cricket";
-const drawnDesignOf = (sport: string): DrawnDesign => (designFor(sport) === CRICKET_DESIGN ? "cricket" : "bug");
+/** The design a sport's page draws (T6b step 5): cricket its own, the set design (tennis, badminton, table tennis, volleyball: groups 1-2 G5b),
+ *  every other sport the "bug" row's reads (the legacy bug, and the clock-and-goal design which `expectBugOnTop` finds by its own DOM). Read off the registry. */
+type DrawnDesign = "bug" | "cricket" | "set" | "clock-goal";
+/** The design the DEFAULT rig draws: E1-E3 and E6-E9 run on the seeded hockey fixture, and hockey is on the clock-and-goal design (G4b), whose cards are the signed
+ *  scene cards since G6 (the legacy slate is carrom / boardgame / generic's alone, and no rig here draws one). */
+const DEFAULT_RIG_DESIGN: DrawnDesign = "clock-goal";
+const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
+const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
+const drawnDesignOf = (sport: string): DrawnDesign =>
+  designFor(sport) === CRICKET_DESIGN ? "cricket" : SET_DESIGNS.includes(designFor(sport)) ? "set" : CLOCK_GOAL_DESIGNS.includes(designFor(sport)) ? "clock-goal" : "bug";
+/** Groups 1-2 G6: the set and clock-and-goal designs draw the SAME signed scene cards (`designs/shared/scene-card.tsx`): `gs-scene` (the region) and
+ *  `gs-scene-card` (the plate), the kind in `data-scene-card`. The legacy slate (`ovl-slate`) is now carrom / boardgame / generic's alone. */
+const drawsGroupCards = (design: DrawnDesign): boolean => design === "set" || design === "clock-goal";
+/** The plate's selector per drawn design. */
+const cardPlateOf = (design: DrawnDesign): string => (design === "cricket" ? '[data-testid="cricket-scene-card"]' : drawsGroupCards(design) ? '[data-testid="gs-scene-card"]' : '[data-testid="ovl-slate-card"]');
 type Slate = "warming" | "live" | "ended";
 /** The brief's A1 table (spec §4.2), per phase and slate: the scene on screen and the card on it. */
 const A1: Record<Phase, Record<Slate, { scene: string | null; card: Card }>> = {
@@ -363,7 +377,8 @@ async function cefBrowser(browser: Browser): Promise<Cef> {
     console.info = (...args: unknown[]) => {
       if (args[0] === "seazn:ready") {
         const root = document.querySelector('[data-testid="ovl-root"]');
-        const tpl = document.querySelector('[data-testid="ovl-template"]');
+        // The design's own root: the legacy bug's template wrapper, the clock-and-goal design's (hockey, football, ice hockey) or the set design's.
+        const tpl = document.querySelector('[data-testid="ovl-template"], [data-testid="ovl-design-clock-goal"], [data-testid="ovl-design-set"]');
         (window as unknown as { __seaznReadyDom?: unknown }).__seaznReadyDom = {
           awaiting: root?.getAttribute("data-awaiting-delay") === "1",
           template: tpl ? tpl.children.length : 0,
@@ -394,23 +409,24 @@ const withoutHost = (u: URL) => {
 // ---------------------------------------------------------------------------------------------------------------------
 // What is on screen.
 // ---------------------------------------------------------------------------------------------------------------------
-function cardLocator(page: Page, card: Exclude<Card, null>, design: DrawnDesign = "bug") {
+function cardLocator(page: Page, card: Exclude<Card, null>, design: DrawnDesign = DEFAULT_RIG_DESIGN) {
   // Cricket's scene cards are its own (`cricket-scene`, `designs/cricket/scenes.tsx`): the kind IS the attribute — upcoming,
   // reconnecting, ended (STREAM ENDED), result — where the bug's slate says it by `data-card` and `data-slate-state`.
   if (design === "cricket") return page.locator(`[data-testid="cricket-scene"][data-scene-card="${card}"]`);
+  if (drawsGroupCards(design)) return page.locator(`[data-testid="gs-scene"][data-scene-card="${card}"]`);
   if (card === "reconnecting" || card === "ended") return page.locator(`[data-testid="ovl-slate"][data-card="${card}"]`);
   // The card layer's own two cards carry no `data-card`: `data-slate-state` names them (warming = upcoming).
   const state = card === "upcoming" ? "warming" : "ended";
   return page.locator(`[data-testid="ovl-slate"][data-slate-state="${state}"]:not([data-card])`);
 }
 
-async function expectScene(page: Page, want: { scene: string | null; card: Card }, step: string, design: DrawnDesign = "bug"): Promise<void> {
+async function expectScene(page: Page, want: { scene: string | null; card: Card }, step: string, design: DrawnDesign = DEFAULT_RIG_DESIGN): Promise<void> {
   // A delayed page draws no template until its seed matures (`awaitingDelay`): wait for the scorebug first.
   await expect(page.getByTestId("ovl-root"), `${step}: the stage is past its delay`).not.toHaveAttribute("data-awaiting-delay", "1", { timeout: 15_000 });
   const scene = page.getByTestId("ovl-scene");
   if (want.scene === null) await expect(scene, `${step}: no scene`).toHaveCount(0);
   else await expect(scene, `${step}: scene ${want.scene}`).toHaveAttribute("data-scene", want.scene);
-  const cardTestId = design === "cricket" ? "cricket-scene" : "ovl-slate";
+  const cardTestId = design === "cricket" ? "cricket-scene" : drawsGroupCards(design) ? "gs-scene" : "ovl-slate";
   if (want.card === null) await expect(page.getByTestId(cardTestId), `${step}: no card`).toHaveCount(0);
   else {
     await expect(cardLocator(page, want.card, design), `${step}: the ${want.card} card`).toBeVisible();
@@ -423,14 +439,15 @@ async function expectScene(page: Page, want: { scene: string | null; card: Card 
  *  100%): it hides none of its content, and no line in it — the context pill, the headline, the status — is cut
  *  short vertically. A seed's long entrant names (E4's cricket teams are 38 characters) are what reach this: a
  *  three-line headline once squeezed the context pill to half its height. Every line read is counted. */
-async function expectCardFits(page: Page, step: string, design: DrawnDesign = "bug"): Promise<void> {
-  const fit = await page.evaluate((design) => {
-    const card = document.querySelector<HTMLElement>(design === "cricket" ? '[data-testid="cricket-scene-card"]' : '[data-testid="ovl-slate-card"]');
+async function expectCardFits(page: Page, step: string, design: DrawnDesign = DEFAULT_RIG_DESIGN): Promise<void> {
+  const plate = cardPlateOf(design);
+  const fit = await page.evaluate(([design, plate]) => {
+    const card = document.querySelector<HTMLElement>(plate);
     if (card === null) return { lines: 0, cut: ["no card element"] };
     const cut: string[] = [];
     if (card.scrollHeight > card.clientHeight + 1) cut.push(`the card hides ${card.scrollHeight - card.clientHeight}px of content`);
-    if (design === "cricket") {
-      // Cricket's card (T6b): no clamp anywhere (a name is one FIT line, an ellipsis after FIT_FLOOR), so a line is cut when a
+    if (design !== "bug") {
+      // Cricket's card (T6b) - and, since G6, the set / clock-and-goal designs' (the same FIT discipline): no clamp anywhere (a name is one FIT line, an ellipsis after FIT_FLOOR), so a line is cut when a
       // plain box hides vertical content, a total is ellipsised, or a line is squeezed to a sliver of its own font — the
       // defect this check was written for (a long name squeezing the context pill to half its height). A `.cx-fit` box is
       // `overflow: hidden` with a 1.1 line-height, so its glyph box overhangs by a pixel or two: not a cut.
@@ -485,7 +502,7 @@ async function expectCardFits(page: Page, step: string, design: DrawnDesign = "b
       }
     }
     return { lines, cut };
-  }, design);
+  }, [design, plate] as const);
   expect(fit.lines, `${step}: anti-vacuity — the card's text lines read`).toBeGreaterThan(0);
   expect(fit.cut, `${step}: the card fits by layout, not by clipping`).toEqual([]);
 }
@@ -493,31 +510,37 @@ async function expectCardFits(page: Page, step: string, design: DrawnDesign = "b
 /** The score bug is on top: a hit-test at the centre of the template's first element lands inside the template, and
  *  the scene card's box (when one is up) does not intersect the template's — the union of the `display: contents`
  *  wrapper's CHILDREN, the box `overlay-gallery.spec.ts` check 4 measures. */
-async function expectBugOnTop(page: Page, step: string, design: DrawnDesign = "bug"): Promise<void> {
-  const r = await page.evaluate((design) => {
-    // The bug's template, or — cricket (T6b) — its strip: the design's scorebug, whose raised plate is part of it.
-    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : '[data-testid="ovl-template"]');
+async function expectBugOnTop(page: Page, step: string, design: DrawnDesign = DEFAULT_RIG_DESIGN): Promise<void> {
+  const plate = cardPlateOf(design);
+  const r = await page.evaluate(([design, plate]) => {
+    // The bug's template, or — cricket (T6b) — its strip, or — the clock-and-goal design (G4b: hockey, football, ice hockey) — its bug:
+    // the design's scorebug, whose raised plate is part of it. The clock-and-goal bug is found by its own DOM, so a rig of any sport
+    // reads the design it drew, not the one the caller named.
+    const clockGoal = design !== "cricket" && document.querySelector('[data-testid="cg-bug"]') !== null;
+    // The set design's scorebug (G5b: tennis, badminton, table tennis, volleyball) is its box, found the same way: by its own DOM.
+    const setBox = design !== "cricket" && !clockGoal && document.querySelector('[data-testid="st-box"]') !== null;
+    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : clockGoal ? '[data-testid="cg-bug"]' : setBox ? '[data-testid="st-box"]' : '[data-testid="ovl-template"]');
     if (!tpl) return { error: "no template" };
-    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : [...tpl.children])
+    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : clockGoal || setBox ? [tpl] : [...tpl.children])
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     if (boxes.length === 0) return { error: "the template painted nothing" };
     // Cricket's design root is `pointer-events: none` (`.cx`, inherited by everything in it), so a plain hit-test answers
     // the canvas for ANY point of it and proves nothing. Hit-test its PLATE (the opaque element at the strip's end — a
     // gap between batters is transparent), with pointer events switched on for the read alone: what is painted on top.
-    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
+    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : clockGoal || setBox ? (tpl as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
     const cx = root.left + root.width / 2;
     const cy = root.top + root.height / 2;
     const pe = document.createElement("style");
     pe.textContent = "*{pointer-events:auto !important}";
-    if (design === "cricket") document.head.append(pe);
+    if (design === "cricket" || clockGoal || setBox) document.head.append(pe);
     const hit = document.elementFromPoint(cx, cy);
     pe.remove();
     const union = boxes.reduce(
       (u, b) => ({ l: Math.min(u.l, b.left), t: Math.min(u.t, b.top), r: Math.max(u.r, b.right), b: Math.max(u.b, b.bottom) }),
       { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity },
     );
-    const card = document.querySelector(design === "cricket" ? '[data-testid="cricket-scene-card"]' : '[data-testid="ovl-slate-card"]')?.getBoundingClientRect() ?? null;
+    const card = document.querySelector(plate)?.getBoundingClientRect() ?? null;
     const overlap = card ? !(card.right <= union.l || card.left >= union.r || card.bottom <= union.t || card.top >= union.b) : false;
     return {
       inside: hit !== null && tpl.contains(hit),
@@ -526,14 +549,14 @@ async function expectBugOnTop(page: Page, step: string, design: DrawnDesign = "b
       union,
       card: card ? { l: card.left, t: card.top, r: card.right, b: card.bottom } : null,
     };
-  }, design);
+  }, [design, plate] as const);
   expect("error" in r ? r.error : null, `${step}: the template is there`).toBeNull();
   expect((r as { inside: boolean }).inside, `${step}: the score bug is on top (hit ${(r as { hit: string }).hit})`).toBe(true);
   expect((r as { overlap: boolean }).overlap, `${step}: the scene card clears the template (${JSON.stringify(r)})`).toBe(false);
 }
 
 /** A1's sequence for one slate, step by step: the script serves the phase, the screen shows the table's row. */
-async function walk(page: Page, script: PhaseScript, slate: Slate, phases: Phase[], label: string, design: DrawnDesign = "bug"): Promise<number> {
+async function walk(page: Page, script: PhaseScript, slate: Slate, phases: Phase[], label: string, design: DrawnDesign = DEFAULT_RIG_DESIGN): Promise<number> {
   let steps = 0;
   for (const phase of phases) {
     script.serve(phase);
@@ -760,9 +783,9 @@ test("E4 another sport — cricket and badminton, each on its sport's design: E1
       expect((await cef.page.goto(pathOf(c.overlayUrl)))?.status(), sport).toBe(200);
       const design = drawnDesignOf(sport);
       await expect(cef.page.getByTestId("ovl-root"), sport).toHaveAttribute("data-design", "default");
-      // The design this sport's page drew, by its own DOM: the bug's template wrapper, or cricket's design root (T6b step 5).
+      // The design this sport's page drew, by its own DOM: cricket's design root (T6b step 5), or the set design's (G5b: badminton).
       if (design === "cricket") await expect(cef.page.getByTestId("cricket-design"), `${sport}: cricket's own design is drawn`).toHaveCount(1);
-      else await expect(cef.page.getByTestId("ovl-template"), sport).toHaveAttribute("data-design", "default");
+      else await expect(cef.page.getByTestId("ovl-design-set"), `${sport}: the set design is drawn`).toHaveCount(1);
       const steps = await walk(cef.page, script, "live", ["live", "frozen", "reconnecting", "live", "final"], `E4 ${sport}`, design);
       expect(steps, sport).toBe(5);
       designs.add(design);
@@ -779,7 +802,7 @@ test("E4 another sport — cricket and badminton, each on its sport's design: E1
   console.log(`E4 sports checked: ${sports}, designs read: ${[...designs].join(", ")}`);
   expect(sports).toBe(2);
   // Each design drawn once: a sport row that fell back to the other design's reads would pass its own walk and not this.
-  expect([...designs].sort(), "E4 reads both the cricket design and the bug").toEqual(["bug", "cricket"]);
+  expect([...designs].sort(), "E4 reads both the cricket design and the set design").toEqual(["cricket", "set"]);
 });
 
 // Per-sport overlay T2: a browser host DOES draw scenes now, from its own slate and health (the phase rules), so "no
@@ -933,7 +956,7 @@ test("E7 moments by scene: Reconnecting airs the slab after the delay, Starting 
       el.style.pointerEvents = "auto";
       const hit = document.elementFromPoint(slab.left + slab.width / 2, slab.top + slab.height / 2);
       [slot.style.pointerEvents, el.style.pointerEvents] = saved as [string, string];
-      const card = document.querySelector('[data-testid="ovl-slate-card"]')?.getBoundingClientRect() ?? null;
+      const card = document.querySelector('[data-testid="ovl-slate-card"], [data-testid="gs-scene-card"]')?.getBoundingClientRect() ?? null;
       return {
         on: hit !== null && el.contains(hit),
         hit: hit ? `${hit.tagName}.${(hit as HTMLElement).className}` : "nothing",
@@ -1390,7 +1413,9 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
     const anon = await obs.newPage();
     await anon.setViewportSize(VIEWPORT);
     await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
-    const code = (p: Page, scope: string, side: "home" | "away") => p.locator(`${scope} [data-testid="ovl-side-${side}"] .ovl-bug-code`).first();
+    // G5b: badminton draws the set design, whose side token is the row's own label (`st-label-<side>`, `OverlaySide.short`: the legacy bug's
+    // `.ovl-bug-code` has no analogue and is not drawn on this page) - the very field the bug's code cell read, so the claim is unchanged.
+    const code = (p: Page, scope: string, side: "home" | "away") => p.locator(`${scope} [data-testid="ovl-side-${side}"] [data-testid="st-label-${side === "home" ? 0 : 1}"]`).first();
     await expect(code(anon, "", "home")).toBeVisible({ timeout: 30_000 });
     const aired = [(await code(anon, "", "home").innerText()).trim(), (await code(anon, "", "away").innerText()).trim()];
     const names = (await withDb((sql) => sql<{ name: string }[]>`

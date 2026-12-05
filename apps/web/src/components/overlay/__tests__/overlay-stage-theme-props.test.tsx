@@ -21,6 +21,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
+import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../designs/clock-goal/clock-goal-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../designs/set/set-design";
 import type { SportDesign } from "../designs/types";
 import { declaresToss } from "@/lib/overlay-openers";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
@@ -47,7 +49,9 @@ function props(over: Partial<OverlayStageProps>): OverlayStageProps {
     fixtureId: "f1",
     initial: SCHEDULED,
     realtime: false,
-    sportKey: "football",
+    // A sport still on the legacy bug (carrom): the slate's headline / line / pill words these tests read are the LEGACY card's; the clock-and-goal and
+    // set sports drew it as an interim until G6 and now draw their own (`designs/shared/scene-card.tsx`, `scenes.test.tsx`).
+    sportKey: "carrom",
     sides: [
       { id: "home", name: "Milton Keynes Rovers" },
       { id: "away", name: "Northbridge Athletic" },
@@ -164,6 +168,15 @@ describe("OverlayStage mounts scorebug + match card when scheduled", () => {
   const DRAWS = new Map<SportDesign, { scorebug: string; card: string }>([
     [LEGACY_BUG_DESIGN, { scorebug: '<div class="ovl-bug"', card: 'data-testid="ovl-slate-card"' }],
     [CRICKET_DESIGN, { scorebug: 'data-testid="cricket-strip"', card: 'data-testid="cricket-scene-card"' }],
+    // Groups 1-2 G4b / G6: the clock-and-goal design's bug, and its own match card (the signed scene cards, `gs-scene-card`).
+    [CLOCK_GOAL_FOOTBALL, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
+    [CLOCK_GOAL_HOCKEY, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
+    [CLOCK_GOAL_ICEHOCKEY, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
+    // Groups 1-2 G5b / G6: the set design's box (`st-box`), and its own match card (the signed scene cards, `gs-scene-card`).
+    [SET_TENNIS, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
+    [SET_BADMINTON, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
+    [SET_TABLETENNIS, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
+    [SET_VOLLEYBALL, { scorebug: 'data-testid="st-box"', card: 'data-testid="gs-scene-card"' }],
   ]);
 
   it("PREMISE: the sweep is the design table's own sports — a sport added there and not here reds", () => {
@@ -197,8 +210,9 @@ describe("the bug ignores slate copy while LIVE (no match card)", () => {
     const withoutSlate = Object.fromEntries(
       Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.")),
     );
-    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate, initial: LIVE })} />);
-    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate, initial: LIVE })} />);
+    // A sport on the legacy bug (the `.ovl-bug` markup this test is about); the clock-and-goal and set sports left it at G4b's and G5b's switches.
+    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate, initial: LIVE, sportKey: "carrom" })} />);
+    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate, initial: LIVE, sportKey: "carrom" })} />);
     expect(a).toBe(b);
     expect(a).toContain('class="ovl-bug"');
     expect(a).not.toContain('data-testid="ovl-slate-card"');

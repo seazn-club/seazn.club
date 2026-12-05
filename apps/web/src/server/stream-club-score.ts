@@ -48,7 +48,7 @@ export interface ClubScorePreview {
   sports: { key: string; name: string }[];
   /** True when `sports` is the generic fallback, not the club's own. */
   fallback: boolean;
-  /** Each sport's four states (`warming`, `live`, `ended`, `abandoned`), keyed by sport — what every chip of the card draws on. */
+  /** Each sport's five states (`warming`, `live`, `ended`, `abandoned`, `break`), keyed by sport — what every chip of the card draws on. */
   snapshots: Record<string, ClubPreviewStates>;
   sides: [OverlaySideInput, OverlaySideInput];
 }
@@ -56,7 +56,7 @@ export interface ClubScorePreview {
 /** The plain scheduled card — the panel's own seed (fixture-stream-panel/panel.tsx), what a preview shows with nothing played. */
 const SCHEDULED: OverlayLiveData = { status: "scheduled", summary: null, outcome: null, lastSeq: null, venueTz: "UTC" };
 /** A sport whose sample walk failed: the plain scheduled card in every state (reported; the page still renders). */
-const SCHEDULED_STATES: ClubPreviewStates = { warming: SCHEDULED, live: SCHEDULED, ended: SCHEDULED, abandoned: SCHEDULED };
+const SCHEDULED_STATES: ClubPreviewStates = { warming: SCHEDULED, live: SCHEDULED, ended: SCHEDULED, abandoned: SCHEDULED, break: SCHEDULED };
 
 /** WBR m4: a sport's states are folded through the real engine (69-148 ms for cricket) from module constants — the gallery's samples
  *  and the fixed sides — so they are built ONCE per sport per minute and shared by every render in the process, not once per editor's
@@ -71,7 +71,7 @@ export function forgetPreviewStatesMemo(): void {
 }
 
 /** One sport's states for the Overlay preview card, by the gallery's own snapshots (real engine folds, never a typed
- *  payload) — warming, live, ended and abandoned (`galleryPreviewStates`). A sport the overlay cannot render, or a walk that
+ *  payload) — warming, live, ended, abandoned and break (`galleryPreviewStates`). A sport the overlay cannot render, or a walk that
  *  fails, draws the plain scheduled card in every state and is reported — a preview must never take a page down (the panel's and
  *  the club page's alike). The returned object is shared: callers read it, never change it. */
 export function previewStatesOf(sportKey: string, orgId: string, now: number = Date.now()): ClubPreviewStates {

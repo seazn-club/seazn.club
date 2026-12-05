@@ -648,14 +648,14 @@ describe("R2006: the score preferences and whether the score can stream", () => 
     expect(sponsors.cardsFor.mock.calls[0]).toEqual([AUTH.orgId, { competitionId: "comp-1" }]);
     expect(got?.overlaySponsors, "the source's order").toEqual(cards);
     expect(got?.orgSlug).toBe("acme");
-    expect(Object.keys(got!.overlayStates!).sort()).toEqual(["abandoned", "ended", "live", "warming"]);
+    expect(Object.keys(got!.overlayStates!).sort()).toEqual(["abandoned", "break", "ended", "live", "warming"]);
     expect(got!.overlayStates!.live.status).toBe("in_play");
     // Cricket's live state carries the closed over the Break chip's over card is built from; a football one has none.
     expect(got!.overlayStates!.live.lastClosedOver, "cricket: an over closed").toBeDefined();
     expect((await load(undefined, { sportKey: "football" }))?.overlayStates?.live.lastClosedOver, "football: none").toBeUndefined();
   });
 
-  it("sweep › every overlay sport yields its four states through the loader; a sport the overlay cannot draw yields the scheduled card in all four and is reported, not thrown", async () => {
+  it("sweep › every overlay sport yields its five states through the loader; a sport the overlay cannot draw yields the scheduled card in all five and is reported, not thrown", async () => {
     let checked = 0;
     for (const sportKey of OVERLAY_SPORT_KEYS) {
       const states = (await load(undefined, { sportKey }))?.overlayStates;
@@ -670,7 +670,7 @@ describe("R2006: the score preferences and whether the score can stream", () => 
     expect(checked).toBeGreaterThan(0);
     expect(sentry.captureError, "no real sport is reported").not.toHaveBeenCalled();
     const unknown = (await load(undefined, { sportKey: "zz_not_an_overlay_sport" }))?.overlayStates;
-    expect(Object.values(unknown!).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled", "scheduled"]);
+    expect(Object.values(unknown!).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled", "scheduled", "scheduled"]);
     expect(sentry.captureError).toHaveBeenCalledTimes(1);
   });
 

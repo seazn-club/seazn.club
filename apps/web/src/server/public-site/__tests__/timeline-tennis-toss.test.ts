@@ -23,8 +23,8 @@ try {
 
 const DICT_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../dictionaries");
 const SIDES: [SideT, SideT] = [
-  { entrantId: "H", name: "Harbour Rovers", short: "HAR", colour: null, badgeUrl: null },
-  { entrantId: "A", name: "Avenue Athletic", short: "AVE", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "H", name: "Harbour Rovers", short: "HAR", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "A", name: "Avenue Athletic", short: "AVE", colour: null, badgeUrl: null },
 ];
 const personOf = (personId: string): PersonT => ({ personId, name: `Player ${personId}`, masked: false });
 

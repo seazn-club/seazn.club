@@ -97,7 +97,9 @@ const SERIAL_SPECS =
 // 727s of step (880s of job), the slowest of the run: overlay-gallery's check
 // 4c is ONE 332s test (every Result card in four locales), invisible to a
 // reading of the log's start timestamps because it runs beside many short
-// tests, and in heavy it started 6.5 min in, behind match-room. The leg's own
+// tests, and in heavy it started 6.5 min in, behind match-room. (2026-12-04: it
+// is 496s now, run 47308510179, one load of the 480-cell page per sentence; its
+// timeout is derived in e2e/helpers/overlay-gallery-budget.ts.) The leg's own
 // JSON report, uploaded because two tests flaked, gave every test's duration.
 // A replay over those durations puts that split at 719s, against 727s
 // measured; that is the model to trust.

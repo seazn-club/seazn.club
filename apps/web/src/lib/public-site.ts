@@ -755,11 +755,25 @@ function compactWord(word: string): string {
  */
 export const BADGE_MAX_CHARS = 4;
 
+/**
+ * R51: how long a side's NAME may be and still stand as its label (the box, the bug, the slate tile, the match
+ * centre's chips and the hub's `Side.short` — one label per side, from `disambiguatedShorts`). A name of at most this many
+ * CODE POINTS (spaces and dots included, counted on the upper-cased label as it is drawn) is the label itself; a longer
+ * one reads its 3-4 letter code, and a pair its partners' initials (R49). 8 is the owner's "stay at 8" (2026-11-30; 12
+ * considered and declined: 9-12 character names would shrink to 75% and the box width would vary per match).
+ *
+ * A DIFFERENT bound from `BADGE_MAX_CHARS`, which stays the person and team LADDERS' own ceiling (the positional
+ * tie-break's `<3 letters><ordinal>` needs 4, `public-site.test.ts`'s "Ann Smith"/"Anna Smith" case reds at 3, 5 and 6);
+ * a label may run to this, a masked-first-name or surname CODE may not. Every surface and every test imports it —
+ * never a typed 8.
+ */
+export const BOX_NAME_MAX_CHARS = 8;
+
 /** The first `n` CODE POINTS of `s` — never half of a surrogate pair. An astral
  *  letter (CJK Ext-B 𠮷, as in the surname 𠮷田) is two UTF-16 units, and a
  *  `slice` by unit kept its lone high surrogate, which renders as "�" (#987
  *  review M2). */
-function headOf(s: string, n: number): string {
+export function headOf(s: string, n: number): string {
   return Array.from(s).slice(0, n).join("");
 }
 
@@ -857,17 +871,19 @@ export function personShortCandidates(name: string): string[] {
   // the ladder ends at `BADGE_MAX_CHARS`, and a pair that collides through
   // every rung inside it falls to `disambiguatedShorts`'s positional tie-break
   // — honest that the two names are indistinguishable at this width.
+  // By CODE POINT (`headOf`), as the team ladder does (#987 review M2): a surname of astral letters sliced by UTF-16 unit
+  // kept a lone surrogate, which R51 now reaches on air whenever a long astral surname falls back to its code.
   const add = (s: string) => {
-    const clamped = s.slice(0, BADGE_MAX_CHARS);
+    const clamped = headOf(s, BADGE_MAX_CHARS);
     if (clamped.length > 0 && !out.includes(clamped)) out.push(clamped);
   };
-  add(surname.slice(0, 3));
-  if (words.length > 1) add(`${first.slice(0, 1)}${surname.slice(0, 2)}`);
-  if (middle.length > 0) add(middle.slice(0, 3));
-  add(surname.slice(0, 4));
-  if (words.length > 1) add(`${first.slice(0, 2)}${surname.slice(0, 2)}`);
-  if (middle.length > 0) add(middle.slice(0, 4));
-  add(words.join("").slice(0, 3));
+  add(headOf(surname, 3));
+  if (words.length > 1) add(`${headOf(first, 1)}${headOf(surname, 2)}`);
+  if (middle.length > 0) add(headOf(middle, 3));
+  add(headOf(surname, 4));
+  if (words.length > 1) add(`${headOf(first, 2)}${headOf(surname, 2)}`);
+  if (middle.length > 0) add(headOf(middle, 4));
+  add(headOf(words.join(""), 3));
   // The ladder used to end with three unclamped rungs — the whole surname, the
   // whole middle, the whole compacted name. Clamping `add` made the first two
   // of those exact duplicates of `surname.slice(0, 4)` and `middle.slice(0, 4)`
@@ -876,8 +892,76 @@ export function personShortCandidates(name: string): string[] {
   // that read like they still widen something. The third is genuinely distinct
   // — a compacted whole name is not a prefix of any single word — and is kept,
   // written at its real width.
-  add(words.join("").slice(0, BADGE_MAX_CHARS));
+  add(headOf(words.join(""), BADGE_MAX_CHARS));
   return out.length > 0 ? out : ["?"];
+}
+
+/** A name's words, compacted to letters and digits, each upper-cased; the words with none dropped. */
+function compactWords(name: string): string[] {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map(compactWord)
+    .filter((w) => w.length > 0);
+}
+
+/**
+ * Ordered abbreviations for a person shown under a consent-masked name ("Arun K.", `ShortSide.masked`) — R49, C15. The
+ * masked form keeps only the FIRST name whole, so the code is read from it: `ARU`, then `ARUN`, then the first two
+ * letters and the surname initial (`ARK`), clamped at `BADGE_MAX_CHARS`. `personShortCandidates` starts at the LAST word,
+ * which a mask has cut to one letter, and read "Arun K." as `K` (groups plan P13).
+ */
+export function maskedPersonShortCandidates(name: string): string[] {
+  const words = compactWords(name);
+  if (words.length === 0) return ["?"];
+  const first = words[0]!;
+  const last = words[words.length - 1]!;
+  const out: string[] = [];
+  const add = (s: string) => {
+    const clamped = headOf(s, BADGE_MAX_CHARS);
+    if (clamped.length > 0 && !out.includes(clamped)) out.push(clamped);
+  };
+  add(headOf(first, 3));
+  add(headOf(first, 4));
+  if (words.length > 1) add(`${headOf(first, 2)}${headOf(last, 1)}`);
+  add(words.join(""));
+  return out.length > 0 ? out : ["?"];
+}
+
+/**
+ * Ordered abbreviations for a PAIR entrant (`ShortSide.pair`) — R49, C15: its partners' initials, `O/P`, never the second
+ * partner's surname (`PAT`, groups plan P13). Each partner reads the first letters of its LAST word (a masked partner's
+ * last word is its one-letter initial, so a masked pair reads `O/P` all the same), widening together: one letter each
+ * (`O/P`), two (`OK/PA`), three (`OKO/PAT`) — every rung at most `BOX_NAME_MAX_CHARS` code points and none repeated, so a
+ * pair that collides through all of them falls to the positional tie-break. Partners split as `maskDisplayName` splits
+ * them (`&` or `/`, `lib/name-display.ts`).
+ *
+ * `null` when the name does not split into at least two partners with letters (a pair row whose name carries no
+ * separator, or a placeholder): the caller reads it as the person it then is. A guard, not a comment.
+ */
+export function pairShortCandidates(name: string): string[] | null {
+  const partners = name
+    .split(/\s*[&/]\s*/)
+    .map(compactWords)
+    .filter((words) => words.length > 0)
+    .map((words) => words[words.length - 1]!);
+  if (partners.length < 2) return null;
+  const out: string[] = [];
+  for (const width of [1, 2, 3]) {
+    const rung = partners.map((word) => headOf(word, width)).join("/");
+    if (Array.from(rung).length <= BOX_NAME_MAX_CHARS && !out.includes(rung)) out.push(rung);
+  }
+  return out;
+}
+
+/** The ladder a PERSON side reads (R49): a pair its partners' initials, a masked person the first name, anyone else the
+ *  surname. */
+function personLadderOf(side: ShortSide): string[] {
+  if (side.pair) {
+    const pair = pairShortCandidates(side.name);
+    if (pair !== null) return pair;
+  }
+  return side.masked ? maskedPersonShortCandidates(side.name) : personShortCandidates(side.name);
 }
 
 /** One side of a fixture, as `disambiguatedShorts` reads it. */
@@ -890,6 +974,14 @@ export interface ShortSide {
    *  colliding seated pair as HAR / HAR, so every producer now says which it holds. Read only for a pair of two
    *  teams; a person's ladder is unchanged by it. */
   seated: boolean;
+  /** R37/R49: the masking DECISION behind `name` (`isEntrantNameMasked`) — a person shown as "Arun K." is `true`, whatever
+   *  the name's own shape (a one-word name masks to itself; a stored "Arun K." in a `full` division is NOT masked).
+   *  REQUIRED, as `seated` is: an optional flag lets a producer that forgot it compile and read the wrong ladder (#987
+   *  N3). A team and a placeholder are `false`. */
+  masked: boolean;
+  /** R49: the entrant is a PAIR (`entrants.kind === "pair"`) — two partners, which read their initials (`O/P`) and never
+   *  take a name label. REQUIRED for the same reason. A pair is also `isPerson`. */
+  pair: boolean;
 }
 
 /**
@@ -919,17 +1011,57 @@ export interface ShortSide {
  * intact even then (still built from each side's own first candidate, just no
  * longer unique to it).
  *
+ * R51 (groups 1-2 G2b): what each side READS is its LABEL — the name itself when it is at most `BOX_NAME_MAX_CHARS` code
+ * points (`nameLabelOf`), else the code above (`disambiguatedCodes`: the R49 ladders, which a masked person reads from
+ * the first name and a pair from its partners' initials). Two equal strings fall back to the codes (C16).
+ *
  * The ONE implementation: the match centre, the hub, the overlay page's two
  * doors and the overlay model (`overlaySideCodes`) all read it.
  */
 export function disambiguatedShorts(a: ShortSide, b: ShortSide): [string, string] {
+  const [codeA, codeB] = disambiguatedCodes(a, b);
+  const finalA = nameLabelOf(a) ?? codeA;
+  const finalB = nameLabelOf(b) ?? codeB;
+  // C16 (review-3 M3): equality is judged over the FINAL pair of strings, ignoring case — a label against a label, or
+  // one side's label against the other side's CODE. A tie sends BOTH sides to their codes, which never tie (the R49
+  // ladder and its positional tie-break), so a seated pair can never read the same on the bug.
+  if (finalA.toUpperCase() === finalB.toUpperCase()) return [codeA, codeB];
+  return [finalA, finalB];
+}
+
+/**
+ * R51: the side's NAME as its label, or null when it has none — a placeholder seat (#987 I1: never a label, never
+ * widened), a name with no letters, a PAIR (always its partners' initials, R49), or a name longer than
+ * `BOX_NAME_MAX_CHARS`. The name is: a team's, whole; an unmasked individual's SURNAME (the last word); a masked
+ * individual's masked display name whole ("ARUN K."). Counted in code points, on the label as it is DRAWN (upper-cased,
+ * whitespace collapsed): `ß` upper-cases to `SS`, and the 8th character of a glyph-heavy surname is never half of one.
+ */
+function nameLabelOf(side: ShortSide): string | null {
+  if (side.seated !== true || side.pair === true || compactWord(side.name).length === 0) return null;
+  const words = side.name.trim().split(/\s+/);
+  // An unmasked individual's SURNAME is the last word THAT HAS LETTERS — the ladder's own rule (`personShortCandidates` drops
+  // letterless tokens): "John 😀" is JOHN, never the emoji, and a run of eight emoji after "A" is "A", never eight emoji.
+  const lettered = words.filter((word) => compactWord(word).length > 0);
+  const text = side.isPerson && !side.masked ? lettered[lettered.length - 1]! : words.join(" ");
+  const label = text.toUpperCase();
+  return Array.from(label).length <= BOX_NAME_MAX_CHARS ? label : null;
+}
+
+/**
+ * The two sides' CODES (R49), resolved together: the layer under the label (`disambiguatedShorts`), and the answer for a
+ * name too long to stand as one. A team keeps the team rule (widening through `teamShortCandidates` only for two seated
+ * teams that collide), an unmasked individual the surname ladder, a masked individual the first-name ladder
+ * (`maskedPersonShortCandidates`) and a pair its partners' initials (`pairShortCandidates`); then the positional
+ * tie-break. Exported for its own tests only — every surface reads `disambiguatedShorts`.
+ */
+export function disambiguatedCodes(a: ShortSide, b: ShortSide): [string, string] {
   if (!a.isPerson && !b.isPerson) {
     const widens = (side: ShortSide) => side.seated === true && compactWord(side.name).length > 0;
     if (!widens(a) || !widens(b)) return [teamShortOf(a.name), teamShortOf(b.name)];
     return firstThatDiffers(teamShortCandidates(a.name), teamShortCandidates(b.name));
   }
-  const candsA = a.isPerson ? personShortCandidates(a.name) : [teamShortOf(a.name)];
-  const candsB = b.isPerson ? personShortCandidates(b.name) : [teamShortOf(b.name)];
+  const candsA = a.isPerson ? personLadderOf(a) : [teamShortOf(a.name)];
+  const candsB = b.isPerson ? personLadderOf(b) : [teamShortOf(b.name)];
   return firstThatDiffers(candsA, candsB);
 }
 
@@ -954,5 +1086,8 @@ function firstThatDiffers(candsA: readonly string[], candsB: readonly string[]):
   // stops disambiguating.
   const firstA = candsA[0]!;
   const firstB = candsB[0]!;
+  // Two sides with no letters between them ("?" is the no-code glyph, #987 review I2) have no code to number: an ordinal
+  // would invent a fact ("?1" / "?2"), which the team path never did and a letterless PERSON reached.
+  if (firstA === "?" && firstB === "?") return ["?", "?"];
   return [`${firstA}1`, `${firstB}2`];
 }

@@ -19,7 +19,7 @@ import { CourtCard } from "../court-card";
 const DICTS = { en, es, fr, nl } as unknown as Record<string, Dict>;
 const dict = en as unknown as Dict;
 
-const waiting = (name: string) => ({ entrantId: "", name, short: "", colour: null, badgeUrl: null });
+const waiting = (name: string) => ({ entrantId: "", name, short: "", colour: null, badgeUrl: null, masked: false });
 function header(over: Partial<MatchCentreHeaderT> = {}): MatchCentreHeaderT {
   return {
     live: false,

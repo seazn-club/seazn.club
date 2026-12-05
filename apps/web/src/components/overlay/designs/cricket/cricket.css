@@ -290,19 +290,19 @@
   gap: 12px;
   padding: 0 16.8px;
   border-radius: 0;
-  border-top: 3.6px solid #9ae600;
-  background: #150b36;
-  color: #f5f0e8;
+  border-top: 3.6px solid color-mix(in srgb, var(--sport-ink) 55%, var(--sport-board));
   box-shadow: none;
 }
+/* The strip's colours (surface, label, name, monogram) are the core's, from the sport's own --sport-* tokens (`app/globals.css` .ovl-lockup*): a hex
+   here would hide a restyle of the core from this design (`overlay-lockup-style.test.ts` reads what WINS). This design draws the top rule as the
+   border (3.6 px, the mock's), so the core's ::before rule stays off - one rule, never two. */
 .cx-lockup .ovl-lockup::before {
   display: none;
 }
-/* PRESENTED BY is a D9 exemption pinned at the mock's 21.6px: it never shrinks with the name beside it (T6a review m1). */
+/* PRESENTED BY is 20px, a plain size (owner ruling 2026-12-04: the one exemption from the 30px floor, in every design): it never shrinks with the name beside it (T6a review m1). */
 .cx-lockup .ovl-lockup-label {
-  font-size: 21.6px;
+  font-size: 20px;
   letter-spacing: 2.4px;
-  color: #b7aede;
 }
 .cx-lockup .ovl-lockup-logo,
 .cx-lockup .ovl-lockup-mono {
@@ -312,13 +312,10 @@
 }
 .cx-lockup .ovl-lockup-mono {
   font-size: 18px;
-  background: #9ae600;
-  color: #150b36;
 }
 .cx-lockup .ovl-lockup-name {
   font-size: calc(26.4px * var(--cx-fit, 1));
   letter-spacing: calc(2.4em / 26.4);
-  color: #f5f0e8;
 }
 
 /* ---- the moments: a stage above the strip, 630 tall (mock v4 `.event`, × 1.5) ------------------------------------ */
@@ -928,13 +925,15 @@
   align-items: center;
   gap: 14.4px;
 }
+/* The connector is a word, not a label: it keeps the dictionary's case ("vs"), never "VS" (owner ruling 2026-12-04, with the set and clock-goal match tags).
+   The names beside it are upper-cased by their own class. `cricket-vs-connector.test.tsx` reads the cascade. */
 .cx-sn-vs {
   flex: none;
   align-self: flex-start;
   padding-top: 24px;
   font-size: 48px;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   color: #fb923c;
 }
 /* A side's code on its colour. */

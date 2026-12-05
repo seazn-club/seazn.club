@@ -30,7 +30,7 @@ describe("tossMoment", () => {
   it("returns null when scoring has started", () => {
     expect(
       tossMoment({
-        toss: { wonBySide: 0, elected: "bat" },
+        toss: { sport: "cricket", toss: { wonBySide: 0, elected: "bat" } },
         sideNames: ["Kings", "Royals"],
         scoringStarted: true,
         msg,
@@ -46,7 +46,7 @@ describe("tossMoment", () => {
 
   it("builds a toss graphic with 8s hold", () => {
     const m = tossMoment({
-      toss: { wonBySide: 1, elected: "bowl" },
+      toss: { sport: "cricket", toss: { wonBySide: 1, elected: "bowl" } },
       sideNames: ["Kings", "Royals"],
       scoringStarted: false,
       msg,

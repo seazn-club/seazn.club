@@ -35,6 +35,9 @@ vi.mock("../designs", async (importOriginal) => {
     sports: [H.sport],
     sceneCardSafeArea: H.probeBox,
     sponsorSlots: H.probeSlots,
+    // The gallery owes the sport's break-card cells whatever design draws them (G5b: badminton's set design cards its breaks), and a design
+    // that cards none has no break to walk to: the throwaway declares the sport's own break cards, as the design it replaces does.
+    breakCards: orig.designFor(H.sport).breakCards,
   };
   const table: Readonly<Record<string, SportDesign>> = { ...orig.DESIGN_BY_SPORT, [H.sport]: probe };
   return {
@@ -77,7 +80,26 @@ describe("a throwaway design reaches every reader with no other edit", () => {
     const cells = all.filter((c) => c.designId === "probe");
     const firing = OVERLAY_SCENES.filter((s) => s.momentsFire).length;
     const samples = GALLERY_MOMENT_SAMPLES.filter((s) => s.sportKey === H.sport).length;
-    const plain = cells.filter((c) => c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && !c.carousel && !c.lockup && c.cardSampleId === null);
+    const plain = cells.filter(
+      (c) =>
+        c.momentSampleId === null &&
+        c.resultStatus === null &&
+        c.sponsorSlot === null &&
+        !c.carousel &&
+        !c.lockup &&
+        c.cardSampleId === null &&
+        c.stateSampleId === null &&
+        c.sideVariant === null &&
+        c.sponsorTier === null,
+    );
+    // G7: the probe's own break kinds, side variants and sponsor-at-break cells are drawn on the probe design too — the new families read the
+    // design they are given (its `breakCards`), never a module's table.
+    const { SPONSOR_TIERS } = await import("@/lib/sponsor-tiers");
+    const atBreak = cells.filter((c) => c.sponsorTier !== null);
+    expect(atBreak, "G7: one sponsor cell per tier per break the probe cards").toHaveLength(D.designFor(H.sport).breakCards.length * SPONSOR_TIERS.length);
+    expect(atBreak.length, "anti-vacuity: the probe cards breaks").toBeGreaterThan(0);
+    expect(cells.filter((c) => c.sideVariant !== null).length, "G7: the side variants ride the probe").toBeGreaterThan(0);
+    expect(cells.filter((c) => c.stateSampleId !== null).length, "G7: the state cells ride the probe").toBeGreaterThan(0);
     // T8: the probe's sport gets its lockup cell on the probe design too — one per sport, whatever the design.
     const lockup = cells.filter((c) => c.lockup);
     expect(lockup, "T8: one lockup cell, on the probe").toHaveLength(1);

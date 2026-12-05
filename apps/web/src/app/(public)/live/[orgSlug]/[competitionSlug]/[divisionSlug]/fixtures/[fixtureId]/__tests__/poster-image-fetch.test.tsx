@@ -26,7 +26,7 @@ let badges: [string | null, string | null] = [HOSTILE_BADGE, null];
 let logo: string | null = INTERNAL_LOGO;
 
 function side(name: string, short: string, badgeUrl: string | null) {
-  return { entrantId: short, name, short, colour: null, badgeUrl };
+  return { entrantId: short, name, short, colour: null, badgeUrl, masked: false };
 }
 
 function fixtureData() {

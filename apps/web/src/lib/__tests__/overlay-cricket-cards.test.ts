@@ -53,6 +53,7 @@ import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "@/components/ove
 import { QueueDrive, holdCount } from "@/components/overlay/__tests__/_queue-drive";
 import type { OverlayClosedOver } from "../overlay-cricket";
 import { CricketLedger } from "./_cricket-ledger";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 beforeEach(() => {
   H.throwScorecard = false;
@@ -235,7 +236,7 @@ describe("batterCardMoment (P3, I20, N7)", () => {
       sportKey: "cricket",
       recent: [],
       lastClosedOver: d.lastClosedOver,
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: null,
       momentBaseline: d.lastSeq!,
@@ -253,6 +254,11 @@ describe("batterCardMoment (P3, I20, N7)", () => {
       sideNames: ["Home", "Away"],
       showMatchCard: false,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     };
     const staged = stageIncoming(input).map((m) => idOf(m));
     expect(staged).toEqual(expect.arrayContaining([idOf(over), idOf(bat)]));
@@ -333,7 +339,7 @@ describe("inningsCardMoment (I6)", () => {
       sportKey: "cricket",
       recent: [],
       lastClosedOver: d.lastClosedOver,
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: null,
       momentBaseline: mountTip,
@@ -351,6 +357,11 @@ describe("inningsCardMoment (I6)", () => {
       sideNames: ["Home", "Away"],
       showMatchCard: false,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     };
     expect(stageIncoming(input).map((x) => idOf(x))).toEqual([idOf(m)]);
     // Pairs: the mount's tip at the break stages nothing; a design that does not draw it never stages it.
@@ -653,7 +664,7 @@ class StagePath {
       sportKey: "cricket",
       recent: d.recent,
       lastClosedOver: d.lastClosedOver,
-      cricketToss: d.cricketToss,
+      toss: overlayTossOf(d),
       scoringStarted: d.scoringStarted === true,
       sponsorPlan: d.sponsorPlan ?? null,
       momentBaseline: this.baselines.moment,
@@ -671,6 +682,11 @@ class StagePath {
       sideNames: ["Home", "Away"],
       showMatchCard: false,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     });
     const F = OVERLAY_MOMENT_FOLD_MS;
     const H = OVERLAY_MOMENT_HOLD_MS;

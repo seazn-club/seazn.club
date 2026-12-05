@@ -8,6 +8,7 @@
 // core's client island.
 import type { CSSProperties, ReactNode } from "react";
 import { END_OF_OVER_HOLD_MS } from "@/lib/overlay-end-of-over";
+import type { CanvasBox } from "../../canvas-geometry";
 import { OverlayBug } from "../../overlay-bug";
 import { OverlayEndOfOverCard } from "../../overlay-end-of-over";
 import { OverlayMomentSlab } from "../../overlay-moment";
@@ -42,6 +43,28 @@ const SPONSOR_SLOTS = {
 // the per-sport designs own an always-on lockup.
 const LOCKUP_BOX = { x: 1920 - 48 - 560, y: 930 - 64, width: 560, height: 64 };
 
+// G10 I-1/I-2: where this design airs an item besides the panel, the lockup and the slots — the stale marker keeps clear of both.
+//   moment slot: `.ovl-moment-slot--bug` — from the bug's right edge (60 + 560) to the canvas's, from the first side row (the bug's top 54 + its
+//                60 px header) down 216 px.
+//   toss card:   `.ovl-toss-card` — centred on the canvas, centre at 42 % of its height, 1100 wide at most; its height is its content's (padding
+//                28 + a 42 px headline of up to three lines + the sides), bounded here by 240.
+// `stale-marker-bands.test.ts` holds the figures to the stylesheet.
+const BUG_HEADER_H = 60;
+const CANVAS_W = 1920;
+const CANVAS_H = 1080;
+const TOSS_MAX_W = 1100;
+const TOSS_CENTRE_Y = 0.42 * CANVAS_H;
+const TOSS_BOUND_H = 240;
+const AIR_BANDS: readonly CanvasBox[] = [
+  {
+    x: SCENE_CARD_SAFE_AREA.x + SCENE_CARD_SAFE_AREA.width,
+    y: SCENE_CARD_SAFE_AREA.y + BUG_HEADER_H,
+    width: CANVAS_W - (SCENE_CARD_SAFE_AREA.x + SCENE_CARD_SAFE_AREA.width),
+    height: 216,
+  },
+  { x: (CANVAS_W - TOSS_MAX_W) / 2, y: TOSS_CENTRE_Y - TOSS_BOUND_H / 2, width: TOSS_MAX_W, height: TOSS_BOUND_H },
+];
+
 function LegacyBug({ frame }: { frame: OverlayFrame }): ReactNode {
   const { onAir, phase, model, msg, scene } = frame;
   return (
@@ -57,7 +80,6 @@ function LegacyBug({ frame }: { frame: OverlayFrame }): ReactNode {
           carromToss={frame.live.carromToss}
           tennisToss={frame.live.tennisToss}
           {...(scene.scene !== null ? { card: scene.card } : {})}
-          reconnectingFeed={frame.reconnectingFeed}
         />
       ) : null}
       {/* `display: contents`: no box of its own, so the bug lays out exactly as before. It exists so the gallery e2e can
@@ -108,8 +130,14 @@ export const LEGACY_BUG_DESIGN: SportDesign = {
   Component: LegacyBug,
   draws: ["moment", "toss", "over-card", "sponsor"],
   breakOrder: BREAK_ITEM_KINDS,
+  // Groups 1-2 (G1): the bug airs no break card, counts its clock up through its model's own label, and stages no outcome
+  // moment (C14) — the group designs (G4b/G5b) declare theirs.
+  breakCards: [],
+  clock: "up",
+  outcomeMoments: [],
   overCard: { holdMs: END_OF_OVER_HOLD_MS, beats: 2 },
   sceneCardSafeArea: SCENE_CARD_SAFE_AREA,
   sponsorSlots: SPONSOR_SLOTS,
   lockupBox: LOCKUP_BOX,
+  airBands: AIR_BANDS,
 };

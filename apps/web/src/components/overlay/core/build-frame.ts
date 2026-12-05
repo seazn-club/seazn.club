@@ -9,8 +9,6 @@ import { titleSponsorOf } from "@/lib/sponsor-plan";
 import type { Phase } from "../moment-queue";
 import type { SceneDecision } from "../overlay-scene";
 import type { OverlayFrame } from "../designs/types";
-import type { OverlayHost } from "../live/overlay-live-transport";
-import { reconnectingFeedFor } from "./phase";
 import { onAirOf } from "./on-air";
 import { matchTagText, matchTagVisible } from "./match-tag";
 
@@ -18,8 +16,6 @@ export { onAirOf };
 
 export interface FrameInputs {
   sportKey: string;
-  /** The host the page runs on: which feed a Reconnecting card names (Step 8b). */
-  host: OverlayHost;
   live: OverlayLiveData;
   model: OverlayModel;
   tick: [boolean, boolean];
@@ -38,6 +34,8 @@ export interface FrameInputs {
   /** The page's age, for the tag's on-load showing (`MATCH_TAG_ON_LOAD_MS`). */
   sinceMountMs: number;
   matchElapsed: string | null;
+  /** The core's ONE clock tick (`useOverlayClockReading`): the reading and the label in the design's direction. */
+  clock: OverlayFrame["clock"];
   reducedMotion: boolean;
   msg: OverlayMsg;
 }
@@ -61,8 +59,8 @@ export function buildFrame(i: FrameInputs): OverlayFrame {
     titleSponsor: titleSponsorOf(i.faces.plan),
     faces: i.faces,
     matchElapsed: i.matchElapsed,
+    clock: i.clock,
     reducedMotion: i.reducedMotion,
     msg: i.msg,
-    reconnectingFeed: reconnectingFeedFor(i.host),
   };
 }

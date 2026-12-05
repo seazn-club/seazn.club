@@ -118,6 +118,27 @@ export function isPersonNameMasked(
 }
 
 /**
+ * The DECISION behind an ENTRANT's public display name (groups 1-2 G2, R37 — per-sport overlay): `true` when the policy
+ * masked it. A team is never masked (its own declared name carries no consent axis, the bypass `maskPublicEntrantNames`
+ * and `maskSideNames` both state); an individual or pair is masked by `isPersonNameMasked` over the entrants' combined
+ * opt-out (`optedOut`: one opted-out member masks the whole compound string, `anyOptedOut`).
+ *
+ * ONE function for three producers that cannot share a module any other way — `maskPublicEntrantNames` (`data.ts`, the
+ * relay door and the hub), `maskSideNames` (`match-centre-load.ts`, which `data.ts` imports, so it cannot import back)
+ * and the hub's sides — so the flag a card reads (`OverlaySide.masked`, `Side.masked`) is decided exactly where the name
+ * was, never by the name's shape: a one-word name masks to itself, and a stored "Arun K." in a `full` division is NOT
+ * masked.
+ */
+export function isEntrantNameMasked(
+  entrant: { kind: string; optedOut: boolean },
+  divisionSetting: string | null | undefined,
+  youth: boolean,
+): boolean {
+  if (entrant.kind === "team") return false;
+  return isPersonNameMasked(entrant.optedOut ? { public_name: false } : null, divisionSetting, youth);
+}
+
+/**
  * RS008 — "stricter wins" applied ACROSS several people who share ONE
  * display_name string (a pair's compound "Alice & Bob", a team roster is
  * never checked at all — team names carry no personal consent). A single

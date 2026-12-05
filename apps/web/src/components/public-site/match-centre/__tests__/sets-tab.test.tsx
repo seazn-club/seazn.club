@@ -127,6 +127,21 @@ beforeAll(() => {
 });
 
 describe("SetsTab", () => {
+  it("an EMPTY short falls back to the name's first three CODE POINTS — never half of a surrogate pair (R51 review M2)", () => {
+    const doc = makeDoc({ sets: TENNIS });
+    const html = renderToStaticMarkup(
+      <SetsTab
+        doc={{ ...doc, header: { ...doc.header, sides: [{ ...doc.header.sides[0]!, name: "𠮷".repeat(5), short: "" }, doc.header.sides[1]!] } }}
+        dict={dict}
+        data={data}
+      />,
+    );
+    const badge = /data-testid="mc-sets-badge-0"[^>]*>([^<]*)</.exec(html)?.[1];
+    expect(badge, "premise: the badge rendered").toBeDefined();
+    expect(badge).toBe("𠮷".repeat(3));
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(badge!), "no lone high surrogate").toBe(false);
+  });
+
   it("EMPTY: doc.sets === null renders the panel container and no table", () => {
     const html = render(null);
     expect(html).toContain('data-testid="mc-sets"');

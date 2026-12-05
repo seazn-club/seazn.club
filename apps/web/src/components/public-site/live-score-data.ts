@@ -6,7 +6,7 @@ import { api } from "@/lib/client";
 import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE, REALTIME_PURPOSE_PARAM, type RealtimePurpose } from "@/lib/realtime-purpose";
 import { OVERLAY_PREVIEW_PARAM, OVERLAY_PREVIEW_VALUE } from "@/lib/overlay-preview";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
-import type { RecentEvent } from "@/lib/overlay-recent-types";
+import type { RecentEvent, RecentPerson } from "@/lib/overlay-recent-types";
 import type { ProgrammePhaseWire } from "@/lib/relay-phase";
 import type { SponsorPlan } from "@/lib/sponsor-plan";
 import type { OverlayCarromToss, OverlayTennisToss } from "@/lib/overlay-toss";
@@ -76,6 +76,43 @@ export interface LiveFixtureData {
  *  read. `fold` falling back makes the other three unknown too (nothing was folded to derive them from). */
 export type OverlaySource = "fold" | "window" | "cricket" | "plan";
 
+/** Groups 1-2 G2 (R18) — the group 1 facts the engine holds and the wire lacked, each beside the loader source it rides
+ *  (R40 rule 4; `server/overlay/load.ts`). Group 1 = football, hockey, ice hockey. */
+export interface OverlayIntermission {
+  /** The ledger seq of the whistle that opened the interval (its correction ROOT's, R56). */
+  seq: number;
+  /** The engine's own break kind (`naturalBreaks.opensAt`): `half_time`, `period_end`, `quarter_end`, `shootout_break`. */
+  kind: string;
+  closedPhase: string;
+  nextPhase: string;
+}
+export interface OverlayShootoutKick {
+  seq: number;
+  side: "home" | "away";
+  scored: boolean;
+  /** Consent-resolved, absent when the attempt names nobody or the line-up withholds the name (never an id). */
+  taker?: RecentPerson;
+  /** Period sports only: the goalkeeper the attempt recorded, resolved the same way. */
+  keeper?: RecentPerson;
+}
+export interface OverlayShootout {
+  /** Kicks per side before sudden death (the engine's own cfg rule). */
+  attempts: number;
+  /** The side to kick next, `null` once the shoot-out is decided. */
+  next: "home" | "away" | null;
+  /** In ledger order; a retaken attempt (`void: true`) is not here — it counts for nothing. */
+  kicks: OverlayShootoutKick[];
+}
+export interface OverlayScorer {
+  /** The side CREDITED with the goal (the opponent of the striker's for an own goal). */
+  side: "home" | "away";
+  person: RecentPerson;
+  ownGoal?: true;
+  /** The goal's `derived.minute` / `derived.periodTime` (R33/R39), from the one `minuteOf` call. */
+  minute?: string;
+  periodTime?: { period: string; elapsed: number };
+}
+
 export interface OverlayLiveData extends LiveFixtureData {
   lastSeq: number | null;
   /** Per-sport overlay T3 (R40 rule 4): the loader sources whose catch fired on THIS read, written by the loader
@@ -95,6 +132,10 @@ export interface OverlayLiveData extends LiveFixtureData {
     anchorSeconds: number;
     anchorAtWallMs: number;
     nominalSeconds?: number;
+    /** G4a (P17): the cfg's per-label `periodSeconds` gives THIS phase a length differing from `nominalSeconds` — periods
+     *  of unequal length, which the scalar cannot express. A COUNTDOWN reads `null` rather than a wrong number; the `up`
+     *  clock is unchanged. ABSENT otherwise (`server/overlay/project.ts` `periodLengthMayDiffer`). */
+    unevenPeriods?: true;
     /** Absent/true = tick; false = hold at anchorSeconds (pad Pause). */
     running?: boolean;
     /** S2-5 ruling 110 — FOOTBALL ONLY: the cfg match time reads (`matchClock`), so its clock is shown in match time
@@ -153,10 +194,42 @@ export interface OverlayLiveData extends LiveFixtureData {
   /** Per-sport overlay T5 — the fixture's raw scheduled start (epoch ms), for the countdown. ABSENT when it has none, and
    *  for a division in setup on BOTH doors (the public view masks it there; the relay door applies the view's rule). */
   scheduledAtMs?: number;
-  /** True once any scoring (ball / over) has been recorded. */
+  /** True once play has begun (groups 1-2 G1): cricket's scorecard rule for cricket; for every other toss sport, a `<sport>.*`
+   *  event other than the toss on the void-resolved ledger (`wireScoringStarted`, `lib/overlay-toss.ts`). A toss card airs only
+   *  while this is false. A read the loader could not fold keeps the cricket bundle's value. */
   scoringStarted?: boolean;
   /** Ended match card — top batter / bowler from the cricket scorecard fold. */
   highlights?: OverlayHighlights | null;
+  /** Groups 1-2 G2 (P3, C10) — an interval that is open: football has no break phase (the HT whistle pushes H2 in the
+   *  same event), so the clock reads the next period at its start; this says it has not started yet. Football, hockey, ice
+   *  hockey only (absent for every other sport); `null` when none is open; withheld on a ledger that ran no clock.
+   *  Loader source `window` (computed in `replayDerived`). */
+  intermission?: OverlayIntermission | null;
+  /** Groups 1-2 G2 — the shoot-out, from the event that enters it (`kicks: []`); `null` before; absent off group 1.
+   *  Loader source `fold`. */
+  shootout?: OverlayShootout | null;
+  /** Groups 1-2 G2 (R34) — football's cards per colour per side `[home, away]`, zeros before any card; absent off football.
+   *  A `second_yellow` is counted under its own colour here: the design reads YELLOW / RED from the module's own
+   *  predicates. Loader source `fold`. */
+  footballCards?: { yellow: [number, number]; second_yellow: [number, number]; red: [number, number] } | null;
+  /** Groups 1-2 G2 (I7) — PIM per side `[home, away]`, a period sport with a suspension table; absent otherwise. Loader
+   *  source `fold`. */
+  penaltyMinutes?: [number, number] | null;
+  /** Groups 1-2 G2 — the module's play periods in order (`playPhases` minus `pre` / `SHOOTOUT`), group 1 only. Loader
+   *  source `fold`. */
+  periodPlan?: readonly string[];
+  /** Groups 1-2 G2 (M6) — the period kernel's newest stamp (`state.asOf`), against which a suspension is timed; absent for
+   *  football (no timers this round, R35) and every other sport. Loader source `fold`. */
+  clockAsOf?: { period: string; elapsed: number } | null;
+  /** Groups 1-2 G2 — the seq of the applied event after which the fold's outcome first became non-null (its correction
+   *  ROOT's, R56), and that event's type (`core.forfeit` is no sport decision, C9). `null` while undecided and when the
+   *  replay stopped. EVERY sport (group 3 reads both). Loader source `window`. */
+  decidedSeq?: number | null;
+  decidedType?: string | null;
+  /** Groups 1-2 G2 (R59 a) — the whole match's named goals in play order, football / hockey / ice hockey: consent-resolved
+   *  `{name, masked}`, never an id, and never limited to the recent window. A goal naming nobody, or whose name is
+   *  withheld, has no entry. `null` when the replay stopped. Loader source `window`. */
+  scorers?: OverlayScorer[] | null;
   /** R2005 fallback B (overlay templates spec 2026-10-15 §4.3): the programme phase the compositor last put on its
    *  heartbeat. Present ONLY on an answer to a verified composed relay page (`sid` + `st`), and only when that beat
    *  carried one — an absent key is absent, never defaulted. Every public answer omits it. */

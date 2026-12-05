@@ -2,19 +2,30 @@
 // beside it the moment-source sweep (rule 4). A producer the groups plans add joins both sweeps with no new test code.
 //
 // Each expected value comes from the PRODUCER's own output over the same snapshot (its moment's seq, `retractBy`,
-// `source`), never typed. The sweep calls `stageRead(d, "cricket")`: T3's three arms are cricket's. The over and batter
-// arms read `sportKey` only for the pre-match floor (T5 review I2; `overlay-cricket-cards.test.ts` BP1 proves it); the
-// groups plan's G1 owns the rows for its own arms.
+// `source`), never typed. The sweep calls `stageRead(d, "cricket")`: T3's over and batter arms are cricket's, and read
+// `sportKey` only for the pre-match floor (T5 review I2; `overlay-cricket-cards.test.ts` BP1 proves it).
+//
+// Groups 1-2, G1 (P21/P26): the `toss` member is GENERIC, so it runs once per toss sport — every registry module whose
+// `eventSchemas` holds `<key>.toss` (cricket, tennis, carrom today), each on its own sport's snapshot and page key. The
+// expected number of checks is derived from `POSITION_OF`'s members and the toss sports, never typed.
 import { describe, expect, it } from "vitest";
+import { builtinModules } from "@seazn/engine/sports";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { snapshot } from "@/components/overlay/__tests__/_reads";
 import { POSITION_OF, momentSource, stageRead } from "../overlay-incoming";
 import { CLOSED_OVER_BASELINE_NONE, END_OF_OVER_HOLD_MS, endOfOverMoment } from "../overlay-end-of-over";
 import { tossMoment } from "../overlay-openers";
+import { overlayTossOf, tossSourceOf } from "../overlay-toss";
 import { momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "../overlay-moments";
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId } from "../sponsor-plan";
 import type { OverlayClosedOver, OverlayCricketLive } from "../overlay-cricket";
 import { BATTER_CARD_BASELINE_NONE, batterCardMoment, inningsCardMoment } from "../overlay-cricket-cards";
+import { breakCardMoment } from "../overlay-break-card";
+import { matchWonMoment } from "../overlay-match-won";
+import { CLOCK_GOAL_BREAK_CARDS } from "@/components/overlay/designs/clock-goal/break-cards";
+import { walkToDecision } from "@/server/overlay/gallery-snapshots";
+import { newLedger } from "@/server/overlay/__tests__/_ledgers";
+import { wireOf } from "@/server/overlay/__tests__/_wire";
 
 const msg = (key: string) => key;
 const SIDES: [string, string] = ["Hawks", "Royals"];
@@ -43,12 +54,20 @@ const D: OverlayLiveData = snapshot({
   cricketInningsBreak: { seq: 30, inningsIndex: 0, target: null },
 });
 
+/** G1: one snapshot per toss sport — the page's own sport key and a wire that carries ITS toss (and no other sport's). */
+const TOSS_SNAPSHOT: Readonly<Record<string, OverlayLiveData>> = {
+  cricket: D,
+  tennis: snapshot({ lastSeq: 30, tennisToss: { servesFirstSide: 1 }, scoringStarted: false }),
+  carrom: snapshot({ lastSeq: 30, carromToss: { firstBreakSide: 1 }, scoringStarted: false }),
+};
+const TOSS_SPORTS = builtinModules.filter((m) => Object.hasOwn(m.eventSchemas ?? {}, `${m.key}.toss`)).map((m) => m.key);
+
 /** Each member's OWN producer over a snapshot, or the task that brings it (skipped by name). */
 const PRODUCER: { readonly [P in PositionProducer]: ((d: OverlayLiveData) => OverlayMoment | null) | { owedTo: string } } = {
   endOfOver: (d) =>
     endOfOverMoment({ closed: d.lastClosedOver, since: CLOSED_OVER_BASELINE_NONE, msg, holdMs: END_OF_OVER_HOLD_MS, beats: 1 })?.[0] ?? null,
   batterCard: (d) => batterCardMoment({ live: d.cricketLive ?? null, baseline: BATTER_CARD_BASELINE_NONE, msg }),
-  toss: (d) => tossMoment({ toss: d.cricketToss, sideNames: SIDES, scoringStarted: d.scoringStarted === true, msg }),
+  toss: (d) => tossMoment({ toss: overlayTossOf(d), sideNames: SIDES, scoringStarted: d.scoringStarted === true, msg }),
 };
 
 describe("the registration sweep (POSITION_OF)", () => {
@@ -80,7 +99,52 @@ describe("the registration sweep (POSITION_OF)", () => {
     }
     expect(members.length, "3 members at T5").toBe(3);
     expect(skipped, "every member has its producer since T5").toEqual([]);
-    expect(checked).toBe(9);
+    expect(checked).toBe(members.length * 3);
+  });
+
+  it("the toss member, once per toss sport: R1 its source falls back → null; R2 known → the moment's seq; R3 the moment names both (counted)", () => {
+    expect(TOSS_SPORTS.filter((k) => !(k in TOSS_SNAPSHOT)), "toss sports with no snapshot here (a new one fails by name)").toEqual([]);
+    expect(TOSS_SPORTS.length, "cricket, tennis and carrom").toBeGreaterThanOrEqual(3);
+    let checked = 0;
+    for (const sportKey of TOSS_SPORTS) {
+      const d = TOSS_SNAPSHOT[sportKey]!;
+      const arm = POSITION_OF.toss;
+      const source = arm.sourceOf(d, sportKey);
+      // R1 — the sport's source named in `fellBack`, its fields KEPT: only the gate can null it.
+      expect(stageRead({ ...d, fellBack: [source] }, sportKey).positions.toss, `R1 ${sportKey}`).toBeNull();
+      checked++;
+      const moment = (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(d);
+      expect(moment, `premise: ${sportKey}'s toss producer raises a moment`).not.toBeNull();
+      // R2 — known: the position IS the moment's seq (the card's own id).
+      expect(stageRead(d, sportKey).positions.toss, `R2 ${sportKey}`).toBe(moment!.seq);
+      checked++;
+      // R3 — the moment names its retracting producer and the source the ARM reads.
+      expect({ retractBy: moment!.retractBy, source: moment!.source }, `R3 ${sportKey}`).toEqual({ retractBy: "toss", source });
+      checked++;
+    }
+    // 3 checks per toss sport; cricket's is the third member's row above, so the sweep as a whole is derived from both.
+    expect(checked).toBe(TOSS_SPORTS.length * 3);
+  });
+
+  it("the tennis and carrom arms read the FOLD (a fold fallback nulls them, a cricket-bundle fallback does not) — and cricket the opposite", () => {
+    const rows: [string, "fold" | "cricket", "fold" | "cricket"][] = [
+      ["tennis", "fold", "cricket"],
+      ["carrom", "fold", "cricket"],
+      ["cricket", "cricket", "fold"],
+    ];
+    let checked = 0;
+    for (const [sportKey, nulling, keeping] of rows) {
+      const d = TOSS_SNAPSHOT[sportKey]!;
+      expect(POSITION_OF.toss.sourceOf(d, sportKey), `${sportKey}: the arm's source`).toBe(nulling);
+      expect(stageRead({ ...d, fellBack: [nulling] }, sportKey).positions.toss, `${sportKey}: ${nulling} fell back`).toBeNull();
+      // A cricket fallback leaves the fold known, so a fold-sourced toss still reads; and a fold fallback makes the
+      // cricket bundle unknown too (`fold` falling back makes all four sources unknown), so cricket's nulls on either.
+      const other = stageRead({ ...d, fellBack: [keeping] }, sportKey).positions.toss;
+      if (sportKey === "cricket") expect(other, `${sportKey}: a fold fallback leaves nothing known`).toBeNull();
+      else expect(other, `${sportKey}: a cricket-bundle fallback leaves the fold's toss readable`).toBe(0);
+      checked++;
+    }
+    expect(checked).toBe(rows.length);
   });
 
   it("R1's pair: the same snapshot with nothing fallen back gives each producing member a number", () => {
@@ -92,7 +156,7 @@ describe("the registration sweep (POSITION_OF)", () => {
 });
 
 describe("the moment-source sweep (rule 4): each producer stamps its carrier's source", () => {
-  it("momentsFor → window (absent); endOfOverMoment, tossMoment, inningsCardMoment and batterCardMoment → cricket; sponsorMoments → plan", () => {
+  it("momentsFor, breakCardMoment and matchWonMoment → window (absent); endOfOverMoment, inningsCardMoment and batterCardMoment → cricket; tossMoment → its sport's toss source (cricket cricket; tennis and carrom fold); sponsorMoments → plan", () => {
     const four = momentsFor("cricket", [{ seq: 9, type: "cricket.ball", at: "2026-11-30T10:00:00.000Z", payload: { boundary: 4, runs: 4 } }], 0, msg, SIDES)[0]!;
     // T4: the look is the card's tier's (gold), the hold the break's size's (over_end is a minor).
     const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
@@ -100,14 +164,38 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       cards: [{ id: "c", sponsorId: "s", name: "S", logoUrl: null, tier: "gold", onStream: true }],
       airings: [{ momentId: sponsorMomentId(30, "over_end"), seq: 30, cardId: "c", style: look.style, holdMs: look.holdMs, breakKind: "over_end" }],
     })[0]!;
-    const rows: [string, OverlayMoment | null, string][] = [
+    // Groups 1-2 (G3): the break card and MATCH WON, off the REAL wire — a half-time whistle's window, and a football match the
+    // walk decided (a win: a draw raises none). Both are ledger-keyed and read the window.
+    const ht = newLedger("football");
+    ht.add("core.start", {});
+    ht.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    ht.add("football.period", { phase: "HT" });
+    const breakCard = breakCardMoment({ recent: wireOf(ht).recent, baselineSeq: 0, breakCards: CLOCK_GOAL_BREAK_CARDS.football!, msg })[0]!;
+    const decided = (() => {
+      for (let seed = 1; seed <= 24; seed++) {
+        const probe = newLedger("football");
+        const rig = newLedger("football");
+        for (const ev of walkToDecision("football", probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
+        if ((rig.fold().outcome as { kind?: string } | null)?.kind === "win") return wireOf(rig);
+      }
+      throw new Error("premise: no football walk in 24 seeds decided a win");
+    })();
+    const matchWon = matchWonMoment({ live: decided, baselineSeq: 0, departed: false, msg })!;
+    const producerRows: [string, OverlayMoment | null, string][] = [
       ["momentsFor", four, "window"],
+      ["breakCardMoment", breakCard ?? null, "window"],
+      ["matchWonMoment", matchWon ?? null, "window"],
       ["endOfOverMoment", (PRODUCER.endOfOver as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["tossMoment", (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["inningsCardMoment", inningsCardMoment({ brk: D.cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg }), "cricket"],
       ["batterCardMoment", (PRODUCER.batterCard as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["sponsorMoments", card, "plan"],
     ];
+    // G1 (M7): the toss rows beyond cricket's — one per toss sport the registry declares, each stamped `tossSourceOf`.
+    const tossRows: [string, OverlayMoment | null, string][] = TOSS_SPORTS.filter((k) => k !== "cricket").map(
+      (k) => [`tossMoment (${k})`, (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(TOSS_SNAPSHOT[k]!), "fold"] as [string, OverlayMoment | null, string],
+    );
+    const rows = [...producerRows, ...tossRows];
     let checked = 0;
     for (const [producer, moment, source] of rows) {
       expect(moment, `premise: ${producer} raised a moment`).not.toBeNull();
@@ -115,6 +203,20 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       checked++;
     }
     expect(four.source, "a slab leaves its source absent (the `priority` precedent)").toBeUndefined();
-    expect(checked).toBe(6);
+    // Guard v3 rule 1: the two ledger-keyed producers carry NO `retractBy` (a position-keyed stamp would let a redo's re-derived
+    // id be forgotten without proof) and an ABSENT source (a "plan" or "cricket" stamp would pull them on the wrong fallback).
+    for (const [name, m] of [["breakCardMoment", breakCard], ["matchWonMoment", matchWon]] as const) {
+      expect(m, `premise: ${name} raised a moment`).toBeDefined();
+      expect(m, name).not.toHaveProperty("retractBy");
+      expect(m, name).not.toHaveProperty("source");
+    }
+    // Every row was checked (none skipped), the producer rows are the list above (not a typed count), and the toss rows are one
+    // per toss sport beyond cricket — derived from the registry, never typed. An empty sweep is a failure.
+    expect(checked, "every row checked").toBe(rows.length);
+    expect(tossRows.length, "one toss row per registry toss sport beyond cricket").toBe(TOSS_SPORTS.length - 1);
+    expect(producerRows.length, "anti-vacuity: the producer list is not empty").toBeGreaterThan(0);
+    expect(checked).toBe(producerRows.length + (TOSS_SPORTS.length - 1));
+    // …and the rows' source IS what the page's source reader says for that sport (the arm and the stamp cannot drift apart).
+    for (const k of TOSS_SPORTS) expect(tossSourceOf(k), k).toBe(k === "cricket" ? "cricket" : "fold");
   });
 });

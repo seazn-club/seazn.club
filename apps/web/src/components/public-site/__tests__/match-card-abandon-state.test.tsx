@@ -47,8 +47,8 @@ function header(): MatchCentreHeaderT {
   return {
     live: false, status: "other",
     sides: [
-      { entrantId: "h", name: "Riverside Athletic FC", short: "RIV", colour: null, badgeUrl: null },
-      { entrantId: "a", name: "Bears of Brockley", short: "BEA", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "h", name: "Riverside Athletic FC", short: "RIV", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "a", name: "Bears of Brockley", short: "BEA", colour: null, badgeUrl: null },
     ],
     scoreLines: ["1", "0"], subLines: [null, null], battingIndex: null,
     statusLine: { key: "matchCentre.status.abandoned" }, rateLine: null, phase: null, strength: null, pillNote: null,

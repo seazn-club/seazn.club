@@ -3,8 +3,9 @@
 // the overlay is CSS. It survives prefers-reduced-motion because it is
 // information, not movement.
 import { useEffect, useState } from "react";
-import { formatClockCapped } from "@/lib/overlay-model";
+import { formatClock, formatClockCapped } from "@/lib/overlay-model";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import type { ClockDirection, ClockReading } from "./designs/types";
 import { OFFSET_RESEAT_MS } from "@/components/v2/scorepad/v3/clock";
 import { matchClock, type MatchTimeCfg } from "@/components/v2/scorepad/v3/skins/football-match-time";
 
@@ -35,6 +36,27 @@ export function useOverlayClock(
   presentationNowOffsetMs: number,
   serverOffsetMs?: () => number | null,
 ): string | null {
+  return useOverlayClockReading(clock, status, presentationNowOffsetMs, serverOffsetMs).modelLabel;
+}
+
+/** What the core's one timer hands out each tick (groups 1-2 G1): the READING (`clockReadingAt`), the label in the DESIGN's
+ *  direction (`label`, what `frame.clock.label` carries), and the label the pure MODEL's header takes (`modelLabel`) — always
+ *  the `up` spelling, so the legacy bug's header and the match timer's "does this sport show a clock" gate read exactly what
+ *  they always did, whichever way a design counts. For `up` the two labels are one string. */
+export type OverlayClockReading = { reading: ClockReading | null; label: string | null; modelLabel: string | null };
+
+/**
+ * `useOverlayClock`'s body, widened: the SAME single 1 Hz timer, the same hold and the same F16 rules (see the comments
+ * below), returning the reading beside the label so a design that counts DOWN spells its cell from the one arithmetic
+ * instead of a second timer.
+ */
+export function useOverlayClockReading(
+  clock: OverlayLiveData["clock"],
+  status: string,
+  presentationNowOffsetMs: number,
+  serverOffsetMs?: () => number | null,
+  direction: ClockDirection = "up",
+): OverlayClockReading {
   /**
    * F16 (product ruling 2026-09-10, `_THEMES.md` §3) — THE CLOCK NEVER SHOWS AN
    * IMPLAUSIBLE NUMBER. Driven live, a fixture left `in_play` displayed
@@ -103,7 +125,10 @@ export function useOverlayClock(
     };
   }, [advances, live?.phase, live?.anchorSeconds, live?.anchorAtWallMs, presentationNowOffsetMs, serverOffsetMs]);
 
-  return next ? clockLabelAt(next, tick.at, presentationNowOffsetMs, tick.offsetMs) : null;
+  if (!next) return { reading: null, label: null, modelLabel: null };
+  const reading = readingOf(next, tick.at, presentationNowOffsetMs, tick.offsetMs);
+  const modelLabel = labelFromReading(next, reading, "up");
+  return { reading, label: direction === "up" ? modelLabel : labelFromReading(next, reading, direction), modelLabel };
 }
 
 type Clock = NonNullable<OverlayLiveData["clock"]>;
@@ -135,6 +160,7 @@ function sameClock(a: Clock | null, b: Clock | null): boolean {
     a.anchorSeconds === b.anchorSeconds &&
     a.anchorAtWallMs === b.anchorAtWallMs &&
     a.nominalSeconds === b.nominalSeconds &&
+    a.unevenPeriods === b.unevenPeriods &&
     a.running === b.running &&
     sameMatchTime(a.matchTime, b.matchTime)
   );
@@ -145,44 +171,76 @@ function sameMatchTime(a: MatchTimeCfg | undefined, b: MatchTimeCfg | undefined)
   return a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b));
 }
 
-/** The label for `clock` as of wall time `nowMs` (pure — the F16 rules). A football clock (`matchTime`) is read by
- *  `footballLabelAt`; every other sport's is elapsed time in the period, capped (F16). Both read the server's time. */
+/**
+ * The clock's reading as of wall time `nowMs` (groups 1-2 G1) — the ONE ticking arithmetic every label derives from.
+ * `null` when there is no clock. The seconds are into the clock's period, UNBOUNDED above: a clock left running for hours
+ * reads hours (a label caps it, F16, never the reading).
+ *
+ * Paused, or running with no declared length (`nominalSeconds` absent and no football `matchTime`): the reading HOLDS at the
+ * anchor — the last elapsed a scorer actually recorded (F16: unbounded ticking is what put `1205:25` on air). Otherwise
+ * it advances from the anchor on the SERVER's clock (`nowMs` plus the measured offset, owner ruling 2026-11-17: the anchor
+ * is a row's `recorded_at`, so a viewer machine five minutes fast must not read five minutes ahead), minus the
+ * presentation delay (R2's alignment), and never runs backwards of the anchor.
+ */
+export function clockReadingAt(
+  clock: OverlayLiveData["clock"],
+  nowMs: number,
+  presentationNowOffsetMs: number,
+  serverOffsetMs: number | null = null,
+): ClockReading | null {
+  return clock ? readingOf(clock, nowMs, presentationNowOffsetMs, serverOffsetMs) : null;
+}
+
+function readingOf(clock: Clock, nowMs: number, presentationNowOffsetMs: number, serverOffsetMs: number | null): ClockReading {
+  // A football clock always knows its periods' lengths (`matchTime`), so it advances whenever it runs.
+  const holds = clock.running === false || (clock.nominalSeconds === undefined && clock.matchTime === undefined);
+  if (holds) return { period: clock.phase, elapsed: clock.anchorSeconds };
+  const pictureNow = nowMs + (serverOffsetMs ?? 0) - presentationNowOffsetMs;
+  return { period: clock.phase, elapsed: clock.anchorSeconds + Math.max(0, (pictureNow - clock.anchorAtWallMs) / 1000) };
+}
+
+/**
+ * A reading spelled. Football (`matchTime`) is match time with ruling 109's added time (`matchClock`: `45+2:30`, no `45+`
+ * cap) and is NEVER a countdown, whatever the direction asked. Every other sport is elapsed time in the period, capped at
+ * its declared length (`formatClockCapped`: `45+`), or — `down` — the time REMAINING in it: `formatClock` of the seconds
+ * left, rounded UP (so the full length reads at the whistle and 0.4 s in, and `0:00` only when the time is up), clamped at
+ * `00:00` (by `formatClock` itself, which never spells a negative). A countdown with no declared length has nothing to
+ * count down from (or whose length the cfg says is uneven): `null`, never an invented number.
+ */
+function labelFromReading(clock: Clock, reading: ClockReading, direction: ClockDirection): string | null {
+  if (clock.matchTime !== undefined) return matchClock({ period: reading.period, elapsed: reading.elapsed }, clock.matchTime);
+  if (direction === "down") {
+    const length = clock.nominalSeconds;
+    // Periods of unequal length (`unevenPeriods`): the scalar length may not be this period's, so a countdown from it
+    // would be wrong — read nothing (P17).
+    if (length === undefined || !Number.isFinite(length) || clock.unevenPeriods === true) return null;
+    return formatClock(Math.ceil(length - reading.elapsed));
+  }
+  return formatClockCapped(reading.elapsed, clock.nominalSeconds);
+}
+
+/** The label for `clock` as of wall time `nowMs` (pure — the F16 rules): `up` (the default, byte-identical to before groups
+ *  1-2) is elapsed time, `down` the time remaining (`labelFromReading`). A football clock reads match time in both. */
+export function clockLabelAt(
+  clock: Clock,
+  nowMs: number,
+  presentationNowOffsetMs: number,
+  serverOffsetMs?: number | null,
+  direction?: "up",
+): string;
+export function clockLabelAt(
+  clock: Clock,
+  nowMs: number,
+  presentationNowOffsetMs: number,
+  serverOffsetMs: number | null | undefined,
+  direction: ClockDirection,
+): string | null;
 export function clockLabelAt(
   clock: Clock,
   nowMs: number,
   presentationNowOffsetMs: number,
   serverOffsetMs: number | null = null,
-): string {
-  if (clock.matchTime !== undefined) {
-    return footballLabelAt(clock, clock.matchTime, nowMs, presentationNowOffsetMs, serverOffsetMs);
-  }
-  // Paused (or unknown length): hold at the last stamped elapsed.
-  if (clock.running === false || clock.nominalSeconds === undefined) {
-    return formatClockCapped(clock.anchorSeconds, clock.nominalSeconds);
-  }
-  // On the SERVER's clock, as football's is (owner ruling 2026-11-17): the anchor is a row's `recorded_at`, so a
-  // viewer machine five minutes fast must not read five minutes ahead.
-  const pictureNow = nowMs + (serverOffsetMs ?? 0) - presentationNowOffsetMs;
-  const elapsed = Math.max(0, (pictureNow - clock.anchorAtWallMs) / 1000);
-  return formatClockCapped(clock.anchorSeconds + elapsed, clock.nominalSeconds);
-}
-
-/**
- * S2-5 ruling 110 — football's reading, the console's and the phone's arithmetic (design §7.2): paused, the anchor's
- * own elapsed; running, the elapsed plus the time since the anchor's `recorded_at`, on the SERVER's clock (this
- * machine's wall clock plus `serverOffsetMs`, 0 before one is measured), minus the presentation delay. Spelled in
- * match time with ruling 109's added time (`matchClock`): no `45+` cap, and no hold without a length — a football cfg
- * always has one.
- */
-function footballLabelAt(
-  clock: Clock,
-  cfg: MatchTimeCfg,
-  nowMs: number,
-  presentationNowOffsetMs: number,
-  serverOffsetMs: number | null,
-): string {
-  if (clock.running === false) return matchClock({ period: clock.phase, elapsed: clock.anchorSeconds }, cfg);
-  const serverPictureNow = nowMs + (serverOffsetMs ?? 0) - presentationNowOffsetMs;
-  const elapsed = Math.max(0, (serverPictureNow - clock.anchorAtWallMs) / 1000);
-  return matchClock({ period: clock.phase, elapsed: clock.anchorSeconds + elapsed }, cfg);
+  direction: ClockDirection = "up",
+): string | null {
+  return labelFromReading(clock, readingOf(clock, nowMs, presentationNowOffsetMs, serverOffsetMs), direction);
 }

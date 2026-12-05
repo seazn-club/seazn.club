@@ -292,8 +292,7 @@ describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards, sce
       "result, held": sc.voidFrame("needs_decision", null, { locale, slateMeta }),
       "result, no verdict": sc.sceneFrame(sc.inPlay(), "final", { locale, slateMeta, row: { status: "decided", outcome: null } }),
       "stream ended": sc.endedFrame({ locale, slateMeta }),
-      "reconnecting, score feed": sc.reconnectingFrame("phone", { locale, slateMeta }),
-      "reconnecting, camera feed": sc.reconnectingFrame("compositor", { locale, slateMeta }),
+      "reconnecting": sc.reconnectingFrame({ locale, slateMeta }),
     };
     for (const [name, frame] of Object.entries(scenes)) out.set(`scene: ${name}`, draw(frame));
     for (const [name, state] of [["due", cm.countdownOf(-1)], ["counting", cm.countdownOf(65_500)], ["far", cm.countdownOf(400 * 3600_000)]] as const) {
@@ -320,13 +319,13 @@ describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards, sce
 
   it.each(others)("%s: every cricket state draws none (count reported)", async (locale) => {
     const f = await import("@/components/overlay/designs/cricket/__tests__/_cricket-frame");
-    const { initialSurname } = await import("@/components/overlay/designs/cricket/names");
+    const { initialSurname } = await import("@/components/overlay/designs/shared/names");
     const people = [...new Set([...Object.values(f.NAMES), ...Object.values(f.STRESS_NAMES)])];
     // The match tag draws the slate label and both side names UPPER-CASED (T6b slice 1), so each declared name is lifted
     // in both its cases: data the gallery declares is no dictionary value in either.
     const declared = [
       ...people,
-      ...people.map(initialSurname),
+      ...people.map((p) => initialSurname(p, false)),
       ...[...f.SIDES, ...f.STRESS_SIDES].map((s) => s.name),
       ...GALLERY_SPONSOR_CARDS.map((c) => c.name),
       GALLERY_SLATE_META.competition,

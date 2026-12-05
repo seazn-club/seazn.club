@@ -45,8 +45,8 @@ function fold(specs: Spec[]) {
   return { events, state: foldMatch(cricket, cfg, lineups(), events) };
 }
 const sides = [
-  { entrantId: "H", name: "Home", short: "HOM", colour: null, badgeUrl: null },
-  { entrantId: "A", name: "Away", short: "AWA", colour: null, badgeUrl: null },
+  { entrantId: "H", name: "Home", short: "HOM", colour: null, badgeUrl: null, masked: false },
+  { entrantId: "A", name: "Away", short: "AWA", colour: null, badgeUrl: null, masked: false },
 ] as const;
 const en = enPublic as unknown as Dict;
 const lineFor = (specs: Spec[]) => {

@@ -53,7 +53,7 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
 - R18: data the engine has and the overlay lacks is brought onto the wire, never designed around.
 - R11: at most one break item on air; a break's card never shares the screen with that break's sponsor.
 - R13/R16: match screens on every host; per-screen option as cricket's — Starting soon A, Toss B, Result A, Stream ended A
-  (decided / undecided / abandoned, no farewell copy), Reconnecting A — signed off for these groups (R59, mock `g12m30a1`).
+  (decided / undecided / abandoned, no farewell copy), Reconnecting A — signed off for these groups (R59, mock `g12m30a1`; on the phone and browser it is replaced by the stale marker, G10 F2, 2026-12-03).
 - R17: one partner per break; Result → Stream ended after `RESULT_TO_FINAL_MS = 60_000` on non-compositor hosts.
 - R20: Starting soon, Reconnecting, Stream ended see-through on phone/OBS/YoloBox; solid on the compositor.
 - R21: at a major break the operator's manual pick beats the title sponsor.
@@ -93,6 +93,8 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
   own goal, penalty goal → goal, a card's colour, ACE → fault, a point's winner. On air → the face swaps to the
   corrected kind within the SAME hold; finished → nothing airs, while the score box and tables show the corrected
   total; queued → it airs once, as the new kind. It overrules cricket round 14's "airs the new kind once" (Q12).
+  **Exception, MATCH WON (owner, 2026-12-02): a Correct that flips the winner of a plain win airs a SECOND MATCH WON for
+  the new winner and pulls the old one if still on air (G5c's row).**
 - R59 (owner, spec `c933be7724`): the match-screen mocks are signed off — groups 1–2 `g12m30a1` (78 frames; G0 is
   DONE). With them: (a) the Result card's scorer row comes onto the wire in G2 (`scorers`: consent-resolved
   `{name, masked}` plus the R33/R39 time, the shoot-out taker's masking, no person id, R38); (b) before the start
@@ -125,7 +127,9 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
 - R28 as amended by R63 (owner, spec `a73e9613f4`): two Reconnecting lines — "Live score reconnecting…" on the phone and
   browser hosts (video live, score stale), "Live stream reconnecting…" on the compositor (camera or stream lost), in
   all 4 locales. Cricket T2 Step 8b owns the keys and the copy (`overlay.scene.reconnecting.scoreLine`, `.line`; re-pin
-  at dispatch); this plan only draws them (G6).
+  at dispatch); this plan only draws them (G6). **Amended 2026-12-03 (G10 F2, owner: a capture finding):** on the phone and browser
+  hosts the score line is the core's stale marker (a small line beside the last panel, outside every band an item airs in), not a
+  Reconnecting card; the signed Reconnecting A card stays the compositor's and keeps the stream line.
 - R62 (owner, spec `5e4a35f64e`): every overlay word is in the org's language — the page's locale is the org's
   `default_locale` (`?lang=` still overrides; cricket's to wire). Every group 1/2 word comes from `public.json` in all
   4 locales (en, es, fr, nl) and no design holds a literal: HT, FT, ET HT, AET, PENS, SO, GWS, END Q1, END 1ST, the
@@ -255,6 +259,10 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
 - **C11. The new designs keep `data-testid="ovl-side-home"` / `"ovl-side-away"` on their two side rows**, and T4's
   `ovl-sponsor-card`, so the sponsor specs' "the overlay drew the match" anchors hold. `.ovl-bug` and `.ovl-bar` stay
   the legacy bug's; a spec that reads them moves to a sport still on it.
+  **Pinned names (G4a review I2; the clock-and-goal design carries them from its first commit):** side rows
+  `ovl-side-home` / `ovl-side-away` (home first, each holding its own label and score), design root
+  `ovl-design-clock-goal`, clock cell `ovl-clock`; the design's own `cg-*` ids stay beside them as extras. The set
+  design pins `ovl-design-set` the same way in G5a.
 - **C12. The title banner at a major break names the break**, through one optional caption on T4's banner; cricket
   passes none. Both mocks draw `<span class="tier">TITLE SPONSOR · HALF-TIME</span><b>NORTHSTAR</b>`: the prefix is
   the TIER label and the break, and the sponsor's name is separate (review-2 m4). So the caption is
@@ -317,7 +325,7 @@ Round 1's C4 and C6 are now rulings R33 and R34.
 | R58 a kind-changing correction never re-airs | cricket round 14's "airs the new kind once" (its Q12), and round 7's "a Correct that removes the moment" for a kind change | A moment's id survives a change of kind: on air the face swaps within the hold, finished nothing airs, queued it airs once as the new kind. Mutant: moments keyed by kind + root seq | Undo matrix "Correct", G3u Step 1b, G5c, G8 (g) |
 | R59 match-screen mocks signed off (`g12m30a1`) | G0's owner sign-off gate, and the mock's "Found while drawing" owner calls | G0 DONE. (a) `scorers` on the wire; (b) the pre-start bug and box; (c) the Result FIT rule; (d) best-of-5 tennis; (f), (g), (h) as drawn. (e) is group 3's | G0, G2, G6 |
 | R62 every overlay word in the org's language | every English literal the designs and scenes were to draw | Each group 1/2 word from `public.json` in 4 locales; the ONE language sweep extended by G4a, G4b, G5a, G5b, G6, each with a literal-word mutant | G4a, G4b, G5a, G5b, G6 |
-| R63 Reconnecting lines "Live score / Live stream reconnecting…" | R28's "Score / Camera reconnecting, back shortly" | Cricket T2 owns the keys and copy; G6 draws them by host and adds no key | G6 |
+| R63 Reconnecting lines "Live score / Live stream reconnecting…" | R28's "Score / Camera reconnecting, back shortly" | Cricket T2 owns the keys and copy; G6 draws them by host and adds no key. Amended 2026-12-03 (G10 F2): the score line is the stale marker on phone/browser, the stream line the compositor's card | G6 |
 | R60 a correction that opens a NEW break airs it once | — (round 8 ruled only a break that existed before the Correct) | The break is a new fact: its card airs once and `sponsor_assignments` holds ONE row for it. Mutant: every corrected root treated as already aired | Undo matrix "Correct", G3u Step 1b, G5c |
 | R65 the legacy bug is deleted; generic is the fallback | — | Every legacy-bug row here is temporary, marked "(temporary, R65)"; group 3's deleting task re-targets or deletes it | Global Constraints, the marked rows |
 
@@ -595,7 +603,8 @@ After the re-record, the answer equals the twin's with it. A neighbouring un-und
      "`undo-path.ts`: `foldOverlay` → `projectOverlayLiveData` → `buildFrame`" re-pin to it.
    - G2b's `BOX_NAME_MAX_CHARS` and the label function (R51) are what group 3's box imports.
    - R65: the legacy-bug rows marked "(temporary, R65)" are the deleting group 3 task's to re-target or delete.
-   - G3u's `amend()` is the pad's real atomic Correct (R55, merged), under the Correct gate; group 3's H5u consumes the same verb
+   - The test-side Correct is the pad's real atomic one (R55, merged), written as `rig.voidOf` + `rig.add(..., { replaces })` the way
+    `group12-undo-correct.test.tsx` writes it (no shared `amend()` helper exists: each file keeps its own three lines), under the Correct gate; group 3's H5u consumes the same verb
      under the same gate, and keys its ids through the same R56 mapping.
 11. **The Correct gate (R55) — MET.** Atomic Correct was `fix/atomic-correct`, a standalone PR, merged as
    #1333, `30c1dd8713`. It was never a task of this plan, and no batch carries a slot for it. G3u Step 1b, G5c's
@@ -1826,7 +1835,7 @@ gated by its source (rule 3).
       (R53).
 - [ ] **Step 1b: Correct rows (R55-gated; R56).** The Correct gate is met (#1333, `30c1dd8713`): written and run on a branch based at or
   after it. Every row runs on
-  both page paths, `host=phone` first, through `amend()`:
+  both page paths, `host=phone` first, through the Correct pair (`rig.voidOf` + `rig.add(..., { replaces })`):
   - **never both events (R55), one per group:** football, a goal's scorer corrected; tennis, a point corrected to the
     other side. Every route answer the page receives during the Correct is recorded, with one forced read after each
     server write. None shows both events (the football score never counts two goals for one; the tennis points cell
@@ -1932,7 +1941,7 @@ class"). Strings: reuse G3's keys and every existing moment key; new keys listed
 design test asserts one rendered string per mock caption it draws, counted (review I7). Sponsor cards are T4's
 components in this design's `sponsorSlots`; the title lockup is T4's `TitleLockup` in `lockupBox`. CSS: a delimited
 `/* clock-goal design */` / `/* set design */` section, as cricket's. Testids (C11): the two side rows carry
-`ovl-side-home` / `ovl-side-away`; the design root carries `ovl-design-clock-goal` / `ovl-design-set`.
+`ovl-side-home` / `ovl-side-away`; the design root carries `ovl-design-clock-goal` / `ovl-design-set`. (Pinned in G4a for the first, `bug.test.tsx` row "the plan's testids"; G5a pins the second the same way.)
 
 **R50 (the designs import boundary).** Every file under `designs/clock-goal/**`, `designs/set/**` and
 `designs/shared/**` imports only `designs/types.ts`, overlay styles/tokens, React and pure `lib/` helpers that import
@@ -1950,6 +1959,24 @@ T4). It never draws a kept card from a fold- or window-sourced field (`shootout`
 kept cards; they may read any live field and simply follow the latest read. Each design's cards test has one row per
 card kind: the frame's fold- and window-sourced fields are emptied (`fellBack: ["fold"]`) while the card is `hold`,
 and its rendered text is unchanged (counted per kind).
+
+*Deviation, accepted (G4b review I-C, owner 2026-12-03): the clock-and-goal break card's FOLD-sourced stat cells — football yellow
+and red cards (`footballCards`), ice hockey penalty minutes (`penaltyMinutes`) and the shoot-out's attempts (`shootout`) — are not
+kept across a fold fallback: on a fallback they VANISH, so the card is a smaller one (title, size, sides, goals and the period rows
+stay: the moment's payload and the summary are row fields). A cell is omitted rather than drawn stale or as an invented zero. The
+test says so by name (`cards.test.tsx`, "ACCEPTED DEGRADATION"); the PR body lists it.*
+
+*Deviation, built (G4b review owner calls 3 and 4, 2026-12-03): the clock-and-goal bug now says how a DECIDED match ended. A shoot-out
+decision reads its tally in the clock cell (`3 – 0` over the sport's PENS / SO / GWS word) and on the MATCH WON slab (a second line under
+the winner, `overlay.matchWon.pens`, one template per locale so a locale places the word itself), from the summary's `detail.shootout`.
+A plain decided match says its whistle in the cell (FT; AET after football's extra time; END OT after an overtime period — the
+outcome's `method`, the engine's). A credited result (forfeit, withdrawal, retirement, disqualification, double walkover) keeps the
+write path's status word in the cell ("Forfeited"), and the legacy `forfeitTag` SENTENCE ("{loser} withdrew — walkover" against
+"{loser} didn't turn up — walkover") draws as a line first in the state stack (`result-line.tsx`, the model's own `result`), so a
+walkover and a withdrawal read differently on air again.*
+
+*Deferred, no consumer (G4b review owner call 5): the break card's `addedMinutes` cell and the `endOfNormalTime` key. Nothing on the
+card or the bug reads either, so building them would be an inert seam; the PR body lists them.*
 
 **R53 in Batch B.** Each owed e2e spec and each visual step runs `host=phone` first, then the browser host. The
 compositor appears only where a spec already drives it, as the second host; no step adds a compositor-only capture.
@@ -2152,7 +2179,8 @@ chip 516 × 77, same corner (cricket's sizes); match tag beside the bug, top 42,
   `DESIGN_BY_SPORT`; `design-lookup.test.ts` rows; T1's (amended, G1) `design-contract.test.tsx` covers the three; T2
   Step 8's backdrop sweep asserts these rows now render `data-testid="ovl-design-clock-goal"`. Update every owed e2e
   above; the football clock walkthrough reads the new clock cell (`data-testid="ovl-clock"`), keeping its assertions'
-  strength.
+  strength. G4a already draws `ovl-design-clock-goal`, `ovl-side-home|away` and `ovl-clock` (review I2), so this step
+  changes no testid: it re-points the specs and proves them.
 - [ ] **Step 5: E2E singly**, every spec in the owed list, passed/total each (CI runs e2e only after merge — a spec not
   run here reds `main`).
 - [ ] **Step 6: Visual** on the real page (`host=phone` first, then the browser host; the compositor as the second
@@ -2347,6 +2375,8 @@ each is pulled only on a read whose `"window"` source is known (rule 3: both rea
   - **MATCH WON** on `clockGoalDesign` and `setDesign`:
     - the four timings: decided after mount → holds once; the deciding event undone while queued or on air → dropped
       or pulled; after it rode out → never re-airs; decided again (a new seq) → holds once;
+    - **mounted at the decided tip:** a page whose first reading already names the winner airs no MATCH WON, then or on the
+      next read (pair: the same ledger mounted one event earlier airs it once; kills the baseline's `<=` → `<`);
     - window re-entry cannot move MATCH WON's list membership (it comes from `live.decidedSeq`). The row records what
       each module admits after the decision: where module events can be appended, 8 of them and an undo of the newest
       change nothing; where the module refuses play events once decided, the row is recorded as unreachable by name;
@@ -2366,11 +2396,22 @@ each is pulled only on a read whose `"window"` source is known (rule 3: both rea
   - **Correct (R55-gated, the Correct gate; R56):** the HT whistle corrected while its card is on air → the card
     holds once and its title is unchanged; corrected after it finished → never re-aired; the deciding event corrected
     (possible only with the PR) while MATCH WON is on air → one hold; after it finished → never re-aired; the match tag
-    stays with its card throughout. Through G3u's `amend()`, on both page paths;
-  - **kind-changing corrections (R58), each at all three timings:** the deciding point corrected to the other side
-    (badminton). Where the match is still decided, now for the other side, MATCH WON's face swaps to the new winner
-    within its hold; finished → nothing airs; queued → it airs once for the new winner. Where the match is no longer
-    decided, MATCH WON leaves on air, nothing airs once finished, and a queued one is dropped. And a break opener
+    stays with its card throughout. Through the test-side Correct pair (`void` + `replaces`, as `group12-undo-correct.test.tsx` writes it), on both page paths;
+  - **kind-changing corrections (R58), each at all three timings:** the deciding point corrected to the other side.
+    **MATCH WON is the one exception to R58 (OWNER RULING 2026-12-02, "apply rec", recorded 2026-12-03):** where the
+    Correct flips the WINNER of a plain win (badminton at 29-29, the 30-point cap: either side's next point wins the
+    match). DEFAULT rules only: tennis, volleyball and table tennis are win-by-two with no cap (proven from the engine's own
+    `cfg.cap` / `cfg.winBy`), but the flip IS reachable there under a match rule - win-by-one (`cfg: { winBy: 1 }`, volleyball and
+    table tennis) or volleyball's hard `cap` - and G5c drives those too; tennis is not driven. A sudden-death goal (hockey, ice hockey)
+    flips by the goal's side; a whistle or a shoot-out kick has no replacement that flips (proven per case), the corrected result airs a SECOND MATCH WON for the new winner, id `<decided seq>:matchWon:<winner>`
+    (`overlay-match-won.ts`), and the old card is pulled if it is still on air: on air → the old one out within a fold,
+    then the new one holds once; finished → the new one airs once and the old one does not re-air; queued → the old one
+    never airs and the new one airs once. A same-winner Correct keeps the id and the face (one hold on air; never
+    re-aired once finished; once when queued). A departed side airs neither card. Where the match is no longer decided,
+    MATCH WON leaves on air, nothing airs once finished, and a queued one is dropped. This REPLACES the earlier row
+    ("face swaps to the new winner within its hold; finished → nothing airs; queued → it airs once"), which the
+    ruling reverses for MATCH WON only. Known limits stay pinned: a page mounted between FT and a settle airs nothing
+    (`overlay-match-won.test.ts`). And a break opener
     corrected so the break's KIND changes at the same size (where the module allows it; otherwise recorded
     unreachable by name): the card's title swaps within its hold; finished → nothing airs; and `sponsor_assignments`
     still holds ONE row for the break. A minor corrected into a MAJOR (a point now ending the set, so a changeover
@@ -2380,7 +2421,7 @@ each is pulled only on a read whose `"window"` source is known (rule 3: both rea
     card airs ONCE (`holds(<root seq>:breakCard)` = 1, where no such id existed before the Correct), with its
     sponsor, and the SET/GAME slab the same Correct raises airs once (C19); the next read airs nothing more. The
     second Correct that hands the point back → the card leaves if on air, nothing airs if it finished, never
-    re-aired. Through G3u's `amend()`, on both page paths;
+    re-aired. Through the test-side Correct pair (`void` + `replaces`, as `group12-undo-correct.test.tsx` writes it), on both page paths;
   - **the design DOM (moved from G4b/G5b, review-2 I-2):**
     - after each undo row of the matrix — goal, second yellow (YELLOW −1 AND RED −1, from the `playerStats`
       predicates), kick, attempt, suspension (start voided; ended early; the end voided), whistle, a point, a game- or
@@ -2738,7 +2779,7 @@ beside this plan.
      holds and the column widens; `codeFitScale` gains `minScale`). The hub has no reader, so its visual is dropped and
      its producer row and API document stay. The e2e regex is widened: the slate lines, `live-public-path.spec.ts:137`
      and `seo-meta.spec.ts` (P30) are added, and w4's division card is excluded by name.
-   - I5 → HELD while the owner decides on a standalone atomic-Correct PR: G3u's `amend()` is unchanged, with one
+   - I5 → HELD while the owner decides on a standalone atomic-Correct PR: G3u's Correct pair (a test-side `void` + `replaces`, never a shared `amend()`) is unchanged, with one
      `R54-PENDING` line. The matrix's amendment column and G3u's "undo and redo in one read" wait for the follow-up.
    - I6 → the matrix gains ACE and point-state rows; G3u's slab list carries them per reachable sport × kind (P29:
      there is no `point.game`); "point state across a void" rows with their twin pair; the `fresh` guard mutant.
@@ -2755,7 +2796,7 @@ beside this plan.
    - False premises found this round: P28, P29, P30.
 11. **Round 7 trace (R55, R56; spec `5f2dc20433`).**
    - R55 → Global Constraints; the matrix's real-path line (a Correct is the pad's one request) and its "Correct"
-     section (the Correct gate, offered rows only, the never-both rows with a split-request mutant); G3u's `amend()` is
+     section (the Correct gate, offered rows only, the never-both rows with a split-request mutant); G3u's Correct pair is
      the real atomic path, and its `R54-PENDING` line is gone; G3u Step 1b; G5c's Correct rows; G8 (g); Sequencing 11
      and the group 3 hand-off. No Batch A slot existed (round 6 held it), and none is added. Every "void + re-append"
      wording is gone: the m12 rows are an undo then a re-record (two scorer actions, not a Correct), and G2's

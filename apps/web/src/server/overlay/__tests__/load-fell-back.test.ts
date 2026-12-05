@@ -335,7 +335,7 @@ describe.skipIf(!HAS_DB)("per-sport overlay T3 (R40 rule 4): every loader mark s
     expect(whole.recent?.length, "premise: the whole answer has a window").toBeGreaterThan(0);
     expect(whole.cricketLive, "premise: and a crease band").toBeDefined();
 
-    // Both doors fold under their own key (`overlay-fold-v6`, `overlay-fold-relay-v6`); each is faulted once.
+    // Both doors fold under their own key (`overlay-fold-v7`, `overlay-fold-relay-v7`); each is faulted once.
     for (const relay of [false, true]) {
       F.fold = true;
       const down = await loadOverlayLiveData(r.fixtureId, relay ? { relay: true } : {});
@@ -418,7 +418,22 @@ describe.skipIf(!HAS_DB)("per-sport overlay T3 (R40 rule 4): every loader mark s
     const overEnd = sponsorMomentId(r.sixth, "over_end");
     expect(planIds(pair), "premise: the pair plans the over's break").toContain(overEnd);
     expect(planIds(faulted), "the break the sport never reported has no card").not.toContain(overEnd);
-    expect(faulted.recent, "the window is whole").toEqual(pair.recent);
+    // The window is whole: the same events with the same payloads. The ONE difference is `derived.breaksOpened`, which is
+    // the very fact the fault withholds (G2: it is the same `opensAt` call), so it is compared apart.
+    const noBreaks = (recent: OverlayLiveData["recent"]) =>
+      (recent ?? []).map((e) => {
+        if (e.derived === undefined) return e;
+        const rest: Record<string, unknown> = { ...e.derived };
+        delete rest.breaksOpened;
+        const out: Record<string, unknown> = { ...e };
+        if (Object.keys(rest).length > 0) out.derived = rest;
+        else delete out.derived;
+        return out;
+      });
+    expect(noBreaks(faulted.recent), "the window is whole").toEqual(noBreaks(pair.recent));
+    const sixthOf = (d: typeof pair) => d.recent?.find((e) => e.seq === r.sixth);
+    expect(sixthOf(pair)?.derived?.breaksOpened?.length, "premise: the pair names the break the over's sixth ball opened").toBeGreaterThan(0);
+    expect(sixthOf(faulted)?.derived?.breaksOpened, "the faulted read names none").toBeUndefined();
     expect(faulted.lastClosedOver, "and so is the crease band").toEqual(pair.lastClosedOver);
     ran.push("L4");
   });

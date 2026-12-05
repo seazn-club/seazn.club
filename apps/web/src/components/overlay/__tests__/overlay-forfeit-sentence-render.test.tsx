@@ -24,7 +24,9 @@ const render = (outcome: OverlayLiveData["outcome"]): string =>
       fixtureId="f1"
       initial={{ status: "forfeited", summary: { perSide: [] }, outcome, lastSeq: 2, venueTz: "UTC" } as unknown as OverlayLiveData}
       realtime={false}
-      sportKey="football"
+      // A sport still on the legacy bug (carrom): its result band names the side in full; the clock-and-goal and set sports (football ... volleyball) draw their own
+      // result cards (`designs/shared/scenes.test.tsx`) and the forfeit line (`clock-goal/__tests__/result-words.test.tsx`).
+      sportKey="carrom"
       sides={[
         { id: "home", name: "Milton Keynes Rovers" },
         { id: "away", name: "Northbridge Athletic" },

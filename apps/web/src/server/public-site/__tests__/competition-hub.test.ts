@@ -126,7 +126,7 @@ import { decidedOutcomeText } from "@/lib/scoring-vocab";
 import { roundRoleFor, roundRoleLabel } from "@/lib/round-role-label";
 import { t } from "@/lib/i18n-runtime";
 import { resolveSlotLabel, type SlotLabel as SlotLabelT } from "@/lib/slot-label";
-import { teamShortOf } from "@/lib/public-site";
+import { BOX_NAME_MAX_CHARS, teamShortOf } from "@/lib/public-site";
 import { courtSubLinesOracle, goldenMoments } from "@/lib/score/__tests__/_golden";
 import enPublic from "@/dictionaries/en/public.json";
 import esPublic from "@/dictionaries/es/public.json";
@@ -376,14 +376,15 @@ const F = (over: Partial<PublicFixture> & { id: string }): PublicFixture => ({
 });
 
 const SIDES = (a = "e1", b = "e2"): [SideT, SideT] => [
-  { entrantId: a, name: "Alpha", short: "ALP", colour: null, badgeUrl: null },
-  { entrantId: b, name: "Beta", short: "BET", colour: null, badgeUrl: null },
+  { masked: false, entrantId: a, name: "Alpha", short: "ALP", colour: null, badgeUrl: null },
+  { masked: false, entrantId: b, name: "Beta", short: "BET", colour: null, badgeUrl: null },
 ];
 
 describe("hubSides", () => {
   const ctx = {
     names: { e1: "Blue Blazers", e2: "Red Rockets" },
     kinds: { e1: "team", e2: "team" },
+    masked: { e1: false, e2: false },
     badges: { e1: "https://cdn/x.png", e2: null },
     colours: { e1: "#0044cc", e2: null },
     slot: (label: { key: string; params: Record<string, unknown> } | null) =>
@@ -398,8 +399,10 @@ describe("hubSides", () => {
       short: "BLU",
       colour: "#0044cc",
       badgeUrl: "https://cdn/x.png",
+      // R37: the masking DECISION for this side, read off the ctx's own `masked` map (never off the name's shape).
+      masked: false,
     });
-    expect(away).toMatchObject({ entrantId: "e2", name: "Red Rockets", colour: null });
+    expect(away).toMatchObject({ entrantId: "e2", name: "Red Rockets", colour: null, masked: false });
   });
 
   it("resolves the two shorts TOGETHER — a shared surname still yields two labels", () => {
@@ -446,11 +449,34 @@ describe("hubSides", () => {
   });
 
   // #987 review M7 — the team ladder through a REAL producer, not just the function: two seated clubs the team rule
-  // cannot tell apart. Expected codes worked by hand from the ladder's convention (the fourth letter differs).
-  it("two seated TEAMS sharing three letters (Harlow / Harrow) read two codes — HARL / HARR", () => {
+  // cannot tell apart. Expected codes worked by hand from the ladder's convention (the fourth letter differs). R51 (G2b):
+  // a name of at most BOX_NAME_MAX_CHARS is its OWN label, so Harlow / Harrow read HARLOW / HARROW; the ladder's codes
+  // are what a LONGER pair reads.
+  it("two seated TEAMS sharing three letters read two labels when they fit (Harlow / Harrow -> HARLOW / HARROW) and two codes when they do not (HARL / HARR)", () => {
     const clubs = { ...ctx, names: { e1: "Harlow", e2: "Harrow" } };
     const [home, away] = hubSides(F({ id: "f1" }), clubs);
-    expect([home.short, away.short]).toEqual(["HARL", "HARR"]);
+    expect([home.short, away.short]).toEqual(["HARLOW", "HARROW"]);
+    const long = { ...ctx, names: { e1: "Harlow Borough", e2: "Harrow Borough" } };
+    expect(Array.from("Harlow Borough").length, "premise: past BOX_NAME_MAX_CHARS").toBeGreaterThan(BOX_NAME_MAX_CHARS);
+    const [lh, la] = hubSides(F({ id: "f1" }), long);
+    expect([lh.short, la.short]).toEqual(["HARL", "HARR"]);
+  });
+
+  // G2b (R49): the hub passes the entrant's KIND as `pair` and the division's masking decision as `masked`, so a pair reads
+  // its partners' initials and a masked person the first name — through the real builder, one flag at a time.
+  it("a PAIR (kind 'pair') reads its initials, a MASKED person the first name — each flag read from the ctx, not the name", () => {
+    const pairs = {
+      ...ctx,
+      names: { e1: "Nadira Okonkwo / Priya Patel", e2: "Bela Rao / Dev Shah" },
+      kinds: { e1: "pair", e2: "pair" },
+    };
+    expect(hubSides(F({ id: "f1" }), pairs).map((s) => s.short)).toEqual(["O/P", "R/S"]);
+    const notPairs = { ...pairs, kinds: { e1: "individual", e2: "individual" } };
+    expect(hubSides(F({ id: "f1" }), notPairs).map((s) => s.short), "kind individual: the surname, a different answer").toEqual(["PATEL", "SHAH"]);
+    const youth = { ...ctx, names: { e1: "Alexandra K.", e2: "Bartholomew R." }, kinds: { e1: "individual", e2: "individual" }, masked: { e1: true, e2: true } };
+    expect(hubSides(F({ id: "f1" }), youth).map((s) => s.short)).toEqual(["ALE", "BAR"]);
+    const stored = { ...youth, masked: { e1: false, e2: false } };
+    expect(hubSides(F({ id: "f1" }), stored).map((s) => s.short), "the decision, never the string: not masked reads the last word").toEqual(["K.", "R."]);
   });
 
   // #987 review I1 — a placeholder seat never widens: two of them, or one facing a seated club it collides with, read
@@ -503,7 +529,7 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
 
   it("a TBD side has no score line even when the summary carries one for ''", () => {
     const sides: [SideT, SideT] = [
-      { entrantId: "", name: "TBD", short: "?", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "", name: "TBD", short: "?", colour: null, badgeUrl: null },
       SIDES()[1],
     ];
     const fixture = F({
@@ -3243,7 +3269,7 @@ describe("getPublicCompetitionHub — the ISR cache's key and tags", () => {
     // `qualification` and its rows no `qual`). v5 since per-stage format
     // lines (a v4 division has no `stageFormatLines`, and the page would show
     // no stage format for up to a revalidate window after a deploy).
-    expect(cacheCalls[0]!.keyParts).toEqual(["pub-hub-v5", "comp-1"]);
+    expect(cacheCalls[0]!.keyParts).toEqual(["pub-hub-v6", "comp-1"]);
     // Derived from the SAME tag helpers the writers use, so the two halves of
     // the invalidation story cannot drift: `fireDivisionRevalidate` fires
     // `divisionTag` and `competitionTag`, and both are declared here.

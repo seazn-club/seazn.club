@@ -1,0 +1,886 @@
+/* Groups 1-2 G4a — the clock-and-goal design (football, hockey, ice hockey), "score strip up" (mock v2 option A,
+   `~/seazn-artifacts/2026-11-29_overlay-group1-clock-goals_g1c29b07/v2.html`; layout reference only, the build uses the
+   house theme the cricket design set: Barlow Condensed, indigo #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede).
+
+   Canvas px (1920 × 1080). OWNER RULING 2026-12-04 (the compact scorebug, demo "one bar"; the reference is a beach-volleyball scorebug): ONE thin row - the kit
+   stripe, the name, the score in a dark cell, the other side, then the orange clock cell with the reading and the period on one line - and EVERY text in it
+   exactly 30 px (the names, the scores, the reading, the period), a name reading whole up to 12 characters (`bugLabelsOf`). The row is the smallest that holds a
+   30 px line with 4 px of ink above and below, in 700 and 800 (31), under a 3 px lime rule, a 2 px divider between the sides; the lockup strip under it is 38.
+   The size tokens are in `bug-scale.ts` (`shared/compact.ts`) and `bug-scale.test.ts` holds every declaration below to them. A digit's and a name's line is trimmed
+   (`calc(31px - 0.1em)`) so the ink sits in the row's middle. Colours: GOAL lime, caution orange #fb923c, yellow #facc15, green #22c55e, red #ef4444.
+
+   Animation is transforms and opacity only, and one class (`.cg-frozen`) stops every one for reduced motion — the same DOM. */
+
+.cg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f5f0e8;
+}
+.cg *,
+.cg *::before,
+.cg *::after {
+  box-sizing: border-box;
+}
+/* The countdown on a match screen is the one thing reduced motion does not freeze (cricket's own rule: its digits are a number the viewer
+   reads, frozen at 00:00:00-from-mount they would be WRONG), so its three animated classes stay out of this rule. */
+.cg-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly),
+.cg-frozen *::before,
+.cg-frozen *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* FIT (R23, G4b review I-G): a long name or tag grows its box, then its text shrinks to 75 %, then an ellipsis cuts. The mechanism is
+   cricket's - `cricket/fit.tsx` (`Fit`) writes `--cx-fit` on the element, `.cx-fit` in `cricket.css` is the one-line ellipsis box (both
+   sheets ride the same page, `core/design-sheets.ts`) - and this sheet scales its five fitted declarations through that variable: the break
+   card's names (one line and two), the title banner's name, the match tag and the forfeit line. `clock-goal-css.test.ts` reads each. */
+
+/* ---- the bug: flush left, top 36, a 3 px lime rule and ONE row of 31 --------------------------------------------------------- */
+/* The top row (G4b): the bug and, beside it, the match tag - in flow, so the tag starts where the bug's own width ends. */
+.cg-top {
+  position: absolute;
+  left: 0;
+  top: 36px;
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  max-width: calc(100% - 360px);
+  z-index: 3;
+}
+.cg-bug {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  width: max-content;
+  max-width: 100%;
+  padding-left: 0;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-top: 3px solid #9ae600;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.35));
+}
+.cg-side {
+  display: flex;
+  align-items: center;
+  height: 31px;
+  min-width: 0;
+}
+.cg-side + .cg-side {
+  border-left: 2px solid #3a2a6e;
+  padding-left: 0;
+}
+.cg-bar {
+  flex: none;
+  width: 6px;
+  height: 31px;
+  background: #b7aede;
+}
+/* The label is `bugLabelsOf`: the side's whole name up to 12 characters, else its code. The cell is as wide as its text, up to the cap that holds the 12 widest
+   capitals of the face (`bug-scale.test.ts`); it never ellipsises and never shrinks (the cut is a seatbelt for a label the model should not have handed over). */
+.cg-code {
+  flex: none;
+  max-width: 310px;
+  height: 31px;
+  padding: 0 12px 0 9px;
+  overflow: hidden;
+  text-overflow: clip;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* A digit's line is trimmed by 0.1 em (`digit-fit.test.ts`, `bug-scale.test.ts`). Its ink sits low in a line as tall as its cell (the face's baseline is 0.4 em under the
+   middle, its capitals 0.7 em tall), so the trim puts the ink's middle on the cell's, with the same room above and below. */
+.cg-score {
+  flex: none;
+  width: 38px;
+  height: 31px;
+  background: #150b36;
+  color: #f5f0e8;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  font-weight: 700;
+  text-align: center;
+}
+/* The 300 ms score tick: the cell that just changed flashes lime and settles (mock `scpop`). */
+.cg-score--pop {
+  background: #9ae600;
+  color: #150b36;
+  animation: cg-score-pop 300ms ease-out both;
+}
+@keyframes cg-score-pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ---- the clock cell: the reading with the period beside it, on ONE line at 30 px — or one interval word ----------------------- */
+/* Every word is 30 px (the owner's compact scorebug, 2026-12-04): the reading, the period, an interval, a shoot-out word, a status word, the result's tag. The cell is a
+   row, its two texts side by side, as tall as a side row.
+   I1 (G4a review): the cell is as wide as its text. es / fr / nl words run past the English ones, and a fixed cell WRAPPED them into a tall cell, spilling onto the video
+   and the lockup. It never wraps, and `clock-cell-fit.test.ts` measures every word the dictionaries can put here against this box with the face's own advances.
+   Before the start the scheduled time is the page's own string (an organiser's, in the reader's locale): the reading is bounded at the width the bug can spare and CUT
+   there at 30 px - never shrunk below it - and the real label of every locale is measured to fit well inside it.
+   I4: every size is at least TEXT_FLOOR_PX (30, D9) - `clock-goal-css.test.ts` holds each `.cg-` font-size to it. */
+/* The cell's texts are TOP-aligned, like every other cell of the row: each line is trimmed to `31px - 0.1em` so the ink sits in the row's middle when the line starts at
+   the row's top. Centred, the 28 px line would sit 1.5 px low (ink 6 px above, 3 below: seen in a browser), under the 4 px room the digits are given. */
+.cg-clock {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  width: max-content;
+  min-width: 0px;
+  height: 31px;
+  padding: 0 14px;
+  margin-left: 0;
+  white-space: nowrap;
+  background: #fb923c;
+  color: #150b36;
+}
+.cg-clock b {
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  font-weight: 700;
+}
+/* Before the start: the scheduled time beside NOT STARTED, the time cut at the width the bug can spare (30 px stays 30 px). An empty time (the page has no start
+   label) draws nothing, so its gap does not push NOT STARTED off the cell's middle. */
+.cg-clock--sched b {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: clip;
+}
+.cg-clock--sched b:empty {
+  display: none;
+}
+.cg-clock small {
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  letter-spacing: 3px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.cg-clock--word b {
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+/* An ended match's status word ("Awaiting decision"): the same 30 px, in the cell's one-word shape. */
+.cg-clock--status b {
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  letter-spacing: 3px;
+}
+
+/* ---- the title lockup (R10), attached under the bug ------------------------------------------------------------------ */
+.cg-lockup-slot {
+  z-index: 4;
+  justify-content: flex-start;
+  height: 38px;
+}
+/* Size and position are this design's; every COLOUR of the lockup (surface, top rule, label, name, monogram) is the core's, from the sport's own
+   --sport-* tokens (`app/globals.css` .ovl-lockup*), so a restyle of the core reaches this design too (`overlay-lockup-style.test.ts` reads what WINS). */
+.cg-lockup-slot .ovl-lockup {
+  height: 38px;
+  gap: 10px;
+  padding: 0 15px 0 41px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.cg-lockup-slot .ovl-lockup-label {
+  font-size: 20px;
+  letter-spacing: 3px;
+}
+.cg-lockup-slot .ovl-lockup-logo,
+.cg-lockup-slot .ovl-lockup-mono {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+}
+.cg-lockup-slot .ovl-lockup-mono {
+  font-size: 30px;
+  line-height: 32px;
+}
+.cg-lockup-slot .ovl-lockup-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  letter-spacing: 3px;
+}
+
+/* ---- the moment slabs: a coloured word block, the side and what happened, the event's own time ---------------------------- */
+/* The slot CLIPS: the slab slides out from under the bug's edge rather than appearing beside it. Below the lockup (108) + 6. */
+.cg-moment-slot {
+  position: absolute;
+  left: 0;
+  top: 114px;
+  width: 1344px;
+  height: 96px;
+  overflow: hidden;
+  z-index: 3;
+}
+.cg-slab {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  height: 96px;
+  padding-right: 39px;
+  background: rgba(21, 11, 54, 0.97);
+  filter: drop-shadow(0 9px 15px rgba(0, 0, 0, 0.35));
+  --cg-c: #9ae600;
+  --cg-ink: #150b36;
+  --cg-card: #9ae600;
+}
+.cg-slab--lime {
+  --cg-c: #9ae600;
+  --cg-ink: #150b36;
+}
+.cg-slab--orange {
+  --cg-c: #fb923c;
+  --cg-ink: #150b36;
+}
+.cg-slab--yellow {
+  --cg-c: #facc15;
+  --cg-ink: #150b36;
+  --cg-card: #facc15;
+}
+.cg-slab--green {
+  --cg-c: #22c55e;
+  --cg-ink: #052e16;
+  --cg-card: #22c55e;
+}
+.cg-slab--red {
+  --cg-c: #ef4444;
+  --cg-ink: #ffffff;
+  --cg-card: #ef4444;
+}
+.cg-slab-word {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 96px;
+  padding: 0 33px 0 48px;
+  background: var(--cg-c);
+  color: var(--cg-ink);
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cg-card-chip {
+  flex: none;
+  display: inline-block;
+  width: 33px;
+  height: 45px;
+  border-radius: 4.5px;
+  background: var(--cg-card);
+  box-shadow: 0 0 0 3px rgba(21, 11, 54, 0.35);
+}
+.cg-slab-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  max-width: 780px;
+  padding-left: 30px;
+}
+.cg-slab-side {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-slab-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 33px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-slab-time {
+  flex: none;
+  margin-left: 33px;
+  font-style: normal;
+  font-size: 51px;
+  line-height: 96px;
+  font-weight: 700;
+  color: #9ae600;
+  white-space: nowrap;
+}
+.cg-slab--in {
+  animation: cg-slab-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.cg-slab--hold {
+  transform: none;
+}
+.cg-slab--out {
+  animation: cg-slab-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes cg-slab-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes cg-slab-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* ---- the match tag (G4b; mock `.tag.mt.A`): beside the bug, clear of the core's watermark (top-right) ------------------------- */
+/* One 30 px line (the owner's compact scorebug, 2026-12-04), in a strip as tall as the bug's row (31) and level with it under the lime rule (3), so the tag
+   is no taller than the bug and never reaches the lockup under it. */
+.cg-mt {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 800px;
+  margin-top: 3px;
+  height: 31px;
+  padding: 0 18px 0 15px;
+  overflow: hidden;
+  background: rgba(21, 11, 54, 0.94);
+  border-left: 6px solid #fb923c;
+  color: #f5f0e8;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  font-weight: 700;
+  letter-spacing: 1px;
+  /* NOT upper-cased here. `matchTagLineOf` capitalises the label and the two NAMES one by one and leaves the connector in the
+     dictionary's case ("SEMI-FINAL · M. RAO v P. NAIR"), so upper-casing the whole line turned the "v" into "V". */
+  text-transform: none;
+  white-space: nowrap;
+}
+.cg-mt-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- the break card (G4b; mock `.bcard.A`): left 48 / top 132 / 1200 wide, a lime top rule ---------------------------------- */
+.cg-bc {
+  position: absolute;
+  left: 48px;
+  top: 132px;
+  width: 1200px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.cg-bc-head {
+  padding: 18px 42px 21px;
+  background: linear-gradient(#2c1a68, #241650);
+}
+.cg-bc-caption {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 9px;
+  font-size: 33px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+.cg-bc-next {
+  color: #b7aede;
+}
+.cg-bc-teams {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  margin: 0;
+  font-size: 60px;
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-bc-teams b {
+  flex: none;
+  font-weight: 800;
+  color: #9ae600;
+}
+.cg-bc-teams i {
+  flex: none;
+  font-style: normal;
+  color: #b7aede;
+}
+.cg-bc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(60px * var(--cx-fit, 1));
+}
+.cg-bc-teams--two .cg-bc-name {
+  font-size: calc(54px * var(--cx-fit, 1));
+}
+/* A long pair of names: one side per line, its score at the line's end (mock `.bcard.lx h3.two`). */
+.cg-bc-teams--two {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  font-size: 54px;
+  line-height: 60px;
+}
+.cg-bc-row {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  min-width: 0;
+}
+.cg-bc-row .cg-bc-name {
+  flex: 1 1 0;
+}
+.cg-bc-row b {
+  min-width: 66px;
+  text-align: right;
+}
+.cg-bc-cells {
+  display: grid;
+  border-top: 1.5px solid #3a2a6e;
+}
+.cg-bc-cell {
+  min-width: 0;
+  padding: 12px 18px 15px;
+  border-left: 1.5px solid #3a2a6e;
+}
+.cg-bc-cell:first-child {
+  border-left: 0;
+  padding-left: 42px;
+}
+.cg-bc-cell-label {
+  text-rendering: geometricPrecision;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-bc-cell-value {
+  text-rendering: geometricPrecision;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 54px;
+  line-height: 60px;
+  font-weight: 700;
+}
+.cg-bc-cell[data-cell="attempts"] .cg-bc-cell-value {
+  font-size: 42px;
+}
+.cg-bc--in {
+  animation: cg-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.cg-bc--hold {
+  transform: none;
+}
+.cg-bc--out {
+  animation: cg-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes cg-bc-in {
+  from {
+    transform: translateX(-1300px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes cg-bc-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-1300px);
+  }
+}
+
+/* ---- timers and the shoot-out tracker (G4b): stacked under the lockup and clear of the slab's slot (it ends at 210) ---------- */
+.cg-under {
+  position: absolute;
+  left: 0;
+  top: 222px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  z-index: 3;
+}
+/* The credited result's line (G4b review, owner call 4): a forfeit's, withdrawal's, retirement's or double walkover's SENTENCE, first in the
+   stack. The same pill as a timer (66 tall, a coloured edge: lavender, the result's own colour), one line that FITS (R23): `result-line.tsx`
+   draws it through cricket's `Fit`, so a long team name shrinks to 75 % and then takes the ellipsis. 40 px is the least a FIT text may be
+   declared at: 40 x 75 % is still the 30 px floor. */
+.cg-fo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 1200px;
+  height: 66px;
+  padding: 0 30px 0 36px;
+  background: rgba(21, 11, 54, 0.97);
+  border-left: 12px solid #b7aede;
+  color: #f5f0e8;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35));
+}
+.cg-fo-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(40px * var(--cx-fit, 1));
+  line-height: 66px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-tm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+}
+.cg-tm-pill {
+  --cg-tm-c: #fb923c;
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  height: 66px;
+  padding: 0 30px 0 48px;
+  background: rgba(21, 11, 54, 0.97);
+  border-left: 12px solid var(--cg-tm-c);
+  color: #f5f0e8;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35));
+  white-space: nowrap;
+}
+.cg-tm-pill--green {
+  --cg-tm-c: #22c55e;
+}
+.cg-tm-pill--yellow {
+  --cg-tm-c: #facc15;
+}
+.cg-tm-pill--red {
+  --cg-tm-c: #ef4444;
+}
+.cg-tm-pill--pp {
+  --cg-tm-c: #9ae600;
+}
+.cg-tm-side {
+  font-size: 39px;
+  line-height: 66px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-tm-label {
+  font-size: 45px;
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-tm-strength,
+.cg-tm-time {
+  font-size: 45px;
+  line-height: 66px;
+  font-weight: 700;
+  color: #9ae600;
+}
+.cg-tk {
+  min-width: 780px;
+  padding: 12px 36px 15px 48px;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 15px rgba(0, 0, 0, 0.35));
+}
+.cg-tk-title {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  font-size: 30px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-tk-sd {
+  padding: 0 12px;
+  font-weight: 800;
+  background: #fb923c;
+  color: #150b36;
+}
+.cg-tk-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 63px;
+}
+.cg-tk-label {
+  flex: none;
+  min-width: 150px;
+  font-size: 42px;
+  line-height: 63px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-tk-dots {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cg-tk-dot {
+  flex: none;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  border: 3px solid #b7aede;
+  background: transparent;
+}
+.cg-tk-dot--scored {
+  border-color: #9ae600;
+  background: #9ae600;
+}
+.cg-tk-dot--missed {
+  border-color: #ef4444;
+  background: #ef4444;
+}
+.cg-tk-dot--sd {
+  outline: 3px solid #fb923c;
+  outline-offset: 3px;
+}
+.cg-tk-tally {
+  flex: none;
+  min-width: 48px;
+  font-size: 54px;
+  line-height: 63px;
+  font-weight: 800;
+  text-align: right;
+}
+.cg-tk-kick {
+  flex: none;
+  font-size: 30px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.cg-tk-foot {
+  display: flex;
+  align-items: center;
+  gap: 33px;
+  margin-top: 6px;
+  font-size: 33px;
+  line-height: 39px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.cg-tk-next {
+  color: #fb923c;
+}
+.cg-tk-last {
+  color: #b7aede;
+  /* The foot upper-cases its NEXT line by CSS. This line is built with the taker and keeper upper-cased in `tracker.tsx` and the connector
+     in the dictionary's case ("L. OKORO v R. OKAFOR"), so the foot's rule stops here. */
+  text-transform: none;
+}
+
+/* ---- the title banner (G4b; mock `.ttl`): the title sponsor at a MAJOR break - content-sized up to 1440, the caption names the tier
+        and the break --------------------------------------------------------------------------------------------------------- */
+.cg-tb {
+  position: absolute;
+  left: 48px;
+  top: 132px;
+  width: max-content;
+  max-width: 1440px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.96);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.cg-tb-card {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  padding: 24px 42px;
+}
+.cg-tb-logo,
+.cg-tb-mono {
+  flex: none;
+  width: 156px;
+  height: 156px;
+  border-radius: 15px;
+  object-fit: contain;
+}
+.cg-tb-mono {
+  display: grid;
+  place-items: center;
+  font-size: 108px;
+  line-height: 156px;
+  font-weight: 800;
+  background: #9ae600;
+  color: #150b36;
+}
+.cg-tb-text {
+  min-width: 0;
+}
+.cg-tb-caption {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 4.5px;
+  font-weight: 700;
+  color: #9ae600;
+  text-transform: uppercase;
+}
+.cg-tb-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(96px * var(--cx-fit, 1));
+  line-height: 102px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+}
+.cg-tb-link {
+  display: block;
+  margin-top: 6px;
+  font-size: 39px;
+  line-height: 45px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.cg-tb--in {
+  animation: cg-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.cg-tb--out {
+  animation: cg-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+
+/* ---- the core's banner card in this design's 1200 x 142 banner slot (groups 1-2 G4b; spec R4 S7; review I-B) -----------------------
+   TWO places draw the core card (`SponsorCardView`, style `banner`) in the banner slot this design declares: the CORE's scene carousel
+   (Starting soon, Reconnecting: the slot is the core's, placed after this root, so the sibling selector reaches it) and THIS design's
+   own break sponsor (a gold-tier card, or a title sponsor at a minor break: `.cg-bslot` inside the root). The core's banner style is a
+   column panel sized for a tall slot (~455 px stack), so in both it clipped to its plate: the card takes the gold banner's one-row
+   arrangement instead - the plate, then the name over the link, the rail on its leading edge: 10 + 112 + 10 = 132 tall, the name on
+   one line with an ellipsis. Cricket's own sheet does the same in its 142-tall slot (`cricket.css`, "the core's scene carousel").
+   `sponsor-card.test.tsx` reads the carousel's cascade for every design; `break-slot.test.tsx` reads the break slot's. The lower third
+   and the chip are the core's own arrangement in their slots (115.6 in 120, 88.4 in 96: measured in `sponsor-card.test.tsx`). */
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"],
+.cg .cg-bslot .ovl-sponsor-card[data-style="banner"] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 10px 32px 10px 40px;
+  text-align: left;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"]::before,
+.cg .cg-bslot .ovl-sponsor-card[data-style="banner"]::before {
+  right: auto;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.cg .cg-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.cg .cg-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.cg .cg-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  font-size: 64px;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text,
+.cg .cg-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  width: auto;
+  gap: 2px;
+}
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name,
+.cg .cg-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+/* THE ENTRY. The core's fold-in slides the card in from under the slot's left edge, so its RIGHT end leads, and this card fills the slot
+   with its plate and name at the LEFT: every instant of that slide before the plate arrives paints an empty dark bar. The card enters as
+   one piece instead (the plate, the initial and the name rise and fade together); the slot still clips. */
+.cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+.cg .cg-bslot .ovl-sponsor-card--in[data-style="banner"] {
+  animation: cg-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+@keyframes cg-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cg ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+  .cg .cg-bslot .ovl-sponsor-card--in[data-style="banner"] {
+    animation: none;
+  }
+}

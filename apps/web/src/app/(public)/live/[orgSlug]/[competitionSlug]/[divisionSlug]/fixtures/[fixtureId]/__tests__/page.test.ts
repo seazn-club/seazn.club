@@ -189,8 +189,8 @@ function cricketDocFor(status: "in_play" | "decided"): MatchCentreDocT {
       live: status === "in_play",
       status,
       sides: [
-        { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
-        { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
+        { masked: false, entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
+        { masked: false, entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
       ],
       scoreLines: status === "decided" ? ["245/6", "180"] : ["156/4", null],
       subLines: [null, null],
@@ -230,7 +230,7 @@ function cricketDocFor(status: "in_play" | "decided"): MatchCentreDocT {
               {
                 role: "batter",
                 person: { personId: "p1", name: "A. Batter", masked: false },
-                side: { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
+                side: { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null, masked: false },
                 line: "82 (54)",
                 detail: null,
                 innings: 1,

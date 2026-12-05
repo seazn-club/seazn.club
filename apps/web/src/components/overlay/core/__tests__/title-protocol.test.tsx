@@ -39,7 +39,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "../../../..");
 const T0 = Date.parse("2026-11-30T12:00:00.000Z");
 const TICK_MS = 1_000;
-const SPORT = "badminton";
+const SPORT = "carrom"; // a sport still on the legacy bug and outside CLOCK_SPORT_KEYS (the sports that left it draw their own header)
 
 type Act = { at: number; channel?: keyof ChannelEvents; health: HealthEvent["kind"][] };
 const HALF = 500;

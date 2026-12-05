@@ -6,6 +6,9 @@
 //
 // The order is the stage's contract:
 //   1. score moments, behind the mount's tip;
+//   1a. groups 1-2 (G3): MATCH WON (only for a design that lists `"matchWon"` in `outcomeMoments`, C14) and the break cards
+//      (only the kinds the design's `breakCards` names), both behind the mount's tip — a sport's decision and its breaks,
+//      ahead of the over card and the sponsors a break also raises;
 //   2. the end-of-over card, newer than the mount's closed over, so OUT precedes the over card;
 //   2a. cricket's innings card (behind the mount's tip) and batter card (past the mount's crease) — per-sport overlay T5;
 //   3. the toss, only while no match card is up (the card owns the warming openers);
@@ -25,7 +28,7 @@
 //   - `nextFaces`: the last good data per source, so an item kept across a fallback is still DRAWN from what it was
 //     drawn from, never from the read that fell back.
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
-import type { OnAirItem } from "@/components/overlay/designs/types";
+import type { OnAirItem, OutcomeMoment } from "@/components/overlay/designs/types";
 import { momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "@/lib/overlay-moments";
 import {
   closedOverBaselineOf,
@@ -34,7 +37,10 @@ import {
   lowerClosedOverBaseline,
   type ClosedOverBaseline,
 } from "@/lib/overlay-end-of-over";
+import { breakCardMoment } from "@/lib/overlay-break-card";
+import { matchWonMoment, type DecisionFacts } from "@/lib/overlay-match-won";
 import { tossMoment } from "@/lib/overlay-openers";
+import { TOSS_ABSENT, overlayTossOf, tossPositionOf, tossSourceOf } from "@/lib/overlay-toss";
 import {
   batterCardBaselineOf,
   batterCardMoment,
@@ -55,9 +61,9 @@ export const OVERLAY_SOURCES = ["fold", "window", "cricket", "plan"] as const sa
 const _ALL_SOURCES_LISTED: Exclude<OverlaySource, (typeof OVERLAY_SOURCES)[number]> extends never ? true : never = true;
 void _ALL_SOURCES_LISTED;
 
-/** The toss's position when the cricket source is KNOWN and carries no toss (it was never taken, or it was undone): below
- *  the toss card's own seq (0), so a toss that aired is forgotten and a re-recorded one airs once (rule 8). */
-export const TOSS_ABSENT = -1;
+/** The toss's position when its source is KNOWN and carries no toss (rule 8). Declared in `overlay-toss.ts` (the position
+ *  reader there needs it); re-exported so every importer of the incoming module keeps its import. */
+export { TOSS_ABSENT };
 
 /** What one presented read proves (R40 rules 2–4). */
 export type MomentRead = {
@@ -102,9 +108,11 @@ export const POSITION_OF: { readonly [P in PositionProducer]: PositionArm } = {
     // innings' floor (pre-match, or a named break), so an undo back past an innings' first ball proves its cards undone.
     of: (d, sportKey) => batterCardPosition(d.cricketLive) ?? nextInningsFloor(d, sportKey),
   },
+  // Groups 1-2 (G1, P21/P26): the toss is generic. Its source is where the SPORT's wire toss is produced (cricket's bundle,
+  // tennis's and carrom's the fold), its position `0` while one stands and `TOSS_ABSENT` once the source knows there is none.
   toss: {
-    sourceOf: () => "cricket",
-    of: (d) => (d.cricketToss ? 0 : TOSS_ABSENT),
+    sourceOf: (_d, sportKey) => tossSourceOf(sportKey),
+    of: (d, sportKey) => tossPositionOf(sportKey, overlayTossOf(d)),
   },
 };
 
@@ -243,6 +251,8 @@ export function onAirKindOf(m: OverlayMoment): OnAirItem["kind"] {
       return "innings-card";
     case "batterCard":
       return "batter-card";
+    case "breakCard":
+      return "break-card";
     default:
       return "moment";
   }
@@ -252,7 +262,8 @@ export interface StageIncomingInput {
   sportKey: string;
   recent: Parameters<typeof momentsFor>[1] | undefined;
   lastClosedOver: OverlayLiveData["lastClosedOver"];
-  cricketToss: TossArgs["toss"];
+  /** The wire's toss for the page's sport (`overlayTossOf(data)`): cricket's, carrom's or tennis's. */
+  toss: TossArgs["toss"];
   scoringStarted: boolean;
   sponsorPlan: Parameters<typeof sponsorMoments>[0];
   /** The highest ledger seq the page mounted with: nothing at or below it airs (a sponsor card: `sponsorAfterMount`). */
@@ -274,6 +285,16 @@ export interface StageIncomingInput {
   overCard: { holdMs: number; beats: 1 | 2 };
   /** The kinds the design draws (`SportDesign.draws`): nothing else is staged (N6). */
   draws: readonly OnAirItem["kind"][];
+  /** Groups 1-2 (G3): the engine break kinds the design airs a card for (`SportDesign.breakCards`). `[]` stages no break card. */
+  breakCards: readonly string[];
+  /** Groups 1-2 (G3, C14): the outcome producers the design lets the core stage (`SportDesign.outcomeMoments`). MATCH WON is
+   *  staged only when this lists `"matchWon"`, so it airs on neither the legacy bug nor cricket, and group 3 opts in itself. */
+  outcomeMoments: readonly OutcomeMoment[];
+  /** Groups 1-2 (G3): the PRESENTED snapshot's decision (`outcome`, `decidedSeq`, `decidedType`) — MATCH WON's input. Each
+   *  field may be ABSENT on an unfolded frame. */
+  decision: DecisionFacts;
+  /** Groups 1-2 (G3, C9): a side has departed (`OverlaySideInput.departed`): MATCH WON airs nothing. */
+  departed: boolean;
   /** What this snapshot proves (`stageRead`). A read whose plan is unknown stages no sponsor (rule 3). */
   read: MomentRead;
   msg: Parameters<typeof momentsFor>[3];
@@ -290,6 +311,13 @@ const EMPTY_MOMENTS: readonly OverlayMoment[] = [];
 export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
   if (i.awaitingDelay) return EMPTY_MOMENTS;
   const moments = momentsFor(i.sportKey, i.recent ?? [], i.momentBaseline, i.msg, i.sideShorts);
+  // Groups 1-2 (G3): the two producers read the mount's tip, `StageBaselines.moment` (the row's `last_seq`, which no fold,
+  // window or cricket fallback touches — guard v3 rule 7), and carry no baseline of their own. MATCH WON is gated by the
+  // design here (C14), so a design that does not list it never reaches the producer.
+  const matchWon = i.outcomeMoments.includes("matchWon")
+    ? matchWonMoment({ live: i.decision, baselineSeq: i.momentBaseline, departed: i.departed, msg: i.msg })
+    : null;
+  const breakCards = breakCardMoment({ recent: i.recent, baselineSeq: i.momentBaseline, breakCards: i.breakCards, msg: i.msg });
   const eoo =
     i.closedOverBaseline === null
       ? null
@@ -305,13 +333,13 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
     i.batterBaseline === null ? null : batterCardMoment({ live: i.cricketLive, baseline: i.batterBaseline, msg: i.msg });
   const toss = i.showMatchCard
     ? null
-    : tossMoment({ toss: i.cricketToss, sideNames: i.sideNames, scoringStarted: i.scoringStarted, msg: i.msg });
+    : tossMoment({ toss: i.toss, sideNames: i.sideNames, scoringStarted: i.scoringStarted, msg: i.msg });
   // Rule 3 (round 12): a sponsor ENTERS only from a read whose plan is known. A fold fallback makes the plan unknown
   // while the loader may still answer one, and a card staged from it would be drawn from `faces.plan`, which lacks it.
   const cards = i.read.known.plan
     ? sponsorMoments(i.sponsorPlan).filter((m) => sponsorAfterMount(m, i.momentBaseline, i.sponsorsAtMount))
     : EMPTY_MOMENTS;
-  const all = [...moments, ...(eoo ?? []), ...(innings ? [innings] : []), ...(batter ? [batter] : []), ...(toss ? [toss] : []), ...cards];
+  const all = [...moments, ...(matchWon ? [matchWon] : []), ...breakCards, ...(eoo ?? []), ...(innings ? [innings] : []), ...(batter ? [batter] : []), ...(toss ? [toss] : []), ...cards];
   return all.filter((m) => i.draws.includes(onAirKindOf(m)));
 }
 

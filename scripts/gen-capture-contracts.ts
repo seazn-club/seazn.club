@@ -325,12 +325,12 @@ const contracts: Contract[] = [
         description: "200: the match's Remote scoring link (§6.3.5, W27). The bare shape, never an {ok, data} envelope (§4).",
         props: {
           url: "The scoring pad's address: the server's https origin, /score/, and the link's secret (dl_ and 43 base64url characters). It is a credential: open it, show it as a QR, never log it.",
-          label: "The match the link scores, \"{side A} v {side B}\" or \"Match {n}\" (court stream §5.6). On a court code it is the court's next called match not yet started, streamed or not (O10), so it may differ from the beat's `label` and `next`; the phone shows it on the panel. A phone drops an answer when its held sid, waiting label or `next` changed between the request and the answer.",
+          label: "The match the link scores, \"{side A} v {side B}\" or \"Match {n}\" (court stream §5.6). On a court code it is the match in play on the court first (several in play: the oldest kick-off, then the lower match id), else the next called match not yet started (the first unstarted match in queue order: a match with both entrants known ahead of one with a TBD slot, then a held call first), else none (409 no_match); only a match that holds the court counts, so one a running video outlived its slot or archive for is nobody's scoring match; streamed or not (O10, amended 2026-12-01), so it may differ from the beat's `label` and `next`; the phone shows it on the panel. A phone drops an answer when its held sid, waiting label or `next` changed between the request and the answer.",
         },
       },
       refusal: {
         twin: CaptureRefusal,
-        description: "Every refusal: `code` is the machine word the phone keys its copy on; `message` is a developer string, never shown (§4). 409 replaced (not the slot's current phone), 409 match_finished (the match is finalized or cancelled), 409 no_match (a court code with no match queued on the court), 402 not_entitled (the plan has no scoring links), 503 unavailable, 401 code_ended, 404 not_a_stream_code; 422 invalid and 429 rate_limited (with Retry-After) (§6.3.5, W27).",
+        description: "Every refusal: `code` is the machine word the phone keys its copy on; `message` is a developer string, never shown (§4). 409 replaced (not the slot's current phone), 409 match_finished (a fixture code whose match is finalized or cancelled), 409 no_match (a court code with no match in play and none upcoming on the court, or whose match finished between the read and the lock), 402 not_entitled (the plan has no scoring links), 503 unavailable, 401 code_ended, 404 not_a_stream_code; 422 invalid and 429 rate_limited (with Retry-After) (§6.3.5, W27).",
         props: REFUSAL,
       },
     },

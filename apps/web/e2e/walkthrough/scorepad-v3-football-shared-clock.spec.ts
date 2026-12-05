@@ -189,7 +189,7 @@ async function openOverlay(browser: Browser, fixtureId: string, skewMs = 0): Pro
     const skew = (await viewer.evaluate(() => Date.now())) - Date.now();
     expect(skew, "page.clock moved the overlay's Date").toBeGreaterThan(skewMs - 10_000);
   }
-  return { ctx, clock: viewer.locator(".ovl-bug-clock") };
+  return { ctx, clock: viewer.locator('[data-testid="cg-clock-reading"]') };
 }
 
 /** A screen and the overlay, read together, as seconds. */

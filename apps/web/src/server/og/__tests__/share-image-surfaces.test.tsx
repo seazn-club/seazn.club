@@ -132,8 +132,8 @@ const fixtureData = () => ({
       live: false,
       status: "decided",
       sides: [
-        { entrantId: "SBB", name: "Southend Blue Blazers", short: "SBB", colour: null, badgeUrl: null },
-        { entrantId: "SQ", name: "Southend Queens", short: "SQ", colour: null, badgeUrl: null },
+        { entrantId: "SBB", name: "Southend Blue Blazers", short: "SBB", colour: null, badgeUrl: null, masked: false },
+        { entrantId: "SQ", name: "Southend Queens", short: "SQ", colour: null, badgeUrl: null, masked: false },
       ],
       scoreLines: ["83/6", "71/7"],
       subLines: ["8.0 ov", "8.0 ov"],

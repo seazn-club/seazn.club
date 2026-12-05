@@ -167,8 +167,16 @@ describe("loadOverlayLiveData", () => {
     row.mockResolvedValue(ROW(2));
     withLedger("football", [["core.start", {}], ["football.goal", { by: "E-home" }]]);
     const out = await loadOverlayLiveData(FX);
+    // `derived.breaksOpened` is the engine's own `opensAt` answer for the goal (football opens `after_goal`): the replay
+    // runs for every window event, named or not, and names nobody.
     expect(out.recent).toEqual([
-      { seq: 2, type: "football.goal", at: AT, payload: { side: 0, ownGoal: false, penalty: false } },
+      {
+        seq: 2,
+        type: "football.goal",
+        at: AT,
+        payload: { side: 0, ownGoal: false, penalty: false },
+        derived: { breaksOpened: [expect.objectContaining({ kind: "after_goal" })] },
+      },
     ]);
     expect(askedForPeople()).toBe(false);
   });

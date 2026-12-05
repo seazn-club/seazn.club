@@ -61,7 +61,7 @@ function lineAfter(sportKey: string, stream: ReadonlyArray<{ type: string; paylo
     folded ? overlayCricketBundleIds({ sportKey, module: sportModule, cfg, lineups }, folded.active) : { live: null, toss: null, lastClosedOver: null, scoringStarted: false, highlights: null, inningsBreak: null },
     () => undefined,
   );
-  const data = projectOverlayLiveData({
+  const data = projectOverlayLiveData({ sportKey: null,
     row: { status: "scheduled", summary: null, outcome: null, last_seq: folded?.lastSeq ?? null },
     folded,
     venueTz: "UTC",

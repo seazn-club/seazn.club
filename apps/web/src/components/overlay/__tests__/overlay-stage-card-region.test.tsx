@@ -31,7 +31,7 @@ const render = (design: "shipped" | "full") => {
       fixtureId="f1"
       initial={{ status: "scheduled", summary: null, outcome: null, lastSeq: null, venueTz: "UTC" }}
       realtime={false}
-      sportKey="badminton"
+      sportKey="carrom"
       sides={[
         { id: "home", name: "Milton Keynes Rovers" },
         { id: "away", name: "Northbridge Athletic" },

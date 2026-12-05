@@ -232,8 +232,8 @@ describe("I4: an odd league's sit-out team keeps its Teams calendar link through
           m(`O${r}-${k}`, done ? "completed" : "upcoming", new Date(NOW + (r - 21) * DAY).toISOString(), "odd", {
             roundNo: r,
             header: { sides: [
-              { entrantId: a, name: a, short: a, colour: null, badgeUrl: null },
-              { entrantId: b, name: b, short: b, colour: null, badgeUrl: null },
+              { entrantId: a, name: a, short: a, colour: null, badgeUrl: null, masked: false },
+              { entrantId: b, name: b, short: b, colour: null, badgeUrl: null, masked: false },
             ] } as never,
           }),
         );
@@ -269,8 +269,8 @@ describe("I4: an odd league's sit-out team keeps its Teams calendar link through
     const tbd = m("TBD-1", "upcoming", null, "odd", {
       roundNo: 3,
       header: { sides: [
-        { entrantId: "t98", name: "t98", short: "t98", colour: null, badgeUrl: null },
-        { entrantId: "t99", name: "t99", short: "t99", colour: null, badgeUrl: null },
+        { entrantId: "t98", name: "t98", short: "t98", colour: null, badgeUrl: null, masked: false },
+        { entrantId: "t99", name: "t99", short: "t99", colour: null, badgeUrl: null, masked: false },
       ] } as never,
     });
     const undated = {

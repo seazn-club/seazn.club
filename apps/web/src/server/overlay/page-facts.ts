@@ -13,7 +13,8 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import { disambiguatedShorts, isoDateTime } from "@/lib/public-site";
-import type { OverlaySideInput } from "@/lib/overlay-model";
+import { overlaySideKindOf, type OverlaySideInput } from "@/lib/overlay-model";
+import { isEntrantNameMasked } from "@/lib/name-display";
 import { getPublicFixture, maskPublicEntrantNames, publicFixtureSlugs } from "@/server/public-site/data";
 import { venueTzForDivision } from "@/server/venue-tz";
 
@@ -34,11 +35,13 @@ export async function publicOverlayPageFacts(fixtureId: string): Promise<Overlay
   if (!slugs) return null;
   const data = await getPublicFixture(slugs.orgSlug, slugs.compSlug, slugs.divSlug, fixtureId);
   if (!data) return null;
-  const { org, competition, division, fixture, entrantNames, realtime, venueTz, matchCentre, stageName } = data;
+  const { org, competition, division, fixture, entrantNames, entrantKinds, realtime, venueTz, matchCentre, stageName } = data;
   const mcSides = matchCentre.header.sides;
   // W3 T15 review I4: the side's departure, as the match centre read it, when the seat is hers.
   const departedOf = (seat: 0 | 1, id: string | null) =>
     id !== null && mcSides[seat].entrantId === id && mcSides[seat].departed !== undefined ? { departed: mcSides[seat].departed } : {};
+  // G4a (R37): the entrant's kind, from the SAME read that names it (`public_entrants_v.kind`); a seat with no entrant has none.
+  const kindOf = (id: string | null) => (id !== null && entrantKinds[id] !== undefined ? { kind: overlaySideKindOf(entrantKinds[id]!) } : {});
   return {
     org,
     competition,
@@ -50,6 +53,9 @@ export async function publicOverlayPageFacts(fixtureId: string): Promise<Overlay
         name: fixture.home_entrant_id ? (entrantNames[fixture.home_entrant_id] ?? mcSides[0].name) : "—",
         short: mcSides[0].short,
         colour: mcSides[0].colour,
+        // R37: the match centre's own decision for this seat (`Side.masked`, set from `isEntrantNameMasked`).
+        masked: mcSides[0].masked,
+        ...kindOf(fixture.home_entrant_id),
         ...departedOf(0, fixture.home_entrant_id),
       },
       {
@@ -57,6 +63,8 @@ export async function publicOverlayPageFacts(fixtureId: string): Promise<Overlay
         name: fixture.away_entrant_id ? (entrantNames[fixture.away_entrant_id] ?? mcSides[1].name) : "—",
         short: mcSides[1].short,
         colour: mcSides[1].colour,
+        masked: mcSides[1].masked,
+        ...kindOf(fixture.away_entrant_id),
         ...departedOf(1, fixture.away_entrant_id),
       },
     ],
@@ -128,6 +136,10 @@ export async function relayOverlayPageFacts(fixtureId: string): Promise<OverlayP
     player_name_display: row.player_name_display,
   });
   const byId = new Map(masked.map((r) => [r.id, r]));
+  // R37: the decision, from the SAME predicate `maskPublicEntrantNames` made the name with — the row's own `opted_out`
+  // and the division's policy columns read above, never the name's shape. A placeholder seat ("—", "?") is never masked.
+  const maskedOf = (r: (typeof masked)[number] | undefined): boolean =>
+    r !== undefined && isEntrantNameMasked({ kind: r.kind, optedOut: r.opted_out }, row.player_name_display, row.youth ?? false);
   const pre = (entrantId: string | null, seat: "home" | "away") => {
     const r = entrantId === null ? undefined : byId.get(entrantId);
     // A seat with no entrant (bye / TBD) reads "—", as on the public door; an entrant the read cannot find is "?",
@@ -140,9 +152,14 @@ export async function relayOverlayPageFacts(fixtureId: string): Promise<OverlayP
       id: entrantId ?? seat,
       name,
       isPerson: r !== undefined && r.kind !== "team",
+      // R37 (G4a): the same row's kind, for the card's side names (a team in full, a person or pair initial + surname).
+      kind: r === undefined ? undefined : overlaySideKindOf(r.kind),
+      // R49: a pair reads its partners' initials, never a name label (`ShortSide.pair`).
+      pair: r !== undefined && r.kind === "pair",
       seated: r !== undefined,
       colour: colors?.home_primary ?? null,
       departed: departureOf(r?.status),
+      masked: maskedOf(r),
     };
   };
   const home = pre(row.home_entrant_id, "home");
@@ -159,8 +176,8 @@ export async function relayOverlayPageFacts(fixtureId: string): Promise<OverlayP
       scheduled_at: isoDateTime(row.scheduled_at),
     },
     sides: [
-      { id: home.id, name: home.name, short: homeShort, colour: home.colour, ...(home.departed ? { departed: home.departed } : {}) },
-      { id: away.id, name: away.name, short: awayShort, colour: away.colour, ...(away.departed ? { departed: away.departed } : {}) },
+      { id: home.id, name: home.name, short: homeShort, colour: home.colour, masked: home.masked, ...(home.kind ? { kind: home.kind } : {}), ...(home.departed ? { departed: home.departed } : {}) },
+      { id: away.id, name: away.name, short: awayShort, colour: away.colour, masked: away.masked, ...(away.kind ? { kind: away.kind } : {}), ...(away.departed ? { departed: away.departed } : {}) },
     ],
     realtime: row.realtime === true,
     venueTz: await venueTzForDivision(row.division_id),

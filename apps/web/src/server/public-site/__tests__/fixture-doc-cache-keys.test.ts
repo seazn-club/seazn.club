@@ -36,6 +36,8 @@
 //     → `["pub-fixture-v10", id]` (YouTube Connect made-for-kids follow-up, 2026-10-29): each
 //     part gained `madeForKids`; a `-v9` part has none, and the page treats a part with no flag as
 //     made-for-kids (fails closed, a link instead of a player) for a whole REVALIDATE_FAST window.
+//     → Redis `pub:v1:fixture:v4:{id}`, Next `["pub-fixture-v11", id]` (per-sport overlay groups 1-2 G2, 2026-12-02): every
+//     `Side` gained `masked` (R37); a `-v10` / `v3` entry has none, which the public overlay door would read as unmasked.
 //
 // The Redis READER's key is pinned here as a literal — the same literal the
 // invalidator suites (`hub-cache-invalidation`, `score-revalidate-in-request`,
@@ -87,16 +89,16 @@ beforeEach(() => {
 });
 
 describe("the public fixture document's cache names (v3/v4, W2b T13 M-1)", () => {
-  it("publicFixture reads Redis under pub:v1:fixture:v3:{id}, never a pre-W2b name", async () => {
+  it("publicFixture reads Redis under pub:v1:fixture:v4:{id}, never a pre-W2b name", async () => {
     await expect(publicFixture(FIXTURE_ID)).resolves.toEqual({ cached: true });
-    expect(probe.gets).toEqual([`pub:v1:fixture:v3:${FIXTURE_ID}`]);
+    expect(probe.gets).toEqual([`pub:v1:fixture:v4:${FIXTURE_ID}`]);
     for (const old of [`pub:v1:fixture:${FIXTURE_ID}`, `pub:v1:fixture:v2:${FIXTURE_ID}`]) expect(probe.gets).not.toContain(old);
   });
 
-  it("getPublicFixture caches the page's document under [pub-fixture-v10, id]", async () => {
+  it("getPublicFixture caches the page's document under [pub-fixture-v11, id]", async () => {
     const out = await getPublicFixture("org", "comp", "div", FIXTURE_ID);
     expect(out?.fixture).toEqual({ id: FIXTURE_ID });
     const fixtureEntries = probe.keyParts.filter((parts) => parts[0]?.startsWith("pub-fixture"));
-    expect(fixtureEntries).toEqual([["pub-fixture-v10", FIXTURE_ID]]);
+    expect(fixtureEntries).toEqual([["pub-fixture-v11", FIXTURE_ID]]);
   });
 });

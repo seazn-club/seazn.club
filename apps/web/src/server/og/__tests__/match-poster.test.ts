@@ -3,12 +3,14 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   MatchPoster,
   matchPosterModel,
+  shortFontSize,
   posterFonts,
   POSTER_FONT_HEADING,
   POSTER_FONT_BODY,
   type MatchPosterInput,
 } from "@/server/og/match-poster";
 import { monogramInk, autoColour } from "@/components/ui/entity-logo";
+import { BADGE_MAX_CHARS, BOX_NAME_MAX_CHARS } from "@/lib/public-site";
 import type { MatchCentreDocT, SideT } from "@/server/public-site/match-centre-schema";
 
 // The PURE half of the match poster (mirrors og/model.test and post-card.test):
@@ -43,6 +45,7 @@ const side = (over: Partial<SideT> = {}): SideT => ({
   short: "SBB",
   colour: null,
   badgeUrl: null,
+  masked: false,
   ...over,
 });
 
@@ -599,5 +602,65 @@ describe("matchPosterModel - a grand-final reset nobody owes yet (I1b)", () => {
       checked++;
     }
     expect(checked, "anti-vacuity: both sizes").toBe(2);
+  });
+});
+
+// G2b (R51): the tile reads the side's LABEL, which may now be the name itself up to BOX_NAME_MAX_CHARS code points — twice the
+// width of the four-letter code the tile was sized for (`shortFs` 104 on a 400 px tile, 50 on a 180 px one). Satori does not
+// measure, so the type scales with the label's length, never with a measurement: a label is then never wider than today's
+// widest code at today's size, which the tile already holds. The expected sizes come from the ruling's formula
+// (`shortFs × min(1, BADGE_MAX_CHARS / codePoints)`), over the real SCALE sizes read off the drawn tree.
+
+/** The font size of the text div whose only child is `text`, in the tree satori would be handed (function components invoked). */
+function fontSizesOf(node: unknown, text: string): number[] {
+  if (Array.isArray(node)) return node.flatMap((n) => fontSizesOf(n, text));
+  if (node === null || typeof node !== "object") return [];
+  const el = node as { type?: unknown; props?: Record<string, unknown> };
+  const props = el.props ?? {};
+  if (typeof el.type === "function") return fontSizesOf((el.type as (p: Record<string, unknown>) => unknown)(props), text);
+  const style = props.style as { fontSize?: unknown } | undefined;
+  const here = props.children === text && typeof style?.fontSize === "number" ? [style.fontSize] : [];
+  return [...here, ...fontSizesOf(props.children, text)];
+}
+
+describe("the poster tile's label type scales with the label's length (R51)", () => {
+  // The two real sizes, read from the drawn tree: a BADGE_MAX_CHARS code is drawn at `shortFs`, so its size IS `shortFs`.
+  const code = "A".repeat(BADGE_MAX_CHARS);
+  const sizes = (size: "og" | "poster") => {
+    const m = matchPosterModel(input({ header: header({ sides: [side({ entrantId: "h", short: code }), side({ entrantId: "a", short: "ZZZZ" })] }) }));
+    return fontSizesOf(MatchPoster({ model: m, size }), code);
+  };
+
+  it("a code of at most BADGE_MAX_CHARS is drawn at the unscaled size, and a label of BOX_NAME_MAX_CHARS at BADGE_MAX_CHARS/BOX_NAME_MAX_CHARS of it — both shapes", () => {
+    let checked = 0;
+    for (const size of ["og", "poster"] as const) {
+      const [shortFs] = sizes(size);
+      expect(sizes(size).length, `${size}: the tile's label was found in the tree`).toBe(1);
+      expect(shortFs, `${size}: a measured size`).toBeGreaterThan(0);
+      const label = "B".repeat(BOX_NAME_MAX_CHARS);
+      const m = matchPosterModel(input({ header: header({ sides: [side({ entrantId: "h", short: label }), side({ entrantId: "a", short: "ZZZZ" })] }) }));
+      const drawn = fontSizesOf(MatchPoster({ model: m, size }), label);
+      expect(drawn, `${size}: the label's tile`).toEqual([shortFs * (BADGE_MAX_CHARS / BOX_NAME_MAX_CHARS)]);
+      for (const n of [1, 2, 3, BADGE_MAX_CHARS]) {
+        expect(shortFontSize(shortFs, "C".repeat(n)), `${size}: ${n} characters`).toBe(shortFs);
+        checked++;
+      }
+      for (const n of [BADGE_MAX_CHARS + 1, 6, BOX_NAME_MAX_CHARS]) {
+        expect(shortFontSize(shortFs, "C".repeat(n)), `${size}: ${n} characters`).toBeCloseTo(shortFs * (BADGE_MAX_CHARS / n), 9);
+        expect(shortFontSize(shortFs, "C".repeat(n)), `${size}: ${n} characters is smaller`).toBeLessThan(shortFs);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every length at both shapes").toBe(2 * (4 + 3));
+  });
+
+  it("an astral label is counted in code points (8 glyphs are 16 UTF-16 units, and scale as 8, not 16)", () => {
+    const label = "𠮷".repeat(BOX_NAME_MAX_CHARS);
+    expect(label.length, "premise: 16 UTF-16 units").toBe(2 * BOX_NAME_MAX_CHARS);
+    expect(shortFontSize(100, label)).toBeCloseTo(100 * (BADGE_MAX_CHARS / BOX_NAME_MAX_CHARS), 9);
+  });
+
+  it("an empty label never divides: it is drawn at the unscaled size", () => {
+    expect(shortFontSize(100, "")).toBe(100);
   });
 });

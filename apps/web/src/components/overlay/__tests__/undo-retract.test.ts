@@ -8,7 +8,7 @@
 // given (T3's `POSITION_OF.batterCard` answers null until T5 fills it; the plan: "its position given").
 //
 // Holds come from the exported constants; ids from `momentIdOf` over the producers' own moments. Every row is NAMED,
-// carries its pair, and the file pins `checked === 63` (24 + 6 + 6 + 6 + 4 + 1 + 1 + 15) plus P1–P4.
+// carries its pair, and the file pins `checked === 70` (24 + 6 + 6 + 6 + 4 + 1 + 1 + 15 + 7) plus P1–P4.
 //
 // Single sport (cricket) except E4 (volleyball, whose `derived.setWon` the corner needs): the over, innings and batter
 // cards are cricket's alone; the queue is sport-free, and the real-path file sweeps every sport.
@@ -16,6 +16,7 @@ import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
 import type { OverlayClosedOver, OverlayCricketToss } from "@/lib/overlay-cricket";
+import type { OverlayTennisToss } from "@/lib/overlay-toss";
 import {
   BATTER_CARD_HOLD_MS,
   END_OF_OVER_HOLD_MS,
@@ -55,6 +56,7 @@ import { buildFrame } from "../core/build-frame";
 import { BASE_MODEL, keyMsg } from "../designs/__tests__/_frame";
 import { QueueDrive, holdCount } from "./_queue-drive";
 import { fellBackSnapshot, snapshot } from "./_reads";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 const F = OVERLAY_MOMENT_FOLD_MS;
 const H = OVERLAY_MOMENT_HOLD_MS;
@@ -69,7 +71,7 @@ let checked = 0;
 const row = () => checked++;
 afterAll(() => {
   // Anti-vacuity: every named row ran (a filtered run fails here by design).
-  expect(checked).toBe(63);
+  expect(checked).toBe(70);
 });
 
 // ── designs ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -122,6 +124,10 @@ interface W {
   fellBack?: OverlaySource[];
   /** The panel's row seed: no `recent` at all (C5). */
   noRecent?: boolean;
+  /** G1 (block J): the page's sport — `cricket` unless a row says otherwise — and tennis's wire toss (`null` = none taken).
+   *  Both feed `stageRead` and `stageIncoming`, so a tennis row's read is built over the SAME snapshot as its list. */
+  sportKey?: string;
+  tennisToss?: OverlayTennisToss | null;
 }
 const BASE: W = { lastSeq: 20, window: [], closed: closed(2), toss: null, scoringStarted: true, airings: [], innings: [], batterPos: 2 };
 
@@ -145,6 +151,7 @@ function snapOf(w: W): OverlayLiveData {
     recent: w.window,
     lastClosedOver: w.closed,
     cricketToss: w.toss,
+    ...(w.tennisToss === undefined ? {} : { tennisToss: w.tennisToss }),
     scoringStarted: w.scoringStarted,
     sponsorPlan: planOf(w),
   });
@@ -175,7 +182,7 @@ const batterCard = (seq: number): OverlayMoment => ({
 });
 /** `stageRead` over the world's snapshot, with T5's batter position given while the cricket source is known. */
 function readOfW(w: W): MomentRead {
-  const r = stageRead(snapOf(w), "cricket");
+  const r = stageRead(snapOf(w), w.sportKey ?? "cricket");
   return { ...r, positions: { ...r.positions, batterCard: r.known.cricket ? w.batterPos : null } };
 }
 
@@ -214,10 +221,10 @@ class Page {
   listOf(w: W, r: MomentRead): OverlayMoment[] {
     const d = snapOf(w);
     const staged = stageIncoming({
-      sportKey: "cricket",
+      sportKey: w.sportKey ?? "cricket",
       recent: d.recent,
       lastClosedOver: d.lastClosedOver,
-      cricketToss: d.cricketToss,
+      toss: overlayTossOf(d),
       scoringStarted: d.scoringStarted === true,
       sponsorPlan: d.sponsorPlan ?? null,
       momentBaseline: this.baselines.moment,
@@ -235,6 +242,11 @@ class Page {
       sideNames: SIDES,
       showMatchCard: this.showMatchCard,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     });
     // T5's two cards, listed while the cricket source is known and only by a design that DRAWS them (`stageIncoming`'s
     // own draws filter, applied the same way).
@@ -697,7 +709,6 @@ describe("C — a source that fell back pulls nothing (rules 3–4), counted 6",
     const frameOf = (s: MomentQueueState, faces: StageFaces) =>
       buildFrame({
         sportKey: "cricket",
-        host: "compositor",
         live: snapshot(),
         model: BASE_MODEL,
         tick: [false, false],
@@ -709,6 +720,7 @@ describe("C — a source that fell back pulls nothing (rules 3–4), counted 6",
         slateMeta: null,
         sinceMountMs: 60_000,
         matchElapsed: null,
+        clock: { label: null, reading: null },
         reducedMotion: false,
         msg: keyMsg,
       });
@@ -880,6 +892,136 @@ describe("D — known absences that are not undos (counted 6)", () => {
     p.runOut();
     expect(p.holds(sid)).toBe(1);
     expect(p.s.seen).toContain(sid);
+    row();
+  });
+});
+
+// ── J — the TENNIS toss (groups 1-2, G1; P21/P26), counted 7 ───────────────────────────────────────────────────────────
+// The toss is generic now: its position is `tossPositionOf(sportKey, overlayTossOf(d))` and its source the sport's own
+// (`tossSourceOf`: tennis's is the FOLD). Every read is `stageRead(d, "tennis")` over the same snapshot as the list (the
+// Page's own `readOfW`), never a literal; the design is the legacy bug's, which draws a toss (C13: until G5b it airs tennis's).
+describe("J — the tennis toss, through the retract guard (counted 7)", () => {
+  const TOSS: OverlayTennisToss = { servesFirstSide: 1 };
+  /** Before the toss: tennis, the pre-match page. */
+  const NONE: W = { ...BASE, sportKey: "tennis", lastSeq: 1, closed: null, scoringStarted: false, tennisToss: null, batterPos: null };
+  /** The toss taken, no point played. */
+  const PRE: W = { ...NONE, lastSeq: 2, tennisToss: TOSS };
+  const CHANGEOVER: BreakDecl = { kind: "changeover", size: "minor" };
+  /** A showing break sponsor the toss can queue behind (the legacy bug draws no break card; the sponsor is its blocker, A1). */
+  const BLOCKED: W = { ...PRE, lastSeq: 25, airings: [{ seq: 25, d: CHANGEOVER }] };
+  const blocker = sponsorMomentId(25, CHANGEOVER.kind);
+  /** A page mounted before the toss that has aired it once. */
+  function aired(): Page {
+    const p = new Page(BUG, NONE);
+    p.poll(PRE);
+    p.runOut();
+    expect(p.holds("0:toss"), "premise: the toss aired once").toBe(1);
+    return p;
+  }
+  /** A page with the toss QUEUED behind a showing blocker. */
+  function queuedBehind(): Page {
+    const p = new Page(BUG, NONE);
+    p.poll({ ...BLOCKED, tennisToss: null });
+    p.wait(F);
+    expect(p.currentId(), "premise: the blocker shows").toBe(blocker);
+    p.poll(BLOCKED);
+    expect(p.queued("0:toss"), "premise: the toss waits behind it").toBe(true);
+    return p;
+  }
+
+  it("J1 the toss aired, then a match card is up (it leaves the list, position 0), then the card goes → not re-aired; pair: position is 0, not TOSS_ABSENT", () => {
+    const p = aired();
+    const up = { ...PRE, lastSeq: 3 };
+    expect(readOfW(up).positions.toss, "the toss stands: position 0 — never TOSS_ABSENT, so never forgotten").toBe(0);
+    p.poll(up, { showMatchCard: true });
+    p.poll({ ...PRE, lastSeq: 4 }, { showMatchCard: false });
+    p.runOut();
+    expect(p.s.seen).toContain("0:toss");
+    expect(p.holds("0:toss")).toBe(1);
+    row();
+  });
+
+  it("J2 the toss aired, then a point (scoringStarted) → never re-aired", () => {
+    const p = aired();
+    const played = { ...PRE, lastSeq: 3, scoringStarted: true };
+    p.poll(played);
+    p.poll({ ...played, lastSeq: 4 });
+    p.runOut();
+    expect(p.holds("0:toss")).toBe(1);
+    expect(p.s.seen, "kept seen: play started, the toss did not go away").toContain("0:toss");
+    row();
+  });
+
+  it("J3 the toss voided while QUEUED → dropped and forgotten; re-recorded → airs once", () => {
+    const p = queuedBehind();
+    p.poll({ ...BLOCKED, lastSeq: 26, tennisToss: null });
+    expect(p.queued("0:toss"), "dropped").toBe(false);
+    p.runOut();
+    expect(p.holds("0:toss"), "never aired").toBe(0);
+    expect(p.s.seen, "forgotten").not.toContain("0:toss");
+    p.poll({ ...BLOCKED, lastSeq: 27 });
+    p.runOut();
+    expect(p.holds("0:toss"), "the re-recorded toss airs once").toBe(1);
+    row();
+  });
+
+  it("J4 the toss voided while ON AIR → pulled and forgotten; re-recorded → airs once more (twice in all)", () => {
+    const p = new Page(BUG, NONE);
+    p.poll(PRE);
+    p.wait(F);
+    expect([p.currentId(), p.s.phase], "premise: the toss holds").toEqual(["0:toss", "hold"]);
+    const at = p.drive.now + 100;
+    p.drive.now = at;
+    p.poll({ ...PRE, lastSeq: 3, tennisToss: null });
+    expect([p.s.phase, p.s.deadline], "pulled: out at now + F").toEqual(["out", at + F]);
+    p.runOut();
+    expect(p.s.seen, "forgotten").not.toContain("0:toss");
+    p.poll({ ...PRE, lastSeq: 4 });
+    p.runOut();
+    expect(p.holds("0:toss")).toBe(2);
+    row();
+  });
+
+  it("J5 mounted mid-match (points played, so scoringStarted) → no toss card; pair: the same page before play airs it", () => {
+    const mid: W = { ...PRE, lastSeq: 30, scoringStarted: true };
+    const p = new Page(BUG, mid);
+    p.poll(mid);
+    p.runOut();
+    expect([p.holds("0:toss"), p.currentId()]).toEqual([0, null]);
+    const before = new Page(BUG, NONE);
+    before.poll(PRE);
+    before.runOut();
+    expect(before.holds("0:toss")).toBe(1);
+    row();
+  });
+
+  it("J6 the toss's source is the FOLD: voided on a read whose WINDOW fell back → dropped and forgotten; pair: on a FOLD fallback → the same state, dropped by the next known read", () => {
+    const voided = { ...BLOCKED, lastSeq: 26, tennisToss: null, window: [] };
+    // The window fell back: the fold is known, so the toss's absence is proof.
+    const a = queuedBehind();
+    a.poll({ ...voided, fellBack: ["window"] });
+    expect(a.queued("0:toss"), "the fold is known: dropped").toBe(false);
+    expect(a.s.seen).not.toContain("0:toss");
+    // The fold fell back: nothing is proven.
+    const b = queuedBehind();
+    const before = b.s;
+    b.poll({ ...voided, fellBack: ["fold"] });
+    expect(b.s, "the same state object").toBe(before);
+    expect(b.queued("0:toss"), "kept queued").toBe(true);
+    b.poll(voided);
+    expect(b.queued("0:toss"), "the next known read drops it").toBe(false);
+    row();
+  });
+
+  it("J7 the toss aired, then a fold-fallback read with tennisToss absent → position null, still seen; recovery → not re-aired (E3, for tennis)", () => {
+    const p = aired();
+    const fell: W = { ...PRE, lastSeq: 3, fellBack: ["fold"] };
+    expect(readOfW(fell).positions.toss, "no evidence: null").toBeNull();
+    p.poll(fell);
+    expect(p.s.seen).toContain("0:toss");
+    p.poll({ ...PRE, lastSeq: 4 });
+    p.runOut();
+    expect(p.holds("0:toss")).toBe(1);
     row();
   });
 });

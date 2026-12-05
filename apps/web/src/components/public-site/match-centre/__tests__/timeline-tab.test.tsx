@@ -278,6 +278,19 @@ describe("TimelineTab", () => {
     expect(html).not.toContain('data-testid="mc-side-badge-4"');
   });
 
+  it("an EMPTY short falls back to the name's first three CODE POINTS — never half of a surrogate pair (R51 review M2)", () => {
+    const astral = "𠮷".repeat(5);
+    const doc = makeDoc({ timeline: [line(1, "timeline.core.start", { sideIndex: 0 })] });
+    const rendered = render({
+      ...doc,
+      header: { ...doc.header, sides: [{ ...HOME, name: astral, short: "" }, AWAY] },
+    });
+    const badge = /data-testid="mc-side-badge-1"[^>]*>([^<]*)</.exec(rendered)?.[1];
+    expect(badge, "premise: the badge rendered").toBeDefined();
+    expect(badge).toBe("𠮷".repeat(3));
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(badge!), "no lone high surrogate").toBe(false);
+  });
+
   it("emphasis reaches the markup, and the three values are distinguishable", () => {
     const html = render(FULL);
     expect(html).toContain('data-emphasis="score"');

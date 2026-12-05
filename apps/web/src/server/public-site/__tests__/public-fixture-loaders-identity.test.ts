@@ -73,7 +73,7 @@ import { HttpError } from "@/lib/errors";
 import { getDictionary, t, toLocale } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/messages";
 import { msgFor } from "@/lib/messages-i18n";
-import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
+import { anyOptedOut, isPersonNameMasked, resolvePersonDisplayName } from "@/lib/name-display";
 import { disambiguatedShorts, isoDateTime, servingSide } from "@/lib/public-site";
 import { rulesLineText } from "@/lib/rules-line";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -115,7 +115,7 @@ async function maskSideNamesBefore(
   q: Sql,
   entrants: { id: string; kind: string; display_name: string }[],
   division: { youth: boolean; playerNameDisplay: string | null },
-): Promise<Map<string, string>> {
+): Promise<{ names: Map<string, string>; masked: Map<string, boolean> }> {
   const nonTeamIds = entrants.filter((e) => e.kind !== "team").map((e) => e.id);
   const consentRows =
     nonTeamIds.length > 0
@@ -132,9 +132,13 @@ async function maskSideNamesBefore(
     consentsByEntrant.set(r.entrant_id, list);
   }
   const names = new Map<string, string>();
+  // R37 (groups 1-2 G2): a field the real loader gained after this copy was frozen — the side's masking DECISION, read off
+  // the policy's own predicate over the same consent (a team is never masked), mirrored here so the diff stays T4's alone.
+  const masked = new Map<string, boolean>();
   for (const e of entrants) {
     if (e.kind === "team") {
       names.set(e.id, e.display_name);
+      masked.set(e.id, false);
       continue;
     }
     const optedOut = anyOptedOut(consentsByEntrant.get(e.id) ?? []);
@@ -142,8 +146,9 @@ async function maskSideNamesBefore(
       e.id,
       resolvePersonDisplayName(e.display_name, optedOut ? { public_name: false } : null, division.playerNameDisplay, division.youth),
     );
+    masked.set(e.id, isPersonNameMasked(optedOut ? { public_name: false } : null, division.playerNameDisplay, division.youth));
   }
-  return names;
+  return { names, masked };
 }
 
 interface SidePreBefore {
@@ -152,6 +157,10 @@ interface SidePreBefore {
   colour: string | null;
   badgeUrl: string | null;
   isPerson: boolean;
+  /** R49, a field the real loader gained after this copy was frozen: the entrant is a pair (`kind === "pair"`). */
+  pair: boolean;
+  /** R37, a field the real loader gained after this copy was frozen: the masking decision for the seat. */
+  masked: boolean;
   /** #987 confirm pass N3 — `ShortSide.seated` is required, so the frozen copy says what the real loader says: a slot
    *  sentence and the "?" of an entrant the read cannot find are placeholders, a found entrant is seated. Without it
    *  every side read as a placeholder here while the real loader widened a colliding seated pair. */
@@ -183,15 +192,16 @@ async function loadSidesBefore(
           select id, kind, status, display_name, badge_url, team_display
           from public_entrants_v where id in ${q(ids)}`
       : [];
-  const maskedNames = rows.length > 0 ? await maskSideNamesBefore(q, rows, division) : new Map<string, string>();
+  const masking = rows.length > 0 ? await maskSideNamesBefore(q, rows, division) : { names: new Map<string, string>(), masked: new Map<string, boolean>() };
+  const maskedNames = masking.names;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const sideOf = (entrantId: string | null, slotLabel: SlotLabel | null, seat: "home" | "away"): SidePreBefore => {
     if (entrantId === null) {
       const name = slot(slotLabel, seat);
-      return { entrantId: "", name, colour: null, badgeUrl: null, isPerson: false, seated: false };
+      return { entrantId: "", name, colour: null, badgeUrl: null, isPerson: false, pair: false, masked: false, seated: false };
     }
     const row = byId.get(entrantId);
-    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, seated: false };
+    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, pair: false, masked: false, seated: false };
     const name = maskedNames.get(entrantId) ?? row.display_name;
     const colors = row.team_display?.colors as { home_primary?: string } | null | undefined;
     return {
@@ -200,6 +210,8 @@ async function loadSidesBefore(
       colour: colors?.home_primary ?? null,
       badgeUrl: resolveEntrantBadge({ badge_url: row.badge_url, team_logo_path: row.team_display?.logo_path ?? null }),
       isPerson: row.kind !== "team",
+      pair: row.kind === "pair",
+      masked: masking.masked.get(entrantId) ?? false,
       seated: true,
       ...(row.status === "withdrawn" || row.status === "disqualified" ? { departed: row.status } : {}),
     };
@@ -213,6 +225,7 @@ async function loadSidesBefore(
     short,
     colour: x.colour,
     badgeUrl: x.badgeUrl,
+    masked: x.masked,
     ...(x.departed === undefined ? {} : { departed: x.departed }),
   });
   return {
@@ -402,6 +415,11 @@ async function getPublicFixtureBodyBefore(shell: PublicCompetitionShell, divisio
   return {
     fixture,
     entrantNames: Object.fromEntries(names.map((n) => [n.id, n.display_name])),
+    // Groups 1-2 G4a (R37), a DELIBERATE post-T4 addition (this copy was frozen before it): each entrant's `kind`, read from the same
+    // `public_entrants_v` rows that name it (`kind` is in the select above), so the overlay can draw a team in full and a person or
+    // pair initial + surname. Mirrored here, in the position the real document puts it (the JSON comparison below is key-ORDER sensitive);
+    // the VALUES are held to the entrants table itself by "carries each entrant's own kind" below, so this line is not a free pass.
+    entrantKinds: Object.fromEntries(names.map((n) => [n.id, n.kind])),
     realtime: rt?.realtime === true,
     matchCentre,
     venueTz: resolveVenueTz(tzRow?.division_tz, tzRow?.org_tz),
@@ -658,6 +676,35 @@ describe.skipIf(!HAS_DB)("match-centre loaders — identical to the pre-T4 loade
     // A fixture of another division is still not this division's.
     const foreign = sweep.find((f) => f.slug !== "cup")!;
     expect(await getPublicFixture(scene.orgSlug, scene.compSlug, "cup", foreign.id)).toBeNull();
+  });
+
+  // Groups 1-2 G4a (R37): `entrantKinds` is a post-T4 field, so "equals the pre-T4 one" above holds it to the oracle's own mirror of the
+  // loader's read. This holds the VALUES to a third source - the `entrants` table's own `kind` column, one row per entrant of the
+  // fixture's division - for every fixture of the sweep, and reports how many entrants of each kind it saw.
+  it("getPublicFixture: entrantKinds carries each entrant's own kind (team and individual), for every fixture of the sweep", async () => {
+    const seen: Record<string, number> = {};
+    let fixtures = 0;
+    for (const f of sweep) {
+      const division = divisionOf(f.slug);
+      const doc = await getPublicFixture(scene.orgSlug, scene.compSlug, f.slug, f.id);
+      expect(doc, f.id).not.toBeNull();
+      const expected = await sql<{ id: string; kind: string }[]>`
+        select e.id, e.kind from entrants e
+          join public_entrants_v v on v.id = e.id
+         where e.division_id = ${division.id}`;
+      expect(expected.length, `${f.slug}: the division has entrants to read the kinds of`).toBeGreaterThan(0);
+      expect(doc!.entrantKinds, `${f.slug} ${f.id}`).toEqual(Object.fromEntries(expected.map((e) => [e.id, e.kind])));
+      // The kind and the name are one read: an entrant named in the document has a kind, and the other way round.
+      expect(Object.keys(doc!.entrantKinds).sort(), `${f.slug}: the same entrants as entrantNames`).toEqual(Object.keys(doc!.entrantNames).sort());
+      for (const e of expected) seen[e.kind] = (seen[e.kind] ?? 0) + 1;
+      fixtures++;
+    }
+    expect(fixtures, "anti-vacuity: every sweep fixture read").toBe(sweep.length);
+    // The scene seeds teams (the league and the cup) and individuals (the bracket's players, the draft's kids) and NO pair: a guard, not a
+    // comment - the day a pair is seeded this fails until its kind is asserted here too.
+    expect(Object.keys(seen).sort(), `kinds seen: ${JSON.stringify(seen)}`).toEqual(["individual", "team"]);
+    expect(seen.team).toBeGreaterThan(0);
+    expect(seen.individual).toBeGreaterThan(0);
   });
 
   it("publicFixture: every fixture's poll document equals the pre-T4 one", async () => {

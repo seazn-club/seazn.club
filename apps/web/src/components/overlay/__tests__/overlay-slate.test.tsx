@@ -14,6 +14,7 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 import { OverlayMatchCard, OverlaySlate, slateStateOf } from "../overlay-slate";
 import { t } from "@/lib/i18n-runtime";
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
+import { BOX_NAME_MAX_CHARS } from "@/lib/public-site";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT = join(HERE, "../../../dictionaries");
@@ -343,6 +344,36 @@ describe("OverlayMatchCard — headline/line per state, resolved through `msg`",
     expect(textOf(byTestId(tree, "ovl-slate-tile-0")!)).toBe("MIL");
     expect(textOf(byTestId(tree, "ovl-slate-name-0")!)).toBe("Milton Keynes Rovers");
     expect(textOf(byTestId(tree, "ovl-slate-vs")!)).toBe("vs");
+  });
+
+  // G2b (R51): the tile's code cell reads `OverlaySide.short`, which is now the LABEL — the name itself up to
+  // BOX_NAME_MAX_CHARS code points. The tile is a `min-width` floor that grows with its content (globals.css, P28), so the
+  // fit rule is that the label is drawn WHOLE: never cut, never ellipsed. Both slate states, both tiles, lengths from the constant.
+  it("a tile draws a BOX_NAME_MAX_CHARS-long label whole, on the Starting soon card and the Result card", () => {
+    const label = (ch: string) => ch.repeat(BOX_NAME_MAX_CHARS);
+    const withLabels = (m: OverlayModel): OverlayModel => ({
+      ...m,
+      sides: [
+        { ...m.sides[0], short: label("W"), ladder: nameLadder({ id: "x", name: m.sides[0].name }, label("W")) },
+        { ...m.sides[1], short: label("M"), ladder: nameLadder({ id: "x", name: m.sides[1].name }, label("M")) },
+      ],
+    });
+    let checked = 0;
+    for (const [state, model] of [
+      ["Starting soon", WARMING],
+      ["Result", { ...BASE_MODEL, live: false, decided: true, result: "Milton Keynes Rovers won by 44 runs" } as OverlayModel],
+    ] as const) {
+      const tree = render(withLabels(model)).tree();
+      expect(textOf(byTestId(tree, "ovl-slate-tile-0")!), `${state}: home tile`).toContain(label("W"));
+      expect(textOf(byTestId(tree, "ovl-slate-tile-1")!), `${state}: away tile`).toContain(label("M"));
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: both states, both tiles").toBe(4);
+    // The row's fit rule is the stylesheet's: the tile has no ceiling for the label to meet (`min-width`, no `max-width`, no `overflow`).
+    const css = readFileSync(join(HERE, "../../../app/globals.css"), "utf8");
+    const tile = /\.ovl-slate-tile \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(tile, "premise: the tile rule was found").toContain("min-width");
+    expect(tile, "the tile grows with its content").not.toMatch(/max-width|overflow|(?<!min-)width:\s*\d+px/);
   });
 
   it("live renders nothing — no content / headline / line", () => {

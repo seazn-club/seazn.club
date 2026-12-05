@@ -19,6 +19,7 @@ import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { designFor } from "@/components/overlay/designs";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
+import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { Dict, Locale } from "@/lib/i18n-constants";
@@ -151,7 +152,7 @@ describe("the section, driven", () => {
     expect(cardEl(island.tree()).key, "B's card is another one").toBe(SPORT_B);
   });
 
-  it("the switch changes the DRAWN design, not only the sport the card is told: football draws the shared bug, cricket its own, and back", () => {
+  it("the switch changes the DRAWN design, not only the sport the card is told: football draws the clock-and-goal design, cricket its own, and back", () => {
     // The markup a browser receives for the card the section hands over (`data-design` cannot tell the designs apart: every id is "default").
     const island = renderIsland(StreamClubScore, props({ sports: TWO_SPORTS }));
     const drawn = (): string =>
@@ -161,14 +162,15 @@ describe("the section, driven", () => {
     const choose = (sport: string) => (propsOf(byTestId(island.tree(), `club-score-sport-${sport}`)!).onClick as () => void)();
     // What each sport draws comes from the engine's own table, never from the section.
     const cricketOwn = (sport: string) => designFor(sport) === CRICKET_DESIGN;
-    expect(cricketOwn(SPORT_A), "premise: A draws the shared bug").toBe(false);
+    expect(cricketOwn(SPORT_A), "premise: A draws a design that is not cricket's").toBe(false);
+    expect(designFor(SPORT_A), "premise: and not the legacy bug either — the clock-and-goal design (G4b)").not.toBe(LEGACY_BUG_DESIGN);
     expect(cricketOwn(SPORT_B), "premise: B draws cricket's own design").toBe(true);
     let checked = 0;
     for (const sport of [SPORT_A, SPORT_B, SPORT_A]) {
       choose(sport);
       const html = drawn();
       expect(html.includes('data-testid="cricket-design"'), `${sport}: cricket's design root`).toBe(cricketOwn(sport));
-      expect(html.includes('data-testid="ovl-template"'), `${sport}: the bug's template wrapper`).toBe(!cricketOwn(sport));
+      expect(html.includes('data-testid="ovl-design-clock-goal"'), `${sport}: the clock-and-goal design's root`).toBe(!cricketOwn(sport));
       checked++;
     }
     expect(checked, "anti-vacuity: three draws, two switches and a return").toBe(3);

@@ -112,8 +112,12 @@ const byTestId = (tree: ReactElement[], id: string) => tree.filter((el) => props
  *  (and its own markup is pinned below by rendering it). */
 const scenesOf = (tree: ReactElement[]) => tree.filter((el) => el.type === OverlaySceneBackdrop).map((el) => propsOf(el).scene);
 const backdropIndex = (tree: ReactElement[]) => tree.findIndex((el) => el.type === OverlaySceneBackdrop);
+/** The sport these tests read the LEGACY match card (`OverlayMatchCard`) on: carrom is still on the legacy bug. The clock-and-goal and set sports
+ *  (football ... volleyball) drew it as an interim until G6 and draw their own cards now (`designs/shared/scene-card.tsx`, `scenes.test.tsx`). */
+const LEGACY_SPORT = "carrom";
 const cardOf = (tree: ReactElement[]) => tree.find((el) => el.type === OverlayMatchCard);
-const indexOfTestId = (tree: ReactElement[], id: string) => tree.findIndex((el) => propsOf(el)["data-testid"] === id);
+/** The design's own root: the legacy bug's `ovl-template` wrapper, or the clock-and-goal design's root (football, hockey, ice hockey). */
+const templateIndex = (tree: ReactElement[]) => tree.findIndex((el) => ["ovl-template", "ovl-design-clock-goal"].includes(propsOf(el)["data-testid"] as string));
 
 describe("the scene layer", () => {
   it("no host and no override: no scene in any slate state — the OBS page's tree carries no backdrop", () => {
@@ -132,7 +136,9 @@ describe("the scene layer", () => {
     const EXPECTED_CARD: Record<SceneId, Record<string, string | null>> = {
       live: { warming: "upcoming", live: null, ended: "result" },
       starting: { warming: "upcoming", live: null, ended: "result" },
-      reconnecting: { warming: "reconnecting", live: "reconnecting", ended: "result" },
+      // G10 F2: this page is a browser host (no `host`), whose video is live and whose SCORE is stale — the scene draws no centred
+      // card there (the stale marker is the line); a decided match keeps its Result card. The compositor's card is pinned below.
+      reconnecting: { warming: null, live: null, ended: "result" },
       final: { warming: "ended", live: "ended", ended: "result" },
     };
     let checked = 0;
@@ -140,7 +146,7 @@ describe("the scene layer", () => {
       for (const [slate, over] of Object.entries(SLATES)) {
         const tree = renderIsland<OverlayStageProps>(
           OverlayStage,
-          props({ initial: snap(over), snapshotOnly: true, sceneOverride: def.id }), expandDesigns,
+          props({ sportKey: LEGACY_SPORT, initial: snap(over), snapshotOnly: true, sceneOverride: def.id }), expandDesigns,
         ).tree();
         const scenes = scenesOf(tree);
         if (def.id === "live") {
@@ -148,7 +154,7 @@ describe("the scene layer", () => {
         } else {
           expect(scenes, `${def.id} × ${slate}`).toEqual([def.id]);
           expect(backdropIndex(tree), "the backdrop precedes the template").toBeGreaterThan(-1);
-          expect(backdropIndex(tree), "the backdrop precedes the template").toBeLessThan(indexOfTestId(tree, "ovl-template"));
+          expect(backdropIndex(tree), "the backdrop precedes the template").toBeLessThan(templateIndex(tree));
         }
         const card = cardOf(tree);
         const want = EXPECTED_CARD[def.id][slate]!;
@@ -172,7 +178,7 @@ describe("the scene layer", () => {
     // The compositor's card (Step 8b): it lost the camera or the stream, so it says the stream line (R63).
     const tree = renderIsland<OverlayStageProps>(
       OverlayStage,
-      props({ host: "compositor", snapshotOnly: true, sceneOverride: "reconnecting" }),
+      props({ sportKey: LEGACY_SPORT, host: "compositor", snapshotOnly: true, sceneOverride: "reconnecting" }),
       expandDesigns,
     ).tree();
     const html = renderToStaticMarkup(cardOf(tree)!);
@@ -181,7 +187,7 @@ describe("the scene layer", () => {
     expect(html).toContain('data-testid="ovl-slate-status-dot"');
     expect(html).toContain('data-card="reconnecting"');
     const ended = renderToStaticMarkup(
-      cardOf(renderIsland<OverlayStageProps>(OverlayStage, props({ snapshotOnly: true, sceneOverride: "final" }), expandDesigns).tree())!,
+      cardOf(renderIsland<OverlayStageProps>(OverlayStage, props({ sportKey: LEGACY_SPORT, snapshotOnly: true, sceneOverride: "final" }), expandDesigns).tree())!,
     );
     expect(ended).toContain(dict["overlay.scene.ended.title"]);
     expect(ended).toContain('class="ovl-slate-tile-score">1<');

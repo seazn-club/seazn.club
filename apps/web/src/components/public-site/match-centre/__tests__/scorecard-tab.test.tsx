@@ -94,7 +94,7 @@ const dict = en as Dict;
 const LOCALES = { en, es, fr, nl } as Record<string, Record<string, unknown>>;
 
 const person = (personId: string, name: string): PersonT => ({ personId, name, masked: false });
-const side = (entrantId: string, name: string, short: string): SideT => ({
+const side = (entrantId: string, name: string, short: string): SideT => ({ masked: false,
   entrantId,
   name,
   short,

@@ -14,6 +14,8 @@
 //                                is offered no award by construction (no `awardScoreKeys`) - pinned below, not assumed
 //   server/overlay/recent.ts     the overlay's innings-break fold (per-sport overlay T5): cricket only, which is offered no
 //                                award by construction either (no `awardScoreKeys`) - pinned below, not assumed
+//   server/overlay/gallery-snapshots.ts   the staff gallery's scripted-state rig (G7): folds its own sample ledger, which has
+//                                no stage rule and so no award to offer
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -96,6 +98,11 @@ const LEDGER: Record<string, { folds: number; offering: number; why: string }> =
     folds: 1,
     offering: 0,
     why: "the overlay's innings-break fold is behind a cricket-only return, and the one offer gives cricket no award (pinned below)",
+  },
+  "server/overlay/gallery-snapshots.ts": {
+    folds: 2,
+    offering: 0,
+    why: "G7: the staff gallery's scripted-state rig folds its OWN sample ledger (the read of the module's point state, and the strict gate on each scripted event); a sample has no stage rule, so there is no award to offer",
   },
 };
 const ROOM_SNAPSHOT = "components/public-site/match-room/room-snapshot.ts";

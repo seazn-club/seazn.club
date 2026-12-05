@@ -196,17 +196,12 @@ export function ChaseStream({
             </div>
           ) : null}
 
+          {/* Reconnecting, as a phone or a browser source draws it (G10 F2, owner 2026-12-03): the video is live and only the score is old,
+              so the strip stays and one small line says so, under the match tag - never a card over the play. */}
           {state === "recon" ? (
-            <div className="mkp-cx-scene" data-testid="chase-scene" data-scene="reconnecting">
-              <div className="mkp-cx-sn">
-                <span className="mkp-cx-lamp" aria-hidden="true" />
-                <div className="mkp-cx-pair">
-                  <span className="mkp-cx-tname mkp-cx-tname--big">{teams.batting}</span>
-                  <span className="mkp-cx-vs">{l["cx.vs"]}</span>
-                  <span className="mkp-cx-tname mkp-cx-tname--big">{teams.bowling}</span>
-                </div>
-                <p className="mkp-cx-line">{l["cx.reconnecting"]}</p>
-              </div>
+            <div className="mkp-cx-stale" data-testid="chase-scene" data-scene="reconnecting" role="status">
+              <span className="mkp-cx-stale-dot" aria-hidden="true" />
+              <span className="mkp-cx-stale-line">{l["cx.reconnecting"]}</span>
             </div>
           ) : null}
 

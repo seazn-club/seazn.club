@@ -28,6 +28,7 @@ import { CRICKET_DESIGN } from "../cricket-design";
 import { HOW_KEY } from "../moments";
 import { CricketWicket } from "@seazn/engine/sports/cricket";
 import { FIT_FLOOR, FIT_PASSES, fitScale, fitTo } from "../fit";
+import { floorViolation } from "../../../__tests__/_text-floor";
 import {
   CricketLedger,
   NAMES,
@@ -559,7 +560,7 @@ describe("FIT — every name in a fixed box", () => {
     const scenes = [
       draw(startingFrame(Date.parse("2026-12-01T19:30:00.000Z"), { ...stress })),
       draw(resultFrame({ ...stress })),
-      draw(reconnectingFrame("phone", { ...stress })),
+      draw(reconnectingFrame({ ...stress })),
     ].join("");
     // T6b slice 3: the four sponsor looks' name boxes (the title banner at the major break, the three others at the minor one).
     const looks = (["title", "gold", "silver", "partner"] as const)
@@ -592,9 +593,11 @@ describe("FIT — every name in a fixed box", () => {
       expect(gap, `${box}: the gap scales`).toMatch(/var\(--cx-fit, 1\)/);
     }
     expect(cssValue(".cx-overs small", "letter-spacing"), "the OV suffix's spacing scales").not.toMatch(/\dpx/);
-    // T6a review m1: the lockup's PRESENTED BY label is a D9 exemption pinned at the mock's 21.6px — it never shrinks
-    // with the sponsor name it sits beside (it fell to 16.4px at the stress sponsor).
-    expect(cssValue(".cx-lockup .ovl-lockup-label", "font-size"), "the label, at the mock's size").toBe("21.6px");
+    // T6a review m1: the lockup's PRESENTED BY label is a plain px size, never a FIT size - it never shrinks with the sponsor name it sits beside (it fell to
+    // 16.4px at the stress sponsor). Its size is the owner's ruling 2026-12-04: exactly 20 px, in every design (it was the mock's 21.6), the one named
+    // exception to the 30 px floor (`overlay/__tests__/_text-floor.ts`); the FIT list above holds only the NAME of the lockup, so the label cannot be pressed below 20.
+    expect(cssValue(".cx-lockup .ovl-lockup-label", "font-size"), "the label: the owner's 20, a plain px").toBe("20px");
+    expect(floorViolation(".cx-lockup .ovl-lockup-label", Number.parseFloat(cssValue(".cx-lockup .ovl-lockup-label", "font-size")!))).toBeUndefined();
     let checked = 0;
     for (const selector of fitted.keys()) {
       const size = cssValue(selector, "font-size");
@@ -892,7 +895,8 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
     const keys = [...new Set([...src.matchAll(/"(overlay\.[A-Za-z0-9_.]+)"/g)].map((m) => m[1]!))].sort();
     // Pinned: a key that leaves the source (a literal replaced its `msg` call) must not silently leave this list too.
     // A card that adds keys raises it in the same commit.
-    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(57);
+    // 56: G10 F2 dropped `overlay.scene.reconnecting.scoreLine` from the cricket source (a stale score draws the core's marker, not a card).
+    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(56);
     const probe: Record<string, string> = { ...EN };
     keys.forEach((k, i) => {
       expect(EN[k], `${k} exists in en`).toBeDefined();
@@ -970,8 +974,7 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
       draw(voidFrame("needs_decision", null, { msg })),
       draw(sceneFrame(inPlay(), "final", { msg, row: { status: "decided", outcome: null } })),
       draw(endedFrame({ msg })),
-      draw(reconnectingFrame("phone", { msg })),
-      draw(reconnectingFrame("compositor", { msg })),
+      draw(reconnectingFrame({ msg })),
     );
     // T6b slice 3, the sponsor looks: the title banner's kicker (TITLE SPONSOR), drawn at the engine's major break.
     html.push(draw(sponsorOn(sponsorLedger(), fullCard("title"), { msg, breakKind: cricketBreakOf("major") })));
@@ -1095,7 +1098,7 @@ describe("CRICKET_DESIGN's declarations", () => {
     expect(CRICKET_DESIGN.id).toBe("default");
     expect(CRICKET_DESIGN.sports).toEqual(["cricket"]);
     expect([...CRICKET_DESIGN.draws].sort()).toEqual(["batter-card", "innings-card", "moment", "over-card", "sponsor", "toss"]);
-    expect(CRICKET_DESIGN.breakOrder).toEqual(["over-card", "innings-card", "sponsor"]);
+    expect(CRICKET_DESIGN.breakOrder).toEqual(["over-card", "innings-card", "break-card", "sponsor"]);
     expect([...CRICKET_DESIGN.breakOrder].sort(), "a permutation of BREAK_ITEM_KINDS").toEqual([...BREAK_ITEM_KINDS].sort());
     expect(CRICKET_DESIGN.overCard).toEqual({ holdMs: OVER_CARD_HOLD_MS, beats: 1 });
   });

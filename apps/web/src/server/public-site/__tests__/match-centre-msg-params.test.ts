@@ -188,8 +188,8 @@ const F = (over: Partial<PublicFixture>): PublicFixture => ({
   ...over,
 });
 
-const HOME_SIDE: SideT = { entrantId: "home", name: "Home Blazers", short: "HOM", colour: null, badgeUrl: null };
-const AWAY_SIDE: SideT = { entrantId: "away", name: "Southend Queens", short: "SEQ", colour: null, badgeUrl: null };
+const HOME_SIDE: SideT = { masked: false, entrantId: "home", name: "Home Blazers", short: "HOM", colour: null, badgeUrl: null };
+const AWAY_SIDE: SideT = { masked: false, entrantId: "away", name: "Southend Queens", short: "SEQ", colour: null, badgeUrl: null };
 const SIDES: [SideT, SideT] = [HOME_SIDE, AWAY_SIDE];
 
 function lineupsFrom(homeIds: readonly string[], awayIds: readonly string[]): Record<string, PublicPerson[]> {

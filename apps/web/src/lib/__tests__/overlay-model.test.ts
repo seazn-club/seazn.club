@@ -36,11 +36,12 @@ import { foldMatch, isLevelOutcome, MatchOutcome, type EventEnvelope } from "@se
 import { defaultLineupPair, makeEnvelope, SIM_CONFIGS } from "@seazn/engine/testkit";
 import { builtinModules } from "@seazn/engine/sports";
 import { V3_SKINS } from "@/components/v2/scorepad/v3/registry";
-import { BADGE_MAX_CHARS, DISCIPLINE_LABEL_KEYS, disambiguatedShorts, teamShortOf } from "@/lib/public-site";
+import { BADGE_MAX_CHARS, BOX_NAME_MAX_CHARS, DISCIPLINE_LABEL_KEYS, disambiguatedShorts, teamShortOf } from "@/lib/public-site";
 import {
   DISCIPLINE_CLASS_TONE,
   disciplineTone,
   overlayModel,
+  overlaySideKindOf,
   nameLadder,
   overlaySideCodes,
   overlayStartLabel,
@@ -122,11 +123,14 @@ const CRICKET_BALL = (over: number, ball: number, runs: number) =>
 describe("overlaySideCodes / splitLine", () => {
   it("with no producer code, resolves the PAIR by the public site's rule (`disambiguatedShorts`, team rule)", () => {
     const sides = [{ id: "H", name: "Milton Keynes Rovers" }, { id: "A", name: "ab" }] as const;
-    expect(overlaySideCodes(sides)).toEqual(disambiguatedShorts({ name: sides[0].name, isPerson: false, seated: true }, { name: sides[1].name, isPerson: false, seated: true }));
+    expect(overlaySideCodes(sides)).toEqual(disambiguatedShorts({ name: sides[0].name, isPerson: false, seated: true, masked: false, pair: false }, { name: sides[1].name, isPerson: false, seated: true, masked: false, pair: false }));
   });
 
-  it("with no producer code, two sides sharing three letters read two codes (Harlow / Harrow -> HARL / HARR, by hand)", () => {
-    expect(overlaySideCodes([{ id: "H", name: "Harlow" }, { id: "A", name: "Harrow" }])).toEqual(["HARL", "HARR"]);
+  it("with no producer code, two sides sharing three letters read two labels (Harlow / Harrow -> HARLOW / HARROW, R51: a name of at most BOX_NAME_MAX_CHARS is its own label), and a longer pair its codes", () => {
+    expect(overlaySideCodes([{ id: "H", name: "Harlow" }, { id: "A", name: "Harrow" }])).toEqual(["HARLOW", "HARROW"]);
+    // Past the bound the CODES widen as they did (HARL / HARR): "Harlow Borough" and "Harrow Borough" are 14 code points.
+    expect(Array.from("Harlow Borough").length, "premise: past the bound").toBeGreaterThan(BOX_NAME_MAX_CHARS);
+    expect(overlaySideCodes([{ id: "H", name: "Harlow Borough" }, { id: "A", name: "Harrow Borough" }])).toEqual(["HARL", "HARR"]);
   });
 
   it("two empty seats (the doors' and the console's \"—\") read the em dash twice — never an ordinal (#987 review I1)", () => {
@@ -262,7 +266,7 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
     let collidedUnderOldRule = 0;
     for (const mod of builtinModules) {
       for (const [shape, a, b] of CODE_CASES) {
-        const expected = disambiguatedShorts({ name: a, isPerson: false, seated: true }, { name: b, isPerson: false, seated: true });
+        const expected = disambiguatedShorts({ name: a, isPerson: false, seated: true, masked: false, pair: false }, { name: b, isPerson: false, seated: true, masked: false, pair: false });
         for (const winner of ["H", "A"] as const) {
           const at = `${mod.key} / ${shape} (${a} v ${b}) / ${winner} wins`;
           const model = overlayModel({
@@ -295,11 +299,16 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
   // tiles and the Result line while the bar's bottom rung cut it — ROVERS on the bug, ROVE in the bar: one side, two
   // codes. The cut is now `overlaySideCodes`' own, so every template reads the one code. The bound is the public site's
   // declaration (`BADGE_MAX_CHARS`), counted in code points (an astral glyph is one character, never half of one).
-  it("a producer short longer than BADGE_MAX_CHARS is cut ONCE, so the bug, the tiles, the bar's last rung and the short Result rung read one code", () => {
-    const shorts = ["r", "ro", "rov", "rove", "rovers", "harrow borough fc", "𠮷田kickers", "ÆØÅÆØÅ"];
+  it("a producer short longer than BOX_NAME_MAX_CHARS is cut ONCE (P25: R51's label is whole up to it), so the bug, the tiles, the bar's last rung and the short Result rung read one label", () => {
+    // Lengths built from the constant: one under, AT, and one over the bound — the boundary is inclusive.
+    const under = "r".repeat(BOX_NAME_MAX_CHARS - 1);
+    const at = "r".repeat(BOX_NAME_MAX_CHARS);
+    const over = "r".repeat(BOX_NAME_MAX_CHARS + 1);
+    const shorts = ["r", "ro", "rovers", under, at, over, "harrow borough fc", "𠮷".repeat(BOX_NAME_MAX_CHARS + 2), "ÆØÅÆØÅÆØÅÆ"];
     let checked = 0;
+    const aired = new Map<string, string>();
     for (const short of shorts) {
-      const want = Array.from(short.toUpperCase()).slice(0, BADGE_MAX_CHARS).join("");
+      const want = Array.from(short.toUpperCase()).slice(0, BOX_NAME_MAX_CHARS).join("");
       for (const winner of ["H", "A"] as const) {
         const at = `"${short}" / ${winner} wins`;
         const model = overlayModel({
@@ -312,19 +321,27 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
           decidedTemplates: TEMPLATES,
         });
         expect(model.sides[0].short, `${at}: the bug's and the tiles' code`).toBe(want);
+        aired.set(short, model.sides[0].short);
         expect(model.sides[0].ladder.at(-1), `${at}: the bar's last rung is that code`).toBe(want);
         expect(model.resultShort, `${at}: the short Result rung names the winner by that code`).toBe(`WIN ${winner === "H" ? want : "RIV"} REG`);
         checked++;
       }
     }
     expect(checked, "anti-vacuity: every short × both winners").toBe(shorts.length * 2);
-    expect(BADGE_MAX_CHARS, "premise: the ceiling the cut reads").toBe(4);
+    // The boundary, asserted on what the MODEL aired (the loop's `aired`), against the producer's own string: a label UNDER or AT
+    // the bound is the input itself, whole; one past it is cut to exactly the bound. (The cut is read off the input here, never
+    // off the expectation the loop above computed from the same slice.)
+    expect(aired.get(under), "the label UNDER the bound airs whole").toBe(under.toUpperCase());
+    expect(aired.get(at), "the label AT the bound airs whole").toBe(at.toUpperCase());
+    expect(aired.get(over), "one past the bound is cut").not.toBe(over.toUpperCase());
+    expect(Array.from(aired.get(over)!).length, "and is cut to exactly the bound").toBe(BOX_NAME_MAX_CHARS);
+    expect(BOX_NAME_MAX_CHARS, "premise: the ceiling the cut reads is the label's, not the ladder's").toBeGreaterThan(BADGE_MAX_CHARS);
   });
 
   it("a producer's codes (both page doors pass the match centre's pair, persons included) are honoured as given, and the bar steps down to THEM", () => {
     // Two players: the match centre resolves them by surname (ONE / TWO). Before this fix the bar's bottom rung was
     // three letters off each name — PLA and PLA — while the bug read ONE / TWO.
-    const [one, two] = disambiguatedShorts({ name: "Player One", isPerson: true, seated: true }, { name: "Player Two", isPerson: true, seated: true });
+    const [one, two] = disambiguatedShorts({ name: "Player One", isPerson: true, seated: true, masked: false, pair: false }, { name: "Player Two", isPerson: true, seated: true, masked: false, pair: false });
     const model = overlayModel({
       sportKey: "tennis",
       data: { lastSeq: null, venueTz: "UTC", status: "in_play" } as OverlayLiveData,
@@ -1143,6 +1160,41 @@ describe("overlayModel — a credited result reads its forfeit sentence (W2b T13
     }
     expect(checked).toBe(CASES.length);
     expect(withSides("disqualified").result, "the two reasons read differently").not.toBe(withSides("withdrawn").result);
+  });
+
+  // Groups 1-2 G4a (R37): `OverlaySide.kind` is the page doors' fact about the ENTRANT, carried through the projection as it
+  // came; a side that names none (the staff gallery, the organiser's preview) carries none (so a design draws it as a team).
+  it("G4a R37: the side's entrant kind passes through the projection untouched; no kind in, no kind out", () => {
+    const withKinds = (kinds: ("team" | "person" | "pair" | undefined)[]) =>
+      overlayModel({
+        sportKey: "football",
+        data: { lastSeq: null, venueTz: "UTC", ...payload("football", [], "in_play") } as OverlayLiveData,
+        sides: [
+          { ...SIDES[0], ...(kinds[0] === undefined ? {} : { kind: kinds[0] }) },
+          { ...SIDES[1], ...(kinds[1] === undefined ? {} : { kind: kinds[1] }) },
+        ],
+        startLabel: null,
+        clockLabel: null,
+        msg: keyMsg,
+        decidedTemplates: TEMPLATES,
+      }).sides.map((x) => x.kind);
+    let checked = 0;
+    for (const kinds of [["team", "team"], ["person", "person"], ["pair", "pair"], ["team", "person"], [undefined, undefined]] as const) {
+      expect(withKinds([...kinds]), JSON.stringify(kinds)).toEqual([...kinds]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(overlayModel({ sportKey: "football", data: { lastSeq: null, venueTz: "UTC", ...payload("football", [], "in_play") } as OverlayLiveData, sides: SIDES, startLabel: null, clockLabel: null, msg: keyMsg, decidedTemplates: TEMPLATES }).sides.every((x) => !("kind" in x)), "the key is absent, not undefined").toBe(true);
+  });
+
+  it("G4a R37: `entrants.kind` maps to the side's kind — a team is a team, a pair a pair, every other kind a person", () => {
+    const CASES: [entrantKind: string, side: "team" | "person" | "pair"][] = [["team", "team"], ["pair", "pair"], ["individual", "person"], ["person", "person"]];
+    let checked = 0;
+    for (const [entrantKind, side] of CASES) {
+      expect(overlaySideKindOf(entrantKind), entrantKind).toBe(side);
+      checked++;
+    }
+    expect(checked).toBe(CASES.length);
   });
 
   it("a double walkover says so (it said nothing)", () => {

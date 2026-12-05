@@ -27,6 +27,7 @@
 // the keys it exists to hold. `DISCIPLINE_LABEL_KEYS` states the same rule for
 // the same reason.
 import { GAME_UNIT_SPORTS, disciplineLabel } from "@/lib/public-site";
+import { drawnName } from "@/components/overlay/designs/shared/names";
 import type { OverlayMoment as W1OverlayMoment, OverlayMsg } from "@/lib/overlay-model";
 import type { OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentEvent } from "@/lib/overlay-recent-types";
@@ -59,11 +60,19 @@ export interface OverlayMoment extends W1OverlayMoment {
    * How this graphic renders. Default / absent = W2 moment slab.
    * `endOfOver` and `toss` are structured cards (2026-09-12 design).
    */
-  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard";
+  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard" | "breakCard" | "matchWon";
   /** Per-item hold override (toss uses 8s). Absent → queue default (`OVERLAY_MOMENT_HOLD_MS`). */
   holdMs?: number;
   /** Payload for `graphic: "endOfOver"`. */
   endOfOver?: import("@/lib/overlay-cricket").OverlayClosedOver;
+  /** Groups 1-2 (G1): the payload for `graphic: "breakCard"` — the engine's own break (`naturalBreaks` kind and size) the
+   *  card marks; the design words and draws it. The producer is G3's. `closedPhase` / `nextPhase` (batch A review I-1) are the
+   *  period kernel's phases the opening event closed and opened — the card titles itself from THESE and never from the live
+   *  `intermission` / `periodPlan`, which move on (the second half starts; a fold falls back) while the card is still held. */
+  breakCard?: { kind: string; size: "minor" | "major"; closedPhase?: string; nextPhase?: string };
+  /** Groups 1-2 (G1): the side a toss names (the one that won it, serves first or breaks first), set by EVERY toss arm. A
+   *  design names that side from `frame.model.sides` (R37), never from the headline string. */
+  tossSide?: 0 | 1;
   /** Per-sport overlay T6b (the out panel, T6a carry): a wicket's facts exactly as the wire carries them — the dismissed
    *  batter's consent-resolved name and figures (the replay's), the ENGINE's dismissal kind, and the bowler (only where
    *  the engine credits one) and fielder the wicket names. The cricket design draws its two lines from these and
@@ -164,7 +173,10 @@ export function momentRule(slot: string, fn: MomentRuleFn): MomentRule {
   return { slot, fn };
 }
 
-const name = (ev: RecentEvent): string | undefined => ev.payload.person?.name;
+/** The person on the event, drawn the way every overlay surface draws a PERSON (R22, `shared/names.ts`'s ONE rule): initial + surname,
+ *  a masked name (a youth division's "Kit M.", an opted-out player) as it came, a blank one - nobody. This is the line a design airs
+ *  when the event has left the recent window and it can only fall back on the producer's own text. */
+const name = (ev: RecentEvent): string | undefined => drawnName(ev.payload.person) || undefined;
 
 /** Every `CricketWicket.kind` member. Stated rather than templated (see the
  *  header); the test holds this table against the engine's own enum, so a
@@ -442,6 +454,86 @@ const setWon: MomentRuleFn = (ev, { msg, sportKey, sides }) => {
 };
 
 /**
+ * Groups 1-2 G3 — the words of an attempt's OUTCOME, one literal per token of the engine's `AttemptOutcome`
+ * (`scored` / `saved` / `missed` / `post`): a hockey set piece's outcome is any of them, and football's open-play penalty
+ * (`PenaltyOutcome`) the same minus `scored` (a scored penalty is a goal, C8). Literals, never `overlay.outcome.${o}` — the
+ * dictionary gate. The test holds this table against `AttemptOutcome.options`. A token the engine grows and this lacks
+ * leaves the line without its outcome word, never a guess.
+ */
+const OUTCOME_KEYS: Readonly<Record<string, string>> = {
+  scored: "overlay.outcome.scored",
+  saved: "overlay.outcome.saved",
+  missed: "overlay.outcome.missed",
+  post: "overlay.outcome.post",
+};
+
+/** A set piece's headline per kind the period sports declare (`PeriodSetPiece.kind`: FIH `pc` / `stroke`, IIHF `ps`). A kind
+ *  outside these three raises NOTHING, by name — the headline would be a guess, and a slab with the wrong name is worse than none. */
+const SET_PIECE_KEYS: Readonly<Record<string, string>> = {
+  pc: "overlay.moment.setPiece.pc",
+  stroke: "overlay.moment.setPiece.stroke",
+  ps: "overlay.moment.setPiece.ps",
+};
+
+/** The taker and the outcome's word, composed in ONE place (a locale reorders them through the template): both, either, or
+ *  neither — each half survives alone, as a goal's line does (a taker the visibility rules masked away, an outcome the scorer
+ *  never recorded). */
+const attemptLine = (ev: RecentEvent, msg: OverlayMsg): string | undefined => {
+  const who = name(ev);
+  const outcome = ev.payload.outcome;
+  const key = outcome !== undefined && Object.hasOwn(OUTCOME_KEYS, outcome) ? OUTCOME_KEYS[outcome] : undefined;
+  const word = key === undefined ? undefined : msg(key);
+  if (who !== undefined && word !== undefined) return msg("overlay.moment.outcomeLine", { name: who, outcome: word });
+  return who ?? word;
+};
+
+/** `football.penalty` — an open-play penalty that was NOT scored (saved / missed / hit the post). One beat: the goal's two
+ *  are its own. The headline is the kick; the line is its taker and how it ended. */
+const penaltyKick: MomentRuleFn = (ev, { msg }) => {
+  const line = attemptLine(ev, msg);
+  return {
+    kind: "penaltyKick",
+    headline: msg("overlay.moment.penalty"),
+    ...(line === undefined ? {} : { line }),
+    tone: "led",
+    seq: ev.seq,
+  };
+};
+
+/** `football.shootout.kick` and `<key>.shootout.attempt` — one kick of the decider: SCORED or NO GOAL, naming the taker. A
+ *  `void` attempt (a defender's foul sends it to a RETAKE — the period kernel's own flag, which its tally ignores) airs
+ *  nothing: no result stands. A kick the wire gives no `scored` for airs nothing rather than a guess. */
+const shootoutKick: MomentRuleFn = (ev, { msg }) => {
+  if (ev.payload.void === true) return null;
+  const scored = ev.payload.scored;
+  if (scored === undefined) return null;
+  const who = name(ev);
+  return {
+    kind: "shootoutKick",
+    headline: msg(scored ? "overlay.moment.shootoutScored" : "overlay.moment.noGoal"),
+    ...(who === undefined ? {} : { line: who }),
+    tone: "led",
+    seq: ev.seq,
+  };
+};
+
+/** `<key>.set_piece` — a penalty corner, stroke or shot AWARDED, converted or not (hockey, ice hockey): the kind's headline
+ *  over the taker and the outcome (`scored` included — the pad's "PEN. STROKE … SCORED"). The goal itself is its own event and
+ *  airs its own slab. */
+const setPiece: MomentRuleFn = (ev, { msg }) => {
+  const kind = ev.payload.setPiece;
+  if (kind === undefined || !Object.hasOwn(SET_PIECE_KEYS, kind)) return null;
+  const line = attemptLine(ev, msg);
+  return {
+    kind: "setPiece",
+    headline: msg(SET_PIECE_KEYS[kind]!),
+    ...(line === undefined ? {} : { line }),
+    tone: "led",
+    seq: ev.seq,
+  };
+};
+
+/**
  * sportKey → (engine event type | "derived.setWon" | "derived.pointState") → rule.
  *
  * Volleyball takes the SAME `pointState` probe as the racket sports (owner
@@ -454,12 +546,30 @@ const BALL = momentRule("ball", ball);
 const GOAL = momentRule("goal", goal);
 const SET_WON = momentRule("setWon", setWon);
 const POINT_STATE = momentRule("pointState", pointState);
+const PENALTY_KICK = momentRule("penaltyKick", penaltyKick);
+const SHOOTOUT_KICK = momentRule("shootoutKick", shootoutKick);
+const SET_PIECE = momentRule("setPiece", setPiece);
 
 export const MOMENT_RULES: Readonly<Record<string, Readonly<Record<string, MomentRule>>>> = {
   cricket: { "cricket.ball": BALL, "cricket.superover.ball": BALL },
-  football: { "football.goal": GOAL, "football.card": momentRule("card", card("colour")) },
-  hockey: { "hockey.goal": GOAL, "hockey.suspension.start": momentRule("card", card("class")) },
-  icehockey: { "icehockey.goal": GOAL, "icehockey.suspension.start": momentRule("penalty", penalty) },
+  football: {
+    "football.goal": GOAL,
+    "football.card": momentRule("card", card("colour")),
+    "football.penalty": PENALTY_KICK,
+    "football.shootout.kick": SHOOTOUT_KICK,
+  },
+  hockey: {
+    "hockey.goal": GOAL,
+    "hockey.suspension.start": momentRule("card", card("class")),
+    "hockey.shootout.attempt": SHOOTOUT_KICK,
+    "hockey.set_piece": SET_PIECE,
+  },
+  icehockey: {
+    "icehockey.goal": GOAL,
+    "icehockey.suspension.start": momentRule("penalty", penalty),
+    "icehockey.shootout.attempt": SHOOTOUT_KICK,
+    "icehockey.set_piece": SET_PIECE,
+  },
   tennis: {
     "tennis.point": momentRule("ace", ace),
     "derived.setWon": SET_WON,
@@ -494,6 +604,13 @@ export const MOMENT_KEYS: readonly string[] = [
   "overlay.moment.setWon",
   "overlay.moment.gameWon",
   "overlay.moment.setWonLine",
+  // Groups 1-2 G3: the penalty, the shoot-out kick, the set piece and the outcome words they share.
+  "overlay.moment.penalty",
+  "overlay.moment.shootoutScored",
+  "overlay.moment.noGoal",
+  ...Object.values(SET_PIECE_KEYS),
+  "overlay.moment.outcomeLine",
+  ...Object.values(OUTCOME_KEYS),
 ];
 
 /** The highest sequence a window carries — the stage's mount mark, so OBS

@@ -11,8 +11,8 @@ export function header(over: Partial<MatchCentreHeaderT> = {}): MatchCentreHeade
   return {
     live: false, status: "scheduled",
     sides: [
-      { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-      { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
     ],
     scoreLines: [null, null], subLines: [null, null], battingIndex: null, statusLine: null, rateLine: null, phase: null, strength: null,
     pillNote: null, metaLine: null, updatedAt: "2026-09-05T12:00:00.000Z", ...over,

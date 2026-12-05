@@ -66,7 +66,9 @@ const SHA256: Record<string, string> = {
   // Stage A (plan Task 2): + the answer's `scoreSource`, a common field (required on waiting, go-live, live and over; optional, never null, on replaced and taken).
   "capture-beat.v1.json": "6e5c2a31d107adffbf4a4d0eab226407d5127caebc875353c68a00cd888add71",
   "capture-start.v1.json": "b10e8903adea5eb151a88115f47197b0fb69faa0f02a3051893985fd93305719",
-  "capture-scoring-link.v1.json": "79d3545954bb7747cc3f2a2b8d8cf958123027fcc80dbb65fd87136b20085e58",
+  // G10 (2026-12-03): wording only. `label` and the `no_match` prose follow O10 as amended 2026-12-01 (in play first, else next called,
+  // else none); no field, enum or shape moved. Capture re-vendors the file.
+  "capture-scoring-link.v1.json": "a7eed0e897749383dfc84b053c7b826bd002d4aadabbdc4ed7596c3273c153d8",
   // Stage A (plan Task 9): - `overlayUrl` (the phone's score-page address, a credential, is never a record key).
   // Final review M9 (same bump, Stage A): + $defs.secretS6, an unmasked key= query value, in secretShaped and the prose.
   "capture-record.v1.json": "aefad4064090a62ffd0948a1ad9bead8679566dfcc680afbac8d9809c62607ee",
@@ -1764,6 +1766,33 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     expect(parses(S.CaptureRefusal, f)).toBe(true);
     expect(fileAdmits(SCORING, "#/$defs/refusal", f)).toBe(true);
     expect(parses(S.CaptureRefusal, { ...f, sid: fixture("capture-start.v1", "valid-already_live").sid }), "no_match carrying sid").toBe(false);
+  });
+
+  it("the scoring-link contract's prose states O10's order (amended 2026-12-01): in play first, then the next called match, then no_match", () => {
+    // The order is the owner's ruling (court-stream.test.ts's "in play first, else the next called, else none"), typed here as its
+    // three steps and the tie-break words; the contract text is read from the published bytes, never from the generator.
+    const ok = defOf(contract(SCORING), "ok") as Json;
+    const label = String(((ok.properties as Json).label as Json).description);
+    const refusal = String((defOf(contract(SCORING), "refusal") as Json).description);
+    // court-stream.ts: `scoringOf` filters to `holdsCourt`, `firstScheduled` sorts by the queue rows (ready first, then a held call).
+    const steps = ["in play", "oldest kick-off", "lower match id", "next called match not yet started", "both entrants known", "TBD slot", "held call", "no_match"];
+    let at = -1, checked = 0;
+    for (const step of steps) {
+      const found = label.indexOf(step);
+      expect(found, `label names "${step}"`).toBeGreaterThan(at);
+      at = found;
+      checked++;
+    }
+    expect(checked, "every step of the order was checked").toBe(steps.length);
+    // The empty-court answer is named by what it is: no match IN PLAY and none upcoming (a refusal that says "queued" alone is the old rule).
+    expect(refusal).toContain("409 no_match (a court code with no match in play and none upcoming on the court, or whose match finished between the read and the lock)");
+    // match_finished belongs to a FIXTURE code (capture-phone.ts); a court code answers no_match for a match that finished under it (capture-court.ts).
+    expect(refusal).toContain("409 match_finished (a fixture code whose match is finalized or cancelled)");
+    // The court gate: only a match that holds the court counts (`holdsCourt`).
+    expect(label).toContain("only a match that holds the court counts");
+    // The old rule, the next called match as the ONLY answer, is gone from both places.
+    expect(label).not.toContain("it is the court's next called match not yet started");
+    expect(refusal).not.toContain("no match queued on the court");
   });
 
   it("capture-record.v1: every fixture is judged by the published bytes under ajv, counted per shape — valid* admitted, invalid-*/tampered* refused, and each line-secret-* ADMITTED, its rule being the server's alone and stated in the root's prose", () => {

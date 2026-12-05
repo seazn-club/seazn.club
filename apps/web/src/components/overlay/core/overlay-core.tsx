@@ -22,15 +22,16 @@ import { MATCH_TAG_ON_LOAD_MS } from "./match-tag";
 import { useMomentQueue } from "../use-moment-queue";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { overlayModel, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
-import { useOverlayClock } from "../use-overlay-clock";
+import { useOverlayClockReading } from "../use-overlay-clock";
 import { CLOCK_SPORT_KEYS, useMatchElapsed } from "../use-match-elapsed";
 import { OverlayWatermark } from "./watermark";
 import { overlayServerOffsetMs } from "@/components/public-site/overlay-server-offset";
 import { t } from "@/lib/i18n-runtime";
+import { overlayTossOf } from "@/lib/overlay-toss";
 // Per-sport overlay T1: the core knows the design TABLE, never a design. A new design is one row in `designs/index.ts`
 // and never an edit here.
 import { designFor } from "../designs";
-import { cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
+import { cardRegionBeside, cardRegionFor, staleMarkerBoxFor, type CanvasBox } from "../canvas-geometry";
 import { sponsorSlotVars } from "../sponsor-slot-vars";
 import { buildFrame } from "./build-frame";
 import { useSponsorLogoPreload } from "./use-sponsor-logo-preload";
@@ -43,7 +44,8 @@ import type { SlateState } from "../overlay-slate";
 import type { HealthState } from "../live/overlay-health";
 import type { OverlayChannelState } from "../live/use-overlay-live";
 import type { OverlayHost } from "../live/overlay-live-transport";
-import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor, sceneBackdropFor } from "./phase";
+import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor, reconnectingFeedFor, sceneBackdropFor, staleScoreDecision } from "./phase";
+import { OverlayStaleMarker, staleMarkerBandsOf } from "./stale-marker";
 import { useProgrammePhase } from "../use-programme-phase";
 import { useCompositorSignals } from "../use-compositor-signals";
 import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
@@ -199,7 +201,16 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // S2-5 ruling 110: a football clock reads the server's time, measured off the overlay's own polls
   // (`fetchOverlayFixture` samples each answer's `Date` header), whatever this machine's clock says. A preview polls
   // nothing itself: it reads through what this page's overlay polls have measured, or this machine's clock before any.
-  const clockLabel = useOverlayClock(data.clock, data.status, presentationNowOffsetMs, overlayServerOffsetMs);
+  // Groups 1-2 (G1): the SAME one timer, now handing out the READING too, and the label in the DESIGN's direction
+  // (`design.clock`: ice hockey counts down). The pure model keeps reading `clockLabel`, always the `up` spelling, so the
+  // legacy bug's header and the match timer's "has a clock" gate are unchanged whichever way a design counts.
+  // The sport's design: the ONE place its component, card box and sponsor slots are read (per-sport overlay T1).
+  const design = designFor(props.sportKey);
+  const {
+    reading: clockReading,
+    label: designClockLabel,
+    modelLabel: clockLabel,
+  } = useOverlayClockReading(data.clock, data.status, presentationNowOffsetMs, overlayServerOffsetMs, design.clock);
   // The match timer (owner, 2026-11-17; in the bug header since R25, T1 Step 9a): time since the match started, for a
   // sport whose scorebug has no clock of its own — one timer per picture. A clock sport never gets it, started or not
   // (`CLOCK_SPORT_KEYS`).
@@ -268,8 +279,6 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     const id = setTimeout(() => setTagOnLoad(false), MATCH_TAG_ON_LOAD_MS);
     return () => clearTimeout(id);
   }, []);
-  // The sport's design: the ONE place its component, card box and sponsor slots are read (per-sport overlay T1).
-  const design = designFor(props.sportKey);
   // Step 9b (G2): cards are laid out beside the design's DECLARED box. No region big enough ⇒ no card at all — a
   // card squeezed over the scorebug is the defect this replaced.
   const cardRegion = cardRegionFor(design.sceneCardSafeArea);
@@ -298,7 +307,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     ? null
     : overlayPhaseFor({ host: overlayHostOf(props.host), programmePhase: programme.phase, slate, health, channel, endedForMs });
   const scenePhase = props.sceneOverride !== undefined ? phaseForScene(props.sceneOverride) : hostPhase;
-  const decision = sceneFor(scenePhase, slate);
+  // G10 F2: on a host with live video and a stale SCORE (the phone, a browser source) the Reconnecting card is not drawn — the
+  // design keeps the last panel and the core marks it stale (`staleScoreDecision`); the compositor keeps its card.
+  const { decision, stale } = staleScoreDecision(sceneFor(scenePhase, slate), reconnectingFeedFor(overlayHostOf(props.host)));
   const showMatchCard = decision.card !== null && cardRegion !== null;
 
   // R4 S7 — the sponsor plan (S5's, on the payload). The carousel shows the TICKED cards only: `plan.cards` also carries
@@ -320,7 +331,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // it — the next card, and never a start inside a 10 s bucket a showing on this page already used (one id, one card).
   const [carouselMemory] = useState(carouselMemoryStore);
 
-  // The ONE incoming list — moments, end-of-over, innings and batter cards, toss, sponsor cards, behind the mount's tip and inside the delay gate.
+  // The ONE incoming list — moments, MATCH WON, break cards, end-of-over, innings and batter cards, toss, sponsor cards, behind the mount's tip and inside the delay gate.
   // Its order and filters live in `stageIncoming` (lib/overlay-incoming.ts), which the sponsor seam test runs too.
   const sideShorts: [string, string] = [model.sides[0].short, model.sides[1].short];
   const sideNames: [string, string] = [model.sides[0].name, model.sides[1].name];
@@ -328,7 +339,8 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     sportKey: props.sportKey,
     recent: data.recent,
     lastClosedOver: data.lastClosedOver,
-    cricketToss: data.cricketToss,
+    // Groups 1-2 (G1, P21): the generic toss — the wire's own cricket / carrom / tennis field, whichever the sport has.
+    toss: overlayTossOf(data),
     scoringStarted: data.scoringStarted === true,
     sponsorPlan,
     momentBaseline: baselines.moment,
@@ -341,6 +353,12 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     batterBaseline: baselines.batter,
     overCard: design.overCard,
     draws: design.draws,
+    // Groups 1-2 (G3): the break card's kinds and MATCH WON's gate are the DESIGN's (`breakCards`, `outcomeMoments`, C14); the
+    // decision is the PRESENTED snapshot's; a departed side (either) airs no MATCH WON (C9).
+    breakCards: design.breakCards,
+    outcomeMoments: design.outcomeMoments,
+    decision: data,
+    departed: props.sides.some((side) => side.departed !== undefined),
     read,
     msg,
     sideShorts,
@@ -359,7 +377,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     discard: !momentsFireIn(decision.scene),
     sink,
     // Ruling m4: no break card over a match card (a scene's or the slate's); the carousel is the scene's sponsor path.
-    holdSponsors: showMatchCard,
+    // G10 F2: a stale score drew a match card before the marker replaced it, and rule 4 (sponsor cards wait under a match card)
+    // held then — it still holds, so no break card airs over a page whose score is old.
+    holdSponsors: showMatchCard || (stale && cardRegion !== null),
   });
   // A pinned moment (the gallery's moment cells) replaces the queue's, held in the fully-shown phase.
   const moment = props.pinnedMoment ?? queued.current;
@@ -402,7 +422,6 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // Everything above, handed to the design as ONE frame (per-sport overlay T1). The design draws; the core decided.
   const frame = buildFrame({
     sportKey: props.sportKey,
-    host: overlayHostOf(props.host),
     live: data,
     model,
     tick,
@@ -414,6 +433,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     slateMeta: props.slateMeta ?? null,
     sinceMountMs: tagOnLoad ? 0 : MATCH_TAG_ON_LOAD_MS,
     matchElapsed,
+    clock: { label: designClockLabel, reading: clockReading },
     reducedMotion,
     msg,
   });
@@ -477,6 +497,10 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
         <OverlayWatermark alt={msg("overlay.watermark.alt")} />
         {/* The sport's design draws the frame: the match card, the scorebug, the item on air (per-sport overlay T1). */}
         <design.Component frame={frame} />
+        {/* G10 F2: the stale marker — the score is old, the picture is not (see `stale-marker.tsx`). */}
+        {stale ? (
+          <OverlayStaleMarker box={staleMarkerBoxFor(staleMarkerBandsOf(design))} text={msg("overlay.scene.reconnecting.scoreLine")} />
+        ) : null}
         {/* R4 S7 (spec §3.4): the scene carousel, in the banner slot. It steps aside while any moment is on air — one
             card at a time — and logs its showings only at the compositor host. */}
         {showCarousel && carouselScene !== null ? (

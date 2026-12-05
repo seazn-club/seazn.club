@@ -235,7 +235,7 @@ export function StreamCreditsBody(p: StreamCreditsBodyProps) {
 }
 
 /** The credits chooser (§8b option A, "Three tiles"): every catalogue pack at the checkout's own currency, the monthly
- *  note, a refused checkout's copy, Close for an OPENED chooser (B6) and the footnote. A render function, not a component,
+ *  note, a refused checkout's copy and Close for an OPENED chooser (B6). A render function, not a component,
  *  so it is part of its caller's tree: the Phone tab's body and the flag-off credits section (B8 re-review item 2). */
 export function creditsCard(
   msg: Msg,
@@ -335,7 +335,6 @@ export function creditsCard(
               {msg("stream.credits.close")}
             </button>
           )}
-          <p className="mt-2 text-[11px] text-slate-600">{msg("stream.credits.footnote")}</p>
     </div>
   );
 }

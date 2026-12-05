@@ -38,7 +38,7 @@ function payloadOf(m: AnySportModule): OverlayLiveData {
   const envelopes = liveLedger(m, cfg, lineups);
   const folded = foldFrom("fx-t5b", { sportKey: m.key, module: m, cfg, lineups, envelopes, stageKind: null });
   const summary = (m as { summary: (s: unknown) => OverlayLiveData["summary"] }).summary(foldMatch(m, cfg, lineups, envelopes));
-  return projectOverlayLiveData({
+  return projectOverlayLiveData({ sportKey: m.key,
     row: { status: "in_play", summary, outcome: null, last_seq: envelopes.length },
     folded,
     venueTz: "UTC",

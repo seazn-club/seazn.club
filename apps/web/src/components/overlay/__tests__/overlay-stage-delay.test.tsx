@@ -33,7 +33,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function baseProps(delayMs: number | undefined): OverlayStageProps {
+function baseProps(delayMs: number | undefined, sportKey = "football"): OverlayStageProps {
   const initial: OverlayLiveData = {
     status: "in_play",
     summary: null,
@@ -51,7 +51,7 @@ function baseProps(delayMs: number | undefined): OverlayStageProps {
     fixtureId: "f1",
     initial,
     realtime: false,
-    sportKey: "football",
+    sportKey,
     sides: [
       { id: "home", name: "Home XI" },
       { id: "away", name: "Away XI" },
@@ -63,21 +63,29 @@ function baseProps(delayMs: number | undefined): OverlayStageProps {
   };
 }
 
-/** `OverlayBug`'s clock cell: `<span class="ovl-bug-clock ovl-display">`.
- *  Fix round 5, I3 — was `.ovl-bug-brand`, which the clock BORROWED (24/600
- *  plus the wordmark's .08em tracking) against §4's own "clock Barlow 33/700
- *  LED". The clock has its own token now, and this selector must follow it:
- *  matching the brand's class again would find the wordmark cell, not a clock. */
+/** The clock cell of the design the sport draws: `OverlayBug`'s `<span class="ovl-bug-clock ovl-display">` (the legacy bug), or the
+ *  clock-and-goal design's `<b data-testid="cg-clock-reading">` (football, hockey, ice hockey since G4b's switch).
+ *  Fix round 5, I3 — the bug's was `.ovl-bug-brand`, which the clock BORROWED; the clock has its own token now, and this selector
+ *  must follow it: matching the brand's class again would find the wordmark cell, not a clock. */
 function clockTextOf(html: string): string {
-  const match = html.match(/ovl-bug-clock ovl-display"[^>]*>([^<]*)</);
+  const match = html.match(/(?:ovl-bug-clock ovl-display"|data-testid="cg-clock-reading")[^>]*>([^<]*)</);
   if (!match) throw new Error(`no .ovl-bug-clock cell found in:\n${html}`);
   return match[1]!;
 }
 
-describe("OverlayStage — delayMs reaches the rendered clock end to end (Task 5d, closing R2's seam)", () => {
+/** One sport per design that draws a clock this static render can read: the legacy bug's (carrom, a sport still on it) and the clock-and-goal
+ *  design's. The set design (G5b) has NO analogue here: its header's match timer is the match's own `useMatchElapsed` (effect-driven, so a
+ *  static render never holds it) and its sports carry no `clock`. The timer takes the same `presentationNowOffsetMs` the clock does (`overlay-core.tsx`); a rendered-header proof of the
+ *  delayed timer needs an island with timers - OWED, reported with G5b's close-out. */
+const CLOCK_SPORTS = [
+  ["carrom", "the legacy bug"],
+  ["football", "the clock-and-goal design"],
+] as const;
+
+describe.each(CLOCK_SPORTS)("OverlayStage — delayMs reaches the rendered clock end to end (Task 5d, closing R2's seam): %s draws %s", (sportKey) => {
   it("delayMs absent (undefined): the clock reads the full 60s elapsed, no offset subtracted", () => {
     vi.useFakeTimers({ now: FIXED_NOW });
-    const html = renderToStaticMarkup(<OverlayStage {...baseProps(undefined)} />);
+    const html = renderToStaticMarkup(<OverlayStage {...baseProps(undefined, sportKey)} />);
     expect(clockTextOf(html)).toBe("01:00");
   });
 
@@ -92,13 +100,13 @@ describe("OverlayStage — delayMs reaches the rendered clock end to end (Task 5
   // THROUGH the hold on fake timers and reads the delayed clock afterwards.
   it("delayMs=5000 at t=0: no clock cell at all — the stage is still holding (see overlay-stage-hold.test.tsx)", () => {
     vi.useFakeTimers({ now: FIXED_NOW });
-    const html = renderToStaticMarkup(<OverlayStage {...baseProps(5000)} />);
+    const html = renderToStaticMarkup(<OverlayStage {...baseProps(5000, sportKey)} />);
     expect(() => clockTextOf(html)).toThrow(/no \.ovl-bug-clock cell/);
   });
 
   it("delayMs=0 explicitly behaves exactly like delayMs absent (the pre-Task-5d default)", () => {
     vi.useFakeTimers({ now: FIXED_NOW });
-    const html = renderToStaticMarkup(<OverlayStage {...baseProps(0)} />);
+    const html = renderToStaticMarkup(<OverlayStage {...baseProps(0, sportKey)} />);
     expect(clockTextOf(html)).toBe("01:00");
   });
 });

@@ -70,6 +70,17 @@ const LOCKUP_W = 560;
 const LOCKUP_H = 41;
 const LOCKUP_BOX: CanvasBox = { x: CANVAS_W - 48 - LOCKUP_W, y: CANVAS_H - STRIP_H - LOCKUP_H, width: LOCKUP_W, height: LOCKUP_H };
 
+/** G10 I-1/I-2: where this design airs an item besides the panel, the lockup and the slots (`stale-marker-bands.test.ts` holds each figure to
+ *  `cricket.css`): the match tag (left 48, top 36, to its bottom edge `TAG_BOTTOM_PX`, 1320 wide at most) and the event layer — the FOUR / SIX /
+ *  WICKET word, the dismissal card and the over, batter, innings and toss cards (left 48, bottom 192) all air inside `.cx-event`, which fills
+ *  the canvas's width from 630 px tall down to the strip's top. */
+const EVENT_H = 630;
+const TAG_MAX_W = 1320;
+const AIR_BANDS: readonly CanvasBox[] = [
+  { x: 48, y: 36, width: TAG_MAX_W, height: TAG_BOTTOM_PX - 36 },
+  { x: 0, y: STRIP.y - EVENT_H, width: CANVAS_W, height: EVENT_H },
+];
+
 function CricketDesign({ frame }: { frame: OverlayFrame }): ReactNode {
   return (
     <div
@@ -116,9 +127,15 @@ export const CRICKET_DESIGN: SportDesign = {
   sports: ["cricket"],
   Component: CricketDesign,
   draws: ["moment", "toss", "batter-card", "over-card", "innings-card", "sponsor"],
-  breakOrder: ["over-card", "innings-card", "sponsor"],
+  // `break-card` sits ahead of the sponsor, as in BREAK_ITEM_KINDS (R11: a sponsor never airs while a break card of the same
+  // break is queued). Cricket's design draws none, so it only completes the permutation.
+  breakOrder: ["over-card", "innings-card", "break-card", "sponsor"],
+  breakCards: [],
+  clock: "up",
+  outcomeMoments: [],
   overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 },
   sceneCardSafeArea: STRIP,
   sponsorSlots: SPONSOR_SLOTS,
+  airBands: AIR_BANDS,
   lockupBox: LOCKUP_BOX,
 };

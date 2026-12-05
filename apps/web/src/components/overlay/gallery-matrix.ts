@@ -7,54 +7,87 @@
 // scene for each carousel sport. The design comes from the lookup passed IN (per-sport overlay T1; the page passes
 // `designFor`), never from the design table directly: `design-extensibility.test.ts` hands it a probe design and
 // expects that design's cells. Type-only, so this file stays free of React.
+import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { RecentEvent } from "@/lib/overlay-recent-types";
 import { SPONSOR_STYLE_BY_TIER, planSponsors, type SponsorCard, type SponsorPlan, type SponsorStyle } from "@/lib/sponsor-plan";
 import { SPONSOR_STYLES } from "@/lib/sponsor-styles";
-import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
+import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { OVERLAY_SPORT_KEYS } from "./overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef, type SceneId } from "./overlay-scenes";
 import type { OnAirItem, SportDesign } from "./designs/types";
+// DATA-ONLY modules (no React): the engine break kinds each group 1/2 design airs a card for — the one declaration the designs read
+// (`CLOCK_GOAL_BREAK_CARDS[sport]`, `SET_BREAK_CARDS[sport]`), so the gallery's break axis cannot drift from the design's own.
+import { CLOCK_GOAL_BREAK_CARDS } from "./designs/clock-goal/break-cards";
+import { SET_BREAK_CARDS } from "./designs/set/break-cards";
 
 /** What a cell needs of a sport's design: its id and the kinds it draws. The id is any string here, so the
  *  extensibility test's probe design (a sport's NEXT design) runs through the same cell source. The sponsor looks are
  *  NOT part of it (per-sport overlay T8): every design declares a slot per look (`SportDesign.sponsorSlots` is a
  *  `Record<SponsorStyle, …>`), and a tier airs in any of them, so the cells follow `SPONSOR_STYLES`, the one list. */
-export type GalleryDesign = { id: string; draws: SportDesign["draws"] };
+export type GalleryDesign = {
+  id: string;
+  draws: SportDesign["draws"];
+  /** Groups 1-2 G7: the engine break kinds the design airs a card for — the gallery's break axis (a card cell and an interval cell per kind). */
+  breakCards: SportDesign["breakCards"];
+  /** Groups 1-2 G7: the outcome producers the design lets the core stage — MATCH WON's cells exist only where it says `matchWon`. */
+  outcomeMoments: SportDesign["outcomeMoments"];
+};
 
 /** Per-sport overlay T8: the break and opener cards a design can draw — the `OnAirItem` kinds that are neither a slab nor a
  *  sponsor. A card cell draws one of them through the REAL producer (`endOfOverMoment`, `batterCardMoment`,
- *  `inningsCardMoment`, `tossMoment`), over the snapshot state that producer reads. */
-export const GALLERY_CARD_KINDS = ["over-card", "batter-card", "innings-card", "toss"] as const satisfies readonly OnAirItem["kind"][];
+ *  `inningsCardMoment`, `tossMoment`, and since groups 1-2 G4b `breakCardMoment`), over the snapshot state that producer reads. */
+export const GALLERY_CARD_KINDS = ["over-card", "batter-card", "innings-card", "toss", "break-card"] as const satisfies readonly OnAirItem["kind"][];
 export type GalleryCardKind = (typeof GALLERY_CARD_KINDS)[number];
 
 /** The match state a card's producer reads: `live` is the sport's live sample; `toss` is the match with its toss recorded
- *  and no ball bowled; `innings-break` is the interval between innings (`gallery-snapshots.ts` `galleryCardSnapshots`). */
-export type GalleryCardState = "live" | "toss" | "innings-break";
+ *  and no ball bowled; `innings-break` is the interval between innings; `break` is the match at its FIRST break its design
+ *  cards (half-time, the end of a quarter or a period) — `gallery-snapshots.ts` `galleryCardSnapshots`. */
+export type GalleryCardState = "live" | "toss" | "innings-break" | "break";
 
 export interface CardSample {
   id: string;
   sportKey: string;
   kind: GalleryCardKind;
   state: GalleryCardState;
+  /** Groups 1-2 G7: a `break-card` sample's engine break kind (`SportDesign.breakCards`): the match is drawn AT that break, and the cell
+   *  exists only while the design still cards it. Absent on every other sample. */
+  breakKind?: string;
 }
 
-/** Cricket's four cards, one sample each. A cell exists only where the sport's design DRAWS the kind (`SportDesign.draws`),
- *  so a sport's next design that leaves one out gets no cell for it, never a blank one. */
+/** The engine break kinds each group 1/2 sport's design cards, by sport — the two designs' own declarations, merged (no sport is in both). */
+export const BREAK_KINDS_BY_SPORT: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREAK_CARDS, ...SET_BREAK_CARDS };
+
+/** The id of the break card (or interval state) a sport's design draws for one engine break kind. */
+export const breakCardSampleId = (sportKey: string, kind: string): string => `${sportKey}-break-card-${kind}`;
+export const intervalSampleId = (sportKey: string, kind: string): string => `${sportKey}-interval-${kind}`;
+
+/** Groups 1-2 G4b/G5b/G7: one break card per carded kind per sport — the designs' own `breakCards` tables, not a typed list. */
+export const GALLERY_BREAK_CARD_SAMPLES: readonly CardSample[] = Object.entries(BREAK_KINDS_BY_SPORT).flatMap(([sportKey, kinds]) =>
+  kinds.map((breakKind): CardSample => ({ id: breakCardSampleId(sportKey, breakKind), sportKey, kind: "break-card", state: "break", breakKind })),
+);
+
+/** Cricket's four cards, the tennis toss card, and the groups 1-2 break cards (one per carded kind, derived). A cell exists only where the sport's design DRAWS the kind
+ *  (`SportDesign.draws`) — and, for a break card, only while the design still cards that break kind (`SportDesign.breakCards`) — so a sport's
+ *  next design that leaves one out gets no cell for it, never a blank one. */
 export const GALLERY_CARD_SAMPLES: readonly CardSample[] = [
   { id: "cricket-over-card", sportKey: "cricket", kind: "over-card", state: "live" },
   { id: "cricket-batter-card", sportKey: "cricket", kind: "batter-card", state: "live" },
   { id: "cricket-innings-card", sportKey: "cricket", kind: "innings-card", state: "innings-break" },
   { id: "cricket-toss", sportKey: "cricket", kind: "toss", state: "toss" },
+  // Groups 1-2 G5a/G7: the tennis toss card (`tennis.toss`: who serves first), over a match whose toss is taken and no point played.
+  { id: "tennis-toss", sportKey: "tennis", kind: "toss", state: "toss" },
+  ...GALLERY_BREAK_CARD_SAMPLES,
 ];
 
 export type GallerySnapshotKind = "warming" | "live" | "ended";
 export const GALLERY_SNAPSHOT_KINDS: readonly GallerySnapshotKind[] = ["warming", "live", "ended"];
 
-/** The states the Overlay preview card draws (WBR I2): the gallery's three plus an ABANDONED fixture. The gallery's own cells stay
+/** The states the Overlay preview card draws (WBR I2): the gallery's three plus an ABANDONED fixture and (groups 1-2 G4b) the match at
+ *  its first carded BREAK — the picture the Break chip's break card is drawn over; for a sport whose design cards no break it is the live state, unused. The gallery's own cells stay
  *  on `GallerySnapshotKind` — a phone or a browser source reaches `final` only for a match that is decided or abandoned, so the
  *  card's Stream ended chip needs the second of those, and no gallery cell does. */
-export type PreviewStateKind = GallerySnapshotKind | "abandoned";
-export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAPSHOT_KINDS, "abandoned"];
+export type PreviewStateKind = GallerySnapshotKind | "abandoned" | "break";
+export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAPSHOT_KINDS, "abandoned", "break"];
 
 export interface MomentSample {
   id: string;
@@ -77,7 +110,8 @@ const person = (name: string) => ({ name, masked: false });
 
 /**
  * Decision 7: at least one sample per `(sport, rule key)` in `MOMENT_RULES`, and three for cricket's `cricket.ball`
- * (six, four, wicket — spec §4.8 names all three): 19 at pin. Each is a `RecentEvent` carrying exactly the fields its
+ * (six, four, wicket — spec §4.8 names all three): 19 at pin, and groups 1-2 G3 added one for each of its six new rules (the
+ * football penalty and shoot-out kick, the hockey and ice hockey shoot-out attempt and set piece) — 25. Each is a `RecentEvent` carrying exactly the fields its
  * rule reads (`server/overlay/recent.ts` is the shape's producer); the gallery derives the slab from it through the real
  * `momentsFor`, never a typed headline. `gallery-matrix.test.ts` holds the coverage exact and proves each one fires
  * through its own rule.
@@ -120,6 +154,18 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     event: ev("football.card", { side: 1, person: person("Callum MacLeod-Brennan"), colour: "yellow" }),
   },
   {
+    id: "football-penalty",
+    sportKey: "football",
+    ruleKey: "football.penalty",
+    event: ev("football.penalty", { side: 1, person: person("Callum MacLeod-Brennan"), outcome: "saved" }),
+  },
+  {
+    id: "football-shootout-kick",
+    sportKey: "football",
+    ruleKey: "football.shootout.kick",
+    event: ev("football.shootout.kick", { side: 0, person: person("Ada Okafor"), scored: true }),
+  },
+  {
     id: "hockey-goal",
     sportKey: "hockey",
     ruleKey: "hockey.goal",
@@ -132,6 +178,18 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     event: ev("hockey.suspension.start", { side: 1, person: person("Priya Raghunathan"), class: "green" }),
   },
   {
+    id: "hockey-shootout-attempt",
+    sportKey: "hockey",
+    ruleKey: "hockey.shootout.attempt",
+    event: ev("hockey.shootout.attempt", { side: 1, person: person("Priya Raghunathan"), scored: false }),
+  },
+  {
+    id: "hockey-set-piece",
+    sportKey: "hockey",
+    ruleKey: "hockey.set_piece",
+    event: ev("hockey.set_piece", { side: 0, person: person("Ines van der Berg"), setPiece: "stroke", outcome: "scored" }),
+  },
+  {
     id: "icehockey-goal",
     sportKey: "icehockey",
     ruleKey: "icehockey.goal",
@@ -142,6 +200,18 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     sportKey: "icehockey",
     ruleKey: "icehockey.suspension.start",
     event: ev("icehockey.suspension.start", { side: 1, person: person("Jean-Sébastien Tremblay"), class: "minor" }),
+  },
+  {
+    id: "icehockey-shootout-attempt",
+    sportKey: "icehockey",
+    ruleKey: "icehockey.shootout.attempt",
+    event: ev("icehockey.shootout.attempt", { side: 0, person: person("Mikko Lehtonen"), scored: true }),
+  },
+  {
+    id: "icehockey-set-piece",
+    sportKey: "icehockey",
+    ruleKey: "icehockey.set_piece",
+    event: ev("icehockey.set_piece", { side: 1, person: person("Jean-Sébastien Tremblay"), setPiece: "ps", outcome: "missed" }),
   },
   {
     id: "tennis-ace",
@@ -199,20 +269,186 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
   },
 ];
 
+/**
+ * Groups 1-2 G7 — the match STATES a group 1/2 design draws that no moment, card or snapshot kind names. Each is one cell in the live scene,
+ * the sport's own snapshot at that state (`galleryStateSnapshots`: the engine's events folded through the loader's own projection, never a typed
+ * payload). The kinds:
+ *  - `interval`            the match AT one engine break kind its design cards (`SportDesign.breakCards`) — the clock cell's HT / END Q1
+ *                          word, the set box between games — with no card over it; one per kind per sport, DERIVED from the design;
+ *  - `shootout-*`          the shoot-out running, in sudden death and decided, for a design that cards `shootout_break` (the design's own
+ *                          declaration that its sport has one);
+ *  - `suspension`          hockey's suspension countdowns under the bug; `power-play` ice hockey's strength and countdown;
+ *  - `tiebreak`, `deuce`, `advantage`  tennis's orange tie-break tab, the 40-40 level and the engine's `Ad` cell;
+ *  - `match-won`           MATCH WON over a decided match the HOME side won; `match-won-away` the AWAY side's win (the sets tally and the
+ *                          score read winner first); `match-won-shootout` a shoot-out win with the PENS tally.
+ * `gallery-matrix.test.ts` holds this table to the registry's declarations (every design's break kinds, shoot-out, suspension and power-play
+ * ledgers) and `gallery-snapshots.test.ts` holds each snapshot to the state it names.
+ */
+export const GALLERY_STATE_KINDS = [
+  "interval",
+  "shootout-running",
+  "shootout-sudden-death",
+  "shootout-decided",
+  "suspension",
+  "power-play",
+  "tiebreak",
+  "deuce",
+  "advantage",
+  "match-won",
+  "match-won-away",
+  "match-won-shootout",
+  "draw",
+  "credited",
+] as const;
+export type GalleryStateKind = (typeof GALLERY_STATE_KINDS)[number];
+
+export interface StateSample {
+  id: string;
+  sportKey: string;
+  kind: GalleryStateKind;
+  /** `interval` only: the engine break kind the match stands at. */
+  breakKind?: string;
+}
+
+/** The sports of the groups 1-2 designs — the two designs' own tables' keys. */
+export const GROUP12_SPORTS: readonly string[] = Object.keys(BREAK_KINDS_BY_SPORT);
+
+const stateOf = (sportKey: string, kind: Exclude<GalleryStateKind, "interval">): StateSample => ({ id: `${sportKey}-${kind}`, sportKey, kind });
+
+/** Every state sample: the group 1 sports' shoot-out and MATCH WON states, hockey's suspensions and ice hockey's power play, tennis's three level
+ *  states and every set sport's MATCH WON — plus one `interval` per carded break kind per sport, derived from the designs' own tables. */
+export const GALLERY_STATE_SAMPLES: readonly StateSample[] = [
+  ...Object.keys(CLOCK_GOAL_BREAK_CARDS).flatMap((sport) => [
+    stateOf(sport, "shootout-running"),
+    stateOf(sport, "shootout-sudden-death"),
+    stateOf(sport, "shootout-decided"),
+    stateOf(sport, "match-won"),
+    stateOf(sport, "match-won-away"),
+    stateOf(sport, "match-won-shootout"),
+  ]),
+  // A level result is a Result card for the sports whose league play can end level (football, hockey; ice hockey plays on to a winner), and
+  // every group 1/2 sport can be CREDITED after play (a walkover mid-match: the card states the award in a sentence, never a score).
+  stateOf("football", "draw"),
+  stateOf("hockey", "draw"),
+  ...GROUP12_SPORTS.map((sport) => stateOf(sport, "credited")),
+  stateOf("hockey", "suspension"),
+  stateOf("icehockey", "power-play"),
+  stateOf("tennis", "tiebreak"),
+  stateOf("tennis", "deuce"),
+  stateOf("tennis", "advantage"),
+  ...Object.keys(SET_BREAK_CARDS).flatMap((sport) => [stateOf(sport, "match-won"), stateOf(sport, "match-won-away")]),
+  ...Object.entries(BREAK_KINDS_BY_SPORT).flatMap(([sportKey, kinds]) =>
+    kinds.map((breakKind): StateSample => ({ id: intervalSampleId(sportKey, breakKind), sportKey, kind: "interval", breakKind })),
+  ),
+];
+
+/** Does `def` draw this state? A cell exists only where the sport's design declares what the state is: the break kind it cards, the shoot-out
+ *  break it cards, the MATCH WON it stages. A design that stops declaring it loses the cell, never keeps a blank one. */
+export function designDrawsState(def: GalleryDesign, sample: StateSample): boolean {
+  switch (sample.kind) {
+    case "interval":
+      return sample.breakKind !== undefined && def.breakCards.includes(sample.breakKind);
+    case "shootout-running":
+    case "shootout-sudden-death":
+    case "shootout-decided":
+      return def.breakCards.includes("shootout_break");
+    case "match-won":
+    case "match-won-away":
+      return def.outcomeMoments.includes("matchWon");
+    case "match-won-shootout":
+      return def.outcomeMoments.includes("matchWon") && def.breakCards.includes("shootout_break");
+    case "suspension":
+    case "power-play":
+    case "tiebreak":
+    case "deuce":
+    case "advantage":
+    case "draw":
+    case "credited":
+      return true;
+  }
+}
+
+/** The snapshot kind a state cell reports (`data-snapshot`): the decided states draw the Result card under their slab or tracker, as on air. */
+export const stateSnapshotKind = (kind: GalleryStateKind): GallerySnapshotKind =>
+  kind === "match-won" || kind === "match-won-away" || kind === "match-won-shootout" || kind === "shootout-decided" || kind === "draw" || kind === "credited"
+    ? "ended"
+    : "live";
+
+/**
+ * Groups 1-2 G7 — the sides a cell draws instead of the gallery's two (`OverlaySideInput`, the page doors' own shape): the long names (R23), the
+ * labels the box and the bug read (R51: the name itself up to 8 code points, a code for a longer one, an individual's masked "ARUN K.", a
+ * pair's "O/P"). Applicability is per sport (`sports`); `gallery-matrix.test.ts` holds the person and pair lists to the engine's entrant kinds.
+ */
+export const GALLERY_SIDE_VARIANT_IDS = ["long-names", "label-8cp", "label-code", "masked-youth", "label-pair"] as const;
+export type GallerySideVariantId = (typeof GALLERY_SIDE_VARIANT_IDS)[number];
+
+export interface SideVariant {
+  id: GallerySideVariantId;
+  sports: readonly string[];
+  sides: readonly [OverlaySideInput, OverlaySideInput];
+}
+
+/** The group 1/2 sports that play individuals (the engine's entrant kinds include `individual`), and pairs (`pair`): held to the engine in the test. */
+export const GALLERY_INDIVIDUAL_SPORTS: readonly string[] = ["tennis", "badminton", "tabletennis"];
+export const GALLERY_PAIR_SPORTS: readonly string[] = ["tennis", "badminton", "tabletennis", "volleyball"];
+
+export const GALLERY_SIDE_VARIANTS: readonly SideVariant[] = [
+  {
+    id: "long-names",
+    sports: GROUP12_SPORTS,
+    sides: [
+      { id: "home", name: "Royal Winchester University Athletic Club II", kind: "team", masked: false },
+      { id: "away", name: "Northern Counties Harriers Academy", kind: "team", masked: false },
+    ],
+  },
+  {
+    id: "label-8cp",
+    sports: GROUP12_SPORTS,
+    sides: [
+      { id: "home", name: "Hawthorn", kind: "team", short: "HAWTHORN", masked: false },
+      { id: "away", name: "Kestrels", kind: "team", short: "KESTRELS", masked: false },
+    ],
+  },
+  {
+    id: "label-code",
+    sports: GROUP12_SPORTS,
+    sides: [
+      { id: "home", name: "Alexandra Athletic", kind: "team", short: "ALE", masked: false },
+      { id: "away", name: "Beaumont United", kind: "team", short: "BEA", masked: false },
+    ],
+  },
+  {
+    id: "masked-youth",
+    sports: GALLERY_INDIVIDUAL_SPORTS,
+    sides: [
+      { id: "home", name: "Arun K.", kind: "person", short: "ARUN K.", masked: true },
+      { id: "away", name: "Priya S.", kind: "person", short: "PRIYA S.", masked: true },
+    ],
+  },
+  {
+    id: "label-pair",
+    sports: GALLERY_PAIR_SPORTS,
+    sides: [
+      { id: "home", name: "Okonkwo / Penn", kind: "pair", short: "O/P", masked: false },
+      { id: "away", name: "Varga / Lindqvist", kind: "pair", short: "V/L", masked: false },
+    ],
+  },
+];
+
 /** A Result-card variant other than "decided by play" (void, walkover, abandoned, …; review m11). */
 export interface ResultVariant {
   status: string;
   sportKey: string;
 }
 
-/** The two sports result variants are drawn for: cricket (the longest card text) and badminton. Chosen when they were
- *  the two templates' defaults; since per-sport overlay T1 every sport is on its own design, and cricket is the sport
- *  T6 gives a design of its own, so the pair still covers both designs to come. */
-export const GALLERY_RESULT_VARIANT_SPORTS = ["cricket", "badminton"] as const;
+/** The sports result variants are drawn for: cricket (the longest card text), badminton, and (groups 1-2 G7) every sport of the two new designs —
+ *  each design lays the Result card out in its own boxes. The group 1/2 sports are the designs' own table keys, so a sport added to a design is
+ *  drawn here without an edit. */
+export const GALLERY_RESULT_VARIANT_SPORTS: readonly string[] = ["cricket", "badminton", ...Object.keys(BREAK_KINDS_BY_SPORT).filter((k) => k !== "badminton")];
 
-/** R4 S7: the two sports carousel cells are drawn for — the result variants' pair. The card
- *  layout is sport-agnostic apart from the palette, which the sponsor slot cells already sweep across every sport. */
-export const GALLERY_CAROUSEL_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
+/** R4 S7: the sports carousel cells are drawn for — the card layout is sport-agnostic apart from the palette, which the sponsor slot cells already
+ *  sweep across every sport; each DESIGN has its own banner slot, so G7 adds one sport of each new design (football: clock-and-goal, tennis: set). */
+export const GALLERY_CAROUSEL_SPORTS: readonly string[] = ["cricket", "badminton", "football", "tennis"];
 
 export interface GalleryCell {
   key: string;
@@ -232,6 +468,14 @@ export interface GalleryCell {
   cardSampleId: string | null;
   /** T8: the title sponsor's "presented by" lockup on its own (scene "live", snapshot "live", a plan with no airing). */
   lockup: boolean;
+  /** Groups 1-2 G7: a match state of the sport's design (`GALLERY_STATE_SAMPLES` by id) drawn in the live scene; null otherwise. */
+  stateSampleId: string | null;
+  /** Groups 1-2 G7: the sides this cell draws instead of the gallery's two (`GALLERY_SIDE_VARIANTS` by id); null otherwise. */
+  sideVariant: GallerySideVariantId | null;
+  /** Groups 1-2 G7: a sponsor of this TIER aired at the sport's own break `sponsorBreakKind` (the design's `breakCards`), in the look its tier gives —
+   *  the title tier's banner carries its break caption (C12). Both null on every other cell; `sponsorSlot` stays null so the slot sweep never reads it. */
+  sponsorTier: SponsorTier | null;
+  sponsorBreakKind: string | null;
 }
 
 /** Fix round 2: the gallery card whose name is too long for any slot — the ellipsis's and the clamp's witness. */
@@ -273,7 +517,7 @@ export const GALLERY_SPONSOR_CARDS: readonly SponsorCard[] = [
 /** Fix round 1 (m3) and round 2: the sports whose sponsor cells pin EVERY gallery card, not only the title — the gold
  *  card's plain face (no logo, so the monogram; no short code, so no link) and the witness's cut name — the result
  *  variants' pair. */
-export const GALLERY_SPONSOR_FACE_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
+export const GALLERY_SPONSOR_FACE_SPORTS: readonly string[] = ["cricket", "badminton"];
 
 /** The REAL planner's plan for a gallery sponsor cell: one minor break at the sample seq (41) aired by `cardId`
  *  (default: the title, the first gallery card), the only card ticked, in the slot's look. Since per-sport overlay T4 the
@@ -281,18 +525,23 @@ export const GALLERY_SPONSOR_FACE_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
  *  its face (name, logo, link) is the gallery card's own — and the airing is exactly what a broadcast would draw there.
  *  `null` style: the carousel's plan — every card, no airing. Refuses by name when the planner plans otherwise.
  *  `cards` (per-sport overlay T7, m6-6): the cards the plan is made of and `cardId` is found among — the gallery's own by
- *  default, or the Overlay preview card's (a club's SAMPLE sponsors, an org's real ones). */
+ *  default, or the Overlay preview card's (a club's SAMPLE sponsors, an org's real ones).
+ *  `at` (groups 1-2 G7): the card's TIER (default: the first that airs in `style`; refused when its look is another) and the
+ *  break the airing is at (default: an over's end) — a group 1/2 sport's own break kind, so the title banner's caption
+ *  (C12, read off the airing's moment id) and each tier's look at a carded break are what a broadcast would draw. The break's SIZE is not
+ *  an input: it moves only the hold and the airing's source, which no static cell draws. */
 export function gallerySponsorPlan(
   style: SponsorStyle | null,
   cardId: string = GALLERY_SPONSOR_CARDS[0]!.id,
   cards: readonly SponsorCard[] = GALLERY_SPONSOR_CARDS,
+  at: { tier?: SponsorTier; breakKind?: string } = {},
 ): SponsorPlan {
-  const tier = style === null ? undefined : SPONSOR_TIERS.find((t) => SPONSOR_STYLE_BY_TIER[t] === style);
-  if (style !== null && tier === undefined) throw new Error(`overlay gallery: no tier airs in ${style}`);
+  const tier = style === null ? undefined : (at.tier ?? SPONSOR_TIERS.find((t) => SPONSOR_STYLE_BY_TIER[t] === style));
+  if (style !== null && (tier === undefined || SPONSOR_STYLE_BY_TIER[tier] !== style)) throw new Error(`overlay gallery: no tier airs in ${style}`);
   const face = cards.find((c) => c.id === cardId);
   if (face === undefined) throw new Error(`overlay gallery: no gallery card ${cardId}`);
   const plan = planSponsors({
-    breaks: tier === undefined ? [] : [{ seq: 41, at: AT, kind: "over_end", size: "minor" }],
+    breaks: tier === undefined ? [] : [{ seq: 41, at: AT, kind: at.breakKind ?? "over_end", size: "minor" }],
     windowSeqs: tier === undefined ? [] : [41],
     settings: { enabled: true, frequency: "busy" },
     cards: tier === undefined ? cards : [{ ...face, tier }],
@@ -313,6 +562,21 @@ export function gallerySponsorPlan(
   return plan;
 }
 
+/** A cell with no kind of its own: every field a kind sets is off. Each push below names only what makes its cell what it is. */
+const PLAIN_FIELDS = {
+  momentSampleId: null,
+  resultStatus: null,
+  sponsorSlot: null,
+  sponsorCard: null,
+  carousel: false,
+  cardSampleId: null,
+  lockup: false,
+  stateSampleId: null,
+  sideVariant: null,
+  sponsorTier: null,
+  sponsorBreakKind: null,
+} as const satisfies Omit<GalleryCell, "key" | "designId" | "sportKey" | "scene" | "snapshot">;
+
 /**
  * One design per sport (per-sport overlay T1): `designOf(sport)`.
  * Plain cells: sport × scene × snapshot kind.
@@ -324,7 +588,10 @@ export function gallerySponsorPlan(
  * title card's full face; for `faceSports`, one more cell per look per other gallery card: the gold's plain face (no
  * logo, no link; fix round 1, m3) and the witness's cut name (fix round 2).
  * Lockup cells (T8): sport × the title sponsor's lockup alone (scene "live", snapshot "live").
- * Card cells (T8): a card sample's sport × sample, for the cards that sport's design DRAWS (`draws`), scene "live".
+ * Card cells (T8): a card sample's sport × sample, for the cards that sport's design DRAWS (`draws`), scene "live"; a break
+ * card (groups 1-2 G7) one per engine break kind the design cards (`breakCards`) — a kind the design leaves out has no cell.
+ * State cells (groups 1-2 G7): a state sample's sport × sample, where the design declares the state (`designDrawsState`), scene "live".
+ * Side-variant cells (G7): a variant's sport × variant, the sport's live snapshot drawn over the variant's sides.
  * Carousel cells (R4 S7): a carousel sport × each scene in `scenes` that carries the carousel
  * (`SPONSOR_CAROUSEL_SCENES`); Starting soon reads the warming snapshot, any other the live one.
  */
@@ -337,6 +604,9 @@ export function galleryMatrix(
   carouselSports: readonly string[],
   faceSports: readonly string[] = [],
   cardSamples: readonly CardSample[] = [],
+  stateSamples: readonly StateSample[] = [],
+  sideVariants: readonly SideVariant[] = [],
+  sponsorTiers: readonly SponsorTier[] = [],
 ): GalleryCell[] {
   const cells: GalleryCell[] = [];
   // `scene.id` is a SceneId for every shipped scene; a test may pass its own scene list to prove the momentsFire rule,
@@ -348,68 +618,81 @@ export function galleryMatrix(
       for (const scene of scenes) {
         for (const snapshot of GALLERY_SNAPSHOT_KINDS) {
           cells.push({
+            ...PLAIN_FIELDS,
             key: `${def.id}|${sportKey}|${scene.id}|${snapshot}`,
             designId: def.id,
             sportKey,
             scene: sceneId(scene),
             snapshot,
-            momentSampleId: null,
-            resultStatus: null,
-            sponsorSlot: null,
-            sponsorCard: null,
-            carousel: false,
-            cardSampleId: null,
-            lockup: false,
           });
         }
       }
-      cells.push({
-        key: `${def.id}|${sportKey}|live|lockup`,
-        designId: def.id,
-        sportKey,
-        scene: "live",
-        snapshot: "live",
-        momentSampleId: null,
-        resultStatus: null,
-        sponsorSlot: null,
-        sponsorCard: null,
-        carousel: false,
-        cardSampleId: null,
-        lockup: true,
-      });
+      cells.push({ ...PLAIN_FIELDS, key: `${def.id}|${sportKey}|live|lockup`, designId: def.id, sportKey, scene: "live", snapshot: "live", lockup: true });
       for (const sample of cardSamples) {
         if (sample.sportKey !== sportKey || !def.draws.includes(sample.kind)) continue;
+        // G7: a break card is one cell per break kind, and only for a kind the design still cards.
+        if (sample.breakKind !== undefined && !def.breakCards.includes(sample.breakKind)) continue;
         cells.push({
-          key: `${def.id}|${sportKey}|live|card|${sample.kind}`,
+          ...PLAIN_FIELDS,
+          key: `${def.id}|${sportKey}|live|card|${sample.kind}${sample.breakKind === undefined ? "" : `|${sample.breakKind}`}`,
           designId: def.id,
           sportKey,
           scene: "live",
           snapshot: "live",
-          momentSampleId: null,
-          resultStatus: null,
-          sponsorSlot: null,
-          sponsorCard: null,
-          carousel: false,
           cardSampleId: sample.id,
-          lockup: false,
         });
+      }
+      for (const sample of stateSamples) {
+        if (sample.sportKey !== sportKey || !designDrawsState(def, sample)) continue;
+        cells.push({
+          ...PLAIN_FIELDS,
+          key: `${def.id}|${sportKey}|live|state|${sample.kind}${sample.breakKind === undefined ? "" : `|${sample.breakKind}`}`,
+          designId: def.id,
+          sportKey,
+          scene: "live",
+          snapshot: stateSnapshotKind(sample.kind),
+          stateSampleId: sample.id,
+        });
+      }
+      for (const variant of sideVariants) {
+        if (!variant.sports.includes(sportKey)) continue;
+        cells.push({
+          ...PLAIN_FIELDS,
+          key: `${def.id}|${sportKey}|live|sides|${variant.id}`,
+          designId: def.id,
+          sportKey,
+          scene: "live",
+          snapshot: "live",
+          sideVariant: variant.id,
+        });
+      }
+      // G7: every tier's sponsor at every break the design cards — the look its tier gives and, for the title, the break's caption.
+      for (const tier of sponsorTiers) {
+        for (const breakKind of def.breakCards) {
+          cells.push({
+            ...PLAIN_FIELDS,
+            key: `${def.id}|${sportKey}|live|sponsor-break|${tier}|${breakKind}`,
+            designId: def.id,
+            sportKey,
+            scene: "live",
+            snapshot: "live",
+            sponsorTier: tier,
+            sponsorBreakKind: breakKind,
+          });
+        }
       }
       for (const slot of SPONSOR_STYLES) {
         const faces = (faceSports as readonly string[]).includes(sportKey) ? GALLERY_SPONSOR_CARDS : [GALLERY_SPONSOR_CARDS[0]!];
         for (const [i, face] of faces.entries()) {
           cells.push({
+            ...PLAIN_FIELDS,
             key: `${def.id}|${sportKey}|live|sponsor|${slot}${i === 0 ? "" : `|${face.tier}`}`,
             designId: def.id,
             sportKey,
             scene: "live",
             snapshot: "live",
-            momentSampleId: null,
-            resultStatus: null,
             sponsorSlot: slot,
             sponsorCard: face.id,
-            carousel: false,
-            cardSampleId: null,
-            lockup: false,
           });
         }
       }
@@ -421,18 +704,13 @@ export function galleryMatrix(
       for (const scene of scenes) {
         if (!scene.momentsFire) continue;
         cells.push({
+          ...PLAIN_FIELDS,
           key: `${def.id}|${sample.sportKey}|${scene.id}|moment|${sample.id}`,
           designId: def.id,
           sportKey: sample.sportKey,
           scene: sceneId(scene),
           snapshot: "live",
           momentSampleId: sample.id,
-          resultStatus: null,
-          sponsorSlot: null,
-          sponsorCard: null,
-          carousel: false,
-          cardSampleId: null,
-          lockup: false,
         });
       }
     }
@@ -441,18 +719,13 @@ export function galleryMatrix(
     {
       const def = designOf(variant.sportKey);
       cells.push({
+        ...PLAIN_FIELDS,
         key: `${def.id}|${variant.sportKey}|live|result|${variant.status}`,
         designId: def.id,
         sportKey: variant.sportKey,
         scene: "live",
         snapshot: "ended",
-        momentSampleId: null,
         resultStatus: variant.status,
-        sponsorSlot: null,
-        sponsorCard: null,
-        carousel: false,
-        cardSampleId: null,
-        lockup: false,
       });
     }
   }
@@ -462,18 +735,13 @@ export function galleryMatrix(
       for (const scene of scenes) {
         if (!SPONSOR_CAROUSEL_SCENES.includes(sceneId(scene))) continue;
         cells.push({
+          ...PLAIN_FIELDS,
           key: `${def.id}|${sportKey}|${scene.id}|carousel`,
           designId: def.id,
           sportKey,
           scene: sceneId(scene),
           snapshot: scene.id === "starting" ? "warming" : "live",
-          momentSampleId: null,
-          resultStatus: null,
-          sponsorSlot: null,
-          sponsorCard: null,
           carousel: true,
-          cardSampleId: null,
-          lockup: false,
         });
       }
     }
@@ -493,5 +761,8 @@ export function galleryCells(designOf: (sportKey: string) => GalleryDesign, vari
     GALLERY_CAROUSEL_SPORTS,
     GALLERY_SPONSOR_FACE_SPORTS,
     GALLERY_CARD_SAMPLES,
+    GALLERY_STATE_SAMPLES,
+    GALLERY_SIDE_VARIANTS,
+    SPONSOR_TIERS,
   );
 }

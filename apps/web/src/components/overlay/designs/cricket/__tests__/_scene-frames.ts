@@ -3,7 +3,7 @@
 //
 // A scene frame is built the way the page builds one: the fixture row's columns go through the loader's own steps
 // (`cricketFrame`), the slate's state comes from the real model (`slateStateOf`), the decision from the core's own
-// `sceneFor`, the host's feed from `reconnectingFeedFor`, and the whole through the core's own `buildFrame` — so the card
+// `sceneFor`, and the whole through the core's own `buildFrame` — so the card
 // a frame names is the one the stage would name, and no test types a decision. The outcome on a decided frame is the
 // ENGINE's (`ledger.state().outcome`); the highlights are the loader's (`highlightsFromScorecard` through the bundle).
 //
@@ -14,16 +14,16 @@
 import type { ProgrammePhaseWire } from "@/lib/relay-phase";
 import { cardRegionFor } from "../../../canvas-geometry";
 import { buildFrame } from "../../../core/build-frame";
-import type { OverlayHost } from "../../../live/overlay-live-transport";
+
 import { sceneFor } from "../../../overlay-scene";
 import { slateStateOf } from "../../../overlay-slate";
 import type { OverlayFrame } from "../../types";
 import { CRICKET_DESIGN } from "../cricket-design";
 import { CricketLedger, T4, cricketFrame, msgOf, uiMsgOf, type CricketFrameOpts } from "./_cricket-frame";
 
-/** What every scene helper takes beyond the frame builder's own: the host the page runs on, and a locale (the public
+/** What every scene helper takes beyond the frame builder's own: a locale (the public
  *  dictionary for the words, the `ui` one for the decided sentence's templates — both the stage's own sources). */
-export type SceneOpts = CricketFrameOpts & { host?: OverlayHost; locale?: string };
+export type SceneOpts = CricketFrameOpts & { locale?: string };
 
 /** A premise of a frame's construction: false is a thrown, named error (never a silently different frame). */
 function premise(ok: boolean, what: string): asserts ok {
@@ -61,8 +61,7 @@ export function chaseWon(): CricketLedger {
 // Frames.
 
 /**
- * `l`'s snapshot as the page's frame in `phase` on `host`: the slate's state from the model, the scene from `sceneFor`, the
- * feed from the host. `phase` null is the page with no host phase (`sceneFor`'s first row). The card's region is the
+ * `l`'s snapshot as the page's frame in `phase`: the slate's state from the model, the scene from `sceneFor`. `phase` null is the page with no host phase (`sceneFor`'s first row). The card's region is the
  * design's own (`cardRegionFor` of its declared safe area), so `scene.card` is null exactly when the core would draw none.
  */
 export function sceneFrame(
@@ -70,12 +69,11 @@ export function sceneFrame(
   phase: ProgrammePhaseWire | null,
   opts: SceneOpts = {},
 ): OverlayFrame {
-  const { host = "phone", locale = "en", ...rest } = opts;
+  const { locale = "en", ...rest } = opts;
   const base = cricketFrame(l, { msg: msgOf(locale), templatesMsg: uiMsgOf(locale), ...rest });
   const decision = sceneFor(phase, slateStateOf(base.model));
   return buildFrame({
     sportKey: "cricket",
-    host,
     live: base.live,
     model: base.model,
     tick: [false, false],
@@ -87,6 +85,7 @@ export function sceneFrame(
     slateMeta: rest.slateMeta ?? null,
     sinceMountMs: 0,
     matchElapsed: null,
+    clock: { label: null, reading: null },
     reducedMotion: false,
     msg: base.msg,
   });
@@ -150,9 +149,9 @@ export function endedFrame(opts: SceneOpts = {}): OverlayFrame {
   return frame;
 }
 
-/** A live fixture whose feed dropped: the Reconnecting card, naming the host's feed. */
-export function reconnectingFrame(host: OverlayHost, opts: SceneOpts = {}): OverlayFrame {
-  const frame = sceneFrame(inPlay(), "reconnecting", { ...opts, host, row: { status: "in_play" } });
+/** A live fixture whose stream dropped: the Reconnecting card (the compositor's — a phone or browser draws the core's stale marker instead). */
+export function reconnectingFrame(opts: SceneOpts = {}): OverlayFrame {
+  const frame = sceneFrame(inPlay(), "reconnecting", { ...opts, row: { status: "in_play" } });
   premise(frame.scene.card === "reconnecting", "a live fixture on the reconnecting phase draws the Reconnecting card");
   return frame;
 }

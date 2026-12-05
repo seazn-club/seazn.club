@@ -150,7 +150,7 @@ describe("R25 — the match timer sits in the bug header (moved from the corner 
     fixtureId: "f1",
     initial: live(),
     realtime: false,
-    sportKey: "badminton",
+    sportKey: "carrom", // a sport still on the legacy bug (badminton left it at G5b's switch) and outside CLOCK_SPORT_KEYS
     sides: [
       { id: "home", name: "Dev Patel" },
       { id: "away", name: "Arjun Mehta" },
@@ -222,21 +222,25 @@ describe("R25 — the match timer sits in the bug header (moved from the corner 
     expect(checked).toBe(cases.length);
   });
 
+  // G4b: the three clock sports left the legacy bug for the clock-and-goal design (the second switch), which draws its own clock
+  // (`ovl-clock`) and has no corner or header timer at all. What stays pinned here is the CORE's half: a clock sport never gets
+  // the elapsed timer (`useMatchElapsed`'s gate), and the stage draws the clock sport's own design, not the legacy header.
   it("a sport whose scorebug carries its own clock gets no second timer — and its own clock IS drawn", () => {
     const football = live({
       clock: { phase: "H1", anchorSeconds: 300, anchorAtWallMs: NOW - 5000, nominalSeconds: 2700, running: true },
     });
     const html = render({ sportKey: "football", initial: football });
-    expect(html).toContain('class="ovl-bug-header"');
-    expect(html).toMatch(/<span class="ovl-bug-clock ovl-display">\d\d:\d\d</);
+    expect(html).toContain('data-testid="ovl-design-clock-goal"');
+    expect(html).toMatch(/data-testid="cg-clock-reading">\d+:\d\d</);
     expect(html).not.toContain("ovl-bug-timer");
+    expect(html, "not the legacy header").not.toContain('class="ovl-bug-header"');
   });
 
   // Owner, 2026-11-17: before the scorer starts the match clock a football scorebug has no clock yet — and a timer shown
   // then would vanish the moment the clock starts. A clock sport never gets the elapsed timer.
   it.each([...CLOCK_SPORT_KEYS])("%s: no elapsed timer even while its own clock is not on air yet", (sportKey) => {
     const html = render({ sportKey, initial: live() });
-    expect(html).toContain('class="ovl-bug-header"');
+    expect(html, "the clock sport's own design is drawn").toContain('data-testid="ovl-design-clock-goal"');
     expect(html).not.toContain("ovl-bug-timer");
   });
 
@@ -317,7 +321,7 @@ describe("T5b — `serve` is on the wire only", () => {
     const lineups = { home: lineupFromCatalog(m.positions, "E-home"), away: lineupFromCatalog(m.positions, "E-away") };
     const envelopes = stream.map(([type, payload], i) => makeEnvelope(i + 1, { type, payload } as never));
     const folded = foldFrom("fx-t5b", { sportKey: key, module: m, cfg, lineups, envelopes, stageKind: null });
-    const live = projectOverlayLiveData({
+    const live = projectOverlayLiveData({ sportKey: key,
       row: { status: "in_play", summary: folded.summary as OverlayLiveData["summary"], outcome: null, last_seq: envelopes.length },
       folded,
       venueTz: "UTC",

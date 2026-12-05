@@ -28,7 +28,7 @@ const OgImage = OgImageModule.default;
 const { GET: posterGet } = PosterRouteModule;
 
 function side(name: string, short: string) {
-  return { entrantId: short, name, short, colour: null, badgeUrl: null };
+  return { entrantId: short, name, short, colour: null, badgeUrl: null, masked: false };
 }
 
 function fixtureData() {

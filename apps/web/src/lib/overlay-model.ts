@@ -6,7 +6,7 @@
 // All eleven sports render through this. Board game, carrom and generic come
 // out with `cells: []` and `detail: []` — a designed state, not an error.
 import {
-  BADGE_MAX_CHARS,
+  BOX_NAME_MAX_CHARS,
   battingEntrantId,
   chaseBalls,
   chaseNeed,
@@ -39,9 +39,21 @@ import type { SportTone } from "@/components/v2/scorepad/v3/sport-theme";
  */
 export type OverlayMsg = (key: string, vars?: Record<string, string | number>) => string;
 
+/** Groups 1-2 G4a (R37): what the side's ENTRANT is — a team (its name is drawn in full), an individual or a pair (initial +
+ *  surname, per partner). The page doors' own fact (`entrants.kind`, the one `disambiguatedShorts` already reads as
+ *  `isPerson` / `pair`), never inferred from the name's shape. */
+export type OverlaySideKind = "team" | "person" | "pair";
+
+/** `entrants.kind` → the side's kind: a team is a team, a pair a pair, every other kind a person. ONE mapping for both doors. */
+export const overlaySideKindOf = (entrantKind: string): OverlaySideKind =>
+  entrantKind === "team" ? "team" : entrantKind === "pair" ? "pair" : "person";
+
 export interface OverlaySideInput {
   id: string;
   name: string;
+  /** Groups 1-2 G4a (R37): the entrant's kind, set by BOTH page doors (`server/overlay/page-facts.ts`). Absent where no entrant
+   *  stands behind the name — the staff gallery and the organiser console's preview — and a design then draws the name in full. */
+  kind?: OverlaySideKind;
   /** The side's code as its PRODUCER already resolved it, for the pair. Both page doors pass one
    *  (`server/overlay/page-facts.ts`): the match centre's / the relay read's `disambiguatedShorts` answer, which knows
    *  each entrant's kind (a person by surname). Absent — the staff gallery, the organiser console's preview — the model
@@ -52,11 +64,21 @@ export interface OverlaySideInput {
   /** W3 T15 review I4: how the side's entrant left, when she has — a withdrawal cascade's walkover over a DISQUALIFIED
    *  entrant is worded on air as a plain walkover, never "withdrew". Absent while she is in the field. */
   departed?: "withdrawn" | "disqualified";
+  /** R37 (groups 1-2 G2): the masking DECISION behind `name` — `isEntrantNameMasked`, set by BOTH page doors from the
+   *  division's own policy (`server/overlay/page-facts.ts`), never inferred from the name's shape: a card initials a person
+   *  ("R. Okafor") but never re-initials a masked "Arun K." (a one-word name masks to itself; a stored "Arun K." in a
+   *  `full` division is not masked). A team is `false`. Absent only where no policy applies — the staff gallery and the
+   *  organiser console's preview, which name no real person. */
+  masked?: boolean;
 }
 
 export interface OverlaySide {
   short: string;
   name: string;
+  /** R37 (G4a): the entrant's kind, carried from `OverlaySideInput.kind`; absent when the producer carried none. */
+  kind?: OverlaySideKind;
+  /** R37: the entrant's masking decision, carried from `OverlaySideInput.masked`; absent when the producer carried none. */
+  masked?: boolean;
   /** `_THEMES.md` §1's one size step, longest first — see `nameLadder`. The
    *  bar renders the first rung that FITS; every other theme reads `name` or
    *  `short` and ignores this. */
@@ -255,7 +277,7 @@ const EM_DASH = "—";
  * algorithm here). A code resolved one side at a time cannot see a collision: three letters per name aired Harlow and
  * Harrow as HAR and HAR, and "HAR won 4–3 on penalties" named nobody.
  *
- * A producer's code (`OverlaySideInput.short`) wins, upper-cased and cut to `BADGE_MAX_CHARS` code points: both page
+ * A producer's label (`OverlaySideInput.short`) wins, upper-cased and cut to `BOX_NAME_MAX_CHARS` code points: both page
  * doors pass the match centre's pair, which knows whether an entrant is a person and whether a seat holds one. Without one, the names are resolved as SEATED
  * TEAMS: every name the model is handed without a code is an entrant's (the staff gallery's, the organiser console's),
  * or the em dash of an empty seat, which has no letters and so never widens. A side with no letters to its name reads
@@ -269,15 +291,16 @@ const EM_DASH = "—";
  */
 export function overlaySideCodes(sides: readonly [OverlaySideInput, OverlaySideInput]): [string, string] {
   const [a, b] = disambiguatedShorts(
-    { name: sides[0].name, isPerson: false, seated: true },
-    { name: sides[1].name, isPerson: false, seated: true },
+    { name: sides[0].name, isPerson: false, seated: true, masked: false, pair: false },
+    { name: sides[1].name, isPerson: false, seated: true, masked: false, pair: false },
   );
   const codeOf = (side: OverlaySideInput, resolved: string): string => {
     const explicit = side.short?.trim();
-    // Cut ONCE, here, to the badge bound in code points (#987 confirm pass, M5 residue): every template reads this
-    // code, so a long producer short can never air whole on the bug and cut in the bar. Every production short is
-    // within the bound already; the gallery's `?code=` stress is not.
-    if (explicit) return Array.from(explicit.toUpperCase()).slice(0, BADGE_MAX_CHARS).join("");
+    // Cut ONCE, here, to the LABEL bound in code points (#987 confirm pass, M5 residue; P25): every template reads this
+    // label, so a long producer short can never air whole on the bug and cut in the bar. Every production short is
+    // within the bound already — R51's label is the name itself up to `BOX_NAME_MAX_CHARS`, which the old four-letter cut
+    // would have aired as its first four letters; the gallery's `?code=` stress is not.
+    if (explicit) return Array.from(explicit.toUpperCase()).slice(0, BOX_NAME_MAX_CHARS).join("");
     return /[\p{L}\p{N}]/u.test(side.name) ? resolved : EM_DASH;
   };
   return [codeOf(sides[0], a), codeOf(sides[1], b)];
@@ -310,7 +333,7 @@ export function nameLadder(side: OverlaySideInput, code: string): readonly strin
     side.name,
     ...(explicit === undefined || explicit === "" ? [] : [explicit]),
     // The rung that must fit when nothing else does: the code as handed. `overlaySideCodes` has already cut it to
-    // `BADGE_MAX_CHARS` code points — one cut, so the bar's bottom rung is the bug's code (#987 confirm pass, M5).
+    // `BOX_NAME_MAX_CHARS` code points — one cut, so the bar's bottom rung is the bug's code (#987 confirm pass, M5).
     code,
   ];
   return rungs.filter((rung, i) => rungs.indexOf(rung) === i);
@@ -658,6 +681,8 @@ export function overlayModel(input: OverlayModelInput): OverlayModel {
       led: led !== null && led === input_.id,
       serving: serving !== null && (row === 0 ? "home" : "away") === serving,
       ...(colour ? { colour } : {}),
+      ...(input_.masked === undefined ? {} : { masked: input_.masked }),
+      ...(input_.kind === undefined ? {} : { kind: input_.kind }),
     };
   }) as [OverlaySide, OverlaySide];
 

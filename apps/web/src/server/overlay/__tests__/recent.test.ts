@@ -284,6 +284,31 @@ describe("the payload projection", () => {
     expect(out.at(-1)!.payload).toMatchObject({ side: 1, person: { name: "Away One" } });
   });
 
+  it("a set-based timeout names the side that CALLED it (`by`), for every sport whose engine declares the type (counted); a technical timeout is no side's call; a stranger names none", () => {
+    // The sports are the ENGINE's own: every built-in module whose `eventSchemas` declares `<key>.timeout`.
+    const declared = builtinModules.filter((m) => `${m.key}.timeout` in ((m.eventSchemas ?? {}) as Record<string, unknown>));
+    expect(declared.map((m) => m.key).sort(), "premise: the engine's timeout sports").toEqual(["badminton", "tabletennis", "volleyball"]);
+    let checked = 0;
+    for (const m of declared) {
+      for (const [by, side] of [["H", 0], ["A", 1]] as const) {
+        const out = build(m.key, [["core.start", {}], [`${m.key}.timeout`, { by }]]);
+        expect(out.at(-1)!.type).toBe(`${m.key}.timeout`);
+        expect(out.at(-1)!.payload, `${m.key}: ${by} called it`).toStrictEqual({ side });
+        checked++;
+      }
+      // FIVB technical timeout (`technical: true`, automatic at 8 / 16): the recorded `by` is the pad's attribution, not a side that asked.
+      const technical = build(m.key, [["core.start", {}], [`${m.key}.timeout`, { by: "H", technical: true }]]);
+      expect(technical.at(-1)!.payload, `${m.key}: a technical timeout names no side`).toStrictEqual({});
+      // The flag explicitly false is a side's call.
+      const callable = build(m.key, [["core.start", {}], [`${m.key}.timeout`, { by: "A", technical: false }]]);
+      expect(callable.at(-1)!.payload, `${m.key}: technical false is a call`).toStrictEqual({ side: 1 });
+      const stranger = buildOverlayRecent({ active: [makeEnvelope(1, { type: `${m.key}.timeout`, payload: { by: "someone-else" } } as never)], sides: SIDES, personOf });
+      expect(stranger.at(-1)!.payload, `${m.key}: an id that is neither side`).toStrictEqual({});
+      checked += 3;
+    }
+    expect(checked, "timeout rows checked").toBe(15);
+  });
+
   it("an entrant id that is NEITHER side yields no side rather than a wrong one", () => {
     const raw = [makeEnvelope(1, { type: "football.goal", payload: { by: "someone-else" } } as never)];
     const out = buildOverlayRecent({ active: raw, sides: SIDES, personOf });
@@ -422,14 +447,20 @@ describe("diffClosedSets", () => {
 });
 
 describe("replayDerived", () => {
-  it("a sport with no sets derives nothing at all — `derived` is ABSENT, never an empty object", () => {
+  it("a sport with no sets derives only what the event produced — `derived` is ABSENT, never an empty object", () => {
     const { events, replay } = derivedOf("football", [
       ["core.start", {}],
       ["football.goal", { by: "H" }],
+      ["football.card", { by: "A", color: "yellow" }],
     ]);
     expect(replay.complete).toBe(true);
-    expect(events.at(-1)!.derived).toBeUndefined();
-    expect("derived" in events.at(-1)!).toBe(false);
+    const goal = events.find((e) => e.type === "football.goal")!;
+    const card = events.find((e) => e.type === "football.card")!;
+    // G2: the goal opened the engine's `after_goal` break, so it carries that and NOTHING else (no set, no batter, no
+    // point state); a card opens none and carries no `derived` at all.
+    expect(Object.keys(goal.derived ?? {}), "premise: the goal's break is the only derived fact").toEqual(["breaksOpened"]);
+    expect(card.derived).toBeUndefined();
+    expect("derived" in card).toBe(false);
   });
 
   it("badminton: the point that closes a game annotates setWon on THAT event", () => {

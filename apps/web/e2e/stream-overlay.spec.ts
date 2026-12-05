@@ -1,14 +1,11 @@
 // The stream overlay route, in a real browser (stream overlay W1, Task 8).
 //
-// THIS FILE CARRIES T1'S ONE HANDED-FORWARD OBLIGATION. Two WCAG 1.4.11
-// findings — football's dismissal chip at 2.56:1 and hockey's live dot at
-// 2.75:1, both under the 3:1 graphical floor — were closed as "covered by the
-// 1-px `--sport-ink` hairline" rather than waived. `apps/web` vitest is
-// `environment: "node"`: no unit test in this repo can see a rendered border,
-// so if this file does not assert it in a browser, BOTH closures are unbacked.
-// The assertions live in the first describe below and are deliberately exact
-// (`1px` / `solid` / the RESOLVED custom property, never a hex literal — a hex
-// passes for one sport and rots silently for the other ten).
+// T1'S HANDED-FORWARD OBLIGATION (the 1-px `--sport-ink` hairline on the legacy bug's live dot and card chips, which closed two
+// WCAG 1.4.11 findings) belonged to the LEGACY bug's header and footer. Hockey, ice hockey and football draw the clock-and-goal design
+// since groups 1-2 G4b, which has neither a live dot nor a card-chip footer, so that obligation has NO analogue on this file's hockey
+// rig: the first describe below proves what the new design owes instead (the sport's ink reaching the canvas; one colour-coded timer
+// pill per suspension). `apps/web` vitest is `environment: "node"`: no unit test in this repo can see a rendered border, so the
+// pill's painted colour is asserted here, in a browser, against the property the design itself declares.
 //
 // SERIAL, on purpose. The rig switches the overlay OFF by an org-wide override
 // and back on halfway through its own life (the 404 is proved on the SAME
@@ -34,6 +31,7 @@ import {
   OVERLAY_MOMENT_HOLD_MS,
   OVERLAY_TOSS_HOLD_MS,
 } from "../src/components/overlay/moment-timing";
+import { BREAK_CARD_HOLD_MS } from "../src/lib/overlay-break-card";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -88,49 +86,6 @@ async function resolveInk(page: Page, within: string): Promise<string> {
   }, within);
 }
 
-/** The four sides of one element's border, read individually. The `border`
- *  shorthand collapses to a single string when all four agree, which is
- *  exactly the case a broken override would stop being — so this reads each
- *  side and the assertions compare all four. */
-async function borderOf(
-  page: Page,
-  selector: string,
-  index: number,
-): Promise<{ widths: string[]; styles: string[]; colors: string[]; background: string }> {
-  return page.evaluate(
-    ({ sel, i }) => {
-      const el = document.querySelectorAll<HTMLElement>(sel)[i];
-      if (!el) throw new Error(`borderOf: ${sel}[${i}] is not in the DOM`);
-      const cs = getComputedStyle(el);
-      return {
-        widths: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
-        styles: [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle],
-        colors: [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor],
-        background: cs.backgroundColor,
-      };
-    },
-    { sel: selector, i: index },
-  );
-}
-
-/** The custom property as the canvas resolves it — used to hold each chip's
- *  FILL against the tone token its class is supposed to pick, which is what
- *  makes the three chips three tones rather than one repeated. */
-async function resolveToken(page: Page, token: string): Promise<string> {
-  return page.evaluate((name) => {
-    const host = document.querySelector<HTMLElement>('[data-testid="ovl-root"]');
-    if (!host) throw new Error("resolveToken: ovl-root is not in the DOM");
-    const probe = document.createElement("span");
-    probe.style.color = `var(${name})`;
-    probe.style.position = "absolute";
-    probe.style.visibility = "hidden";
-    host.appendChild(probe);
-    const value = getComputedStyle(probe).color;
-    probe.remove();
-    return value;
-  }, token);
-}
-
 /** The fixture's organiser page — where the stream panel lives (spec 2026-09-30 §2). The overlay rig carries no
  *  fixture NUMBER, so it is read over the API, from the same row the page resolves. */
 async function openFixture(page: Page, r: OverlayRig): Promise<void> {
@@ -164,6 +119,10 @@ test.beforeAll(async ({ browser }) => {
   const ownerPage = await owner.newPage();
   try {
     rig = await seedOverlayFixture(ownerPage);
+    // A PAUSED clock one minute into the first quarter. The clock-and-goal design (hockey, since groups 1-2 G4b) draws its clock cell
+    // and its timer pills only from a clock reading, and the seed starts the match without one; a paused clock reads the same on every
+    // render, so the tests below stay deterministic. Written before anything reads the page.
+    await sendEvent(ownerPage.request, rig.fixtureId, "hockey.clock", { running: false, at: { period: "Q1", elapsed: 60 } });
 
     // V426: the rig's plan grants the overlay, so the only 404 left is an
     // override. The seed's own API calls may already have resolved this org's
@@ -191,119 +150,80 @@ test.beforeAll(async ({ browser }) => {
 });
 
 // ===========================================================================
-// THE HAIRLINE — T1's obligation. Both elements, all three tones. One pass: since the per-sport overlay plan T1 every
-// sport draws ONE design (`designs/index.ts`), so there is no second theme to repeat it in — the bar pass is gone with
-// the bar, and `style` is now just the label every message below carries.
+// THE CLOCK-AND-GOAL BUG ON A SPORT-THEMED CANVAS. The legacy bug's live-dot and card-chip hairlines (T1) have no analogue here —
+// this design draws neither — so the equivalent proofs are: the sport's ink reaches the canvas the design is drawn on, and every
+// suspension on the ledger is a timer pill painting its own class's colour (the engine's classKey chose the pill's modifier class,
+// which sets the property the border reads). The footer's "cap bites" is gone with the footer: the stack lists every suspension
+// still running.
 // ===========================================================================
 
-{
-  const style = "bug";
-  test.describe(`the --sport-ink hairline (${style})`, () => {
-    test(`${style}: the live dot carries a 1px solid --sport-ink border`, async ({ browser }) => {
-      const page = await anonPage(browser);
-      try {
-        await page.setViewportSize({ width: 1920, height: 1080 });
-        await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
-        const dot = page.locator('[data-testid="ovl-live-dot"]');
-        // The count is the anti-vacuity guard: `getComputedStyle` of nothing
-        // throws, but a spec that only asserted "no offender" would pass on a
-        // page that drew no dot at all.
-        await expect(dot, `${style}: the live dot must render on a live fixture`).toHaveCount(1);
-        const ink = await resolveInk(page, '[data-testid="ovl-live-dot"]');
-        const rootInk = await resolveInk(page, "body");
-        expect(
-          ink,
-          "the canvas must resolve the SPORT's ink, not the root default — sportThemeStyle did not apply",
-        ).not.toBe(rootInk);
-
-        const b = await borderOf(page, '[data-testid="ovl-live-dot"]', 0);
-        expect(b.widths, `${style}: live dot border widths`).toEqual(["1px", "1px", "1px", "1px"]);
-        expect(b.styles, `${style}: live dot border styles`).toEqual([
-          "solid",
-          "solid",
-          "solid",
-          "solid",
-        ]);
-        expect(b.colors, `${style}: live dot border colours must be --sport-ink (${ink})`).toEqual([
-          ink,
-          ink,
-          ink,
-          ink,
-        ]);
-      } finally {
-        await page.context().close();
-      }
-    });
-
-    test(`${style}: every card chip carries the hairline, and its own tone's fill`, async ({
-      browser,
-    }) => {
-      const page = await anonPage(browser);
-      try {
-        await page.setViewportSize({ width: 1920, height: 1080 });
-        await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
-        const chips = page.locator('[data-testid="ovl-chip"]');
-        // HOW MANY CHIPS is a product ruling rather than an accident
-        // (`_THEMES.md` §4, 2026-09-10): §4's bug caps its footer at the two most
-        // recent entries — "a corner bug is not a log" — so it draws a SUFFIX of
-        // the ledger's cards. (The bar's "one chip per card" branch went with the
-        // bar, per-sport overlay T1.)
-        //
-        // The bug's number is NOT retyped here. `bug-footer-cap.test.tsx` pins
-        // the cap; what only a browser can say is that the cap BITES on a real
-        // ledger and that it keeps the NEWEST cards — a `slice(2)` instead of a
-        // `slice(-2)` would still draw two bordered chips and satisfy every
-        // per-chip assertion below.
-        const rendered = await chips.count();
-        expect(rendered, "the bug must still show cards").toBeGreaterThan(0);
-        expect(
-          rendered,
-          `the bug's footer cap must BITE on ${HOCKEY_CARD_TONES.length} cards — it drew ${rendered}`,
-        ).toBeLessThan(HOCKEY_CARD_TONES.length);
-        // The TAIL, so the tones assert which cards survived the cap and not
-        // merely how many did.
-        const expectedTones = HOCKEY_CARD_TONES.slice(-rendered);
-        const ink = await resolveInk(page, '[data-testid="ovl-chip"]');
-
-        const fills: string[] = [];
-        for (const [i, { classKey, tone }] of expectedTones.entries()) {
-          const b = await borderOf(page, '[data-testid="ovl-chip"]', i);
-          expect(b.widths, `${style}: ${classKey} chip border widths`).toEqual([
-            "1px",
-            "1px",
-            "1px",
-            "1px",
-          ]);
-          expect(b.styles, `${style}: ${classKey} chip border styles`).toEqual([
-            "solid",
-            "solid",
-            "solid",
-            "solid",
-          ]);
-          expect(
-            b.colors,
-            `${style}: ${classKey} chip border colours must be --sport-ink (${ink})`,
-          ).toEqual([ink, ink, ink, ink]);
-          // The tone MAPPING, end to end: the engine's classKey chose this
-          // chip's CSS class, which reads this token. A `disciplineTone` that
-          // collapsed all three onto one tone would still draw three bordered
-          // chips and satisfy every assertion above.
-          expect(
-            b.background,
-            `${style}: the ${classKey} card must paint --sport-${tone}`,
-          ).toBe(await resolveToken(page, `--sport-${tone}`));
-          fills.push(b.background);
-        }
-        expect(
-          new Set(fills).size,
-          `${style}: every tone drawn must be its own colour, not one repeated (${fills.join(", ")})`,
-        ).toBe(rendered);
-      } finally {
-        await page.context().close();
-      }
-    });
+test.describe("the clock-and-goal bug (hockey)", () => {
+  test("the canvas resolves the SPORT's ink, and the clock cell is on air", async ({ browser }) => {
+    const page = await anonPage(browser);
+    try {
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
+      await expect(page.locator('[data-testid="ovl-design-clock-goal"]'), "hockey draws the clock-and-goal design").toHaveCount(1);
+      // The anti-vacuity guard: `getComputedStyle` of nothing throws, but a spec that only compared inks would pass on a page that
+      // drew no clock cell at all. The paused clock the rig carries reads in the cell.
+      await expect(page.locator('[data-testid="ovl-clock"]'), "the paused clock reads in the cell").toHaveCount(1, { timeout: 30_000 });
+      const ink = await resolveInk(page, '[data-testid="ovl-design-clock-goal"]');
+      const rootInk = await resolveInk(page, "body");
+      expect(
+        ink,
+        "the canvas must resolve the SPORT's ink, not the root default — sportThemeStyle did not apply",
+      ).not.toBe(rootInk);
+    } finally {
+      await page.context().close();
+    }
   });
-}
+
+  test("every seeded suspension is a timer pill: its own class, its own colour, none capped away", async ({ browser }) => {
+    const page = await anonPage(browser);
+    try {
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
+      const pills = page.locator('[data-testid="ovl-timer"]');
+      // The seed's three cards, all still running at the rig's paused reading: there is no footer cap in this design, so ALL THREE draw.
+      await expect(pills, `one pill per seeded suspension (${HOCKEY_CARD_TONES.length})`).toHaveCount(HOCKEY_CARD_TONES.length, { timeout: 30_000 });
+      // In ledger order, each carrying the engine's own class key — a renderer that painted the newest card three times, or sorted
+      // them, would fail here and satisfy every colour assertion below.
+      expect(
+        await pills.evaluateAll((els) => els.map((el) => el.getAttribute("data-class"))),
+        "the pills carry the ledger's classes, oldest first",
+      ).toEqual(HOCKEY_CARD_TONES.map((c) => c.classKey));
+
+      // The colour MAPPING, end to end: the class chose the pill's modifier class, which declares `--cg-tm-c`, and the pill's left
+      // border paints it. Read through the cascade (a probe resolving the property), never a hex literal.
+      const painted = await pills.evaluateAll((els) =>
+        els.map((el) => {
+          const probe = document.createElement("span");
+          probe.style.color = "var(--cg-tm-c)";
+          probe.style.position = "absolute";
+          probe.style.visibility = "hidden";
+          el.appendChild(probe);
+          const declared = getComputedStyle(probe).color;
+          probe.remove();
+          const cs = getComputedStyle(el);
+          return { declared, colour: cs.borderLeftColor, width: cs.borderLeftWidth, style: cs.borderLeftStyle };
+        }),
+      );
+      for (const [i, { classKey }] of HOCKEY_CARD_TONES.entries()) {
+        const b = painted[i]!;
+        expect(b.style, `${classKey} pill: a solid left border`).toBe("solid");
+        expect(b.width, `${classKey} pill: the border has a width`).not.toBe("0px");
+        expect(b.colour, `${classKey} pill: the border paints the colour its class declares (${b.declared})`).toBe(b.declared);
+      }
+      // A tone mapping that collapsed all three classes onto one colour would still draw three bordered pills.
+      expect(
+        new Set(painted.map((b) => b.colour)).size,
+        `every class is its own colour, not one repeated (${painted.map((b) => b.colour).join(", ")})`,
+      ).toBe(HOCKEY_CARD_TONES.length);
+    } finally {
+      await page.context().close();
+    }
+  });
+});
 
 // ===========================================================================
 // The route's own behaviour
@@ -326,17 +246,26 @@ test.describe("the overlay route", () => {
   });
 
   test("?lang= picks the broadcast's language, not the org's", async ({ browser }) => {
+    // The design's own copy beside the clock reading: the period word (`overlay.period.Q`, quarter 1 — the rig's paused clock is in
+    // Q1). Read from the dictionaries, never retyped: a reworded key moves this test with it.
+    const periodWord = (locale: string): string => {
+      const dict = JSON.parse(readFileSync(fileURLToPath(new URL(`../src/dictionaries/${locale}/public.json`, import.meta.url)), "utf8")) as Record<string, string>;
+      const template = dict["overlay.period.Q"];
+      if (template === undefined) throw new Error(`premise: ${locale} public.json has no overlay.period.Q`);
+      return template.replace("{n}", "1");
+    };
+    expect(periodWord("fr"), "premise: the two dictionaries word the period differently").not.toBe(periodWord("en"));
     const page = await anonPage(browser);
     try {
       await page.goto(`/overlay/fixtures/${rig.fixtureId}?lang=en`);
+      await expect(page.locator('[data-testid="cg-clock-period"]'), "en: the period beside the clock").toHaveText(periodWord("en"), { timeout: 30_000 });
       const english = await page.locator('[data-testid="ovl-root"]').innerText();
       await page.goto(`/overlay/fixtures/${rig.fixtureId}?lang=fr`);
+      await expect(page.locator('[data-testid="cg-clock-period"]'), "fr: the period beside the clock").toHaveText(periodWord("fr"), { timeout: 30_000 });
       const french = await page.locator('[data-testid="ovl-root"]').innerText();
-      // `overlay.header.live` — "Live" in en, "En direct" in fr. Both halves,
-      // because a page that rendered neither would satisfy either alone.
-      expect(english, "en: the live header").toContain("Live");
-      expect(french, "fr: the live header").toContain("En direct");
-      expect(french, "fr must not fall back to the English dictionary").not.toContain("Live");
+      // Both halves, because a page that rendered neither would satisfy either alone.
+      expect(english, "en: the English period word").toContain(periodWord("en"));
+      expect(french, "fr must not fall back to the English dictionary").not.toContain(periodWord("en"));
     } finally {
       await page.context().close();
     }
@@ -404,220 +333,81 @@ test.describe("the overlay route", () => {
 });
 
 // ===========================================================================
-// A RECORDED DEFECT, stated as the behaviour that SHOULD hold
+// THE TIMER STACK FITS THE CANVAS — the browser half of what the legacy footer's clip and locale tests proved (§4: "a corner bug is
+// not a log", the footer ellipsed at a non-English locale). The clock-and-goal design has no footer; its stack of timer pills hangs
+// under the bug, and what only a browser can say is that every pill lies inside the canvas, below the bug, clips none of its own
+// text, and still does at a locale whose words differ. The pills' own words are not retyped: the locale differential reads them off
+// the page in both languages.
 // ===========================================================================
 
-test.describe("§4's corner bug and its footer", () => {
-  test("the tile shows a footer it cannot hold, and does not clip it", async ({ browser }) => {
-    // FIXED 2026-09-10 — the `test.fail()` that stood here is gone and this
-    // now runs as an ordinary test. It was written asserting the CORRECT
-    // behaviour rather than freezing the live bug as an expected value
-    // (AGENTS.md class 4), so closing the defect meant deleting one line and
-    // changing no assertion. Everything below is the defect it was recorded
-    // for, kept because it is why each of these numbers is what it is.
-    //
-    // WHAT WAS WRONG, found by looking at a picture and nothing else. With three
-    // cards on the ledger the bug's footer (`.ovl-bug-footer`, a 45 px
-    // `justify-content: space-between` flex row inside a 480 px tile) wraps to a
-    // second line, and `.ovl-bug`'s `overflow: hidden` cuts it in half: "AWA
-    // Red" is sliced through and the `·` separators leave stray dots along the
-    // tile's bottom edge. `className="contents"` on each entry's wrapper
-    // (`overlay-bug.tsx:84`) is what lets chip, label and separator wrap
-    // independently — `display: contents` puts all three straight into the flex
-    // container, so an "entry" is not a box that can be kept together.
-    //
-    // Owner ruling 2026-09-10 (`_THEMES.md` §4): the footer holds at most the
-    // two most recent entries, on ONE nowrap line, and the tile must NOT grow
-    // instead — an OBS operator frames the bug against their camera and a
-    // graphic that changes height on air moves into the shot.
-    //
-    // MEASURED, with `test.fail()` lifted for one run: the tile clipped 9px of
-    // its own footer at 1920x1080 (`overflow-y: hidden`).
-    //
-    // THE FIX (`overlay-bug.tsx`, `overlay-bar.tsx`, `globals.css`): the cap to
-    // the two most recent entries, each in a real `.ovl-detail-entry` box, and
-    // `white-space: nowrap` on the footer and the entry. The footer deliberately
-    // does NOT take `overflow: hidden` — that would make it its own scroll
-    // container and absorb any future wrap before the probe below could see it
-    // (measured: 273 vs 273 with it, 299 vs 273 without).
-    //
-    // The visual gate cannot see this and could not have: `expectNoClip`
-    // compares `scrollWidth` with `clientWidth`, so every VERTICAL clip in the
-    // product is invisible to it.
-    //
-    // The PRECONDITIONS are held by normal tests, never by this one: under the
-    // `test.fail()` this used to carry, a missing tile would have read as the
-    // expected failure and masked itself. `bug: every card chip carries the
-    // hairline` above renders this exact page and this exact footer, and reds
-    // honestly if either is absent.
-    const page = await anonPage(browser);
-    try {
-      await page.setViewportSize({ width: 1920, height: 1080 });
-      await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
-      await expect(page.locator('[data-testid="ovl-detail"]')).toHaveCount(1);
-      const overflow = await page.evaluate(() => {
-        const tile = document.querySelector<HTMLElement>(".ovl-bug");
-        if (!tile) throw new Error("no .ovl-bug on the page");
-        return {
-          scrollHeight: tile.scrollHeight,
-          clientHeight: tile.clientHeight,
-          overflowY: getComputedStyle(tile).overflowY,
-        };
-      });
-      // VERTICAL only. §4 as corrected 2026-09-10 no longer allows a
-      // horizontal clip either ("overflowing text ELLIPSES; it never clips and
-      // never wraps") — that half is `.ovl-detail-label`'s, and the describe
-      // below measures it at a non-English locale. This probe stays what it
-      // was: content taller than the box it is drawn in is a line the viewer
-      // simply never sees, and the tile is the only thing that could tell them.
-      expect(
-        overflow.scrollHeight - overflow.clientHeight,
-        `the bug tile clips ${overflow.scrollHeight - overflow.clientHeight}px of its own footer (overflow-y: ${overflow.overflowY})`,
-      ).toBeLessThanOrEqual(1);
-    } finally {
-      await page.context().close();
-    }
-  });
-});
-
-// ===========================================================================
-// §4 as corrected — the footer ELLIPSES, AT A NON-ENGLISH LOCALE
-//
-// Every visual row and every browser assertion in this suite ran in English
-// until this test, which is why a Spanish card label overflowing the tile was
-// invisible to all of it: an English-only suite cannot witness this class at
-// all. `overlay.detail.card` is `"{side} {card}"` in every locale and es/fr/nl
-// carry real translations since `e00bba49f`.
-//
-// WHAT THIS MEASURES AND WHAT IT DOES NOT, stated rather than implied.
-// Measured in Chromium against the real stylesheet and this exact hockey seed
-// (green/yellow/red, so the footer's two most recent are yellow + red):
-// the es pair "AWA Tarjeta amarilla" / "AWA Tarjeta roja" runs about 3 px past
-// its share of a 480 px tile — so the ellipsis DOES bite here, but only just,
-// and removing it produces no tile overhang on this seed. The 170-px overflow
-// the ruling was written for needs icehockey's `gameMisconduct` / `match`
-// classes ("AWA Wangedrag in de wedstrijd" measures 299 px against 229 px of
-// room, and 18 px of tile overhang without the guard), and NO fixture this rig
-// can seed produces them. So the discriminating assertions below are the
-// COMPUTED properties — each dies to its own mutant, whatever the font metrics
-// happen to be on the runner — plus the locale differential. The tile
-// invariants are the sheet's rule and are asserted, but they do not
-// discriminate on this seed and are not claimed to.
-// ===========================================================================
-
-interface FooterProbe {
-  tileWidth: number;
-  /** `--ovl-bug-w`, the width the stylesheet declares for the tile (R2007: 560, was 480) — read, never retyped. */
-  declaredWidth: number;
-  overhang: number;
-  vclip: number;
-  entryMinWidths: string[];
-  chipShrinks: string[];
-  labels: {
-    text: string;
-    scrollWidth: number;
-    clientWidth: number;
-    textOverflow: string;
-    overflowX: string;
-    minWidth: string;
-  }[];
+interface TimerStackProbe {
+  canvas: { l: number; t: number; r: number; b: number };
+  bugBottom: number;
+  pills: { l: number; t: number; r: number; b: number; overhang: number; vclip: number; label: string }[];
 }
 
-async function readBugFooter(page: Page, fixtureId: string, lang: string): Promise<FooterProbe> {
+async function readTimerStack(page: Page, fixtureId: string, lang: string): Promise<TimerStackProbe> {
   await page.goto(`/overlay/fixtures/${fixtureId}?lang=${lang}`);
-  await expect(page.locator('[data-testid="ovl-detail"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid="ovl-timer"]'), `${lang}: the seeded suspensions draw their pills`).toHaveCount(HOCKEY_CARD_TONES.length, { timeout: 30_000 });
   return page.evaluate(() => {
-    const tile = document.querySelector<HTMLElement>(".ovl-bug");
-    if (!tile) throw new Error("no .ovl-bug on the page");
-    const read = (sel: string, prop: "minWidth" | "flexShrink") =>
-      [...document.querySelectorAll<HTMLElement>(sel)].map((el) => getComputedStyle(el)[prop]);
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    };
+    const canvas = document.querySelector('[data-testid="ovl-root"]');
+    const bug = document.querySelector('[data-testid="cg-bug"]');
+    if (!canvas || !bug) throw new Error("no canvas or no bug on the page");
     return {
-      tileWidth: tile.getBoundingClientRect().width,
-      declaredWidth: parseFloat(getComputedStyle(tile).getPropertyValue("--ovl-bug-w")),
-      overhang: tile.scrollWidth - tile.clientWidth,
-      vclip: tile.scrollHeight - tile.clientHeight,
-      entryMinWidths: read(".ovl-bug-footer .ovl-detail-entry", "minWidth"),
-      chipShrinks: read(".ovl-bug-footer .ovl-chip", "flexShrink"),
-      labels: [...document.querySelectorAll<HTMLElement>(".ovl-bug-footer .ovl-detail-label")].map(
-        (l) => {
-          const cs = getComputedStyle(l);
-          return {
-            text: l.textContent ?? "",
-            scrollWidth: l.scrollWidth,
-            clientWidth: l.clientWidth,
-            textOverflow: cs.textOverflow,
-            overflowX: cs.overflowX,
-            minWidth: cs.minWidth,
-          };
-        },
-      ),
+      canvas: box(canvas),
+      bugBottom: box(bug).b,
+      pills: [...document.querySelectorAll<HTMLElement>('[data-testid="ovl-timer"]')].map((el) => ({
+        ...box(el),
+        overhang: el.scrollWidth - el.clientWidth,
+        vclip: el.scrollHeight - el.clientHeight,
+        label: el.querySelector('[data-testid="ovl-timer-label"]')?.textContent ?? "",
+      })),
     };
   });
 }
 
-test.describe("§4's footer at a non-English locale", () => {
-  test("the card labels ellipse instead of reaching the tile, and es really is longer than en", async ({
-    browser,
-  }) => {
+function expectStackFits(probe: TimerStackProbe, label: string): void {
+  expect(probe.pills.length, `${label}: premise — pills to measure`).toBe(HOCKEY_CARD_TONES.length);
+  for (const [i, p] of probe.pills.entries()) {
+    expect(p.l, `${label}: pill ${i} starts inside the canvas`).toBeGreaterThanOrEqual(probe.canvas.l - 1);
+    expect(p.r, `${label}: pill ${i} ends inside the canvas (${p.r} vs ${probe.canvas.r})`).toBeLessThanOrEqual(probe.canvas.r + 1);
+    expect(p.b, `${label}: pill ${i} ends inside the canvas`).toBeLessThanOrEqual(probe.canvas.b + 1);
+    expect(p.t, `${label}: pill ${i} hangs below the bug`).toBeGreaterThanOrEqual(probe.bugBottom - 1);
+    expect(p.overhang, `${label}: pill ${i} overhangs its own box by ${p.overhang}px`).toBeLessThanOrEqual(1);
+    expect(p.vclip, `${label}: pill ${i} clips ${p.vclip}px of its own text vertically`).toBeLessThanOrEqual(1);
+    if (i > 0) expect(probe.pills[i - 1]!.b, `${label}: pill ${i} stacks below the pill before it`).toBeLessThanOrEqual(p.t + 1);
+  }
+}
+
+test.describe("the clock-and-goal bug's timer stack", () => {
+  test("the stack lies inside the canvas, under the bug, and clips nothing", async ({ browser }) => {
     const page = await anonPage(browser);
     try {
       await page.setViewportSize({ width: 1920, height: 1080 });
-      const es = await readBugFooter(page, rig.fixtureId, "es");
-      const en = await readBugFooter(page, rig.fixtureId, "en");
+      expectStackFits(await readTimerStack(page, rig.fixtureId, "en"), "en");
+    } finally {
+      await page.context().close();
+    }
+  });
 
-      // PREMISE first, or everything below is satisfied by an empty footer.
-      expect(es.labels.length, "the es broadcast renders §4's two capped entries").toBe(2);
-      expect(en.labels.length).toBe(2);
+  test("at a non-English locale the pills carry the locale's words and still fit, and es really is a different text from en", async ({ browser }) => {
+    const page = await anonPage(browser);
+    try {
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      const es = await readTimerStack(page, rig.fixtureId, "es");
+      const en = await readTimerStack(page, rig.fixtureId, "en");
+      // PREMISE first, or everything below is satisfied by an empty stack.
+      expect(es.pills.length).toBe(HOCKEY_CARD_TONES.length);
+      expect(en.pills.length).toBe(HOCKEY_CARD_TONES.length);
       expect(
-        es.labels.map((l) => l.text),
+        es.pills.map((p) => p.label),
         "es must not fall back to the English dictionary — that is the blindness this test exists for",
-      ).not.toEqual(en.labels.map((l) => l.text));
-
-      // THE MECHANISM, one assertion per property. `text-overflow` paints
-      // nothing without a non-visible `overflow`, and a flex item will not
-      // shrink below its content while `min-width` is `auto` — so all three
-      // have to be in effect, not merely declared, and each of the three has
-      // its own mutant.
-      for (const label of es.labels) {
-        expect(label.textOverflow, `${label.text}: §4 binds an ellipsis, not a clip`).toBe(
-          "ellipsis",
-        );
-        expect(label.overflowX, `${label.text}: an ellipsis needs a clipped box to sit in`).toBe(
-          "hidden",
-        );
-        expect(label.minWidth, `${label.text}: min-width:auto refuses to shrink`).toBe("0px");
-      }
-      // The chain either side of the label: the entry gives, the chip does not
-      // (a shrinking chip is a card with no colour). Counted against what is
-      // ACTUALLY on the row rather than against a literal 2 — a green card is a
-      // 2-minute suspension and a yellow a 5-minute one, so a slow runner can
-      // legitimately reach this test with the strength line back in the pair.
-      expect(es.entryMinWidths.length, "one guard per entry").toBe(es.labels.length);
-      for (const mw of es.entryMinWidths) {
-        expect(mw, "an entry that cannot shrink pushes the row out").toBe("0px");
-      }
-      expect(es.chipShrinks.length, "at least one card chip must be on the row").toBeGreaterThan(0);
-      for (const fs of es.chipShrinks) expect(fs, "a shrinking chip is a card with no colour").toBe("0");
-
-      // THE DIFFERENTIAL that makes this a locale test and not a second copy
-      // of the English one: the Spanish labels are measurably wider, in the
-      // same font, on the same tile.
-      const width = (p: FooterProbe) => p.labels.reduce((n, l) => n + l.scrollWidth, 0);
-      expect(
-        width(es),
-        `es labels ${width(es)}px vs en ${width(en)}px — if these are equal the es dictionary is not reaching the overlay`,
-      ).toBeGreaterThan(width(en));
-
-      // THE SHEET'S INVARIANT. Not the discriminating assertion on this seed
-      // (see the block comment above), but it is what §4 binds and it is what
-      // will bite first when a longer sport reaches this route.
-      expect(es.declaredWidth, "premise: the stylesheet declares --ovl-bug-w").toBeGreaterThan(0);
-      expect(es.tileWidth, "the tile must never grow — an OBS operator frames it").toBe(es.declaredWidth);
-      expect(
-        es.overhang,
-        `the es footer overhangs the tile by ${es.overhang}px; §4 says nothing may`,
-      ).toBeLessThanOrEqual(1);
-      expect(es.vclip, `and clips ${es.vclip}px of it vertically`).toBeLessThanOrEqual(1);
+      ).not.toEqual(en.pills.map((p) => p.label));
+      expectStackFits(es, "es");
     } finally {
       await page.context().close();
     }
@@ -652,8 +442,10 @@ test.describe("the overlay puts the right score on air", () => {
         await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
         await expect(page.locator('[data-testid="ovl-root"]')).toHaveCount(1);
         return {
-          home: await page.locator('[data-testid="ovl-big-home"]').innerText(),
-          away: await page.locator('[data-testid="ovl-big-away"]').innerText(),
+          // The clock-and-goal design's own score nodes (hockey draws it since groups 1-2 G4b; the legacy bug's `ovl-big-*` are gone
+          // from this page): side 0 is the home row, side 1 the away row, each inside its `ovl-side-*` anchor.
+          home: await page.locator('[data-testid="ovl-side-home"] [data-testid="cg-score-0"]').innerText(),
+          away: await page.locator('[data-testid="ovl-side-away"] [data-testid="cg-score-1"]').innerText(),
         };
       };
 
@@ -717,7 +509,8 @@ type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
 
 /**
  * The decided-match card each sport's design draws, and how a test knows it is UP. The legacy bug's is the slate
- * (`ovl-slate`, `data-slate-state="ended"`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
+ * (`ovl-slate`, `data-slate-state="ended"`; carrom, boardgame and generic only); the clock-and-goal and set designs (badminton since groups 1-2 G5b) draw the signed Result
+ * card since G6 (`gs-scene`, `data-scene-card="result"`, `designs/shared/scene-card.tsx`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
  * `data-scene-card="result"`, `designs/cricket/result-card.tsx`) — a decided cricket match draws no slate at all, so a
  * test that waits on the slate waits for a card this design never raises. DOWN is the same for both: no such element.
  */
@@ -725,6 +518,10 @@ const END_CARD = {
   bug: {
     locate: (page: Page) => page.getByTestId("ovl-slate"),
     expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-slate-state", "ended", { timeout }),
+  },
+  group: {
+    locate: (page: Page) => page.getByTestId("gs-scene"),
+    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
   },
   cricket: {
     locate: (page: Page) => page.getByTestId("cricket-scene"),
@@ -736,7 +533,7 @@ const UNDO_CASES = [
   {
     // `short`: to 11, best of three — 21 unanswered rallies leave home one rally from the match.
     sportKey: "badminton",
-    endCard: END_CARD.bug,
+    endCard: END_CARD.group,
     variantKey: "short",
     entrantKind: "individual" as const,
     approach: async (request: Page["request"], r: OverlayRig) => {
@@ -1367,7 +1164,8 @@ test.describe("private realtime push to the overlay", () => {
         t === "bridge" ? "bridge" : "websocket",
       );
 
-      const home = anon.locator('[data-testid="ovl-big-home"]');
+      // Hockey draws the clock-and-goal design (groups 1-2 G4b): its home row's score node, not the legacy bug's `ovl-big-home`.
+      const home = anon.locator('[data-testid="ovl-side-home"] [data-testid="cg-score-0"]');
       const before = ((await home.textContent()) ?? "").trim();
       expect(before.length, "home score must be painted before the push").toBeGreaterThan(0);
 
@@ -1573,6 +1371,8 @@ test.describe("moments (W2)", () => {
       // 3 x CYCLE_MS and then be GONE, so a single late assertion passes too.
       // Polling every 250 ms across that whole span is what actually kills the
       // mutant: a 4.5 s slab cannot hide between two samples.
+      // `ovl-side-home` is the plan's C11 anchor: the legacy bug carries it, and so does the clock-and-goal design (G4a), so
+      // this read holds on whichever design the fixture's sport draws.
       await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible();
       const watchUntil = Date.now() + CYCLE_MS * 3;
       while (Date.now() < watchUntil) {
@@ -1599,7 +1399,7 @@ test.describe("moments (W2)", () => {
     }
   });
 
-  test("a dismissal takes the dismissal tone, and its ink is the one the PALETTE derives", async ({
+  test("a dismissal takes the dismissal tone, and its ink is the one its colour family declares", async ({
     browser,
   }) => {
     test.setTimeout(CYCLE_MS * 6 + 60_000);
@@ -1620,21 +1420,19 @@ test.describe("moments (W2)", () => {
       });
       await expect(slab).toHaveAttribute("data-tone", "dismissal", { timeout: 30_000 });
 
-      // _THEMES.md §5, owner pick 5C — hockey's dismissal ink is the BOARD, not
-      // the near-white, because `--sport-dismissal` is a light colour in this
-      // palette. Derived from the palette here rather than typed, so a palette
-      // revision moves the expectation with it.
-      const expected = await anon.evaluate(() => {
-        const host = document.querySelector<HTMLElement>('[data-testid="ovl-root"]');
-        if (!host) throw new Error("no ovl-root");
+      // The legacy theme inked a dismissal slab with the sport's BOARD colour (_THEMES.md §5, owner pick 5C). The clock-and-goal design has
+      // no such rule: a card moment takes the colour FAMILY of the card in the referee's hand (`cg-slab--red` for a red), and the family
+      // declares its own ink (`--cg-ink`) that the slab's word paints. The ink is read through the cascade at the slab, never typed.
+      await expect(slab, "a red card is the red family").toHaveClass(/\bcg-slab--red\b/);
+      const expected = await slab.evaluate((el) => {
         const probe = document.createElement("span");
-        probe.style.color = "var(--sport-board)";
-        host.appendChild(probe);
+        probe.style.color = "var(--cg-ink)";
+        el.appendChild(probe);
         const value = getComputedStyle(probe).color;
         probe.remove();
         return value;
       });
-      await expect(slab).toHaveCSS("color", expected);
+      await expect(slab.locator('[data-testid="overlay-moment-word"]'), "the word paints the family's ink").toHaveCSS("color", expected);
     } finally {
       await anon.context().close();
       await owner.close();
@@ -1697,13 +1495,15 @@ test.describe("overlay clock holds when paused (*.clock)", () => {
     }
   });
 
-  test("a paused stamp freezes .ovl-bug-clock; resume lets it advance again", async ({ browser }) => {
+  test("a paused stamp freezes the bug's clock reading; resume lets it advance again", async ({ browser }) => {
     test.setTimeout(120_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     await signInAs(ownerPage, clockRig.ownerEmail);
     const anon = await anonPage(browser);
-    const clockCell = anon.locator(".ovl-bug-clock");
+    // The hockey rig draws the clock-and-goal design since groups 1-2 G4b: the reading is `cg-clock-reading` (the cell, `ovl-clock`, also
+    // carries the period word beside it).
+    const clockCell = anon.locator('[data-testid="cg-clock-reading"]');
 
     const parseFace = (text: string): number => {
       const m = /^(\d+):(\d{2})$/.exec(text.trim());
@@ -1834,7 +1634,7 @@ test.describe("cricket crease band (W2 Task 3)", () => {
 
       // A NAME REACHED AIR. Deliberately NOT "the name is masked": this rig's division sets no youth flag and no display
       // policy, so the consent resolver's correct answer here IS the full name, and a test asserting a mask would assert a
-      // policy this fixture does not have. The design draws it initial + surname (R22, `designs/cricket/names.ts`): the
+      // policy this fixture does not have. The design draws it initial + surname (R22, `designs/shared/names.ts`): the
       // seed's "Bat 3 <tag>" reads "B. 3 <tag>". What the strip owes is that people appear at all — the resolver being the
       // route is pinned by `recent.test.ts`, which drives it against the real one.
       await expect(striker.getByTestId("cricket-batter-name")).toHaveText(/^B\. \d+ /);
@@ -2208,8 +2008,9 @@ test.describe("R4 sponsors: the break card on OBS", () => {
   test("volleyball, Busy: a set's end airs a banner", async ({ browser }) => {
     // The one ticked card is a gold (no title card, so the rotation's turn; T4: gold's look, the banner); a set end's hold.
     const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("volleyball", "set_end")] };
-    // A push to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the card.
-    test.setTimeout(SEED_MS + PUSH_STEP_MS + 4 * CYCLE_MS + cardCycle(look.holdMs) + 60_000);
+    // A push to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the set design's own break card
+    // (groups 1-2 G5b: R11 puts it before the break's sponsor, held BREAK_CARD_HOLD_MS); the sponsor's card.
+    test.setTimeout(SEED_MS + PUSH_STEP_MS + 4 * CYCLE_MS + cardCycle(BREAK_CARD_HOLD_MS) + cardCycle(look.holdMs) + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     const rig = await seedUndoOverlayFixture(ownerPage, { sportKey: "volleyball", variantKey: "indoor", entrantKind: "team", prefix: "ovlspvb" });
@@ -2222,9 +2023,16 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       expect(await card.count(), "no card before the set ends").toBe(0);
       // Indoor set 1 is to 25 (setbased/volleyball.ts): one summary closes it, and the closed set opens set_end.
       await sendEvent(ownerPage.request, rig.fixtureId, "volleyball.set.summary", { home: 25, away: 20 });
-      await expect(card, "the set's end airs the card").toHaveAttribute("data-phase", "hold", {
+      // The set design airs the break's own card FIRST (R11: a card and that break's sponsor are never on air together), then the sponsor.
+      const breakCard = anon.getByTestId("ovl-break-card");
+      await expect(breakCard, "the set's end airs its break card first").toHaveAttribute("data-kind", "set_end", {
         timeout: PUSH_STEP_MS + 4 * CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
       });
+      expect(await card.count(), "the sponsor waits for the break card").toBe(0);
+      await expect(card, "the set's end airs the card").toHaveAttribute("data-phase", "hold", {
+        timeout: cardCycle(BREAK_CARD_HOLD_MS) + OVERLAY_MOMENT_FOLD_MS + 5_000,
+      });
+      await expect(breakCard, "the break card has left by then").toHaveCount(0);
       await expect(card, "the gold card's tier look").toHaveAttribute("data-style", look.style);
       await expect(anon.getByTestId("ovl-sponsor-slot")).toHaveAttribute("data-slot", look.style);
       const plan = await servedPlan(anon, rig.fixtureId);

@@ -262,6 +262,10 @@ function PerformerCard({ p, dict }: { p: TopPerformerT; dict: PublicDict }) {
         {/* Review fix round 2 (minor) — the side's own short label, so
             "Top batter" names its TEAM, not just the person.
 
+            R51 (groups 1-2 G2b): `short` is now the side's LABEL — its name itself up to `BOX_NAME_MAX_CHARS` (8) code
+            points, else its code — so this pill holds up to eight capitals (about 50px at 9px type). It is content-sized and
+            has no `overflow-hidden`, so a label is never cut; no new clip is added.
+
             R11 fix round 4: this used to be a fixed `w-5` with
             `overflow-hidden`, resting on the Task 6 note that the BUILDER
             clamps `short` to 3 characters. That note is retired — the person

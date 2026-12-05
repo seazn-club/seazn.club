@@ -5,6 +5,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { designFor } from "@/components/overlay/designs";
+import { PREVIEW_STATE_KINDS } from "@/components/overlay/gallery-matrix";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
@@ -51,14 +53,20 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     expect(p.fallback).toBe(true);
     expect(Object.keys(p.snapshots)).toEqual([CLUB_PREVIEW_FALLBACK_SPORT]);
     const states = p.snapshots[CLUB_PREVIEW_FALLBACK_SPORT]!;
-    // T7 + WBR I2: the card's six chips draw on four states of the match, not one (an abandoned one is the Stream ended chip's).
-    expect(Object.keys(states).sort(), "before, during and after the match, and abandoned").toEqual(["abandoned", "ended", "live", "warming"]);
+    // T7 + WBR I2 + G4b: the card's chips draw on five states of the match, not one: before, during and after it, an abandoned one (the
+    // Stream ended chip's) and the match at its first carded break (the Break chip's). The set is the card's own declaration.
+    expect(PREVIEW_STATE_KINDS, "premise: the card declares five states").toHaveLength(5);
+    expect(Object.keys(states).sort(), "before, during and after the match, abandoned, and at a break").toEqual([...PREVIEW_STATE_KINDS].sort());
     expect(states.abandoned.status, "the Stream ended chip's state").toBe("abandoned");
     expect(states.live.status, "the overlay's own in-play sample, not a stand-in").toBe("in_play");
     expect(states.live.summary, "folded through the real engine: a summary exists").not.toBeNull();
     expect(states.warming.status, "before the match").toBe("scheduled");
     expect(states.ended.status, "after it: decided by play").toBe("decided");
     expect(states.ended.outcome, "…with its outcome").not.toBeNull();
+    // The generic fallback's design cards no break (legacy bug: `breakCards` empty), so the Break chip has no picture of its own and draws
+    // the live state, exactly as the walk's own contract says (`galleryPreviewStates`); a design that later cards one reds the premise.
+    expect(designFor(CLUB_PREVIEW_FALLBACK_SPORT).breakCards, "premise: the fallback design cards no break").toEqual([]);
+    expect(states.break, "no carded break: the Break chip's state is the live one").toEqual(states.live);
   });
 
   it("the club's own sports, by name, each with its own snapshot; a second division of a sport already present adds nothing; another org's sports never appear", async () => {
@@ -113,10 +121,13 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     await withDivision(auth, "generic");
     hook.failFor = "football";
     const p = await clubScorePreview(auth.orgId);
-    for (const kind of ["warming", "live", "ended", "abandoned"] as const) {
+    let walked = 0;
+    for (const kind of PREVIEW_STATE_KINDS) {
       expect(p.snapshots.football![kind].status, `football ${kind}: the scheduled card in every state`).toBe("scheduled");
       expect(p.snapshots.football![kind].summary).toBeNull();
+      walked++;
     }
+    expect(walked, "anti-vacuity: every state of the card, the break one included").toBe(PREVIEW_STATE_KINDS.length);
     expect(p.snapshots.generic!.live.status, "the sibling is untouched").toBe("in_play");
     expect(hook.reported).toHaveLength(1);
     expect(hook.reported[0]![1]).toMatchObject({ orgId: auth.orgId, route: "streaming.club_score_preview", extra: { sport: "football" } });

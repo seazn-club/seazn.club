@@ -14,6 +14,7 @@ import { sponsorMomentId } from "../sponsor-plan";
 import { closedOverBaselineOf } from "../overlay-end-of-over";
 import type { OverlayClosedOver } from "../overlay-cricket";
 import type { RecentEvent } from "../overlay-recent-types";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 const msg = (key: string) => key;
 const SIDES: [string, string] = ["HAW", "ROY"];
@@ -31,7 +32,7 @@ const staged = (d: OverlayLiveData, b: StageBaselines) =>
     sportKey: "cricket",
     recent: d.recent,
     lastClosedOver: d.lastClosedOver,
-    cricketToss: d.cricketToss,
+    toss: overlayTossOf(d),
     scoringStarted: d.scoringStarted === true,
     sponsorPlan: d.sponsorPlan ?? null,
     momentBaseline: b.moment,
@@ -49,6 +50,11 @@ const staged = (d: OverlayLiveData, b: StageBaselines) =>
     sideNames: SIDES,
     showMatchCard: false,
     awaitingDelay: false,
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    breakCards: [],
+    outcomeMoments: [],
+    decision: { outcome: null, decidedSeq: null, decidedType: null },
+    departed: false,
   });
 
 describe("nextBaselines (rule 7)", () => {

@@ -735,6 +735,10 @@ describe("every card, every phase: one card layer at a time, and never the over 
       }
       case "sponsor":
         return sponsorOn(firstOver(), fullCard("gold"));
+      case "break-card":
+        // Groups 1-2 (G1) added the kind to `OnAirItem`; cricket's design declares no break card (`draws` below is the loop's
+        // source, so a design that started drawing one is refused here by name instead of being skipped).
+        throw new Error("cricket's design draws a break card: build its frame here");
     }
   }
 

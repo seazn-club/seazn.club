@@ -15,6 +15,7 @@ import {
   teamShortOf,
   teamShortCandidates,
   personShortCandidates,
+  disambiguatedCodes,
   disambiguatedShorts,
   BADGE_MAX_CHARS,
   type ShortSide,
@@ -359,9 +360,9 @@ describe("competitionChip (spectator status vocabulary)", () => {
 });
 
 /** A team side whose seat holds a real entrant — the only kind of side the team ladder widens. */
-const team = (name: string) => ({ name, isPerson: false, seated: true });
+const team = (name: string) => ({ name, isPerson: false, seated: true, masked: false, pair: false });
 /** A placeholder seat: a slot sentence, a bye, TBD, the overlay doors' "—", the "?" of an entrant the read lost. */
-const placeholder = (name: string) => ({ name, isPerson: false, seated: false });
+const placeholder = (name: string) => ({ name, isPerson: false, seated: false, masked: false, pair: false });
 
 // #987 review I1 — the placeholder sentences, from every locale's own dictionary (never typed in): every `slot.*`
 // sentence the bracket and progression write, the match centre's feeder sentences, and TBD. Each is filled twice, once
@@ -439,6 +440,12 @@ describe("disambiguatedShorts — a PLACEHOLDER seat is never widened (#987 revi
   });
 });
 
+// G2b (R51): `disambiguatedShorts` now returns each side's LABEL — the name itself when it is at most BOX_NAME_MAX_CHARS —
+// and only a longer name reads its CODE. Every row below pins the CODE ladders (R11/C9, R49), which R51 did not change, so they
+// call the code layer (`disambiguatedCodes`) the label layer sits on. What flipped on the label layer, re-derived from R51
+// (rows in `side-labels.test.ts`): Harlow / Harrow HARL / HARR -> HARLOW / HARROW; Harlow / Harlow Town HARL / HTO -> HARLOW /
+// HTO; John Andersen / John Anderson AND1 / AND2 -> ANDERSEN / ANDERSON; "Ab C" / "Abc Def" ABC / ABCD -> AB C / ABC DEF;
+// Harlow / "—" HAR -> HARLOW. The placeholder describe above stays on `disambiguatedShorts`: a placeholder takes no label.
 // R11 fix round, C9 — the match-centre court card abbreviates every entrant
 // to three letters. The TEAM rule (`teamShortOf`, unchanged: first three
 // compacted letters of the whole name) already disambiguates in practice
@@ -446,7 +453,7 @@ describe("disambiguatedShorts — a PLACEHOLDER seat is never widened (#987 revi
 // "Player Two" both read "PLA". `personShortCandidates` prefers the surname;
 // `disambiguatedShorts` resolves BOTH sides together, since a single side's
 // name never carries enough information on its own to know it needs to widen.
-describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix round, C9)", () => {
+describe("teamShortOf / personShortCandidates / disambiguatedCodes (R11 fix round, C9; the R49 CODE layer)", () => {
   it("teamShortOf is unchanged — first three compacted, uppercased letters", () => {
     expect(teamShortOf("Blazers")).toBe("BLA");
     expect(teamShortOf("Comets FC")).toBe("COM");
@@ -462,10 +469,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
     expect(personShortCandidates("Cher")[0]).toBe("CHE");
   });
 
-  it("disambiguatedShorts: two PERSON entrants whose first names collide but surnames differ — 'Player One'/'Player Two' -> 'ONE'/'TWO', never both 'PLA'", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "Player One", isPerson: true, seated: true },
-      { name: "Player Two", isPerson: true, seated: true },
+  it("disambiguatedCodes: two PERSON entrants whose first names collide but surnames differ — 'Player One'/'Player Two' -> 'ONE'/'TWO', never both 'PLA'", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "Player One", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "Player Two", isPerson: true, seated: true, masked: false, pair: false },
     );
     expect(home).not.toBe(away);
     expect(home).toBe("ONE");
@@ -476,10 +483,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // collide, and pin what the code does then". Surname-first candidates
   // ("SMI"/"SMI") collide too, so the widened rung (initial + 2 letters of
   // surname) must be what breaks the tie.
-  it("disambiguatedShorts: surnames ALSO collide ('Alice Smith'/'Bob Smith') — widens to initial+surname, still 3 letters, still different", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "Alice Smith", isPerson: true, seated: true },
-      { name: "Bob Smith", isPerson: true, seated: true },
+  it("disambiguatedCodes: surnames ALSO collide ('Alice Smith'/'Bob Smith') — widens to initial+surname, still 3 letters, still different", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "Alice Smith", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "Bob Smith", isPerson: true, seated: true, masked: false, pair: false },
     );
     expect(home).not.toBe(away);
     expect(home).toBe("ASM");
@@ -496,10 +503,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // this rung the ladder fell to the untruncated full name, which overflows
   // the 24x24px badge chips in `timeline-tab.tsx`/`sets-tab.tsx` — a real,
   // screenshotted defect, not a hypothetical.
-  it("disambiguatedShorts: first AND last word collide (a shared per-run tag), only the MIDDLE word differs — still resolves to a short 3-letter code, not the untruncated full name", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "Player One mtpyoivq", isPerson: true, seated: true },
-      { name: "Player Two mtpyoivq", isPerson: true, seated: true },
+  it("disambiguatedCodes: first AND last word collide (a shared per-run tag), only the MIDDLE word differs — still resolves to a short 3-letter code, not the untruncated full name", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "Player One mtpyoivq", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "Player Two mtpyoivq", isPerson: true, seated: true, masked: false, pair: false },
     );
     expect(home).not.toBe(away);
     expect(home).toBe("ONE");
@@ -515,10 +522,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // for the shortest candidate (`surname.slice(0, 3)`) plus the positional
   // digit — which is the width the ladder's own widest short rungs already
   // produce.
-  it("disambiguatedShorts: genuinely identical full names on both sides — the tie-break keeps 'never equal' AND stays a short badge label, never the untruncated name", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "John Smith", isPerson: true, seated: true },
-      { name: "John Smith", isPerson: true, seated: true },
+  it("disambiguatedCodes: genuinely identical full names on both sides — the tie-break keeps 'never equal' AND stays a short badge label, never the untruncated name", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "John Smith", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "John Smith", isPerson: true, seated: true, masked: false, pair: false },
     );
     expect(home).not.toBe(away);
     expect(home).toBe("SMI1");
@@ -528,10 +535,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // `compactWord` upper-cases, so two differently-typed spellings of one name
   // collide through every rung exactly as literal duplicates do — the same
   // tie-break, and the same width ceiling.
-  it("disambiguatedShorts: names identical only after normalisation ('John Smith'/'john SMITH') take the same short tie-break", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "John Smith", isPerson: true, seated: true },
-      { name: "john SMITH", isPerson: true, seated: true },
+  it("disambiguatedCodes: names identical only after normalisation ('John Smith'/'john SMITH') take the same short tie-break", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "John Smith", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "john SMITH", isPerson: true, seated: true, masked: false, pair: false },
     );
     expect(home).not.toBe(away);
     expect([home, away]).toEqual(["SMI1", "SMI2"]);
@@ -544,10 +551,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // the pair falls to a positional tie-break; with it they keep an
   // abbreviation that still says something. Found by mutating the rung away
   // and watching nothing fail.
-  it("disambiguatedShorts: a pair that differs only in the JOINED name keeps a real abbreviation, not a positional one", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "Ann Smith", isPerson: true, seated: true },
-      { name: "Anna Smith", isPerson: true, seated: true },
+  it("disambiguatedCodes: a pair that differs only in the JOINED name keeps a real abbreviation, not a positional one", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "Ann Smith", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "Anna Smith", isPerson: true, seated: true, masked: false, pair: false },
     );
     expect([home, away]).toEqual(["ANNS", "ANNA"]);
   });
@@ -556,10 +563,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // chip collides, so this lands on the tie-break rather than on an eight-
   // character surname. Pinned by value, because "short" and "different" were
   // both true of ANDERSEN/ANDERSON and it was still the defect.
-  it("disambiguatedShorts: surnames that collide for longer than the badge is wide fall to the tie-break, never to the full surname", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "John Andersen", isPerson: true, seated: true },
-      { name: "John Anderson", isPerson: true, seated: true },
+  it("disambiguatedCodes: surnames that collide for longer than the badge is wide fall to the tie-break, never to the full surname", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "John Andersen", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "John Anderson", isPerson: true, seated: true, masked: false, pair: false },
     );
     expect(home).toBe("AND1");
     expect(away).toBe("AND2");
@@ -594,7 +601,7 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
       ["Ronaldinho", "Ronaldo"],
     ];
     for (const [nameA, nameB] of pairs) {
-      const [home, away] = disambiguatedShorts({ name: nameA, isPerson: true, seated: true }, { name: nameB, isPerson: true, seated: true });
+      const [home, away] = disambiguatedCodes({ name: nameA, isPerson: true, seated: true, masked: false, pair: false }, { name: nameB, isPerson: true, seated: true, masked: false, pair: false });
       expect(home).not.toBe(away);
       expect(home.length, `${nameA} -> ${home}`).toBeLessThanOrEqual(BADGE_MAX_CHARS);
       expect(away.length, `${nameB} -> ${away}`).toBeLessThanOrEqual(BADGE_MAX_CHARS);
@@ -609,33 +616,33 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // behaviour WHERE IT ALREADY DISAMBIGUATES": every team pair that already differs still reads exactly as before (the
   // sweep below counts them); only a colliding pair of two SEATED entrants widens (#987 review I1: a placeholder never
   // does — see the describe below).
-  it("disambiguatedShorts: two seated TEAMS that collide under the team rule widen until they differ ('Blazers United'/'Blazers Town' no longer both 'BLA')", () => {
+  it("disambiguatedCodes: two seated TEAMS that collide under the team rule widen until they differ ('Blazers United'/'Blazers Town' no longer both 'BLA')", () => {
     expect(teamShortOf("Blazers United"), "premise: the team rule alone collides").toBe(teamShortOf("Blazers Town"));
-    const [home, away] = disambiguatedShorts(team("Blazers United"), team("Blazers Town"));
+    const [home, away] = disambiguatedCodes(team("Blazers United"), team("Blazers Town"));
     expect(home).not.toBe(away);
   });
 
   // The team ladder's rungs, each typed here from the convention it implements (never read back from the function): the
   // team rule (three letters of the compacted name), one letter wider, the first word's initial with the second word's
   // first two letters, then the first four letters of the LAST word.
-  it("disambiguatedShorts: colliding TEAMS take the first rung where they differ — one letter wider, then initial + second word", () => {
+  it("disambiguatedCodes: colliding TEAMS take the first rung where they differ — one letter wider, then initial + second word", () => {
     // One word each, sharing three letters: the fourth letter is the first that differs.
-    expect(disambiguatedShorts(team("Harlow"), team("Harrow"))).toEqual(["HARL", "HARR"]);
+    expect(disambiguatedCodes(team("Harlow"), team("Harrow"))).toEqual(["HARL", "HARR"]);
     // Sharing their whole first word: one letter wider still collides, the second word does not.
-    expect(disambiguatedShorts(team("Manchester United"), team("Manchester City"))).toEqual(["MUN", "MCI"]);
+    expect(disambiguatedCodes(team("Manchester United"), team("Manchester City"))).toEqual(["MUN", "MCI"]);
     // One-word against multi-word, sharing a first word: the one-word side has no second word to draw on and stays on
     // its widest rung, while the other side moves to its initials.
-    expect(disambiguatedShorts(team("Harlow"), team("Harlow Town"))).toEqual(["HARL", "HTO"]);
+    expect(disambiguatedCodes(team("Harlow"), team("Harlow Town"))).toEqual(["HARL", "HTO"]);
   });
 
   // #987 review M1 — the rung before the tie-break: a shared first word AND a second word that starts the same (or a
   // shared prefix word, "FC", "1. FC") used to end on REA1 / REA2, INT1 / INT2, FCB1 / FCB2, 1FC1 / 1FC2. The LAST word
   // is where these clubs differ. Every expected code is the last word's first four letters, worked by hand.
-  it("disambiguatedShorts: a shared first word whose second word starts the same reads the LAST word's first four letters (Real Madrid / Real Mallorca -> MADR / MALL)", () => {
-    expect(disambiguatedShorts(team("Real Madrid"), team("Real Mallorca"))).toEqual(["MADR", "MALL"]);
-    expect(disambiguatedShorts(team("Inter Milan"), team("Inter Miami"))).toEqual(["MILA", "MIAM"]);
-    expect(disambiguatedShorts(team("FC Barcelona"), team("FC Bayern"))).toEqual(["BARC", "BAYE"]);
-    expect(disambiguatedShorts(team("1. FC Köln"), team("1. FC Kaiserslautern"))).toEqual(["KÖLN", "KAIS"]);
+  it("disambiguatedCodes: a shared first word whose second word starts the same reads the LAST word's first four letters (Real Madrid / Real Mallorca -> MADR / MALL)", () => {
+    expect(disambiguatedCodes(team("Real Madrid"), team("Real Mallorca"))).toEqual(["MADR", "MALL"]);
+    expect(disambiguatedCodes(team("Inter Milan"), team("Inter Miami"))).toEqual(["MILA", "MIAM"]);
+    expect(disambiguatedCodes(team("FC Barcelona"), team("FC Bayern"))).toEqual(["BARC", "BAYE"]);
+    expect(disambiguatedCodes(team("1. FC Köln"), team("1. FC Kaiserslautern"))).toEqual(["KÖLN", "KAIS"]);
   });
 
   // #987 review M3 — the ladder is POSITIONAL: rung i is the same rung for every name, so the pair loop compares like
@@ -646,7 +653,7 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
     expect(teamShortCandidates("Real Madrid")).toEqual(["REA", "REAL", "RMA", "MADR"]);
     expect(teamShortCandidates("Harlow")).toEqual(["HAR", "HARL", "HARL", "HARL"]);
     expect(teamShortCandidates("Ab C")).toEqual(["ABC", "ABC", "AC", "C"]);
-    expect(disambiguatedShorts(team("Ab C"), team("Abc Def")), "the four-letter rung against the four-letter rung").toEqual(["ABC", "ABCD"]);
+    expect(disambiguatedCodes(team("Ab C"), team("Abc Def")), "the four-letter rung against the four-letter rung").toEqual(["ABC", "ABCD"]);
   });
 
   // #987 review M2 — the initial rung sliced UTF-16 code units, so a first word starting with an astral letter (CJK
@@ -658,13 +665,13 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
       expect(hasUnpairedSurrogate(rung), rung).toBe(false);
       expect(Array.from(rung).length, rung).toBeLessThanOrEqual(BADGE_MAX_CHARS);
     }
-    expect(disambiguatedShorts(team("𠮷田 Kickers"), team("𠮷田 Knights"))).toEqual(["𠮷田KI", "𠮷田KN"]);
+    expect(disambiguatedCodes(team("𠮷田 Kickers"), team("𠮷田 Knights"))).toEqual(["𠮷田KI", "𠮷田KN"]);
     expect(teamShortOf("AB𠮷 United"), "the team rule's own three letters").toBe("AB𠮷");
   });
 
-  it("disambiguatedShorts: identical TEAM names (and names identical only after normalisation) take the positional tie-break, still a badge-width label", () => {
+  it("disambiguatedCodes: identical TEAM names (and names identical only after normalisation) take the positional tie-break, still a badge-width label", () => {
     for (const [a, b] of [["Ashgrove Rovers", "Ashgrove Rovers"], ["Ashgrove Rovers", "ASHGROVE rovers"], ["Al", "Al"]] as const) {
-      const [home, away] = disambiguatedShorts(team(a), team(b));
+      const [home, away] = disambiguatedCodes(team(a), team(b));
       expect(home, `${a} / ${b}`).not.toBe(away);
       // Built from each side's OWN team-rule code — the tie-break's declared shape (`${first}1` / `${first}2`).
       expect([home, away], `${a} / ${b}`).toEqual([`${teamShortOf(a)}1`, `${teamShortOf(b)}2`]);
@@ -672,8 +679,8 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
     }
   });
 
-  it("disambiguatedShorts: a TEAM side in a MIXED pair keeps the team rule exactly — only a pair of two teams widens the team side", () => {
-    const [person, teamSide] = disambiguatedShorts({ name: "Harriet Lowe", isPerson: true, seated: true }, team("Lowestoft Town"));
+  it("disambiguatedCodes: a TEAM side in a MIXED pair keeps the team rule exactly — only a pair of two teams widens the team side", () => {
+    const [person, teamSide] = disambiguatedCodes({ name: "Harriet Lowe", isPerson: true, seated: true, masked: false, pair: false }, team("Lowestoft Town"));
     expect(teamSide).toBe(teamShortOf("Lowestoft Town"));
     expect(person).not.toBe(teamSide);
   });
@@ -681,15 +688,15 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // #987 review I2 — the empty case first. A name with no letters or digits has no code to widen: it reads "?", the
   // match centre's no-code glyph, exactly as before the team ladder existed — never an ordinal ("?1" / "?2" invents a
   // fact), and never "undefined1", which a ladder that came back empty would spell.
-  it("teamShortCandidates / disambiguatedShorts: the EMPTY case — a letterless name is ['?'], and reads '?' against anything", () => {
+  it("teamShortCandidates / disambiguatedCodes: the EMPTY case — a letterless name is ['?'], and reads '?' against anything", () => {
     for (const blank of ["—", "", "  ", "🙂", "?", "– —"]) {
       expect(teamShortCandidates(blank), JSON.stringify(blank)).toEqual(["?"]);
     }
-    expect(disambiguatedShorts(team("—"), team("—"))).toEqual(["?", "?"]);
-    expect(disambiguatedShorts(team(""), team(""))).toEqual(["?", "?"]);
-    expect(disambiguatedShorts(team("🙂"), team("🙂"))).toEqual(["?", "?"]);
-    expect(disambiguatedShorts(team("—"), team("Harlow"))).toEqual(["?", "HAR"]);
-    expect(disambiguatedShorts(team("Harlow"), team("🙂"))).toEqual(["HAR", "?"]);
+    expect(disambiguatedCodes(team("—"), team("—"))).toEqual(["?", "?"]);
+    expect(disambiguatedCodes(team(""), team(""))).toEqual(["?", "?"]);
+    expect(disambiguatedCodes(team("🙂"), team("🙂"))).toEqual(["?", "?"]);
+    expect(disambiguatedCodes(team("—"), team("Harlow"))).toEqual(["?", "HAR"]);
+    expect(disambiguatedCodes(team("Harlow"), team("🙂"))).toEqual(["HAR", "?"]);
   });
 
   // The C9 contract, swept rather than sampled: a team pair that ALREADY differs under the team rule reads exactly as it
@@ -697,7 +704,7 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
   // are generated around a shared stem so collisions are common, and one name in ten is LETTERLESS (review I2: the old
   // generator could never make one). All three kinds are counted — a sweep whose generator never reaches a kind proves
   // nothing about it.
-  it("disambiguatedShorts: seated TEAM pairs, swept — a pair that already differs is unchanged; a colliding pair always ends different and badge-width; a letterless side reads '?'", () => {
+  it("disambiguatedCodes: seated TEAM pairs, swept — a pair that already differs is unchanged; a colliding pair always ends different and badge-width; a letterless side reads '?'", () => {
     const word = fc.stringMatching(/^[A-Za-zÀ-ÿΑ-Ωα-ω0-9]{1,9}$/);
     const lettered = fc.tuple(fc.constantFrom("Har", "Man", "Ash", "U12", "Ολυ", "St."), word, fc.array(word, { maxLength: 2 })).map(([stem, w, rest]) => [`${stem}${w}`, ...rest].join(" "));
     const letterless = fc.constantFrom("—", "", "  ", "🙂", "?", "– —", "🙂 🙂");
@@ -708,7 +715,7 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
     let blank = 0;
     fc.assert(
       fc.property(name, name, (a, b) => {
-        const [home, away] = disambiguatedShorts(team(a), team(b));
+        const [home, away] = disambiguatedCodes(team(a), team(b));
         for (const [n, code] of [[a, home], [b, away]] as const) {
           expect(code, `${n} -> ${code}`).not.toContain("undefined");
           expect(code.length, `${n} -> ${code}`).toBeGreaterThan(0);
@@ -736,10 +743,10 @@ describe("teamShortOf / personShortCandidates / disambiguatedShorts (R11 fix rou
     expect(blank, "anti-vacuity: pairs with a letterless side").toBeGreaterThan(50);
   });
 
-  it("disambiguatedShorts: a PERSON side against a TEAM side (mixed kinds, defensive — does not occur in practice) resolves each independently and still differs when they would otherwise collide", () => {
-    const [home, away] = disambiguatedShorts(
-      { name: "Ben Lane", isPerson: true, seated: true },
-      { name: "Ben Lane FC", isPerson: false, seated: true },
+  it("disambiguatedCodes: a PERSON side against a TEAM side (mixed kinds, defensive — does not occur in practice) resolves each independently and still differs when they would otherwise collide", () => {
+    const [home, away] = disambiguatedCodes(
+      { name: "Ben Lane", isPerson: true, seated: true, masked: false, pair: false },
+      { name: "Ben Lane FC", isPerson: false, seated: true, masked: false, pair: false },
     );
     expect(home).not.toBe(away);
   });

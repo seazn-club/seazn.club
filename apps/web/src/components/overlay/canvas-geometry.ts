@@ -87,3 +87,49 @@ export function cardRegionBeside(region: CanvasBox, slot: CanvasBox): CanvasBox 
   }
   return best;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// G10 F2 (capture finding 2, 2026-12-02): the stale marker. On the phone and a browser source a Reconnecting score no longer
+// draws the centred match card over the picture; the design keeps the last panel and the core adds ONE small line beside it.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The stale marker's box: wide enough for the longest Reconnecting line in the four locales at the 30 px floor (it ellipsises
+ *  past it, never wraps), one line tall. */
+export const STALE_MARKER_SIZE = { width: 720, height: 56 } as const;
+
+/** The air the marker keeps from every band: half the house card clearance (the legacy bug's lower third ends 22 px above the
+ *  inset floor, which a full clearance would refuse). */
+export const STALE_MARKER_GAP_PX = CARD_CLEARANCE_PX / 2;
+
+const intersects = (a: CanvasBox, b: CanvasBox): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * Where the stale marker sits (G10 review I-1/I-2): in the inset canvas's left column, at a height that keeps `STALE_MARKER_GAP_PX`
+ * clear of EVERY band the screen can paint an on-air item into (`bands`: the design's panel, lockup, sponsor slots, the slots its
+ * slabs, cards and toss air in, and the core's watermark). The marker never covers a banner, a slab or a card, because a free
+ * height is the only height it takes. Candidates are the inset canvas's top and bottom edges and each band's far edge (above or
+ * below it); the free one nearest an edge of the canvas wins, the bottom before the top on a tie. That keeps the line out of the
+ * picture's middle, and it lands where the design's own items are not: under a top panel it is the floor, over a bottom panel it
+ * is the top of the frame.
+ *
+ * Total: with nothing free (a design `stale-marker-bands.test.ts` refuses) it falls back to the inset floor.
+ */
+export function staleMarkerBoxFor(bands: readonly CanvasBox[]): CanvasBox {
+  const { width, height } = STALE_MARKER_SIZE;
+  const gap = STALE_MARKER_GAP_PX;
+  const x = CARD_INSET.left;
+  const top = CARD_INSET.top;
+  const floor = CANVAS_H - CARD_INSET.bottom - height;
+  const heights = new Set<number>([top, floor]);
+  for (const b of bands) {
+    heights.add(b.y + b.height + gap);
+    heights.add(b.y - gap - height);
+  }
+  const free = (y: number): boolean => bands.every((b) => !intersects({ x, y, width, height }, { x: b.x - gap, y: b.y - gap, width: b.width + 2 * gap, height: b.height + 2 * gap }));
+  const fromEdge = (y: number): number => Math.min(y - top, floor - y);
+  const best = [...heights]
+    .filter((y) => y >= top && y <= floor && free(y))
+    .sort((a, b) => fromEdge(a) - fromEdge(b) || b - a)[0];
+  return { x, y: best ?? floor, width, height };
+}

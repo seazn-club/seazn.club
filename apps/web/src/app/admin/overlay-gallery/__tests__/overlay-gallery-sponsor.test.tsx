@@ -10,9 +10,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CanvasBox } from "@/components/overlay/canvas-geometry";
 import { LEGACY_BUG_DESIGN, designFor } from "@/components/overlay/designs";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
+import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "@/components/overlay/designs/clock-goal/clock-goal-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "@/components/overlay/designs/set/set-design";
 import type { SportDesign } from "@/components/overlay/designs/types";
-import type { SponsorStyle } from "@/lib/sponsor-plan";
-import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, type GalleryCell } from "@/components/overlay/gallery-matrix";
+import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
+import { builtinModules } from "@seazn/engine/sports";
+import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, GROUP12_SPORTS, type GalleryCell } from "@/components/overlay/gallery-matrix";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 
@@ -53,6 +56,15 @@ const slotStyle = (b: CanvasBox) =>
 const PLACEMENT = new Map<SportDesign, (slot: SponsorStyle, box: CanvasBox) => string>([
   [LEGACY_BUG_DESIGN, (_slot, box) => slotStyle(box)],
   [CRICKET_DESIGN, (slot) => `cx-sp-slot--${({ banner: "gold", lower_third: "silver", chip: "partner" } as const)[slot]}`],
+  // Groups 1-2 G4b: the clock-and-goal design draws T4's shared card in its declared slot, the legacy bug's way.
+  [CLOCK_GOAL_FOOTBALL, (_slot, box) => slotStyle(box)],
+  [CLOCK_GOAL_HOCKEY, (_slot, box) => slotStyle(box)],
+  [CLOCK_GOAL_ICEHOCKEY, (_slot, box) => slotStyle(box)],
+  // Groups 1-2 G5b: the set design draws T4's shared card in its declared slot (`.st-bslot` is the break slot's class; the scene carousel's cell is the core's own).
+  [SET_TENNIS, (_slot, box) => slotStyle(box)],
+  [SET_BADMINTON, (_slot, box) => slotStyle(box)],
+  [SET_TABLETENNIS, (_slot, box) => slotStyle(box)],
+  [SET_VOLLEYBALL, (_slot, box) => slotStyle(box)],
 ]);
 
 async function renderGallery(keep: (c: GalleryCell) => boolean) {
@@ -139,9 +151,136 @@ describe("the gallery's sponsor cells draw the card in the sport's design's decl
 
   it("a plain live cell carries no sponsor slot (the plan rides on sponsor and carousel cells only)", async () => {
     const { cells, html } = await renderGallery(
-      (c) => c.sponsorSlot === null && !c.carousel && c.momentSampleId === null && c.resultStatus === null && c.snapshot === "live",
+      (c) =>
+        c.sponsorSlot === null &&
+        !c.carousel &&
+        c.momentSampleId === null &&
+        c.resultStatus === null &&
+        c.sponsorTier === null &&
+        c.snapshot === "live",
     );
     expect(cells.length, "anti-vacuity").toBeGreaterThan(0);
     expect(html).not.toContain('data-testid="ovl-sponsor-slot"');
+  });
+});
+
+
+// Groups 1-2 G7 — every tier's sponsor at every break its design cards, drawn through the real page and the real client component. The expected
+// look is the tier's (`SPONSOR_STYLE_BY_TIER`); the title banner's caption (C12) is expected exactly where the ENGINE declares the break MAJOR —
+// read off `naturalBreaks`, never off the design's own caption table.
+describe("G7 — the sponsor-at-break cells draw each tier's look, the title's caption at a major break only", () => {
+  it("every cell: the slot of its tier's look; the caption iff the title tier at an engine-major break", async () => {
+    const { cells, html } = await renderGallery((c) => c.sponsorTier !== null);
+    const byKey = figures(html);
+    let checked = 0;
+    let captioned = 0;
+    let bare = 0;
+    for (const cell of cells) {
+      const fig = byKey.get(cell.key);
+      expect(fig, `${cell.key} is drawn`).toBeDefined();
+      const look = SPONSOR_STYLE_BY_TIER[cell.sponsorTier!];
+      expect(fig, `${cell.key}: the ${look} slot`).toMatch(new RegExp(`data-testid="ovl-sponsor-slot"[^>]*data-slot="${look}"|data-slot="${look}"[^>]*data-testid="ovl-sponsor-slot"`));
+      const declared = builtinModules.find((m) => m.key === cell.sportKey)!.naturalBreaks!.kinds.find((k) => k.kind === cell.sponsorBreakKind);
+      expect(declared, `${cell.key}: the engine declares the break`).toBeDefined();
+      const wantCaption = cell.sponsorTier === "title" && declared!.size === "major";
+      if (wantCaption) {
+        expect(fig, `${cell.key}: the title banner's caption`).toContain('data-testid="ovl-sponsor-caption"');
+        expect(fig, cell.key).toContain('data-look="title"');
+        captioned++;
+      } else {
+        expect(fig, `${cell.key}: no caption`).not.toContain('data-testid="ovl-sponsor-caption"');
+        bare++;
+      }
+      checked++;
+    }
+    console.log(`sponsor-at-break cells drawn: ${checked}, captioned: ${captioned}, bare: ${bare}`);
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    expect(captioned, "anti-vacuity: some title cell is at a major break").toBeGreaterThan(0);
+    expect(bare, "anti-vacuity: some cell is not").toBeGreaterThan(0);
+    expect(checked).toBe(captioned + bare);
+  });
+
+  it("a sponsor-at-break cell is drawn over the match AT that break (the break-card snapshot), never the live sample: its bug reads what the interval cell reads, nothing the plain live cell reads (M4)", async () => {
+    const { cells, html } = await renderGallery(
+      (c) => c.sponsorTier !== null || c.stateSampleId?.includes("-interval-") === true || c.key === `${c.designId}|${c.sportKey}|live|live`,
+    );
+    const byKey = figures(html);
+    // The text the design draws on its canvas (the caption above it is the cell's own label), one token per text node.
+    const tokensOf = (key: string): string[] => {
+      const fig = byKey.get(key);
+      expect(fig, `${key} is drawn`).toBeDefined();
+      const root = fig!.indexOf('data-testid="ovl-root"');
+      expect(root, `${key}: the canvas is drawn`).toBeGreaterThan(-1);
+      return fig!.slice(fig!.indexOf(">", root) + 1).replace(/<[^>]+>/g, "|").split("|").map((x) => x.trim()).filter((x) => x !== "");
+    };
+    let checked = 0;
+    let alike = 0;
+    const sports = new Set<string>();
+    for (const cell of cells.filter((c) => c.sponsorTier !== null)) {
+      const interval = cells.find((c) => c.stateSampleId === `${cell.sportKey}-interval-${cell.sponsorBreakKind}`);
+      const live = cells.find((c) => c.sportKey === cell.sportKey && c.key === `${c.designId}|${c.sportKey}|live|live`);
+      expect(interval, `${cell.key}: the break's interval cell`).toBeDefined();
+      expect(live, `${cell.key}: the sport's plain live cell`).toBeDefined();
+      const atBreak = new Set(tokensOf(interval!.key));
+      const atLive = new Set(tokensOf(live!.key));
+      const mine = new Set(tokensOf(cell.key));
+      const onlyBreak = [...atBreak].filter((x) => !atLive.has(x));
+      const onlyLive = [...atLive].filter((x) => !atBreak.has(x));
+      // Where the two frames read alike on a sport's screen the difference cannot be seen; counted, and every sport must still be seen somewhere.
+      if (onlyBreak.length === 0 || onlyLive.length === 0) {
+        alike++;
+        continue;
+      }
+      const missing = onlyBreak.filter((x) => !mine.has(x));
+      const leaked = onlyLive.filter((x) => mine.has(x));
+      expect(missing, `${cell.key}: what the break reads (and the live sample does not) is on the cell; missing ${JSON.stringify(missing)}`).toEqual([]);
+      expect(leaked, `${cell.key}: what only the live sample reads is not on the cell; leaked ${JSON.stringify(leaked)}`).toEqual([]);
+      sports.add(cell.sportKey);
+      checked++;
+    }
+    console.log(`sponsor-at-break cells over their break's snapshot: ${checked} (frames alike: ${alike}); sports ${[...sports].sort().join(",")}`);
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    expect([...sports].sort(), "every groups 1-2 sport has a cell that tells its two frames apart").toEqual([...GROUP12_SPORTS].sort());
+  });
+
+  it("state, side-variant and break-card cells all render through the real page (a cell that lost its snapshot would throw by name)", async () => {
+    const { cells, html } = await renderGallery((c) => c.stateSampleId !== null || c.sideVariant !== null || c.cardSampleId?.includes("-break-card-") === true);
+    const byKey = figures(html);
+    expect(cells.length, "anti-vacuity").toBeGreaterThan(0);
+    for (const cell of cells) expect(byKey.has(cell.key), cell.key).toBe(true);
+    // The side variants draw THEIR sides, not the gallery's: the long names reach the markup, the gallery's own away name does not.
+    const longs = cells.filter((c) => c.sideVariant === "long-names");
+    expect(longs.length, "anti-vacuity").toBeGreaterThan(0);
+    for (const cell of longs) {
+      expect(byKey.get(cell.key), cell.key).toMatch(/Royal Winchester|ROYAL WINCHESTER/);
+      expect(byKey.get(cell.key), cell.key).not.toMatch(/Ashgrove|ASHGROVE/);
+    }
+  });
+
+  it("MATCH WON cells air the slab for the winner (with the PENS line after a shoot-out); no other state cell airs a slab", async () => {
+    const { cells, html } = await renderGallery((c) => c.stateSampleId !== null);
+    const byKey = figures(html);
+    let won = 0;
+    let pens = 0;
+    let none = 0;
+    for (const cell of cells) {
+      const fig = byKey.get(cell.key)!;
+      const slabs = fig.match(/data-testid="overlay-moment"[^>]*data-kind="matchWon"|data-kind="matchWon"[^>]*data-testid="overlay-moment"/g) ?? [];
+      if (cell.stateSampleId!.includes("-match-won")) {
+        expect(slabs, `${cell.key}: one MATCH WON slab`).toHaveLength(1);
+        won++;
+        if (cell.stateSampleId!.endsWith("-match-won-shootout")) {
+          expect(fig, `${cell.key}: the shoot-out's PENS line`).toContain('data-testid="overlay-moment-pens"');
+          pens++;
+        }
+      } else {
+        expect(slabs, `${cell.key}: no MATCH WON slab`).toHaveLength(0);
+        none++;
+      }
+    }
+    console.log(`state cells: MATCH WON ${won} (PENS ${pens}), without ${none}`);
+    expect(won, "anti-vacuity").toBeGreaterThan(0);
+    expect(pens, "anti-vacuity: the shoot-out wins").toBeGreaterThan(0);
+    expect(none, "anti-vacuity").toBeGreaterThan(0);
   });
 });

@@ -731,8 +731,8 @@ describe("TeamsTab — squads, bans and the team calendar (division-page parity,
       m("f1", "upcoming", "2026-09-20T10:00:00.000Z", "sunday-league", {
         header: {
           sides: [
-            { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-            { entrantId: "e2", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "e2", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
           ],
         },
       }),
@@ -798,8 +798,8 @@ describe("TeamsTab — squads, bans and the team calendar (division-page parity,
         m("f1", "upcoming", "2026-09-20T10:00:00.000Z", "sunday-league", {
           header: {
             sides: [
-              { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-              { entrantId: "e2", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "e2", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
             ],
           },
         }),
@@ -946,6 +946,7 @@ describe("TeamsTab — squads, bans and the team calendar (division-page parity,
     short: name.slice(0, 3).toUpperCase(),
     colour: null,
     badgeUrl: null,
+    masked: false,
   });
 
   it("A CALENDAR NEEDS A SCHEDULED FIXTURE: an entrant whose only matches are TBD gets no corner tab, one with a dated match does", () => {
@@ -1164,24 +1165,24 @@ describe("TeamsTab — an individual entrant gets a flat card; team and pair kee
         m("f1", "upcoming", "2026-09-20T10:00:00.000Z", "sunday-league", {
           header: {
             sides: [
-              { entrantId: "i1", name: "Quinn Montgomery", short: "QMO", colour: null, badgeUrl: null },
-              { entrantId: "i2", name: "Priya Natarajan", short: "PNA", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "i1", name: "Quinn Montgomery", short: "QMO", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "i2", name: "Priya Natarajan", short: "PNA", colour: null, badgeUrl: null },
             ],
           },
         }),
         m("f2", "upcoming", "2026-09-21T10:00:00.000Z", "sunday-league", {
           header: {
             sides: [
-              { entrantId: "t1", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
-              { entrantId: "p1", name: "Ito / Watanabe", short: "ITO", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "t1", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "p1", name: "Ito / Watanabe", short: "ITO", colour: null, badgeUrl: null },
             ],
           },
         }),
         m("f3", "upcoming", "2026-09-22T10:00:00.000Z", "sunday-league", {
           header: {
             sides: [
-              { entrantId: "l1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-              { entrantId: "t1", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "l1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+              { masked: false, entrantId: "t1", name: "Red Rockets", short: "RRK", colour: null, badgeUrl: null },
             ],
           },
         }),
@@ -1310,8 +1311,8 @@ describe("TeamsTab — an individual entrant gets a flat card; team and pair kee
           m("f1", "upcoming", "2026-09-20T10:00:00.000Z", "sunday-league", {
             header: {
               sides: [
-                { entrantId: "i1", name: "Solo", short: "SOL", colour: null, badgeUrl: null },
-                { entrantId: "i2", name: "Other", short: "OTH", colour: null, badgeUrl: null },
+                { masked: false, entrantId: "i1", name: "Solo", short: "SOL", colour: null, badgeUrl: null },
+                { masked: false, entrantId: "i2", name: "Other", short: "OTH", colour: null, badgeUrl: null },
               ],
             },
           }),

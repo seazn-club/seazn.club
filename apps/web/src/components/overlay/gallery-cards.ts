@@ -11,10 +11,12 @@
 // `draws`, no toss under a match card, the delay — are not applied here either; the matrix applies `draws` itself. A
 // producer that raises nothing returns null and the caller refuses by name: a blank cell would read as a design defect.
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import { breakCardMoment } from "@/lib/overlay-break-card";
 import { BATTER_CARD_BASELINE_NONE, batterCardMoment, inningsCardMoment } from "@/lib/overlay-cricket-cards";
 import { CLOSED_OVER_BASELINE_NONE, endOfOverMoment } from "@/lib/overlay-end-of-over";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { tossMoment } from "@/lib/overlay-openers";
+import { overlayTossOf } from "@/lib/overlay-toss";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import type { CardSample } from "./gallery-matrix";
 
@@ -24,6 +26,8 @@ export interface CardMomentInput {
   sideNames: readonly [string, string];
   /** The design's over-card beat (`SportDesign.overCard`): the first beat is the card. */
   overCard: { holdMs: number; beats: 1 | 2 };
+  /** The design's carded break kinds (`SportDesign.breakCards`): the break card's producer raises only these. */
+  breakCards: readonly string[];
 }
 
 export function galleryCardMoment(sample: CardSample, snapshot: OverlayLiveData, i: CardMomentInput): OverlayMoment | null {
@@ -36,7 +40,15 @@ export function galleryCardMoment(sample: CardSample, snapshot: OverlayLiveData,
       return batterCardMoment({ live: snapshot.cricketLive, baseline: BATTER_CARD_BASELINE_NONE, msg: i.msg });
     case "innings-card":
       return inningsCardMoment({ brk: snapshot.cricketInningsBreak, baselineSeq: 0, atMount: null, msg: i.msg });
+    case "break-card": {
+      // A sample that names its break kind (groups 1-2 G7) is the card of THAT kind at the match's LAST whistle — the scenario's own ledger ends
+      // on it; one that names none keeps the first carded break the window holds (a cell is one card).
+      if (sample.breakKind !== undefined) {
+        return breakCardMoment({ recent: snapshot.recent, baselineSeq: 0, breakCards: i.breakCards.filter((k) => k === sample.breakKind), msg: i.msg }).at(-1) ?? null;
+      }
+      return breakCardMoment({ recent: snapshot.recent, baselineSeq: 0, breakCards: i.breakCards, msg: i.msg })[0] ?? null;
+    }
     case "toss":
-      return tossMoment({ toss: snapshot.cricketToss, sideNames: i.sideNames, scoringStarted: snapshot.scoringStarted === true, msg: i.msg });
+      return tossMoment({ toss: overlayTossOf(snapshot), sideNames: i.sideNames, scoringStarted: snapshot.scoringStarted === true, msg: i.msg });
   }
 }

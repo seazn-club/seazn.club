@@ -100,6 +100,7 @@ import { GET as sponsorLinkRoute } from "@/app/s/[key]/route";
 import { loadFixtureSponsorPlan } from "../assign";
 import { putStreamSettings } from "../stream-settings";
 import { createReportLink, sponsorOverview, sponsorReport } from "../report";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -251,7 +252,7 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     sportKey: "cricket",
     recent: data.recent,
     lastClosedOver: data.lastClosedOver,
-    cricketToss: data.cricketToss,
+    toss: overlayTossOf(data),
     scoringStarted: data.scoringStarted === true,
     sponsorPlan: data.sponsorPlan ?? null,
     momentBaseline: mount.moment,
@@ -269,6 +270,11 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     sideNames: ["Harbour XI", "Ridge XI"],
     showMatchCard: false,
     awaitingDelay: false,
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    breakCards: [],
+    outcomeMoments: [],
+    decision: { outcome: null, decidedSeq: null, decidedType: null },
+    departed: false,
   });
   return { list, read };
 }

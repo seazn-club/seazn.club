@@ -33,6 +33,7 @@ import { INITIAL, momentIdOf, momentQueueReducer, queueRank, type MomentQueueSta
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import type { BreakItemKind } from "../designs/types";
 import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
+import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { useMomentQueue } from "../use-moment-queue";
 import { consoleSink } from "../sponsor-airing-sink";
 import { usePresentationDelay } from "../core/use-presentation-delay";
@@ -47,13 +48,29 @@ const H = OVERLAY_MOMENT_HOLD_MS;
 const msg = (key: string, vars?: Record<string, string | number>) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 const SIDES: [string, string] = ["HAW", "ROY"];
 
-/** Cricket's declared break (spec §6.4, I3; T6b's design declares exactly this): over card, innings card, sponsor —
- *  and ONE beat of `OVER_CARD_HOLD_MS` (R7). */
-const CRICKET = { breakOrder: ["over-card", "innings-card", "sponsor"] as const, overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 as const } };
+/** Cricket's break as T3 pinned it (spec §6.4, I3): over card, innings card, sponsor — cricket's declared order with the break
+ *  card (G1) taken out, DERIVED from `CRICKET_DESIGN.breakOrder` so a reorder there moves this — and ONE beat of
+ *  `OVER_CARD_HOLD_MS` (R7). */
+const CRICKET = {
+  breakOrder: CRICKET_DESIGN.breakOrder.filter((k) => k !== "break-card"),
+  overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 as const },
+};
 const LEGACY = { breakOrder: LEGACY_BUG_DESIGN.breakOrder, overCard: LEGACY_BUG_DESIGN.overCard };
+
+/** The design the R11 property gives cricket's one-beat over card: cricket's own declared order, break card included
+ *  (`CRICKET_DESIGN.breakOrder`, the break card ahead of the sponsor), never a typed copy. */
+const CRICKET_WITH_CARD = { breakOrder: CRICKET_DESIGN.breakOrder, overCard: CRICKET.overCard };
+/** Groups 1-2 (G1): a design that airs the break card FIRST of a break's items — its sponsor last. */
+const CARD_FIRST = { breakOrder: ["break-card", "over-card", "innings-card", "sponsor"] as const, overCard: CRICKET.overCard };
 
 const OVER_END: BreakDecl = { kind: "over_end", size: "minor" };
 const INNINGS_BREAK: BreakDecl = { kind: "innings_break", size: "major" };
+/** A group 1/2 break, read off the engine's own declaration (never a typed name or size). */
+const HALF_TIME: BreakDecl = (() => {
+  const d = builtinModules.find((m) => m.key === "football")?.naturalBreaks?.kinds.find((k) => k.kind === "half_time");
+  if (!d) throw new Error("premise: football declares half_time");
+  return { kind: d.kind, size: d.size };
+})();
 const TITLE: SponsorCard = { id: "card-title", sponsorId: "s-title", name: "Title", logoUrl: null, tier: "title", onStream: true };
 
 const planFor = (seq: number, d: BreakDecl = OVER_END): SponsorPlan => {
@@ -88,6 +105,19 @@ const inningsCard = (seq: number): OverlayMoment => ({
   headline: "INNINGS",
   holdMs: INNINGS_CARD_HOLD_MS,
   source: "cricket",
+});
+/** G1's break card, as the producer (G3's) will raise it — a FIXTURE shaped as G3's will be: ledger-keyed at the break's seq,
+ *  read from the fold, no `retractBy`. The hold is a fixture value (the producer owns `BREAK_CARD_HOLD_MS`). */
+const BREAK_CARD_FIXTURE_HOLD_MS = 4_000;
+const breakCard = (seq: number, d: BreakDecl = HALF_TIME): OverlayMoment => ({
+  seq,
+  kind: "breakCard",
+  graphic: "breakCard",
+  tone: "led",
+  headline: "HALF TIME",
+  holdMs: BREAK_CARD_FIXTURE_HOLD_MS,
+  source: "fold",
+  breakCard: { kind: d.kind, size: d.size },
 });
 const ballEvent = (seq: number, payload: RecentEvent["payload"]): RecentEvent => ({ seq, type: "cricket.ball", at: "2026-11-30T10:00:00.000Z", payload });
 /** The real `ball` rule's moments for one delivery. */
@@ -170,6 +200,68 @@ describe("the break order (spec §6.4)", () => {
     expect(d.airings.map((a) => a.id)).toEqual([momentIdOf(sp(120, INNINGS_BREAK)), momentIdOf(inningsCard(120)), momentIdOf(card[0]!)]);
   });
 
+  it("G1: a break card and its sponsor air card FIRST whatever order they arrive in; the sponsor holds its size's hold after it", () => {
+    const card = breakCard(52);
+    const sponsor = sp(52, HALF_TIME);
+    const expected = [momentIdOf(card), momentIdOf(sponsor)];
+    let checked = 0;
+    for (const batch of [[card, sponsor], [sponsor, card]]) {
+      const d = drive();
+      enqueue(d, batch, 0, CRICKET_WITH_CARD.breakOrder);
+      d.runOut(F, H);
+      expect(d.airings.map((a) => a.id)).toEqual(expected);
+      expect(durations(d), "the card's own hold, then the major's").toEqual([
+        { id: expected[0], held: BREAK_CARD_FIXTURE_HOLD_MS },
+        { id: expected[1], held: SPONSOR_HOLD_MS_BY_SIZE.major },
+      ]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("G1: a break card queued behind a showing goal slab does not preempt it (and a sponsor behind the card still waits)", () => {
+    const d = drive();
+    const goal = slab(41, "four");
+    enqueue(d, goal, 0, CARD_FIRST.breakOrder);
+    d.fire(F, H); // the slab holds
+    const holding = { current: d.state.current, phase: d.state.phase, deadline: d.state.deadline };
+    enqueue(d, [sp(52, HALF_TIME), breakCard(52)], 1_000, CARD_FIRST.breakOrder);
+    expect({ current: d.state.current, phase: d.state.phase, deadline: d.state.deadline }, "the slab keeps its hold").toEqual(holding);
+    d.runOut(F, H);
+    expect(d.airings.map((a) => a.id)).toEqual([...goal.map(momentIdOf), momentIdOf(breakCard(52)), momentIdOf(sp(52, HALF_TIME))]);
+  });
+
+  it('G1: breakOrder ["break-card","sponsor",...] airs the card first; ["sponsor","break-card",...] is LIVE too (the sponsor first)', () => {
+    const card = breakCard(52);
+    const sponsor = sp(52, HALF_TIME);
+    const first: readonly BreakItemKind[] = ["break-card", "sponsor", "over-card", "innings-card"];
+    const flipped: readonly BreakItemKind[] = ["sponsor", "break-card", "over-card", "innings-card"];
+    const d = drive();
+    enqueue(d, [sponsor, card], 0, first);
+    d.runOut(F, H);
+    expect(d.airings.map((a) => a.id)).toEqual([momentIdOf(card), momentIdOf(sponsor)]);
+    const e = drive();
+    enqueue(e, [card, sponsor], 0, flipped);
+    e.runOut(F, H);
+    expect(e.airings.map((a) => a.id), "the order is the design's, not the arrival's").toEqual([momentIdOf(sponsor), momentIdOf(card)]);
+  });
+
+  it("G1: a break card leaving the air OPENS the slot — the sponsor behind it is stale-cut from then, not from its enqueue (C3 for the new card)", () => {
+    const longCard = (seq: number): OverlayMoment => ({ ...breakCard(seq), holdMs: SPONSOR_STALE_MS });
+    const results: Record<string, boolean> = {};
+    for (const extra of [0, 1]) {
+      const d = drive();
+      enqueue(d, [longCard(52), sp(52, HALF_TIME)], 0, CARD_FIRST.breakOrder);
+      d.fire(F, H); // the card holds for SPONSOR_STALE_MS
+      // A slab arrives while the card shows and runs SPONSOR_STALE_MS (+ extra): the sponsor waits behind both.
+      const blocker: OverlayMoment = { ...slab(53, "four")[0]!, holdMs: SPONSOR_STALE_MS + extra - 2 * F };
+      enqueue(d, [blocker], 1_000, CARD_FIRST.breakOrder);
+      d.runOut(F, H);
+      results[`+${extra}`] = d.airings.some((a) => a.id === momentIdOf(sp(52, HALF_TIME)));
+    }
+    expect(results).toEqual({ "+0": true, "+1": false });
+  });
+
   it("queueRank: score 0, each break item its index + 1, and a break kind the design does not order THROWS by name", () => {
     const [four] = slab(5, "four");
     expect(queueRank(four!, CRICKET.breakOrder)).toBe(0);
@@ -177,6 +269,10 @@ describe("the break order (spec §6.4)", () => {
     expect(queueRank(inningsCard(9), CRICKET.breakOrder)).toBe(2);
     expect(queueRank(sp(9), CRICKET.breakOrder)).toBe(3);
     expect(() => queueRank(inningsCard(9), ["over-card", "sponsor"])).toThrow(/innings-card/);
+    // G1: the break card ranks at ITS index + 1 in the design's order, and throws by name where the design omits it.
+    expect(queueRank(breakCard(9), CARD_FIRST.breakOrder)).toBe(1);
+    expect(queueRank(breakCard(9), CRICKET_WITH_CARD.breakOrder)).toBe(3);
+    expect(() => queueRank(breakCard(9), CRICKET.breakOrder)).toThrow(/break-card/);
   });
 
   it("a volleyball set_end under the LEGACY break order: the set-won slab, then the set_end sponsor (M11)", () => {
@@ -268,7 +364,7 @@ describe("characterisation pins (must stay green)", () => {
       sportKey: "cricket",
       recent: data.recent,
       lastClosedOver: data.lastClosedOver,
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: data.sponsorPlan ?? null,
       momentBaseline: 40,
@@ -286,6 +382,11 @@ describe("characterisation pins (must stay green)", () => {
       sideNames: SIDES,
       showMatchCard: false,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     };
     expect(stageIncoming(input)).toEqual([]);
     // Pair: mounted one ball earlier, the same read stages the six, the over card and the sponsor.
@@ -323,7 +424,7 @@ describe("N6 — a kind outside the design's draws is never staged", () => {
       sportKey: "cricket",
       recent: [],
       lastClosedOver: closed(3),
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: planFor(40),
       momentBaseline: 39,
@@ -341,6 +442,11 @@ describe("N6 — a kind outside the design's draws is never staged", () => {
       sideNames: SIDES,
       showMatchCard: false,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     });
 
   it("a design that does not draw over cards: no over card queued, and the sponsor airs at once", () => {
@@ -370,7 +476,7 @@ describe("M17 — under ?delay=, the sponsor's START line fires no earlier than 
       sportKey: "cricket",
       recent: data.recent,
       lastClosedOver: data.lastClosedOver,
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: data.sponsorPlan ?? null,
       momentBaseline: 1,
@@ -388,6 +494,11 @@ describe("M17 — under ?delay=, the sponsor's START line fires no earlier than 
       sideNames: SIDES,
       showMatchCard: false,
       awaitingDelay: presented.awaitingDelay,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     });
     useMomentQueue(incoming, read, { reducedMotion: false, sink: CONSOLE, breakOrder: LEGACY.breakOrder });
     return null;
@@ -426,29 +537,34 @@ describe("M17 — under ?delay=, the sponsor's START line fires no earlier than 
 });
 
 // ── the R11 property, model-based: no sponsor airs while a break card of its own or an earlier break is waiting ────────
+// What this property guards is the ORDER INVARIANT over random sequences with break cards in the mix (three designs' orders).
+// It does NOT by itself kill a mutant that ranks `break-card` 0 (`breakItemOf` without it): the example rows do — the `queueRank`
+// row, "airs the card first" and "OPENS the slot" above. Neither claim stands in for the other.
 describe("the R11 property — the break's cards always precede its sponsor", () => {
   type Op =
     | { op: "score"; what: "four" | "six" | "out" }
     | { op: "break"; innings: boolean; order: number }
+    | { op: "cardBreak"; order: number }
     | { op: "undo" }
     | { op: "resend" }
     | { op: "tick"; dt: number }
     | { op: "due" };
 
-  it("holds after EVERY step, both designs' over cards, both motion settings (seeded)", () => {
-    const counts = { steps: 0, breaks: 0, undos: 0, sponsorsAired: 0, checksWithCardWaiting: 0 };
+  it("holds after EVERY step, three designs' orders (cricket's, the bug's, card-first) with break cards in the mix, both motion settings (seeded)", () => {
+    const counts = { steps: 0, breaks: 0, cardBreaks: 0, undos: 0, sponsorsAired: 0, checksWithCardWaiting: 0 };
     const op: fc.Arbitrary<Op> = fc.oneof(
       { weight: 3, arbitrary: fc.record({ op: fc.constant("score" as const), what: fc.constantFrom("four" as const, "six" as const, "out" as const) }) },
       { weight: 3, arbitrary: fc.record({ op: fc.constant("break" as const), innings: fc.boolean(), order: fc.nat({ max: 5 }) }) },
+      // G1: a group 1/2 break — the break card and its sponsor, in either order (and rotations) after any slab.
+      { weight: 3, arbitrary: fc.record({ op: fc.constant("cardBreak" as const), order: fc.nat({ max: 3 }) }) },
       { weight: 1, arbitrary: fc.constant({ op: "undo" as const }) },
       { weight: 1, arbitrary: fc.constant({ op: "resend" as const }) },
       { weight: 3, arbitrary: fc.record({ op: fc.constant("tick" as const), dt: fc.integer({ min: 0, max: 6_000 }) }) },
       { weight: 4, arbitrary: fc.constant({ op: "due" as const }) },
     );
     fc.assert(
-      fc.property(fc.boolean(), fc.boolean(), fc.array(op, { minLength: 20, maxLength: 50 }), (reduced, oneBeat, ops) => {
+      fc.property(fc.boolean(), fc.constantFrom(CRICKET_WITH_CARD, LEGACY, CARD_FIRST), fc.array(op, { minLength: 20, maxLength: 50 }), (reduced, design, ops) => {
         const foldMs = reduced ? 0 : F;
-        const design = oneBeat ? CRICKET : LEGACY;
         // The model's ledger: each event's moments, and the break index of every break item it raised.
         type Ev = { seq: number; moments: OverlayMoment[]; over: number | null };
         const ledger: Ev[] = [];
@@ -486,6 +602,15 @@ describe("the R11 property — the break's cards always precede its sponsor", ()
             ledger.push({ seq, moments: batch, over: overs });
             counts.breaks++;
             deliver([...ledger.slice(0, -1).flatMap((e) => e.moments), ...batch]);
+          } else if (o.op === "cardBreak") {
+            seq++;
+            breakIndex++;
+            const items = [breakCard(seq), sp(seq, HALF_TIME)];
+            for (const m of items) breakOf.set(momentIdOf(m), breakIndex);
+            const batch = o.order % 2 === 0 ? items : [...items].reverse();
+            ledger.push({ seq, moments: batch, over: null });
+            counts.cardBreaks++;
+            deliver([...ledger.slice(0, -1).flatMap((e) => e.moments), ...batch]);
           } else if (o.op === "undo") {
             const gone = ledger.pop();
             if (gone?.over !== null && gone?.over !== undefined) overs--;
@@ -505,16 +630,18 @@ describe("the R11 property — the break's cards always precede its sponsor", ()
           // THE INVARIANT: a sponsor on air, and no over or innings card of its own or an earlier break still waiting.
           if (s.current !== null && s.current.graphic === "sponsor" && s.phase !== "out") {
             const b = breakOf.get(momentIdOf(s.current))!;
-            const waiting = s.queue.filter((m) => (m.graphic === "endOfOver" || m.graphic === "inningsCard") && (breakOf.get(momentIdOf(m)) ?? Infinity) <= b);
+            const waiting = s.queue.filter((m) => (m.graphic === "endOfOver" || m.graphic === "inningsCard" || m.graphic === "breakCard") && (breakOf.get(momentIdOf(m)) ?? Infinity) <= b);
             expect(waiting.map(momentIdOf), `sponsor ${momentIdOf(s.current)} (break ${b}) aired ahead of its break's card`).toEqual([]);
             counts.sponsorsAired++;
           }
-          if (s.queue.some((m) => m.graphic === "endOfOver" || m.graphic === "inningsCard")) counts.checksWithCardWaiting++;
+          if (s.queue.some((m) => m.graphic === "endOfOver" || m.graphic === "inningsCard" || m.graphic === "breakCard")) counts.checksWithCardWaiting++;
         }
       }),
       { numRuns: 120, seed: 20261130 },
     );
     expect(counts.steps, "≥ 1 000 steps checked").toBeGreaterThanOrEqual(1_000);
+    // G1: a guard on the GENERATOR (anti-vacuity), not on the rank rule: it really raised break cards, and a card was waiting
+    // while a sponsor was on air in at least one run.
     for (const [k, v] of Object.entries(counts)) expect(v, `the property reached no ${k}`).toBeGreaterThan(0);
   });
 

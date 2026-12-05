@@ -27,8 +27,9 @@
  *  has no use for one. */
 export interface RecentPerson {
   name: string;
-  /** True when `resolvePersonDisplayName` changed the name — a masked person
-   *  must not be re-joined to a fuller name by a downstream surface. */
+  /** The policy's DECISION (`isPersonNameMasked`, via `readPublicLineups`) — never "the string changed": a one-word name
+   *  masks to itself and reads `true`, and a stored "Arun K." in a `full` division reads `false` (R37, groups 1-2 G2). A
+   *  masked person must not be re-joined to a fuller name, nor re-initialled ("A. K."), by a downstream surface. */
   masked: boolean;
 }
 
@@ -70,6 +71,20 @@ export interface RecentPayload {
   kind?: string;
   ownGoal?: boolean;
   penalty?: boolean;
+  /** Groups 1-2 G2 (R18): a suspension's reason as recorded (`<key>.suspension.start`'s free text — "tripping"). Absent
+   *  when the scorer wrote none. */
+  reason?: string;
+  /** Groups 1-2 G2: a football penalty's / a set piece's / a shoot-out attempt's outcome token as recorded — the engine's own
+   *  (`saved` / `missed` / `post`, a set piece's also `scored`). Absent when not recorded (a set piece's outcome is optional). */
+  outcome?: string;
+  /** Groups 1-2 G2: a period sport's set piece kind as recorded (`pc` | `stroke` | `ps`). */
+  setPiece?: string;
+  /** Groups 1-2 G2: a shoot-out kick / attempt: did it score. Absent on every other event. */
+  scored?: boolean;
+  /** Groups 1-2 G3: a period sport's shoot-out attempt the scorer recorded as a RETAKE (`void: true`, a defender's foul — the
+   *  kernel's own flag, which its tally ignores). `true` or ABSENT, never `false`: only a retake carries it. The moment layer
+   *  airs nothing for one. */
+  void?: true;
 }
 
 /**
@@ -104,6 +119,32 @@ export interface RecentDerived {
    * arriving, not ten. The slab fires on `fresh`.
    */
   pointState?: { kind: "break" | "set" | "match"; side: 0 | 1; fresh: boolean };
+  /**
+   * Groups 1-2 G2 (R33, R39) — the event's own time, football and field hockey: the minute the design draws with a `'`
+   * (`"38"`, `"45+2"`, hockey's cumulative `"28"`). Football's is the on-screen clock's minute (`matchClock`); hockey's the
+   * match minute over the plan's periods. Absent for any other sport, and for an event that carries no `at`.
+   */
+  minute?: string;
+  /** Groups 1-2 G2 (R39) — ice hockey: the event's own `at` (period + seconds into it), drawn `P2 07:23`. Absent for any
+   *  other sport, and for an event that carries no `at`. */
+  periodTime?: { period: string; elapsed: number };
+  /** Groups 1-2 G2 (M4) — a suspension's minutes: the record's AWARDED minutes ?? the resolved cfg's class minutes (the
+   *  engine's own precedence), `null` for a rest-of-match class. Absent on every other event. */
+  suspensionMinutes?: number | null;
+  /** Groups 1-2 G2 — the natural breaks THIS event opened (`naturalBreaks.opensAt`, each sized by the sport's own
+   *  declaration), every sport that declares breaks. Absent on an event that opened none — never `[]`. */
+  breaksOpened?: RecentBreakOpened[];
+}
+
+/** One natural break an event opened: the engine's kind, its declared size and — so a card can title itself from the card alone
+ *  (batch A review I-1) — the period kernel's phase the opener CLOSED and the one it OPENED (`state.phase` either side of the
+ *  event: football `H1` → `H2`, hockey `Q2` → `Q3`, ice hockey `P3` → `OT`). Both are absent for a sport whose state carries no
+ *  phase; a set sport's is `live` → `live`. Never read from the live fold's `intermission` or `periodPlan`, which move on. */
+export interface RecentBreakOpened {
+  kind: string;
+  size: "minor" | "major";
+  closedPhase?: string;
+  nextPhase?: string;
 }
 
 /** One surviving ledger event, projected. `type` is the ENGINE'S OWN recorded

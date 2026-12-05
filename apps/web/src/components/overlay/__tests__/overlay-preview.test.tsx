@@ -199,6 +199,8 @@ describe("OverlayPreview", () => {
         const html = renderToStaticMarkup(<OverlayPreview {...props({ sportKey, scene: "reconnecting", host })} />);
         expect(html, `${sportKey} × ${host}: the root names its host`).toMatch(new RegExp(`data-testid="ovl-preview"[^>]*data-host="${host}"`));
         expect(html, `${sportKey} × ${host}: backdrop`).toContain(`data-backdrop="${expected[host].backdrop}"`);
+        // Every sport, every host: the compositor's card carries the camera line, and the phone / browser's stale SCORE is the core's own marker
+        // (`ovl-stale`, groups 1-2 G10) carrying the score line — the clock-and-goal and set designs draw no card of their own for it.
         expect(html, `${sportKey} × ${host}: line`).toContain(expected[host].line);
         const other = host === "compositor" ? expected.phone.line : expected.compositor.line;
         expect(html, `${sportKey} × ${host}: never the other host's line`).not.toContain(other);
@@ -206,7 +208,7 @@ describe("OverlayPreview", () => {
       }
     }
     console.log(`sport × host combinations checked: ${checked}`);
-    expect(checked, "anti-vacuity").toBe(SPORTS.length * 3);
+    expect(checked, "every sport × host row is checked, none carved out").toBe(SPORTS.length * 3);
     expect(checked).toBeGreaterThan(0);
   });
 

@@ -8,25 +8,31 @@
 // `gallery-snapshots.test.ts` runs every snapshot back through the overlay's model and `slateStateOf` (the card
 // layer's own authority), so a snapshot that does not show the state its kind names fails there.
 import "server-only";
-import { mulberry32, type EventEnvelope, type Lineup, type LineupPair } from "@seazn/engine/core";
+import { foldMatch, foldMatchWithStoppage, mulberry32, summaryOf, type EventEnvelope, type Lineup, type LineupPair } from "@seazn/engine/core";
 import { resolvePositions, type AnySportModule, type PositionCatalog } from "@seazn/engine/sport";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
+import { designFor } from "@/components/overlay/designs";
+import { breakCardMoment } from "@/lib/overlay-break-card";
 import {
   GALLERY_CARD_SAMPLES,
   GALLERY_RESULT_VARIANT_SPORTS,
+  GALLERY_STATE_SAMPLES,
   type CardSample,
   type GallerySnapshotKind,
   type PreviewStateKind,
   type ResultVariant,
+  type StateSample,
 } from "@/components/overlay/gallery-matrix";
 import { deriveCricketScorecard } from "@seazn/engine/sports/cricket";
 import { resolveLatestModule } from "@/server/engine-db/registry";
 import { foldFrom, type FoldedFixture } from "@/server/engine-db/fold";
 import { nextStatus } from "@/server/engine-db/append-event";
 import { buildOverlayRecent, nameCricketBundle, overlayCricketBundleIds, replayDerived } from "./recent";
+import { overlayTossOf, wireScoringStarted } from "@/lib/overlay-toss";
 import { projectOverlayLiveData } from "./project";
+import { group1FoldOf, group1WireOf, periodPlanOf } from "./clock-sport";
 
 /** The two sides every gallery cell shows. The second name is 43 characters: a realistic long club name is what
  *  exposed the `truncate`/`min-w-0` defect (AGENTS.md, the phone composition), so the gallery always carries one. */
@@ -151,13 +157,20 @@ function stamp(events: readonly { type: string; payload: unknown }[], now: numbe
   }));
 }
 
-function sampleFor(sportKey: string): Sample {
+/** A sport's module, parsed cfg and line-ups with NO played events: the base every walk and every scripted state starts from. `raw` replaces the
+ *  sample's own cfg (a state that needs another format: football's quarters, a hockey variant with a shoot-out). */
+function bareSample(sportKey: string, raw?: unknown): Sample {
   const sportModule = resolveLatestModule(sportKey);
   const preset = GALLERY_PRESET[sportKey];
-  const cfg = sportModule.configSchema.parse(preset === undefined ? {} : (sportModule.variants[preset] ?? {}));
+  const cfg = sportModule.configSchema.parse(raw ?? (preset === undefined ? {} : (sportModule.variants[preset] ?? {})));
   const catalog = resolvePositions(sportModule, cfg);
   const lineups: LineupPair = { home: lineupFor(catalog, "home"), away: lineupFor(catalog, "away") };
-  return { sportKey, module: sportModule, cfg, lineups, played: walkToDecision(sportKey, sportModule, cfg, lineups) };
+  return { sportKey, module: sportModule, cfg, lineups, played: [] };
+}
+
+function sampleFor(sportKey: string): Sample {
+  const base = bareSample(sportKey);
+  return { ...base, played: walkToDecision(sportKey, base.module, base.cfg, base.lineups) };
 }
 
 /** How many seeds the whole-over search below tries before it refuses by name. The walk is the module's own random generator, so
@@ -263,6 +276,7 @@ function project(
         row: { status, summary: null, outcome: null, last_seq: null },
         folded: null,
         venueTz: "UTC",
+        sportKey,
       }),
       folded: null,
       derivedStatus: "scheduled",
@@ -272,7 +286,8 @@ function project(
   const folded = foldFrom(FIXTURE_ID, { sportKey, module: sportModule, cfg, lineups, envelopes: events, stageKind });
   const last = events[events.length - 1]!;
   const derivedStatus = nextStatus(last.type, folded.outcome, folded.active, stageKind);
-  const { bySeq, breaks, breaksComplete } = replayDerived({ sportKey, module: sportModule, cfg, lineups, active: folded.active });
+  const replay = replayDerived({ sportKey, module: sportModule, cfg, lineups, active: folded.active });
+  const { bySeq, breaks, breaksComplete } = replay;
   const recent = buildOverlayRecent({ active: folded.active, sides: ["home", "away"], personOf, derived: bySeq });
   // T5's innings break (`load.ts` does the same): proven only by the replay's COMPLETE break list, never a guessed seq.
   const cricket = nameCricketBundle(
@@ -288,13 +303,18 @@ function project(
     },
     folded,
     venueTz: "UTC",
+    sportKey,
     recent,
     cricketLive: cricket.live,
     cricketToss: cricket.toss,
     lastClosedOver: cricket.lastClosedOver,
-    scoringStarted: cricket.scoringStarted,
+    // G1: the loader's own rule (`load.ts`), so the gallery projects a snapshot exactly as a live page would receive it.
+    scoringStarted: wireScoringStarted(sportKey, cricket.scoringStarted, folded.active),
     highlights: cricket.highlights,
     cricketInningsBreak: cricket.inningsBreak,
+    // G2: the group 1 facts through the loader's own assembly (`group1FoldOf` + `group1WireOf`), so a gallery frame carries
+    // what a live page would receive — `personOf` here is the gallery's own stand-in for consent.
+    group1: group1WireOf({ fold: group1FoldOf(sportModule, folded), replay, personOf }),
   });
   return { data, folded, derivedStatus };
 }
@@ -384,9 +404,35 @@ export function galleryPreviewStates(
       refuseUnless(whole.derivedStatus === "decided", `${sportKey}'s whole-over sample folds to ${whole.derivedStatus}`);
       ended = whole.data;
     }
-    out[sportKey] = { ...three, ended, abandoned: abandoned.data };
+    // The Break chip's break-card picture: the match at its first carded break; a design that cards none has no such picture, so the
+    // state is the live one (the preview card draws no break-card step for it — `breakStepsOf`).
+    out[sportKey] = { ...three, ended, abandoned: abandoned.data, break: firstCardedBreakOf(sample, now) ?? three.live };
   }
   return out;
+}
+
+/** The match at the FIRST break its design cards: the earliest prefix of the seeded walk whose recent window holds a break the design's
+ *  `breakCards` names, judged by the card's OWN producer (`breakCardMoment`) over the real window — never a hand-set field. Null when the
+ *  design cards no break or the walk never opens one (the caller refuses by name). A card drawn from the wrong state would read as a
+ *  design defect. */
+function firstCardedBreakOf(sample: Sample, now: number): OverlayLiveData | null {
+  const breakCards = designFor(sample.sportKey).breakCards;
+  if (breakCards.length === 0) return null;
+  // A real match's scorer starts the clock before the whistle: the replay opens the interval (the bug's HT / END Q1 cell) only when the
+  // ledger BEFORE the break held a `.clock` event (`stepIntermission`, C10) and the seeded walk holds none, so the clock is started at
+  // the plan's first period right after the match starts — the same event the scorer's pad writes.
+  const clockType = `${sample.sportKey}.clock`;
+  const firstPeriod = periodPlanOf(sample.module, sample.cfg)?.[0];
+  const hasClock = (sample.module.eventSchemas as Record<string, unknown> | undefined)?.[clockType] !== undefined && firstPeriod !== undefined;
+  for (let n = 1; n < sample.played.length; n++) {
+    const played = sample.played.slice(0, n).map(({ type, payload }) => ({ type, payload }));
+    const at = played[0]?.type === "core.start" ? 1 : 0; // the engine refuses a clock before the match has started
+    const prefix = hasClock ? [...played.slice(0, at), { type: clockType, payload: { at: { period: firstPeriod, elapsed: 0 }, running: true } }, ...played.slice(at)] : played;
+    const made = project(sample, stamp(prefix, now));
+    if (made.derivedStatus !== "in_play") continue;
+    if (breakCardMoment({ recent: made.data.recent, baselineSeq: 0, breakCards, msg: (key) => key }).length > 0) return made.data;
+  }
+  return null;
 }
 
 /**
@@ -415,6 +461,18 @@ export function galleryCardSnapshots(
       out[card.id] = project(sample, stamp(withHeldClock(sample, livePrefix(sample)), now)).data;
       continue;
     }
+    if (card.state === "break") {
+      // G7: a sample that names its break kind is drawn AT that break (the scripted ledger the interval cells use); one that names none keeps the
+      // first carded break of the seeded walk.
+      const brk = card.breakKind === undefined ? firstCardedBreakOf(sample, now) : breakStateOf(card.sportKey, card.breakKind, now);
+      if (brk === null) throw new Error(`overlay gallery: ${card.sportKey}'s walk never reaches the ${card.state} state for ${card.id}`);
+      out[card.id] = brk;
+      continue;
+    }
+    if (card.state === "toss" && card.sportKey === "tennis") {
+      out[card.id] = tennisTossState(now);
+      continue;
+    }
     // A toss card airs over a match that has STARTED (a scheduled fixture shows the warming card, which owns the canvas and
     // stages no toss), so both states require the write path's own `in_play`.
     const reached = (data: OverlayLiveData, status: string) =>
@@ -427,6 +485,438 @@ export function galleryCardSnapshots(
     }
     if (found === null) throw new Error(`overlay gallery: ${card.sportKey}'s walk never reaches the ${card.state} state for ${card.id}`);
     out[card.id] = found;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Groups 1-2 G7 — SCRIPTED STATES: the match at a break kind, in a shoot-out, with a suspension running, at deuce, decided.
+//
+// The seeded walk (`walkToDecision`) decides a match in a handful of events and never reaches most of these, so each state is a SCRIPT: a
+// short ledger of the module's own events written the way the scorer's pad writes them. Every event is parsed by the module's own schema and
+// folded under the write path's strict gate (`Rig.add`), so a script the engine would refuse fails here by name, and a script is steered by the
+// engine's own readers — `legalPeriodMarkers` for football's next whistle, the period kernels' `nextAdvance`, the wire's `shootout.next`, the
+// summary's `sets` — never a count typed here. What the gallery draws is then the loader's own projection of that ledger (`project`), so a state
+// cell is what a live page would receive. SAMPLE VALUES ONLY: nothing here is read by a viewer.
+// ---------------------------------------------------------------------------------------------------------------------
+
+type Side = "home" | "away";
+
+/** A ledger being scripted. */
+interface Rig {
+  sample: Sample;
+  events: { type: string; payload: unknown }[];
+  /** Appends one event: parsed by the module's own schema, then folded under the write path's strict gate. */
+  add(type: string, payload?: unknown): void;
+  /** The folded state, and the engine's own summary detail over the events so far. */
+  state(): Record<string, unknown>;
+  detail(): Record<string, unknown>;
+}
+
+function rigOf(sample: Sample): Rig {
+  const events: Rig["events"] = [];
+  const envelopes = () => events.map((e, i) => envelope(i + 1, e.type, e.payload));
+  const fold = () => foldMatch(sample.module as never, sample.cfg as never, sample.lineups, envelopes());
+  return {
+    sample,
+    events,
+    add(type, payload = {}) {
+      const schema = (sample.module.eventSchemas as Record<string, { parse(v: unknown): unknown }> | undefined)?.[type];
+      if (schema !== undefined) schema.parse(payload);
+      events.push({ type, payload });
+      try {
+        // The write path's own gate: a candidate the console would refuse (a goal kind the sport lacks, a whistle out of phase) throws here.
+        foldMatchWithStoppage(sample.module as never, sample.cfg as never, sample.lineups, envelopes(), { strictFromSeq: events.length } as never);
+      } catch (err) {
+        events.pop(); // a refused event is never kept: the ledger stays what the engine accepted
+        throw err;
+      }
+    },
+    state: () => fold() as unknown as Record<string, unknown>,
+    detail: () =>
+      (summaryOf(sample.module as never, { state: fold() as never, settlement: null, levelWithdrawal: null }) as unknown as { detail: Record<string, unknown> }).detail,
+  };
+}
+
+const personOfSide = (side: Side, n: number): string => `${side}-p${n}`;
+const otherSide = (side: Side): Side => (side === "home" ? "away" : "home");
+
+/** The period the clock stands in and a stamp inside it, strictly after every earlier stamp (the engine's `asOf` never runs backwards). */
+function stampOf(rig: Rig): { period: string; elapsed: number } {
+  const phase = rig.state().phase;
+  if (typeof phase !== "string") throw new Error(`overlay gallery: ${rig.sample.sportKey}'s state names no phase`);
+  return { period: phase, elapsed: 300 + rig.events.length * 15 };
+}
+
+// -- group 1 -----------------------------------------------------------------------------------------------------------------
+
+/** A started match with its clock running in the first period of the module's own plan. */
+function startG1(rig: Rig): void {
+  const first = periodPlanOf(rig.sample.module, rig.sample.cfg)?.[0];
+  if (first === undefined) throw new Error(`overlay gallery: ${rig.sample.sportKey} declares no period plan`);
+  rig.add("core.start", {});
+  rig.add(`${rig.sample.sportKey}.clock`, { running: true, at: { period: first, elapsed: 0 } });
+}
+
+/** One goal for `side`, by that side's `n`-th player, stamped in the period the match stands in. */
+function goalG1(rig: Rig, side: Side, n: number): void {
+  const at = stampOf(rig);
+  const by = side;
+  const person = personOfSide(side, n);
+  if (rig.sample.sportKey === "football") rig.add("football.goal", { by, scorer: person, at });
+  else if (rig.sample.sportKey === "hockey") rig.add("hockey.goal", { by, person, kind: "fg", at });
+  else rig.add("icehockey.goal", { by, person, at });
+}
+
+/** The next whistle the ENGINE offers, written — or false when it offers none (the match is decided, or the kicks are next). */
+function advanceG1(rig: Rig): boolean {
+  if (rig.sample.sportKey === "football") {
+    // Football's engine exports no "next whistle" reader to the app (`legalPeriodMarkers` is the pad's), so the ENGINE is asked the only way it
+    // answers here: each marker its own `football.period` schema declares is offered in turn and the write path's gate takes the one it accepts.
+    const markers = (rig.sample.module.eventSchemas as Record<string, { shape?: { phase?: { options?: readonly string[] } } }>)["football.period"]?.shape?.phase?.options;
+    if (markers === undefined) throw new Error("overlay gallery: football's period schema declares no markers");
+    for (const marker of markers) {
+      try {
+        rig.add("football.period", { phase: marker });
+        return true;
+      } catch {
+        // refused in this phase: the next marker
+      }
+    }
+    return false;
+  }
+  const next = rig.detail().nextAdvance;
+  if (typeof next !== "string") return false;
+  rig.add(`${rig.sample.sportKey}.period.advance`, { to: next });
+  return true;
+}
+
+/** Has the LAST event opened a break of `kind`? Read off the loader's own replay (`derived.breaksOpened`), never off a rule restated here. */
+function openedKind(rig: Rig, kind: string, now: number): boolean {
+  const data = project(rig.sample, stamp(rig.events, now)).data;
+  return data.recent?.at(-1)?.derived?.breaksOpened?.some((b) => b.kind === kind) === true;
+}
+
+/** Whistle after whistle, until the break of `kind` opens; false when the engine offers no more whistles first. */
+function advanceUntilBreak(rig: Rig, kind: string, now: number): boolean {
+  for (let n = 0; n < 16; n++) {
+    if (!advanceG1(rig)) return false;
+    if (openedKind(rig, kind, now)) return true;
+  }
+  return false;
+}
+
+/** The shoot-out reached: level at every whistle, so the engine's own plan walks to the kicks. */
+function reachShootout(rig: Rig): void {
+  startG1(rig);
+  for (let n = 0; n < 16 && rig.state().phase !== "SHOOTOUT"; n++) {
+    if (!advanceG1(rig)) break;
+  }
+  if (rig.state().phase !== "SHOOTOUT") throw new Error(`overlay gallery: ${rig.sample.sportKey}'s ledger never reached its shoot-out`);
+}
+
+/** One kick for `side`: football's `shootout.kick`, the period kernels' `shootout.attempt` (the keeper is the other side's first person). */
+function kickG1(rig: Rig, side: Side, scored: boolean): void {
+  const person = personOfSide(side, 9);
+  if (rig.sample.sportKey === "football") rig.add("football.shootout.kick", { by: side, person, scored });
+  else rig.add(`${rig.sample.sportKey}.shootout.attempt`, { by: side, person, goalkeeper: personOfSide(otherSide(side), 1), scored });
+}
+
+/** The kicks the wire (`group1WireOf`, the loader's own) reports so far, and whose turn it is. */
+function shootoutOf(rig: Rig, now: number): { next: Side | null; kicks: number; attempts: number } {
+  const so = project(rig.sample, stamp(rig.events, now)).data.shootout;
+  if (so === null || so === undefined) throw new Error(`overlay gallery: ${rig.sample.sportKey}'s wire carries no shoot-out`);
+  return { next: so.next, kicks: so.kicks.length, attempts: so.attempts };
+}
+
+/** Kicks until `done` says stop: whoever the engine says is next kicks; `scores(side, n)` is the script's result for the n-th kick. */
+function kickUntil(rig: Rig, now: number, scores: (side: Side, n: number) => boolean, done: (so: ReturnType<typeof shootoutOf>) => boolean): void {
+  for (let n = 0; n < 60; n++) {
+    const so = shootoutOf(rig, now);
+    if (done(so)) return;
+    // Nobody has kicked first before the first kick (the wire answers null), so the first is the home side's; after it, the engine's.
+    const side = so.kicks === 0 ? "home" : so.next;
+    if (side === null) return;
+    kickG1(rig, side, scores(side, so.kicks));
+  }
+  throw new Error(`overlay gallery: ${rig.sample.sportKey}'s shoot-out did not settle within 60 kicks`);
+}
+
+/** Group 1's three shoot-out states: running (three kicks in), sudden death (level after `attempts` each, one kick beyond), decided (home scores
+ *  every kick, away misses every kick, to the engine's own decision). */
+function shootoutState(sportKey: string, kind: "running" | "sudden-death" | "decided", now: number): Rig {
+  const rig = rigOf(bareSample(sportKey, shootoutCfgOf(sportKey)));
+  reachShootout(rig);
+  if (kind === "running") {
+    kickUntil(rig, now, (side) => side === "home", (so) => so.kicks >= 3);
+  } else if (kind === "sudden-death") {
+    // Every kick scores: level after `attempts` each, then the first sudden-death kick.
+    const first = shootoutOf(rig, now);
+    kickUntil(rig, now, () => true, (so) => so.kicks >= 2 * first.attempts + 1);
+  } else {
+    kickUntil(rig, now, (side) => side === "home", (so) => so.kicks > 0 && so.next === null);
+  }
+  return rig;
+}
+
+/** The cfg a group 1 sport needs for its shoot-out to be reachable (football's is knockout-only and off by default, hockey's lives in a variant). */
+function shootoutCfgOf(sportKey: string): unknown {
+  if (sportKey === "football") return { shootout: true, extraTime: { enabled: false, halfMinutes: 15 } };
+  if (sportKey === "hockey") return resolveLatestModule("hockey").variants["fih-shootout"];
+  return undefined;
+}
+
+/** The match at the break of `kind`: its own cfg where the default format never opens it (football's quarters, hockey's shoot-out). */
+function breakCfgOf(sportKey: string, kind: string): unknown {
+  if (kind === "shootout_break") return shootoutCfgOf(sportKey);
+  if (sportKey === "football" && kind === "period_end") return resolveLatestModule("football").variants["mini-soccer"];
+  return undefined;
+}
+
+// -- group 2 -----------------------------------------------------------------------------------------------------------------
+
+/** One point (a rally) for `side`, as the console writes it: tennis `tennis.point { by }`, the others `<sport>.rally { wonBy }`, the first rally
+ *  declaring HOME the server (the set-based sports know who serves only once a rally says so). */
+function pointSet(rig: Rig, side: Side): void {
+  if (rig.sample.sportKey === "tennis") {
+    rig.add("tennis.point", { by: side });
+    return;
+  }
+  const first = !rig.events.some((e) => e.type === `${rig.sample.sportKey}.rally`);
+  rig.add(`${rig.sample.sportKey}.rally`, { wonBy: side, ...(first ? { serving: "home" } : {}) });
+}
+
+const startSet = (rig: Rig): void => rig.add("core.start", {});
+
+/** A pattern of points ("HHA"…), `H` the home side's. */
+function pointsSet(rig: Rig, pattern: string): void {
+  for (const ch of pattern) pointSet(rig, ch === "H" ? "home" : "away");
+}
+
+/** One whole set (a tennis set is six love games) won by `side`, to the engine's own targets: the cfg's `setTo` (the deciding set's `finalSetTo`);
+ *  a tennis match tie-break is the ten points the engine puts in play (`detail.gameKind`). Read off the summary's `sets`, never typed. */
+function winSetSet(rig: Rig, side: Side): void {
+  const ch = side === "home" ? "H" : "A";
+  const d = rig.detail() as { sets: { home: number; away: number; closed: boolean }[]; gameKind?: string };
+  const open = d.sets.find((x) => !x.closed);
+  const have = open === undefined ? 0 : side === "home" ? open.home : open.away;
+  if (rig.sample.sportKey === "tennis") {
+    pointsSet(rig, d.gameKind === "matchTiebreak" ? ch.repeat(10 - have) : ch.repeat(4).repeat(6 - have));
+    return;
+  }
+  const cfg = rig.sample.cfg as { bestOf: number; setTo: number; finalSetTo: number };
+  const index = d.sets.filter((x) => x.closed).length;
+  pointsSet(rig, ch.repeat((index === cfg.bestOf - 1 ? cfg.finalSetTo : cfg.setTo) - have));
+}
+
+/** Sets to `side` until the cfg's own `bestOf` says the match is theirs; the other side takes the opening set first when `trailing`, so the
+ *  decided score is not a whitewash. */
+function winMatchSet(rig: Rig, side: Side): void {
+  const need = Math.ceil((rig.sample.cfg as { bestOf: number }).bestOf / 2);
+  winSetSet(rig, otherSide(side));
+  for (let i = 0; i < need; i++) winSetSet(rig, side);
+}
+
+/** The match at the break of `kind` for a set sport: a timeout is the called one, anything else the first point that opens it. */
+function setBreakState(rig: Rig, kind: string, now: number): void {
+  startSet(rig);
+  if (kind === "timeout") {
+    pointsSet(rig, "HAHHA");
+    rig.add(`${rig.sample.sportKey}.timeout`, { by: "away" });
+    return;
+  }
+  // Two points in three to the home side: the break opens with the other side on the board, never a love shutout.
+  for (let n = 0; n < 120; n++) {
+    pointsSet(rig, n % 3 === 2 ? "A" : "H");
+    if (openedKind(rig, kind, now)) return;
+  }
+  throw new Error(`overlay gallery: ${rig.sample.sportKey}'s ledger never opened a ${kind} break`);
+}
+
+// -- the states --------------------------------------------------------------------------------------------------------------
+
+/** A held clock where the sport has one (the bug's reading), at the fold's own stamp, so the cell reads the same every frame. */
+function holdClock(rig: Rig): void {
+  const clockType = `${rig.sample.sportKey}.clock`;
+  if ((rig.sample.module.eventSchemas as Record<string, unknown> | undefined)?.[clockType] === undefined) return;
+  rig.add(clockType, { running: false, at: stampOf(rig) });
+}
+
+/** A group 1 match decided by play: `side` ahead from the first period on, every whistle the engine offers written to its decision. */
+function decidedG1(sportKey: string, winner: Side): Rig {
+  const rig = rigOf(bareSample(sportKey));
+  startG1(rig);
+  goalG1(rig, winner, 4);
+  goalG1(rig, winner, 5);
+  goalG1(rig, otherSide(winner), 4);
+  while (advanceG1(rig));
+  return rig;
+}
+
+function stateRig(sample: StateSample, now: number): Rig {
+  const { sportKey } = sample;
+  const group1 = sportKey === "football" || sportKey === "hockey" || sportKey === "icehockey";
+  switch (sample.kind) {
+    case "interval": {
+      const kind = sample.breakKind!;
+      const rig = rigOf(bareSample(sportKey, breakCfgOf(sportKey, kind)));
+      if (group1) {
+        startG1(rig);
+        if (!advanceUntilBreak(rig, kind, now)) throw new Error(`overlay gallery: ${sportKey}'s ledger never opened a ${kind} break`);
+      } else {
+        setBreakState(rig, kind, now);
+      }
+      return rig;
+    }
+    case "shootout-running":
+      return shootoutState(sportKey, "running", now);
+    case "shootout-sudden-death":
+      return shootoutState(sportKey, "sudden-death", now);
+    case "shootout-decided":
+      return shootoutState(sportKey, "decided", now);
+    case "match-won-shootout":
+      return shootoutState(sportKey, "decided", now);
+    case "match-won":
+    case "match-won-away": {
+      const winner: Side = sample.kind === "match-won" ? "home" : "away";
+      if (group1) return decidedG1(sportKey, winner);
+      const rig = rigOf(bareSample(sportKey));
+      startSet(rig);
+      winMatchSet(rig, winner);
+      return rig;
+    }
+    case "draw": {
+      // No goal in any period, every whistle the engine offers: the league match ends level (a knockout would go on to its shoot-out).
+      const rig = rigOf(bareSample(sportKey));
+      startG1(rig);
+      while (advanceG1(rig));
+      return rig;
+    }
+    case "credited": {
+      // Credited AFTER play: a score is on the board, then the away side retires — the card states the award in a sentence, never a score.
+      const rig = rigOf(bareSample(sportKey));
+      if (group1) {
+        startG1(rig);
+        goalG1(rig, "home", 4);
+      } else {
+        startSet(rig);
+        pointSet(rig, "home");
+      }
+      rig.add("core.forfeit", { by: "away", reason: "retired" });
+      return rig;
+    }
+    case "suspension": {
+      const rig = rigOf(bareSample(sportKey));
+      startG1(rig);
+      // A green card to the home side and a yellow to the away side, the module's own classes: two countdowns under the bug.
+      rig.add(`${sportKey}.suspension.start`, { by: "home", person: personOfSide("home", 5), class: "green", at: stampOf(rig) });
+      rig.add(`${sportKey}.suspension.start`, { by: "away", person: personOfSide("away", 5), class: "yellow", at: stampOf(rig) });
+      holdClock(rig);
+      return rig;
+    }
+    case "power-play": {
+      const rig = rigOf(bareSample(sportKey));
+      startG1(rig);
+      rig.add(`${sportKey}.suspension.start`, { by: "away", person: personOfSide("away", 5), class: "minor", reason: "tripping", at: stampOf(rig) });
+      holdClock(rig);
+      return rig;
+    }
+    case "tiebreak":
+    case "deuce":
+    case "advantage": {
+      const rig = rigOf(bareSample(sportKey));
+      startSet(rig);
+      if (sample.kind === "tiebreak") {
+        // Five games each, then one apiece: 6-6, the engine opens the tie-break; two points into it.
+        for (let g = 0; g < 5; g++) pointsSet(rig, "HHHHAAAA");
+        pointsSet(rig, "HHHH");
+        pointsSet(rig, "AAAA");
+        pointsSet(rig, "HA");
+      } else {
+        // 40-40 is deuce; the next point is the engine's own advantage.
+        pointsSet(rig, sample.kind === "deuce" ? "HAHAHA" : "HAHAHAH");
+      }
+      return rig;
+    }
+  }
+}
+
+/** What each state must show for its name to be true — checked once against the projected snapshot, refusing by name (a cell drawn from the wrong
+ *  state would read as a design defect). `null` = holds. */
+function stateRefusal(sample: StateSample, made: ReturnType<typeof project>): string | null {
+  const data = made.data;
+  const decided = made.derivedStatus === "decided";
+  if (sample.kind === "credited") {
+    // A credited result is a forfeit written AFTER play: the award names the side that stayed, and a score was already on the board.
+    const award = data.outcome;
+    return made.derivedStatus === "forfeited" && award?.kind === "award" && award.winner === "home" && data.scoringStarted === true
+      ? null
+      : `folds to ${made.derivedStatus} / ${JSON.stringify(award)}, expected a forfeit awarding home after play`;
+  }
+  const wantDecided = ["match-won", "match-won-away", "match-won-shootout", "shootout-decided", "draw"].includes(sample.kind);
+  if (decided !== wantDecided) return `folds to ${made.derivedStatus}, expected ${wantDecided ? "decided" : "in_play"}`;
+  const so = data.shootout;
+  switch (sample.kind) {
+    case "interval":
+      return data.recent?.at(-1)?.derived?.breaksOpened?.some((b) => b.kind === sample.breakKind) === true ? null : `its last event opens no ${sample.breakKind} break`;
+    case "shootout-running":
+      return so != null && so.kicks.length === 3 && so.next !== null ? null : "no shoot-out under way";
+    case "shootout-sudden-death":
+      return so != null && so.kicks.length > 2 * so.attempts && so.next !== null ? null : "no shoot-out in sudden death";
+    case "shootout-decided":
+    case "match-won-shootout":
+      return so != null && so.kicks.length > 0 && so.next === null && made.data.outcome?.method === "shootout" ? null : "no shoot-out decided the match";
+    case "match-won":
+    case "match-won-away":
+      return data.outcome?.kind === "win" && data.outcome.winner === (sample.kind === "match-won" ? "home" : "away") ? null : "the wrong side won";
+    case "draw":
+      return data.outcome?.kind === "draw" ? null : "the match did not end level";
+    case "suspension":
+      return (data.recent ?? []).filter((e) => e.type.endsWith(".suspension.start")).length === 2 ? null : "two suspensions are not running";
+    case "power-play":
+      return (data.recent ?? []).some((e) => e.type.endsWith(".suspension.start")) ? null : "no penalty is running";
+    case "tiebreak":
+    case "deuce":
+    case "advantage":
+      return null;
+  }
+}
+
+/** The match at the break of `kind` (the interval state's own ledger): the snapshot a break card of that kind is drawn over. */
+export function breakStateOf(sportKey: string, kind: string, now: number): OverlayLiveData {
+  const rig = stateRig({ id: `${sportKey}-interval-${kind}`, sportKey, kind: "interval", breakKind: kind }, now);
+  return project(rig.sample, stamp(rig.events, now)).data;
+}
+
+/** Tennis's toss card state: the toss taken (the side that serves first) and the match started, no point played — `scoringStarted` still false. */
+function tennisTossState(now: number): OverlayLiveData {
+  const rig = rigOf(bareSample("tennis"));
+  rig.add("tennis.toss", { serving: "home" });
+  rig.add("core.start", {});
+  const made = project(rig.sample, stamp(rig.events, now));
+  if (made.derivedStatus !== "in_play" || overlayTossOf(made.data) === null || made.data.scoringStarted !== false) {
+    throw new Error("overlay gallery: tennis's toss ledger does not fold to a started match with its toss taken and no point played");
+  }
+  return made.data;
+}
+
+/**
+ * Groups 1-2 G7 — the snapshot each state cell is drawn from, keyed by sample id: the sport's own ledger scripted to the state, folded through
+ * `project` (the loader's own projection). A script the engine refuses, or one that does not reach the state its name claims, is refused by
+ * name (the guard, with its test); the staff gallery's three snapshot kinds are untouched.
+ */
+export function galleryStateSnapshots(
+  now: number = Date.now(),
+  samples: readonly StateSample[] = GALLERY_STATE_SAMPLES,
+): Record<string, OverlayLiveData> {
+  const out: Record<string, OverlayLiveData> = {};
+  for (const sample of samples) {
+    if (!OVERLAY_SPORT_KEYS.includes(sample.sportKey)) throw new Error(`overlay gallery: ${sample.sportKey} is not an overlay sport`);
+    const rig = stateRig(sample, now);
+    const made = project(rig.sample, stamp(rig.events, now));
+    const refusal = stateRefusal(sample, made);
+    if (refusal !== null) throw new Error(`overlay gallery: ${sample.id}: ${refusal}`);
+    out[sample.id] = made.data;
   }
   return out;
 }

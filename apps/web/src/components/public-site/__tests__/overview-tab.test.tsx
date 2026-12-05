@@ -185,16 +185,16 @@ const docLive2 = hubDoc({
     m("l2", "live", "2026-09-05T11:30:00.000Z", "sunday-league", {
       header: {
         sides: [
-          { entrantId: "e3", name: "Southend Queens", short: "SQN", colour: null, badgeUrl: null },
-          { entrantId: "e4", name: "Harlow Foxes", short: "HFX", colour: null, badgeUrl: null },
+          { masked: false, entrantId: "e3", name: "Southend Queens", short: "SQN", colour: null, badgeUrl: null },
+          { masked: false, entrantId: "e4", name: "Harlow Foxes", short: "HFX", colour: null, badgeUrl: null },
         ],
       },
     }),
     m("l1", "live", "2026-09-05T10:00:00.000Z", "premier", {
       header: {
         sides: [
-          { entrantId: "e1", name: "Riverside Rovers", short: "RIV", colour: null, badgeUrl: null },
-          { entrantId: "e2", name: "Kings Park Kites", short: "KPK", colour: null, badgeUrl: null },
+          { masked: false, entrantId: "e1", name: "Riverside Rovers", short: "RIV", colour: null, badgeUrl: null },
+          { masked: false, entrantId: "e2", name: "Kings Park Kites", short: "KPK", colour: null, badgeUrl: null },
         ],
       },
     }),
@@ -715,7 +715,7 @@ describe("OverviewTab — a waiting side in Next up wraps at every width (review
     tokens.filter((token) =>
       /^(truncate|text-ellipsis|text-clip|whitespace-nowrap|text-nowrap|overflow-hidden|line-clamp-\d+)$/.test(token.split(":").at(-1)!),
     );
-  const side = (entrantId: string, name: string) => ({ entrantId, name, short: "", colour: null, badgeUrl: null });
+  const side = (entrantId: string, name: string) => ({ entrantId, name, short: "", colour: null, badgeUrl: null, masked: false });
   const labels = ["Winner of Quarter-finals, match 2", "Winner of Quarter-finals, match 3"] as const;
   // A table is in the document ON PURPOSE: the split needs a section in BOTH columns, and the defect was measured in the narrow split main column.
   const doc = hubDoc({

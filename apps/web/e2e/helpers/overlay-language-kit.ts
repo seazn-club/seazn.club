@@ -14,12 +14,18 @@
 // translates is a failure, so a reason cannot overclaim. Values that are not judged at all, by construction and as before: those with
 // a placeholder, and those under four characters ("OV", "CRR", "RRR", "LBW", "OUT" - codes and abbreviations that stay identical).
 //
-// OWNER RULED (2026-12-02, "ok" to the recommendation): KEEP all 25 words English, so nothing is owed (`OWNER_RULING_OWED` is empty).
-// "sibling-translates" (13 rows: fr 5, nl 8): another sweep locale words the key, this one keeps the English. "dismissal-phrase" (12
+// OWNER RULED (2026-12-02, "ok" to the recommendation): KEEP the 25 words English, so nothing is owed (`OWNER_RULING_OWED` is empty).
+// "sibling-translates" (13 of them: fr 5, nl 8): another sweep locale words the key, this one keeps the English. "dismissal-phrase" (12
 // keys): the multi-word English dismissal phrases ("obstructing the field", "hit the ball twice", "timed out" ...), English in all four
 // dictionaries. Both stay filed here with the owner's reason, never translated; a ruling the dictionaries do not bear out still fails
 // (`rulingMismatches`), and if the owner later rules that one is to be translated, its entry leaves `RULED` and the sweep judges it at
 // once. `ownerRulingList()` prints whatever is owed (nothing now) with the siblings' values.
+//
+// A 26TH WORD, after the owner's list (groups 1-2 G4a review I5): fr `overlay.reason.obstruction`, filed under "sibling-translates"
+// (es and nl translate it; fr is the genuine French word "Obstruction", the very word its UI dictionary's `reason.obstruction` carries).
+// It is NOT among the owner's 25, so it does NOT carry his reason: `AFTER_THE_OWNER_RULING` names it with its own, which says so, and
+// the unit test pins that list to exactly this one entry and every other owner-gated row to the owner's own list, so no other key can
+// join under a reason of its own. It is listed in the PR body for the owner to confirm (or to rule it translated).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -42,6 +48,21 @@ export const RULING_REASON: Record<Ruling, string> = {
   "dismissal-phrase": OWNER_KEPT_ENGLISH,
   "translated-but-overlapping": "translated here; the locale's word contains or abbreviates the English one, so a substring judge cannot tell them apart in a render (no ruling owed)",
 };
+
+/** Keys filed under an owner-gated ruling AFTER the owner's 2026-12-02 list of 25 (G4a review I5): each carries its OWN one-line reason,
+ *  never the owner's words, and is listed in the PR body for him to confirm. The unit test holds this to exactly these entries (a new
+ *  word is a deliberate edit of that pin, with the owner told), and holds every other owner-gated row to the owner's own list. */
+export const AFTER_THE_OWNER_RULING: Record<SweepLocale, Readonly<Record<string, string>>> = {
+  es: {},
+  fr: {
+    "overlay.reason.obstruction":
+      "filed after the owner's 25, awaiting his confirmation: es and nl translate it; fr is the genuine French word 'Obstruction' (the UI dictionary's reason.obstruction says the same)",
+  },
+  nl: {},
+};
+
+/** The one-line reason a key is filed under: its own when it joined after the owner's list, else its ruling's. */
+export const reasonOf = (loc: SweepLocale, key: string): string => AFTER_THE_OWNER_RULING[loc][key] ?? RULING_REASON[RULED[loc][key]!];
 
 /** The rulings the owner has not made: none (he kept all 25 words English on 2026-12-02). The other two are facts the dictionaries
  *  themselves show. A ruling put back here is listed by `ownerRulingList` again. */
@@ -74,6 +95,8 @@ export const RULED: Record<SweepLocale, Readonly<Record<string, Ruling>>> = {
     ...as("dismissal-phrase", DISMISSAL_PHRASES),
     ...as("sibling-translates", [
       "overlay.toss.kicker", "overlay.moment.goalKind.penalty", "overlay.moment.goalKind.stroke", "overlay.moment.goalKind.penaltyCorner", "overlay.cricket.score",
+      // The 26th word (`AFTER_THE_OWNER_RULING`): the hockey suspension reasons copy the UI dictionary's words; "Obstruction" is French.
+      "overlay.reason.obstruction",
     ]),
     ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes"]),
   },

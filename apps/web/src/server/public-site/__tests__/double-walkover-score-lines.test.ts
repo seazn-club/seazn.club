@@ -47,8 +47,8 @@ function scene(m: Module, ledger: (l: ReturnType<typeof defaultLineupPair>) => {
   const f = foldMatchWithStoppage(m as never, cfg as never, l, events);
   const outcome = outcomeOf(m as never, f) as PublicFixture["outcome"];
   const sides: [SideT, SideT] = [
-    { entrantId: l.home.entrantId, name: "Riverside FC", short: "RIV", colour: null, badgeUrl: null },
-    { entrantId: l.away.entrantId, name: "Harbour United", short: "HAR", colour: null, badgeUrl: null },
+    { masked: false, entrantId: l.home.entrantId, name: "Riverside FC", short: "RIV", colour: null, badgeUrl: null },
+    { masked: false, entrantId: l.away.entrantId, name: "Harbour United", short: "HAR", colour: null, badgeUrl: null },
   ];
   const fixture = {
     id: "fx1", division_id: "d1", stage_id: "s1", pool_id: null, round_no: 1, seq_in_round: 1,

@@ -86,7 +86,7 @@ export function inningsMoment(frame: OverlayFrame): OverlayMoment {
 }
 export function tossCard(frame: OverlayFrame): OverlayMoment {
   const toss = frame.faces.cricket?.cricketToss;
-  const m = tossMoment({ toss, sideNames: [frame.model.sides[0].name, frame.model.sides[1].name], scoringStarted: false, msg: frame.msg });
+  const m = tossMoment({ toss: toss ? { sport: "cricket", toss } : null, sideNames: [frame.model.sides[0].name, frame.model.sides[1].name], scoringStarted: false, msg: frame.msg });
   premise(m !== null, "the producer raises the toss");
   return m;
 }

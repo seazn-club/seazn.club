@@ -566,7 +566,7 @@ export interface FixtureStreamOut {
  *
  * The revalidation is `fireDivisionRevalidate` (revalidate.ts:14), NOT
  * `broadcastRevalidate` — the latter is the peer primitive that helper calls
- * internally. It is what busts the `["pub-fixture-v10", fixtureId]` cache entry
+ * internally. It is what busts the `["pub-fixture-v11", fixtureId]` cache entry
  * tagged `divisionTag(division.id)` (`getPublicFixture`, data.ts), which is the
  * entry the public match page reads the link from.
  */

@@ -158,8 +158,8 @@ const DICTS = Object.fromEntries(LOCALES.map((l) => [l, dictOf(l)])) as Record<
 
 // Golden streams record entrants as "H" / "A" and persons as "H-p1".
 const SIDES: [SideT, SideT] = [
-  { entrantId: "H", name: "Harbour Rovers", short: "HAR", colour: null, badgeUrl: null },
-  { entrantId: "A", name: "Avenue Athletic", short: "AVE", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "H", name: "Harbour Rovers", short: "HAR", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "A", name: "Avenue Athletic", short: "AVE", colour: null, badgeUrl: null },
 ];
 const personOf = (personId: string): PersonT => ({
   personId,

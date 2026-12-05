@@ -1881,7 +1881,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
                  color: var(--sport-led); }
 .ovl-bug-row { position: relative; display: flex; align-items: center; gap: 18px;
                height: var(--ovl-bug-row-h); padding: 0 24px; }
-.ovl-bug-code { width: 96px; font-size: 48px; font-weight: 600; }
+/* The column's DECLARED width is a custom property so `BugCode` can read it back while an inline `width` has widened the column
+   past it (R51: an 8-capital label held at the 30 px text floor, `codeColumnWidth`) — the room must not become the widening.
+   `flex-shrink: 0`: the row is a flex line, and a widened column that the line squeezed back would paint its scaled code into the cells. */
+.ovl-bug-code { --ovl-bug-code-w: 96px; width: var(--ovl-bug-code-w); flex-shrink: 0; font-size: 48px; font-weight: 600; }
 /* #987 confirm pass N2 — the code inside the column, as a box `BugCode` can measure (an inline box has no width) and
    scale. `nowrap` so its natural width is one line; the scale pivots on the left edge, where the column starts the
    code, and on the row's centre line. A code that fits carries no transform: three-letter codes are drawn as before. */
@@ -2519,6 +2522,26 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-watermark { position: absolute; display: block; z-index: 1; pointer-events: none;
                  filter: drop-shadow(0 1.5px 4.5px rgba(0, 0, 0, 0.6)); }
 
+/* G10 F2 (capture finding 2, owner 2026-12-03): the stale marker (`core/stale-marker.tsx`). The phone's and a browser source's
+   Reconnecting no longer draws a centred match card over live video; the design keeps its last panel and the core draws this
+   ONE pill beside it, in the panel's own house look (the slate pill's board tint and led ring). Its box is inline, from
+   `staleMarkerBoxFor`; 30px is the overlay's text floor with no exemption, and one line: it ellipsises, never wraps. Above the
+   design's panel layers (z-index 4: the bug is 3), never a hit target; its lamp breathes like the Reconnecting card's and holds
+   still on a static render (`.ovl-static`, reduced motion) like every lamp here. */
+.ovl-stale { position: absolute; z-index: 4; pointer-events: none; box-sizing: border-box;
+             display: flex; align-items: center; gap: 14px; padding: 0 24px; border-radius: 9999px;
+             background: color-mix(in srgb, var(--sport-board-2) 62%, #000);
+             border: 1px solid color-mix(in srgb, var(--sport-led) 40%, transparent);
+             color: color-mix(in srgb, var(--sport-ink) 90%, transparent); }
+.ovl-stale-dot { flex: none; width: 14px; height: 14px; border-radius: 9999px; background: var(--sport-led);
+                 animation: ovl-breathe 1.6s ease-in-out infinite; }
+.ovl-static .ovl-stale-dot { animation: none; opacity: 1; }
+.ovl-stale-line { display: block; min-width: 0; font-size: 30px; font-weight: 600; line-height: 1;
+                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .ovl-stale-dot { animation: none; opacity: 1; }
+}
+
 .ovl-sponsor-slot {
   position: absolute;
   left: var(--ovl-sponsor-x);
@@ -2709,7 +2732,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   padding: 8px 20px 6px;
   border-radius: 10px;
   overflow: hidden;
-  background: var(--sport-board);
+  background: color-mix(in srgb, var(--sport-board) 92%, var(--sport-ink));
   color: var(--sport-ink);
   box-shadow: 0 12px 36px color-mix(in srgb, #000 40%, transparent);
 }
@@ -2719,18 +2742,18 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   left: 0;
   right: 0;
   top: 0;
-  height: 4px;
-  background: var(--sport-led);
+  height: 3px;
+  background: color-mix(in srgb, var(--sport-ink) 55%, var(--sport-board));
 }
 .ovl-lockup-label {
   flex: none;
   font-family: var(--font-barlow), system-ui, sans-serif;
-  font-size: 30px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--sport-ink) 72%, transparent);
+  color: color-mix(in srgb, var(--sport-ink) 60%, transparent);
 }
 .ovl-lockup-logo,
 .ovl-lockup-mono {
@@ -2748,7 +2771,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-lockup-mono {
   display: grid;
   place-items: center;
-  background: var(--sport-led);
+  background: color-mix(in srgb, var(--sport-ink) 80%, var(--sport-board));
   color: var(--sport-board);
   font-family: var(--font-barlow), system-ui, sans-serif;
   font-size: 30px;
@@ -2761,8 +2784,8 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   white-space: nowrap;
   text-overflow: ellipsis;
   font-family: var(--font-barlow), system-ui, sans-serif;
-  font-size: 34px;
-  font-weight: 700;
+  font-size: 30px;
+  font-weight: 600;
   line-height: 1.2;
 }
 

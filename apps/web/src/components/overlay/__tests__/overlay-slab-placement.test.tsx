@@ -19,6 +19,8 @@ import type { OverlayMoment } from "@/lib/overlay-moments";
 import { cardRegionFor } from "../canvas-geometry";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
+import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../designs/clock-goal/clock-goal-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../designs/set/set-design";
 import type { SportDesign } from "../designs/types";
 
 /** Every sport the design table declares: each is rendered through its own design. */
@@ -67,10 +69,19 @@ const props = (data: OverlayLiveData): OverlayStageProps => ({
 // spec (bug → bug), so a design that draws its slab on another placement goes red here. Per-sport overlay T6b (the
 // switch): cricket's moment is no slab in a slot — it is the design's own event stage above the strip (mock v4 `.event`),
 // `cricket-moment` inside the cricket design's root, carrying the moment's id.
-type Placement = { slot: string } | { stage: "cricket-moment" };
+type Placement = { slot: string } | { stage: "cricket-moment" } | { slotClass: string };
 const SPEC_PLACEMENT = new Map<SportDesign, Placement>([
   [LEGACY_BUG_DESIGN, { slot: "bug" }],
   [CRICKET_DESIGN, { stage: "cricket-moment" }],
+  // Groups 1-2 G4b: the clock-and-goal design's own slot (`.cg-moment-slot`, below the bug and its lockup), one design per sport.
+  [CLOCK_GOAL_FOOTBALL, { slotClass: "cg-moment-slot" }],
+  [CLOCK_GOAL_HOCKEY, { slotClass: "cg-moment-slot" }],
+  [CLOCK_GOAL_ICEHOCKEY, { slotClass: "cg-moment-slot" }],
+  // Groups 1-2 G5b: the set design's own slot (`.st-moment-slot`, beside the box in its corner), one design per sport.
+  [SET_TENNIS, { slotClass: "st-moment-slot" }],
+  [SET_BADMINTON, { slotClass: "st-moment-slot" }],
+  [SET_TABLETENNIS, { slotClass: "st-moment-slot" }],
+  [SET_VOLLEYBALL, { slotClass: "st-moment-slot" }],
 ]);
 const PINNED: OverlayMoment = { kind: "goal", headline: "GOAL", line: "Milton Keynes Rovers", tone: "led", seq: 9 };
 
@@ -88,7 +99,12 @@ describe("the slot's placement is the design's own", () => {
         <OverlayStage {...props(live([]))} sportKey={sportKey} snapshotOnly pinnedMoment={PINNED} />,
       );
       if (placement === undefined) continue;
-      if ("slot" in placement) {
+      if ("slotClass" in placement) {
+        expect(slotClassOf(html)?.split(" "), sportKey).toContain(placement.slotClass);
+        expect(html, `${sportKey}: the pinned slab renders in the slot`).toMatch(
+          /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,
+        );
+      } else if ("slot" in placement) {
         expect(slotClassOf(html)?.split(" "), sportKey).toContain(`ovl-moment-slot--${placement.slot}`);
         expect(html, `${sportKey}: the pinned slab renders in the slot`).toMatch(
           /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,

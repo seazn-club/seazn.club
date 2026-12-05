@@ -24,6 +24,7 @@ import { ogTheme, type OgTheme } from "./model";
 import { OG_SIZE } from "./card";
 // Bytes only, never a URL — the one rule shared by every satori frame here.
 import { drawableImage } from "./drawable";
+import { BADGE_MAX_CHARS } from "@/lib/public-site";
 import { readBrandFontFile } from "@/server/doc-theme";
 import { monogramInk, autoColour } from "@/components/ui/entity-logo";
 import type { MatchCentreDocT, SideT } from "@/server/public-site/match-centre-schema";
@@ -456,6 +457,18 @@ const TILE_LINE = {
   lineHeight: 1,
 } as const;
 
+/**
+ * R51 (groups 1-2 G2b): the tile's label type size. The label is the side's NAME when it is at most `BOX_NAME_MAX_CHARS`
+ * code points, else its code — twice the width of the four-letter code `shortFs` was sized for (104 on a 400 px tile, 50 on a
+ * 180 px one). Satori does not measure, so the type scales with the label's length and never with a measurement:
+ * `shortFs × min(1, BADGE_MAX_CHARS / codePoints)`. A label is then never wider than today's widest code at today's size, which
+ * the tile already holds. The tile's `overflow: hidden` stays as a backstop and is never relied on.
+ */
+export function shortFontSize(shortFs: number, label: string): number {
+  const points = Array.from(label).length;
+  return points > BADGE_MAX_CHARS ? shortFs * (BADGE_MAX_CHARS / points) : shortFs;
+}
+
 function Tile({ side, s }: { side: MatchPosterSide; s: Scale }) {
   const badge = side.badgeUrl;
   return (
@@ -485,7 +498,7 @@ function Tile({ side, s }: { side: MatchPosterSide; s: Scale }) {
           // eslint-disable-next-line @next/next/no-img-element -- satori
           <img src={badge} alt="" width={s.badge} height={s.badge} style={{ objectFit: "contain" }} />
         ) : (
-          <div style={{ ...TILE_LINE, fontSize: s.shortFs, fontWeight: 800 }}>{side.short}</div>
+          <div style={{ ...TILE_LINE, fontSize: shortFontSize(s.shortFs, side.short), fontWeight: 800 }}>{side.short}</div>
         )}
         {side.score !== null ? (
           <div style={{ ...TILE_LINE, marginTop: 8, fontSize: s.scoreFs, fontWeight: 800 }}>

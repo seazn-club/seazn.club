@@ -31,10 +31,13 @@ describe("matchTagText (R9)", () => {
 });
 
 describe("matchTagVisible (R9)", () => {
-  it("with the over card and the innings card, whatever the page's age", () => {
-    for (const kind of ["over-card", "innings-card"] as const) {
+  it("with the over card, the innings card and (groups 1-2, G1) a break card, whatever the page's age", () => {
+    let checked = 0;
+    for (const kind of ["over-card", "innings-card", "break-card"] as const) {
       expect(matchTagVisible({ onAir: item(kind), sinceMountMs: MATCH_TAG_ON_LOAD_MS * 10 }), kind).toBe(true);
+      checked++;
     }
+    expect(checked).toBe(3);
   });
 
   it(`on load: ${MATCH_TAG_ON_LOAD_MS - 1} ms true, ${MATCH_TAG_ON_LOAD_MS} ms false`, () => {

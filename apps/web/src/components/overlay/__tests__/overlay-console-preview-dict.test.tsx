@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayStage } from "../overlay-stage";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
-import { overlayDictOf } from "@/lib/overlay-dict";
+import { OVERLAY_MATCH_CENTRE_KEYS, overlayDictOf } from "@/lib/overlay-dict";
+import { readdirSync, statSync } from "node:fs";
 import { FORFEIT_SENTENCE_KEYS, FORFEIT_TAG_KEYS } from "@/lib/forfeit-tag";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 
@@ -26,7 +27,8 @@ const render = (outcome: OverlayLiveData["outcome"]): string =>
       fixtureId="f1"
       initial={{ status: "forfeited", summary: { perSide: [] }, outcome, lastSeq: 2, venueTz: "UTC" } as unknown as OverlayLiveData}
       realtime={false}
-      sportKey="football"
+      // A sport still on the legacy bug (carrom): the sentence is drawn by its result band.
+      sportKey="carrom"
       sides={[
         { id: "home", name: "Milton Keynes Rovers" },
         { id: "away", name: "Northbridge Athletic" },
@@ -47,11 +49,71 @@ describe("the console stream preview's sliced dictionary carries the forfeit wor
     }
     expect(checked, "tag and sentence keys checked").toBeGreaterThanOrEqual(10);
     // The slice stays a slice: exactly `overlay.*` plus the copy's keys, nothing else of the public catalogue.
-    const copyKeys = new Set<string>([...FORFEIT_TAG_KEYS, ...FORFEIT_SENTENCE_KEYS]);
+    const copyKeys = new Set<string>([...FORFEIT_TAG_KEYS, ...FORFEIT_SENTENCE_KEYS, ...OVERLAY_MATCH_CENTRE_KEYS]);
     const stray = Object.keys(PREVIEW_DICT).filter((k) => !k.startsWith("overlay.") && !copyKeys.has(k));
     expect(stray).toEqual([]);
     expect(Object.keys(PREVIEW_DICT).filter((k) => k.startsWith("overlay.")).length, "the overlay's own words still ship").toBeGreaterThan(0);
-    expect(Object.keys(PREVIEW_DICT).length).toBeLessThan(Object.keys(PUBLIC).length / 4);
+    // A slice, not the catalogue: under a THIRD of the public dictionary. This was `/ 4` and is not restored, for a reason that is a measurement: the
+    // slice stood at 24.8 % of the catalogue before G6 (two keys under that line), and G6's nine result words plus the three match-centre words its cards
+    // read put it at 25.7 % - the overlay namespace grows with each design. The stray check above ("exactly `overlay.*` + the declared copy keys, nothing
+    // else") is the real guard that it stays a slice; this ratio only catches the whole catalogue being shipped.
+    expect(Object.keys(PREVIEW_DICT).length).toBeLessThan(Object.keys(PUBLIC).length / 3);
+  });
+
+  it("every dictionary key a design's source reads outside `overlay.*` is in the slice (derived from the SOURCE, not a typed list), each with the public words", () => {
+    // The designs the preview can draw: the shared card, both group designs, cricket, the core. A string literal that is a key of the public catalogue
+    // and is not `overlay.*` is a word the preview must carry - a key read through a variable (`msg(KEY)`) is found as its literal all the same.
+    const root = join(HERE, "..");
+    const walk = (dir: string, out: string[]): string[] => {
+      for (const e of readdirSync(dir)) {
+        const p = join(dir, e);
+        if (statSync(p).isDirectory()) {
+          if (e !== "__tests__") walk(p, out);
+        } else if (/\.(ts|tsx)$/.test(e)) out.push(p);
+      }
+      return out;
+    };
+    const files = ["designs/shared", "designs/clock-goal", "designs/set", "designs/cricket", "core"].flatMap((d) => walk(join(root, d), []));
+    expect(files.length, "anti-vacuity: source files read").toBeGreaterThan(30);
+    const read = new Set<string>();
+    for (const f of files) for (const m of readFileSync(f, "utf8").matchAll(/"([a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_]+)+)"/g)) if (m[1]! in PUBLIC && !m[1]!.startsWith("overlay.")) read.add(m[1]!);
+    const outside = [...read].filter((k) => !k.startsWith("forfeit."));
+    expect(outside.sort(), "the non-overlay, non-forfeit keys the designs read are exactly the slice's match-centre words").toEqual([...OVERLAY_MATCH_CENTRE_KEYS].sort());
+    for (const k of read) expect(PREVIEW_DICT[k], `${k} is in the preview's slice`).toBe(PUBLIC[k]);
+    expect(read.size, "anti-vacuity: keys found").toBeGreaterThanOrEqual(OVERLAY_MATCH_CENTRE_KEYS.length);
+  });
+
+  it("a football and a tennis preview card say 'No result' and 'Match drawn' in words, never as the raw key (the sliced dictionary reaches the group designs' cards)", () => {
+    let checked = 0;
+    const sides: [{ id: string; name: string }, { id: string; name: string }] = [
+      { id: "home", name: "Milton Keynes Rovers" },
+      { id: "away", name: "Northbridge Athletic" },
+    ];
+    const row = (sportKey: string, status: string, outcome: OverlayLiveData["outcome"]): string =>
+      renderToStaticMarkup(
+        <OverlayStage
+          fixtureId="f1"
+          initial={{ status, summary: { perSide: [] }, outcome, lastSeq: 2, venueTz: "UTC" } as unknown as OverlayLiveData}
+          realtime={false}
+          sportKey={sportKey}
+          sides={sides}
+          startLabel={null}
+          dict={PREVIEW_DICT}
+          decidedTemplates={decidedOutcomeTemplates((k) => k)}
+        />,
+      );
+    for (const sport of ["football", "tennis"]) {
+      const abandoned = row(sport, "abandoned", null);
+      expect(abandoned, `${sport}: the abandoned card draws a group card`).toContain('data-testid="gs-scene-card"');
+      expect(abandoned, `${sport}: abandoned says No result`).toContain(esc(PUBLIC["matchCentre.result.no_result"]!));
+      expect(abandoned, `${sport}: no raw key on air`).not.toMatch(/matchCentre\.|overlay\./);
+      checked++;
+    }
+    const drawn = row("football", "finalized", { kind: "draw" } as never);
+    expect(drawn).toContain(esc(PUBLIC["matchCentre.result.draw"]!));
+    expect(drawn, "no raw key on air").not.toMatch(/matchCentre\.|overlay\./);
+    checked++;
+    expect(checked, "anti-vacuity: rows drawn").toBe(3);
   });
 
   it("a walkover and a double walkover read their sentences on air, and no raw `forfeit.` key, in the bug", () => {

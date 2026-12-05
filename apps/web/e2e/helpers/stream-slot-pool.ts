@@ -120,10 +120,12 @@ export function cycleMs(fakeConnectMs: number): number {
   return liveWaitMs(fakeConnectMs) + 3 * POLL_WAIT_MS;
 }
 
-/** How many cycles a member may hold a pool key. Six: the longest declared hold is stream-relay's B5 frame — four
- *  sessions, the output warning and six polls, which is under six cycles at any connect delay (a cycle is at least
- *  45 s, and the warning plus six polls is 90 s) — then capture-phone's W23 at five. */
-export const POOL_HOLD_CYCLES = 6;
+/** How many cycles a member may hold a pool key. Eight: the longest declared hold is the sponsor stream matrix's Pass journey —
+ *  one cycle plus the journey's streaming, which carries the cards each set end queues ahead of the carousel (BREAK_ITEMS_MS,
+ *  groups 1-2 G5b: the set design airs the break's own card before its sponsor) — 7.7 cycles at CI's 10 s connect delay. It had
+ *  been six: stream-relay's B5 frame — four sessions, the output warning and six polls, which is under six cycles at any connect
+ *  delay (a cycle is at least 45 s, and the warning plus six polls is 90 s) — then capture-phone's W23 at five. */
+export const POOL_HOLD_CYCLES = 8;
 
 /** The slack a waiter is owed past one whole hold at the limit, in cycles: the holder's own teardown (its Stop and the end
  *  landing) and the waiter's next try. */

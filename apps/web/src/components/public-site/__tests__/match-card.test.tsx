@@ -36,8 +36,8 @@ function baseHeader(overrides: Partial<MatchCentreHeaderT> = {}): MatchCentreHea
     live: false,
     status: "scheduled",
     sides: [
-      { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-      { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
     ],
     scoreLines: [null, null],
     subLines: [null, null],
@@ -411,8 +411,8 @@ describe("MatchCard", () => {
       hubMatch({
         header: {
           sides: [
-            { entrantId: "", name: "Winner of SF1", short: "SF1", colour: null, badgeUrl: null },
-            { entrantId: "e2", name: longName, short: "LNG", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "", name: "Winner of SF1", short: "SF1", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "e2", name: longName, short: "LNG", colour: null, badgeUrl: null },
           ],
         },
       }),
@@ -450,7 +450,7 @@ describe("MatchCard", () => {
       );
     const LONG = "Oliver Whitcombe-Harrington of the North Harbour Racquets Club";
     const labels = ["Winner of Quarter-finals, match 2", "Winner of Quarter-finals, match 3"];
-    const side = (entrantId: string, name: string) => ({ entrantId, name, short: "", colour: null, badgeUrl: null });
+    const side = (entrantId: string, name: string) => ({ entrantId, name, short: "", colour: null, badgeUrl: null, masked: false });
     const h = [
       card(hubMatch({ fixtureId: "s1", header: { sides: [side("e1", LONG), side("", labels[0]!)] } })),
       card(hubMatch({ fixtureId: "s2", header: { sides: [side("", labels[1]!), side("e2", "Dev")] } })),
@@ -506,8 +506,8 @@ describe("MatchCard", () => {
             fixtureId: `m5-${locale}`,
             header: {
               sides: [
-                { entrantId: "", name: label, short: "", colour: null, badgeUrl: null },
-                { entrantId: "e2", name: "Dev", short: "", colour: null, badgeUrl: null },
+                { masked: false, entrantId: "", name: label, short: "", colour: null, badgeUrl: null },
+                { masked: false, entrantId: "e2", name: "Dev", short: "", colour: null, badgeUrl: null },
               ],
             },
           }),
@@ -522,8 +522,8 @@ describe("MatchCard", () => {
       hubMatch({
         header: {
           sides: [
-            { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: "https://x/b.png" },
-            { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: "https://x/b.png" },
+            { masked: false, entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
           ],
         },
       }),
@@ -534,8 +534,8 @@ describe("MatchCard", () => {
       hubMatch({
         header: {
           sides: [
-            { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-            { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
           ],
         },
       }),
@@ -551,8 +551,8 @@ describe("MatchCard", () => {
   // as one confirmed player; the engine's "Winner of R3·2" wore "WR". Every
   // initial below is DERIVED from `initials()`, so each case asserts the absence
   // of the exact letters the old card printed for that name.
-  const REAL = { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null };
-  const waiting = (name: string) => ({ entrantId: "", name, short: "", colour: null, badgeUrl: null });
+  const REAL = { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null, masked: false };
+  const waiting = (name: string) => ({ entrantId: "", name, short: "", colour: null, badgeUrl: null, masked: false });
   /** The pending crest in one side row — its class tokens and its text — or null. */
   const pendingCrest = (row: string) => {
     const found = row.match(/<span aria-hidden="true" data-crest="pending" class="([^"]*)">([^<]*)<\/span>/);
@@ -705,8 +705,8 @@ describe("MatchCard", () => {
       hubMatch({
         header: {
           sides: [
-            { entrantId: "e1", name: "Rochford Ramblers", short: "RRA", colour: "#123456", badgeUrl: null },
-            { entrantId: "e2", name: "Canvey Canaries", short: "CAN", colour: "#ffdd00", badgeUrl: null },
+            { masked: false, entrantId: "e1", name: "Rochford Ramblers", short: "RRA", colour: "#123456", badgeUrl: null },
+            { masked: false, entrantId: "e2", name: "Canvey Canaries", short: "CAN", colour: "#ffdd00", badgeUrl: null },
           ],
         },
       }),
@@ -727,8 +727,8 @@ describe("MatchCard", () => {
       hubMatch({
         header: {
           sides: [
-            { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-            { entrantId: "e2", name: "Queens Park", short: "QNS", colour: "#123456", badgeUrl: "https://x/q.png" },
+            { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+            { masked: false, entrantId: "e2", name: "Queens Park", short: "QNS", colour: "#123456", badgeUrl: "https://x/q.png" },
           ],
         },
       }),

@@ -18,7 +18,6 @@ const read = (d: OverlayLiveData) => stageRead(d, "cricket");
 const frameFor = (data: OverlayLiveData, faces: StageFaces) =>
   buildFrame({
     sportKey: "cricket",
-    host: "phone",
     live: data,
     model: BASE_MODEL,
     tick: [false, false],
@@ -30,6 +29,7 @@ const frameFor = (data: OverlayLiveData, faces: StageFaces) =>
     slateMeta: null,
     sinceMountMs: 0,
     matchElapsed: null,
+    clock: { label: null, reading: null },
     reducedMotion: false,
     msg: keyMsg,
   } satisfies FrameInputs);
