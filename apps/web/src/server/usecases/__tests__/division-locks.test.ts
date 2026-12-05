@@ -395,10 +395,13 @@ describe.skipIf(!HAS_DB)("X-SR-4 division locks per started inheriting stage", (
 
   // ---- fix round 1 (review of 3658e6ea0) ----------------------------------------------------------------------
 
-  it("I-2 withdrawal: an entrant withdrawing before any play STARTS the stage — the save that worked a moment ago is refused, naming it", async () => {
-    // The cascade's forfeit goes through scoreEvent, so it writes a score_events row and freezes the fixture's snapshot:
-    // that fixture now plays under the rules in force at the withdrawal, and a later division change would put the stage
-    // on mixed rules. The lock is correct; the copy ("has started") is the owner's ruling, kept.
+  it("I-2 withdrawal (revised, league/group withdrawal lock fix): an entrant withdrawing before any play does NOT start the stage - the save still goes through, and the withdrawal's expunged fixture is re-frozen onto it", async () => {
+    // The cascade's expunge goes through scoreEvent, so it writes a score_events row and freezes the fixture's snapshot. This
+    // case used to pin the lock that followed ("Pool A has started"), for the reason that the frozen fixture would otherwise
+    // play under the rules in force at the withdrawal and put the stage on mixed rules. Owner decision 2026-12-04 ("Separate fix
+    // PR"): a withdrawal before any play is not a start, so the lock opens (`expungedBeforePlaySql`) - and the mixed-rules hazard
+    // is closed where it arises instead: the save re-freezes the expunged fixture onto the rules it writes
+    // (`expunged-line-refreeze.ts`), so a Reinstate hands it back under the stage's rules. differential: 409 DIVISION_FORMAT_LOCKED.
     const r = await rig("badminton", "short");
     await startDivision(r.auth, r.divisionId);        // the cascade only settles fixtures of a started division
     const used = () => sql<{ events: number; frozen: number }[]>`
@@ -413,18 +416,16 @@ describe.skipIf(!HAS_DB)("X-SR-4 division locks per started inheriting stage", (
 
     const [e1] = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.divisionId} order by seed limit 1`;
     const out = await withdrawEntrantCascade(r.auth, e1!.id);
-    expect(out.walkovers + out.voided, "the cascade wrote an event on Pool A's fixture").toBeGreaterThan(0);
+    expect(out.policy, "premise: nothing played, so the withdrawal expunged").toBe("expunge");
     const after = (await used())[0]!;
-    expect(after.events, "the withdrawal left a score event").toBeGreaterThan(0);
+    expect(after, "the withdrawal left a score event and froze its fixture").toEqual({ events: 1, frozen: 1 });
+    const snap = async () => (await sql<{ s: { setTo: number } }[]>`select config_snapshot as s from fixtures where stage_id = ${r.s1.id}`)[0]!.s;
+    expect((await snap()).setTo, "premise: frozen under the rules at the withdrawal").toBe(13);
 
-    const err = await rejection(patchDivision(r.auth, r.divisionId, { config: { ...(ok.config as object), setTo: 15 } }));
-    expect(err).toMatchObject({
-      status: 409,
-      code: "DIVISION_FORMAT_LOCKED",
-      message: "Pool A has started; its match rules are locked. Change individual unstarted matches instead.",
-      extra: { refused: [{ field: "setTo", stageName: "Pool A" }] },
-    });
-    expect(((await getDivision(r.auth, r.divisionId)).config as { setTo: number }).setTo, "the refused value was not written").toBe(13);
+    const saved = await patchDivision(r.auth, r.divisionId, { config: { ...(ok.config as object), setTo: 15 } });
+    expect(saved.refused).toEqual([]);
+    expect(((await getDivision(r.auth, r.divisionId)).config as { setTo: number }).setTo, "the value was written").toBe(15);
+    expect((await snap()).setTo, "the expunged fixture now holds the rules the stage plays").toBe(15);
   });
 
   it("M-2 two started stages: Pool A sets the key itself, Pool B inherits it — the refusal names Pool B", async () => {

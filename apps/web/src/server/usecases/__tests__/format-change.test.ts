@@ -688,8 +688,10 @@ describe.skipIf(!HAS_DB)("FMT5 fix round 1 — the lock is a result that STANDS 
 
   // Before Start a withdrawal is a status flip and writes nothing (the "after a withdrawal" sequence above). After Start it
   // writes to the ledger of every board the entrant still had - a walkover, or an expunge's abandon (spec 05 §5, whichever
-  // the policy picks) - and an event that stands is a result: the format locks.
-  it("after a withdrawal AFTER Start (review m7b): what it records on the boards stands, so the format locks", async () => {
+  // the policy picks). A walkover is a result and locks the format. An expunge of a board nobody played is not (owner decision
+  // 2026-12-04, the league/group withdrawal lock fix; `expungedBeforePlaySql`): before any play the league's policy expunges, so
+  // the format stays open, and the confirm names no voided score. table-withdrawal-format-locks.test.ts holds every door.
+  it("after a withdrawal AFTER Start (review m7b, revised): a league's expunge of boards nobody played leaves the format open; a start then locks it", async () => {
     const rig = await seedDivision({ entrants: 5 });
     const [stage] = await createStages(rig.auth, rig.divisionId, [league(1)]);
     await generateStageFixtures(rig.auth, stage!.id);
@@ -701,9 +703,16 @@ describe.skipIf(!HAS_DB)("FMT5 fix round 1 — the lock is a result that STANDS 
        where f.stage_id = ${stage!.id} and e.type <> 'core.void'
          and not exists (select 1 from score_events v where v.voids_event_id = e.id)
        group by e.type order by e.type`;
-    expect(written.length, `premise: the ${out.policy} withdrawal recorded standing events`).toBeGreaterThan(0);
-    expect(out.policy, "premise: a policy that writes").not.toBe("none");
-    expect(await divisionFormatLocked(rig.auth, rig.divisionId), `recorded (${written.map((w) => w.type).join(", ")}): locked`).toBe(true);
+    expect(out.policy, "premise: nothing played, so the league expunged").toBe("expunge");
+    expect(written.map((w) => w.type), "premise: the expunge recorded standing events").toEqual(["core.abandon"]);
+    // differential: true and 409 FORMAT_LOCKED before the fix.
+    expect(await divisionFormatLocked(rig.auth, rig.divisionId), "expunged, nothing played: open").toBe(false);
+    const p = await previewReplaceStages(rig.auth, rig.divisionId, [knockout(1)]);
+    expect(p.voided_scores, "the expunges are no voided score").toBe(0);
+    // A start on a board still in play is play: the format locks as before.
+    const [live] = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${stage!.id} and status = 'scheduled' order by id limit 1`;
+    await appendEvent(rig.auth.orgId, live!.id, 0, { type: "core.start", payload: {} });
+    expect(await divisionFormatLocked(rig.auth, rig.divisionId), "started: locked").toBe(true);
     expect(await refusal(previewReplaceStages(rig.auth, rig.divisionId, [knockout(1)]))).toMatchObject({ status: 409, code: "FORMAT_LOCKED" });
   });
 });

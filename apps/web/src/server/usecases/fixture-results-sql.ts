@@ -42,9 +42,9 @@
 //     - stages/stage-graph.ts: `formatResultSql`, which `replaceStages` refuses FORMAT_LOCKED on and the Division rules card's
 //       Format button reads (`divisionFormatLocked`). It is NOT the played set above, on purpose: a board whose only
 //       events a void took back is no result here (the format opens again), where history and rebuild still hold it.
-//       W7a T6b: less an americano match a withdrawal expunged before it was played (`americanoExpungedBeforePlaySql`)
+//       W7a T6b: less an americano, league or group match a withdrawal expunged before it was played (`expungedBeforePlaySql`)
 //   `fixtureRecordsSql` (the report, mark and suspension arm of `fixtureEvidenceSql` and `fixtureHoldsStandingResultSql`)
-//     - fixture-started-sql.ts (W7a T6b): `americanoExpungedBeforePlaySql`, which an off-ledger record keeps "started"
+//     - fixture-started-sql.ts (W7a T6b): `expungedBeforePlaySql`, which an off-ledger record keeps "started"
 //   `fixtureEvidenceSql` alone, beside the caller's own status clause
 //     - stages/: the Swiss shell reconcile, unseat and Unpair
 //   `systemByeSql` (W3 T3; defined in engine-db/system-bye-sql.ts, below every
@@ -109,7 +109,7 @@ export function fixtureEvidenceSql(tx: Tx, on = "f") {
 }
 
 /** The evidence no scoring event writes and no void reaches: a match report, an official's mark, a suspension. One arm of
- *  `fixtureEvidenceSql` and of `fixtureHoldsStandingResultSql`, named on its own (W7a T6b) so `americanoExpungedBeforePlaySql`
+ *  `fixtureEvidenceSql` and of `fixtureHoldsStandingResultSql`, named on its own (W7a T6b) so `expungedBeforePlaySql`
  *  (fixture-started-sql.ts) asks the same list rather than a copy of it. */
 export function fixtureRecordsSql(tx: Tx, on = "f") {
   const f = tx(on);

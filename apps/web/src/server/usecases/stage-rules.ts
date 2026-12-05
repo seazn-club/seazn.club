@@ -19,6 +19,7 @@ import { RULE_ERROR_STATUS, ruleErrorMessage } from "@/lib/rule-errors";
 import { resolveModule } from "@/server/engine-db";
 import { recomputeStandings } from "@/server/engine-db/competition";
 import { bumpMovedRules, unfrozenRules } from "@/server/engine-db/rules-version";
+import { refreezeExpungedBeforePlay } from "./expunged-line-refreeze";
 import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { assertNotFrozen, frozenCompetitionIds } from "./entitlement-freeze";
@@ -294,6 +295,9 @@ export async function putStageRules(
     // ...and every unstarted match whose format (or walkover award) the save moved gets a new version: a pad open on it is
     // refused on its first tap (409 FIXTURE_RULES_CHANGED) instead of freezing a format it is not folding.
     if (rulesBefore !== null) await bumpMovedRules(tx, rulesBefore);
+    // ...and every line a withdrawal expunged before anyone played it: it froze the rules that stood at the withdrawal, and a
+    // Reinstate would hand it back to play under them (`expunged-line-refreeze.ts`; the lock above no longer counts it).
+    if (rulesBefore !== null) await refreezeExpungedBeforePlay(tx, { stageId });
 
     // The stage as it now stands, both arms: what the save answers with.
     const [after] = await tx<
