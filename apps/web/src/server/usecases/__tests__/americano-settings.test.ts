@@ -393,11 +393,19 @@ describe("RB7-B4 the lock and a first start serialise", () => {
       start.then(() => (startSettled = true), () => (startSettled = true));
       await until("the start parks behind the PATCH in flight", async () => startSettled || (await waitersOn(patchPid)).length === 1);
       startParked = !startSettled;
+      // T15 fix wave (review m6): the ORDER witness. byeCredit is a stage setting the start does not freeze (the fixture's
+      // config_snapshot is division ⊕ stage.rules, never stage.config's americano keys), so the config read after both calls says
+      // "none" whichever committed first - it cannot fail. What a start that skipped the wait changes is this: its event lands while
+      // the PATCH is still uncommitted. Read on another connection (committed rows only), before the holder lets the PATCH go.
+      const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from score_events where fixture_id = ${bf1!.id}`;
+      expect(n, "no start landed while the PATCH was in flight - round 1 starts after the setting lands").toBe(0);
     });
     expect(startParked, "the first start waited for the PATCH in flight (division-config shared vs exclusive)").toBe(true);
     expect((await patch).settings.byeCredit).toBe("none");
     await start;
-    expect((await configOf(b.stageId)).byeCredit, "the start played the setting that landed before it").toBe("none");
+    expect((await configOf(b.stageId)).byeCredit, "the setting landed (the order is witnessed above, not here)").toBe("none");
+    const [{ n: started }] = await sql<{ n: number }[]>`select count(*)::int as n from score_events where fixture_id = ${bf1!.id}`;
+    expect(started, "then the start landed").toBe(1);
     expect((await refusal(patchAmericanoStage(b.auth, b.stageId, { byeCredit: "average" }))).code).toBe("AMERICANO_SETTINGS_LOCKED");
   });
 });
