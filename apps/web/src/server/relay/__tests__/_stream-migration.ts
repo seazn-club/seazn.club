@@ -39,7 +39,7 @@ export const STREAM_DELTAS: string = STREAM_DELTA_TEXTS.join("\n");
 export const stripSqlComments = (sqlText: string): string => sqlText.replace(/--.*$/gm, "");
 
 /** Every table the fold leaves standing — what it creates (V410's eight, V430's four, V437's two, V479's four, V525's one,
- *  V541's two …) less what a later folded delta drops (V569 dropped V558's `org_stream_defaults`), taken in version order so
+ *  V541's two …) less what a later folded delta drops (V573 dropped V558's `org_stream_defaults`), taken in version order so
  *  a table dropped and created again would count. A table a delta drops no longer exists, so a scan for its RLS reads nothing. */
 export const STREAM_TABLES: string[] = (() => {
   const standing: string[] = [];

@@ -4,7 +4,7 @@
 //   - a composed COURT session copies `COURT_PHONE_OVERLAY_DELAY_MS` (that half is stream-auto-court.test.ts's: its rig starts
 //     a court session);
 //   - a passthrough session copies 0 — the camera has no compositor to delay.
-// (This file held the club's timing chain `match ?? club ?? default` until T7b dropped both stores, V569.)
+// (This file held the club's timing chain `match ?? club ?? default` until T7b dropped both stores, V573.)
 //
 // DB-backed, through the REAL start paths on FAKE drivers: the organiser's Go live (`createSession`), and the one start the
 // phone operator's start and the automatic start share (`startBroadcast`, source phone — Stage A: their own start streams the

@@ -1,4 +1,4 @@
--- V569 — Score timing is retired as a stored choice (per-sport overlay T7b; spec 2026-11-29 R27; owner-ruled greenfield
+-- V573 — Score timing is retired as a stored choice (per-sport overlay T7b; spec 2026-11-29 R27; owner-ruled greenfield
 -- stance, RULES.md "Schema": drop, do not deprecate).
 --
 -- The "Score timing" row and the club-level timing setting are gone from the product: the overlay's delay is now
@@ -6,7 +6,7 @@
 -- match stream, 0 s for a court stream; provisional until the C11 re-measure). So nothing stores an organiser's or a club's
 -- override any more:
 --   - `fixture_stream_settings.overlay_delay_ms` (V462) — the organiser's per-match timing;
---   - the table `org_stream_defaults` (V558) — the club's default timing. V568 already dropped its only other column
+--   - the table `org_stream_defaults` (V558) — the club's default timing. V572 already dropped its only other column
 --     (`overlay_template`), so what is left is `overlay_delay_ms` and its bookkeeping (`revision`, `updated_by`,
 --     `updated_at`): the whole table goes.
 --
@@ -19,9 +19,9 @@
 -- there). Nothing is migrated forward, because nothing reads either any more.
 --
 -- What is guaranteed, and by which file: THIS file is re-runnable and goes through on a database that never ran V558 (`drop ...
--- if exists` on both statements). The PAIR is safe because V568 says `alter table if exists org_stream_defaults` too: in version
--- order (prod runs V558, V568, then this) V568 finds the table, and a repair or re-run of V568 after this file finds none and
--- skips. Before V568 was made table-safe the pair was NOT safe in that second case (V568 errored on the missing table).
+-- if exists` on both statements). The PAIR is safe because V572 says `alter table if exists org_stream_defaults` too: in version
+-- order (prod runs V558, V572, then this) V572 finds the table, and a repair or re-run of V572 after this file finds none and
+-- skips. Before V572 was made table-safe the pair was NOT safe in that second case (V572 errored on the missing table).
 -- No index, constraint, policy, view,
 -- function or trigger names the column (V462 declared it as a bare nullable integer with an inline check, which the drop
 -- takes with it), and the table has no dependants (its only foreign key is outgoing, to `organizations`).
