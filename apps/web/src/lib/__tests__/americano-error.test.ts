@@ -26,6 +26,8 @@ interface Case {
 /** Each listed code, with the facts its server door sends (typed from the doors, not from this module). */
 const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   MEXICANO_ROUND_OPEN: { code: "MEXICANO_ROUND_OPEN", extra: { round: 3, courts: [2] }, key: "americano.err.MEXICANO_ROUND_OPEN.one", vars: { round: 3, courts: "2" } },
+  // T15 fix wave (m2): the door while a withdrawal cascade runs (stages/generators.ts americanoGen).
+  MEXICANO_WITHDRAWAL_RUNNING: { code: "MEXICANO_WITHDRAWAL_RUNNING", extra: { division_id: "d", stage_id: "s" }, key: "americano.err.MEXICANO_WITHDRAWAL_RUNNING" },
   STAGE_NOT_MEXICANO: { code: "STAGE_NOT_MEXICANO", extra: { stage_id: "s", kind: "americano" }, key: "americano.err.STAGE_NOT_MEXICANO" },
   AMERICANO_ADHOC_REFUSED: { code: "AMERICANO_ADHOC_REFUSED", extra: { mode: "mexicano" }, key: "americano.err.AMERICANO_ADHOC_REFUSED.mexicano" },
   AMERICANO_SETTINGS_LOCKED: { code: "AMERICANO_SETTINGS_LOCKED", extra: { stageId: "s" }, key: "americano.err.AMERICANO_SETTINGS_LOCKED" },
@@ -83,9 +85,9 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
         checked++;
       }
     }
-    // 15 codes + 12 shapes, × 4 locales.
+    // 16 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING) + 12 shapes, × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(108);
+    expect(checked).toBe(112);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {

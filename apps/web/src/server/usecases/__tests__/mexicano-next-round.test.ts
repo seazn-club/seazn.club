@@ -23,7 +23,7 @@ import { recordAmericanoNoShow } from "../americano-off-script";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
 import { addFixture, completeStage, createStages, drawNextMexicanoRound, generateStageFixtures } from "../stages";
-import { withdrawEntrantCascade } from "../withdrawal";
+import { withCascadeLock, withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -44,6 +44,19 @@ async function refusal(p: Promise<unknown>): Promise<{ status?: number; code?: s
   } catch (err) {
     const e = err as { status?: number; code?: string; extra?: Record<string, unknown>; data?: Record<string, unknown>; message: string };
     return { status: e.status, code: e.code, extra: e.extra, data: e.data, message: e.message };
+  }
+}
+/** Backends waiting on a lock `pid` holds. */
+async function waitersOn(pid: number): Promise<number[]> {
+  const rows = await sql<{ pid: number }[]>`select pid from pg_locks where not granted and ${pid} = any(pg_blocking_pids(pid))`;
+  return [...new Set(rows.map((x) => x.pid))];
+}
+/** A bounded poll on state - it proves a wait, it never stands in for one. */
+async function until(what: string, done: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!(await done())) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await new Promise((res) => setTimeout(res, 25));
   }
 }
 async function roundCount(r: TruthRig, round: number): Promise<number> {
@@ -142,9 +155,23 @@ describe("W7a Task 10: Draw next round (RB7-M5..M7)", () => {
   });
 
   it.skipIf(!HAS_DB)("RB7-M7 two concurrent next-round presses draw one round", async () => {
+    // T15 fix wave (review m7): the two presses are PROVEN to overlap - a holder takes the division lock the door takes, both presses
+    // are launched and seen parked behind it at once (pg_blocking_pids), then it lets go. A serialised run cannot pass the witness.
     const r = await truthRig({ mode: "mexicano", rounds: 7 });
     await playRound(r, 1);
-    const both = await Promise.allSettled([drawNextMexicanoRound(r.auth, r.stageId), drawNextMexicanoRound(r.auth, r.stageId)]);
+    let both!: PromiseSettledResult<{ created: number }>[];
+    await withTenant(r.auth.orgId, async (holder) => {
+      await holder`select pg_advisory_xact_lock(hashtext(${"division:" + r.divisionId}))`;
+      const [{ pid }] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      const presses = [drawNextMexicanoRound(r.auth, r.stageId), drawNextMexicanoRound(r.auth, r.stageId)];
+      const settled = Promise.allSettled(presses);
+      await until("both presses park behind the division lock", async () => (await waitersOn(pid)).length === 2);
+      expect((await waitersOn(pid)).length, "overlap witness: both presses wait on the one lock at once").toBe(2);
+      expect(await roundCount(r, 2), "nothing drawn while they wait").toBe(0);
+      // Release by committing the holder; the settle is awaited after it.
+      void settled.then((x) => (both = x));
+    });
+    await until("both presses answer", async () => both !== undefined);
     const ok = both.filter((x) => x.status === "fulfilled");
     const refused = both.filter((x): x is PromiseRejectedResult => x.status === "rejected");
     expect(ok.length, JSON.stringify(refused.map((x) => String(x.reason)))).toBe(1);
@@ -153,6 +180,29 @@ describe("W7a Task 10: Draw next round (RB7-M5..M7)", () => {
     expect((refused[0]!.reason as { code?: string }).code).toBe("MEXICANO_ROUND_OPEN");
     expect(await roundCount(r, 2), "one round 2").toBe(2);
     expect(await roundCount(r, 3)).toBe(0);
+  });
+
+  it.skipIf(!HAS_DB)("W7a T15 m2 Draw next round is refused MEXICANO_WITHDRAWAL_RUNNING while a withdrawal cascade runs in the division; Generate waits quietly", async () => {
+    // The cascade writes the leaver's entrant status LAST (withdrawal.ts), after expunging her open court - which is what makes the round
+    // terminal. A draw in that window read her as active and seated her in a round the cascade never planned to expunge. The cascade holds
+    // its per-entrant row (`withCascadeLock`) for its whole run; the press below runs INSIDE that hold (the overlap witness: the row stands
+    // when the door reads it), as the no-show and the Format change are refused (NO_SHOW_ / FORMAT_WITHDRAWAL_RUNNING).
+    const r = await truthRig({ mode: "mexicano", rounds: 7 });
+    await playRound(r, 1);
+    const before = await fixtureCount(r.stageId);
+    const during = await withCascadeLock(r.auth.orgId, r.divisionId, r.ids[0]!, async () => {
+      const [{ rows }] = await sql<{ rows: number }[]>`
+        select count(*)::int as rows from import_locks where division_id = ${r.divisionId} and import_id like 'withdrawal-cascade:%' and expires_at > now()`;
+      expect(rows, "overlap witness: the cascade's row stands during the press").toBe(1);
+      return { door: await refusal(drawNextMexicanoRound(r.auth, r.stageId)), generate: (await generateStageFixtures(r.auth, r.stageId)).created };
+    });
+    // differential: before the fix the door drew round 2 here (created 2).
+    expect(during.door && [during.door.status, during.door.code]).toEqual([409, "MEXICANO_WITHDRAWAL_RUNNING"]);
+    expect(during.door?.extra, "names the division").toEqual({ division_id: r.divisionId, stage_id: r.stageId });
+    expect(during.generate, "Generate (Start, the route) waits quietly").toBe(0);
+    expect(await fixtureCount(r.stageId), "nothing written").toBe(before);
+    // Once the run lets go, the door draws as before.
+    expect((await drawNextMexicanoRound(r.auth, r.stageId)).created).toBe(2);
   });
 
   it.skipIf(!HAS_DB)("RB7-M5 Generate without the option on an open round still answers created 0", async () => {

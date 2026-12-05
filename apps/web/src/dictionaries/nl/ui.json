@@ -4285,6 +4285,7 @@
   "americano.err.NO_SHOW_NOT_AMERICANO": "Een no-show kan alleen worden vastgelegd bij een americano- of mexicano-wedstrijd.",
   "americano.err.NO_SHOW_ALREADY_SETTLED": "Deze wedstrijd is al afgehandeld, dus er kan geen no-show meer op worden vastgelegd.",
   "americano.err.NO_SHOW_PERSON_NOT_SEATED": "Alleen een speler die in deze wedstrijd staat, kan afwezig worden gemeld. Kies een van de vier spelers.",
+  "americano.err.MEXICANO_WITHDRAWAL_RUNNING": "Er wordt een terugtrekking verwerkt in deze divisie. Loot de volgende ronde zodra die klaar is.",
   "americano.err.NO_SHOW_WITHDRAWAL_RUNNING": "Er wordt een terugtrekking verwerkt in deze divisie. Probeer het zo meteen opnieuw.",
   "americano.err.AMERICANO_TEAM_ENTRANT": "Een americano of mexicano wordt door individuele spelers gespeeld. Trek de teamdeelnemers terug, of schrijf hun spelers een voor een in.",
   "americano.err.MERGE_SEATED_TOGETHER.named": "Deze twee records speelden in ronde {round} van dezelfde americano- of mexicano-sessie, dus het zijn twee verschillende personen. Houd ze allebei.",

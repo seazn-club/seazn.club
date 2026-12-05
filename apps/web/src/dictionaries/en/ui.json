@@ -4338,6 +4338,7 @@
   "americano.err.NO_SHOW_NOT_AMERICANO": "A no-show can only be recorded on an americano or mexicano match.",
   "americano.err.NO_SHOW_ALREADY_SETTLED": "This match is already settled, so a no-show can't be recorded on it.",
   "americano.err.NO_SHOW_PERSON_NOT_SEATED": "Only a player seated in this match can be marked absent. Choose one of its four players.",
+  "americano.err.MEXICANO_WITHDRAWAL_RUNNING": "A withdrawal is being applied in this division. Draw the next round once it has finished.",
   "americano.err.NO_SHOW_WITHDRAWAL_RUNNING": "A withdrawal is being applied in this division. Try again in a moment.",
   "americano.err.AMERICANO_TEAM_ENTRANT": "An americano or mexicano is played by individual players. Withdraw the team entrants, or enter their players one by one.",
   "americano.err.MERGE_SEATED_TOGETHER.named": "These two records played in round {round} of the same americano or mexicano session, so they are two different people. Keep both.",

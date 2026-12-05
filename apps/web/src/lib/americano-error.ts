@@ -25,6 +25,7 @@ type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 export const AMERICANO_ERROR_CODES = [
   // Task 10: the door and Add match.
   "MEXICANO_ROUND_OPEN",
+  "MEXICANO_WITHDRAWAL_RUNNING",
   "STAGE_NOT_MEXICANO",
   "AMERICANO_ADHOC_REFUSED",
   // Task 6: the session settings.
@@ -58,6 +59,7 @@ export const PAIR_ROUND_SHARE_REFUSED = "An americano or mexicano abandon credit
 
 /** Codes whose sentence is one key, no fact to fill. */
 const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
+  MEXICANO_WITHDRAWAL_RUNNING: "americano.err.MEXICANO_WITHDRAWAL_RUNNING",
   STAGE_NOT_MEXICANO: "americano.err.STAGE_NOT_MEXICANO",
   AMERICANO_SETTINGS_LOCKED: "americano.err.AMERICANO_SETTINGS_LOCKED",
   AMERICANO_TIMED_NOT_YET: "americano.err.AMERICANO_TIMED_NOT_YET",

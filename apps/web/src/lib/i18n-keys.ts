@@ -158,6 +158,7 @@ export type DictionaryKey =
   | "americano.err.MEXICANO_ROUND_OPEN.many"
   | "americano.err.MEXICANO_ROUND_OPEN.one"
   | "americano.err.MEXICANO_ROUND_OPEN.unnamed"
+  | "americano.err.MEXICANO_WITHDRAWAL_RUNNING"
   | "americano.err.NO_SHOW_ALREADY_SETTLED"
   | "americano.err.NO_SHOW_NOT_AMERICANO"
   | "americano.err.NO_SHOW_PERSON_NOT_SEATED"

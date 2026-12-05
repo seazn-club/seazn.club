@@ -4338,6 +4338,7 @@
   "americano.err.NO_SHOW_NOT_AMERICANO": "Une absence ne peut être enregistrée que sur un match d'americano ou de mexicano.",
   "americano.err.NO_SHOW_ALREADY_SETTLED": "Ce match est déjà réglé : une absence ne peut plus y être enregistrée.",
   "americano.err.NO_SHOW_PERSON_NOT_SEATED": "Seul un joueur placé dans ce match peut être marqué absent. Choisissez l'un de ses quatre joueurs.",
+  "americano.err.MEXICANO_WITHDRAWAL_RUNNING": "Un retrait est en cours d'application dans cette division. Tirez la manche suivante une fois qu'il est terminé.",
   "americano.err.NO_SHOW_WITHDRAWAL_RUNNING": "Un retrait est en cours d'application dans cette division. Réessayez dans un instant.",
   "americano.err.AMERICANO_TEAM_ENTRANT": "Un americano ou un mexicano se joue avec des joueurs individuels. Retirez les participants d'équipe, ou inscrivez leurs joueurs un par un.",
   "americano.err.MERGE_SEATED_TOGETHER.named": "Ces deux fiches ont joué dans la manche {round} de la même session d'americano ou de mexicano : ce sont deux personnes différentes. Gardez les deux.",

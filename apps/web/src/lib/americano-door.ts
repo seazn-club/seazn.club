@@ -63,7 +63,7 @@ export function doorRound(fixtures: readonly Pick<DoorFixture, "round_no">[]): n
   return fixtures.length === 0 ? 0 : Math.max(...fixtures.map((f) => f.round_no ?? 0));
 }
 
-export type MexicanoDoorRefusalCode = "MEXICANO_ROUND_OPEN" | "STAGE_NOT_MEXICANO";
+export type MexicanoDoorRefusalCode = "MEXICANO_ROUND_OPEN" | "MEXICANO_WITHDRAWAL_RUNNING" | "STAGE_NOT_MEXICANO";
 
 /** Each door refusal's status and the server's English sentence. 409 when the stage's state refuses it (a court is still playing: press
  *  again once it finishes); 422 when re-sending can never succeed (the stage is not a mexicano). */
@@ -71,6 +71,12 @@ export const MEXICANO_DOOR_REFUSALS: Readonly<Record<MexicanoDoorRefusalCode, { 
   MEXICANO_ROUND_OPEN: {
     status: 409,
     en: "This round is still being played. Draw next round once every court of the round has finished.",
+  },
+  // T15 fix wave (review m2): a withdrawal cascade writes the leaver's status LAST, after expunging her court; a draw in between would
+  // seat her. Press again once it has finished - the same 409 the no-show and the Format change answer while one runs.
+  MEXICANO_WITHDRAWAL_RUNNING: {
+    status: 409,
+    en: "A withdrawal is being applied in this division. Draw next round once it has finished.",
   },
   STAGE_NOT_MEXICANO: {
     status: 422,

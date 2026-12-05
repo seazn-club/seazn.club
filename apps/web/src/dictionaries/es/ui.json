@@ -4285,6 +4285,7 @@
   "americano.err.NO_SHOW_NOT_AMERICANO": "Una incomparecencia solo se puede registrar en un partido de americano o mexicano.",
   "americano.err.NO_SHOW_ALREADY_SETTLED": "Este partido ya está resuelto, así que no se puede registrar una incomparecencia en él.",
   "americano.err.NO_SHOW_PERSON_NOT_SEATED": "Solo se puede marcar como ausente a un jugador de este partido. Elige a uno de sus cuatro jugadores.",
+  "americano.err.MEXICANO_WITHDRAWAL_RUNNING": "Se está aplicando una retirada en esta división. Sortea la siguiente ronda cuando haya terminado.",
   "americano.err.NO_SHOW_WITHDRAWAL_RUNNING": "Se está aplicando una retirada en esta división. Vuelve a intentarlo en un momento.",
   "americano.err.AMERICANO_TEAM_ENTRANT": "Un americano o mexicano se juega con jugadores individuales. Retira a los participantes de equipo o inscribe a sus jugadores uno a uno.",
   "americano.err.MERGE_SEATED_TOGETHER.named": "Estos dos registros jugaron en la ronda {round} de la misma sesión de americano o mexicano, así que son dos personas distintas. Conserva ambos.",
