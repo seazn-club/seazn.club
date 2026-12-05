@@ -20,7 +20,7 @@ Score boxes on the division page work only in the sport **Any other game** for n
 
 ## Draw the next round, and finish
 
-On a Mexicano the stage card leads with **Draw next round**. Press it once every court of the round has finished: "The next round is drawn." While a court is still playing the button waits, and its reason names the round and the courts: "Round 2 is still being played on court 3. Draw the next round once that court has finished." Before round 1 exists the reason is "No round of this mexicano is drawn yet. Use Generate fixtures to draw the first round; Draw next round draws the rounds after it."
+On a Mexicano the stage card leads with **Draw next round**. Press it once every court of the round has finished: "The next round is drawn." While a court is still playing the button waits, and its reason names the round and the courts: "Round 2 is still being played on court 3. Draw the next round once that court has finished." While a withdrawal is being applied in the division it says "A withdrawal is being applied in this division. Draw the next round once it has finished." Before round 1 exists the reason is "No round of this mexicano is drawn yet. Use Generate fixtures to draw the first round; Draw next round draws the rounds after it."
 
 **Finish** sits in the **More** menu on the stage card. While a match is still open it waits, with the reason beside it; once every match is finished it shows the note "Complete the session and lock the final table." **Finish is the only thing that ends a Mexicano.** Nothing ends it for you, not even when every drawn match has been played, so the leaderboard stays open for another round until you press Finish. Pressing it locks the final table. A court that was forfeited, abandoned, finalized or cancelled never stops you drawing the next round or finishing. A cancelled court counts as finished.
 
@@ -30,11 +30,13 @@ An Americano has no Draw next round, because every round was drawn when you gene
 
 The leaderboard ranks by total points, then point difference (**Diff**), then matches won (**Won**). The page says it itself: "Ranked by total points, then point difference, then matches won. Players level on all three share a place, shown as 2=, and are listed by name."
 
+This is the one table of the session. The public **Standings** tab, the Standings export and the standings in the API show the same players in the same places, one row per player. A rank cannot be pinned on it: "Ranks can only be pinned on a league, group or Swiss table."
+
 ## Sitting out, and the bye credit
 
 When the players do not fill the courts, some sit out a round. The **Byes** column counts the rounds a player sat out.
 
-On a Mexicano, whoever has sat out the fewest rounds sits out next. Among players with the same count, the lowest placed sits. Only the courts the field can fill are used. A player who joins late starts with no sit-outs, so when the field is bigger than the courts' seats they are first to sit, until they have caught up with the rest of the field.
+On a Mexicano, whoever has sat out the fewest rounds sits out next. A round the player was credited for without playing counts as sitting out here: as a partner or opponent of a no-show, or on an abandoned court. So a player credited that way sits out later than the **Byes** column alone suggests. Among players with the same count, the lowest placed sits. Only the courts the field can fill are used. A player who joins late starts with no sit-outs, so when the field is bigger than the courts' seats they are first to sit, until they have caught up with the rest of the field.
 
 So that sitting out does not cost anyone their place, the stage has a **Session settings** card with **Players sitting out a round**:
 
