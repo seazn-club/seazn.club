@@ -29,6 +29,7 @@ import { MatchRuleFields } from "@/components/v2/rules/match-format-editor";
 import { expandRules } from "./_rules-strip";
 import { sportOptionsFrom } from "@/lib/sport-options";
 import { pickVariant } from "@/lib/preferred-variant";
+import { pairFormatNeedsScore } from "@/lib/pair-format-rule";
 import { venueNoun } from "@/lib/venue";
 import { selectedTimeControlKey, timeControlRuleValues } from "@/lib/online-time-control";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
@@ -744,7 +745,13 @@ describe("every builtin sport, walked from Who plays to Create (counts)", () => 
       const pick = pickedTemplate(h)!;
       // R24 pick 5 (owner 330): a pair format the division's own score mode refuses stays on the picker as a disabled card and is never folded away.
       // Generic opens on Win/Loss (a winner only), so its Americano and Mexicano sit beside the five; no other sport opens refused.
-      const refused = m.key === "generic" ? PAIR_FORMATS : [];
+      // The oracle is the rule's own predicate over the config the builder opens on (the sport's default variant's declared preset), never a sport name.
+      const opensOn = (m.variants as Record<string, Record<string, unknown>>)[pickVariant(m.key, sport.variants)] ?? {};
+      const refused = pairFormatNeedsScore(m.key, opensOn) && engineOffer(m.key).includes("americano") ? PAIR_FORMATS : [];
+      // A winner-only result mode on any OTHER sport would be a sport the rule does not know: red here, so it is routed to the rule, not slipped past.
+      for (const [vk, preset] of Object.entries(m.variants as Record<string, Record<string, unknown>>))
+        if (m.key !== "generic") expect(preset.resultMode, `${m.key}/${vk}: a winner-only variant outside generic needs pair-format-rule.ts to know it`).not.toBe("win_loss");
+      if (m.key === "generic") expect(refused, "premise: generic's default variant is the Win/Loss one this branch exists for").toEqual(PAIR_FORMATS);
       const gated = templateCards(h).filter((c) => propsOf(c)["data-pair-refused"] !== undefined).map((c) => propsOf(c)["data-template"] as string);
       expect([...gated].sort(), `${m.key}: the cards refused by the score mode`).toEqual([...refused].sort());
       const shownFive = visible.filter((k) => !refused.includes(k));

@@ -63,6 +63,7 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
   const load = useCallback(async () => {
     try {
       setView(await apiV1<View>(`/api/v1/stages/${stageId}/americano`));
+      setError(null); // a good read ends an earlier failure's alert
     } catch (err) {
       // The view has no plan gate (W7a RB7-R5: a stage that stands reads for a denied org too), so every failure is said
       // as it happened.
@@ -70,11 +71,12 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
     }
   }, [stageId]);
 
-  /** A court changed here (a score, a no-show): reload the table, and refresh the page so the rail's door reads the same fixtures. */
+  /** A court changed here (a score, a no-show): refresh the page, so the rail's door reads the same fixtures. The page's `revision` then moves and
+   *  the effect below reloads the table once; with no `revision` to wait for (a caller that passes none) the table is reloaded here instead. */
   const changed = useCallback(async () => {
-    await load();
     router.refresh();
-  }, [load, router]);
+    if (revision === undefined) await load();
+  }, [load, router, revision]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 0);
@@ -163,7 +165,7 @@ async function scoreMatch(fixtureId: string, s1: number, s2: number): Promise<vo
   });
 }
 
-function MatchRow({
+export function MatchRow({
   match,
   canEdit,
   saving,
@@ -259,7 +261,7 @@ export function Standings({ rows }: { rows: readonly StandingsRow[] }) {
               <span data-testid={`americano-place-${l.person_id}`} className="w-8 shrink-0 text-sm tabular-nums text-slate-400">
                 {l.shared ? `${l.place}=` : l.place}
               </span>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{l.name}</span>
+              <span title={l.name} className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{l.name}</span>
               <span className="shrink-0 text-right">
                 <span data-testid={`americano-total-${l.person_id}`} className="text-sm font-semibold tabular-nums text-purple-700">
                   {l.credit > 0 ? oneDecimal(l.total) : l.total}

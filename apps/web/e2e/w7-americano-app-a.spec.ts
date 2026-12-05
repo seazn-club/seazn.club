@@ -3,7 +3,7 @@ import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { CHESS_SPORT_KEY } from "../src/lib/chess-individual-only-rule";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../src/lib/pair-format-rule";
-import { TAG, activeOrg, apiJson, divisionPath, pickBuilderSport, showAllFormats } from "./helpers";
+import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { fixturesOf, say, shot, startedSession } from "./support/w7-americano-kit";
 
@@ -388,6 +388,9 @@ test.describe("W7a T11 screens", () => {
     // M6: while round 1 plays, disabled, the reason naming both courts (never "court null").
     await expect(draw).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByTestId("stage-draw-next-hint")).toHaveText(say("americano.err.MEXICANO_ROUND_OPEN.many", { round: 1, courts: "1, 2" }));
+    await draw.scrollIntoViewIfNeeded();
+    await draw.focus(); // the reason is a tip on focus/hover: the picture shows the rail AND the sentence
+    await expect(page.getByTestId("stage-draw-next-hint")).toBeVisible();
     await shot(page, "t11-desk-door-disabled");
     // Finish sits in the stage menu, not on the rail.
     await expect(page.getByTestId("stage-complete")).not.toBeVisible();
@@ -458,4 +461,58 @@ test.describe("W7a T11 screens", () => {
     await shot(page, "t11-desk-table-credit");
     expect(decimals.filter((t) => t.includes(".")).length, "exactly the credited three show a decimal").toBe(3);
   });
+});
+
+// T11 pick 5 (OWNER 330): the builder's guidance. The pair formats stay on the Format step as DISABLED cards, each with the reason (what the division
+// takes instead) and a help link - for a Win/Loss generic division (no points to rank by) and for a team-only sport (no individual to seat).
+test.describe("W7a T11 builder guidance (pick 5)", () => {
+  for (const sport of [
+    { key: "generic", code: "PAIR_FORMAT_NEEDS_SCORE", kind: undefined as "pair" | undefined, variant: "win_loss" },
+    { key: "badminton", code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", kind: "pair" as "pair" | undefined, variant: undefined as string | undefined },
+  ]) {
+    test(`${sport.key}: Americano and Mexicano are shown disabled with the reason and a help link, at 1280 and 390`, async ({ page, request }) => {
+      const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7 T11 guidance ${sport.key} ${TAG}`, visibility: "private" });
+      expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+      try {
+        const org = await activeOrg(page);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.goto(`/o/${org.slug}/c/${comp.data!.slug}/d/new`);
+        await dismissCookieBanner(page);
+        const name = page.getByTestId("division-builder-name");
+        await expect(name).toBeVisible({ timeout: 20_000 });
+        await name.fill(`T11 guidance ${sport.key} ${TAG}`);
+        await pickBuilderSport(page, sport.key);
+        if (sport.kind !== undefined) {
+          const kinds = page.getByTestId("division-builder-entrant-kind");
+          await expect(async () => {
+            await kinds.locator(`label[data-entrant-kind="${sport.kind}"]`).click();
+            await expect(kinds.locator(`input[value="${sport.kind}"]`)).toBeChecked({ timeout: 1_000 });
+          }).toPass({ timeout: 10_000 });
+        }
+        if (sport.variant !== undefined) {
+          // The division records only a winner: its variant is the Win/Loss one (set on Division rules, where the strip's variant select lives).
+          await page.getByTestId("division-builder-step-rules").click();
+          await page.getByTestId("division-settings-variant").selectOption(sport.variant);
+        }
+        await page.getByTestId("division-builder-step-format").click();
+        await expect(page.getByTestId("division-builder")).toHaveAttribute("data-step", "format");
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+          for (const key of ["americano", "mexicano"]) {
+            const card = page.locator(`label[data-template="${key}"]`);
+            await expect(card, `${key} stays on the picker`).toBeVisible();
+            await expect(card, `${key} says why`).toHaveAttribute("data-pair-refused", sport.code);
+            await expect(card.locator("input"), `${key} cannot be picked`).toBeDisabled();
+            await expect(page.getByTestId(`division-builder-pair-reason-${key}`)).not.toHaveText("");
+            await expect(page.getByTestId(`division-builder-pair-help-${key}`)).toHaveAttribute("href", "/help/formats/americano");
+          }
+          await expectNoHorizontalScroll(page);
+          await page.locator('label[data-template="americano"]').scrollIntoViewIfNeeded();
+          await shot(page, `t11-builder-${sport.key}`);
+        }
+      } finally {
+        await apiJson(request, `/api/v1/competitions/${comp.data!.id}`, "PATCH", { status: "archived", visibility: "private" });
+      }
+    });
+  }
 });

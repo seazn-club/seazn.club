@@ -587,6 +587,43 @@ describe("abandonOptionStates (owner P-5)", () => {
   });
 });
 
+describe("abandonOptionStates on an americano or mexicano stage (RB7-G2: a share would credit four players)", () => {
+  it("kind americano disables share with rules.err.pairRoundShare, in every sport that offers share; another kind leaves it as the schema says (counted)", () => {
+    let sports = 0;
+    for (const m of builtinModules) {
+      if (!(m.abandonOptions ?? []).includes("share")) continue;
+      const cfg = (declaredCfgs(m)[0]!.cfg ?? {}) as Record<string, unknown>;
+      const pair = abandonOptionStates(m, cfg, "americano").find((o) => o.value === "share")!;
+      expect(pair.disabled, `${m.key}: share is refused on an americano stage`).toBe(true);
+      expect(pair.reasonKey, m.key).toBe("rules.err.pairRoundShare");
+      // The rest of the options are untouched by the kind.
+      expect(abandonOptionStates(m, cfg, "americano").filter((o) => o.value !== "share"), m.key).toEqual(abandonOptionStates(m, cfg).filter((o) => o.value !== "share"));
+      // Another kind: exactly what the schema (no kind) says - never the americano reason.
+      for (const kind of ["league", "knockout", undefined]) {
+        const other = abandonOptionStates(m, cfg, kind).find((o) => o.value === "share")!;
+        expect(other, `${m.key}/${String(kind)}`).toEqual(abandonOptionStates(m, cfg).find((o) => o.value === "share"));
+        expect(other.reasonKey, `${m.key}/${String(kind)}`).not.toBe("rules.err.pairRoundShare");
+      }
+      sports++;
+    }
+    expect(sports, "sports offering share").toBeGreaterThan(1);
+  });
+
+  it("wherever the schema accepts share on a plain stage it is enabled, and an americano stage still disables it (the branch is what decides; counted)", () => {
+    let open = 0;
+    for (const m of builtinModules)
+      for (const { cfg } of declaredCfgs(m)) {
+        if (!(m.abandonOptions ?? []).includes("share")) continue;
+        const c = cfg as Record<string, unknown>;
+        if (abandonOptionStates(m, c, "league").find((o) => o.value === "share")!.disabled) continue;
+        open++;
+        expect(abandonOptionStates(m, c, "league").find((o) => o.value === "share")!.reasonKey, m.key).toBeNull();
+        expect(abandonOptionStates(m, c, "americano").find((o) => o.value === "share")!.disabled, m.key).toBe(true);
+      }
+    expect(open, "premise: some declared cfg offers share on a plain stage").toBeGreaterThan(0);
+  });
+});
+
 describe("the stage sections: every shown field is in exactly one section (counted)", () => {
   it("format, deciders and abandon partition the shown fields, and the abandon field is the abandon section's", () => {
     let fields = 0;

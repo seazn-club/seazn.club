@@ -24,7 +24,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   };
 });
 
-import { AmericanoPanel, NoShowControl, SettingsCard, Standings } from "../americano-panel";
+import { AmericanoPanel, MatchRow, NoShowControl, SettingsCard, Standings } from "../americano-panel";
 
 const UI = en as Record<string, string>;
 const row = (over: Partial<StandingsRow> & Pick<StandingsRow, "person_id" | "name">): StandingsRow => ({
@@ -200,15 +200,81 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
     };
   });
 
-  it("a no-show recorded on a court reloads the view and refreshes the page once", async () => {
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
+  const court = () => {
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "f1:scheduled" });
+    // MatchRow is a nested component the harness does not expand: take the element the panel mounts for the court, and call what it was handed.
+    const row = () => island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined)!;
+    return { island, row };
+  };
+
+  it("a change on a court refreshes the page once and does NOT fetch the view itself - the page's revision moving does (one /americano per change)", async () => {
+    const { island, row } = court();
     await flush();
     expect(h.refreshes, "mounting refreshes nothing").toBe(0);
-    // MatchRow is a nested component the harness does not expand: take the element the panel mounts for the court, and call what it was handed.
-    const control = island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined);
-    expect(control, "the panel mounts the court row with its change callback").toBeDefined();
-    await (propsOf(control!).onRecorded as () => Promise<void>)();
+    expect(row(), "the panel mounts the court row with its change callback").toBeDefined();
+    const before = h.calls.filter((c) => c.url.endsWith("/americano")).length;
+    expect(before, "mount reads the view once").toBe(1);
+    await (propsOf(row()).onRecorded as () => Promise<void>)();
     expect(h.refreshes, "the page is refreshed after a change").toBe(1);
-    expect(h.calls.filter((c) => c.url.endsWith("/americano")).length, "mount + reload").toBe(2);
+    expect(h.calls.filter((c) => c.url.endsWith("/americano")).length, "no second read from the change itself").toBe(before);
+    island.unmount?.();
+  });
+
+  it("with no revision to wait for, the change reloads the view itself (still one read)", async () => {
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
+    await flush();
+    const row = island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined)!;
+    await (propsOf(row).onRecorded as () => Promise<void>)();
+    expect(h.refreshes).toBe(1);
+    expect(h.calls.filter((c) => c.url.endsWith("/americano")).length, "mount + the change's own reload").toBe(2);
+  });
+
+  it("RB7-R4 (panel) a coded refusal on a score POST shows the localised sentence, not the server's English", async () => {
+    const serverEnglish = "This match is already settled, so a no-show cannot be recorded on it.";
+    const { island, row } = court();
+    await flush();
+    h.throws = new ApiV1Error(serverEnglish, 409, "NO_SHOW_ALREADY_SETTLED", {});
+    await (propsOf(row()).onSave as (a: number, b: number) => Promise<void>)(21, 15);
+    await flush();
+    const shown = island.text();
+    expect(shown).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
+    expect(shown, "the server's English is not the sentence").not.toContain(serverEnglish);
+    expect(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]).not.toBe(serverEnglish);
+  });
+
+  it("a good read after a failure clears the alert", async () => {
+    const { island, row } = court();
+    await flush();
+    h.throws = new ApiV1Error("boom", 409, "NO_SHOW_ALREADY_SETTLED", {});
+    await (propsOf(row()).onSave as (a: number, b: number) => Promise<void>)(21, 15);
+    await flush();
+    expect(island.text()).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
+    h.throws = null;
+    // The page's revision moves: the panel reads again and the stale alert goes.
+    island.rerender?.({ stageId: "s1", canEdit: true, revision: "f1:decided" });
+    await flush();
+    expect(island.text(), "the alert is gone after a good read").not.toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
+  });
+});
+
+describe("MatchRow - who is offered a no-show (RB7-O13: not yet played out, and an editor)", () => {
+  const p = (id: string) => ({ person_id: id, name: id });
+  const base = {
+    fixture_id: "fx", court: 1, status: "scheduled",
+    team1: { entrant_id: "e1", label: "A / B", score: null, players: [p("a"), p("b")] },
+    team2: { entrant_id: "e2", label: "C / D", score: null, players: [p("c"), p("d")] },
+  };
+  const hasControl = (status: string, canEdit: boolean) =>
+    renderIsland(MatchRow, { match: { ...base, status }, canEdit, saving: false, onSave: () => {}, onRecorded: async () => {} })
+      .tree().some((e) => e.type === NoShowControl);
+
+  it("offered for scheduled, in_play and forfeited, and only to an editor; never for a settled court (counted)", () => {
+    let checked = 0;
+    for (const [status, offered] of [["scheduled", true], ["in_play", true], ["forfeited", true], ["decided", false], ["finalized", false], ["void", false]] as const) {
+      expect(hasControl(status, true), `${status} as an editor`).toBe(offered);
+      expect(hasControl(status, false), `${status} as a viewer`).toBe(false);
+      checked += 2;
+    }
+    expect(checked).toBe(12);
   });
 });
