@@ -216,10 +216,15 @@ export const PAIR_FORMAT_REFUSED_REASON =
 
 const refusedMemo = new Map<string, string | null>();
 /** Why the PRODUCT refuses this cell, or null when it is offered. Two product rules, each the predicate the stage create
- *  reads, over the row's own bodies (stagesForRow, the builder's or the API-only derivation): a stage is a pair format the
- *  sport refuses (pairFormatRefusal: chess is individual-only, or a sport with no individual players, RB7-R8), or a stage is a stepladder or page playoff with no
- *  progression (standaloneStageRefusal, W4 T16 — on every sport). A refused cell has no organiser path and no API path,
- *  so no layer plans a case on it (applicability.ts decide, layers.ts planL1Grid). */
+ *  reads, over the row's own bodies (stagesForRow, the builder's or the API-only derivation):
+ *  1. a pair-format stage (americano, mexicano) on a sport that cannot play it (`pairFormatRefusal`, RB7-R8): chess is
+ *     individual-only (REFUSED_CELL_REASON), and a sport whose engine entrant model holds no individual player is refused
+ *     PAIR_FORMAT_NEEDS_INDIVIDUALS (PAIR_FORMAT_REFUSED_REASON). The third code of that rule, PAIR_FORMAT_NEEDS_SCORE (a
+ *     generic division that records only a winner), reads the DIVISION's config, which the catalogue's default division
+ *     does not set, so it is never a catalogue cell;
+ *  2. a stepladder or page playoff with no progression (`standaloneStageRefusal`, W4 T16), on every sport.
+ *  A refused cell has no organiser path and no API path, so no layer plans a case on it (applicability.ts decide,
+ *  layers.ts planL1Grid). */
 export function refusedCell(row: RowKey, sport: string): string | null {
   const id = cellId(row, sport);
   let out = refusedMemo.get(id);
@@ -232,7 +237,7 @@ export function refusedCell(row: RowKey, sport: string): string | null {
       ? pairFormatRefusal({ sportKey: sport, entrantKinds: sportEntrantKinds(sport), divisionConfig: null, stageKinds: stages.map((s) => s.kind) })
       : null;
     if (pair === PAIR_FORMAT_NEEDS_INDIVIDUALS) out = PAIR_FORMAT_REFUSED_REASON;
-    else if (pair !== null) out = REFUSED_CELL_REASON;
+    else if (pair !== null) out = REFUSED_CELL_REASON; // the chess code (the catalogue sets no division config, so no score refusal)
     else if (stages.some((s) => standaloneStageRefusal({ kind: s.kind, progression: s.progression ?? null }) !== null)) out = STANDALONE_REFUSED_REASON;
     else out = null;
     refusedMemo.set(id, out);
