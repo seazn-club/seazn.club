@@ -246,7 +246,8 @@ export async function mexicanoDrawInput(tx: Tx, stageId: string, players: readon
  * the first 4·courts of its input and benches the tail, so a player at 0 (whose average, and so bye credit, stays 0) sat every round.
  * The app picks who sits: the fewest sit-outs (byes + credits, the table's own count); among equal sit-outs the LOWEST placed (table
  * order: place, then name). So nobody sits twice before everyone has sat once. Returns the draw's input for exactly the seated players, each with the table's `total`, so the
- * engine seats everyone it is given. A field that fits the courts is returned whole.
+ * engine seats everyone it is given. The seats are 4 x the courts the field fills (min(courts, floor(n/4))); a field that fits them
+ * exactly is returned whole.
  */
 export async function mexicanoSeatedDrawInput(
   tx: Tx,
@@ -256,7 +257,9 @@ export async function mexicanoSeatedDrawInput(
 ): Promise<{ playerId: string; points: number }[]> {
   const table = await loadAmericanoStandings(tx, stageId);
   const at = new Map(table.map((r, i) => [r.person_id, { row: r, order: i }]));
-  const seats = 4 * courtCount;
+  // Fix round 2: the seats are the courts the field can FILL - floor(n/4) of them, at most the stage's courts (the engine seats
+  // min(floor(n/4), courts) and benches the rest of what it is given, so a 7-player field on two courts seats four, not eight).
+  const seats = 4 * Math.min(courtCount, Math.floor(players.length / 4));
   const field = players.map((p) => {
     const hit = at.get(p);
     if (hit === undefined) throw new Error(`mexicanoSeatedDrawInput: player ${p} is not on stage ${stageId}'s table`);
