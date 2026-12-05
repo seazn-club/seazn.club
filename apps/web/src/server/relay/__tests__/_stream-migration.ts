@@ -38,8 +38,18 @@ export const STREAM_DELTAS: string = STREAM_DELTA_TEXTS.join("\n");
 /** SQL, not prose: every `--` comment is stripped (no folded file has `--` inside a string literal). */
 export const stripSqlComments = (sqlText: string): string => sqlText.replace(/--.*$/gm, "");
 
-/** Every table the fold creates — V410's eight, V430's four, V437's two, V479's four, V525's one, V541's two. */
-export const STREAM_TABLES: string[] = [...stripSqlComments(STREAM_DELTAS).matchAll(/^create table (\w+)/gm)].map((m) => m[1]!);
+/** Every table the fold leaves standing — what it creates (V410's eight, V430's four, V437's two, V479's four, V525's one,
+ *  V541's two …) less what a later folded delta drops (V569 dropped V558's `org_stream_defaults`), taken in version order so
+ *  a table dropped and created again would count. A table a delta drops no longer exists, so a scan for its RLS reads nothing. */
+export const STREAM_TABLES: string[] = (() => {
+  const standing: string[] = [];
+  for (const m of stripSqlComments(STREAM_DELTAS).matchAll(/^(create|drop) table (?:if exists )?(\w+)/gm)) {
+    const name = m[2]!;
+    if (m[1] === "create") standing.push(name);
+    else if (standing.includes(name)) standing.splice(standing.indexOf(name), 1);
+  }
+  return standing;
+})();
 
 const quoted = (list: string): string[] => [...list.matchAll(/'([^']+)'/g)].map((x) => x[1]!);
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

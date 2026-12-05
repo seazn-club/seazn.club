@@ -283,7 +283,7 @@ export const RELAY_EXIT_REFUSED = 78;
 export const RELAY_EXIT_RESTART = 75;
 /** Compositor ADR 0006 / `_FINDINGS.md` F-002 (C00 owner session, 2026-10-15): the camera→compositor delay measured
  *  IN-CHAIN (the overlay's clock against the camera's, 3083 and 3105 ms). The `overlayDelayMs` every composed MATCH
- *  session serves: copied at create, the ONLY source since T7b (R27) stopped reading the organiser's and the club's
+ *  session serves: copied at create, the ONLY source since T7b (R27, V569) dropped the organiser's and the club's
  *  stored overrides. PROVISIONAL: n=2 — C11 owes a ≥10-sample in-chain re-measure and moves THIS line, and nothing else. */
 export const RELAY_OVERLAY_DELAY_DEFAULT_MS = 3_100;
 /** Court stream device check 3 (staging, 2026-11-17; owner "Ok" to the recommendation): the `overlayDelayMs` of a
