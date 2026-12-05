@@ -2,7 +2,7 @@ import "server-only";
 // W7a app PR A Task 7 (RB7-O13, O1 writer half): the americano no-show - the organiser names the PERSONS who did not turn up for a
 // match, and the match is forfeited as a walkover by the pair holding them (by "both" when both pairs hold one).
 //
-// Storage (V571 `fixture_absences`): one row per absent person. Why rows at all: a walkover by a PAIR says the pair did not play, but
+// Storage (V574 `fixture_absences`): one row per absent person. Why rows at all: a walkover by a PAIR says the pair did not play, but
 // americano credits persons (O1): with rows, only the listed persons are absent and a lone absentee's partner is present; a forfeit
 // with no rows reads as the forfeiting side absent. So a pair-level forfeit must never stand without its rows (pre-flight F3).
 //
@@ -299,7 +299,7 @@ async function afterAppend(orgId: string, fixtureId: string, { appended, firstRe
 }
 
 /**
- * THE reading of a fixture's absence set (the rule at the head of this file; V571), as a SQL fragment over the `fixtures` row `on` names in
+ * THE reading of a fixture's absence set (the rule at the head of this file; V574), as a SQL fragment over the `fixtures` row `on` names in
  * the enclosing query: the persons recorded absent, as a uuid array, counted only while the fixture is `forfeited` (or `finalized` after it:
  * `ABSENCE_READ_STATUSES`, lib/americano-standings.ts, the one list the standings read too) and the forfeit event the rows name is not
  * voided - i.e. it is the fixture's standing forfeit. Empty when no row counts. Task 9 (n3): the standings loader folds this into the SAME

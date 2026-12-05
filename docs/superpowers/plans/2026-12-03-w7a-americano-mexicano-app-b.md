@@ -6,7 +6,7 @@
 
 **Goal:** Move seazn.club onto engine **12.0.0** and ship the W7a behaviour that needs it (design §6.3): per-sport scoring through the panel, match length in the stage's rules with **no default or new variant** (307, 329; 324 withdrawn); whist / ruling-325 americano draws with even sit-outs (309, 310, 325); the mexicano draw (311, 313, 326); one comparator, credit to one decimal (328); timed rounds and `core.time_called` (312, 319, 323); late/early redraws (314); `americano-night` on one short set via stage rules (308 as amended by 329); the reference family, placement re-proof, `matrix:model`, help, blog and the D1 tripwire.
 
-**Architecture:** **The bump commit (Task 2)** bumps every engine pin, moves every caller of a removed name, threads the time-called fact through every hand-built fold, and lands the guards and translations — no commit ships an engine power the app does not police (305(e)). **PR A's shape stays** (one loader, one standings function, one door); insides swap to `americanoPairPoints`, `rankAmericano`, `redrawAmericano` / `drawMexicanoRound`. **`americano_presence` (V572)** records join/leave rounds and the sit-out baseline (an in-place redraw defeats PR A's `created_at` bye predicate). **Redraws** = a pure planner + a driver, shaped like `roundrobin-reconcile`.
+**Architecture:** **The bump commit (Task 2)** bumps every engine pin, moves every caller of a removed name, threads the time-called fact through every hand-built fold, and lands the guards and translations — no commit ships an engine power the app does not police (305(e)). **PR A's shape stays** (one loader, one standings function, one door); insides swap to `americanoPairPoints`, `rankAmericano`, `redrawAmericano` / `drawMexicanoRound`. **`americano_presence` (V575)** records join/leave rounds and the sit-out baseline (an in-place redraw defeats PR A's `created_at` bye predicate). **Redraws** = a pure planner + a driver, shaped like `roundrobin-reconcile`.
 
 **Tech Stack:** TS7 / Node 26; non-standard Next.js (read `node_modules/next/dist/docs/` first); postgres.js, zod, vitest, Playwright (CI only); engine `^12.0.0`.
 
@@ -27,7 +27,7 @@ Reviewers may escalate. Server dispatches cite `mattpocock-skills:codebase-desig
 
 ## Status by batch
 
-⏳ B0 0–1 · B1 2 · B2 3 · B3 4–5 (D1, FX-G10, stage rules) · B4 6–8 (FX-G8/9/12, V572) · B5 9–10 (T1–T8) · B6 11–14 · B7 15–17.
+⏳ B0 0–1 · B1 2 · B2 3 · B3 4–5 (D1, FX-G10, stage rules) · B4 6–8 (FX-G8/9/12, V575) · B5 9–10 (T1–T8) · B6 11–14 · B7 15–17.
 
 **Order:** 2 before all; 4 → 5 → 10; 6 → 7 → 8 (shared `S/generators.ts`, `lib/americano-standings.ts`); 6 → 9 → 10; 7, 8 → 11; 4–10 → 12 → 14. **Task 3 may run beside 4–5** in `isolation: "worktree"` (disjoint files); every other app task runs alone. Batch reviews: `reviewer-sonnet.md` after B3; `reviewer.md` after B4 and B5.
 
@@ -42,7 +42,7 @@ Reviewers may escalate. Server dispatches cite `mattpocock-skills:codebase-desig
 - **`VERIFY-WEB <name> <files…>`** = `cd $WT/apps/web && npx vitest run --reporter=json --outputFile=$S/<name>.json <files…>; echo EXIT=$?`, then `node -e 'const r=require(process.argv[1]);console.log(r.numPassedTests+"/"+r.numTotalTests+" pending="+r.numPendingTests+" failedSuites="+r.numFailedTestSuites);for(const t of r.testResults)console.log(t.status,t.name)' $S/<name>.json`. **Green** = `EXIT=0`, passed = total > 0, pending = 0 with `DATABASE_URL` set, `failedSuites=0`, every file under `$WT`. In file lists `$UT` = `src/server/usecases/__tests__`, `$LT` = `src/lib/__tests__`, `$CT` = `src/components/v2/__tests__` (shell variables; they expand to whole paths). Whole paths (never a prefix), never empty, never via `rtk` or `--root`. **`VERIFY-MATRIX` / `-REF` / `-SCHED` / `-BENCH`**: same, from `tools/matrix` / `packages/reference` / `packages/scheduler` / `tools/bench`. **`VERIFY-RULES`** = `cd $WT && ./node_modules/.bin/vitest run --reporter=json --outputFile=$S/rules.json scripts/__tests__/rules-reference.test.ts`, in every task's gate.
 - **Scoped only** (never the full suite, gate, local e2e or `-g`). tsc via a temporary `tsconfig.changed.json` per touched package (Task 2: five — apps/web, packages/reference, packages/scheduler, tools/bench, tools/matrix); lint `rtk proxy npm run lint` (`✖ N` must not rise); e2e by CI dispatch only, whole files, all of `e2e/mobile/` after a UI change.
 - **Generated:** strings → `dictionaries/{en,es,fr,nl}/ui.json`, then `pnpm i18n:gen-keys && pnpm i18n:check`; OpenAPI → `server/api-v1/openapi.ts`, `npm run openapi:gen`, both JSONs committed, `openapi-coverage.test.ts` in that VERIFY. Help and blog English only.
-- **Migration: one, reserved V572** (`db/migration/deltas/V572__w7a_americano_presence.sql`, Task 7). `origin/main` tops at **V567**; `origin/feat/per-sport-overlay-contract` holds **V568, V569**; PR A takes **V570**. **Task 0, and Task 7 right before its commit, re-check every origin branch:** `git -C $WT fetch origin && for b in $(git -C $WT for-each-ref --format='%(refname)' refs/remotes/origin); do git -C $WT ls-tree --name-only "$b" db/migration/deltas/ | grep -a -E 'V5(6[8-9]|[7-9][0-9])__' | sed "s#^#$b #"; done | sort -u`. Taken → the next free number, everywhere.
+- **Migration: one, reserved V575** (`db/migration/deltas/V575__w7a_americano_presence.sql`, Task 7). `origin/main` tops at **V567**; `origin/feat/per-sport-overlay-contract` holds **V568, V569**; PR A takes **V570**. **Task 0, and Task 7 right before its commit, re-check every origin branch:** `git -C $WT fetch origin && for b in $(git -C $WT for-each-ref --format='%(refname)' refs/remotes/origin); do git -C $WT ls-tree --name-only "$b" db/migration/deltas/ | grep -a -E 'V5(6[8-9]|[7-9][0-9])__' | sed "s#^#$b #"; done | sort -u`. Taken → the next free number, everywhere.
 - **Tests** (TEST-STRATEGY.md; `_RULES.md` R9, R13, R17, R25–R27): all four types per task, or say why one does not apply.
   - DB tests: **`it.skipIf(!HAS_DB)`, never `describe.skipIf`, never `dbIt`**. **Titles start with the rule id**, engine row first (`X-AM-9 RB7-S2 …`).
   - E2E: a `test.describe` per task in `apps/web/e2e/w7-americano-app-b.spec.ts`, phones in PR A's `e2e/mobile/w7-americano.spec.ts`. Smoke `scripts/smoke/suites/w7AmericanoB.ts` (wired: `main.ts`, `harness.ts`, `SELECTABLE_SUITES`), ends at **9**. Brainstorm before a new e2e/smoke file.
@@ -58,7 +58,7 @@ Reviewers may escalate. Server dispatches cite `mattpocock-skills:codebase-desig
 - **Match length (S4, 329):** the division's sport and variant stand — **no default, no new variant**. A shorter match is set in the americano/mexicano **stage's rules** through the existing editor (`PUT /api/v1/stages/{id}/rules`); match-scope keys: badminton / table tennis `bestOf`, `setTo`; tennis `bestOf`, `set` (and `finalSet`); carrom `bestOf`, `gameTo`. `resolveFixtureCfg` merges them as for any stage.
 - **Points (S2, S4, S8):** a counted fixture's sides bank `americanoPairPoints(module, state)` from `match_states.state`, summed over every game or set played (tennis: games). Never `state->'score'`, never an award score; a forfeit never counts (PR A). One reader for panel, table, draw and carry-over.
 - **Counted (L3, O2):** `decided` / `finalized`; **in a timed session only**, also a started `abandoned` fixture at its recorded points (higher side wins, level is no win). A game-out `abandoned` fixture keeps PR A's credit (O3). `cancelled` counts nowhere, credits no one, is no sit-out (E15, 327).
-- **Rotation (B1, B6, B7, B9, B10):** `byes` = seats withheld + credited sit-outs; `rotation` = `byes` + the stored `sit_out_baseline` (V571); Round r is missed iff `r < joined_before_round`. A missed round is neither a bye nor a credit.
+- **Rotation (B1, B6, B7, B9, B10):** `byes` = seats withheld + credited sit-outs; `rotation` = `byes` + the stored `sit_out_baseline` (V575); Round r is missed iff `r < joined_before_round`. A missed round is neither a bye nor a credit.
 - **History (A12, M4, O1, E15)** (**plan's call**): every drawn fixture of earlier rounds that is neither expunged nor **cancelled**, whatever its status. So a no-show pair is history, and a cancelled court's pair never is (the engine plan's "must know").
 - **Order (L1–L5, L4a):** `rankAmericano` / `compareAmericanoRows` serve both the table and the draw; The app shows `pointsTenths` / `creditTenths` as given (328); A shared place is listed by name; `ByeCredit` is `"average" | "none"` on both sides, so there is no mapping.
 - **Draw seed (A8, M1, L6):** `americanoDrawSeed(tx, stageId)` = `(await readStageDrawSeed(tx, stageId)) ?? swissDrawSeed(stageId)` (as in `S/cross-pool-draw.ts:38`). It is stored as `draw_seed` on `fixtures_generated`.
@@ -359,13 +359,13 @@ as live, and a loop without it forwards `core.finalize` after a Time to the modu
 **Files:** none in the repo; `$S/preflight.md`, quoted in the PR body.
 
 - [ ] **Step 1: Gates.** If any is missing, stop and hand back.
-  1. PR A's artifacts are on `origin/main`: its `V571__*fixture_absences*.sql` and `apps/web/src/lib/americano-settings.ts` (`git ls-tree`).
+  1. PR A's artifacts are on `origin/main`: its `V574__*fixture_absences*.sql` and `apps/web/src/lib/americano-settings.ts` (`git ls-tree`).
   2. Engine **12.0.0** is released (`gh release view v12.0.0 -R seazn-club/seazn.club.engine`). Its epoch report names exactly carrom, generic, badminton, tabletennis and tennis. Another number → use it as `$ENGINE`.
   3. `grep -a -c '^329\. ' …/_INDEX.md` = 1, and 324 reads "WITHDRAWN".
   4. The 328 probe is Step 6.
   5. **Re-copy the final Interfaces block verbatim** over "Engine contract" and diff it → `$S/interfaces-diff.md`. Amend every task line that names a changed name first.
 - [ ] **Step 2: Worktree.** `git -C ~/github/seazn.club fetch origin && git -C ~/github/seazn.club worktree add ~/github/seazn.club-worktrees/w7a-app-b -b feat/w7a-americano-app-b origin/main`, then `pnpm install`.
-- [ ] **Step 3: Migration number.** Scan every origin branch (expected **V572**).
+- [ ] **Step 3: Migration number.** Scan every origin branch (expected **V575**).
 - [ ] **Step 4: Environment and census.**
   - `$E up --label w7ab`. `VERIFY-WEB t0 $UT/withdrawal-americano.test.ts` and `VERIFY-RULES` must be green.
   - Read-only census of americano stages by sport and `config->>'mode'`, with started fixtures. If any are live, write what Tasks 6–9 do to them (§7 expects none).
@@ -749,12 +749,12 @@ R27: the same fixture; E11; an expunged row has no control; the 10-cell editor s
 
 R27: PR A's M7 refusal; E5; a withdrawn player is not in `rows`; badminton.
 
-## Task 7: `americano_presence` (V572), the 32 cap at setup, and the americano draw on Generate [critical] (`implementer.md` / `reviewer.md`)
+## Task 7: `americano_presence` (V575), the 32 cap at setup, and the americano draw on Generate [critical] (`implementer.md` / `reviewer.md`)
 
 **Rules:** X-AM-1…5 (app side); RB7-A1–A4, A6, A8–A11, B1–B3, B7, B9, E3, E8, E14 (at setup); FX-G8, FX-G9.
 
 **Files:**
-- Create `db/migration/deltas/V572__w7a_americano_presence.sql` and `U/americano-presence.ts`.
+- Create `db/migration/deltas/V575__w7a_americano_presence.sql` and `U/americano-presence.ts`.
 - `S/generators.ts`: write the round-1 presence.
 - `U/americano.ts`: the loader reads presence.
 - `lib/americano-standings.ts`: `StandingsPerson` gains `joined_before_round`, `left_after_round` and `sit_out_baseline`; PR A's `created_at` bye clause is replaced.
@@ -809,7 +809,7 @@ R27: PR A's M7 refusal; E5; a withdrawn player is not in `rows`; badminton.
   - `VERIFY-RULES`; tsc; lint; `openapi:gen`.
 - [ ] **Step 6: Mutate.** Each goes red:
   - the presence write skipped (B7); `created_at` back in the bye clause (B7); the RLS predicate `true` (RLS); the update policy dropped (RLS update); `min(1)` dropped (E3 / E8); `formatMaxEntrants` back to `null` (E14 at setup).
-- [ ] **Step 7: Commit** `feat(w7a): V572 americano presence; 12.0.0 draw on Generate; 32 cap at setup (X-AM-1..5; RB7-A, B, E14)`. The body says "Data changes: V571, new empty table; no backfill".
+- [ ] **Step 7: Commit** `feat(w7a): V575 americano presence; 12.0.0 draw on Generate; 32 cap at setup (X-AM-1..5; RB7-A, B, E14)`. The body says "Data changes: V571, new empty table; no backfill".
 
 R27: the same draw; E1; Task 8; badminton 8/2/7.
 
@@ -1128,7 +1128,7 @@ Four types: unit = the sweeps; E2E/smoke n/a; regression = Task 5's S6 replaceme
 
 - [ ] **Step 1: `_INDEX.md`** (append only): the W7 row; the confirmed premises; "proved by `<file>` (PR B)" per row.
 - [ ] **Step 2: PR body** (`mattpocock-skills:pr`, with the docs-follow-product checklist):
-  - the R27 line; behaviour changes outside americano (Time refused; five epoch floors; `core.time_called` on the timeline; the 32 cap at setup); Epoch; "Data changes: V571 (new empty table); no backfill"; the R24 picks; mutation and pin lines; truth tables; the `matrix:model` report; the census; help and blog; "Found, not fixed";
+  - the R27 line; behaviour changes outside americano (Time refused; five epoch floors; `core.time_called` on the timeline; the 32 cap at setup); Epoch; "Data changes: V575 (new empty table); no backfill"; the R24 picks; mutation and pin lines; truth tables; the `matrix:model` report; the census; help and blog; "Found, not fixed";
   - the plan's and designer's calls: the History rule; redraw in place; a leaver's court as a no-show; abandoned-in-timed counted; `timed` in `resolveFixtureCfg`; the settings lock at the first event; `americano-night` at 7 × 25 minutes.
 - [ ] **Step 3: Hand-offs**, each a recommendation with reasons (class 17): **blog** (Task 13); **capture:** "bump to ≥ 12.0.0 — until then refused in the five sports; its pad needs the Time control and `foldedFactsOf`"; **engine close-out:** the proving paths; **W7b:** presence and the redraw are americano-only.
 - [ ] **Step 4:** Push, open the PR, then `gh workflow run e2e.yml --ref feat/w7a-americano-app-b -f pr=<N>`. Judge whole files. Hand back.
@@ -1162,13 +1162,13 @@ Every test title carries its rows. Task 16 writes "proved by" from them.
 Each goes to `_INDEX.md` once its task confirms it.
 
 1. **The engine comparator, as first planned, broke 328** (exact fractions split 26.25 / 26.2857). Fixed in the engine block; probed at Task 0 Step 6.
-2. **V568 is not free** (`origin/feat/per-sport-overlay-contract` holds V568–V569); V570 is on `origin/feat/cron-worker-db-gate`; PR A V571 (renumbered at PR A Task 7), this PR V572.
+2. **V568 is not free** (`origin/feat/per-sport-overlay-contract` holds V568–V569); V570 is on `origin/feat/cron-worker-db-gate`; PR A V574 (renumbered at PR A Task 7), this PR V575.
 3. **`matrix:model` refuses americano and mexicano** (`state.ts:485-490`, `:588`) → Task 12.
 4. **No W7a reference family exists or was owned** → Task 3.
 5. **Six manifests pin the engine, not one or three**; a partial bump installs two copies and breaks `instanceof EngineError` (C1) → Task 2.
 6. **The draw guard refuses a level Time in four of five sports** (`append-event.ts:731`) → Task 9.
 7. **Nothing sets `timed` and nothing translates Time refusals** → Tasks 2, 9.
-8. **An in-place redraw breaks PR A's `created_at` bye predicate** → V572.
+8. **An in-place redraw breaks PR A's `created_at` bye predicate** → V575.
 9. **No americano draw seed is stored** → Task 2.
 10. **An early leaver voids the other three players' matches** (`withdrawal.ts:653-664,794`) → Task 8.
 11. **Capture pins engine 9.0.0 exactly** → hand-off.

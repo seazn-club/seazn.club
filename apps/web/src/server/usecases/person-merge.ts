@@ -75,7 +75,7 @@ const DEPENDENT_TABLES = [
   "team_members",
   "player_stat_snapshots",
   "fixture_availability",
-  // W7a T7 (V571): an americano no-show's absent persons.
+  // W7a T7 (V574): an americano no-show's absent persons.
   "fixture_absences",
   "person_claims",
   "suspensions",
@@ -939,7 +939,7 @@ async function repointFixtureAvailability(tx: Tx, survivorId: string, absorbedId
   await tx`update fixture_availability set person_id = ${survivorId} where person_id = ${absorbedId}`;
 }
 
-/** W7a T7 (V571): one human is absent from a match once - when both records were absent from the same match, the survivor's row stays
+/** W7a T7 (V574): one human is absent from a match once - when both records were absent from the same match, the survivor's row stays
  *  (the absorbed one lives on in the snapshot). Unreachable since Task 9 (fix round 1, m5): two persons absent from one match were both
  *  seated in its round, and that merge is refused first (MERGE_SEATED_TOGETHER, under the division lock) - the `on conflict` is kept as
  *  a defence, not a path. The rest move to the survivor, keeping the forfeit they name. By delete and re-insert:

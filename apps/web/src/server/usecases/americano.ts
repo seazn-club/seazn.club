@@ -130,7 +130,7 @@ function winnerOf(f: FxJson): "home" | "away" | null {
  * DERIVED, as a lower bound: a person no longer active left at the draw of the first round drawn after the last round that seats them on a
  * court that was NOT expunged (an expunged court is the withdrawal's own, not a round they stayed for). They keep every bye of a round drawn
  * up to that seat — they were provably in the field — and lose the ones after it, which they may or may not have sat (a bye then an exit
- * reads as an exit). With no later draw, after every draw. App PR B's join/leave record (americano_presence, V572) gives the exact time.
+ * reads as an exit). With no later draw, after every draw. App PR B's join/leave record (americano_presence, V575) gives the exact time.
  * Fix round 1 (I1): the same leave BY ROUND too (`left_before_round` = that last seat's round + 1, or 1 with none) - an americano draws
  * every round in one insert, so its rounds share one draw time and the time alone kept every bye after the leave.
  */

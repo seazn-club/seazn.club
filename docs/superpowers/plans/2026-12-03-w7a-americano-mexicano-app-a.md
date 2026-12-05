@@ -34,7 +34,7 @@
 |---|---|---|---|
 | B0 Pre-flight, truth run, R24 | 0, 1, 2 | observe/strike every "today"; census; picks | ⏳ |
 | B1 Refusals, gate | 3, 4, 5 | C9; template chess; trap 2; refusal before gate; denied state; dead branch | ⏳ |
-| B2 Settings, absent mark | 6, 7 | new: settings, V571 | ⏳ |
+| B2 Settings, absent mark | 6, 7 | new: settings, V574 | ⏳ |
 | B3 Table and draw | 8, 9, 10 | tie order; FX-G11; query ≠ table; one terminal set; auto-progress; D2 server; E1 | ⏳ |
 | B4 Screens | 11 | D2 door; R4 copy; builder guidance (pick 5) | ⏳ |
 | B5 Proofs, docs | 12, 13, 14 | W4 carry; blog D2 tripwire | ⏳ |
@@ -68,7 +68,7 @@ Every "today" row opens with a driving test. **Green on `main` → the task stop
 - **Status sets:** a new fixture-status set is registered in `lib/__tests__/status-set-ledger.ts`; `src/lib/__tests__/status-set-sweep.test.ts` joins that task's VERIFY-WEB.
 - **Locale:** new or changed user strings go into `dictionaries/{en,es,fr,nl}/ui.json`, then `pnpm i18n:gen-keys && pnpm i18n:check`. Never hand-edit `lib/i18n-keys.ts`. Help and blog are English only.
 - **OpenAPI:** edit `server/api-v1/openapi.ts`, run `npm run openapi:gen`, commit `openapi/v1.json` + `openapi/v1.public.json`; `src/server/api-v1/__tests__/openapi-coverage.test.ts` joins that task's VERIFY-WEB.
-- **Migration: one, V571** (renumbered at Task 7: V570 is on `origin/feat/cron-worker-db-gate`) (`db/migration/deltas/V571__w7a_fixture_absences.sql`, Task 7). Highest on `origin/main` 91b69f6960 is V567; **V568/V569 are held by the live branch `origin/feat/per-sport-overlay-contract`**; app PR B reserves **V571**. **Task 0 re-checks, and Task 7 re-checks right before its commit**, against `origin/main` **and every `origin/*` branch**: `git -C $WT fetch origin && for r in $(git -C $WT for-each-ref --format='%(refname)' refs/remotes/origin); do git -C $WT ls-tree --name-only $r db/migration/deltas/ 2>/dev/null; done | grep -a -o '^db/migration/deltas/V[0-9]*' | sort -uV | tail -5`. Taken → the next free number above V571, everywhere.
+- **Migration: one, V574** (renumbered at Task 7: V570 is on `origin/feat/cron-worker-db-gate`) (`db/migration/deltas/V574__w7a_fixture_absences.sql`, Task 7). Highest on `origin/main` 91b69f6960 is V567; **V568/V569 are held by the live branch `origin/feat/per-sport-overlay-contract`**; app PR B reserves **V574**. **Task 0 re-checks, and Task 7 re-checks right before its commit**, against `origin/main` **and every `origin/*` branch**: `git -C $WT fetch origin && for r in $(git -C $WT for-each-ref --format='%(refname)' refs/remotes/origin); do git -C $WT ls-tree --name-only $r db/migration/deltas/ 2>/dev/null; done | grep -a -o '^db/migration/deltas/V[0-9]*' | sort -uV | tail -5`. Taken → the next free number above V574, everywhere.
 
 ### Tests (TEST-STRATEGY.md; `_RULES.md` R9/R13/R17/R25/R27): all four types per task, or say why one does not apply
 
@@ -480,7 +480,7 @@ Four types: unit = sweeps + replacement assertion; E2E n/a (help sweeps' DB halv
 
 - [ ] **Step 1: `_INDEX.md`** (append only): the W7 row "W7a app PR A open"; "False premises found (W7)" — every premise below confirmed, every gap Task 1 struck; each proved RB7 row as "proved by `<file>` (PR A)", the rest "awaiting proof (PR B / W7b)" (E13 → PR B) (design §12, no side file).
 - [ ] **Step 2: PR body** (`mattpocock-skills:pr`; docs-follow-product checklist): R27 line; "Behaviour changes outside americano" (carry-over order; an americano no-result abandon now settled for Complete; auto-progress no longer completes a mexicano; the template door refuses before the paid gate); R24 picks; pinned/mutation/equivalent-mutant lines; truth tables (1, 14); **"Data changes: V570 (new empty table); no backfill"**; census; help/blog lines; "Found, not fixed"; the one planner's call (the bye/join-time predicate).
-- [ ] **Step 3: Hand-over to PR B** (`$S/handover-app-b.md`): swap `americanoStandings` behind a parity test (Task 8 cases = corpus); the per-sport table plugs into `loadAmericanoStandings`' score read; lift `AMERICANO_TIMED_NOT_YET` at every door with O2 and `core.time_called` (323); seating (326) sits behind `requireNextRound`; late-arrival redraw agrees with B7's join-time predicate; E13; re-prove americano placement; PR B's migration is V571.
+- [ ] **Step 3: Hand-over to PR B** (`$S/handover-app-b.md`): swap `americanoStandings` behind a parity test (Task 8 cases = corpus); the per-sport table plugs into `loadAmericanoStandings`' score read; lift `AMERICANO_TIMED_NOT_YET` at every door with O2 and `core.time_called` (323); seating (326) sits behind `requireNextRound`; late-arrival redraw agrees with B7's join-time predicate; E13; re-prove americano placement; PR B's migration is V574.
 - [ ] **Step 4:** Push, open the PR (smoke CI runs on it), `gh workflow run e2e.yml --ref feat/w7a-americano-app-a -f pr=<N>` — judge whole files: the 3 new specs, the walkthrough, Task 11's list, all of `e2e/mobile/`. Send Task 13's note to the blog session. Hand back; do not wait on CI.
 
 ## Task 17: The CI fix round (budgeted: one) — the owning class (`[critical]` → `implementer.md` / `reviewer.md`, else `*-sonnet.md`)
@@ -525,7 +525,7 @@ Read on 91b69f6960 / engine v11.2.0 (13–18 from the plan review); each goes to
 10. **The leaderboard has three defects:** query ≠ draw's; empty before a counted match (E11); ties by name (`:61`) vs the draw's person id (engine `americano.ts:94`).
 11. **The blog D2 tripwire may stay green** (its documented blind spot: a new `stageActions` input); Task 13 retires it deliberately.
 12. **Nearby DB suites use `describe.skipIf`**; new tests use `it.skipIf` (design §6.7); old files keep their shape.
-13. **V568/V569 are held** by `origin/feat/per-sport-overlay-contract`; this PR takes V570, PR B V571.
+13. **V568/V569 are held** by `origin/feat/per-sport-overlay-contract`; this PR takes V570, PR B V574.
 14. **`division:` does not serialise with a first start** (that takes `division-config:` SHARED, `append-event.ts:415-423`); the settings lock uses `division-config:` EXCLUSIVE.
 15. **A second "open" reading exists:** `stageOpenCount` (`E/stage-open-count.ts:12-40`) holds a no-result abandon open; Task 9 makes door and Finish read one set.
 16. **Auto-progress completes a mexicano after round 1** (`U/scoring.ts:1408-1434`); Task 10 exempts it.
