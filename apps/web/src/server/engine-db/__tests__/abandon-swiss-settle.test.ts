@@ -12,6 +12,8 @@ import { sql } from "@/lib/db";
 import { scoreEvent } from "@/server/usecases/scoring";
 import { generateStageFixtures } from "@/server/usecases/stages";
 import { seedBracket } from "./helpers/seed-bracket";
+import { isPairRoundStageKind } from "@/lib/pair-round-settle";
+import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { v1 } from "@/server/api-v1/http";
 import { classifyActError } from "@/components/v2/stages-panel";
 import { ApiV1Error } from "@/lib/client-v1";
@@ -189,7 +191,7 @@ describe.skipIf(!HAS_DB)("X-AB-5 an abandoned board holds the next Swiss round u
     expect(held + resultAtAbandon, counted).toBe(builtinModules.length);
   }, 600_000);
 
-  it("X-AB-5 no regression: in every table kind an abandoned board with no result is settleable, while a recorded draw is still refused (not_bracket)", async () => {
+  it("X-AB-5 no regression: in every table kind but the pair round an abandoned board with no result is settleable (the pair round refuses it by name), while a recorded draw is still refused (not_bracket)", async () => {
     let checked = 0;
     for (const kind of DRAW_KINDS) {
       const s = await seedBracket({
@@ -206,8 +208,18 @@ describe.skipIf(!HAS_DB)("X-AB-5 an abandoned board holds the next Swiss round u
       await post(s.auth, abandoned, "core.start");
       await post(s.auth, abandoned, "core.abandon", { reason: "rain" });
       expect((await rowOf(abandoned)).status, `${kind} abandoned`).toBe("abandoned");
-      await post(s.auth, abandoned, "core.settle", { winner: a.home, method: "organiser" });
-      expect((await rowOf(abandoned)).outcome, `${kind} settled`).toMatchObject({ kind: "win", winner: a.home, method: settledMethod("organiser") });
+      if (isPairRoundStageKind(kind)) {
+        // W7a Task 9 (G1, RB7-O3): an abandoned americano/mexicano court is finished - all four are credited - so it is never
+        // settled: refused by name, the court left abandoned with no outcome.
+        await expect(post(s.auth, abandoned, "core.settle", { winner: a.home, method: "organiser" }), `${kind} never settled`).rejects.toMatchObject({
+          code: "SETTLE_NOT_APPLICABLE",
+          data: { reason: SETTLE_REFUSAL_REASON.pairRoundAbandon },
+        });
+        expect(await rowOf(abandoned), `${kind} stays abandoned`).toMatchObject({ status: "abandoned", outcome: null });
+      } else {
+        await post(s.auth, abandoned, "core.settle", { winner: a.home, method: "organiser" });
+        expect((await rowOf(abandoned)).outcome, `${kind} settled`).toMatchObject({ kind: "win", winner: a.home, method: settledMethod("organiser") });
+      }
       // The negative pair: nothing abandoned (no events, then in play, then an abandon that was voided) is not settleable,
       // and a recorded draw in the same stage is a result the table credits, and stays refused.
       const refused = (when: string) =>

@@ -26,6 +26,7 @@ import { scoreEvent } from "@/server/usecases/scoring";
 import { getStandings } from "@/server/usecases/stages";
 import { recomputeStandings } from "../competition";
 import { seedBracket } from "./helpers/seed-bracket";
+import { isPairRoundStageKind } from "@/lib/pair-round-settle";
 
 // The public reads below go through `unstable_cache`, a Next server-runtime API with no incrementalCache outside a real
 // request: a passthrough, never a memoising double (competition-hub-db.test.ts's own reason).
@@ -63,6 +64,8 @@ const CASES: Case[] = builtinModules.flatMap((m) =>
 const refuses = (c: Case, kind: StageKind) => !c.m.supportsDraws(c.cfg as never, kind);
 const REFUSING = CASES.flatMap((c) => [...DRAW_KINDS].filter((k) => refuses(c, k)).map((kind) => ({ ...c, kind })));
 const STANDING = CASES.filter((c) => !refuses(c, "league"));
+/** W7a RB7-R1: an americano needs individual players; a sport whose entrant model holds no individual kind cannot field one. */
+const noPairRoundField = (c: Case & { kind: StageKind }) => isPairRoundStageKind(c.kind) && !(c.m.entrantModel?.kinds ?? ["individual"]).includes("individual" as never);
 /** A swiss stage must declare its rounds (assertSwissRoundsDeclared); 4 entrants seat every draw kind's round 1. */
 const stageConfigOf = (kind: StageKind) => (kind === "swiss" ? { rounds: 2 } : {});
 
@@ -107,8 +110,18 @@ describe.runIf(HAS_DB)("R16-3, ruling 117: a level award-policy abandon where th
 
   it("accepted with no result in every draw kind: status abandoned, no outcome, and both sides out of the table", async () => {
     let checked = 0;
+    let refusedPairRound = 0;
     for (const c of REFUSING) {
       const name = `${c.m.key}/${c.variant} ${c.kind}`;
+      if (noPairRoundField(c)) {
+        // W7a RB7-R1: an americano rotates individual players into pairs, and this sport's divisions take teams only - no
+        // individual field can exist, so the stage itself is refused by name at create (nothing to abandon). A level abandon on
+        // an americano court that CAN exist credits all four and is never settled (americano-standings-db.test.ts RB7-O3).
+        await expect(levelAbandon(c, c.kind), name).rejects.toMatchObject({ code: "PAIR_FORMAT_NEEDS_INDIVIDUALS" });
+        refusedPairRound++;
+        checked++;
+        continue;
+      }
       const { s, id, home, away } = await levelAbandon(c, c.kind);
       const r = await rowOf(id);
       expect({ status: r.status, outcome: r.outcome }, name).toEqual({ status: "abandoned", outcome: null });
@@ -117,7 +130,8 @@ describe.runIf(HAS_DB)("R16-3, ruling 117: a level award-policy abandon where th
       checked++;
     }
     expect(checked).toBe(REFUSING.length);
-    expect(checked).toBeGreaterThan(0);
+    expect(checked - refusedPairRound, "the award sweep still abandons real boards").toBeGreaterThan(0);
+    expect(refusedPairRound, "the team-only americano cells are each refused by name").toBe(REFUSING.filter(noPairRoundField).length);
   }, 240_000);
 
   it("the sequence, where draws are refused: void the abandon (play resumes), score again, abandon with a leader — a decided win the table credits", async () => {

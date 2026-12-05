@@ -18,7 +18,7 @@ import { HttpError } from "@/lib/errors";
 // The draw primitives moved to the engine-db layer (competition.ts reads them; usecases import engine-db, never the reverse).
 import { drawsRootField, knockoutDraws, knockoutDrawOrder } from "@/server/engine-db/knockout-draw";
 import { roundIsTerminal } from "@/lib/americano-standings";
-import { americanoFieldEntrantSql, mexicanoSeatedDrawInput, refuseAmericanoTeamEntrants } from "../americano";
+import { americanoFieldEntrantSql, americanoTeamEntrantError, mexicanoSeatedDrawInput } from "../americano";
 export { drawsRootField, knockoutDraws, knockoutDrawOrder };
 
 // ---------------------------------------------------------------------------
@@ -105,8 +105,6 @@ export async function americanoGen(
   // a division with no individual kind, a generic division recording only a winner); this backstop refuses a stage stored
   // before those refusals, before a single pair is written. `cfg` is the stage's own config (a stage-scoped result mode).
   await refusePairFormat(tx, divisionId, ["americano"], cfg);
-  // Task 9 fix round 1 (m1): a team of several still in the field is refused by name, before anything is drawn.
-  await refuseAmericanoTeamEntrants(tx, divisionId);
   // players = the PERSONS behind the individual entrants
   const entrantIds = entrants.map((e) => e.id);
   if (entrantIds.length === 0) return [];
@@ -114,13 +112,17 @@ export async function americanoGen(
   // (`pairEntrantsFor`), and counting a pair's members as players put the same person twice in a mexicano's second
   // round (a [a, a] pair: duplicate `entrant_members` key) and made an americano's regenerate rotate a larger field.
   // Task 9 fix round 1 (m1): the one field rule (`americanoFieldEntrantSql`, the table's and the carry-over's too) - a non-pair entrant
-  // of exactly one person (an individual, or a one-person team); an active team of several was refused above. A division with no individual kind at all
-  // (a team-only sport, or one narrowed to pairs) never gets here: the backstop above refuses it.
-  const memberRows = await tx<{ entrant_id: string; person_id: string }[]>`
-    select em.entrant_id, em.person_id from entrant_members em
+  // of exactly one person (an individual, or a one-person team). An active team of several is refused by name before anything is
+  // drawn (`americanoTeamEntrantError`), read in this same statement (the Generate's round-trip budget, generate-roundtrips.test.ts).
+  // A division with no individual kind at all (a team-only sport, or one narrowed to pairs) never gets here: the backstop above
+  // refuses it.
+  const memberRows = await tx<{ entrant_id: string; person_id: string; in_field: boolean }[]>`
+    select em.entrant_id, em.person_id, ${americanoFieldEntrantSql(tx, "e")} as in_field from entrant_members em
     join entrants e on e.id = em.entrant_id
-    where em.entrant_id in ${tx(entrantIds)} and ${americanoFieldEntrantSql(tx, "e")}`;
-  const personOf = new Map(memberRows.map((r) => [r.entrant_id, r.person_id]));
+    where em.entrant_id in ${tx(entrantIds)} and e.kind <> 'pair'`;
+  const teams = [...new Set(memberRows.filter((r) => !r.in_field).map((r) => r.entrant_id))];
+  if (teams.length > 0) throw americanoTeamEntrantError(entrantIds.filter((id) => teams.includes(id)));
+  const personOf = new Map(memberRows.filter((r) => r.in_field).map((r) => [r.entrant_id, r.person_id]));
   // One seat per PERSON (W7a Task 9, T8 review Q4): a person merge can leave one person behind two individual entrants of the division; the
   // draw seats them once, as the table holds them once (`loadAmericanoStandings`).
   const players = [...new Set(entrantIds.map((id) => personOf.get(id)).filter((p): p is string => p !== undefined))];

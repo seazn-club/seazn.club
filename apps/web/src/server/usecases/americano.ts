@@ -51,21 +51,14 @@ export function americanoFieldEntrantSql(tx: Tx, on = "e") {
 
 /** m1: an active entrant of more than one person (a real team) in an americano/mexicano division is refused at Generate, by name - its
  *  members are not one player, and seating one of them (the old generator read) or all of them (the old table) were both wrong.
- *  422 AMERICANO_TEAM_ENTRANT, the entrants named. */
-export async function refuseAmericanoTeamEntrants(tx: Tx, divisionId: string): Promise<void> {
-  const teams = await tx<{ id: string }[]>`
-    select e.id from entrants e
-     where e.division_id = ${divisionId} and e.kind <> 'pair' and e.status in ('registered', 'confirmed')
-       and (select count(*) from entrant_members m where m.entrant_id = e.id) > 1
-     order by e.created_at, e.id`;
-  if (teams.length > 0) {
-    throw new HttpError(
-      422,
-      "an americano or mexicano is played by individual players; withdraw the team entrants or enter their players one by one",
-      "AMERICANO_TEAM_ENTRANT",
-      { entrant_ids: teams.map((t) => t.id) },
-    );
-  }
+ *  422 AMERICANO_TEAM_ENTRANT, the entrants named. The generator reads them in its member statement (`americanoGen`). */
+export function americanoTeamEntrantError(entrantIds: readonly string[]): HttpError {
+  return new HttpError(
+    422,
+    "an americano or mexicano is played by individual players; withdraw the team entrants or enter their players one by one",
+    "AMERICANO_TEAM_ENTRANT",
+    { entrant_ids: [...entrantIds] },
+  );
 }
 
 interface FxJson {
@@ -119,7 +112,7 @@ function winnerOf(f: FxJson): "home" | "away" | null {
  * draw alike, by name).
  *
  * THE ROSTER (RB7-E11), per PERSON: the member of each one-person entrant of the division (`americanoFieldEntrantSql`, the one field rule
- * the generator and the carry-over read too; a team of several is refused at Generate, `refuseAmericanoTeamEntrants`), plus every
+ * the generator and the carry-over read too; a team of several is refused at Generate, `americanoTeamEntrantError`), plus every
  * person seated in the stage. A person behind two such entrants (a person merge can leave two individual
  * entrants of one person in one division, T8 review Q4) is ONE row: in the field while either entrant is active, joined at the earlier.
  * (A merge of two persons seated in one round is refused — person-merge.ts MERGE_SEATED_TOGETHER — so one seat is never two people.)
