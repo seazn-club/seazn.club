@@ -55631,7 +55631,8 @@
                                             "type": "string",
                                             "enum": [
                                               "bye",
-                                              "late"
+                                              "late",
+                                              "credit"
                                             ]
                                           },
                                           "text": {
@@ -55655,6 +55656,10 @@
                                         "withdrawn",
                                         "disqualified"
                                       ]
+                                    },
+                                    "sharedPlace": {
+                                      "type": "boolean",
+                                      "const": true
                                     }
                                   },
                                   "required": [
@@ -55814,6 +55819,12 @@
                                   ],
                                   "additionalProperties": false
                                 }
+                              },
+                              "nameHeader": {
+                                "type": "string"
+                              },
+                              "tieLine": {
+                                "type": "string"
                               },
                               "updatedAt": {
                                 "type": "string"
