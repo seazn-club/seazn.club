@@ -30,7 +30,9 @@ An Americano has no Draw next round, because every round was drawn when you gene
 
 The leaderboard ranks by total points, then point difference (**Diff**), then matches won (**Won**). The page says it itself: "Ranked by total points, then point difference, then matches won. Players level on all three share a place, shown as 2=, and are listed by name."
 
-This is the one table of the session. The public **Standings** tab, the Standings export and the standings in the API show the same players in the same places, one row per player. A rank cannot be pinned on it: "Ranks can only be pinned on a league, group or Swiss table."
+This is the one table of the session, kept up to date after every result, no-show, abandoned court and withdrawal. The public **Standings** tab, the Standings export and the standings in the API show the same players in the same places, one row per player. A rank cannot be pinned on it: "Ranks can only be pinned on a league, group or Swiss table."
+
+On the public **Standings** tab the table is headed **Player**. It has a **Byes** column, a credited total shows its credit beside the name ("incl. 1.5 avg"), a shared place reads 2=, and the ranking sentence sits under the table. When two players share first place, the page names them **Joint winners**. When more than two share it, no champion is named.
 
 ## Sitting out, and the bye credit
 
