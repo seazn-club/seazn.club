@@ -20,7 +20,7 @@ Decision log and session status. Read `_RULES.md` beside this file first.
 | W4 | Knockout family | **DONE 2026-11-11** — all shipped; the three harness routes that kept it open were closed or re-routed (the vacant-title route closed by W4 T15; boardgame M6's prod-build e2e and the model's ko_plate/qualifying_main refusal re-routed to W10); `gap-routing.json` / `audit-verdicts.json` keep W4 as the historical owner of its gaps (the Q-A guard reads neither). Engine W4 released 5.0.0 → 7.0.0 (W4 proofs engine#42, web on ^7.0.0 via #1178); app A #1152 (738424cd52), app B #1167 (5269f72323); follow-ups #1173 (C38 group draw refuses a pool of one, STAGE_NOT_READY `group_too_few_entrants`), #1175 (owner ruling A: a recorded-walkover semi loser is out for the third place; RB4-T6 + engine X-TP-7 amended), #1182 (C42 mixed withdrawal/walkover semi tests; C43 room-token scrub order — a real telemetry leak). Stg validated 11-11 (checks 2–7 PASS with real results; Shared third place + public title text covered by unit/e2e only). Carried: (1) next truth run moves `group_group_ko|*|F1` from 409 STAGE_COMPLETED_SEEDING_FAILED to refused-by-name (C38) — EXPECTED, an improvement, triage by id, not a regression; (2) next engine bump owes web `AMENDED_TEXT` for X-TP-7 (scripts/__tests__/rules-reference.test.ts); (3) parked rare: C36, C37, C39, C40 (vacant 3rd not reversed by Reinstate), C41 (plate_too_small never reopens), C42b (double-walkover semi + walkover semi voids -3p), T16 m2/m3 — ledger .superpowers/sdd/2026-11-05-w4-knockout-app-b/carry-notes.md (main checkout, local, untracked). Was: design APPROVED 2026-11-04 (`docs/superpowers/specs/2026-11-04-format-matrix-w4-knockout-design.md`; rulebook `rulebook-W4-knockout.md` fully signed), rulings 263–275; engine rule rows recorded (engine `docs/w4-rule-rows`); plans `docs/superpowers/plans/2026-11-05-w4-knockout-engine.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-a.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-b.md` approved 2026-11-05, subagent-driven |
 | W5 | Round-robin family | **in progress** — design `docs/superpowers/specs/2026-11-05-format-matrix-w5-round-robin-design.md`, rulebook `rulebook-W5-round-robin.md`, rulings 276–292 (`_INDEX-w5-additions.md`). Engine rows PR (engine #50, released 9.1.0) and the rows bump (Task R, #1237, `9bbff1ce3a`) merged. **App PR A MERGED** (#1262, merge commit `260d95ca2e`, 2026-11-19; migration `V535__w5_table_waiting.sql`): everything in `apps/web`, `tools/matrix` and `scripts/` that needed no new engine API ("W5 app PR A status (2026-11-19)"); matrix truth run 44420793924 on `e12f43eaaa`: faults 0/0/0, complete, regressions 0. **App PR B built** (branch `feat/w5-round-robin-app-b`, 2026-11-21; engine `^10.0.1`; migration `V540__w5_qualification_frozen_cut.sql`): pool seating and results, unequal pools, `lateEntryFixtures`/`roundRobinLineKey` delegation, withdrawal-event counts, Adjust points, the cross-pool draw, the frozen best-Nth view, the per-format maximum entrants and the stress fixes ("W5 App B status (2026-11-21)"). **Owed:** PR B's truth run, e2e, whole-PR review and merge; the engine companion commit `docs(rules): W5 app PR A rows proved` (E Task 9); after the merge, engine 10.0.2 and E Task 10 / app Task 10 (the PR B rows' proofs; the `AWAITING_PROOF` deletions for PR A's rows shipped in PR B Task 0). `triple_rr` is deleted (ruling 287) |
 | W6 | Double elimination | **design in progress** (2026-11-23) — premises re-pinned on `276fff25d7` and engine 10.0.3 ("False premises found", W6 block); owner rulings 293–299; worktree `.claude/worktrees/w6-design`, branch `docs/format-matrix-w6-design`. Rulebook `rulebook-W6-double-elim.md` drafted (85 RB6 rows; S1–S6 applied as recommendations, sign-off owed). Design `docs/superpowers/specs/2026-11-23-format-matrix-w6-double-elim-design.md` drafted (engine 11.0.0, app PR A, app PR B; read, not driven). Prod census 2026-11-23: zero `double_elim` stages (23 stages: knockout 12, swiss 9, league 2). Design reviewed three times (60 findings, all fixed; now 1662 lines). **Plans written and reviewed 2026-11-23:** `docs/superpowers/plans/2026-11-23-w6-double-elim-engine.md` (10 tasks, release 11.0.0 on base 10.0.4; review Approved), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-a.md` (18 tasks, passes on 10.0.x; two review rounds, fixes applied), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-b.md` (20 tasks incl. 5b vacant title, after the bump; two review rounds, fixes applied). Plan reviews: `.superpowers/sdd/2026-11-23-w6-double-elim/` (git-ignored scratch: plan-review-engine, -app-a, -app-b) (main checkout). Each plan ends with the premises its writer found false on opening the code; the plans follow the code, and the design's matching lines are stale where they differ. Owner sign-off: ruling 306. Narrowed while planning: 306(d) holds only through the next decided result (no new auto-advance trigger); the reset setting has no Undo (flip it back; the reset must be placed again). Owed before build: the owner's pick of the reset control layout and the "Not needed" look (app B Task 2, R24). Docs pushed to main 2026-11-23; build not started. **App PR A open** (2026-11-30): branch `feat/w6-double-elim-app-a`, on `cb03490fcc`, no migration, no engine bump (installed 10.0.3); built and reviewed task by task, whole-PR review Ready (0 Critical). Added beyond the plan (applied recommendations, shown to the owner): Task 12b (Start, Update draw and the drift banner reconcile a double elimination), Task 14c (a void draw line reads "No match" to staff and is left out for the public), Task 14d (the Start refusal carries Update draw, one banner for a waiting newcomer, the stage kind named in every locale). Engine 11.0.0 and 11.1.0 were published meanwhile; app PR B waits on A's merge. "False premises found (W6)" below lists what the plan and the build found false. **App PR B built** (2026-12-02): draft PR #1346 carries PR B plus the double-elimination draw and the Final places card (owner: one PR); truth run 46908597459 judged 806 cases, 0 regressions; live model run on all 11 sports (one NEW red, a take-back after Complete, classified); see "W6 App B status" |
-| W7 | Americano, mexicano, ladder | **in progress** — engine 12.0.0 released (2026-12-04, engine #70 / #71); app PR A executing; design approved (2026-12-03, ruling 321) — design `docs/superpowers/specs/2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md`, rulebook `rulebook-W7-americano-mexicano-ladder.md` (signed), rulings 307–329 (323–329 from the W7a plans; 324 withdrawn by 329); premises re-pinned on `origin/main` 91b69f6960, engine ^11.2.0 ("W7 — premise re-pin"). Branch `docs/format-matrix-w7-design`. Shape (ruling 321(b)): W7a americano/mexicano (engine release → app PR A → app PR B), then W7b ladder (PR 1 rules + public page, PR 2 player self-serve). Still owns the 10 L1 cells C9 routed here (server + template refusal; re-record CI evidence). Plans: W7a engine (12 tasks, release 12.0.0 major), app PR A (18 tasks, V568), app PR B (writing), in `docs/superpowers/plans/2026-12-03-w7a-*`. **Next:** plan reviews, then execution. **Engine 12.0.0 RELEASED 2026-12-04** (engine PR #70, release PR #71; ruling 331; see "W7a engine 12.0.0 — released (2026-12-04)"); app PR B owns the bump. |
+| W7 | Americano, mexicano, ladder | **in progress** — engine 12.0.0 released (2026-12-04, engine #70 / #71); app PR A open (branch `feat/w7a-americano-app-a`; migration V574, provisional until the owner confirms it before merge); design approved (2026-12-03, ruling 321) — design `docs/superpowers/specs/2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md`, rulebook `rulebook-W7-americano-mexicano-ladder.md` (signed), rulings 307–329 (323–329 from the W7a plans; 324 withdrawn by 329); premises re-pinned on `origin/main` 91b69f6960, engine ^11.2.0 ("W7 — premise re-pin"). Branch `docs/format-matrix-w7-design`. Shape (ruling 321(b)): W7a americano/mexicano (engine release → app PR A → app PR B), then W7b ladder (PR 1 rules + public page, PR 2 player self-serve). Still owns the 10 L1 cells C9 routed here (server + template refusal; re-record CI evidence). Plans: W7a engine (12 tasks, release 12.0.0 major), app PR A (18 tasks, V568), app PR B (writing), in `docs/superpowers/plans/2026-12-03-w7a-*`. **Next:** app PR A CI, the merge gates (truth-run re-baseline, migration confirm, prod census), then app PR B. **Engine 12.0.0 RELEASED 2026-12-04** (engine PR #70, release PR #71; ruling 331; see "W7a engine 12.0.0 — released (2026-12-04)"); app PR B owns the bump. |
 | W8 | Scorer sheets (lane) | not started |
 | W9 | Operational [O] (lane) | not started |
 | W10 | Sweep lane: ST-G22 youth-name privacy FIRST, #878 browser Sentry, shadow invariants, #858 #853 #843 | not started |
@@ -4770,6 +4770,72 @@ with PR #70's body "Premises found false").
   engine-side: the Stryker re-measure of `core-2`, `sports-nested-4`, `sports-other-3` and `draws-1` (and `competition-2`
   for its new file) in the 01:00–06:00 window; the deletion of the Known red line (331) after PR B merges; and a later
   engine docs PR (patch) appending PR B's proving paths to the X-AM/X-MX rows (the W6 T10 shape).
+
+**W7a app PR A execution, found false** (Tasks 1–15; the SDD ledger is local and git-ignored:
+`.superpowers/sdd/2026-12-03-w7a-americano-mexicano-app-a/progress.md`; the plan's "Premises found false while planning" 1–18
+were each confirmed or struck by Task 1's truth run, listed above).
+
+- **The news recap is not an americano reader** (Task 15 fix wave): the whole-PR brief named it among the readers of a second
+  americano table. Its `TABLE_KINDS` is league, group and swiss, so an americano never drafts a recap. The readers that did
+  show pairs ranked by league points were the public Standings tab, the export, `GET /standings` and `stage_completed`.
+- **The hand-off's interim-rotation clause** (Task 13): the hand-off to the blog session said the same player could sit every
+  round until PR B. False once Task 9's interim rotation shipped (fewest sit-outs sits next, then the lowest placed). It also
+  had the rotation backwards in a first draft of the help page ("least sat out plays first"; the code seats them first).
+- **"A cancelled court credits all four"** (Task 13 brief): false. A cancelled court credits nobody (RB7-E15, ruling 327); an
+  abandoned one credits all four.
+- **Task 14's Obs 3a/3b probe SQL:** "table 8 rows / 164 points vs draw input 4 rows / 84" was the probe's own hand-written
+  "decided only" query, not the product. Re-derived against `mexicanoSeatedDrawInput` and `loadAmericanoStandings`: 8 rows,
+  164, 0 disagreements.
+- **Task 1:** a `finalized` fixture also holds the mexicano draw; `noResult:true` abandons were already settled; generic has
+  no `bestOf` key (correct under ruling 329); `pnpm matrix:l3 --only americano` is refused (a cell is `row|sport`).
+- **Task 3:** no catalogue template puts americano on a team division, so the template door is proved through
+  `instantiateTemplate`, not HTTP. **Task 3's gate missed two sweeps** (`stage-defaults` X-SR-6 P7, `stage-rules-every-sport`):
+  fixed in `b4192b144d` by deriving the refused cells from `pairFormatRefusal`.
+- **Task 4:** `plans.lock.json` is an append-only history, untouched; a bare "W7a" literal in catalogue reasons reds the Q-A
+  guard (fixed `5774d279e8`, reasons cite RB7-R8). Matrix-touching tasks run `scenario-catalogue.test.ts`.
+- **Task 5:** the ladder is also builder-locked; the brief's "one active-competition slot" is three (Community
+  `max_active = 3`).
+- **Task 6:** F16(b)'s "`.refine` unreachable" was false (reachable; dropped, the dispatcher refuses an empty body).
+  **Task 6b:** league and group share the withdrawal-before-play lock defect (fixed in the companion PR); knockout locks via a
+  walkover, which is a result.
+- **Task 9:** an americano leaver kept every later bye (all rounds share one `created_at`); the status-set ledger kept a row
+  for a deleted query.
+- **Task 10:** E1's "created: 0" never existed (0 players already refused); `courtCount` 0 is newly refused.
+- **Task 11:** the seat query has no withdrawn/left filter by design (withdrawal sits on the field entrant; a drawn court keeps
+  its seats, RB7-O10).
+- **Task 12:** the new sweep first used `describe.skipIf` (forbidden by #1349) and a two-sport sample.
+- **Task 14:** the matrix driver (`playMexicano`) expected Generate to answer 0 at `config.rounds`; mexicano is now
+  open-ended (RB7-M5), so 10 matrix cells read red until the driver drew by `next-round`. `p-map.json` is a byte-pinned
+  record and was not edited.
+- **Task 15:** a second americano table (the league fold over pair entrants) shipped through Tasks 9–11 unseen; the stored
+  table now refolds from `loadAmericanoStandings` at every write. The champion banner crowned one winner of a shared first
+  place and a mexicano mid-session (table stage "done" when every drawn court was decided). `lib/i18n-keys.ts` was stale.
+  The americano SQL predicate read a `core.abandon` with no `expunge` key as an expunge (`is true` port).
+- **V571 was taken** on main while PR A ran (`stream_cron_gate_real_pairings`), and `origin/feat/per-sport-overlay-contract-rebased`
+  claims V572 and V573: PR A is V574, PR B V575, both provisional.
+
+**RB7 rows, proof status after app PR A** (design §12). Proved by this PR, each "proved by `<file>` (PR A)":
+- E1, E2, E3, E5, E6, M5 (door, auto-progress), M6, M7, M8, O3 and E15 (door and Finish): proved by
+  `mexicano-next-round.test.ts`, `stage-actions-mexicano.test.ts`, `stage-rail.test.tsx` (PR A).
+- E7, O4, L3 (both halves), L1 (carry-over), M5 (no cap), O1, O3, O13 (real seam): proved by
+  `americano-standings-db.test.ts` (PR A).
+- E11: proved by `americano-standings.test.ts` and `americano-standings-db.test.ts` (PR A).
+- E12: proved by each sweep's count (PR A).
+- L1–L5, L4a, L8, B5, B7, B10 (table), O1, O3, E15: proved by `americano-standings.test.ts` (PR A).
+- L4a (render), L7, B8: proved by `americano-panel-w7.test.tsx` (PR A).
+- B4, T1 (store; refused at every door): proved by `americano-settings.test.ts`, both files (PR A).
+- O13 (writer): proved by `americano-no-show.test.ts` (PR A).
+- O10, O11: proved by `americano-truth.test.ts` and `withdrawal-americano.test.ts` (PR A).
+- M9 and A9 (americano only; re-proved in PR B): proved by `template-placement-sweep.test.ts` (PR A).
+- R1, R2, R4, S5 (= R3): proved by `pair-format-refusals.test.ts`, `pair-format-rule.test.ts`, `americano-error.test.ts` (PR A).
+- R5, R6 (americano; refusal before the gate at every door): proved by `americano-denied-state.test.ts` (PR A).
+- R8: proved by `tools/matrix/__tests__/applicability.test.ts` (PR A).
+
+Awaiting proof (PR B / W7b), from the plan's "Moved to PR B": E13 (americano below four present players; PR B); O2 and
+T2–T7 (timed rounds, `core.time_called`); B1, B6, B9, A5a (seating and the rotation bar, engine 12.0.0); L6 (mexicano tie
+split by the draw seed); S6 (per-sport panel scoring, D1, `americano-panel.tsx:177`); A9 on the whist generator; the exact
+leave time (`americano_presence`); `roundMinutes` (m9); RB7-R6's ladder case (W7b PR 1); and every RB7 row not listed above
+(the ladder rows are W7b).
 
 ## Findings routed (W1b)
 
