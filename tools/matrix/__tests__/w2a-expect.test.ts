@@ -118,15 +118,21 @@ describe("expect-77.json - every id is a current plan id (R-2)", () => {
     // (the CI verdicts below judge the committed runs by these ids); that one id is set aside the same way, counted, and the plan is shown to
     // hold its cell at another width. Oracle: the id's own cell and atom, never the planner's order.
     const reWidthed = missing.filter((id) => !isRefusedCell(cellOf(id)));
-    expect(missing.length, "ids no current plan holds: 7 on refused cells + 1 re-widthed").toBe(8);
-    expect(reWidthed, "an id on an OFFERED cell that no plan holds: only the re-widthed one").toEqual(["league_ko|boardgame|blitz|R4a@768"]);
+    //
+    // W7a (RB7-R1) refused the team-sport americano/mexicano cells (10 left the grid), and the rotation moved a second time: the layered
+    // league_ko|boardgame|blitz|F1@430 now sits at @320 (the same cell, the same atom). Set aside the same way, counted, and the plan is
+    // shown to hold its cell at the other width.
+    expect(missing.length, "ids no current plan holds: 7 on refused cells + 2 re-widthed").toBe(9);
+    expect(reWidthed, "ids on an OFFERED cell that no plan holds: only the two re-widthed ones").toEqual(["league_ko|boardgame|blitz|F1@430", "league_ko|boardgame|blitz|R4a@768"]);
+    expect(planned.has("league_ko|boardgame|F1@320"), "F1's cell is still planned, at the width the rotation gives it now").toBe(true);
+    expect(planned.has("league_ko|boardgame|F1@430"), "and no longer at the old one").toBe(false);
     expect(planned.has("league_ko|boardgame|R4a@834"), "its cell is still planned, at the width the rotation gives it now").toBe(true);
     expect(planned.has("league_ko|boardgame|R4a@768"), "and no longer at the old one").toBe(false);
     expect(WANT.filter((id) => isRefusedCell(cellOf(id))), "every id on a refused cell is among the missing").toEqual(missing.filter((id) => isRefusedCell(cellOf(id))));
-    expect(WANT.length - missing.length).toBe(69);
+    expect(WANT.length - missing.length).toBe(68);
   });
 
-  it("the id the plan re-widthed is keyed to the width the plan has now (league_ko|boardgame|blitz|F1: @430, not @834), and the other 14 layered ids keep theirs", () => {
+  it("the id the plan re-widthed is keyed to the width the plan has now (league_ko|boardgame|blitz|F1: @430 as recorded, @834 before the rotation first moved it), and the layered ids keep the recorded widths", () => {
     expect(WANT).toContain("league_ko|boardgame|blitz|F1@430");
     expect(WANT).not.toContain("league_ko|boardgame|blitz|F1@834");
     expect(WANT.filter((id) => /@\d+$/.test(id))).toHaveLength(15);
@@ -150,7 +156,7 @@ describe("w2a-local-selection.json - the L1/L2 stripes hold the 77's grid cells 
     };
     const layered = WANT.filter((id) => /@\d+$/.test(id)).map(noVariant).map(atToday);
     expect(layered).toHaveLength(15);
-    expect(layered.filter((k, i) => k !== noVariant(WANT.filter((id) => /@\d+$/.test(id))[i]!)), "only the re-widthed id moved").toHaveLength(1);
+    expect(layered.filter((k, i) => k !== noVariant(WANT.filter((id) => /@\d+$/.test(id))[i]!)), "only the two re-widthed ids moved").toHaveLength(2);
     let placed = 0;
     for (const L of ["L1", "L2"] as const) {
       const plan = order(L);

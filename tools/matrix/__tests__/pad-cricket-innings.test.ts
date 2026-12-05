@@ -252,12 +252,13 @@ describe("cricket two innings a side — the over route (W1d item 16)", () => {
 });
 
 /** The cricket `test` cases the catalogue declares: 24 when W1d wrote this (w1drv-l3), 25 from W2e Task 35, 24 again once W5 T16 (ruling 287)
- *  deleted the row that held one of them. The committed W2e run (EVIDENCE_CASES, never re-baselined) still ran 25 on the catalogue as it
- *  was: its ids are positional (cricket#NNN is a row's slot), so 15 of them still name the same test case on the same row and 10 name a
+ *  deleted the row that held one of them, and 22 now that the server refuses americano and mexicano for a team-only sport (cricket is one,
+ *  RB7-R1): the two `test`-preset cases of those rows left the catalogue. The committed W2e run (EVIDENCE_CASES, never re-baselined) still ran 25 on the catalogue as it
+ *  was: its ids are positional (cricket#NNN is a row's slot), so 12 of them still name the same test case on the same row and 13 name a
  *  case the regenerated catalogue seats elsewhere. The streams are folded for the catalogue's cases - those are what today's planner drives. */
-const TEST_CASES = 24;
+const TEST_CASES = 22;
 const EVIDENCE_CASES = 25;
-const EVIDENCE_STILL_SEATED = 15;
+const EVIDENCE_STILL_SEATED = 12;
 describe("the committed cricket `test` cases (w2e-final CI L3): each event type their streams hold is a route or a named 🚫", () => {
   interface CommittedCase { caseId: string; state: string }
   interface CatalogueCase { id: string; preset: string; overrides: Record<string, unknown> }

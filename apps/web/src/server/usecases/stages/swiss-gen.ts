@@ -34,8 +34,8 @@ import { refuseCutBeyondField } from "./cut-gate";
 import { divisionHasStarted } from "./helpers";
 import { NO_SWISS_RESHAPE, addSwissReshape, reconcileSwissRoundShells } from "./swiss-reconcile";
 
-/** A board whose result is in (W3 T9 reads it too: a late player's "current round" is the one with a board not in it). */
-export const DECIDED: ReadonlySet<string> = new Set(["decided", "finalized", "forfeited"]);
+import { DECIDED } from "./decided-statuses";
+export { DECIDED }; // W3 T9 reads it too: it lives in decided-statuses.ts, a file with no imports
 
 /**
  * W3 T11 (SW-H2, RB3-3; rule X-SW-16): a Swiss's round count against the field paired NOW — rulebook-W3-swiss.md §3.1

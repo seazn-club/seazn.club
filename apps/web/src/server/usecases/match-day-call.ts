@@ -111,23 +111,8 @@ function refuse(code: CallRefusalCode, message: string, details?: Record<string,
   throw new HttpError(409, message, code, details);
 }
 
-/** The two table aliases `liveCallSql` is written over: the `fixture_calls` row and its fixture. Its caller's query must
- *  bind them (`from fixture_calls fc join fixtures g on g.id = fc.fixture_id`), and so must not use either name for any
- *  OTHER row in scope: a clash would silently read as another row (ruling 257's `swissBoardStartedSql` refuses them by
- *  name). Exported so the SQL below and every guard read one spelling. */
-export const LIVE_CALL_ALIASES = { call: "fc", fixture: "g" } as const;
-
-/**
- * The ONE test of whether a call still holds, over `fixture_calls fc` joined to its fixture as `g`: the match is unstarted and
- * still exactly where the call put it, on the called court at the called time (a call writes `fixtures.scheduled_at` and
- * `called_at` from the same instant). A board edit that moves it anywhere else, a later time on the same court included, ends
- * the call. Match Day's read model asks this same question (spec §7, task A2).
- */
-export function liveCallSql(tx: Tx | postgres.Sql) {
-  const fc = tx(LIVE_CALL_ALIASES.call);
-  const g = tx(LIVE_CALL_ALIASES.fixture);
-  return tx`(${g}.status = ${MOVABLE_STATUS} and ${g}.court_id = ${fc}.court_id and ${g}.scheduled_at = ${fc}.called_at)`;
-}
+import { LIVE_CALL_ALIASES, liveCallSql } from "./match-day-live-call-sql";
+export { LIVE_CALL_ALIASES, liveCallSql };
 
 /**
  * True when the division `divisionIdColumn` names is not archived (`divisions.archived_at`) and neither is its competition

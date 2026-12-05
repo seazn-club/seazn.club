@@ -256,7 +256,7 @@ describe("the seam, end to end: the runner's own shard files, folded through the
     expect(merged.cases.every((c) => c.l2 !== undefined)).toBe(true);
   });
 
-  it("--layer L1 --scope grid (the 196 offered cells: 220 less chess americano/mexicano and the 22 standalone stepladder/page playoff cells, refused; another scope and another layer): four shards merge equal per case to the unsharded run, the stripes sized by the rulebook", async () => {
+  it("--layer L1 --scope grid (the 186 offered cells: 220 less chess americano/mexicano, the 22 standalone stepladder/page playoff cells and the 10 team-sport americano/mexicano cells (RB7-R1), refused; another scope and another layer): four shards merge equal per case to the unsharded run, the stripes sized by the rulebook", async () => {
     capture();
     const dir = dirFor();
     const live = (): RunDeps => {
@@ -266,16 +266,17 @@ describe("the seam, end to end: the runner's own shard files, folded through the
     const args = ["--driver", "browser", "--layer", "L1", "--scope", "grid"];
     expect(await runSlice(live(), [...args, "--run-id", "g1whole", "--report-dir", dir])).toBe(0);
     const whole = runIn(dir, "g1whole");
-    expect(whole.cases).toHaveLength(196);
+    expect(whole.cases).toHaveLength(186);
     const { inputs, runs } = await runShards((k) => [...args, "--shard", `${k}/4`], 4, live, "g1");
-    // 196 = 4 x 49 (the 220 cells less the 24 refused: chess americano/mexicano and, W4 T16, the 22 standalone cells): four equal
-    // stripes — written by hand from the plan size, not from stripeSize.
-    expect(runs.map((r) => r.cases.length)).toEqual([49, 49, 49, 49]);
+    // 186 = 47 + 47 + 46 + 46 (the 220 cells less the 34 refused: chess americano/mexicano, W4 T16's 22 standalone cells and the 10
+    // team-sport americano/mexicano cells): the first two stripes take the remainder - written by hand from the plan size, not from stripeSize.
+    expect(runs.map((r) => r.cases.length)).toEqual([47, 47, 46, 46]);
     const { merged } = mergeShards(inputs, "g1-merged");
     expect(merged.scope).toBe("L1 (grid)");
     expect(merged.shards).toBe(4);
     expect(stable(merged)).toEqual(stable(whole));
-    expect(merged.cases.filter((c) => c.planned === true).length).toBeGreaterThan(0);
+    // the planned marker survives the merge: the count is the unsharded run's (0 since the refused cells left the grid plan).
+    expect(merged.cases.filter((c) => c.planned === true).length).toBe(whole.cases.filter((c) => c.planned === true).length);
   }, 120_000);
 
   it("a shard that is missing from the runner's own set refuses the merge by name (the end-to-end hole)", async () => {

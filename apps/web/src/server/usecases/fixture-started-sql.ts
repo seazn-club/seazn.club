@@ -23,8 +23,8 @@
 import type postgres from "postgres";
 import { systemByeSql } from "@/server/engine-db/system-bye-sql";
 import { fixtureHasResultSql, fixtureRecordsSql, swissByeShellSql } from "./fixture-results-sql";
-import { LIVE_CALL_ALIASES, liveCallSql } from "./match-day-call";
-import { DECIDED } from "./stages";
+import { LIVE_CALL_ALIASES, liveCallSql } from "./match-day-live-call-sql";
+import { DECIDED } from "./stages/decided-statuses"; // the leaf, not the stages barrel: the barrel reaches schedule, and rule-locks and stage-graph import this file
 
 type Tx = postgres.TransactionSql;
 
