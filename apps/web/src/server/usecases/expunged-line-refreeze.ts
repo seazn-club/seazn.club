@@ -10,10 +10,11 @@ import "server-only";
 // driven, a badminton league moved to 11-point games while her reinstated lines still played to 21, one stage on two formats.
 // `bumpMovedRules` cannot see these lines: it reads only matches with no frozen cfg.
 //
-// Since fix round 1 a Reinstate also UN-FREEZES the lines its voids leave with nothing recorded (void-lines.ts), so the line it
-// hands back follows the live format until its first event that counts freezes it (append-event.ts `ledgerCountsNothing`), and
-// `bumpMovedRules` sees it. This re-freeze still keeps the snapshot of every line whose expunge STANDS current, and of a line a
-// person voided back on the console (not a Reinstate: no un-freeze), which plays under that snapshot.
+// Since fix rounds 1-2 every void that leaves such a line with nothing recorded UN-FREEZES it in its own append (append-event.ts
+// `unfreezeSnapshot`): a Reinstate's and a person's on the console alike. The line it hands back follows the live format until its
+// first event that counts freezes it, and `bumpMovedRules` sees it. So the only frozen lines this meets are ABANDONED ones - the
+// expunge stands, no tap lands - which the predicate guarantees (`expungedBeforePlaySql`: nothing frozen, or abandoned) and the
+// loop below asserts.
 //
 // WHAT. After a format save's writes, in its transaction (beside `bumpMovedRules`), every line of the save's scope that is
 // expunged-before-play is re-frozen onto what it resolves to NOW — the live resolution, as its first event would have frozen it
@@ -28,8 +29,9 @@ import "server-only";
 //  - a withdrawal's expunge in flight on a line not yet frozen holds `division-config:` SHARED from before it reads the division
 //    to its commit, so it either committed before this save took the lock (this read sees it, and re-freezes it) or waits and
 //    freezes the new rules itself.
-// The one writer left is a person voiding the cascade's expunge on the console at the same instant (one fixture lock, no division
-// lock): the row update below and its append serialise on the fixtures row, and the snapshot this writes stands either way.
+//  - a void of the expunge (the console's, or a pad's) un-freezes the line under `division-config:` EXCLUSIVE (append-event.ts), so
+//    it waits for this save or this save waits for it; either way the save never re-freezes a line a tap can start: the lines it
+//    re-freezes are abandoned, and a playable one is unfrozen (fix round 2, the re-review's race).
 import { canonicalJson } from "@/lib/canonical-json";
 import type { Tx } from "@/lib/db";
 import { hasFrozenCfg, resolveFixtureCfg } from "@/server/engine-db/fixture-cfg";
@@ -44,6 +46,7 @@ export async function refreezeExpungedBeforePlay(tx: Tx, scope: RulesScope): Pro
   const rows = await tx<
     {
       id: string;
+      status: string;
       config_snapshot: unknown;
       rules_override: unknown;
       division_config: unknown;
@@ -53,7 +56,7 @@ export async function refreezeExpungedBeforePlay(tx: Tx, scope: RulesScope): Pro
       stage_config: Record<string, unknown> | null;
     }[]
   >`
-    select f.id, f.config_snapshot, f.rules_override, d.config as division_config, d.sport_key, d.module_version,
+    select f.id, f.status, f.config_snapshot, f.rules_override, d.config as division_config, d.sport_key, d.module_version,
            st.kind as stage_kind, st.config as stage_config
       from fixtures f join divisions d on d.id = f.division_id join stages st on st.id = f.stage_id
      where ${"stageId" in scope ? tx`f.stage_id = ${scope.stageId}` : tx`f.division_id = ${scope.divisionId}`}
@@ -63,8 +66,14 @@ export async function refreezeExpungedBeforePlay(tx: Tx, scope: RulesScope): Pro
   for (const r of rows) {
     // Not this function's line (M-5: a reason, not a skip of something stale): a line with no frozen cfg follows the
     // live format already, and the save's `bumpMovedRules` read it before the save's writes and bumps it if the save moved it -
-    // a line a Reinstate un-froze (void-lines.ts), or one whose division config was a JSON null when its expunge landed.
+    // a line a void of its expunge un-froze (append-event.ts), or one whose division config was a JSON null when its expunge landed.
     if (!hasFrozenCfg(r.config_snapshot)) continue;
+    // Fix round 2: a guard, not a comment. A frozen line this re-freezes must be one no tap can start (its expunge stands): this
+    // save holds no `fixture:` lock, so re-freezing a playable frozen line could move a match a tap is starting under its old
+    // snapshot. The predicate admits no other frozen line; were one ever to arrive, the save is refused loudly, never applied.
+    if (r.status !== "abandoned") {
+      throw new Error(`refreezeExpungedBeforePlay: frozen line ${r.id} is ${r.status}, not abandoned - a playable line is never re-frozen here`);
+    }
     const module_ = resolveModule(r.sport_key, r.module_version);
     const now = resolveFixtureCfg(
       { config_snapshot: null, rules_override: r.rules_override },

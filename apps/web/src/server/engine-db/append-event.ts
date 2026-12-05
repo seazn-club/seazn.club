@@ -18,6 +18,7 @@ import {
   type ScoreSummary,
   type StageKind,
 } from "@seazn/engine/core";
+import { EXPUNGED_BEFORE_PLAY_KINDS } from "@/lib/expunged-before-play-kinds";
 import { LOCKED_FIXTURE_REFUSAL_CODE, LOCKED_FIXTURE_STATUSES } from "@/lib/fixture-status";
 import { LEVEL_RESULT_REASON } from "@/lib/level-result-reason";
 import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
@@ -151,12 +152,12 @@ interface EventRow {
 }
 
 /**
- * Fix round 1 of the league/group withdrawal fix (the review's Reinstate re-lock): a ledger that records nothing yet - empty, or
- * only a withdrawal's expunges (`core.abandon {expunge: true}`) and voids OF those expunges. The second shape is a Reinstate's:
- * it voids the expunges of a line nobody played and un-freezes it (usecases/void-lines.ts), so the line's next event is its first
- * that counts and freezes the live cfg, as the first event of a line with no ledger does. The ledger half of the usecases'
- * `expungedBeforePlaySql` (fixture-started-sql.ts), which engine-db cannot import; only a line with nothing frozen asks it, and
- * only the un-freeze leaves such a line unfrozen with a ledger.
+ * Fix rounds 1-2 of the league/group withdrawal fix (the review's Reinstate re-lock, then its race): a ledger that records
+ * nothing yet - empty, or only a withdrawal's expunges (`core.abandon {expunge: true}`) and voids OF those expunges. The second
+ * shape is a Reinstate's or the console's: a void of the expunge on a line nobody played un-freezes it (`appendEventInTx`,
+ * `unfreezeSnapshot`), so the line's next event is its first that counts and freezes the live cfg, as the first event of a line
+ * with no ledger does. The JS twin of the usecases' `ledgerCountsNothingSql` (fixture-started-sql.ts, the ledger half of
+ * `expungedBeforePlaySql`), which engine-db cannot import; the two are pinned to agree shape by shape in a test.
  */
 export function ledgerCountsNothing(rows: readonly Pick<EventRow, "id" | "type" | "payload" | "voids_event_id">[]): boolean {
   const isExpunge = (r: (typeof rows)[number]) =>
@@ -570,6 +571,27 @@ export async function appendEventInTx(
   // `ledgerCountsNothing` widens "the first event" to the first that counts on a line a Reinstate un-froze (fix round 1): with
   // nothing frozen and a ledger of only expunges and their voids, this event freezes the live cfg too, or the line would play
   // its whole match unfrozen, refolded under every later save.
+  //
+  // Fix round 2 (the re-review's race): the other direction. A plain void (a Reinstate's, the console's, a pad's Undo) that
+  // leaves a FROZEN line of an expunged-before-play kind counting nothing UN-FREEZES it here, under this fixture's lock, in the
+  // same transaction as the void: the line is then an ordinary unstarted match, so its first tap takes `division-config:`
+  // SHARED above and serialises with a format save. Left frozen and playable, the line read as unstarted to the save's lock
+  // check while its tap took no `division-config:` lock, so a start could commit under the old snapshot after the save's
+  // check and the save's re-freeze then moved a STARTED match to the new rules. The un-freeze takes `division-config:`
+  // EXCLUSIVE now, after `fixture:` (the global order: division: -> stage seats -> fixture: -> division-config:) and before
+  // any write, so it waits out a save in flight and a save waits for it. Only a FROZEN line asks: an unfrozen one took the
+  // SHARED lock above and needs no un-freeze, so no transaction ever upgrades SHARED to EXCLUSIVE. Never a Correct (its
+  // replacement counts).
+  const stageKindNow = stage?.kind ?? null;
+  const unfreezeSnapshot =
+    input.type === "core.void" &&
+    correctionVoid === null &&
+    hasFrozenCfg(fixture.config_snapshot) &&
+    stageKindNow !== null &&
+    EXPUNGED_BEFORE_PLAY_KINDS.includes(stageKindNow) &&
+    ledgerCountsNothing([...priorRows, { id: candidate.id, type: candidate.type, payload: candidate.payload, voids_event_id: candidate.voids ?? null }]);
+  if (unfreezeSnapshot) await tx`select pg_advisory_xact_lock(hashtext(${"division-config:" + fixture.division_id}))`;
+  // The two never meet: the un-freeze asks a frozen line, the freeze an unfrozen one.
   const freezeSnapshot =
     !hasFrozenCfg(fixture.config_snapshot) && (lastSeq === 0 || ledgerCountsNothing(priorRows)) && frozenCfg != null;
   // W4a (#425) §3.3 — the strict-on-write seam. A refusal computed from cfg
@@ -790,6 +812,15 @@ export async function appendEventInTx(
       set config_snapshot = ${tx.json(frozenCfg as never)}, config_snapshot_at = now()
       where id = ${fixtureId}
     `;
+  }
+  // Fix round 2: the un-freeze decided above (and its lock taken there). The version moves by one: the format the line plays
+  // now comes from the division, not its snapshot, so a pad loaded before is refused on its first tap and reloads, never
+  // folding one format while the line freezes another; the answer carries the version that stands.
+  if (unfreezeSnapshot) {
+    const [row] = await tx<{ rules_version: number }[]>`
+      update fixtures set config_snapshot = null, config_snapshot_at = null, rules_version = rules_version + 1
+       where id = ${fixtureId} returning rules_version`;
+    fixture.rules_version = row!.rules_version;
   }
 
   // R55: a Correct's void first, in its own slot. It carries no idempotency key: the replacement holds the request's

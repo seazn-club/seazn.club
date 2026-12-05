@@ -22,10 +22,10 @@ import { foldFixture } from "./fold";
  * (usecases/expunged-line-refreeze.ts), a division or stage format save re-freezing the lines a withdrawal expunged before
  * anyone played them. It holds `division:` and `division-config:` EXCLUSIVE, and a `fixture:` lock taken after them would break
  * the order every append keeps (division: → stage seats → fixture: → division-config:): a first tap holding its `fixture:` lock
- * and waiting on `division-config:` SHARED would deadlock the save. It needs none against the cascade and a Reinstate, which
- * write those lines under `division:` (held by the save), and a line a Reinstate voided back is un-frozen (void-lines.ts), so
- * it is not re-frozen here. The one writer left is the console: a person voiding the expunge, or tapping a line they voided
- * back, at that instant - the residual that module's header accepts (review M-2).
+ * and waiting on `division-config:` SHARED would deadlock the save. It needs none: the lines it re-freezes are ABANDONED (the
+ * expunge stands, so no tap starts one; it asserts so), the cascade and a Reinstate write them under `division:` (held by the
+ * save), and a void of the expunge un-freezes its line under `division-config:` EXCLUSIVE in its own append (append-event.ts),
+ * so it serialises with the save (fix round 2).
  *
  * What it writes, in this order, all on `tx`:
  *  1. `config_snapshot` = `cfg` (and its stamp), `rules_version + 1`.
