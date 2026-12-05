@@ -17,6 +17,7 @@ import { ruleRefusalSentence } from "@/lib/rule-errors";
 import { divisionKindRefusalText } from "@/lib/entrant-kind-refusal";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatRefusalKey } from "@/lib/pair-format-rule";
+import { PAIR_ROUND_SHARE_REFUSED, americanoErrorText } from "@/lib/americano-error";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
@@ -54,6 +55,8 @@ export const LOCALIZED_CONFIG_ISSUES: ReadonlyMap<string, MessageKey> = new Map<
   // W2e T33a (cricket): the schema's two over-count refusals - schema messages, not write-door ones, so they ride the same issues.
   [MAX_OVERS_PER_BOWLER_EXCEEDS_INNINGS, "rules.err.maxOversPerBowlerExceedsInnings"],
   [MIN_OVERS_FOR_RESULT_EXCEEDS_INNINGS, "rules.err.minOversForResultExceedsInnings"],
+  // W7a Task 10 (RB7-R4; Task 9 m2): an americano/mexicano stage's OWN `abandonPolicy: share`, refused at save (`refusePairRoundShare`).
+  [PAIR_ROUND_SHARE_REFUSED, "rules.err.pairRoundShare"],
 ]);
 
 /** A sentence as a whole-message matcher: literal text, each `{name}` slot a named run of digits. */
@@ -94,6 +97,11 @@ export function settingsSaveErrorText(err: unknown, msg: Msg, fallback: string):
   // said off its CODE and what the division takes (`extra.takes`), at every surface that saves a division or its rules.
   const pairFormat = pairFormatRefusalText(err, msg);
   if (pairFormat !== null) return pairFormat;
+  // W7a Task 10 (RB7-R4; Task 3 m-deferral, F5): every other americano/mexicano refusal a save can meet - chess's individual-only rule
+  // (CHESS_INDIVIDUAL_ONLY, now said at every save surface, not only the strip's own branch), the session settings' lock and the timed
+  // round format not yet offered (AMERICANO_SETTINGS_LOCKED, AMERICANO_TIMED_NOT_YET, STAGE_NOT_AMERICANO) - off its code, by the one map.
+  const americano = americanoErrorText(err, msg);
+  if (americano !== null) return americano;
   // W2c Task 19: a rule-lock refusal (a walkover that no longer fits the format, a locked stage or match...) is said in the
   // reader's language off its CODE and facts, never as the server's English message.
   if (err instanceof Error) {

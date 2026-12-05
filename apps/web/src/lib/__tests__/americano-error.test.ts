@@ -1,0 +1,155 @@
+// W7a app PR A Task 10 (RB7-R4; pre-flight F5): every americano/mexicano refusal reaches the organiser in their own language, off its code -
+// never the server's English sentence. The expected KEY for each code is typed here by hand (the copy the screen must say), and each
+// locale's sentence is read from that locale's own `ui.json`, so a code mapped to the wrong key, or a key missing from a locale, is red.
+import { describe, expect, it } from "vitest";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
+import { LOCALES, type Dict, type Locale } from "@/lib/i18n-constants";
+import { lookup, t } from "@/lib/i18n-runtime";
+import type { MessageKey } from "@/lib/messages";
+import { AMERICANO_ERROR_CODES, americanoErrorMessage, americanoErrorText, type AmericanoErrorCode } from "@/lib/americano-error";
+
+const DICTS: Record<Locale, Dict> = { en, es, fr, nl } as Record<Locale, Dict>;
+const SERVER = "SERVER ENGLISH SENTENCE that must never reach the organiser";
+const msgIn = (locale: Locale) => (key: MessageKey, vars?: Record<string, string | number>) => t(DICTS[locale], key, vars);
+
+/** One refusal as it arrives off the wire, and the dictionary key (and facts) the organiser must read for it. */
+interface Case {
+  readonly code: string;
+  readonly extra: Record<string, unknown>;
+  readonly key: string;
+  readonly vars?: Record<string, string | number>;
+}
+
+/** Each listed code, with the facts its server door sends (typed from the doors, not from this module). */
+const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
+  MEXICANO_ROUND_OPEN: { code: "MEXICANO_ROUND_OPEN", extra: { round: 3, courts: [2] }, key: "americano.err.MEXICANO_ROUND_OPEN.one", vars: { round: 3, courts: "2" } },
+  STAGE_NOT_MEXICANO: { code: "STAGE_NOT_MEXICANO", extra: { stage_id: "s", kind: "americano" }, key: "americano.err.STAGE_NOT_MEXICANO" },
+  AMERICANO_ADHOC_REFUSED: { code: "AMERICANO_ADHOC_REFUSED", extra: { mode: "mexicano" }, key: "americano.err.AMERICANO_ADHOC_REFUSED.mexicano" },
+  AMERICANO_SETTINGS_LOCKED: { code: "AMERICANO_SETTINGS_LOCKED", extra: { stageId: "s" }, key: "americano.err.AMERICANO_SETTINGS_LOCKED" },
+  AMERICANO_TIMED_NOT_YET: { code: "AMERICANO_TIMED_NOT_YET", extra: {}, key: "americano.err.AMERICANO_TIMED_NOT_YET" },
+  STAGE_NOT_AMERICANO: { code: "STAGE_NOT_AMERICANO", extra: { stageId: "s", kind: "league" }, key: "americano.err.STAGE_NOT_AMERICANO" },
+  NO_SHOW_NOT_AMERICANO: { code: "NO_SHOW_NOT_AMERICANO", extra: { fixtureId: "f", kind: "league" }, key: "americano.err.NO_SHOW_NOT_AMERICANO" },
+  NO_SHOW_ALREADY_SETTLED: { code: "NO_SHOW_ALREADY_SETTLED", extra: { fixtureId: "f", status: "decided" }, key: "americano.err.NO_SHOW_ALREADY_SETTLED" },
+  NO_SHOW_PERSON_NOT_SEATED: { code: "NO_SHOW_PERSON_NOT_SEATED", extra: { fixtureId: "f", notSeated: ["p"] }, key: "americano.err.NO_SHOW_PERSON_NOT_SEATED" },
+  NO_SHOW_WITHDRAWAL_RUNNING: { code: "NO_SHOW_WITHDRAWAL_RUNNING", extra: { divisionId: "d" }, key: "americano.err.NO_SHOW_WITHDRAWAL_RUNNING" },
+  // F5: Task 3's keys, never a second set.
+  PAIR_FORMAT_NEEDS_INDIVIDUALS: { code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", extra: { takes: "teams" }, key: "divset.err.pairFormatNeedsIndividuals.teams" },
+  PAIR_FORMAT_NEEDS_SCORE: { code: "PAIR_FORMAT_NEEDS_SCORE", extra: {}, key: "divset.err.pairFormatNeedsScore" },
+  CHESS_INDIVIDUAL_ONLY: { code: "CHESS_INDIVIDUAL_ONLY", extra: {}, key: "divset.err.chessIndividualOnly" },
+  AMERICANO_TEAM_ENTRANT: { code: "AMERICANO_TEAM_ENTRANT", extra: { entrant_ids: ["e"] }, key: "americano.err.AMERICANO_TEAM_ENTRANT" },
+  MERGE_SEATED_TOGETHER: { code: "MERGE_SEATED_TOGETHER", extra: { stage_id: "s", round: 2 }, key: "americano.err.MERGE_SEATED_TOGETHER.named", vars: { round: 2 } },
+};
+
+/** The other shapes each sentence takes: the STAGE_NOT_READY reasons, the facts the copy branches on, and a payload with nothing to name. */
+const SHAPES: readonly Case[] = [
+  { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players", players: 3 }, key: "americano.err.tooFewPlayers", vars: { players: 3 } },
+  { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players", players: 0 }, key: "americano.err.noPlayers" },
+  { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players" }, key: "americano.err.tooFewPlayersUnnamed" },
+  { code: "STAGE_NOT_READY", extra: { reason: "americano_no_courts" }, key: "americano.err.noCourts" },
+  { code: "MEXICANO_ROUND_OPEN", extra: { round: 4, courts: [1, 3] }, key: "americano.err.MEXICANO_ROUND_OPEN.many", vars: { round: 4, courts: "1, 3" } },
+  { code: "MEXICANO_ROUND_OPEN", extra: { round: 4, courts: ["2"] }, key: "americano.err.MEXICANO_ROUND_OPEN.unnamed" },
+  { code: "MEXICANO_ROUND_OPEN", extra: {}, key: "americano.err.MEXICANO_ROUND_OPEN.unnamed" },
+  { code: "AMERICANO_ADHOC_REFUSED", extra: { mode: "americano" }, key: "americano.err.AMERICANO_ADHOC_REFUSED.americano" },
+  { code: "MERGE_SEATED_TOGETHER", extra: {}, key: "americano.err.MERGE_SEATED_TOGETHER.unnamed" },
+  { code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", extra: { takes: "pairs" }, key: "divset.err.pairFormatNeedsIndividuals.pairs" },
+];
+
+/** A refusal as the client holds it (`ApiV1Error`'s shape: an Error carrying `code` and `extra`). */
+const wire = (c: Case): Error => Object.assign(new Error(SERVER), { code: c.code, extra: c.extra });
+
+describe("RB7-R4 americanoErrorMessage localises every code in four locales and never echoes the server's English", () => {
+  it("RB7-R4 americanoErrorMessage localises every code in four locales and never echoes the server's English", () => {
+    const listed = Object.keys(CODED).sort();
+    expect([...AMERICANO_ERROR_CODES].sort(), "the table covers exactly the listed codes").toEqual(listed);
+    let checked = 0;
+    for (const c of [...Object.values(CODED), ...SHAPES]) {
+      const en = americanoErrorMessage(wire(c), msgIn("en"), "divset.failed");
+      for (const locale of LOCALES) {
+        const at = `${c.code} ${JSON.stringify(c.extra)} in ${locale}`;
+        expect(typeof lookup(DICTS[locale], c.key), `${at}: ${c.key} is missing from ${locale}/ui.json`).toBe("string");
+        const out = americanoErrorMessage(wire(c), msgIn(locale), "divset.failed");
+        expect(out, at).toBe(t(DICTS[locale], c.key, c.vars));
+        expect(out, `${at}: echoed the server`).not.toContain(SERVER);
+        expect(out, `${at}: a placeholder left unfilled`).not.toMatch(/\{\w+\}/);
+        expect(out, `${at}: the fallback, not the refusal`).not.toBe(t(DICTS[locale], "divset.failed"));
+        if (locale !== "en") expect(out, `${at}: untranslated (the English sentence)`).not.toBe(en);
+        checked++;
+      }
+    }
+    // 15 codes + 10 shapes, × 4 locales.
+    expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
+    expect(checked).toBe(100);
+  });
+
+  it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {
+    const m = msgIn("nl");
+    const open = (courts: number[]) => americanoErrorText(wire({ code: "MEXICANO_ROUND_OPEN", extra: { round: 2, courts }, key: "" }), m)!;
+    expect(open([2])).toContain("2");
+    expect(open([1, 2])).toContain("1, 2");
+    const players = (n: number) => americanoErrorText(wire({ code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players", players: n }, key: "" }), m)!;
+    expect(players(3)).toContain("3");
+    expect(players(2)).not.toBe(players(3));
+  });
+
+  it("RB7-R4 another code, or another STAGE_NOT_READY reason, is not this module's: null, and the caller's fallback", () => {
+    let checked = 0;
+    for (const c of [
+      { code: "SWISS_ADHOC_REFUSED", extra: {} },
+      { code: "STAGE_NOT_READY", extra: { reason: "group_too_few_entrants" } },
+      { code: "STAGE_NOT_READY", extra: {} },
+      { code: undefined, extra: {} },
+    ]) {
+      const err = Object.assign(new Error(SERVER), c);
+      expect(americanoErrorText(err, msgIn("fr")), JSON.stringify(c)).toBeNull();
+      expect(americanoErrorMessage(err, msgIn("fr"), "divset.failed")).toBe(t(DICTS.fr, "divset.failed"));
+      checked++;
+    }
+    expect(americanoErrorText(null, msgIn("en"))).toBeNull();
+    expect(americanoErrorText("MEXICANO_ROUND_OPEN", msgIn("en"))).toBeNull();
+    expect(checked).toBe(4);
+  });
+});
+
+// R4 at each SCREEN that raises a code (task dispatch: "each must reach the organiser as a localised sentence on the screen that triggers
+// it"): the screen's own error reader, driven with the wire error the client holds (`ApiV1Error`), in four locales.
+describe("RB7-R4 each screen's reader says its americano refusal in the reader's language", () => {
+  it("RB7-R4 the stage card, the settings forms, the rules editor, the merge dialog and the pad each localise their codes", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    const { classifyActError } = await import("@/components/v2/stages-panel");
+    const { mergeErrorText } = await import("@/components/v2/duplicates-panel");
+    const { settingsSaveErrorText, rulesWriteErrorText } = await import("@/lib/config-issue-copy");
+    const { scoringErrorText } = await import("@/lib/scoring-vocab");
+    const { PAIR_ROUND_SHARE_REFUSED } = await import("@/lib/americano-error");
+    const api = (code: string, extra: Record<string, unknown>, status = 422) => new ApiV1Error(SERVER, status, code, extra);
+    const screens: readonly { name: string; key: string; vars?: Record<string, string | number>; say: (m: ReturnType<typeof msgIn>, l: Locale) => string }[] = [
+      // Generate / Draw next round on the stage card (Task 11 wires the door's button to the same classifier).
+      { name: "stage card: too few players", key: "americano.err.tooFewPlayers", vars: { players: 3 }, say: (m, l) => classifyActError(api("STAGE_NOT_READY", { reason: "americano_too_few_players", players: 3 }), m, l).text },
+      { name: "stage card: round open", key: "americano.err.MEXICANO_ROUND_OPEN.one", vars: { round: 1, courts: "2" }, say: (m, l) => classifyActError(api("MEXICANO_ROUND_OPEN", { stage_id: "s", round: 1, courts: [2] }, 409), m, l).text },
+      { name: "stage card: team entrant", key: "americano.err.AMERICANO_TEAM_ENTRANT", say: (m, l) => classifyActError(api("AMERICANO_TEAM_ENTRANT", { entrant_ids: ["e"] }), m, l).text },
+      // The settings forms (the session settings' PATCH, the builder and the Format dialog's saves).
+      { name: "settings: locked", key: "americano.err.AMERICANO_SETTINGS_LOCKED", say: (m) => settingsSaveErrorText(api("AMERICANO_SETTINGS_LOCKED", { stageId: "s" }, 409), m, "fallback") },
+      { name: "settings: timed", key: "americano.err.AMERICANO_TIMED_NOT_YET", say: (m) => settingsSaveErrorText(api("AMERICANO_TIMED_NOT_YET", {}), m, "fallback") },
+      { name: "settings: chess (F5, Task 3 deferral)", key: "divset.err.chessIndividualOnly", say: (m) => settingsSaveErrorText(api("CHESS_INDIVIDUAL_ONLY", {}), m, "fallback") },
+      // The stage rules editor: a stage's own share, refused at save (CONFIG_INVALID on the field).
+      { name: "rules editor: share", key: "rules.err.pairRoundShare", say: (m) => rulesWriteErrorText(api("CONFIG_INVALID", { issues: [{ path: ["abandonPolicy"], message: PAIR_ROUND_SHARE_REFUSED }] }), m) },
+      // The duplicates/merge dialog.
+      { name: "merge dialog", key: "americano.err.MERGE_SEATED_TOGETHER.named", vars: { round: 2 }, say: (m) => mergeErrorText(api("MERGE_SEATED_TOGETHER", { stage_id: "s", round: 2 }), "merge", m) },
+      // The pad / console: a settle on an americano abandon.
+      { name: "pad: settle", key: "engineErrorReason.SETTLE_NOT_APPLICABLE.pair_round_abandon", say: (m, l) => scoringErrorText("SETTLE_NOT_APPLICABLE", SERVER, m, "schedule.error.failed", { reason: "pair_round_abandon" }, l) },
+    ];
+    let checked = 0;
+    for (const s of screens)
+      for (const locale of LOCALES) {
+        const out = s.say(msgIn(locale), locale);
+        expect(out, `${s.name} in ${locale}`).toBe(t(DICTS[locale], s.key, s.vars));
+        expect(out, `${s.name} in ${locale}: echoed the server`).not.toContain(SERVER);
+        if (locale !== "en") expect(out, `${s.name} in ${locale}: untranslated`).not.toBe(t(DICTS.en, s.key, s.vars));
+        checked++;
+      }
+    expect(checked).toBe(screens.length * 4);
+    expect(checked).toBe(36);
+  });
+});

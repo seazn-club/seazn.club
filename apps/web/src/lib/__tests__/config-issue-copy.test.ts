@@ -21,6 +21,7 @@ import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 import { LOCALIZED_CONFIG_ISSUES, configIssueText, configIssuesOf, rulesWriteErrorText, settingsSaveErrorText } from "../config-issue-copy";
+import { PAIR_ROUND_SHARE_REFUSED } from "@/lib/americano-error";
 
 const invalid = (issues: unknown) => new ApiV1Error("invalid carrom config", 422, "CONFIG_INVALID", { issues });
 
@@ -40,7 +41,8 @@ describe("configIssuesOf", () => {
 // W2e Task 13 (VB-CF-1, TT-CF-1, TN-CF-1): the write-door refusals of ruling 31 and RB2A-13 join the share-on-abandon ones.
 // W2e T33a adds cricket's two over-count refusals (schema messages, localized the same way).
 const CRICKET_OVERS = [MAX_OVERS_PER_BOWLER_EXCEEDS_INNINGS, MIN_OVERS_FOR_RESULT_EXCEEDS_INNINGS];
-const OWNED = [SHARE_NEEDS_DRAWN_GAME, SHARE_NEEDS_DRAWS, SET_TARGET_BELOW_FLOOR, BO1_MATCH_TIEBREAK, ...CRICKET_OVERS];
+// W7a Task 10 (RB7-R4; Task 9 m2): an americano/mexicano stage's own `abandonPolicy: share`, refused at save - an app sentence, not the engine's.
+const OWNED = [SHARE_NEEDS_DRAWN_GAME, SHARE_NEEDS_DRAWS, SET_TARGET_BELOW_FLOOR, BO1_MATCH_TIEBREAK, ...CRICKET_OVERS, PAIR_ROUND_SHARE_REFUSED];
 
 describe("the config refusals this app owns are localized in all four locales (not the English wire text)", () => {
   it("every sentence this app owns maps to a key present in en/es/fr/nl, non-empty, and translated", () => {

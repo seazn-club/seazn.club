@@ -1362,6 +1362,8 @@ export const ENGINE_ERROR_REASON_KEY: Partial<Record<EngineErrorCode, Readonly<R
   // W2a ruling D-R8: a settle or a decider naming a withdrawn winner — the code's own copy says "isn't level".
   SETTLE_NOT_APPLICABLE: {
     [SETTLE_REFUSAL_REASON.withdrawn]: "engineErrorReason.SETTLE_NOT_APPLICABLE.withdrawn",
+    // W7a Task 10 (RB7-R4; Task 9 G1): an americano/mexicano abandon is terminal with four credits - its settle is refused by name.
+    [SETTLE_REFUSAL_REASON.pairRoundAbandon]: "engineErrorReason.SETTLE_NOT_APPLICABLE.pair_round_abandon",
   },
   // S2-4 Task 2: the scoring door's division gate — every other WRONG_PHASE keeps the code's own copy.
   WRONG_PHASE: {

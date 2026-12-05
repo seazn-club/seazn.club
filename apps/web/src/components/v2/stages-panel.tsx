@@ -70,6 +70,7 @@ import { seedingErrorMessage } from "@/lib/seeding-error";
 import { scoringErrorText } from "@/lib/scoring-vocab";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";
+import { americanoErrorText } from "@/lib/americano-error";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import { DEFAULT_MATCH_MINUTES, isUnscheduledFixture } from "@/lib/division-phase";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
@@ -3056,6 +3057,12 @@ export function classifyActError(
   if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) {
     return { tone: "warning", text: undoRefusalText(err.code, err.extra, msg, locale), refresh: true };
   }
+  // W7a Task 10 (RB7-R4, E1-E3, E5, E6, M6-M8): an americano/mexicano refusal a stage action meets - Generate or Draw next round with too
+  // few players or no court, a court of the round still open, the door on a stage that is not a mexicano, a team entrant, a pair format
+  // the division cannot play - in the reader's language off its code (lib/americano-error.ts), never the server's English. Amber: the
+  // stage stands; the sentence says what to do. A refresh for the open round: the board that offered the press may be stale.
+  const americano = err instanceof ApiV1Error ? americanoErrorText(err, msg) : null;
+  if (americano !== null) return { tone: "warning", text: americano, refresh: err instanceof ApiV1Error && err.code === "MEXICANO_ROUND_OPEN" };
   const precondition = generatePreconditionMessage(err, msg, stageName, matchName);
   if (precondition) return { tone: "warning", text: precondition, refresh: false };
   // F3 ultrareview finding 10 — was `err.message` verbatim, i.e. raw English

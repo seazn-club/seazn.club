@@ -24,6 +24,7 @@ import { HttpError } from "@/lib/errors";
 import { RULE_ERROR_STATUS, notSettableReasonEn, ruleErrorMessage } from "@/lib/rule-errors";
 import { divisionOnlyStageKeys } from "@/lib/online-time-control";
 import { isPairRoundStageKind } from "@/lib/pair-round-settle";
+import { PAIR_ROUND_SHARE_REFUSED } from "@/lib/americano-error";
 
 /**
  * The allowlist, over the keys AS SENT (null-valued ones included): checked BEFORE any null strip, because the other
@@ -69,9 +70,8 @@ export function refuseUnsettableKeys(
  *  pair round (`liveStageCfg`, lib/stage-decider-off.ts). Asked by the create door (`stage-defaults.ts`) and the rules PUT. */
 export function refusePairRoundShare(kind: string, sentRules: Record<string, unknown>): void {
   if (!isPairRoundStageKind(kind) || sentRules.abandonPolicy !== "share") return;
-  throw new EngineError("CONFIG_INVALID", "an americano or mexicano abandon credits each of the four players, so it cannot be shared", {
-    issues: [{ path: ["abandonPolicy"], message: "an americano or mexicano abandon credits each of the four players, so it cannot be shared" }],
-  });
+  // The sentence is one constant (lib/americano-error.ts), which the settings forms match to their own copy in four locales (W7a Task 10).
+  throw new EngineError("CONFIG_INVALID", PAIR_ROUND_SHARE_REFUSED, { issues: [{ path: ["abandonPolicy"], message: PAIR_ROUND_SHARE_REFUSED }] });
 }
 
 /** D1's half of the allowlist, on its own for a division save that keeps the variant (the full re-ask is the variant's,

@@ -21,6 +21,7 @@ import { roundOrderDetailText } from "@/components/v2/board/conflict-detail-form
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
+import { americanoErrorText } from "@/lib/americano-error";
 
 // ---------------------------------------------------------------------------
 // Wire shapes. These mirror `person-duplicates.ts` / `person-merge.ts` rather
@@ -156,11 +157,14 @@ const errorText = (err: unknown, fallback: string): string =>
 export function mergeErrorText(
   err: unknown,
   action: "merge" | "unmerge",
-  msg: (key: MessageKey) => string,
+  msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
 ): string {
   if (err instanceof ApiV1Error && err.code === "MERGE_ROSTER_CHANGED") {
     return msg(action === "merge" ? "persons.dupes.rosterChanged.merge" : "persons.dupes.rosterChanged.unmerge");
   }
+  // W7a Task 10 (RB7-R4; Task 9): two persons seated in one round of an americano or mexicano are two people - MERGE_SEATED_TOGETHER, said
+  // in the reader's language with the round (lib/americano-error.ts), never the server's English.
+  if (err instanceof ApiV1Error && err.code === "MERGE_SEATED_TOGETHER") return americanoErrorText(err, msg) ?? msg("persons.dupes.error");
   return errorText(err, msg("persons.dupes.error"));
 }
 
