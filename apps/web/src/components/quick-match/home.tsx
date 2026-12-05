@@ -33,6 +33,7 @@
 // it moves above the table (§12), the table is the final league table, and Add a match is gone (§6, D3).
 import type { CSSProperties, ReactNode } from "react";
 import { Check, RotateCw, Trophy } from "lucide-react";
+import Link from "next/link";
 import { isLevelTable, pointsText, rankText } from "@seazn/engine/competition";
 import type { EntrantKind } from "@seazn/engine/sport";
 import type { Locale } from "@/lib/i18n-constants";
@@ -977,14 +978,29 @@ export function QuickMatchHomeView({
 // Plain functions, not components: the page's element tree then holds what they render (the score page's `scanColumn`
 // convention), so the server render and its test both see it.
 
-/** The quick match pages' header bar: the wordmark and "Quick match". Exported for the save page (plan 3 Task 5). */
+/** The quick match pages' header bar: the wordmark, a link to the Seazn Club home (owner 2026-12-05), and "Quick match".
+ *  Exported for the save page (plan 3 Task 5); the dead screen draws it too.
+ *
+ *  The wordmark is 32px high (`h-8`; its `width`/`height` attributes keep the 800x280 PNG's ratio, so the box is reserved
+ *  before the file arrives). The link is `/`, the marketing home that proxy.ts serves in the viewer's own language, and it
+ *  is not prefetched: it sits on every page of this tree and few of the guests who see it follow it. The anchor, not the
+ *  bar, carries the 44px tap floor (`min-h-11`) and the focus ring (cream on night, as every other link here), so the
+ *  bar's own padding drops from 12px to 8px a side and the anchor's 44px sets the bar's height (60px, from 48). Its name is
+ *  the image's alt, a brand and so the same in all four languages. The row and the title are `min-w-0`, so a long title
+ *  truncates and never widens the page. */
 export function gantry(t: QuickMatchCopy["t"]): ReactNode {
   return (
     <header className="border-b border-[#2a1c5c] bg-night-2">
-      <div className="mx-auto flex w-full max-w-5xl min-w-0 items-center gap-3 px-4 py-3">
-        {/* eslint-disable-next-line @next/next/no-img-element -- the static wordmark, as the pad's own header paints it */}
-        <img src="/logo-wide-night.png" alt="Seazn Club" width={96} height={24} className="h-6 w-auto flex-none" />
-        <span className="app-display truncate text-sm font-semibold tracking-[0.08em] text-[#b7aede]">
+      <div className="mx-auto flex w-full max-w-5xl min-w-0 items-center gap-3 px-4 py-2">
+        <Link
+          href="/"
+          prefetch={false}
+          className="inline-flex min-h-11 flex-none items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- the static wordmark, as the pad's own header paints it */}
+          <img src="/logo-wide-night.png" alt="Seazn Club" width={91} height={32} className="h-8 w-auto flex-none" />
+        </Link>
+        <span className="app-display min-w-0 truncate text-sm font-semibold tracking-[0.08em] text-[#b7aede]">
           {t("quickMatch.home.title")}
         </span>
       </div>
