@@ -68,7 +68,7 @@ const SHA256: Record<string, string> = {
   "capture-start.v1.json": "b10e8903adea5eb151a88115f47197b0fb69faa0f02a3051893985fd93305719",
   // G10 (2026-12-03): wording only. `label` and the `no_match` prose follow O10 as amended 2026-12-01 (in play first, else next called,
   // else none); no field, enum or shape moved. Capture re-vendors the file.
-  "capture-scoring-link.v1.json": "e81025980b356cb21f0d68e21b22c85097a4231a1147697eec64c1c7f4755a68",
+  "capture-scoring-link.v1.json": "a7eed0e897749383dfc84b053c7b826bd002d4aadabbdc4ed7596c3273c153d8",
   // Stage A (plan Task 9): - `overlayUrl` (the phone's score-page address, a credential, is never a record key).
   // Final review M9 (same bump, Stage A): + $defs.secretS6, an unmasked key= query value, in secretShaped and the prose.
   "capture-record.v1.json": "aefad4064090a62ffd0948a1ad9bead8679566dfcc680afbac8d9809c62607ee",
