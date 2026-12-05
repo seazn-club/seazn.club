@@ -98,7 +98,7 @@ import type { TableColumnT, TableViewT } from "@/server/public-site/competition-
 import { StandingsPopover } from "./standings-popover";
 import { StandingsRowMarkers } from "./standings-row-markers";
 import { QualCutRow, QualLegend, QualMarker, QualPopoverBody, TieNoteText } from "./qualification-bits";
-import { TableFootnotes } from "./table-footnotes";
+import { AmericanoTieLine, TableFootnotes } from "./table-footnotes";
 
 export interface StandingsTableViewProps {
   view: TableViewT;
@@ -382,13 +382,14 @@ export function StandingsTableView({
   const shownCount = view.columns.filter(shown).length;
   const cutFolds = view.columns.filter((c) => !shown(c)).map((c) => foldCls(c).trim());
 
-  const rankChip = (rank: number | null) => (
+  // W7a T15 round 2 (N2): an americano/mexicano place another row shares prints "2=" (`sharedPlace`), as the panel does.
+  const rankChip = (rank: number | null, shared?: true) => (
     <span
       className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-0.5 font-display text-[12px] font-bold ${
         rank !== null && MEDAL[rank] ? MEDAL[rank] : "text-ink-muted"
       }`}
     >
-      {rank ?? (
+      {rank !== null && shared ? `${rank}=` : rank ?? (
         // W2d T17 (X-TB-6): a level table's row has no place — the builder sends no rank.
         <>
           <span aria-hidden="true">–</span>
@@ -511,7 +512,7 @@ export function StandingsTableView({
                     <span aria-hidden>#</span>
                   </th>
                   <th scope="col" className="py-2 pr-2 text-left font-semibold">
-                    {t(dict, "table.team")}
+                    {view.nameHeader ?? t(dict, "table.team")}
                   </th>
                   {view.columns.map((c, i) => (
                     <th
@@ -578,7 +579,7 @@ export function StandingsTableView({
                           className="-my-2.5 flex items-center gap-px py-2.5"
                           trigger={
                             <>
-                              {rankChip(r.rank)}
+                              {rankChip(r.rank, r.sharedPlace)}
                               <QualMarker status={r.qual.status} />
                             </>
                           }
@@ -591,7 +592,7 @@ export function StandingsTableView({
                           className="-my-2.5 flex items-center gap-px py-2.5"
                           trigger={
                             <>
-                              {rankChip(r.rank)}
+                              {rankChip(r.rank, r.sharedPlace)}
                               <span aria-hidden className="shrink-0 text-[10px] leading-none text-accent">
                                 *
                               </span>
@@ -601,7 +602,7 @@ export function StandingsTableView({
                           <TieNoteText text={r.tieBreakText} />
                         </StandingsPopover>
                       ) : (
-                        <span className="flex items-center gap-px">{rankChip(r.rank)}</span>
+                        <span className="flex items-center gap-px">{rankChip(r.rank, r.sharedPlace)}</span>
                       )}
                     </td>
                     {/* The name IS the row's header: without `scope="row"` a
@@ -710,10 +711,12 @@ export function StandingsTableView({
           {/* W5 T8 (RB5-W7; R24 pick 11 A): under the legend, who left and which rule applied — the full table only, as the
               legend. ONE child slot for both: a further sibling here would renumber every `useId` above it (the no-cut golden). */}
           {preview === undefined &&
-          (view.qualification || (view.withdrawalNotes ?? []).length > 0 || (view.adjustmentNotes ?? []).length > 0) ? (
+          (view.qualification || (view.withdrawalNotes ?? []).length > 0 || (view.adjustmentNotes ?? []).length > 0 || view.tieLine !== undefined) ? (
             <>
               {view.qualification ? <QualLegend legend={view.qualification.legend} /> : null}
               <TableFootnotes withdrawals={view.withdrawalNotes ?? []} adjustments={view.adjustmentNotes ?? []} />
+              {/* W7a T15 round 2 (N2): an americano/mexicano table's ranking line - inside this one slot (no new sibling). */}
+              {view.tieLine !== undefined ? <AmericanoTieLine text={view.tieLine} testid={`${testid}-tie-line`} /> : null}
             </>
           ) : null}
 

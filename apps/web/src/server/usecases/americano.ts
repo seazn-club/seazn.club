@@ -7,7 +7,7 @@ import "server-only";
 // carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoSeatedDrawInput`, read by
 // stages/generators.ts) — so the table, the next stage and the next round can never count different results.
 import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-settings";
-import { ABSENCE_READ_STATUSES, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
+import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -278,7 +278,7 @@ export async function americanoStoredTable(tx: Tx, stageId: string): Promise<(En
       drawn: row.drawn,
       lost: row.games - row.won - row.drawn,
       points: row.total,
-      metrics: { for: row.points, against: row.points - row.diff, diff: row.diff },
+      metrics: { for: row.points, against: row.points - row.diff, diff: row.diff, [AMERICANO_BYES_METRIC]: row.byes, [AMERICANO_CREDIT_METRIC]: row.credit },
       rank: row.place,
       ...(level ? { level: true } : {}),
     });

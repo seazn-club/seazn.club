@@ -37,3 +37,12 @@ export function TableFootnotes({
     </>
   );
 }
+
+/** W7a T15 round 2 (N2): an americano or mexicano table's ranking line, under the table like the notes above (the panel's sentence). */
+export function AmericanoTieLine({ text, testid }: { text: string; testid: string }) {
+  return (
+    <p data-testid={testid} className="mt-2 min-w-0 break-words px-1 text-xs leading-relaxed text-ink-muted">
+      {text}
+    </p>
+  );
+}

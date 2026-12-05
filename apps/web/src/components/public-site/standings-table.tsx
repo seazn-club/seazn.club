@@ -39,7 +39,8 @@ import type { QualRowT } from "@/server/public-site/competition-hub-schema";
 import { bracketPlaceLabels, isBracketPlacement } from "@/lib/bracket-places";
 import { SHARED_PLACE_MSG_KEY } from "@/server/public-site/standings-view";
 import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-note";
-import { TableFootnotes } from "./table-footnotes";
+import { AmericanoTieLine, TableFootnotes } from "./table-footnotes";
+import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
 import { EntityLogo } from "@/components/ui/entity-logo";
 import { StandingsPopover } from "./standings-popover";
@@ -133,6 +134,9 @@ export function StandingsTable({
   const level = isLevelTable(rows);
   const qualification = level ? null : qualificationIn;
   const leader = (row: StandingsRow) => !level && row.rank === 1;
+  // W7a T15 round 2 (N2, TEAM header): an americano/mexicano table - "Player" over the names, the credit mark, a Byes column before
+  // Pts, a shared place printed "2=", and the ranking line under it (lib/americano-public-table.ts, the hub's view reads the same).
+  const players = isPlayerTable(stageKind);
   // X-TP-3 (R24 pick 2A): a bracket's shared place (two semi-final losers both 3rd) wears a small "Shared place" chip beside
   // the name; the number is the stored RANK (C8), so the next row reads 5. Only a bracket kind: a league's level rows are
   // an unbroken tie with their own popover, not a shared place.
@@ -150,7 +154,7 @@ export function StandingsTable({
     const rank = level ? undefined : row.rank;
     return (
       <span
-        className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-display text-[12px] font-bold ${
+        className={`inline-flex h-5 ${players ? "min-w-5 px-0.5" : "w-5"} items-center justify-center rounded-full font-display text-[12px] font-bold ${
           rank && medal[rank] ? medal[rank] : "text-ink-muted"
         }`}
       >
@@ -159,6 +163,8 @@ export function StandingsTable({
             <span aria-hidden="true">{rankText(row, true)}</span>
             <span className="sr-only">{msg("table.level")}</span>
           </>
+        ) : players && isSharedPlace(row, rows) ? (
+          `${rank}=`
         ) : (
           rank
         )}
@@ -242,18 +248,25 @@ export function StandingsTable({
         <thead>
           <tr className="border-b border-zinc-200 text-left text-[11px] uppercase tracking-wider text-ink-muted">
             <th scope="col" className="sticky left-0 z-10 w-12 bg-surface py-2.5 pl-4 pr-2 font-semibold">#</th>
-            <th scope="col" className="py-2.5 pr-3 font-semibold">{msg("table.team")}</th>
+            <th scope="col" className="py-2.5 pr-3 font-semibold">{msg(players ? "table.player" : "table.team")}</th>
             {columns.map((col) => {
               // The letters are what fits; the word is what a hover and a
               // screen reader get — a `<th>`'s text wins its accessible name,
               // so the word rides as sr-only text and the letters are hidden.
               const { abbr, title } = columnHeader(col, msg);
-              return (
+              const th = (
                 <th key={col.key} scope="col" title={title} className="px-2.5 py-2.5 text-right font-semibold last:pr-4">
                   <span className="sr-only">{title}</span>
                   <span aria-hidden="true">{abbr}</span>
                 </th>
               );
+              // W7a T15 round 2 (N2): an americano/mexicano table's Byes, just before Pts.
+              return players && col.key === "points" ? [
+                <th key="byes" scope="col" data-col="byes" className="px-2.5 py-2.5 text-right font-semibold">
+                  {msg("table.americano.byes")}
+                </th>,
+                th,
+              ] : th;
             })}
           </tr>
         </thead>
@@ -270,7 +283,7 @@ export function StandingsTable({
             // entrant.
             const cut =
               qualification && index === qualification.table.cutIndex - 1 && index < ranked.length - 1 ? (
-                <QualCutRow key="qual-cut" colSpan={2 + columns.length} label={qualification.table.label} />
+                <QualCutRow key="qual-cut" colSpan={2 + columns.length + (players ? 1 : 0)} label={qualification.table.label} />
               ) : null;
             const tr = (
               <tr
@@ -401,23 +414,35 @@ export function StandingsTable({
                   ) : null}
                   {/* W3 app-B T3: a Swiss bye / late join, on a line of its own under the name. Nothing for an unmarked row. */}
                   <StandingsRowMarkers
-                    markers={rowMarkers(swissFacts?.[row.entrantId], msg)}
+                    markers={(() => {
+                      // W7a T15 round 2 (N2): an americano/mexicano row's credit mark rides the marker line.
+                      const credit = players ? creditMarker(row, msg) : null;
+                      return [...rowMarkers(swissFacts?.[row.entrantId], msg), ...(credit !== null ? [credit] : [])];
+                    })()}
                     testid={`standings-marker-${row.entrantId}`}
                     indented={entrantLogos !== undefined}
                   />
                 </th>
-                {columns.map((col) => (
-                  <td
-                    key={col.key}
-                    className={`px-2.5 py-2.5 text-right tabular-nums last:pr-4 ${
-                      col.key === "points"
-                        ? "font-display text-base font-bold text-accent-strong"
-                        : "text-zinc-600"
-                    }`}
-                  >
-                    {col.kind === "derived" ? derivedCell(row, col.key) : cellText(row, col, layout)}
-                  </td>
-                ))}
+                {columns.map((col) => {
+                  const td = (
+                    <td
+                      key={col.key}
+                      className={`px-2.5 py-2.5 text-right tabular-nums last:pr-4 ${
+                        col.key === "points"
+                          ? "font-display text-base font-bold text-accent-strong"
+                          : "text-zinc-600"
+                      }`}
+                    >
+                      {col.kind === "derived" ? derivedCell(row, col.key) : cellText(row, col, layout)}
+                    </td>
+                  );
+                  return players && col.key === "points" ? [
+                    <td key="byes" data-testid={`standings-byes-${row.entrantId}`} className="px-2.5 py-2.5 text-right tabular-nums text-zinc-600">
+                      {byesOf(row)}
+                    </td>,
+                    td,
+                  ] : td;
+                })}
               </tr>
             );
             return cut ? [tr, cut] : [tr];
@@ -431,7 +456,9 @@ export function StandingsTable({
   // to the page's width rather than the table's.
   const notes = (withdrawalNotes ?? []).map((n) => withdrawalNoteText(n, msg));
   const adjustments = (adjustmentNotes ?? []).map((n) => adjustmentNoteText(n, msg, dateOf, locale));
-  if (!qualification && notes.length === 0 && adjustments.length === 0) return region;
+  // W7a T15 round 2 (N2): an americano/mexicano table's ranking line (not on a level table: nothing is ranked yet).
+  const tieLine = players && !level ? msg("table.americano.tieLine") : null;
+  if (!qualification && notes.length === 0 && adjustments.length === 0 && tieLine === null) return region;
   // The legend sits under the box, outside its sideways scroll, so it wraps
   // to the page's width rather than the table's.
   return (
@@ -441,6 +468,7 @@ export function StandingsTable({
       <>
         {qualification ? <QualLegend legend={qualification.table.legend} /> : null}
         <TableFootnotes withdrawals={notes} adjustments={adjustments} />
+        {tieLine !== null ? <AmericanoTieLine text={tieLine} testid="standings-americano-tie-line" /> : null}
       </>
     </div>
   );

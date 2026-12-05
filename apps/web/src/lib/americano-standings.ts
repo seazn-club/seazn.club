@@ -86,6 +86,12 @@ export interface StandingsRow {
 /** RB7-L7: the dictionary key of the line printed under the table (the order and the shared place, in words). */
 export const TIE_LINE_KEY = "americano.tieLine";
 
+/** W7a T15 round 2 (re-review N2): the stored table's row (`americanoStoredTable`) carries the two facts the public table explains a
+ *  credited total with - rounds sat out and the credit included in `points` - under these `metrics` keys (namespaced, so no sport's
+ *  own metric can be read as one). */
+export const AMERICANO_BYES_METRIC = "americano_byes";
+export const AMERICANO_CREDIT_METRIC = "americano_credit";
+
 const TERMINAL: ReadonlySet<string> = new Set(PAIR_ROUND_TERMINAL_STATUSES);
 
 /** Fix round 1 (m7): the statuses a standing walkover sits on — forfeited, or finalized after it (Task 7). THE one list: the absence

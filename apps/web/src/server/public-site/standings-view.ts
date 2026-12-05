@@ -53,6 +53,7 @@ import type { SwissRowFacts } from "./swiss-row-facts";
 import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-note";
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
 import { DEPARTED_STATUS_CHIPS, type DepartedStatus } from "@/lib/departed-status-chips";
+import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
 
 /** The columns a phone shows without asking: played, won, lost, points.
  *  Everything else — draws, the sport's own metrics, the cascade's derived
@@ -673,10 +674,17 @@ export function buildTableView(input: TableViewInput): TableViewT {
   // ranking pass's trace, "split on seeding", which would explain a place the table does not print).
   const level = isLevelTable(input.rows);
   const qual = level ? null : (input.qualification ?? null);
-  const markersOf = (entrantId: string): { markers?: RowMarkerT[] } => {
-    const markers = rowMarkers(input.swissFacts?.[entrantId], input.msg);
+  // W7a T15 round 2 (N2): an americano/mexicano table explains its credited totals - the credit mark, a Byes column before Pts, a
+  // shared place printed "2=", the ranking line under it, and "Player" over the names (lib/americano-public-table.ts).
+  const players = isPlayerTable(input.stageKind);
+  const markersOf = (row: StandingsRow): { markers?: RowMarkerT[] } => {
+    const credit = players ? creditMarker(row, input.msg) : null;
+    const markers = [...rowMarkers(input.swissFacts?.[row.entrantId], input.msg), ...(credit !== null ? [credit] : [])];
     return markers.length > 0 ? { markers } : {};
   };
+  const byesAt = players ? Math.max(0, columns.findIndex((c) => c.key === "points")) : -1;
+  const withByes = <T,>(list: T[], byes: T): T[] => (byesAt < 0 ? list : [...list.slice(0, byesAt), byes, ...list.slice(byesAt)]);
+  const byesHeader = input.msg("table.americano.byes");
 
   // W5 T20: only a DEPARTED row carries a status (a cached document and a competing row are one shape: the key absent). `Object.hasOwn`
   // so an entrant id that happens to spell a prototype key never reads one; an unknown or competing status is not a chip.
@@ -693,11 +701,14 @@ export function buildTableView(input: TableViewInput): TableViewT {
     caption: input.caption,
     fullHref: input.fullHref,
     updatedAt: input.updatedAt,
-    columns: columns.map((c) => ({
-      key: c.key,
-      ...columnHeader(c, input.msg),
-      compact: compact.has(c.key),
-    })),
+    columns: withByes(
+      columns.map((c) => ({
+        key: c.key,
+        ...columnHeader(c, input.msg),
+        compact: compact.has(c.key),
+      })),
+      { key: "byes", abbr: byesHeader, title: byesHeader, compact: false },
+    ),
     rows: ranked.map((r) => ({
       rank: level ? null : (r.rank ?? null),
       entrantId: r.entrantId,
@@ -707,10 +718,10 @@ export function buildTableView(input: TableViewInput): TableViewT {
       // Byte-for-byte `standings-table.tsx`'s cell expression, in the same
       // column order — the view's `cells[i]` IS `columns[i]`, and the renderer
       // relies on that pairing rather than looking anything up by key.
-      cells: columns.map((c) => cellText(r, c, layout)),
+      cells: withByes(columns.map((c) => cellText(r, c, layout)), String(byesOf(r))),
       // Paired with `cells` by index, like the cells with the columns. Only a
       // derived column can carry one; `ratioNote` decides which of those do.
-      cellNotes: columns.map((c) => (c.kind === "derived" ? ratioNote(r, c.key, input.msg) : null)),
+      cellNotes: withByes(columns.map((c) => (c.kind === "derived" ? ratioNote(r, c.key, input.msg) : null)), null),
       tieBreakText: level ? null : tieNoteText(r, input.rows, input.msg, name, input.dateOf),
       // Keyed by entrant id, never by rank or position: a shared rank is two
       // rows, and the view's row order is its own. No status = null, which the
@@ -718,11 +729,14 @@ export function buildTableView(input: TableViewInput): TableViewT {
       qual: qual !== null && Object.hasOwn(qual.rows, r.entrantId) ? qual.rows[r.entrantId]! : null,
       champion: !level && input.championIds.includes(r.entrantId),
       // Only a marked row carries the key (a cached document and a plain table are one shape: absent = nothing to mark).
-      ...markersOf(r.entrantId),
+      ...markersOf(r),
       ...statusOf(r.entrantId),
+      ...(players && !level && isSharedPlace(r, input.rows) ? { sharedPlace: true as const } : {}),
     })),
     qualification: qual?.table ?? null,
     swissRound: input.swissRound ?? null,
+    ...(players ? { nameHeader: input.msg("table.player") } : {}),
+    ...(players && !level ? { tieLine: input.msg("table.americano.tieLine") } : {}),
     // Only a table someone left carries the key (absent = no note, as a cached document reads it).
     ...((input.withdrawalNotes ?? []).length > 0
       ? { withdrawalNotes: input.withdrawalNotes!.map((n) => withdrawalNoteText(n, input.msg)) }

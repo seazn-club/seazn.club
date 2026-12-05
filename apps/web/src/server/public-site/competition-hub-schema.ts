@@ -283,7 +283,8 @@ export type QualTableT = z.infer<typeof QualTable>;
  *  unplayed). Words already resolved in the org's language (`rowMarkers`, standings-view.ts): `text` is the chip's, `title` the
  *  sentence a pointer hovers and a screen reader says. */
 export const RowMarkerView = z.object({
-  kind: z.enum(["bye", "late"]),
+  // W7a T15 round 2 (N2): "credit" - an americano/mexicano row's credit for rounds sat out ("incl. 22.5 avg", lib/americano-public-table.ts).
+  kind: z.enum(["bye", "late", "credit"]),
   text: z.string(),
   title: z.string(),
 });
@@ -322,6 +323,9 @@ export const TableRow = z.object({
    *  document cached before the field existed (Redis 15s, ISR 30s) reaches the client without it, as `markers` above does. The
    *  chip's WORD is the client's (`table.withdrawn` / `table.disqualified` in the page's dictionary), not a string on the wire. */
   status: z.enum(DEPARTED_STATUS_KEYS).optional(),
+  /** W7a T15 round 2 (N2): an americano/mexicano row whose place another row shares - printed "2=", as the panel and the table's
+   *  ranking line say. Only such a row carries the key (absent: a place of its own, and every other table). */
+  sharedPlace: z.literal(true).optional(),
 });
 /** W3 T16 (SW-L11): where a Swiss stage stands - `swissRoundState`'s verdict, published as data (the renderer fills the
  *  sentence from the org's dictionary, `swissRoundKey`). `of` is the stage's CURRENT round count. */
@@ -350,6 +354,12 @@ export const TableView = z.object({
   withdrawalNotes: z.array(z.object({ entrantId: z.string(), lead: z.string(), body: z.string() })).optional(),
   /** W5 app PR B T7 (X-ADJ-4): THIS table's points adjustments, resolved in the org's language (`adjustmentNoteText`). */
   adjustmentNotes: z.array(z.object({ key: z.string(), entrantId: z.string(), lead: z.string(), body: z.string() })).optional(),
+  /** W7a T15 round 2: the name column's header when it is not "Team" - "Player" on an americano/mexicano table (every row is one
+   *  player). Resolved in the org's language. Absent: the client's own "Team". */
+  nameHeader: z.string().optional(),
+  /** W7a T15 round 2 (N2): an americano/mexicano table's ranking line ("Ranked by total points, then ..."), under the table. Absent:
+   *  every other table, and a level one. */
+  tieLine: z.string().optional(),
   updatedAt: z.string(),
   fullHref: z.string(),
 });
