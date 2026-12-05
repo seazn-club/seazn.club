@@ -15,8 +15,8 @@
 //       (the loser of a bye line, of a fated bye, or the winner of a line with both seats dead). A Swiss bye shell is the
 //       one bye the engine does not draw; it is read with the product's `isByeLine` and its COUNT held to the rulebook's.
 //
-// Scope (owner 2026-11-09, T26c brief's SCOPE RULING): americano / mexicano / ladder belong to W7; each is excluded BY KEY with
-// its wave named, and the exclusion's size is pinned so a new template cannot slip into it. double_elim was W6's and is IN
+// Scope (owner 2026-11-09, T26c brief's SCOPE RULING): ladder belongs to W7b and is excluded BY KEY with its wave named (americano and
+// mexicano came in at W7a app PR A T12: their own describes below, RB7-A9 and RB7-M9), and the exclusion's size is pinned so a new template cannot slip into it. double_elim was W6's and is IN
 // SCOPE since W6 app PR A (T6-g): its line fates come from the engine's `generateDoubleElim`, and the lines it keeps off the
 // timetable are cross-checked against the reference's dead-seat table.
 // Combos the builder's size gate refuses (`stageGraphSizeGate`)
@@ -67,6 +67,8 @@ import { sql } from "@/lib/db";
 import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { isByeLine, type ByeLineRow } from "@/lib/bye-line";
 import { STAGE_TEMPLATES, templatesForSport, type StageDraft } from "@/lib/format-templates";
+import { CHESS_INDIVIDUAL_ONLY, CHESS_SPORT_KEY } from "@/lib/chess-individual-only";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS } from "@/lib/pair-format-rule";
 import { stageGraphSizeGate } from "@/lib/format-size-gates";
 import { formatKnobsShown, formatStagesFor } from "@/lib/division-builder/format-choice";
 import { openingKnobs } from "@/lib/division-builder/model";
@@ -79,7 +81,11 @@ import { createEntrants } from "../entrants";
 import { applySchedule, autoSchedule, putScheduleSettings } from "../schedule";
 import { createStages, generateStageFixtures } from "../stages";
 import { createCourt, createVenue } from "../venues";
-import { seedOrg } from "./_seed";
+import { GENERIC_CONFIG, seedOrg } from "./_seed";
+import { fixturesOf, playGeneric } from "./_americano-truth-rig";
+import { recordAmericanoNoShow } from "../americano-off-script";
+import { startDivision } from "../schedule";
+import { drawNextMexicanoRound } from "../stages";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -95,15 +101,18 @@ afterAll(async () => {
 
 /** Out of this sweep by owner ruling (2026-11-09), each with the wave that owes its placement proof. */
 const EXCLUDED: Readonly<Record<string, string>> = {
-  americano: "W7 (americano / mexicano / ladder): placement proof owed - americano takes the league's path",
-  mexicano: "W7 (americano / mexicano / ladder): placement proof owed - one round a press, placed per round",
   ladder: "W7 (americano / mexicano / ladder): placement proof owed - its rows come from challenges, none at Generate",
 };
 /** How many keys the exclusion holds. A fourth key is a ruling, not an edit: this pin is what makes it one. W6 (T6-g) took
  *  double_elim out of it: a line fed by a bye line's loser is judged here from the engine's own bracket, like a knockout's. */
-const EXCLUDED_COUNT = 3;
+const EXCLUDED_COUNT = 1;
 
-const IN_SCOPE = STAGE_TEMPLATES.filter((t) => !(t.key in EXCLUDED)).map((t) => t.key);
+/** W7a app PR A (T12): the two formats that seat PAIRS of persons. They are IN SCOPE of this file, but swept by their own
+ *  describes below (RB7-A9, RB7-M9) - they are offered only to a sport with individual players that can score, so they are not
+ *  one of the table/bracket sweep's `SPORTS` rows (whose team pick is refused them, by name, in the pair sweep). */
+const PAIR_FORMATS = ["americano", "mexicano"] as const;
+
+const IN_SCOPE = STAGE_TEMPLATES.filter((t) => !(t.key in EXCLUDED) && !(PAIR_FORMATS as readonly string[]).includes(t.key)).map((t) => t.key);
 
 /** The fields: a bye semi (3), byes in round 1 (5), no byes (8). */
 const FIELDS = [3, 5, 8] as const;
@@ -287,7 +296,7 @@ interface Checked {
 }
 
 /** A division of `n` seeded entrants of the sport's default kind, two courts and saved settings (the stages are the caller's). */
-async function rig(sport: SportPick, n: number, perEntrantMinRest = 0) {
+async function rig(sport: SportPick, n: number, perEntrantMinRest = 0, opts: { persons?: boolean; config?: Record<string, unknown> } = {}) {
   const { auth } = await seedOrg("pro");
   const comp = await createCompetition(auth, {
     ends_on: "2030-12-31",
@@ -300,12 +309,25 @@ async function rig(sport: SportPick, n: number, perEntrantMinRest = 0) {
     slug: "open-" + randomUUID().slice(0, 6),
     sport_key: sport.key,
     variant_key: sport.variant,
-    config: {},
+    config: opts.config ?? {},
   });
+  // A pair format seats PERSONS: one person behind each individual entrant (a table or bracket sweep seats entrants, no members).
+  const persons: string[] = [];
+  if (opts.persons === true) {
+    for (let i = 0; i < n; i++) {
+      const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${auth.orgId}, ${"Pair " + (i + 1)}, ${sql.json({})}) returning id`;
+      persons.push(p!.id);
+    }
+  }
   await createEntrants(
     auth,
     division.id,
-    Array.from({ length: n }, (_, i) => ({ kind: sport.kind, display_name: `E${i + 1}`, seed: i + 1, members: [] })),
+    Array.from({ length: n }, (_, i) => ({
+      kind: sport.kind,
+      display_name: `E${i + 1}`,
+      seed: i + 1,
+      members: opts.persons === true ? [{ person_id: persons[i]!, is_captain: false, roles: [] }] : [],
+    })),
   );
   const venue = await createVenue(auth, { name: "Main venue", sort: 0 });
   const courts = [
@@ -597,6 +619,178 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
   });
 });
 
+// ─── W7a app PR A (T12): the pair formats ────────────────────────────────────────────────────────────────────────────────
+// americano and mexicano on the league's path: Generate, then Auto-schedule BUILD + apply over the rig's two courts. A pair
+// format seats PERSONS, so each entrant here has one person behind it. Sports: the sweep's own two picks (team, individual)
+// plus generic/score (the format's reference sport, which scores) - a team-only sport is refused by name at create.
+// EXPECTED VALUES are the rulebook's (rulebook-W7 :36): c* = min(c, floor(n/4)) courts a round, one fixture per court per round,
+// 4 * c* persons seated, the other n - 4 * c* sit out and hold no row; rows = c* x R. c and R are the template's own knobs.
+interface PairSport extends SportPick {
+  config?: Record<string, unknown>;
+  /** The code a create of the pair format earns for this sport (Task 3), from the engine's own declarations; null = it is played. */
+  refuses: string | null;
+}
+const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
+const PAIR_SPORTS: PairSport[] = [
+  { key: "generic", variant: "score", kind: "individual", config: GENERIC_CONFIG, refuses: null },
+  // Another sport that scores (R27): badminton, narrowed to individual players as the Task 10 door tests do.
+  { key: BADMINTON.key, variant: Object.keys(BADMINTON.variants)[0]!, kind: "individual", config: { entrants: { kinds: ["individual"], defaultKind: "individual" } }, refuses: null },
+  // The sweep's own picks (one per declared default kind): the individual one is chess, the team one a team-only sport - both refused by name.
+  ...SPORTS.map((s): PairSport => ({
+    ...s,
+    refuses: s.key === CHESS_SPORT_KEY ? CHESS_INDIVIDUAL_ONLY : !engineEntrantKinds(s.key).includes("individual") ? PAIR_FORMAT_NEEDS_INDIVIDUALS : null,
+  })),
+];
+const pairKnobs = (mode: (typeof PAIR_FORMATS)[number]) => {
+  const stage = draftsFor(mode, 8, false)[0]!;
+  return { stage, courts: Number(stage.config.courtCount), rounds: Number(stage.config.rounds) };
+};
+const courtsUsed = (courts: number, n: number): number => Math.min(courts, Math.floor(n / 4));
+const refusalOf = async (p: Promise<unknown>): Promise<{ code?: string; reason?: unknown; players?: unknown } | null> => {
+  try {
+    await p;
+    return null;
+  } catch (e) {
+    const x = e as { code?: string; data?: Record<string, unknown>; extra?: Record<string, unknown> };
+    const d = x.data ?? x.extra ?? {};
+    return { code: x.code, reason: d.reason, players: d.players };
+  }
+};
+const isRefused = (sport: PairSport): boolean => sport.refuses !== null;
+
+describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
+  const tally = { combos: 0, rows: 0, presses: 0, pairsChecked: 0, sitOutsSeen: 0, refused: new Map<string, number>() };
+  const noteRefusal = (code: string) => tally.refused.set(code, (tally.refused.get(code) ?? 0) + 1);
+
+  /** Builds the division (one person behind each individual entrant), the stage at the template's own knobs. */
+  async function build(mode: (typeof PAIR_FORMATS)[number], sport: PairSport, n: number) {
+    const { auth, divisionId } = await rig(sport, n, 0, { persons: sport.kind === "individual", config: sport.config });
+    const { stage } = pairKnobs(mode);
+    return { auth, divisionId, create: () => createStages(auth, divisionId, [{ ...stage, seq: 1 }] as CreateStages) };
+  }
+  const placedRows = (stageId: string) =>
+    sql<{ id: string; round_no: number; scheduled_at: Date | null; court_id: string | null }[]>`
+      select id, round_no, scheduled_at, court_id from fixtures where stage_id = ${stageId} order by round_no, seq_in_round`;
+
+  it.skipIf(!HAS_DB)("RB7-A9 americano: every played row holds a time and a court; a sit-out is no row", async () => {
+    const { courts, rounds } = pairKnobs("americano");
+    expect([courts, rounds], "the template's own knobs (two courts, seven rounds)").toEqual([2, 7]);
+    for (const sport of PAIR_SPORTS) {
+      for (const n of FIELDS) {
+        tally.combos++;
+        const { auth, create } = await build("americano", sport, n);
+        if (isRefused(sport)) {
+          // A sport with no individual players (team-only) or chess: refused by name at create (Task 3), at every field.
+          expect((await refusalOf(create()))?.code, `${sport.key} n=${n}`).toBe(sport.refuses);
+          noteRefusal(sport.refuses!);
+          continue;
+        }
+        const [stage] = await create();
+        if (n < 4) {
+          // Rulebook E2: under four players the draw is refused by name, and writes nothing (the empty case).
+          expect(await refusalOf(generateStageFixtures(auth, stage!.id)), `${sport.key} n=${n}`).toEqual({ code: "STAGE_NOT_READY", reason: "americano_too_few_players", players: n });
+          expect(await placedRows(stage!.id), "nothing written").toEqual([]);
+          noteRefusal("STAGE_NOT_READY/americano_too_few_players");
+          continue;
+        }
+        await generateStageFixtures(auth, stage!.id);
+        await place(auth, stage!.id);
+        const cStar = courtsUsed(courts, n);
+        const rows = await placedRows(stage!.id);
+        expect(rows.length, `${sport.key} n=${n}: rows = c* x R (c*=${cStar}, R=${rounds})`).toBe(cStar * rounds);
+        for (const r of rows) expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} n=${n} ${r.id}: a time AND a court`).toEqual([true, true]);
+        const fx = await fixturesOf(stage!.id);
+        for (let round = 1; round <= rounds; round++) {
+          const inRound = fx.filter((f) => f.round_no === round);
+          expect(inRound.length, `${sport.key} n=${n} round ${round}: one fixture per court used`).toBe(cStar);
+          const seated = new Set(inRound.flatMap((f) => f.people));
+          expect(seated.size, `${sport.key} n=${n} round ${round}: 4 x c* distinct persons seated`).toBe(4 * cStar);
+          tally.sitOutsSeen += n - seated.size; // each of these players holds no row this round
+        }
+        tally.rows += rows.length;
+      }
+    }
+    // Anti-vacuity: counted, and equal to the product the declarations name.
+    expect(tally.combos, "combos asked = sports x fields").toBe(PAIR_SPORTS.length * FIELDS.length);
+    expect(tally.rows, "rows checked").toBeGreaterThan(0);
+    expect(tally.sitOutsSeen, "anti-vacuity: some round had a sit-out (field 5 seats 4 of 5)").toBeGreaterThan(0);
+    const indiv = PAIR_SPORTS.filter((s) => !isRefused(s)).length;
+    const team = PAIR_SPORTS.length - indiv;
+    expect(indiv, "an individual sport swept").toBeGreaterThan(0);
+    expect(team, "a team-only sport refused").toBeGreaterThan(0);
+    for (const code of new Set(PAIR_SPORTS.flatMap((x) => (x.refuses === null ? [] : [x.refuses])))) {
+      expect(tally.refused.get(code), `${code} refusals`).toBe(PAIR_SPORTS.filter((x) => x.refuses === code).length * FIELDS.length);
+    }
+    expect(new Set(PAIR_SPORTS.map((x) => x.refuses)), "played, team-only and chess all swept").toEqual(new Set([null, PAIR_FORMAT_NEEDS_INDIVIDUALS, CHESS_INDIVIDUAL_ONLY]));
+    expect(tally.refused.get("STAGE_NOT_READY/americano_too_few_players"), "field 3 refusals").toBe(indiv * FIELDS.filter((n) => n < 4).length);
+    expect(tally.rows, "rows = sum over individual sports and fields of c* x R").toBe(indiv * FIELDS.reduce((s, n) => s + (n < 4 ? 0 : courtsUsed(courts, n) * rounds), 0));
+    console.info(`pair sweep americano: ${tally.combos} combos, ${tally.rows} rows, sit-out seats ${tally.sitOutsSeen}, refusals ${JSON.stringify([...tally.refused])}`);
+  }, 600_000);
+
+  it.skipIf(!HAS_DB)("RB7-M9 each press places its own round; no later round exists to place", async () => {
+    const { courts } = pairKnobs("mexicano");
+    const t = { combos: 0, presses: 0, pairs: 0, refused: new Map<string, number>() };
+    for (const sport of PAIR_SPORTS) {
+      for (const n of FIELDS) {
+        t.combos++;
+        const { auth, divisionId, create } = await build("mexicano", sport, n);
+        if (isRefused(sport)) {
+          expect((await refusalOf(create()))?.code, `${sport.key} n=${n}`).toBe(sport.refuses);
+          t.refused.set(sport.refuses!, (t.refused.get(sport.refuses!) ?? 0) + 1);
+          continue;
+        }
+        const [stage] = await create();
+        if (n < 4) {
+          expect(await refusalOf(generateStageFixtures(auth, stage!.id)), `${sport.key} n=${n}`).toEqual({ code: "STAGE_NOT_READY", reason: "americano_too_few_players", players: n });
+          t.refused.set("americano_too_few_players", (t.refused.get("americano_too_few_players") ?? 0) + 1);
+          continue;
+        }
+        const cStar = courtsUsed(courts, n);
+        // Press 1: Generate draws round 1 only; BUILD + apply places it.
+        await generateStageFixtures(auth, stage!.id);
+        t.presses++;
+        await place(auth, stage!.id);
+        const one = await placedRows(stage!.id);
+        expect(one.map((r) => r.round_no), `${sport.key} n=${n}: round 1 only, c* rows, no round-2 row`).toEqual(Array(cStar).fill(1));
+        for (const r of one) expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} n=${n}: round 1 holds a time AND a court`).toEqual([true, true]);
+        // A second press before round 1 is decided is refused by name and writes nothing (R27: a second call).
+        expect((await refusalOf(drawNextMexicanoRound(auth, stage!.id)))?.code, "round 1 still open").toBe("MEXICANO_ROUND_OPEN");
+        expect((await placedRows(stage!.id)).length, "the refused press wrote nothing").toBe(cStar);
+        // Decide round 1: generic scores; any other sport cannot take a generic score, so each court is a walkover (terminal, Task 9).
+        await startDivision(auth, divisionId);
+        const afterStart = await placedRows(stage!.id);
+        for (const f of (await fixturesOf(stage!.id)).filter((x) => x.round_no === 1)) {
+          if (sport.key === "generic") await playGeneric(auth, f.id, 21, 15);
+          else {
+            const [p] = await sql<{ person_id: string }[]>`select person_id from entrant_members where entrant_id = ${f.home} limit 1`;
+            await recordAmericanoNoShow(auth, f.id, [p!.person_id]);
+          }
+        }
+        // Press 2: draw round 2, BUILD + apply places it; round 1 is untouched.
+        expect((await drawNextMexicanoRound(auth, stage!.id)).created, `${sport.key} n=${n}: round 2 drawn`).toBe(cStar);
+        t.presses++;
+        await place(auth, stage!.id);
+        const two = await placedRows(stage!.id);
+        expect(two.map((r) => r.round_no).sort(), `${sport.key} n=${n}: c* rows in round 1, c* in round 2, no round 3`).toEqual([...Array(cStar).fill(1), ...Array(cStar).fill(2)]);
+        for (const r of two.filter((x) => x.round_no === 2)) {
+          expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} n=${n}: round 2 holds a time AND a court`).toEqual([true, true]);
+          t.pairs++;
+        }
+        const before = new Map(afterStart.map((r) => [r.id, `${r.scheduled_at?.toISOString()}|${r.court_id}`]));
+        for (const r of two.filter((x) => x.round_no === 1)) expect(`${r.scheduled_at?.toISOString()}|${r.court_id}`, `${sport.key} n=${n}: round 1 untouched by round 2's placement`).toBe(before.get(r.id));
+      }
+    }
+    const indiv = PAIR_SPORTS.filter((s) => !isRefused(s)).length;
+    const live = FIELDS.filter((n) => n >= 4).length;
+    expect(t.combos, "combos asked").toBe(PAIR_SPORTS.length * FIELDS.length);
+    expect(t.presses, "2 presses per (sport, field) that is drawn").toBe(2 * indiv * live);
+    expect(t.pairs, "round-2 rows checked = sum of c* over drawn (sport, field)").toBe(indiv * FIELDS.reduce((s, n) => s + (n < 4 ? 0 : courtsUsed(courts, n)), 0));
+    expect(t.pairs, "pairs checked").toBeGreaterThan(0);
+    expect(t.refused.get("americano_too_few_players"), "field 3 refusals").toBe(indiv * (FIELDS.length - live));
+    console.info(`pair sweep mexicano: ${t.combos} combos, ${t.presses} presses, ${t.pairs} round-2 rows, refusals ${JSON.stringify([...t.refused])}`);
+  }, 600_000);
+});
+
 // Engine 6.0.1 (greedy honours rest before a fed bracket line): the cases the header above deferred. With a rest above 0
 // and no placement service (greedy), BUILD used to start a fed line at its feeder's final whistle, so the verifier flagged it
 // (`order_inside_feeder_rest`) and the seed dropped it: a knockout of 4 placed 2 of its 3 lines, a bracket of 8 placed 4 of 7.
@@ -684,6 +878,8 @@ describe("the sweep's line-fate oracle (no database)", () => {
       expect(t, `${key} is a STAGE_TEMPLATES entry`).toBeDefined();
     }
     expect(Object.keys(EXCLUDED), "the excluded keys").toHaveLength(EXCLUDED_COUNT);
+    expect(Object.keys(EXCLUDED), "only the ladder (W7b) is left out").toEqual(["ladder"]);
+    for (const key of PAIR_FORMATS) expect(STAGE_TEMPLATES.some((t) => t.key === key), `${key} is a live template, swept by the pair describes`).toBe(true);
     // The catalogue's size, as a literal (16): a template added or removed is a scope decision this
     // sweep must take, not one it absorbs into IN_SCOPE unseen. W5 T14 added group_only (a group stage drawn and placed like
     // groups_ko's first stage): IN SCOPE, so the sweep generates and places it at every field, sport and kind.
