@@ -40,8 +40,8 @@ export interface StandingsFixture {
   /** The standing walkover's absence rows (`standingAbsences`, Task 7); empty when none are recorded. */
   absent: readonly string[];
   /** Fix round 1 (m2): the decided result's winning side, from the engine's fold (`fixtures.outcome`) — what "matches won" reads, so a
-   *  sport whose points PR A cannot read yet (score null) still credits its winner, and an organiser-settled abandon credits the side
-   *  the settle named. Null for a level result (T3: at Time). Read only on a counted fixture. */
+   *  sport whose points PR A cannot read yet (score null) still credits its winner, and a decided winner that is not the larger score (PR B's rally-point
+   *  matches) credits the side the fold named. An americano abandon takes no settle (SETTLE_NOT_APPLICABLE). Null for a level result (T3: at Time). Read only on a counted fixture. */
   winner: "home" | "away" | null;
 }
 

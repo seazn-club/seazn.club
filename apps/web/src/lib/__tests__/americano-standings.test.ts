@@ -664,8 +664,8 @@ describe("americanoStandings — assumptions are guards", () => {
     ]);
   });
 
-  it("RB7-L1 matches won reads the decided winner, not the larger recorded score (an organiser's settle of an abandon)", () => {
-    // A generic match abandoned at 5–7 and settled by the organiser for the home pair is decided with winner home: Ann, Bob won it,
+  it("RB7-L1 matches won reads the decided winner, not the larger recorded score (a winner that is not the larger score)", () => {
+    // A decided match recorded 5–7 whose engine fold names the home pair the winner (the producer PR B brings: a rally-point match, whose winner is decided apart from the points; an organiser's settle of an abandon is NOT one - an americano abandon takes no settle, SETTLE_NOT_APPLICABLE pair_round_abandon) is decided with winner home: Ann, Bob won it,
     // and the points stand as recorded — Ann, Bob 5 / 7 (−2), Cat, Dan 7 / 5 (+2). Order: Cat, Dan 7 above Ann, Bob 5.
     const fixture = court(1, ["a", "b"], ["c", "d"], [5, 7], "decided", { winner: "home" });
     expect(flat(americanoStandings(four(), [fixture], AVERAGE))).toEqual<Tuple[]>([
