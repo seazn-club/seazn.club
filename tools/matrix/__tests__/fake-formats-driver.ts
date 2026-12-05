@@ -1195,7 +1195,8 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
     });
   }
   /** The mexicano door (generate.ts drawNextMexicanoRound): Generate with `requireNextRound`. */
-  override nextRound(stageId = "s1"): Promise<GenerateOut> {
+  // Not an override: FakeLeagueDriver has no door (nextRound is optional on OrganiserDriver; this fake adds it).
+  nextRound(stageId = "s1"): Promise<GenerateOut> {
     return settle(() => {
       this.log("nextRound", stageId);
       if (this.mode !== "mexicano") throw new RefusedCall("POST", `/api/v1/stages/${stageId}/next-round`, 422, "STAGE_NOT_MEXICANO", "not a mexicano stage");

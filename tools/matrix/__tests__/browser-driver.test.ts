@@ -3101,3 +3101,24 @@ describe("BrowserDriver - the Swiss Finish is a cell with no path in this layer 
     expect(http.paired, "anti-vacuity: round 1 was paired before the dead end").toBe(1);
   }, 60_000);
 });
+
+// W7a T15 fix wave (gate red, TS2722): `nextRound` is optional on OrganiserDriver, and the browser driver's door used to call its HTTP side's
+// unconditionally - `undefined(...)` at runtime on a side without it. Now: a side without the door is refused by name, a side with it is called.
+describe("BrowserDriver.nextRound — the mexicano door rides the HTTP side, which may not have one", () => {
+  it("an HTTP side with no nextRound: DriverMisuse by name, nothing called", async () => {
+    const http = stubHttp({});
+    const { driver } = make({ http });
+    const err = await driver.nextRound("s1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DriverMisuse);
+    expect(String((err as Error).message)).toMatch(/has no nextRound/);
+    expect(http.calls).toEqual([]);
+  });
+  it("an HTTP side with the door: called once with the stage, its answer returned", async () => {
+    const answer: GenerateOut = { created: 2, existing: 0, fixtures: [] };
+    const seen: string[] = [];
+    const http = Object.assign(stubHttp({}), { nextRound: async (stageId: string) => { seen.push(stageId); return answer; } });
+    const { driver } = make({ http });
+    expect(await driver.nextRound("s9")).toBe(answer);
+    expect(seen).toEqual(["s9"]);
+  });
+});

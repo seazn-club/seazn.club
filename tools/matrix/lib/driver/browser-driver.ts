@@ -840,7 +840,11 @@ export class BrowserDriver implements OrganiserDriver {
   /** Filler (ruling 47): the mexicano "Draw next round" door is the rotation's setup, never the act under test, so it is HTTP in every layer. */
   nextRound(stageId: string): Promise<GenerateOut> {
     this.#ledger.filler("nextRound");
-    return this.#write(() => this.#http.nextRound(stageId));
+    // `nextRound` is optional on OrganiserDriver: an HTTP side without the mexicano door is said by name, never called as undefined.
+    const http = this.#http;
+    const door = http.nextRound;
+    if (door === undefined) return Promise.reject(new DriverMisuse("BrowserDriver.nextRound: its HTTP side has no nextRound, so a mexicano's later rounds cannot be drawn"));
+    return this.#write(() => door.call(http, stageId));
   }
 
   /** The setup filler this driver ran, by name (mixed.ts FILLER). */
