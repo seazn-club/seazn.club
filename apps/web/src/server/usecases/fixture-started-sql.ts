@@ -25,10 +25,11 @@
 //       over them and a Reinstate would hand them back to play under the rules their expunge froze
 //     - fixture-override-guards.ts `refuseInvalidatedOverrides` (fix round 1, I-1): a line it covers is unstarted for the
 //       guard though its expunge froze a cfg, so a save cannot leave its own format invalid under the re-freeze above
-//     - void-lines.ts `voidLineEvents` (fix round 1): a Reinstate's voids that leave a line on this shape un-freeze it, so it
-//       is an ordinary unstarted line again (its first event freezes the live cfg, append-event.ts `ledgerCountsNothing`)
+//   `ledgerCountsNothingSql` (fix round 2): the ledger half of `expungedBeforePlaySql`, the SQL twin of append-event.ts
+//   `ledgerCountsNothing` (the append's un-freeze and freeze), pinned equal shape by shape in a test
 //     `fixtureStartedSql` itself does NOT exclude it: its other readers (late entry, Rebuild, the cut drifts...) keep their meaning.
 import type postgres from "postgres";
+import { EXPUNGED_BEFORE_PLAY_KINDS } from "@/lib/expunged-before-play-kinds";
 import { systemByeSql } from "@/server/engine-db/system-bye-sql";
 import { fixtureHasResultSql, fixtureRecordsSql, swissByeShellSql } from "./fixture-results-sql";
 import { LIVE_CALL_ALIASES, liveCallSql } from "./match-day-live-call-sql";
@@ -105,15 +106,6 @@ function refuseExpungeAlias(on: string): void {
   if (EXPUNGE_SQL_ALIASES.includes(on)) throw new Error(`expungedBeforePlaySql: "${on}" is an alias its subqueries own`);
 }
 
-/** The stage kinds whose withdrawal before play leaves an expunge-only line that is NOT a start: americano (mexicano is that kind
- *  with `config.mode = 'mexicano'`), and the round-robin tables, league and group - under half played their withdrawal EXPUNGES
- *  (the engine's `withdrawTableEntrant`, EXPUNGES_EARLY_WITHDRAWAL), so before any play every line of hers is expunged. Not
- *  knockout (nor any bracket kind): its withdrawal walks the line over (`core.forfeit {withdrew}`), which decides the match and
- *  advances the opponent - a result, and it locks as one. Not Swiss: it never expunges (owner ruling 2026-09-24). A scope, not a
- *  shape: were any other kind ever to carry an expunge-only line, it still locks. Pinned against the engine's own rule (fix round
- *  1, M-4: `withdrawTableEntrant` over every table kind, table-withdrawal-format-locks.test.ts), which this module cannot import
- *  from withdrawal.ts without a cycle. */
-export const EXPUNGED_BEFORE_PLAY_KINDS: readonly string[] = ["americano", "league", "group"];
 
 /**
  * W7a T6b [critical] (owner ruling 2026-12-04), widened to league and group by the separate fix PR (owner decision 2026-12-04,
@@ -126,9 +118,15 @@ export const EXPUNGED_BEFORE_PLAY_KINDS: readonly string[] = ["americano", "leag
  * for play.
  *
  * The shape, every clause required:
- *  - the stage's kind is one of `EXPUNGED_BEFORE_PLAY_KINDS` (above: why knockout and Swiss are not);
+ *  - the stage's kind is one of `EXPUNGED_BEFORE_PLAY_KINDS` (lib/expunged-before-play-kinds.ts: why knockout and Swiss are not);
  *  - no outcome (an expunge decides nobody), whatever its status: abandoned while the expunge stands, scheduled again once a
- *    Reinstate voided it (fix round 1);
+ *    Reinstate or the console voided it (fix round 1);
+ *  - nothing frozen, or abandoned (fix round 2): a void that leaves the ledger counting nothing UN-FREEZES the line in the same
+ *    append (append-event.ts), so a playable line on this shape has no snapshot, and a first tap on it serialises with a format
+ *    save (`division-config:` SHARED against the save's EXCLUSIVE). A FROZEN playable line on this shape is one a Reinstate
+ *    handed back before that un-freeze existed: it stays started (the safe side, as it always was), so no save may move a
+ *    snapshot a tap could be reading without the save's lock. The only frozen lines this holds for are abandoned ones, where no
+ *    tap lands (what `refreezeExpungedBeforePlay` asserts);
  *  - at least one expunge on its ledger and no event that is neither an expunge nor a void OF one: a match that was started
  *    before the expunge keeps its `core.start` and stays started. A void of an expunge (a league or group Reinstate's reverse,
  *    withdrawal.ts `takeBackLines`) is not play either (fix round 1, the review's Reinstate re-lock: before it, a Reinstate
@@ -143,19 +141,36 @@ export const EXPUNGED_BEFORE_PLAY_KINDS: readonly string[] = ["americano", "leag
  * the right answer, not a leak: once the only sign the match was under way is gone, it is again a match nobody played. A
  * `core.start` is never deleted from a match that still exists (a void appends), so a started match never comes back here.
  */
+/** A withdrawal's expunge (`core.abandon {expunge: true}`) as SQL over the score_events row `a`. Two-valued on purpose (W7a T15
+ *  fix wave, review m1; found again here by the parity test): an abandon whose payload has no `expunge` key compares NULL, and
+ *  `not NULL` would drop that row from the ledger half's "any other event" scan, reading an organiser's plain abandon as an
+ *  expunge. `is true` makes it false. */
+function expungeSql(tx: Tx, a: string) {
+  return tx`(${tx(a)}.type = 'core.abandon' and (${tx(a)}.payload -> 'expunge' = 'true'::jsonb) is true)`;
+}
+
+/**
+ * The LEDGER half of `expungedBeforePlaySql`, over the fixtures row `on`: no event on its ledger is anything but a withdrawal's
+ * expunge or a void OF one (an empty ledger holds too). The SQL twin of append-event.ts `ledgerCountsNothing`, which engine-db
+ * keeps in JS for the append path; the two are pinned to agree shape by shape (fix round 2, table-withdrawal-format-locks.test.ts).
+ */
+export function ledgerCountsNothingSql(tx: Tx, on = "f") {
+  refuseExpungeAlias(on);
+  const f = tx(on);
+  const voidOfExpunge = tx`(e.voids_event_id is not null and exists (
+    select 1 from score_events ev where ev.id = e.voids_event_id and ev.fixture_id = e.fixture_id and ${expungeSql(tx, "ev")}))`;
+  return tx`not exists (select 1 from score_events e where e.fixture_id = ${f}.id and not ${expungeSql(tx, "e")} and not ${voidOfExpunge})`;
+}
+
 export function expungedBeforePlaySql(tx: Tx, on = "f") {
   refuseExpungeAlias(on);
   const f = tx(on);
-  // T15 fix wave (review m1): `is true`, never the bare comparison - an abandon with no `expunge` key reads NULL there, `not NULL` is
-  // NULL, and the `not exists` below would skip it: a key-less abandon beside an expunge read as expunged-before-play.
-  const expunge = (a: string) => tx`(${tx(a)}.type = 'core.abandon' and (${tx(a)}.payload -> 'expunge' = 'true'::jsonb) is true)`;
-  const voidOfExpunge = tx`(e.voids_event_id is not null and exists (
-    select 1 from score_events ev where ev.id = e.voids_event_id and ev.fixture_id = e.fixture_id and ${expunge("ev")}))`;
   return tx`(
     exists (select 1 from stages xs where xs.id = ${f}.stage_id and xs.kind in ${tx([...EXPUNGED_BEFORE_PLAY_KINDS])})
     and ${f}.outcome is null
-    and exists (select 1 from score_events e where e.fixture_id = ${f}.id and ${expunge("e")})
-    and not exists (select 1 from score_events e where e.fixture_id = ${f}.id and not ${expunge("e")} and not ${voidOfExpunge})
+    and (${f}.config_snapshot is null or ${f}.status = 'abandoned')
+    and exists (select 1 from score_events e where e.fixture_id = ${f}.id and ${expungeSql(tx, "e")})
+    and ${ledgerCountsNothingSql(tx, on)}
     and not ${fixtureRecordsSql(tx, on)}
     and not ${startedBeyondResultSql(tx, on)}
   )`;
