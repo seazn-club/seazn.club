@@ -169,3 +169,27 @@ describe("RB7-R4 each screen's reader says its americano refusal in the reader's
     expect(few).toEqual({ tone: "warning", text: t(DICTS.es, "americano.err.tooFewPlayers", { players: 3 }), refresh: false });
   });
 });
+
+// T15 fix wave (review m10): every americano/mexicano screen word is said in the reader's language - es read "Walkover" on a forfeited
+// court where the rest of the es product says "incomparecencia" (forfeit.tagFull.walkover). A word left as the English is allowed only
+// where it IS that language's word, named here with its reason; anything else identical to en is untranslated copy.
+const SAME_AS_EN_ON_PURPOSE: Readonly<Record<Exclude<Locale, "en">, Readonly<Record<string, string>>>> = {
+  es: { "americano.pts": "Pts - the es points abbreviation (puntos)" },
+  fr: { "americano.pts": "Pts - the fr points abbreviation (points)", "americano.rotation": "Rotation - the fr word" },
+  nl: { "americano.games": "Games - the nl padel word for games", "americano.scoreAria": "{label} score - score is the nl word" },
+};
+
+describe("W7a T15 m10 every americano.* word is translated", () => {
+  it("W7a T15 m10 no americano.* key in es/fr/nl is the English sentence, except the named cognates", () => {
+    const keys = Object.keys(en).filter((k) => k.startsWith("americano."));
+    expect(keys.length, "anti-vacuity: americano keys checked").toBeGreaterThan(60);
+    expect((es as Record<string, string>)["americano.walkover"], "es says walkover as the product does elsewhere").toBe(
+      (es as Record<string, string>)["forfeit.tagFull.walkover"]!.replace(/^./, (c) => c.toUpperCase()),
+    );
+    for (const locale of LOCALES.filter((l): l is Exclude<Locale, "en"> => l !== "en")) {
+      const d = DICTS[locale] as Record<string, string>;
+      const same = keys.filter((k) => d[k] === (en as Record<string, string>)[k]);
+      expect(same.sort(), `${locale}: untranslated americano copy`).toEqual(Object.keys(SAME_AS_EN_ON_PURPOSE[locale]).sort());
+    }
+  });
+});

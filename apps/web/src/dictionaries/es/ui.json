@@ -4295,7 +4295,7 @@
   "americano.err.noPlayers": "No quedan jugadores para sortear. Un americano o mexicano necesita al menos 4 jugadores: añade jugadores o completa una sesión ya empezada.",
   "americano.err.noCourts": "Esta sesión no tiene pistas. Configura al menos 1 pista para la fase y vuelve a generar.",
   "americano.err.notDrawn": "Todavía no se ha sorteado ninguna ronda de este mexicano. Usa Generar enfrentamientos para sortear la primera ronda; Sortear la siguiente ronda sortea las rondas posteriores.",
-  "americano.walkover": "Walkover",
+  "americano.walkover": "Incomparecencia",
   "americano.drawNext": "Sortear la siguiente ronda",
   "americano.drawNext.done": "Se ha sorteado la siguiente ronda.",
   "americano.finish": "Finalizar",
