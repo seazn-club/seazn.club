@@ -500,6 +500,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // W6 double elimination (app PR B) - an organiser builds a double elimination with the grand-final reset ON, records a no-show that
   // drops to the losers' bracket, plays to the first final, plays the earned reset, completes, and reads ONE champion on the public pages.
   "w6-double-elim.spec.ts",
+  // W7a americano and mexicano (app PR A) - an organiser builds a generic Mexicano of nine (Win/Loss refused with guidance), plays three rounds with auto-progress
+  // on and a round-2 no-show, draws each round by hand, and Finishes; a football division is offered no usable americano.
+  "w7-mexicano-organiser.spec.ts",
 
   // Device-link write path W1 — the realtime propagation flows §6b of the
   // design surveyed and found uncovered: a courtside device's goal reaching

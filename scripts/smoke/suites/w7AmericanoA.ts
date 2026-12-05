@@ -35,12 +35,15 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * the scorer's events route; `POST /stages/{id}/next-round` draws round 2 (200, `created: 2`); a second press for the same round is 409
  * MEXICANO_ROUND_OPEN naming round 2 and both its courts, and writes nothing.
  *
+ * T14 (RB7-M5): a mexicano ends only at Finish. On a division with auto-progress ON, round 1 of an eight-player mexicano is decided on the scorer's
+ * events route and the stage is still `active` (an americano of the same shape would complete itself).
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1. T10: 2. T11: 1.
-  const EXPECTED_CHECKS = 9;
+  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1. T10: 2. T11: 1. T14: 1.
+  const EXPECTED_CHECKS = 10;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -246,6 +249,37 @@ export async function w7AmericanoASuite(): Promise<void> {
       `w7 RB7-M5/M6 the mexicano division page's HTML holds data-testid="stage-draw-next" (the rail's door, round 2 open)` +
         (page.status === 200 && page.body.includes('data-testid="stage-draw-next"') ? "" : ` — ${page.status}, ${orgSlug}/${compSlug}/${divSlug}`),
       page.status === 200 && page.body.includes('data-testid="stage-draw-next"'),
+    );
+  }
+
+  // T14 / RB7-M5: auto-progress ON never ends a mexicano - the organiser's Finish does. Round 1 decided, the stage is still `active`.
+  {
+    const divId = await division("Mexicano auto-progress", "generic", "score", { points: { w: 3, d: 1, l: 0 }, progressScore: false });
+    const players: unknown[] = [];
+    for (let i = 0; i < 8; i++) {
+      const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7a T14 ${i + 1} ${tag}`, consent: {} }))?.id;
+      players.push({ kind: "individual", display_name: `Auto ${i + 1}`, seed: i + 1, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+    }
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const auto = divId ? await v1(owner, `/api/v1/divisions/${divId}`, "PATCH", { auto_progress: true }) : undefined;
+    const mexicano = { ...americano, name: "Mexicano auto", config: { ...americano.config, mode: "mexicano" } };
+    const stageId = divId ? v1data<{ id: string } | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", mexicano))?.id : undefined;
+    const gen = stageId ? v1data<{ fixtures?: { id: string; round_no: number }[] } | undefined>(await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST")) : undefined;
+    const startedDiv = divId ? await v1(owner, `/api/v1/divisions/${divId}/start`, "POST") : undefined;
+    const round1 = (gen?.fixtures ?? []).filter((f) => f.round_no === 1);
+    const decided: number[] = [];
+    for (const f of round1) {
+      const start = await appendScoreEvent(owner, f.id, "core.start", {});
+      const result = await appendScoreEvent(owner, f.id, "generic.result", { p1Score: 21, p2Score: 15 });
+      decided.push(start.status === 201 && result.status === 201 ? 1 : 0);
+    }
+    const stages = divId ? v1data<{ id: string; status: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`)) : undefined;
+    const status = stages?.find((s) => s.id === stageId)?.status;
+    const stillActive = entrants?.status === 201 && auto?.status === 200 && (startedDiv?.status ?? 500) < 300 && round1.length === 2 && decided.every((d) => d === 1) && status === "active";
+    w7Check(
+      `w7 RB7-M5 with auto-progress on, a mexicano's round 1 decided leaves the stage active (only Finish ends a mexicano)` +
+        (stillActive ? "" : ` — entrants ${entrants?.status}, auto ${auto?.status}, start-div ${startedDiv?.status}, round1 ${round1.length}, decided ${decided.join(",")}, stage ${status}`),
+      stillActive,
     );
   }
 
