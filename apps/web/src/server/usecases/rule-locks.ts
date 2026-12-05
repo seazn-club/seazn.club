@@ -80,11 +80,13 @@ export const STAGE_POINTS_REPLACES: ReadonlySet<string> = new Set(["points", "po
  * per-match writer's fit, the award re-write) ask about play, not about the lock.
  *
  * W7a T6b [critical] (owner ruling 2026-12-04; league and group by the separate fix PR): LESS an americano, mexicano, league or
- * group match a withdrawal expunged before anyone played it (`expungedBeforePlaySql`, fixture-started-sql.ts). The cascade voids it through the ledger, so PLAYED reads it as play,
- * and a withdrawal before any play locked the stage's rules for good. Monotonic in what D1 is about: a `core.start` is never deleted,
- * so a stage that was PLAYED stays locked. The one way back (fix round 1, m1): an expunged, unplayed match whose only sign of being
- * under way was an off-ledger record (a mark, a suspension, an online-game row) that is later deleted is again a match nobody played,
- * and stops locking - correctly. A knockout's withdrawal walks the line over (a result) and still locks; Swiss never expunges.
+ * group match a withdrawal expunged before anyone played it (`expungedBeforePlaySql`, fixture-started-sql.ts), and since fix
+ * round 1 one whose expunge a Reinstate voided back. The cascade voids it through the ledger, so PLAYED reads it as play, and a
+ * withdrawal before any play locked the stage's rules for good. Monotonic in what D1 is about: a `core.start` is never deleted,
+ * so a stage that was PLAYED stays locked. The one way back (fix round 1, m1): an expunged, unplayed match whose only sign
+ * of being under way was an off-ledger record (a mark, a suspension, an online-game row) that is later deleted is again a
+ * match nobody played, and stops locking - correctly. A knockout's withdrawal walks the line over (a result) and still
+ * locks; Swiss never expunges.
  */
 export async function lockedStageIdsAmong(tx: Tx, stageIds: readonly string[]): Promise<Set<string>> {
   if (stageIds.length === 0) return new Set();

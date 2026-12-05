@@ -27,8 +27,10 @@
 // Every loop counts what it checked and a zero is a failure. Real Postgres; skipped without DATABASE_URL.
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
+import { withdrawTableEntrant } from "@seazn/engine/competition";
+import { StageKind } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { sql } from "@/lib/db";
+import { sql, withTenant } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { withdrawalNotesFor } from "@/lib/table-withdrawal-note";
@@ -37,6 +39,8 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision, patchDivision } from "../divisions";
 import { createEntrants, patchEntrant } from "../entrants";
+import { EXPUNGED_BEFORE_PLAY_KINDS } from "../fixture-started-sql";
+import { writeFixtureRulesOverride } from "../fixture-rules";
 import { divisionLockedFields } from "../rule-locks";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
@@ -145,8 +149,10 @@ async function scheduledLine(r: Rig, hers: boolean): Promise<string> {
   return f!.id;
 }
 
+/** A scorer's start, at the line's ledger tip (a Reinstated line already holds the expunge and its void). */
 async function start(r: Rig, fixtureId: string): Promise<void> {
-  await scoreEvent(r.auth, fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
+  const [{ seq }] = await sql<{ seq: number }[]>`select coalesce(max(seq), 0)::int as seq from score_events where fixture_id = ${fixtureId}`;
+  await scoreEvent(r.auth, fixtureId, { expected_seq: seq, type: "core.start", payload: {} });
 }
 
 /** Every lock, read and write, as one row of outcomes. `replace` sends no token (the change without its confirm). */
@@ -309,11 +315,14 @@ describe("a rules save the unlock allows moves the expunged lines too, so a Rein
           select id, status, outcome, config_snapshot as s from fixtures where id in ${sql(hers)}`;
         expect(after.map((f) => [f.status, f.outcome]), `${label}: still expunged`).toEqual(hers.map(() => ["abandoned", null]));
         for (const f of after) expect(f.s, `${label}: line ${f.id} re-frozen`).toEqual(stageRulesNow);
-        // Reinstate (voids the expunges): her lines come back to play under the rules the stage plays.
+        // Reinstate (voids the expunges): her lines come back unstarted (fix round 1: un-frozen), and the first one she plays
+        // freezes the rules the stage plays.
         await patchEntrant(r.auth, r.ids[0]!, { status: "registered" } as never);
         const back = await sql<{ status: string; s: unknown }[]>`select status, config_snapshot as s from fixtures where id in ${sql(hers)}`;
-        expect(back.map((f) => f.status), `${label}: her lines are back`).toEqual(hers.map(() => "scheduled"));
-        for (const f of back) expect(f.s, `${label}: back under the stage's rules`).toEqual(stageRulesNow);
+        expect(back.map((f) => [f.status, f.s]), `${label}: her lines are back, nothing frozen`).toEqual(hers.map(() => ["scheduled", null]));
+        const own = await scheduledLine(r, true);
+        await start(r, own);
+        expect(await snapshotOf(own), `${label}: her first start plays the stage's rules`).toEqual(stageRulesNow);
         checked++;
       }
     }
@@ -336,6 +345,73 @@ describe("a rules save the unlock allows moves the expunged lines too, so a Rein
     }
     expect(checked).toBe(TABLES.length);
   }, 180_000);
+
+  it.skipIf(!HAS_DB)("a rules save that moves nothing re-freezes nothing: her expunged lines keep their snapshot and version", async () => {
+    // Fix round 1 (M-5): the re-freeze's own no-op. The second save re-sends the rules the first one stored, so no line resolves to
+    // anything new; a re-freeze that wrote anyway would bump every line's version and refuse every pad loaded on them.
+    const s = SPORTS.find((x) => x.sport === "badminton")!;
+    let checked = 0;
+    for (const k of TABLES) {
+      const r = await rigOf(s, k);
+      await withdrawBeforePlay(r, k.kind);
+      await DOORS["the stage's rules"](r);
+      const hers = await herLineIds(r);
+      const read = () => sql<{ id: string; s: unknown; v: number }[]>`
+        select id, config_snapshot as s, rules_version as v from fixtures where id in ${sql(hers)} order by id`;
+      const before = await read();
+      expect(before.every((f) => f.s !== null && f.v > 0), `${k.kind}: premise, the first save re-froze her lines`).toBe(true);
+      await DOORS["the stage's rules"](r);
+      expect(await read(), `${k.kind}: the same save again`).toEqual(before);
+      checked += hers.length;
+    }
+    expect(checked).toBeGreaterThan(0);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("a save that would leave her expunged line's own format invalid is refused by name, as on a line nobody touched", async () => {
+    // Fix round 1 (I-1): `refuseInvalidatedOverrides` asked only lines with nothing frozen, and her expunge froze one, so her
+    // line's own format escaped the guard and the re-freeze then threw (an unnamed 500) or stored a format no door writes.
+    // Expected value: the guard's own answer on the same rig with no withdrawal (the control), never a code typed here.
+    // The match caps its sets (a match key) below what the save sets: the engine's own refusal (cap must be >= the set target).
+    const s: Sport = { ...SPORTS.find((x) => x.sport === "badminton")!, variant: "short" };
+    const short = BADMINTON.configSchema.parse(BADMINTON.variants.short) as { setTo: number; cap: number | null };
+    const capOwn = (short.cap ?? short.setTo) + 1;
+    const outgrown = { ...(BADMINTON.variants.short as object), setTo: capOwn + 1, finalSetTo: capOwn + 1, cap: capOwn + 4 };
+    expect(BADMINTON.configSchema.safeParse({ ...outgrown, cap: capOwn }).success, "premise: the engine refuses the mix").toBe(false);
+    const saves = {
+      "the division's config": (r: Rig) => patchDivision(r.auth, r.divisionId, { config: outgrown } as never),
+      "the stage's rules": (r: Rig) => putStageRules(r.auth, r.stageId, { rules: { setTo: capOwn + 1, finalSetTo: capOwn + 1, cap: capOwn + 4 } } as never),
+    };
+    const refusal = async (r: Rig, save: (r: Rig) => Promise<unknown>) => {
+      const err = (await save(r).then(() => null, (e: unknown) => e)) as { status?: number; code?: string; extra?: { fixture_id?: string } } | null;
+      return err === null ? "ok" : `${err.status} ${err.code} ${err.extra?.fixture_id}`;
+    };
+    let checked = 0;
+    for (const k of TABLES) {
+      for (const [door, save] of Object.entries(saves)) {
+        const label = `${k.kind}, ${door}`;
+        const control = await rigOf(s, k);
+        const ctlLine = await scheduledLine(control, true);
+        await writeFixtureRulesOverride(control.auth, [ctlLine], { cap: capOwn });
+        const expected = await refusal(control, save);
+        expect(expected, `${label}: premise, the guard refuses the save on an untouched line`).toMatch(
+          new RegExp(`^(422 CONFIG_INVALID|409 FIXTURE_OWN_FORMAT_NO_LONGER_FITS) ${ctlLine}$`),
+        );
+        const r = await rigOf(s, k);
+        const own = await scheduledLine(r, true);
+        await writeFixtureRulesOverride(r.auth, [own], { cap: capOwn });
+        await withdrawBeforePlay(r, label);
+        const [row] = await sql<{ s: unknown; status: string }[]>`select config_snapshot as s, status from fixtures where id = ${own}`;
+        expect([row!.s !== null, row!.status], `${label}: premise, her expunge froze her line`).toEqual([true, "abandoned"]);
+        const before = await sql`select config from divisions where id = ${r.divisionId}`;
+        const stageBefore = await sql`select config from stages where id = ${r.stageId}`;
+        expect(await refusal(r, save), label).toBe(expected.replace(ctlLine, own));
+        expect(await sql`select config from divisions where id = ${r.divisionId}`, `${label}: the division is unchanged`).toEqual(before);
+        expect(await sql`select config from stages where id = ${r.stageId}`, `${label}: the stage is unchanged`).toEqual(stageBefore);
+        checked++;
+      }
+    }
+    expect(checked).toBe(TABLES.length * Object.keys(saves).length);
+  }, 240_000);
 
   it.skipIf(!HAS_DB)("the re-freeze writes what a freeze writes - a division config stored before a schema default existed is not filled in", async () => {
     // A freeze stores the resolution AS STORED, without the schema's defaults (fixture-cfg.ts, "stored" form); the fold fills
@@ -386,6 +462,155 @@ async function herLineIds(r: Rig): Promise<string[]> {
     select id from fixtures where stage_id = ${r.stageId} and ${r.ids[0]!} in (home_entrant_id, away_entrant_id) order by id`;
   return rows.map((x) => x.id);
 }
+
+describe("a Reinstate after a league or group withdrawal before any play hands her lines back unstarted", () => {
+  // Fix round 1 (the review's Reinstate re-lock). Reinstate VOIDS the expunges (withdrawal.ts `takeBackLines`), and a void is an
+  // event: before this round her lines read as started again and every door locked, though nobody had played. Expected values:
+  // OPEN as above (the control's answers), and what a line nobody touched freezes when it starts after the same save.
+  const MOVE: Record<string, (r: Rig) => Promise<unknown>> = {
+    generic: (r) => patchDivision(r.auth, r.divisionId, { config: { ...GENERIC_CONFIG, points: { w: 2, d: 1, l: 0 } } } as never),
+    badminton: (r) => putStageRules(r.auth, r.stageId, { rules: { setTo: 11, finalSetTo: 11, cap: 15 } } as never),
+  };
+  const openFor = (s: Sport) => ({ ...OPEN, ...(s.otherVariant ? { patchDivisionVariant: "ok" } : {}) });
+  const reinstate = async (r: Rig) => {
+    await patchEntrant(r.auth, r.ids[0]!, { status: "registered" } as never);
+    expect(await tableReinstateOwed(r.auth, r.ids[0]!, r.divisionId), "nothing is owed after the Reinstate").toBe(false);
+  };
+  const linesOf = async (r: Rig) =>
+    sql<{ id: string; status: string; s: unknown }[]>`
+      select id, status, config_snapshot as s from fixtures where id in ${sql(await herLineIds(r))} order by id`;
+
+  it.skipIf(!HAS_DB)("withdraw before any play, Reinstate: every door is open, her lines are unstarted, and her first start freezes the rules saved after", async () => {
+    let checked = 0;
+    for (const { s, k } of CASES) {
+      const label = `${s.label} ${k.kind}`;
+      const r = await rigOf(s, k);
+      await withdrawBeforePlay(r, label);
+      const versions = async () =>
+        (await sql<{ v: number }[]>`select rules_version as v from fixtures where id in ${sql(await herLineIds(r))} order by id`).map((f) => f.v);
+      const v0 = await versions();
+      await reinstate(r);
+      // The line's format now comes from the division, not its snapshot: a pad loaded on it before is refused and reloads.
+      expect(await versions(), `${label}: each line's version moved by one`).toEqual(v0.map((v) => v + 1));
+      const [{ voids }] = await sql<{ voids: number }[]>`
+        select count(*)::int as voids from score_events e join fixtures f on f.id = e.fixture_id
+         where f.stage_id = ${r.stageId} and e.type = 'core.void'`;
+      expect(voids, `${label}: premise, the Reinstate voided her expunges`).toBeGreaterThan(0);
+      // differential: before this round, every door locked (lockedFor) - the void is an event.
+      expect(await locksOf(r, s, k), `${label}: after the Reinstate`).toEqual(openFor(s));
+      expect((await linesOf(r)).map((f) => [f.status, f.s]), `${label}: unstarted, nothing frozen`).toEqual(
+        (await linesOf(r)).map(() => ["scheduled", null]),
+      );
+      // The footnote is gone with the withdrawal: nothing prints under her stage's tables (m7).
+      const records = await loadTableWithdrawals(r.divisionId);
+      const rows = await sql<{ home: string | null; away: string | null; pool_id: string | null }[]>`
+        select home_entrant_id as home, away_entrant_id as away, pool_id from fixtures where stage_id = ${r.stageId}`;
+      const listed = [...new Set(rows.flatMap((f) => [f.home, f.away]).filter((x): x is string => x !== null))];
+      const statuses = Object.fromEntries((await sql<{ id: string; status: string }[]>`
+        select id, status from entrants where division_id = ${r.divisionId}`).map((e) => [e.id, e.status]));
+      for (const pool of [...new Set(rows.map((f) => f.pool_id))]) {
+        expect(withdrawalNotesFor(r.stageId, listed, records, statuses, {}, pool), `${label}: no note (pool ${pool})`).toEqual([]);
+      }
+
+      // A second withdrawal before any play (R27 "a second call"): expunged again, frozen again (the expunge is the first event
+      // that counts), and every door still open.
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      expect((await linesOf(r)).every((f) => f.status === "abandoned" && f.s !== null), `${label}: expunged and frozen again`).toBe(true);
+      expect((await formatLockedStageIds(r.auth, r.divisionId)).includes(r.stageId), `${label}: still open after the second withdrawal`).toBe(false);
+      await reinstate(r);
+
+      // A save after the Reinstate, then her first start: it freezes what a line nobody touched freezes when it starts now.
+      await MOVE[s.label]!(r);
+      const other = await scheduledLine(r, false);
+      await start(r, other);
+      const own = await scheduledLine(r, true);
+      await start(r, own);
+      const [o, h] = await Promise.all([other, own].map(async (id) => (await sql<{ s: unknown }[]>`select config_snapshot as s from fixtures where id = ${id}`)[0]!.s));
+      expect(h, `${label}: premise, her start froze a cfg`).not.toBeNull();
+      expect(h, `${label}: her first start plays the stage's rules`).toEqual(o);
+      // And a real start locks, as ever (the variant is not asked again: it already stands, so a re-send would move nothing).
+      expect((await formatLockedStageIds(r.auth, r.divisionId)).includes(r.stageId), `${label}: locked after her start`).toBe(true);
+      expect(await outcome(putStageRules(r.auth, r.stageId, { rules: {} })), `${label}: after her start`).toBe(LOCKED.putStageRules);
+      checked++;
+    }
+    expect(checked).toBe(SPORTS.length * TABLES.length);
+  }, 300_000);
+});
+
+/** Backends waiting on a lock `pid` holds. */
+async function waitersOn(pid: number): Promise<number[]> {
+  const rows = await sql<{ pid: number }[]>`select pid from pg_locks where not granted and ${pid} = any(pg_blocking_pids(pid))`;
+  return [...new Set(rows.map((x) => x.pid))];
+}
+/** A bounded poll on database state - it proves a wait, it never stands in for one. */
+async function until(what: string, done: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!(await done())) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await new Promise((res) => setTimeout(res, 25));
+  }
+}
+/** Run `p` to its end, as "ok" or its refusal - never letting a rejection go unobserved while the test waits elsewhere. */
+const settle = (p: Promise<unknown>) => outcome(p);
+
+describe("a Reinstate's un-freeze beside a first tap, a save and her own tap - two real connections each, no deadlock", () => {
+  it.skipIf(!HAS_DB)("the Reinstate waits for a first tap in flight, her tap and a save wait for the Reinstate, and every one finishes", async () => {
+    // Fix round 1: the un-freeze takes `division-config:` EXCLUSIVE after `division:` and her lines' `fixture:` locks (void-lines.ts).
+    // Driven: a first tap on another line is held mid-flight (its `fixture:` lock, then `division-config:` SHARED, as append-event.ts
+    // takes them); the Reinstate parks behind it; her own first tap (behind the Reinstate's `fixture:` lock) and a rules save (behind
+    // its `division:` lock) are launched meanwhile. Postgres refuses a deadlock (40P01) rather than hang, so every one finishing is
+    // the proof. Expected snapshot: what a line nobody touched freezes when it starts after everything settled - whichever of her tap
+    // and the save went first (the save after her tap finds the stage started and is refused, the tap after the save freezes it).
+    const s = SPORTS.find((x) => x.sport === "badminton")!;
+    const r = await rigOf(s, LEAGUE);
+    await withdrawBeforePlay(r, "league");
+    const hers = await herLineIds(r);
+    const other = await scheduledLine(r, false);
+    let reinstate!: Promise<string>;
+    let herTap!: Promise<string>;
+    let save!: Promise<string>;
+    await withTenant(r.auth.orgId, async (holder) => {
+      await holder`select pg_advisory_xact_lock(hashtext(${"fixture:" + other}))`;
+      await holder`select pg_advisory_xact_lock_shared(hashtext(${"division-config:" + r.divisionId}))`;
+      const [{ pid }] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      reinstate = settle(patchEntrant(r.auth, r.ids[0]!, { status: "registered" } as never));
+      await until("the Reinstate parks behind the first tap", async () => (await waitersOn(pid)).length === 1);
+      const [rp] = await waitersOn(pid);
+      // Her lines are still frozen: the Reinstate's voids are written, uncommitted, and it waits for the exclusive lock.
+      expect((await sql<{ n: number }[]>`select count(*)::int as n from fixtures where id in ${sql(hers)} and config_snapshot is null`)[0]!.n).toBe(0);
+      const own = hers[0]!;
+      herTap = settle(scoreEvent(r.auth, own, { expected_seq: 2, type: "core.start", payload: {} }));
+      save = settle(putStageRules(r.auth, r.stageId, { rules: { setTo: 11, finalSetTo: 11, cap: 15 } } as never));
+      await until("her tap and the save park behind the Reinstate", async () => (await waitersOn(rp!)).length === 2);
+    });
+    expect(await reinstate, "the Reinstate").toBe("ok");
+    const [tap, saved] = await Promise.all([herTap, save]);
+    expect(tap, "her tap").toBe("ok");
+    expect(["ok", LOCKED.putStageRules], "the save: through, or refused because her tap started the stage first").toContain(saved);
+    await start(r, other);
+    const [{ o }] = await sql<{ o: unknown }[]>`select config_snapshot as o from fixtures where id = ${other}`;
+    const [{ h }] = await sql<{ h: unknown }[]>`select config_snapshot as h from fixtures where id = ${hers[0]!}`;
+    expect(h, "her tap froze a cfg").not.toBeNull();
+    expect(h, "her tap froze what the stage plays").toEqual(o);
+  }, 60_000);
+});
+
+describe("the kinds whose expunged-before-play line does not lock are the engine's own", () => {
+  it("every table kind whose withdrawal before any play EXPUNGES (the engine's `withdrawTableEntrant`), and americano", () => {
+    // Fix round 1 (M-4): EXPUNGED_BEFORE_PLAY_KINDS is typed in fixture-started-sql.ts (it cannot import withdrawal.ts without a
+    // cycle), so it is pinned here to the engine's own rule (EXPUNGES_EARLY_WITHDRAWAL, not exported): every stage kind the engine
+    // declares, asked what a withdrawal with nothing played does. Americano is added by name: its cascade expunges every unplayed
+    // match of the leaver (withdrawal.ts, W7a), outside `withdrawTableEntrant`.
+    const kinds = StageKind.options;
+    expect(kinds.length).toBeGreaterThan(0);
+    const expunging = kinds.filter((kind) => {
+      const out = withdrawTableEntrant({ id: "s", kind } as never, "a" as never, { played: [], pending: [{ id: "f", opponent: "b" as never }] });
+      return (out.events[0] as { mode?: string } | undefined)?.mode === "expunge";
+    });
+    expect(expunging.length, "premise: some table kind expunges").toBeGreaterThan(0);
+    expect([...EXPUNGED_BEFORE_PLAY_KINDS].sort()).toEqual([...expunging, "americano"].sort());
+  });
+});
 
 describe("after a real start every league or group lock holds exactly as before", () => {
   it.skipIf(!HAS_DB)("a league or group withdrawal after her own line started locks every door (the started line, expunged, still counts)", async () => {

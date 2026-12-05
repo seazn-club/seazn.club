@@ -8,12 +8,15 @@ import { HttpError } from "@/lib/errors";
 import { RULE_ERROR_STATUS, ruleErrorMessage } from "@/lib/rule-errors";
 import { LOCKED_FIXTURE_STATUSES } from "@/server/engine-db/append-event";
 import { liveCfg, resolveFixtureCfg } from "@/server/engine-db/fixture-cfg";
+import { expungedBeforePlaySql } from "./fixture-started-sql";
 import { configWriteIssueList } from "./stage-rules-merge";
 
 // W2c Task 14 — the two guards that keep a match's own format (`fixtures.rules_override`, written only by
 // `fixture-rules.ts` `writeFixtureRulesOverride`) from being lost or invalidated by a write elsewhere. Their own module,
 // with no usecase import, because their callers (`stages/`, `history.ts`, `divisions.ts`) sit UNDER the writer's own
-// imports (`scoring.ts` imports `stages/`): putting them beside the writer would close an import cycle.
+// imports (`scoring.ts` imports `stages/`): putting them beside the writer would close an import cycle. One exception, the
+// expunged-before-play predicate (fix round 1, I-1): a SQL builder whose module imports no writer, read only inside
+// `refuseInvalidatedOverrides` at call time, so the cycle it closes through `stages/` never evaluates a binding early.
 
 /** The match as the board names it. */
 export const matchName = (fixtureNo: number | null): string => (fixtureNo === null ? "This match" : `Match ${fixtureNo}`);
@@ -78,7 +81,10 @@ export function ownFormatNoLongerFits(hit: { id: string; fixture_no: number | nu
  * Never a silent drop: an override that stops fitting is the organiser's to set back.
  *
  * A started match is not asked: its frozen snapshot is what it folds against (and X-SR-4 has already refused every field
- * its stage inherits). Nor is a match with an OUTCOME, or in a locked status, whatever its snapshot says (fix round 1,
+ * its stage inherits). A line a withdrawal expunged before anyone played it IS asked, frozen as it is (fix round 1, I-1;
+ * `expungedBeforePlaySql`, the one predicate): its expunge froze a cfg, yet the save is allowed over it and re-freezes it
+ * onto the format about to stand (`expunged-line-refreeze.ts`), so its own format must still fit that format - unasked, it
+ * escaped this guard and the re-freeze threw (an unnamed 500) or stored a format no door would write. Nor is a match with an OUTCOME, or in a locked status, whatever its snapshot says (fix round 1,
  * I1): a decided match is the writer's live-correction business (`fixture-rules.ts`), a finished one's format is locked
  * — neither is "unstarted", so neither is folded against the format as it will be.
  */
@@ -101,7 +107,8 @@ export async function refuseInvalidatedOverrides(
   >`
     select f.id, f.fixture_no, f.rules_override, s.kind as stage_kind, s.config as stage_config
       from fixtures f left join stages s on s.id = f.stage_id
-     where f.division_id = ${divisionId} and f.rules_override is not null and f.config_snapshot is null
+     where f.division_id = ${divisionId} and f.rules_override is not null
+       and (f.config_snapshot is null or ${expungedBeforePlaySql(tx, "f")})
        and f.outcome is null and f.status <> all(${[...LOCKED_FIXTURE_STATUSES]}::text[])
        ${stageId === undefined ? tx`` : tx`and f.stage_id = ${stageId}`}
      order by f.fixture_no nulls last, f.id`;
