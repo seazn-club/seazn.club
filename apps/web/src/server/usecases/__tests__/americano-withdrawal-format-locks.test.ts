@@ -35,7 +35,7 @@ import { divisionFormatLocked, patchAmericanoStage, previewReplaceStages, replac
 import { scoreEvent } from "../scoring";
 import { withCascadeLock, withdrawEntrantCascade } from "../withdrawal";
 import { lockSwissBoardAppends } from "../stages";
-import { americanoExpungedBeforePlaySql } from "../fixture-started-sql";
+import { expungedBeforePlaySql } from "../fixture-started-sql";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -259,18 +259,18 @@ describe("W7a T6b after a real start every lock holds exactly as before", () => 
 });
 
 describe("W7a T6b the shared predicate's alias guard", () => {
-  it.skipIf(!HAS_DB)("W7a T6b americanoExpungedBeforePlaySql refuses an outer alias its own subqueries declare", () => {
+  it.skipIf(!HAS_DB)("W7a T6b expungedBeforePlaySql refuses an outer alias its own subqueries declare", () => {
     // Fix round 1 (m4): an outer fixtures row named like one of the predicate's inner aliases would be shadowed inside that subquery.
     // Read off the predicate's SQL as written (its stage, event, report, mark, suspension and online-game subqueries, and the live
     // call's `fc`/`g` that `fixtureCalledSql` guards itself) - typed here, not imported, so dropping one from the guard reds.
     const OWNED = ["xs", "e", "mr", "om", "s", "x", "fc", "g"];
     let checked = 0;
     for (const alias of OWNED) {
-      expect(() => americanoExpungedBeforePlaySql(sql as never, alias), alias).toThrow(/alias/);
+      expect(() => expungedBeforePlaySql(sql as never, alias), alias).toThrow(/alias/);
       checked++;
     }
     expect(checked).toBeGreaterThan(0);
-    expect(() => americanoExpungedBeforePlaySql(sql as never, "f"), "an alias it does not own is accepted").not.toThrow();
+    expect(() => expungedBeforePlaySql(sql as never, "f"), "an alias it does not own is accepted").not.toThrow();
   });
 });
 

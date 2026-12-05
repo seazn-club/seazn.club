@@ -12,13 +12,17 @@
 //       its evidence) and an online-game bridge row with no game (open-round.test.ts M-10, refused by name instead as
 //       ONLINE_GAME_EXISTS, `lockBoardsRefusingOnlineGames`)
 //     - engine-db/fed-seats.ts: the take-back's `Node.called` (a called next match is a started one, `hasStarted`)
-//   `americanoExpungedBeforePlaySql` (W7a T6b; an EXCLUSION its readers AND-NOT beside their own started/played predicate)
+//   `expungedBeforePlaySql` (W7a T6b for americano/mexicano, widened to league and group by the separate fix PR; an EXCLUSION
+//   its readers AND-NOT beside their own started/played predicate)
 //     - stages/americano-settings.ts: the session settings' lock (AMERICANO_SETTINGS_LOCKED), beside `fixtureStartedSql`
 //     - rule-locks.ts `lockedStageIdsAmong`: the stage-rules lock (putStageRules STAGE_FORMAT_LOCKED, `formatLockedStageIds`),
 //       the division PATCH's (`divisionRefusals`: DIVISION_FORMAT_LOCKED / DIVISION_TABLE_RULES_LOCKED, `divisionLockedFields`),
 //       its pin of started stages (`startedStagesToPin`) and the variant re-seed's skip (stage-preset-reseed.ts), beside `playedSql`
 //     - stages/stage-graph.ts `formatResultSql`: the division format lock (replaceStages FORMAT_LOCKED, `divisionFormatLocked`),
 //       beside `fixtureHoldsStandingResultSql`
+//     - stages/stage-graph.ts `formatChangePreview`: its rows are no voided score in the confirm's count
+//     - expunged-line-refreeze.ts: the lines a format save re-freezes (putStageRules, patchDivision), since the save is allowed
+//       over them and a Reinstate would hand them back to play under the rules their expunge froze
 //     `fixtureStartedSql` itself does NOT exclude it: its other readers (late entry, Rebuild, the cut drifts...) keep their meaning.
 import type postgres from "postgres";
 import { systemByeSql } from "@/server/engine-db/system-bye-sql";
@@ -81,7 +85,7 @@ export function fixtureStartedSql(tx: Tx, on = "f") {
 }
 
 /** The started predicate's two arms that hold no result and write no event: an online game behind the match, a Match Day call
- *  that still holds. Named on its own (W7a T6b) so `americanoExpungedBeforePlaySql` asks the same arms, not a copy of them. */
+ *  that still holds. Named on its own (W7a T6b) so `expungedBeforePlaySql` asks the same arms, not a copy of them. */
 function startedBeyondResultSql(tx: Tx, on: string) {
   const f = tx(on);
   return tx`(
@@ -94,24 +98,33 @@ function startedBeyondResultSql(tx: Tx, on: string) {
  *  clause would read the inner table's row instead (fix round 1, m4; `fixtureCalledSql` guards its own `fc`/`g`). A guard, not a comment. */
 const EXPUNGE_SQL_ALIASES: readonly string[] = ["xs", "e", "mr", "om", "s", "x"];
 function refuseExpungeAlias(on: string): void {
-  if (EXPUNGE_SQL_ALIASES.includes(on)) throw new Error(`americanoExpungedBeforePlaySql: "${on}" is an alias its subqueries own`);
+  if (EXPUNGE_SQL_ALIASES.includes(on)) throw new Error(`expungedBeforePlaySql: "${on}" is an alias its subqueries own`);
 }
 
+/** The stage kinds whose withdrawal before play leaves an expunge-only line that is NOT a start: americano (mexicano is that kind
+ *  with `config.mode = 'mexicano'`), and the round-robin tables, league and group - under half played their withdrawal EXPUNGES
+ *  (the engine's `withdrawTableEntrant`, EXPUNGES_EARLY_WITHDRAWAL), so before any play every line of hers is expunged. Not
+ *  knockout (nor any bracket kind): its withdrawal walks the line over (`core.forfeit {withdrew}`), which decides the match and
+ *  advances the opponent - a result, and it locks as one. Not Swiss: it never expunges (owner ruling 2026-09-24). A scope, not a
+ *  shape: were any other kind ever to carry an expunge-only line, it still locks. */
+const EXPUNGED_BEFORE_PLAY_KINDS: readonly string[] = ["americano", "league", "group"];
+
 /**
- * W7a T6b [critical] (owner ruling 2026-12-04) — an AMERICANO or MEXICANO match a WITHDRAWAL expunged before anyone played it, as
- * SQL over the fixtures row `on`. Its readers AND-NOT it beside their own started or played predicate (the header's list), so a
- * withdrawal before round 1 does not lock the session settings, the stage's rules or the division's format: a withdrawal is not a
- * start (R27). The cascade voids the withdrawn player's unplayed matches THROUGH the scoring ledger (`core.abandon {expunge: true}`,
- * withdrawal.ts; only that writer may append one, append-event.ts), and that event, with the cfg it freezes and the state it
- * folds, is what every "started" reading takes for play.
+ * W7a T6b [critical] (owner ruling 2026-12-04), widened to league and group by the separate fix PR (owner decision 2026-12-04,
+ * "Separate fix PR") — a match a WITHDRAWAL expunged before anyone played it, in a stage of `EXPUNGED_BEFORE_PLAY_KINDS`, as SQL
+ * over the fixtures row `on`. Its readers AND-NOT it beside their own started or played predicate (the header's list), so a
+ * withdrawal before play does not lock the session settings, the stage's rules or the division's format: a withdrawal is not a
+ * start (R27). The cascade voids the withdrawn entrant's unplayed matches THROUGH the scoring ledger (`core.abandon {expunge:
+ * true}`, withdrawal.ts `expungeLine`, for an americano and for a league or group under half played; only that writer may append
+ * one, append-event.ts), and that event, with the cfg it freezes and the state it folds, is what every "started" reading takes
+ * for play.
  *
  * The shape, every clause required:
- *  - the stage is an americano (`kind = 'americano'`; a mexicano is that kind with `config.mode = 'mexicano'`). Scoped on purpose:
- *    a league or group withdrawal expunges the same way and a knockout one writes a walkover, and whether THEIR locks should open
- *    is not decided here (T6b evidence; the controller's call). No other kind's lock changes;
+ *  - the stage's kind is one of `EXPUNGED_BEFORE_PLAY_KINDS` (above: why knockout and Swiss are not);
  *  - abandoned with no outcome (an expunge decides nobody);
  *  - at least one expunge on its ledger and no event of any other type: a match that was started before the expunge keeps its
- *    `core.start` and stays started; a void of the expunge is another type and keeps it too (the safe side);
+ *    `core.start` and stays started; a void of the expunge (a league or group Reinstate's reverse) is another type and keeps it
+ *    too (the safe side);
  *  - none of the evidence no event writes (T6 review): a match report, an official's mark, a suspension (`fixtureRecordsSql`),
  *    an online game or a live Match Day call (`startedBeyondResultSql`) - each still says the match was under way.
  *
@@ -121,14 +134,14 @@ function refuseExpungeAlias(on: string): void {
  * the right answer, not a leak: once the only sign the match was under way is gone, it is again a match nobody played. A
  * `core.start` is never deleted from a match that still exists (a void appends), so a started match never comes back here.
  */
-export function americanoExpungedBeforePlaySql(tx: Tx, on = "f") {
+export function expungedBeforePlaySql(tx: Tx, on = "f") {
   refuseExpungeAlias(on);
   const f = tx(on);
   // T15 fix wave (review m1): `is true`, never the bare comparison - an abandon with no `expunge` key reads NULL there, `not NULL` is
   // NULL, and the `not exists` below would skip it: a key-less abandon beside an expunge read as expunged-before-play.
   const expunge = tx`(e.type = 'core.abandon' and (e.payload -> 'expunge' = 'true'::jsonb) is true)`;
   return tx`(
-    exists (select 1 from stages xs where xs.id = ${f}.stage_id and xs.kind = 'americano')
+    exists (select 1 from stages xs where xs.id = ${f}.stage_id and xs.kind in ${tx([...EXPUNGED_BEFORE_PLAY_KINDS])})
     and ${f}.status = 'abandoned' and ${f}.outcome is null
     and exists (select 1 from score_events e where e.fixture_id = ${f}.id and ${expunge})
     and not exists (select 1 from score_events e where e.fixture_id = ${f}.id and not ${expunge})

@@ -6,7 +6,7 @@ import "server-only";
 //
 // "Round 1 starts" is THE started predicate every format reads (`fixtureStartedSql`: a result or any recorded evidence — a first event freezes
 // the match's cfg —, an online game, a live Match Day call, a decided line other than a bye) over ANY fixture of the stage, less a match a
-// withdrawal expunged before it was played (`americanoExpungedBeforePlaySql`, fixture-started-sql.ts - shared since T6b with the stage-rules
+// withdrawal expunged before it was played (`expungedBeforePlaySql`, fixture-started-sql.ts - shared since T6b with the stage-rules
 // and division-format locks, and keeping a match an off-ledger record or a live call shows under way): a withdrawal is not a start (R27).
 //
 // The lock (the pattern of `usecases/stage-rules.ts` putStageRules): `division:` first (a Match Day call, Generate and the stage graph's
@@ -19,7 +19,7 @@ import { HttpError } from "@/lib/errors";
 import { americanoSettingsOf, americanoSettingsRefusal, refuseTimedUntilPrB, type AmericanoSettings } from "@/lib/americano-settings";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { PatchAmericanoStage } from "@/server/api-v1/schemas";
-import { americanoExpungedBeforePlaySql, fixtureStartedSql } from "../fixture-started-sql";
+import { expungedBeforePlaySql, fixtureStartedSql } from "../fixture-started-sql";
 import { fireStageRevalidate } from "./helpers";
 
 export interface PatchAmericanoStageResult {
@@ -46,7 +46,7 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
     refuseTimedUntilPrB(patch);
     const [started] = await tx`
       select 1 from fixtures f
-       where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${americanoExpungedBeforePlaySql(tx, "f")}
+       where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${expungedBeforePlaySql(tx, "f")}
        limit 1`;
     if (started !== undefined) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
 

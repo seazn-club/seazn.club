@@ -35,6 +35,7 @@ import { pinStageTableRules, tableRulesRowsOf } from "@/server/engine-db/table-r
 import { reseedStagePresets } from "../stage-preset-reseed";
 import { heldAwards, rewriteHeldAwards, type HeldAward } from "../award-rewrite";
 import { bumpMovedRules, unfrozenRules, type UnfrozenRules } from "@/server/engine-db/rules-version";
+import { refreezeExpungedBeforePlay } from "../expunged-line-refreeze";
 import { RULE_ERROR_STATUS, ruleErrorMessage, type RefusedField } from "@/lib/rule-errors";
 import { slugify, withUniqueSlug, SLUG_CONSTRAINT, recordSlugHistory } from "../slugs";
 import { invalidateSlugCache } from "@/server/slug-resolve";
@@ -864,6 +865,9 @@ export async function patchDivision(
     // W2c Task 15 fix round 1 (I-1): every unstarted match whose format this save moved gets a new version, so a pad open
     // on it before the save is refused on its first tap (409 FIXTURE_RULES_CHANGED) and reloads the format it will play.
     if (rulesBefore !== undefined) await bumpMovedRules(tx, rulesBefore);
+    // ...and every line a withdrawal expunged before anyone played it (`expunged-line-refreeze.ts`): its expunge froze the format
+    // that stood at the withdrawal, and a Reinstate would hand it back to play under that one.
+    if (rulesBefore !== undefined) await refreezeExpungedBeforePlay(tx, { divisionId: id });
     if (onlineNamed) {
       // Judged on the division as written (a refused or re-sent onlinePlay lands as stored), under the prelude's lock.
       const onlineAfter = divisionPlaysOnline(written);

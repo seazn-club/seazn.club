@@ -48,7 +48,7 @@ import { schedulePlayerStatsRefresh } from "../player-stats-refresh";
 import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
 import { validateStageProgression } from "../stage-seeding";
 import { fixtureHoldsStandingResultSql } from "../fixture-results-sql";
-import { americanoExpungedBeforePlaySql } from "../fixture-started-sql";
+import { expungedBeforePlaySql } from "../fixture-started-sql";
 import { withdrawalCascadeRunning } from "../withdrawal-cascade-lock";
 import { matchName, refuseOwnFormatLoss } from "../fixture-override-guards";
 import { FORMAT_CHANGE_REFUSALS, type FormatChangePreview } from "@/lib/format-change";
@@ -501,14 +501,14 @@ async function insertStageBatch(
  *  suspension; a generation-time bye and the F14 walkover are none). Fix round 1 (controller ruling I2): a board whose
  *  only events were all voided is no result, so the format opens again - unlike history's played set
  *  (`fixtureHasResultSql`), which keeps it. Scoped through the stages, the set the change replaces.
- *  W7a T6b [critical]: less an americano or mexicano match a withdrawal expunged before anyone played it
- *  (`americanoExpungedBeforePlaySql`): its expunge is a ledger event that stands, yet nobody played, so a withdrawal before round 1
- *  no longer locks the format; the change clears that match with the rest of the board, behind the confirm. */
+ *  W7a T6b [critical], league and group by the separate fix PR: less an americano, mexicano, league or group match a withdrawal
+ *  expunged before anyone played it (`expungedBeforePlaySql`): its expunge is a ledger event that stands, yet nobody played, so a
+ *  withdrawal before any play no longer locks the format; the change clears that match with the rest of the board, behind the confirm. */
 function formatResultSql(tx: Tx, divisionId: string) {
   return tx`
     select 1 from fixtures f join stages s on s.id = f.stage_id
      where s.division_id = ${divisionId} and ${fixtureHoldsStandingResultSql(tx)}
-       and not ${americanoExpungedBeforePlaySql(tx, "f")}
+       and not ${expungedBeforePlaySql(tx, "f")}
      limit 1`;
 }
 
@@ -546,9 +546,9 @@ async function formatChangePreview(tx: Tx, divisionId: string): Promise<FormatCh
     // Start or score; never the void rows themselves). It counts every non-void entry: the lock asked above (same tx,
     // `formatResultSql`) refuses any entry no void took back, so past it every one IS voided - a second "and a void names it"
     // clause would be an equivalent mutant nothing can kill. These are the only recorded play the clear deletes, and the
-    // confirm must not call that "nothing played". W7a T6b fix round 1 (I1): the lock now ALSO lets through an americano match
-    // a withdrawal expunged before anyone played it (`americanoExpungedBeforePlaySql`) - its `core.abandon {expunge}` stands
-    // and is no voided score, and nobody played the match. Its row is left out here, so such a board's confirm says the
+    // confirm must not call that "nothing played". W7a T6b fix round 1 (I1): the lock now ALSO lets through an americano (since
+    // the separate fix PR, also a league or group) match a withdrawal expunged before anyone played it (`expungedBeforePlaySql`)
+    // - its `core.abandon {expunge}` stands and is no voided score, and nobody played the match. Its row is left out here, so such a board's confirm says the
     // plain "nothing has been played" (its fixtures are counted as the unplayed fixtures they are).
     const [c] = await tx<typeof counts[]>`
       select
@@ -559,7 +559,7 @@ async function formatChangePreview(tx: Tx, divisionId: string): Promise<FormatCh
         (select count(*) from fixture_calls where fixture_id in ${tx(ids)})::int as calls,
         (select count(*) from score_events se join fixtures f on f.id = se.fixture_id
           where se.fixture_id in ${tx(ids)} and se.type <> 'core.void'
-            and not ${americanoExpungedBeforePlaySql(tx, "f")})::int as voided_scores`;
+            and not ${expungedBeforePlaySql(tx, "f")})::int as voided_scores`;
     Object.assign(counts, c);
   }
   const slots = fixtures.filter((f) => f.scheduled_at !== null).length;
