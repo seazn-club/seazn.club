@@ -176,6 +176,33 @@ describe.skipIf(!HAS_DB)("withdrawing an individual from an americano", () => {
     expect(view1.leaderboard.length).toBe(view0.leaderboard.length);
   });
 
+  it("RB7-O10 a withdrawn player's played points stand and they are never re-seated", async () => {
+    // W7a Task 9: the table is the one standings read; a withdrawn player stays on it with what they earned (by hand: the score their pair
+    // typed in round 1) and the mexicano draw never seats them again, however many rounds follow.
+    const r = await rig({ mode: "mexicano", rounds: 7 });
+    await playRound(r, 1);
+    const leaver = r.persons[0]!;
+    const r1 = (await fixtures(r.stageId)).filter((f) => f.round_no === 1);
+    const theirs = r1.find((f) => f.people.includes(leaver))!;
+    const [home] = await sql<{ person_id: string }[]>`
+      select em.person_id from entrant_members em join fixtures f on f.home_entrant_id = em.entrant_id
+       where f.id = ${theirs.id} and em.person_id = ${leaver}`;
+    const earned = home ? 24 : 18;
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    let rounds = 0;
+    for (let round = 2; round <= 4; round++) {
+      expect((await generateStageFixtures(r.auth, r.stageId)).created, `round ${round} is drawn`).toBe(1);
+      const seated = (await fixtures(r.stageId)).filter((f) => f.round_no === round).flatMap((f) => f.people);
+      expect(seated, `round ${round}: the leaver is not seated`).not.toContain(leaver);
+      expect(new Set(seated).size, `round ${round}: one court of four`).toBe(4);
+      await playRound(r, round);
+      rounds++;
+    }
+    expect(rounds).toBe(3);
+    const row = (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === leaver)!;
+    expect([row.points, row.games], "their played points stand").toEqual([earned, 1]);
+  });
+
   it("a second withdrawal voids only their own matches; a match holding both withdrawn players is voided once", async () => {
     const r = await rig();
     await playRound(r, 1);

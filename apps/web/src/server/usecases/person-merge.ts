@@ -274,6 +274,25 @@ export async function mergePersons(
       });
     }
 
+    // W7a Task 9 (T8 review Q4): two records SEATED IN ONE ROUND of an americano or mexicano session (one court or two) played at the same
+    // time, so they are two people - the strongest evidence there is. Merging them would put one person twice in that round, which the
+    // standings refuse to tally (a person seated twice) and which no later draw can undo. A merge of a person never seated beside the other
+    // goes ahead: the table and the draw read the survivor once (loadAmericanoStandings, americanoGen).
+    const [together] = await tx<{ stage_id: string; round_no: number }[]>`
+      select f.stage_id, f.round_no
+        from fixtures f
+        join stages s on s.id = f.stage_id and s.kind = 'americano'
+        join entrant_members a on a.entrant_id in (f.home_entrant_id, f.away_entrant_id) and a.person_id = ${survivorId}
+        join fixtures g on g.stage_id = f.stage_id and g.round_no = f.round_no
+        join entrant_members b on b.entrant_id in (g.home_entrant_id, g.away_entrant_id) and b.person_id = ${absorbedId}
+       limit 1`;
+    if (together) {
+      throw new HttpError(422, "these two records played in the same round of an americano or mexicano session, so they are two people", "MERGE_SEATED_TOGETHER", {
+        stage_id: together.stage_id,
+        round: together.round_no,
+      });
+    }
+
     const ids = [survivorId, absorbedId];
 
     // 1. Snapshot — both persons rows, every inbound tombstone about to be

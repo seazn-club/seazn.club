@@ -25,6 +25,9 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * match starts (200), the scorer's `core.start` lands on a round-1 match, and the next `PATCH /stages/{id}` is 409 AMERICANO_SETTINGS_LOCKED with
  * the stored setting unchanged.
  *
+ * T9 (RB7-L3, E11): the table on `GET /stages/{id}/americano` after that no-show - every player, diff/won/byes on each row, the session
+ * settings, the absentee uncredited and the other three credited once.
+ *
  * T7 (RB7-O13): the organiser's no-show. On a second started americano, one person of a round-1 match's home pair is recorded absent over
  * `POST /fixtures/{id}/no-show`: 200 naming them, the match reads `forfeited`, and its ledger holds one walkover, the home pair's.
  *
@@ -32,8 +35,8 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2. T5: 1. T6: 1. T7: 1.
-  const EXPECTED_CHECKS = 5;
+  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1.
+  const EXPECTED_CHECKS = 6;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -162,6 +165,27 @@ export async function w7AmericanoASuite(): Promise<void> {
       `w7 RB7-O13 a no-show on a started americano's round-1 match answers 200 naming the absent player, and the match reads forfeited as the home pair's walkover` +
         (ok ? "" : ` — entrants ${entrants?.status}, start-div ${startedDiv?.status}, no-show ${res?.status} ${res?.json?.error?.code}, status ${status}, forfeits ${JSON.stringify(forfeits.map((e) => e.payload))}`),
       ok,
+    );
+
+    // T9 / RB7-L3, E11: the panel's table over `GET /stages/{id}/americano` is the one standings read - every player listed, each row
+    // carrying diff, matches won and byes, the session settings beside it, and the walkover just recorded already on it (the absentee
+    // holds no credit, the other three one each).
+    const view = stageId
+      ? v1data<{ settings?: { byeCredit?: string }; leaderboard?: { person_id: string; diff?: unknown; won?: unknown; byes?: unknown; credits?: number }[] } | undefined>(
+          await v1(owner, `/api/v1/stages/${stageId}/americano`),
+        )
+      : undefined;
+    const rows = view?.leaderboard ?? [];
+    const top = rows[0];
+    const creditsOf = (p: string | undefined) => rows.find((r) => r.person_id === p)?.credits;
+    const credited = rows.filter((r) => r.credits === 1).length;
+    const tableOk =
+      view?.settings?.byeCredit === "average" && rows.length === 8 && typeof top?.diff === "number" && typeof top?.won === "number" &&
+      typeof top?.byes === "number" && creditsOf(absentId) === 0 && credited === 3;
+    w7Check(
+      `w7 RB7-L3 the americano table lists all 8 players with diff, won and byes, settings.byeCredit average, and the walkover credits the three present (the absentee none)` +
+        (tableOk ? "" : ` — byeCredit ${view?.settings?.byeCredit}, rows ${rows.length}, top ${JSON.stringify(top)}, absentee credits ${creditsOf(absentId)}, credited ${credited}`),
+      tableOk,
     );
   }
 

@@ -53020,7 +53020,7 @@
         "tags": [
           "fixtures"
         ],
-        "x-required-scope": "none",
+        "x-required-scope": "manage",
         "parameters": [
           {
             "name": "id",
@@ -157721,7 +157721,7 @@
     },
     "/api/v1/stages/{id}/americano": {
       "get": {
-        "summary": "Americano rotation grid + personal-points leaderboard (Jul3/08 §3)",
+        "summary": "Americano / mexicano rotation grid and session table (Jul3/08 §3; W7a). `settings` is the session's bye credit and round format (`byeCredit`, `matchLength`, `roundMinutes`). `leaderboard` is the table in display order, every player on the roster (all at 0 before anything counts): `person_id`, `name`, `place` (1 + the players strictly better; `shared` when another player holds it too), `points` (counted: decided or finalized), `credit` (byes and off-script credits × own average, one decimal), `total` (points + credit, the ranked value), `diff`, `won`, `games`, `byes` (rounds sat), `credits` (walkover and abandon credits). Ordered by total, then diff, then matches won; a full tie shares the place and is shown by name",
         "tags": [
           "stages"
         ],

@@ -6,7 +6,7 @@
 // not finished, nobody seated, closed by the organiser's `core.settle`.
 import type { EngineErrorCode } from "@seazn/engine/core";
 import { SETTLED_FIXTURE_STATUSES as ENGINE_SETTLED_STATUSES } from "@seazn/engine/competition";
-import { engineFixtureStatus } from "./fixture-engine-status";
+import { engineFixtureStatus } from "./fixture-engine-status.ts"; // .ts: reached by scripts/openapi-gen.ts under plain node (W7a Task 9 fix of a Task 8 break)
 
 export const FIXTURE_STATUSES = [
   "scheduled",

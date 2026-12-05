@@ -14,7 +14,7 @@ import { takeCutIssue } from "@/lib/field-cut-gate";
 import { refuseCutBeyondTables } from "./cut-gate";
 import { resolveStoredProgression } from "../stored-progression";
 import { attachFeedRefs, engineRoundOf, laneDepthOf } from "@/server/engine-db/bracket-rounds";
-import { personalPointsLeaderboard } from "../americano";
+import { loadAmericanoStandings } from "../americano";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { cutEligiblePools, departedLoseBestNth, resolveProgressionSource, sourceShapeOf, persistCrossGroupDraws, sourcePoolKeys } from "../stage-seeding";
@@ -211,14 +211,14 @@ export interface SeededStage {
 // topNPerGroup/bestNth/picks/roundLosers all just work. Americano is the one
 // exception: its OWN standings_snapshot folds over ephemeral per-round PAIR
 // entrants (Jul3/08 §3), not the persistent individual entrants the next
-// stage draws from, so it re-ranks fresh from the personal-points
-// leaderboard instead (usecases/americano.ts). Pool names in specs are the
+// stage draws from, so it re-ranks fresh from the one americano table
+// instead (`loadAmericanoStandings`, usecases/americano.ts). Pool names in specs are the
 // pools.key letters ('A'…); a single-table stage is the unnamed pool '' /
 // `overall`.
 
 /** An americano stage's ranked table, as the DOWNSTREAM stage must read it.
  *
- *  Rank by personal points, then map each ranked person to the division's
+ *  Rank by the one americano table, then map each ranked person to the division's
  *  persistent INDIVIDUAL entrant — never the ephemeral `pair` entrant a
  *  fixture actually ran on (pairEntrantsFor above); the next stage's
  *  generator only ever draws from real, registered division entrants
@@ -241,14 +241,20 @@ export async function americanoPlacementTables(
   stageId: string,
   divisionId: string,
 ): Promise<PoolTable[]> {
-  const leaderboard = await personalPointsLeaderboard(tx, stageId);
+  // W7a Task 9 (RB7-L1): the ONE table (`loadAmericanoStandings`: total, diff, won, then a shared place shown by name), read live - never a
+  // snapshot, so a correction after the last round (a rows-only no-show re-record runs no completion hook, Task 7 m4) still moves the seeding.
+  // Each ranked person maps to their ACTIVE entrant of the division's field (the generator's own: any non-`pair` kind); a withdrawn or
+  // disqualified player is not seeded. One person behind two active entrants (a person merge) is seeded once, at the earlier entrant.
+  const table = await loadAmericanoStandings(tx, stageId);
   const memberRows = await tx<{ entrant_id: string; person_id: string }[]>`
     select e.id as entrant_id, em.person_id
     from entrants e
     join entrant_members em on em.entrant_id = e.id
-    where e.division_id = ${divisionId} and e.kind = 'individual'`;
+    where e.division_id = ${divisionId} and e.kind <> 'pair' and e.status in ('registered', 'confirmed')
+    order by e.created_at desc, e.id desc`;
+  // Ordered newest first, so the earliest entrant is the last write and wins.
   const entrantOf = new Map(memberRows.map((r) => [r.person_id, r.entrant_id]));
-  const ordered = leaderboard
+  const ordered = table
     .map((row) => entrantOf.get(row.person_id))
     .filter((id): id is string => id !== undefined);
   return [placementTable(ordered)];

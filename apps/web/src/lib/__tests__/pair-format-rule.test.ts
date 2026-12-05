@@ -91,6 +91,21 @@ describe("pair-format rule (pure)", () => {
     expect(pairFormatNeedsScore("badminton", { resultMode: "win_loss" })).toBe(false);
   });
 
+  it("RB7-R3 (= S5) generic win_loss is refused PAIR_FORMAT_NEEDS_SCORE for americano; its score mode plays", () => {
+    // R3: a pair round ranks on points, so a result mode that records no score is refused - stated once, through the rule's entry point.
+    let checked = 0;
+    for (const [config, want] of [
+      [{ resultMode: "win_loss" }, PAIR_FORMAT_NEEDS_SCORE],
+      [{ resultMode: "score" }, null],
+    ] as const) {
+      for (const kind of PAIR_MINTING_STAGE_KINDS) {
+        expect(pairFormatRefusal({ sportKey: "generic", entrantKinds: ["individual"], divisionConfig: config, stageKinds: [kind] }), `${kind} ${config.resultMode}`).toBe(want);
+        checked++;
+      }
+    }
+    expect(checked).toBe(2 * PAIR_MINTING_STAGE_KINDS.length);
+  });
+
   it("RB7-S5 a stage's own result mode overrides the division's (generic declares resultMode stage-scoped)", () => {
     const winLoss = { resultMode: "win_loss", allowDraws: false };
     const score = { resultMode: "score", allowDraws: true };

@@ -489,7 +489,7 @@ export type SealedSetupCounts = Pick<StageRosterDrift["attachments"], "streams" 
 //     completion snapshot folds REAL points via completeTableStage — but over
 //     the EPHEMERAL per-round PAIR entrants (Jul3/08 §3). That is precisely why
 //     the progression path never reads that snapshot: americanoPlacementTables
-//     (below) re-derives personal points, maps them onto the division's
+//     (below) reads the one americano table (loadAmericanoStandings), maps it onto the division's
 //     individual entrants, and returns `placementTable(ordered)`. Both the
 //     on_complete and the setup path go through it. So americano does reach a
 //     carry as zeroed placements like the rest — by a different ROUTE than the

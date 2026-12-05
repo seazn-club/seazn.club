@@ -17,7 +17,8 @@ import { roundRobinRefusal } from "../roundrobin-refusal";
 import { HttpError } from "@/lib/errors";
 // The draw primitives moved to the engine-db layer (competition.ts reads them; usecases import engine-db, never the reverse).
 import { drawsRootField, knockoutDraws, knockoutDrawOrder } from "@/server/engine-db/knockout-draw";
-import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
+import { roundIsTerminal } from "@/lib/americano-standings";
+import { mexicanoDrawInput } from "../americano";
 export { drawsRootField, knockoutDraws, knockoutDrawOrder };
 
 // ---------------------------------------------------------------------------
@@ -118,9 +119,9 @@ export async function americanoGen(
     join entrants e on e.id = em.entrant_id
     where em.entrant_id in ${tx(entrantIds)} and e.kind <> 'pair'`;
   const personOf = new Map(memberRows.map((r) => [r.entrant_id, r.person_id]));
-  const players = entrantIds
-    .map((id) => personOf.get(id))
-    .filter((p): p is string => p !== undefined);
+  // One seat per PERSON (W7a Task 9, T8 review Q4): a person merge can leave one person behind two individual entrants of the division; the
+  // draw seats them once, as the table holds them once (`loadAmericanoStandings`).
+  const players = [...new Set(entrantIds.map((id) => personOf.get(id)).filter((p): p is string => p !== undefined))];
   if (players.length < 4) {
     throw new EngineError("STAGE_NOT_READY", "americano needs at least 4 individual players with linked persons", {
       players: players.length,
@@ -135,34 +136,17 @@ export async function americanoGen(
   if (mode === "americano") {
     planned = generateAmericano(players, { mode, courtCount, rounds });
   } else {
-    // mexicano: next round only once every prior fixture decided
-    // `expunged`: a withdrawal's void of a match naming the departed player (withdrawal.ts). It is settled - nothing is
-    // owed on it - so it must not hold every later round back; any other undecided match still does.
-    const existing = await tx<{ round_no: number; status: string; expunged: boolean }[]>`
-      select f.round_no, f.status, ${hasActiveAbandonSql(tx, "f", { expunge: true })} as expunged
-      from fixtures f where f.stage_id = ${stageId}`;
-    const playedRounds = existing.length > 0 ? Math.max(...existing.map((f) => f.round_no)) : 0;
-    if (existing.some((f) => f.status !== "decided" && !f.expunged)) return []; // wait
-    if (playedRounds >= rounds) return [];
-    // per-person points: sum of each player's pair score across decided games
-    const scores = await tx<{ person_id: string; pts: number }[]>`
-      select em.person_id, coalesce(sum(
-        case when f.home_entrant_id = em.entrant_id
-             then (m.state->'score'->>'home')::numeric
-             else (m.state->'score'->>'away')::numeric end), 0) as pts
-      from fixtures f
-      join match_states m on m.fixture_id = f.id
-      join entrant_members em on em.entrant_id in (f.home_entrant_id, f.away_entrant_id)
-      where f.stage_id = ${stageId} and f.status = 'decided'
-      group by em.person_id`;
-    const pts = new Map(scores.map((r) => [r.person_id, Number(r.pts)]));
-    planned = [
-      pairMexicanoRound(
-        players.map((p) => ({ playerId: p, points: pts.get(p) ?? 0 })),
-        { courtCount },
-        playedRounds + 1,
-      ),
-    ];
+    // W7a Task 9 (RB7-O4, E7, E15, M5; FX-G11): the next round is drawn once every court of the HIGHEST round is terminal - the one set
+    // (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`: decided, finalized, forfeited, abandoned, cancelled), the same the open count
+    // (Finish, auto-advance) reads - and never otherwise. A walkover, an abandon, a finalize or a cancelled court never holds the session
+    // back. NO round cap: a mexicano is open-ended (M5), `config.rounds` is the americano's rotation length only; the organiser's Finish ends
+    // it. The draw ranks by the table's own totals (`mexicanoDrawInput`), so the draw and the table count the same results (L3).
+    const existing = await tx<{ round_no: number | null; status: string }[]>`
+      select f.round_no, f.status from fixtures f where f.stage_id = ${stageId}`;
+    const rows = existing.map((f) => ({ round_no: f.round_no ?? 0, status: f.status }));
+    const highest = rows.length > 0 ? Math.max(...rows.map((f) => f.round_no)) : 0;
+    if (highest > 0 && !roundIsTerminal(rows, highest)) return []; // wait
+    planned = [pairMexicanoRound(await mexicanoDrawInput(tx, stageId, players), { courtCount }, highest + 1)];
   }
 
   const pairIds = await pairEntrantsFor(

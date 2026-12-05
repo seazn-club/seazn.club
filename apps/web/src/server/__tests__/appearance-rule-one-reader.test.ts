@@ -80,8 +80,8 @@ const EXEMPT: readonly Exemption[] = [
       "Match Day's rest warning (spec 7.2): the gap between the called slot and the person's last PLAYED finish / next planned start. WHETHER a previous match was played is its own ledger's answer (playRecorded via playedFactsOf, owner ruling 10-31 (5), task F6: a walkover or an abandon before play gives no rest); WHO was on the side stays the scheduler's roster notion (peopleByEntrant + peopleOf, the PLAYER_BUSY hold in the same file). It times people and counts or credits no match; the next-start half is a planned match with no played appearance to ask, so putting only the last-finish half on appearanceSide would split one warning across two notions of 'this person's match'",
   },
   // Scores credited per pair member — the rule's own answer for a pair side.
-  { file: "src/server/usecases/americano.ts", fn: "personalPointsLeaderboard", sites: 1, reason: "americano/mexicano personal points over PAIR entrants, where the rule's roster stands in for every member anyway" },
-  { file: "src/server/usecases/stages/generators.ts", fn: "americanoGen", sites: 1, reason: "mexicano's next-round pairing by per-person points over PAIR entrants (the rule's own roster answer); credits nothing" },
+  { file: "src/server/usecases/person-merge.ts", fn: "mergePersons", sites: 1, reason: "the americano co-seat refusal (W7a Task 9, MERGE_SEATED_TOGETHER): who sits on the PAIR entrants of one round, where the rule's roster stands in for every member; a merge guard, credits nothing" },
+  { file: "src/server/usecases/americano.ts", fn: "loadAmericanoStandings", sites: 1, reason: "the americano/mexicano table's one read (W7a Task 9): who sits on each PAIR entrant, where the rule's roster stands in for every member anyway; the mexicano draw reads its totals" },
   // A candidate set ranked by the stats fold's own figure.
   {
     file: "src/server/usecases/org-posts.ts",

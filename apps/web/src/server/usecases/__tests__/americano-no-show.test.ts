@@ -461,24 +461,30 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
     expect(capturedFor().length).toBe(2);
   });
 
-  it.skipIf(!HAS_DB)("RB7-O13 a person merge moves the absence to the survivor, one row when both were absent, and its undo restores it", async () => {
+  it.skipIf(!HAS_DB)("RB7-O13 a person merge moves the absence to the survivor and its undo restores it; two absentees of one match are never merged", async () => {
     // Review m2: fixture_absences carries a person_id, so a merge repoints it (person-merge.ts DEPENDENT_TABLES).
     const r = await truthRig({ rounds: 1 });
     const { fx, home, away } = await firstMatch(r);
     await recordAmericanoNoShow(r.auth, fx.id, [home[0]!, home[1]!, away[0]!]);
     const stamp = (await stampsOf(fx.id))[0]!;
-    // home[1] absorbed into home[0], both absent on this match: the PK allows one row - the survivor's.
-    const merged = await mergePersons(r.auth, home[0]!, home[1]!, { confirmedBy: r.auth.userId! });
-    expect(await absencesOf(fx.id)).toEqual([home[0]!, away[0]!].sort());
+    // W7a Task 9 (T8 review Q4): two persons seated in one round are two people - the merge is refused by name and nothing moves (it would
+    // seat one person twice in the round, which the standings refuse to tally). So "both absent on one match" never reaches the merge.
+    let err: unknown;
+    try {
+      await mergePersons(r.auth, home[0]!, home[1]!, { confirmedBy: r.auth.userId! });
+    } catch (e) {
+      err = e;
+    }
+    expect((err as { code?: string }).code, String(err)).toBe("MERGE_SEATED_TOGETHER");
+    expect(await absencesOf(fx.id)).toEqual([home[0]!, home[1]!, away[0]!].sort());
     // away[0] absorbed into a person who was not absent: the row moves to the survivor, keeping its forfeit.
     const [fresh] = await sql<{ id: string }[]>`
       insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, 'Survivor', ${sql.json({})}) returning id`;
     const moved = await mergePersons(r.auth, fresh!.id, away[0]!, { confirmedBy: r.auth.userId! });
-    expect(await absencesOf(fx.id)).toEqual([home[0]!, fresh!.id].sort());
+    expect(await absencesOf(fx.id)).toEqual([home[0]!, home[1]!, fresh!.id].sort());
     expect(await stampsOf(fx.id)).toEqual([stamp]);
-    // Undo both merges, newest first: the set is the one recorded.
+    // Undo the merge: the set is the one recorded.
     await reverseMerge(r.auth, moved.merge_id, { confirmedBy: r.auth.userId! });
-    await reverseMerge(r.auth, merged.merge_id, { confirmedBy: r.auth.userId! });
     expect(await absencesOf(fx.id)).toEqual([home[0]!, home[1]!, away[0]!].sort());
     expect(await counted(r, fx.id)).toEqual([home[0]!, home[1]!, away[0]!].sort());
   });

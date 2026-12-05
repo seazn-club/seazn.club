@@ -299,23 +299,35 @@ async function afterAppend(orgId: string, fixtureId: string, { appended, firstRe
 }
 
 /**
- * THE reading of a fixture's absence set (the rule at the head of this file; V571): the persons recorded absent from each of `fixtureIds`,
- * counted only while the fixture is `forfeited` (or `finalized` after it: `ABSENCE_READ_STATUSES`, lib/americano-standings.ts, the one list the standings read too) and the forfeit event the rows name is not voided - i.e. it is
- * the fixture's standing forfeit. One statement, so the fixture's status, its ledger and its rows are read from one snapshot (Task 7 review m5). A fixture whose
- * rows do not count is absent from the map. Task 9's standings loader reads absences through this, never the table directly.
+ * THE reading of a fixture's absence set (the rule at the head of this file; V571), as a SQL fragment over the `fixtures` row `on` names in
+ * the enclosing query: the persons recorded absent, as a uuid array, counted only while the fixture is `forfeited` (or `finalized` after it:
+ * `ABSENCE_READ_STATUSES`, lib/americano-standings.ts, the one list the standings read too) and the forfeit event the rows name is not
+ * voided - i.e. it is the fixture's standing forfeit. Empty when no row counts. Task 9 (n3): the standings loader folds this into the SAME
+ * statement that reads the fixtures' statuses and ledger, so the three are read from one snapshot; `standingAbsences` below is the same
+ * fragment over a list of fixtures. Never read the table any other way.
  */
+export function standingAbsencesSql(tx: Tx, on = "f") {
+  const f = tx(on);
+  return tx`array(
+    select a.person_id
+      from fixture_absences a
+      join score_events e on e.id = a.forfeit_event_id and e.fixture_id = a.fixture_id and e.type = 'core.forfeit'
+     where a.fixture_id = ${f}.id
+       and ${f}.status in ${tx([...ABSENCE_READ_STATUSES])}
+       and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.forfeit_event_id)
+     order by a.person_id)`;
+}
+
+/** The standing absences of each of `fixtureIds` (`standingAbsencesSql`, one statement). A fixture whose rows do not count is absent from
+ *  the map. */
 export async function standingAbsences(tx: Tx, fixtureIds: readonly string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (fixtureIds.length === 0) return out;
-  const rows = await tx<{ fixture_id: string; person_id: string }[]>`
-    select a.fixture_id, a.person_id
-      from fixture_absences a
-      join fixtures f on f.id = a.fixture_id
-      join score_events e on e.id = a.forfeit_event_id and e.fixture_id = a.fixture_id and e.type = 'core.forfeit'
-     where a.fixture_id in ${tx([...fixtureIds])}
-       and f.status in ${tx([...ABSENCE_READ_STATUSES])}
-       and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.forfeit_event_id)
-     order by a.fixture_id, a.person_id`;
-  for (const r of rows) out.set(r.fixture_id, [...(out.get(r.fixture_id) ?? []), r.person_id]);
+  const rows = await tx<{ fixture_id: string; absent: string[] }[]>`
+    select f.id as fixture_id, ${standingAbsencesSql(tx, "f")} as absent
+      from fixtures f
+     where f.id in ${tx([...fixtureIds])}
+     order by f.id`;
+  for (const r of rows) if (r.absent.length > 0) out.set(r.fixture_id, r.absent);
   return out;
 }
