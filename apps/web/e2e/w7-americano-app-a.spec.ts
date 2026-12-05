@@ -3,8 +3,9 @@ import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { CHESS_SPORT_KEY } from "../src/lib/chess-individual-only-rule";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../src/lib/pair-format-rule";
-import { TAG, activeOrg, apiJson, pickBuilderSport, showAllFormats } from "./helpers";
+import { TAG, activeOrg, apiJson, divisionPath, pickBuilderSport, showAllFormats } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
+import { fixturesOf, say, shot, startedSession } from "./support/w7-americano-kit";
 
 // W7a americano and mexicano, app PR A (spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md; rulebook-W7-americano-mexicano-ladder.md).
 // One describe per task that owes a browser-session proof (global constraints, "E2E"), each driven over the real routes with the organiser's own
@@ -367,5 +368,94 @@ test.describe("W7a T10 next round", () => {
     const refusal = again.error as Refusal | undefined;
     expect([again.status, refusal?.code, refusal?.round, refusal?.courts]).toEqual([409, "MEXICANO_ROUND_OPEN", 2, [1, 2]]);
     expect((await fixtures()).length, "nothing written").toBe(afterDraw.length);
+  });
+});
+
+// T11 (RB7-M5, M6, L4a, L7, B4, B8, O1; OWNER 330): the screens, in the organiser's own browser session. A generic (score) mexicano of eight, two courts:
+// the rail's Draw next round is DISABLED naming the courts that play; round 1 is scored in the panel (the boxes post generic.result - Task 4's D1);
+// the door enables and one tap draws round 2; the table shows Diff, Won, Games and Byes beside the tie line, with shared places read "1=" and
+// "5="; the settings card turns read-only once round 1 started; a no-show on a round-2 court credits the three who turned up (the credit mark).
+test.describe("W7a T11 screens", () => {
+  test("the door, the table, the settings and the no-show on the real page", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const session = await startedSession(request, { mode: "mexicano", name: "W7 T11", tag: "desk" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const draw = page.getByTestId("stage-draw-next");
+    await expect(draw, "Draw next round leads the rail").toBeVisible({ timeout: 20_000 });
+    await expect(draw).toHaveText(say("americano.drawNext"));
+    // M6: while round 1 plays, disabled, the reason naming both courts (never "court null").
+    await expect(draw).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("stage-draw-next-hint")).toHaveText(say("americano.err.MEXICANO_ROUND_OPEN.many", { round: 1, courts: "1, 2" }));
+    await shot(page, "t11-desk-door-disabled");
+    // Finish sits in the stage menu, not on the rail.
+    await expect(page.getByTestId("stage-complete")).not.toBeVisible();
+    await page.getByTestId("stage-more").click();
+    await expect(page.getByTestId("stage-complete")).toBeVisible();
+    await expect(page.getByTestId("stage-complete")).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+
+    // L7 + L4: the table before any score: eight rows on one shared place, the tie line under it.
+    const standings = page.getByTestId("americano-standings");
+    await expect(standings.locator('[data-testid^="americano-row-"]')).toHaveCount(8);
+    await expect(page.getByTestId("americano-tie-line")).toHaveText(say("americano.tieLine"));
+    // B4: the settings open at the defaults, editable.
+    const settings = page.getByTestId("americano-settings");
+    await expect(settings.locator('input[value="average"]')).toBeChecked();
+    await expect(settings.locator('input[value="game_out"]')).toBeChecked();
+    await expect(settings.locator('input[value="none"]')).toBeEnabled();
+    await expect(settings.locator('input[value="timed"]')).toBeDisabled();
+
+    // Score round 1 in the panel.
+    const panel = page.getByLabel(say("americano.rotationAria"), { exact: true });
+    const round1 = panel.locator("section", { has: page.getByRole("heading", { name: say("schedule.round", { n: 1 }), exact: true }) });
+    for (let i = 0; i < 2; i++) {
+      const li = round1.locator("li").nth(i);
+      const boxes = li.locator('input[type="number"]');
+      await boxes.nth(0).fill("21");
+      await boxes.nth(1).fill("15");
+      await li.getByRole("button", { name: say("americano.saveScore") }).click();
+      await expect(li.getByText(say("americano.scored"))).toBeVisible({ timeout: 20_000 });
+    }
+    // M5: every court terminal - the door is open, one tap draws round 2.
+    await expect(draw).not.toHaveAttribute("aria-disabled", "true", { timeout: 20_000 });
+    await shot(page, "t11-desk-door-enabled");
+    // Round 1's results: four winners level on points and difference share a place, four losers likewise - "1=" and "5=".
+    const places = (await standings.locator('[data-testid^="americano-place-"]').allTextContents()).sort();
+    expect(places, "four share first, four share fifth").toEqual(["1=", "1=", "1=", "1=", "5=", "5=", "5=", "5="]);
+    // The second line: Diff, Won, Games, Byes - and no byes in a round nobody sat.
+    const first = standings.locator('[data-testid^="americano-row-"]').first();
+    for (const k of ["americano.diff", "americano.won", "americano.games", "americano.byes"]) await expect(first).toContainText(say(k));
+    // B4: read-only once round 1 started, with the reason.
+    await expect(settings).toHaveAttribute("data-locked", "");
+    await expect(settings.locator('input[value="none"]')).toBeDisabled();
+    await expect(page.getByTestId("americano-settings-locked")).toHaveText(say("americano.settings.locked"));
+    await expect(page.getByTestId("americano-settings-save")).toHaveCount(0);
+    await shot(page, "t11-desk-table-settings-locked");
+
+    await draw.click();
+    await expect(panel.getByRole("heading", { name: say("schedule.round", { n: 2 }), exact: true })).toBeVisible({ timeout: 20_000 });
+    expect((await fixturesOf(request, session.divisionId)).filter((f) => f.round_no === 2).length, "round 2 is drawn").toBe(2);
+    // The rail reads the new round: both round-2 courts are open again, so the door shuts and names them.
+    await expect(draw).toHaveAttribute("aria-disabled", "true", { timeout: 20_000 });
+    await expect(page.getByTestId("stage-draw-next-hint")).toHaveText(say("americano.err.MEXICANO_ROUND_OPEN.many", { round: 2, courts: "1, 2" }));
+
+    // O1: a no-show on a round-2 court. Tick one player: the match is a walkover, the three who turned up are credited (the credit mark, B8).
+    const round2 = panel.locator("section", { has: page.getByRole("heading", { name: say("schedule.round", { n: 2 }), exact: true }) });
+    const court = round2.locator("li").first();
+    await court.getByRole("button", { name: say("americano.noShow.button") }).click();
+    const boxes = court.locator('input[type="checkbox"]');
+    await expect(boxes, "the court's four players").toHaveCount(4);
+    await boxes.first().check();
+    await court.getByRole("button", { name: say("americano.noShow.record") }).click();
+    await expect(court.getByText(say("americano.walkover"))).toBeVisible({ timeout: 20_000 });
+    const credited = standings.locator('[data-testid^="americano-credit-"]');
+    await expect(credited, "the three who turned up carry a credit mark").toHaveCount(3, { timeout: 20_000 });
+    await expect(credited.first()).toHaveText(/^incl\. \d+\.\d avg$/);
+    // L4a: a credited total shows one decimal; a total with no credit shows none.
+    const decimals = await standings.locator('[data-testid^="americano-total-"]').allTextContents();
+    await shot(page, "t11-desk-table-credit");
+    expect(decimals.filter((t) => t.includes(".")).length, "exactly the credited three show a decimal").toBe(3);
   });
 });

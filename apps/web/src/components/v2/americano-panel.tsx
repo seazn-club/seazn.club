@@ -9,6 +9,7 @@
 // W7a app PR A Task 11 (RB7-L4a, L7, B4, B8, O1 action, R4; OWNER 330 picks 2-4): the session settings card above the round grid (pick 2),
 // the standings as two-line rows at every width with the tie line under them (pick 3), and the court row's no-show checklist (pick 4).
 // Every refusal is said off its code through `americanoErrorText` (RB7-R4), never the server's English. `scoreMatch` is untouched.
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -54,6 +55,7 @@ interface View {
 
 export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string; canEdit: boolean; /** The stage's fixtures as the page last read them (id + status): a change - Draw next round on the rail, a score elsewhere - reloads the view. */ revision?: string }) {
   const msg = useMsg();
+  const router = useRouter();
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<Failure | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -67,6 +69,12 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
       setError(failureOf(err, "americano.failedLoad"));
     }
   }, [stageId]);
+
+  /** A court changed here (a score, a no-show): reload the table, and refresh the page so the rail's door reads the same fixtures. */
+  const changed = useCallback(async () => {
+    await load();
+    router.refresh();
+  }, [load, router]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 0);
@@ -101,9 +109,9 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
 
       {view.leaderboard.length > 0 && <Standings rows={view.leaderboard} />}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 xl:grid-cols-3">
         {view.rounds.map((round) => (
-          <section key={round.round_no} className="card p-4">
+          <section key={round.round_no} className="card min-w-0 p-4">
             <h3 className="mb-3 text-sm font-semibold text-slate-700">{msg("schedule.round", { n: round.round_no })}</h3>
             <ul className="space-y-3">
               {round.matches.map((m) => (
@@ -111,14 +119,14 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
                   key={m.fixture_id}
                   match={m}
                   canEdit={canEdit}
-                  onRecorded={load}
+                  onRecorded={changed}
                   saving={savingId === m.fixture_id}
                   onSave={async (s1, s2) => {
                     setError(null);
                     setSavingId(m.fixture_id);
                     try {
                       await scoreMatch(m.fixture_id, s1, s2);
-                      await load();
+                      await changed();
                     } catch (err) {
                       setError(failureOf(err, "americano.saveFailed"));
                     } finally {
@@ -174,14 +182,14 @@ function MatchRow({
   const [s2, setS2] = useState(match.team2.score?.toString() ?? "");
 
   return (
-    <li className="rounded-md border border-slate-100 p-2">
+    <li className="min-w-0 rounded-md border border-slate-100 p-2">
       <div className="mb-1 flex items-center gap-2 text-xs text-slate-400">
         {msg("americano.court", { n: match.court })}
         {decided && <span className="text-emerald-600">{msg("americano.scored")}</span>}
         {match.status === "forfeited" && <span className="text-amber-700">{msg("americano.walkover")}</span>}
       </div>
       <div className="flex items-center gap-2 text-sm">
-        <span className="flex-1 font-medium text-slate-800">{match.team1.label}</span>
+        <span className="min-w-0 flex-1 break-words font-medium text-slate-800">{match.team1.label}</span>
         {canEdit && !decided ? (
           <input
             aria-label={msg("americano.scoreAria", { label: match.team1.label })}
@@ -209,7 +217,7 @@ function MatchRow({
         ) : (
           <span className="w-14 font-semibold text-slate-700">{match.team2.score ?? "–"}</span>
         )}
-        <span className="flex-1 font-medium text-slate-800">{match.team2.label}</span>
+        <span className="min-w-0 flex-1 break-words font-medium text-slate-800">{match.team2.label}</span>
       </div>
       {canEdit && !decided && (
         <div className="mt-2 text-right">

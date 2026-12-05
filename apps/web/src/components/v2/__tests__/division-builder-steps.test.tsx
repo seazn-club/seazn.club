@@ -742,9 +742,15 @@ describe("every builtin sport, walked from Who plays to Create (counts)", () => 
       // Visible: five - the suggested ones, and the pick never folded away: outside the five it takes the fifth slot.
       const visible = visibleTemplateKeys(h);
       const pick = pickedTemplate(h)!;
-      expect(visible.length, m.key).toBe(Math.min(SUGGESTED_COUNT, offer.length));
+      // R24 pick 5 (owner 330): a pair format the division's own score mode refuses stays on the picker as a disabled card and is never folded away.
+      // Generic opens on Win/Loss (a winner only), so its Americano and Mexicano sit beside the five; no other sport opens refused.
+      const refused = m.key === "generic" ? PAIR_FORMATS : [];
+      const gated = templateCards(h).filter((c) => propsOf(c)["data-pair-refused"] !== undefined).map((c) => propsOf(c)["data-template"] as string);
+      expect([...gated].sort(), `${m.key}: the cards refused by the score mode`).toEqual([...refused].sort());
+      const shownFive = visible.filter((k) => !refused.includes(k));
+      expect(shownFive.length, m.key).toBe(Math.min(SUGGESTED_COUNT, offer.length - refused.length));
       expect(visible, `${m.key}: the pick is shown`).toContain(pick);
-      for (const k of visible) if (k !== pick) expect(suggested, `${m.key}: ${k} is shown only as a suggestion`).toContain(k);
+      for (const k of visible) if (k !== pick && !refused.includes(k)) expect(suggested, `${m.key}: ${k} is shown only as a suggestion`).toContain(k);
       if (!suggested.includes(pick)) expect(visible.at(-1), `${m.key}: the pick takes the fifth slot`).toBe(pick);
       click(h, "division-builder-show-all");
       expect(visibleTemplateKeys(h).length, `${m.key}: Show all shows the whole offer`).toBe(offer.length);

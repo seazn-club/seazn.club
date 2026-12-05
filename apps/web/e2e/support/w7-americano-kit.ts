@@ -1,0 +1,68 @@
+// W7a americano and mexicano (app PR A, Task 11) e2e kit: what `../w7-americano-app-a.spec.ts` (desktop) and `../mobile/w7-americano.spec.ts` share.
+// Nothing here is collected as a test (no `.spec.ts`) and nothing asserts on the product: it BUILDS a started session over the real v1 routes
+// (the organiser's own session) and reads the product's dictionary, so a spec never types a sentence.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { TAG, apiJson } from "../helpers";
+
+const EN = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
+
+/** A dictionary sentence with its `{vars}` filled (English: the e2e project's locale). */
+export function say(key: string, vars: Record<string, string | number> = {}): string {
+  const template = EN[key];
+  expect(template, `the dictionary has no "${key}"`).toBeDefined();
+  return template!.replace(/\{(\w+)\}/g, (whole, k: string) => (k in vars ? String(vars[k]) : whole));
+}
+
+export interface Session {
+  divisionId: string;
+  stageId: string;
+  /** The players' display names, seed order. */
+  names: string[];
+}
+
+/** A STARTED americano or mexicano of `players` individuals (two courts' worth at 8) in a division of its own: the sport and variant given
+ *  (generic `score` records points, so its panel boxes score; badminton's panel boxes are refused until app PR B - Task 4's D1). */
+export async function startedSession(
+  request: APIRequestContext,
+  opts: { mode: "americano" | "mexicano"; name: string; tag: string; sport?: string; variant?: string; players?: number; start?: boolean },
+): Promise<Session> {
+  const { mode, name, tag, sport = "generic", variant = "score", players = 8, start = true } = opts;
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${name} ${TAG} ${tag}`, visibility: "private" });
+  expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: `${name} division`,
+    sport_key: sport,
+    variant_key: variant,
+    config: sport === "generic" ? { points: { w: 3, d: 1, l: 0 }, progressScore: false } : { entrants: { kinds: ["individual"], defaultKind: "individual" } },
+  });
+  expect(div.status, JSON.stringify(div.error)).toBe(201);
+  const divisionId = div.data!.id;
+  const names: string[] = [];
+  const entrants = [];
+  for (let i = 0; i < players; i++) {
+    const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `${name} ${i + 1} ${TAG} ${tag}`, consent: {} });
+    expect(p.status, JSON.stringify(p.error)).toBe(201);
+    names.push(`${name} ${i + 1} ${TAG} ${tag}`);
+    entrants.push({ kind: "individual", display_name: names[i], seed: i + 1, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
+  }
+  expect((await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", entrants)).status).toBe(201);
+  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "americano", name: "Rotation", config: { mode, courtCount: 2, rounds: 3 } });
+  expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+  const gen = await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");
+  expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);
+  if (start) expect((await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST")).status).toBeLessThan(300);
+  return { divisionId, stageId: stage.data!.id, names };
+}
+
+export type DoorFx = { id: string; round_no: number; seq_in_round: number; status: string };
+export const fixturesOf = async (request: APIRequestContext, divisionId: string): Promise<DoorFx[]> =>
+  (await apiJson<DoorFx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
+
+/** Evidence pictures (Task 11 Step 5): written only when `W7A_EVIDENCE` names a directory, so a normal run writes nothing. The name carries the width. */
+export async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.W7A_EVIDENCE;
+  if (dir === undefined || dir === "") return;
+  await page.screenshot({ path: `${dir}/${name}-${page.viewportSize()?.width ?? 0}.png`, fullPage: false });
+}

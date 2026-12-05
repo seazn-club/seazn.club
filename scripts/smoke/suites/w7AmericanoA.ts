@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { appendScoreEvent, check, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { appendScoreEvent, call, check, html, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { CHESS_SPORT_KEY } from "../../../apps/web/src/lib/chess-individual-only-rule.ts";
@@ -39,8 +39,8 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1. T10: 2.
-  const EXPECTED_CHECKS = 8;
+  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1. T10: 2. T11: 1.
+  const EXPECTED_CHECKS = 9;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -233,6 +233,19 @@ export async function w7AmericanoASuite(): Promise<void> {
       `w7 RB7-M7 a second next-round press for the same round is 409 MEXICANO_ROUND_OPEN naming round 2, courts [1,2], and writes nothing` +
         (againOk ? "" : ` — ${again?.status} ${err?.code} round ${err?.round} courts ${JSON.stringify(err?.courts)}, fixtures ${before} -> ${after}`),
       againOk,
+    );
+
+    // T11 / RB7-M5, M6 (the rail's door): the division page's own HTML holds the door once round 2 is open. Anchored on `="` (React writes an
+    // omitted prop as "$undefined"). The page is read AFTER the second press, so round 2 is open and the door is the disabled kind.
+    const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[];
+    const orgSlug = orgs.find((o) => o.id === orgId)?.slug;
+    const compSlug = v1data<{ slug: string } | undefined>(await v1(owner, `/api/v1/competitions/${compId}`))?.slug;
+    const divSlug = v1data<{ slug: string } | undefined>(await v1(owner, `/api/v1/divisions/${divId}`))?.slug;
+    const page = await html(owner, `/o/${orgSlug}/c/${compSlug}/d/${divSlug}?tab=fixtures`);
+    w7Check(
+      `w7 RB7-M5/M6 the mexicano division page's HTML holds data-testid="stage-draw-next" (the rail's door, round 2 open)` +
+        (page.status === 200 && page.body.includes('data-testid="stage-draw-next"') ? "" : ` — ${page.status}, ${orgSlug}/${compSlug}/${divSlug}`),
+      page.status === 200 && page.body.includes('data-testid="stage-draw-next"'),
     );
   }
 

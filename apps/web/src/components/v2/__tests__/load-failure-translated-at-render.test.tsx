@@ -38,6 +38,8 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   };
 });
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
 vi.mock("@/components/i18n/dict-provider", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/i18n/dict-provider")>();
   const { msgFor: lookup } = await import("@/lib/messages-i18n");

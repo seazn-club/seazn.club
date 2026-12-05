@@ -8,7 +8,8 @@ import en from "@/dictionaries/en/ui.json";
 import { ApiV1Error } from "@/lib/client-v1";
 import { TIE_LINE_KEY, type StandingsRow } from "@/lib/americano-standings";
 
-const h = vi.hoisted(() => ({ calls: [] as { url: string; json: unknown }[], throws: null as unknown }));
+const h = vi.hoisted(() => ({ calls: [] as { url: string; json: unknown }[], throws: null as unknown, refreshes: 0, view: null as unknown }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => void (h.refreshes += 1) }) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
@@ -16,12 +17,14 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
     apiV1: async (url: string, options?: { json?: unknown }) => {
       h.calls.push({ url, json: options?.json });
       if (h.throws !== null) throw h.throws;
+      if (url.endsWith("/americano")) return h.view;
+      if (url.endsWith("/state")) return { status: "scheduled", last_seq: 0 };
       return {};
     },
   };
 });
 
-import { NoShowControl, SettingsCard, Standings } from "../americano-panel";
+import { AmericanoPanel, NoShowControl, SettingsCard, Standings } from "../americano-panel";
 
 const UI = en as Record<string, string>;
 const row = (over: Partial<StandingsRow> & Pick<StandingsRow, "person_id" | "name">): StandingsRow => ({
@@ -180,5 +183,32 @@ describe("NoShowControl - the court row's checklist (owner pick 4)", () => {
   it("a court with no seated players offers no control (nothing to tick)", () => {
     const island = renderIsland(NoShowControl, { match: { ...match, team1: { ...match.team1, players: [] }, team2: { ...match.team2, players: undefined } }, onRecorded: async () => {} });
     expect(walk(island.tree()).filter((e) => propsOf(e)["data-testid"] === "americano-no-show-f1")).toHaveLength(0);
+  });
+});
+
+// The rail's door reads the PAGE's fixtures (server props), so a court changed in the panel must refresh the page - or Draw next round
+// stays shut after the last score (found driving the product, e2e W7a T11).
+describe("AmericanoPanel - a change on a court refreshes the page", () => {
+  const side = (id: string, label: string, players: { person_id: string; name: string }[]) => ({ entrant_id: id, label, score: null, players });
+  beforeEach(() => {
+    h.calls.length = 0;
+    h.throws = null;
+    h.refreshes = 0;
+    h.view = {
+      stage_id: "s1", mode: "mexicano", settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: null }, leaderboard: [],
+      rounds: [{ round_no: 1, matches: [{ fixture_id: "f1", court: 1, status: "scheduled", team1: side("e1", "Ana / Bo", [{ person_id: "pa", name: "Ana" }, { person_id: "pb", name: "Bo" }]), team2: side("e2", "Cy / Di", [{ person_id: "pc", name: "Cy" }, { person_id: "pd", name: "Di" }]) }] }],
+    };
+  });
+
+  it("a no-show recorded on a court reloads the view and refreshes the page once", async () => {
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
+    await flush();
+    expect(h.refreshes, "mounting refreshes nothing").toBe(0);
+    // MatchRow is a nested component the harness does not expand: take the element the panel mounts for the court, and call what it was handed.
+    const control = island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined);
+    expect(control, "the panel mounts the court row with its change callback").toBeDefined();
+    await (propsOf(control!).onRecorded as () => Promise<void>)();
+    expect(h.refreshes, "the page is refreshed after a change").toBe(1);
+    expect(h.calls.filter((c) => c.url.endsWith("/americano")).length, "mount + reload").toBe(2);
   });
 });
