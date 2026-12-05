@@ -809,7 +809,7 @@ R27: PR A's M7 refusal; E5; a withdrawn player is not in `rows`; badminton.
   - `VERIFY-RULES`; tsc; lint; `openapi:gen`.
 - [ ] **Step 6: Mutate.** Each goes red:
   - the presence write skipped (B7); `created_at` back in the bye clause (B7); the RLS predicate `true` (RLS); the update policy dropped (RLS update); `min(1)` dropped (E3 / E8); `formatMaxEntrants` back to `null` (E14 at setup).
-- [ ] **Step 7: Commit** `feat(w7a): V575 americano presence; 12.0.0 draw on Generate; 32 cap at setup (X-AM-1..5; RB7-A, B, E14)`. The body says "Data changes: V571, new empty table; no backfill".
+- [ ] **Step 7: Commit** `feat(w7a): V575 americano presence; 12.0.0 draw on Generate; 32 cap at setup (X-AM-1..5; RB7-A, B, E14)`. The body says "Data changes: V575, new empty table; no backfill".
 
 R27: the same draw; E1; Task 8; badminton 8/2/7.
 
@@ -1115,7 +1115,7 @@ Four types: unit = the sweeps; E2E/smoke n/a; regression = Task 5's S6 replaceme
 ## Task 15: Whole-PR review (never skipped) [critical] (`reviewer.md`, Opus)
 
 - [ ] **Step 1: Branch gate (scoped).**
-  - `VERIFY-WEB t15` over every task's files; `VERIFY-MATRIX` / `VERIFY-REF` / `VERIFY-SCHED` / `VERIFY-BENCH`; `VERIFY-RULES`; tsc ×5; lint; `i18n:check`; `git diff main --stat`: `openapi/` from Tasks 2, 4, 7 and 9 only; `db/` V571 only.
+  - `VERIFY-WEB t15` over every task's files; `VERIFY-MATRIX` / `VERIFY-REF` / `VERIFY-SCHED` / `VERIFY-BENCH`; `VERIFY-RULES`; tsc ×5; lint; `i18n:check`; `git diff main --stat`: `openapi/` from Tasks 2, 4, 7 and 9 only; `db/` V575 only.
 - [ ] **Step 2: Review** against `main`, this plan, design §5–§6.6, the rulebook, and rulings 307–329 → `/Users/ashokhein/github/seazn.club/.superpowers/sdd/2026-12-03-w7a/app-b-review.md`. By name:
   - (a) **Inert seams:** each has a real producer and consumer, the screen included; (b) **One engine copy** (`pnpm why`); no manifest left on `^11`; (c) **Every fold-facts site** uses `foldedFactsOf`; the pad shows a time-called result; (d) **Every per-core-type table** has `core.time_called`.
   - (e) **The Time policy** holds at the funnel and on every scorer door, server and pad ask `timeCallAdmitted`, and every refusal is translated on its surface.
