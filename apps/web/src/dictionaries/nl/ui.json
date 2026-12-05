@@ -8783,7 +8783,7 @@
   "matchDay.courtStream.phone.offline": "Telefoon offline",
   "matchDay.courtStream.switch": "Streamen",
   "matchDay.courtStream.notStreaming": "Baan streamt niet",
-  "matchDay.courtStream.ownCode": "Deze wedstrijd heeft een eigen streamcode",
+  "matchDay.courtStream.ownCode": "Deze wedstrijd is gekoppeld aan een eigen telefoon",
   "matchDay.courtStream.linking": "Koppelen…",
   "matchDay.courtStream.withdrawing": "Stoppen…",
   "matchDay.courtStream.alt": "Stream-QR van de baan",

@@ -217,7 +217,7 @@ describe("the Stream switch", () => {
   it("is locked with the match's own code named, wherever the court is linked", () => {
     const html = focus(court({ stream_link: link(), current: fx({ own_stream_code: true }), queue: [] }));
     expect(isDisabled(sw(html)[0]!)).toBe(true);
-    expect(html).toContain("This match has its own stream code");
+    expect(html).toContain("This match is paired to its own phone");
   });
 
   it("on a court with no link shows only a switch that is already ON, locked, 'Court not streaming'", () => {
@@ -299,9 +299,9 @@ describe("the Stream switch on a waiting-to-be-called (candidate) row", () => {
     expect(isDisabled(buttons[0]!)).toBe(true);
   });
 
-  it("its own stream code locks it, naming why; a view-only or frozen desk sees only an ON one, locked", () => {
+  it("its own paired phone locks it, naming why; a view-only or frozen desk sees only an ON one, locked", () => {
     const linked = free({ stream_link: link() });
-    expect(rows(linked, [cand({}, { own_stream_code: true })])).toContain("This match has its own stream code");
+    expect(rows(linked, [cand({}, { own_stream_code: true })])).toContain("This match is paired to its own phone");
     for (const o of [{ readOnly: true }, { frozen: true }] as const) {
       const html = rows(linked, [cand(), cand({}, { id: "k-2", court_stream: true })], baseCtx(o));
       expect(sw(html)).toHaveLength(1);
@@ -537,7 +537,7 @@ describe("no hard-coded English", () => {
       expect(html, `${lang} ${k}`).toContain(esc(words));
       expect(words, `${lang} ${k} is not the English line`).not.toBe(t(dict, `matchDay.courtStream.${k}`, vars));
     }
-    for (const english of ["Show court QR", "Stop streaming", "Phone waiting", "Works until", "This match has its own stream code"]) {
+    for (const english of ["Show court QR", "Stop streaming", "Phone waiting", "Works until", "This match is paired to its own phone"]) {
       expect(html, `${lang}: ${english}`).not.toContain(english);
     }
     expect(list([{ ...linkedFull }], d)).toContain(esc(t(d, phoneKey("waiting"))));

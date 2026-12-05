@@ -23,7 +23,7 @@ import { phoneHealthOf } from "@/server/relay/domain/phone-health";
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
 import { codeStatus } from "@/server/relay/domain/stream-code";
 import { wipeStreamCodeTok } from "@/server/relay/secret-columns";
-import { fixtureStreamTarget, requireSessionEditor } from "./stream-codes";
+import { fixtureStreamTarget, ownCodeCompetes, requireSessionEditor } from "./stream-codes";
 import { frozenCompetitionIds } from "./entitlement-freeze";
 import { autoStopOf } from "./stream-sessions";
 import { liveCourtLinkFor } from "./court-streams";
@@ -67,8 +67,9 @@ function beatOf(raw: unknown): NonNullable<StreamPhone["phone"]>["beat"] {
  *    a reissued code's phone that is still streaming is the current phone). `held`;
  *  - otherwise the current pairing on the fixture's ACTIVE code — exactly W5's lookup (`currentPhoneOf`), so the panel
  *    offers Go live on exactly the phone the server admits: after a reissue, only a claim on the NEW code pairs one;
- *  - with no active code of its own and a court stream (`courtLinkId`: the match's switch is on and its court's link is
- *    live), the court phone — slot 0's current pairing on the link's active court code, W5's own fallback (`courtPhoneOf`).
+ *  - with a court stream (`courtLinkId`: the match's switch is on, its court's link is live and no phone holds the match's own
+ *    code — an own code nobody has paired, or whose phone went silent, does not hold it), the court phone — slot 0's current
+ *    pairing on the link's active court code, W5's own fallback (`courtPhoneOf`) — and never an own pairing, silent or not.
  */
 async function phoneOf(
   fixtureId: string, courtLinkId: string | null,
@@ -84,12 +85,9 @@ async function phoneOf(
       select ${PAIRING_COLS()} from fixture_stream_pairings p where p.id = ${open.pairing_id} and p.ended_at is null`;
     if (held) return { row: held, held: true, legacy: false, openId };
   }
-  const [cur] = await sql<PairingRow[]>`
-    select ${PAIRING_COLS()}
-      from fixture_stream_codes c
-      join fixture_stream_pairings p on p.code_id = c.id and p.slot = ${SLOT} and p.ended_at is null
-     where c.fixture_id = ${fixtureId} and c.ended_at is null`;
-  if (!cur && courtLinkId !== null) {
+  // A named court is the court phone's: no phone holds the match's own code (`ownCodeHeld`), so a silent pairing left on it is not
+  // the match's phone ("whoever goes first wins", owner 2026-12-04) and the panel must not offer Go live on it.
+  if (courtLinkId !== null) {
     const [court] = await sql<PairingRow[]>`
       select ${PAIRING_COLS()}
         from fixture_stream_codes c
@@ -97,6 +95,11 @@ async function phoneOf(
        where c.court_link_id = ${courtLinkId} and c.ended_at is null`;
     return { row: court ?? null, held: false, legacy: false, openId };
   }
+  const [cur] = await sql<PairingRow[]>`
+    select ${PAIRING_COLS()}
+      from fixture_stream_codes c
+      join fixture_stream_pairings p on p.code_id = c.id and p.slot = ${SLOT} and p.ended_at is null
+     where c.fixture_id = ${fixtureId} and c.ended_at is null`;
   return { row: cur ?? null, held: false, legacy: false, openId };
 }
 
@@ -176,8 +179,9 @@ function autoOf(
  *    constant after the stretch began still says not ready (and never for a silent phone);
  *  - `legacy` / `finished` (T11): the open session has no pairing (C-1), and the fixture is finished (C5's match-over row);
  *  - `court` (court stream, Task 13): `{ name }` of the court whose phone streams the match — set exactly when the switch is on,
- *    the court's link is live now and the match has no active code of its own (the match page names the court and mints no
- *    code); the court phone is then `phone` when the match holds no session of its own pairing;
+ *    the court's link is live now and no phone holds the match's own code (a code nobody has paired, or whose phone went silent,
+ *    does not hold it: it stays active and the page still names the court); the court phone is then `phone`, never a silent
+ *    pairing left on the own code;
  *  - `session` (B8 review I-2): the fixture's OPEN session's id, whoever started it — the panel's `current` rests at
  *    Ready, so a session the PHONE started would otherwise stay unseen there.
  */
@@ -220,11 +224,16 @@ export async function streamPhone(auth: AuthCtx, fixtureId: string, deps: { now:
     }
   }
 
-  // --- the court (spec 2026-11-14 §5.2): the switch is on, the match's court has a live link now, and the match has no ACTIVE
-  // code of its own — the order the resolver and the start path use (an own code wins), so the panel never hides the QR of a
-  // phone that is the one the server will start on. The link is not served: its court's name and its channel's label are all the panel is told.
+  // --- the court (spec 2026-11-14 §5.2): the switch is on, the match's court has a live link now, and no phone holds the match's
+  // own code — the order the resolver and the start path use (a paired own code wins), so the panel never hides the QR of a
+  // phone that is the one the server will start on. An own code nobody has paired does not hold the match ("whoever goes first
+  // wins", owner 2026-12-04): the switch came first, that code stays ACTIVE and cannot pair, and the court is named. The link is
+  // not served: its court's name and its channel's label are all the panel is told.
   const ownCode = code !== null && code.state !== "ended";
-  const courtLink = fx.court_stream === true && !ownCode ? await liveCourtLinkFor(sql, { orgId: auth.orgId, courtId: fx.court_id, now }) : null;
+  const ownCodeHeld = ownCode && fx.court_stream === true
+    ? (await sql<{ competes: boolean }[]>`select ${ownCodeCompetes(sql, sql`${fixtureId}::uuid`, now)} as competes`)[0]!.competes
+    : false;
+  const courtLink = fx.court_stream === true && !ownCodeHeld ? await liveCourtLinkFor(sql, { orgId: auth.orgId, courtId: fx.court_id, now }) : null;
 
   // --- the phone ---
   const { row: p, held, legacy, openId } = await phoneOf(fixtureId, courtLink?.id ?? null);

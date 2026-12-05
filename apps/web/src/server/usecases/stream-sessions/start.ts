@@ -1,6 +1,6 @@
 import "server-only";
 // Go live: createSession and the ONE start path every start comes through (see ./index.ts).
-import { sql, type Tx } from "@/lib/db";
+import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { hasFeature, overrideRow } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -37,8 +37,7 @@ import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
 import { creditBalance, ensureMonthlyStreamGrant, restartAllowance } from "../stream-credits";
 import { DestinationNotAllowedError, seaznClosed } from "../stream-targets";
-import { clearLatchAfterStart, lockFixtureCode, writeStreamSettings } from "../stream-codes";
-import { codeEnded } from "@/server/api-v1/capture-http";
+import { clearLatchAfterStart, writeStreamSettings } from "../stream-codes";
 import { assertCompetitionNotFrozen } from "../entitlement-freeze";
 import { type SessionDeps, youtubeOf } from "./deps";
 import { fixtureContext, activeSessionIdFor } from "./lookups";
@@ -78,20 +77,10 @@ export interface StartActor {
  *  the automatic start is the domain's own decision. */
 const START_EVENT_SOURCE = { organiser: "client", phone: "phone", auto: "domain" } as const satisfies Record<StartActor["source"], EventSource>;
 
-/** The organiser's Go live's phone: its pairing, its standing, and the court link it streams under (null: the fixture's own code). */
-/** Web G review (finding 1): under the fixture's code lock, the own code a start rides must not have been withdrawn by the
- *  Stream switch. Any other end keeps its existing rules (a reissued code's holder, C1b; an expired code, C2 in admission). */
-async function refuseIfOwnCodeEnded(tx: Tx, fixtureId: string, codeId: string, source: StartActor["source"]): Promise<void> {
-  await lockFixtureCode(tx, fixtureId);
-  const [c] = await tx<{ withdrawn: boolean }[]>`select end_cause = 'withdrawn' as withdrawn from fixture_stream_codes where id = ${codeId}`;
-  if (c?.withdrawn !== true) return;
-  if (source === "organiser") throw new HttpError(409, "no phone is paired on this match's stream code", "phone_not_paired");
-  throw codeEnded();
-}
-
 /** O17 fix round 1: a court start whose match was switched off while it was being prepared. */
 export const COURT_STREAM_OFF = "court_stream_off";
 
+/** The organiser's Go live's phone: its pairing, its standing, and the court link it streams under (null: the fixture's own code). */
 type CurrentPhone = { pairingId: string; standing: Exclude<PhoneStanding, "unpaired">; courtLinkId: string | null };
 const standingOf = (p: { last_beat_at: Date; answered_poll_seconds: number }, now: Date): CurrentPhone["standing"] =>
   isPresent(
@@ -109,7 +98,8 @@ const standingOf = (p: { last_beat_at: Date; answered_poll_seconds: number }, no
  *  expired, the first evaluation writes it (ended `expired`, tok wiped), as resolve, ensure and the panel's read do, and
  *  the code has no current phone: W5 answers `phone_not_paired`. An open session defers it (C2), so a Go live over one
  *  meets `active_session` as before.
- *  Court stream (Task 9): with NO active code of its own, the match's court phone (`courtPhoneOf`), with its `courtLinkId`. */
+ *  Court stream (Task 9): with NO active code of its own, one no phone has paired, or one whose phone is silent, the match's
+ *  court phone (`courtPhoneOf`), with its `courtLinkId` — "whoever goes first wins" (owner 2026-12-04). */
 async function currentPhoneOf(fixtureId: string, now: Date): Promise<CurrentPhone | null> {
   const [c] = await sql<{
     id: string; finished_at: Date | null; open: boolean; pairing_id: string | null; last_beat_at: Date | null; answered_poll_seconds: number | null;
@@ -127,11 +117,18 @@ async function currentPhoneOf(fixtureId: string, now: Date): Promise<CurrentPhon
     await sql.begin((tx) => wipeStreamCodeTok(tx, c.id, "expired", null));
     return null;
   }
-  if (c.pairing_id === null) return null;
-  return { pairingId: c.pairing_id, standing: standingOf({ last_beat_at: c.last_beat_at!, answered_poll_seconds: c.answered_poll_seconds! }, now), courtLinkId: null };
+  // An own code nobody has paired holds nothing ("whoever goes first wins", owner 2026-12-04): a switched-on match's court phone is
+  // still its phone. With the switch off `courtPhoneOf` finds none, so the answer is unchanged: unpaired.
+  if (c.pairing_id === null) return courtPhoneOf(fixtureId, now);
+  const own: CurrentPhone = { pairingId: c.pairing_id, standing: standingOf({ last_beat_at: c.last_beat_at!, answered_poll_seconds: c.answered_poll_seconds! }, now), courtLinkId: null };
+  if (own.standing === "present") return own;
+  // A SILENT own phone has left: the match is the court's when its switch is on, and the court's phone — not a pairing the ON
+  // left behind, or one that paired while the court's link was withdrawn — is its phone. With no court phone to name, the silent
+  // own phone answers as ever (`phone_not_responding`). (An own session open on it fails admission as `active_session` either way.)
+  return (await courtPhoneOf(fixtureId, now)) ?? own;
 }
 
-/** Court stream (spec 2026-11-14 §5.4, plan Task 9): a match with no active code of its own whose Stream switch is on is
+/** Court stream (spec 2026-11-14 §5.4, plan Task 9): a match whose Stream switch is on, and whose own code no phone holds, is
  *  streamed by its court's phone — slot 0's current pairing on the ACTIVE court code of the match's court link that is live
  *  at `now` (not withdrawn, `opens_at <= now < expires_at`, the window `liveCourtLinkFor` reads). Null when any of that is
  *  missing: admission then answers `phone_not_paired`, as for a match with no phone. A court code's own end is the court's
@@ -445,12 +442,6 @@ export async function startBroadcast(
   const sessionDelayMs = body.mode === "composed" ? overlayDelayDefaultMs(opts.courtLinkId !== undefined) : 0;
 
   const sessionId = await (sql.begin(async (tx) => {
-    // Web G review (finding 1): a start on the match's OWN code takes the fixture's code lock — the lock the Stream switch's
-    // ON takes to retire an idle own code — and re-reads the code under it. A start whose code an ON retired (`withdrawn`, the
-    // only cause that ends a FIXTURE's code from the switch) after this start read it is refused (the phone's and the automatic start `401 code_ended`; the organiser's Go live, whose own code
-    // is gone, `phone_not_paired`), so no session is stranded on a withdrawn code. An ON after this commits sees the session.
-    // A REISSUED code is not refused here: its holder still starts on it as before (C1b / T30, stream-auto.test.ts).
-    if (pairing !== null && opts.courtLinkId === undefined) await refuseIfOwnCodeEnded(tx, fixtureId, pairing.code_id, actor.source);
     // Spec §5.2: the target ROW LOCK, taken inside the admission transaction and BEFORE admit reads it — Replace key and
     // Remove take the same lock, so a Remove cannot interleave with this Go live. An archived target is absent here
     // (`archived_at is null`), so `admit` answers the existing 404 target_not_found shape.

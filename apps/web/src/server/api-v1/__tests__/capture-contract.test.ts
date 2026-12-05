@@ -57,14 +57,16 @@ const without = (o: Json, key: string): Json => Object.fromEntries(Object.entrie
 const SHA256: Record<string, string> = {
   "capture-qr.v2.json": "0943072e30489dad04822cf266cc62d4e004e3a2ef46fe20e712a274ae272fbe",
   // Stage A (plan Task 2): + `scoreSource` ("phone" | "server"), required on every shape; overlayUrl's prose names the phone's url.
-  "capture-descriptor.v1.json": "222ef3744e27d5a60117a54b74a5fb6abec6b4cbf87daf25b5b0289e616351a9",
+  // Court stream, "whoever goes first wins" (owner 2026-12-04): + the refusal word `court_streamed` (409, a fixture code's NEW claim
+  // while its court's phone streams the match), in every refusal-bearing contract's code enum; the beat's prose names it too.
+  "capture-descriptor.v1.json": "1959c34509070d2136e68f31a4ca6aeade521331a1608c26c4fae8152b09c50f",
   // Realtime push nudges (spec 2026-11-24 §2.1, plan Task 4): + the answer's optional `realtime`, additive.
   // Task 46 (owner 2026-11-24): + the answer's optional `delivery`, additive, on go-live and live only (review m1); its prose says
   // any session with a stored fact (review ruling, widened from Seazn-hosted only), unrelated to the request's `delivery` (m3). Re-pinned on the rebase.
   // Stage A (plan Task 2): + the answer's `scoreSource`, a common field (required on waiting, go-live, live and over; optional, never null, on replaced and taken).
-  "capture-beat.v1.json": "3035c47ba70f98edbdad99b86736a03f5cc3393310d443d5ea262dd1f540e798",
-  "capture-start.v1.json": "daf6383be934c600c6dbd439e8596f9af01f3d655578fa8b0b771d695672ad64",
-  "capture-scoring-link.v1.json": "daa81ed4f907545f0fb1a8265d11011fab3b90a52d880dda8e3839f7651b5032",
+  "capture-beat.v1.json": "6e5c2a31d107adffbf4a4d0eab226407d5127caebc875353c68a00cd888add71",
+  "capture-start.v1.json": "b10e8903adea5eb151a88115f47197b0fb69faa0f02a3051893985fd93305719",
+  "capture-scoring-link.v1.json": "79d3545954bb7747cc3f2a2b8d8cf958123027fcc80dbb65fd87136b20085e58",
   // Stage A (plan Task 9): - `overlayUrl` (the phone's score-page address, a credential, is never a record key).
   // Final review M9 (same bump, Stage A): + $defs.secretS6, an unmasked key= query value, in secretShaped and the prose.
   "capture-record.v1.json": "aefad4064090a62ffd0948a1ad9bead8679566dfcc680afbac8d9809c62607ee",
@@ -198,12 +200,14 @@ const SPEC_SCORING_LINK_REFUSALS: Record<string, number> = {
 };
 /** Court device check (2026-11-19, finding A; the brief's words): the beat's refusals, with their statuses — `app_outdated` is a
  *  court code's claim from a build older than the court minimum, 426, its own answer and never the unknown code's (401) or a
- *  malformed one's (404). */
+ *  malformed one's (404). Owner ruling 2026-12-04 ("whoever goes first wins"): `court_streamed` is a FIXTURE code's NEW claim while
+ *  its match's court phone streams the match (the Stream switch on, the court linked), 409 — the status of the mint's refusal of
+ *  the same word. */
 const SPEC_BEAT_REFUSALS: Record<string, number> = {
-  code_ended: 401, not_a_stream_code: 404, app_outdated: 426, invalid: 422, rate_limited: 429, unavailable: 503,
+  code_ended: 401, not_a_stream_code: 404, app_outdated: 426, court_streamed: 409, invalid: 422, rate_limited: 429, unavailable: 503,
 };
 /** Every refusal word on the capture wire: the start's ten, W27's `match_finished`, the court stream's `no_match` (court codes
- *  only) and the beat's `app_outdated` (court codes only). */
+ *  only), the beat's `app_outdated` (court codes only) and its `court_streamed` (fixture codes only). */
 const SPEC_REFUSAL_CODES = [...new Set([...Object.keys(SPEC_REFUSALS), ...Object.keys(SPEC_SCORING_LINK_REFUSALS), ...Object.keys(SPEC_BEAT_REFUSALS)])];
 /** W27: "The URL must match `^https://[^/]+/score/dl_[A-Za-z0-9_-]{43}$`" — the brief's text. */
 const SPEC_SCORING_LINK_URL = "^https://[^/]+/score/dl_[A-Za-z0-9_-]{43}$";
@@ -363,7 +367,7 @@ type Route = [
 const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
   "capture-qr.v2": { file: QR, routes: [["", CaptureQrV2, ""]], count: 12 },
   "capture-descriptor.v1": { file: DESCRIPTOR, routes: [["refusal-", S.CaptureRefusal, "#/$defs/refusal"], ["", S.CaptureDescriptor, ""]], count: 60 },
-  "capture-beat.v1": { file: BEAT, routes: [["beat-", S.CaptureBeat, ""], ["answer-", S.CaptureBeatAnswer, "#/$defs/answer"], ["refusal-", S.CaptureRefusal, "#/$defs/refusal"]], count: 67 },
+  "capture-beat.v1": { file: BEAT, routes: [["beat-", S.CaptureBeat, ""], ["answer-", S.CaptureBeatAnswer, "#/$defs/answer"], ["refusal-", S.CaptureRefusal, "#/$defs/refusal"]], count: 69 },
   "capture-start.v1": { file: START, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureStartOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 18 },
   "capture-scoring-link.v1": { file: SCORING, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureScoringLinkOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 20 },
   [RECORD_DIR]: { file: RECORD, routes: [["line-", S.CaptureRecordLine, ""], ["ok-", S.CaptureRecordOk, "#/$defs/ok"], ["", S.CaptureRecordRefusal, "#/$defs/refusal"]], count: 71 },
@@ -747,7 +751,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(checked, `${dir}: fixtures checked`).toBe(count);
       total += checked;
     }
-    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 71 + 15 + 10 + 17 + 26 + 18 + 30 + 32);
+    expect(total).toBe(12 + 60 + 69 + 18 + 20 + 71 + 15 + 10 + 17 + 26 + 18 + 30 + 32);
     expect(byFile, "fixtures checked against the published bytes").toBe(total);
     // Every ZOD_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing, silently).
     expect(zodOnlySeen, "ZOD_ONLY fixtures swept").toBe(Object.keys(ZOD_ONLY).length);
@@ -1349,8 +1353,8 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     // The directory carries exactly the route's refusals: no start-only word (already_live, no_destination, no_credit).
     const present = readdirSync(resolve(FIXTURES, dir)).filter((f) => /^valid-/.test(f)).map((f) => f.slice("valid-".length, -5));
     expect(present.sort()).toEqual([...codes].sort());
-    // match_finished and the court stream's no_match are the NEW words; they carry no extras.
-    expect(SPEC_REFUSAL_CODES.filter((c) => !(c in SPEC_REFUSALS)).sort()).toEqual(["app_outdated", "match_finished", "no_match"]);
+    // match_finished and the court stream's no_match are the NEW words (and the beat's app_outdated and court_streamed); they carry no extras.
+    expect(SPEC_REFUSAL_CODES.filter((c) => !(c in SPEC_REFUSALS)).sort()).toEqual(["app_outdated", "court_streamed", "match_finished", "no_match"]);
     expect(parses(S.CaptureRefusal, { ...fixture(dir, "valid-match_finished"), sid: fixture("capture-start.v1", "valid-already_live").sid }), "match_finished carrying sid").toBe(false);
   });
 
@@ -1708,6 +1712,32 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     expect(without(extra, "sid"), "premise: differs from the valid one in sid alone").toEqual(fixture(dir, "refusal-valid-app_outdated"));
     expect(parses(S.CaptureRefusal, extra), "app_outdated carrying sid").toBe(false);
     expect(fileAdmits(BEAT, "#/$defs/refusal", extra), "app_outdated carrying sid (file)").toBe(false);
+  });
+
+  it("owner ruling 2026-12-04 ('whoever goes first wins'): the beat publishes `court_streamed` (409, a fixture code's NEW claim while its court's phone streams the match) — a word every refusal-bearing contract admits, with no extras, answered by the beat alone", () => {
+    const fileAdmits = fileValidator();
+    const dir = "capture-beat.v1";
+    expect(SPEC_BEAT_REFUSALS.court_streamed).toBe(409);
+    // The beat is the only route that answers it: the start's and the scoring link's tables do not carry it.
+    expect(SPEC_REFUSALS.court_streamed).toBeUndefined();
+    expect(SPEC_SCORING_LINK_REFUSALS.court_streamed).toBeUndefined();
+    expect(CS.CaptureRefusalCode.options).toContain("court_streamed");
+    let files = 0;
+    for (const file of [DESCRIPTOR, START, SCORING, BEAT]) {
+      const codes = nodesAt(defOf(contract(file), "refusal"), ["code"]).flatMap(enumOf);
+      expect(codes, `${file} refusal codes`).toContain("court_streamed");
+      files++;
+    }
+    expect(files, "four refusal-bearing contracts").toBe(4);
+    const f = fixture(dir, "refusal-valid-court_streamed");
+    expect(f.code).toBe("court_streamed");
+    expect(Object.keys(f).sort()).toEqual(["code", "message"]);
+    expect(parses(S.CaptureRefusal, f), "twin").toBe(true);
+    expect(fileAdmits(BEAT, "#/$defs/refusal", f), "file").toBe(true);
+    const extra = fixture(dir, "refusal-invalid-court_streamed-sid");
+    expect(without(extra, "sid"), "premise: differs from the valid one in sid alone").toEqual(f);
+    expect(parses(S.CaptureRefusal, extra), "court_streamed carrying sid").toBe(false);
+    expect(fileAdmits(BEAT, "#/$defs/refusal", extra), "court_streamed carrying sid (file)").toBe(false);
   });
 
   it("court stream scoring-link `label` and the `no_match` refusal: label is optional, 1..200, strict; no_match is a word every refusal-bearing contract admits", () => {

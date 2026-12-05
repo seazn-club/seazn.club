@@ -56,7 +56,7 @@ import { captureStageOf } from "./capture-stage";
 import { getCourtCode, postCourtBeat, postCourtScoringLink, postCourtStart } from "./capture-court";
 import { matchLabelOf } from "./court-stream-codes";
 import { provideDeviceLinkForPhone, type HolderVerifiedCode, type PhoneScoringLink } from "./device-links";
-import { fixtureStreamTarget, resolveAnyStreamCode, startModeFor, type ResolvedCode } from "./stream-codes";
+import { fixtureStreamTarget, isCourtStreamed, lockFixtureCode, resolveAnyStreamCode, startModeFor, type ResolvedCode } from "./stream-codes";
 import { maybeAutoStart } from "./stream-auto";
 import { apply, fireNudge, lastConnectedSampleAt, nudgePairings, reconcileSession, startBroadcast, tickSession, type SessionDeps } from "./stream-sessions";
 import { captureRealtimeFor, realtimePairingOf } from "./capture-realtime";
@@ -580,12 +580,30 @@ export type BeatScope = {
    *  W19's 15 minutes would only leave viewers a dead stream. The court's restart (`courtStartFacts`) then starts the match on
    *  the new phone. A court's scope only; a fixture's scope leaves it unset. */
   endsReplacedSession?: true;
+  /** A claim's lock, taken first in the beat's transaction — BEFORE the code row is locked (the advisory lock the Stream switch and
+   *  the mint take comes first everywhere, so no lock cycle). A fixture's scope takes the fixture's code lock for a NEW or a
+   *  RESUME claim; a court's scope has none. */
+  claimLock?: (tx: Tx) => Promise<void>;
+  /** A claim's own refusal, read UNDER `claimLock`: a fixture's scope refuses to PAIR a match its court's phone streams
+   *  (`court_streamed`) — a NEW claim always, a RESUME only where it would insert a pairing (T5, no holder). A court's scope has none. */
+  claimGuard?: (tx: Tx) => Promise<void>;
 };
 
 /** A fixture's code: its fixture's sessions, `maybeAutoStart`, and the fixture's waiting fields. */
 function fixtureBeatScope(resolved: ResolvedCode, code: string, deps: SessionDeps, now: Date): BeatScope {
   return {
     orgId: resolved.orgId, codeId: resolved.codeId, issuedBy: resolved.issuedBy,
+    // Court stream, "whoever goes first wins" (owner, 2026-12-04): the Stream switch is on and the match's court is linked, so the
+    // court's phone streams this match and its own code, minted or printed earlier, cannot be PAIRED. Under the fixture's code lock
+    // the switch's own ON takes: a claim and an ON racing leave exactly one winner. Only a claim that would PAIR is refused (a NEW
+    // claim, or a RESUME with no holder — a phone the ON released coming back); a plain beat, the descriptor and the start of an
+    // already-paired phone are judged as ever.
+    claimLock: (tx) => lockFixtureCode(tx, resolved.fixtureId),
+    claimGuard: async (tx) => {
+      if (await isCourtStreamed(tx, resolved.orgId, resolved.fixtureId, now)) {
+        throw new CaptureRefusalError(409, "court_streamed", "this match is streamed by its court's phone; its own code cannot be paired");
+      }
+    },
     openSession: (exec) => openSessionOf(exec, resolved.fixtureId),
     namedSession: async (exec, sid) => (await exec<NamedRow[]>`
       select id, state, pairing_id, fixture_id, end_reason, fail_reason, mode from fixture_stream_sessions
@@ -654,6 +672,8 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
 
   const decided = (await sql.begin(async (tx) => {
     const replacedPairingIds: string[] = [];
+    if (body.claim !== null) await scope.claimLock?.(tx);
+    if (body.claim === "new") await scope.claimGuard?.(tx);
     if (body.claim !== null || body.stopped !== null) {
       await tx`select id from fixture_stream_codes where id = ${scope.codeId} for update`;
     }
@@ -682,7 +702,12 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
 
     // 2. The claim decides who holds the slot, and nothing else.
     let mine: PairingRow | null = callerCurrent ? holder : null;
-    if (claim.result === "accept" && holder === null) mine = await insertMine();
+    if (claim.result === "accept" && holder === null) {
+      // T5: a RESUME with no holder pairs a phone from nothing — a phone the Stream switch's ON released coming back. It is judged as
+      // a NEW claim is (a NEW one already was, above), so a released phone cannot take the match back from its court.
+      if (body.claim === "resume") await scope.claimGuard?.(tx);
+      mine = await insertMine();
+    }
     if (claim.result === "accept" && holder !== null && holder.code_id !== scope.codeId) {
       // B6 review I-2 (T1/T5 × C-2): the HOLDER rescanned — the open session's phone, its pairing on an older (reissued)
       // code, claiming on THIS one (the Revoke copy tells operators to scan the new QR). It keeps the slot, and its

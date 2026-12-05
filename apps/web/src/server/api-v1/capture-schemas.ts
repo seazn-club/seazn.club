@@ -490,6 +490,9 @@ export const CaptureRefusalCode = z.enum([
   // Court device check (2026-11-19): a court code's claim beat from a build older than the server's court minimum — 426 from
   // `…/beats`. Distinct from an unknown code (404 not_a_stream_code), so the phone can say "update the app".
   "app_outdated",
+  // Court stream, "whoever goes first wins" (owner, 2026-12-04): a fixture code's NEW claim while its match's court phone streams the
+  // match (its Stream switch on, its court linked) — 409 from `…/beats`. A code minted or printed earlier cannot be paired then.
+  "court_streamed",
 ]);
 export type CaptureRefusalCode = z.infer<typeof CaptureRefusalCode>;
 /** Every refusal: {code, message, ...extras}. Only already_live carries extras: {code, message, sid, startedBy}

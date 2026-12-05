@@ -38,7 +38,7 @@ import { resolveCandidateCourts } from "./court-candidates";
 import { competitionZone, dayBounds } from "./match-day-codes";
 import { loadSettings } from "./schedule/settings";
 import {
-  CODE_RETRIES, SLOT, activeCodeOf, drawCode, fixtureOf, freshTok, isCodeCollision, lockFixtureCode, ownCodeCompetes, requireSessionEditor,
+  CODE_RETRIES, SLOT, drawCode, endSilentOwnPairings, fixtureOf, freshTok, isCodeCollision, lockFixtureCode, ownCodeCompetes, requireSessionEditor,
   sha256Hex,
 } from "./stream-codes";
 
@@ -284,11 +284,14 @@ export async function liveCourtLinkFor(
 
 /**
  * The match's Stream switch (spec §5.2): ON hands the match to its court's phone. OFF by default; turning it on spends no
- * credit (the credit is taken when a session starts). On is refused by name while the match has its own ACTIVE code that
- * competes (`has_own_stream_code`, `ownCodeCompetes`: unused yet, a phone holds it or a session runs on it) or its court has
- * no live link now (`court_not_streaming`); off is never refused. A used, now idle own code is retired by the ON (Web G). It takes the
- * fixture's code lock first, the lock `ensureStreamCode` takes, so a mint and a switch-on cannot both succeed: a fresh code
- * competes (ON refused), and a mint after the ON is refused `court_streamed`. An upsert that
+ * credit (the credit is taken when a session starts). On is refused by name while a phone holds the match's own code or a
+ * session of that phone runs (`has_own_stream_code`, `ownCodeCompetes`) or its court has no live link now
+ * (`court_not_streaming`); off is never refused. "Whoever goes first wins" (owner, 2026-12-04): an own code nobody has paired
+ * does not compete, so the ON succeeds and leaves that code ACTIVE (never retired); it cannot be paired while the switch is on
+ * and the court is linked (a phone's NEW claim, or a RESUME that would pair it, is refused `court_streamed`, capture-phone.ts),
+ * and pairs again once the switch goes off. A pairing on it that has gone silent is released by the ON — it ends in the same
+ * transaction (`endSilentOwnPairings`), so no reader takes it for the match's phone. It takes the fixture's code lock first, the lock `ensureStreamCode` takes and a phone's claim takes, so a
+ * mint or a claim and a switch-on cannot both win: the loser is refused by name. An upsert that
  * never touches `target_id` / `target_chosen` (plan R-1), bumping `revision`.
  *
  * O17 (owner, 2026-11-17: "switching Stream off should stop the video now"): OFF while the match's court session is
@@ -303,27 +306,20 @@ export async function setCourtStream(
   requireSessionEditor(auth);
   assertUuid(fixtureId, "fixture");
   await fixtureOf(auth, fixtureId); // the 404 for another org's fixture
-  const retired: string[] = [];   // the idle own code the ON retired: nudged `over` once the transaction has committed
   await sql.begin(async (tx) => {
     await lockFixtureCode(tx, fixtureId);
     if (on) {
       const [{ competes }] = await tx<{ competes: boolean }[]>`select ${ownCodeCompetes(tx, tx`${fixtureId}::uuid`, now)} as competes`;
       if (competes) {
-        throw new HttpError(409, "This match has its own stream code; end it before the court streams the match", "has_own_stream_code");
+        throw new HttpError(409, "This match is paired to its own phone; release that phone before the court streams the match", "has_own_stream_code");
       }
       const [f] = await tx<{ court_id: string | null }[]>`select court_id from fixtures where id = ${fixtureId}`;
       if (!(await liveCourtLinkFor(tx, { orgId: auth.orgId, courtId: f?.court_id ?? null, now }))) {
         throw new HttpError(409, "This match's court is not streaming right now", "court_not_streaming");
       }
-      // Web G: a used own code nobody uses any more is retired here, in the same transaction and under the same lock, so the
-      // court's phone is the match's only streamer. Ended as `withdrawn` by the organiser (its tok wiped), never deleted:
-      // its ended sessions and their replays stay. A phone that comes back to it is refused `code_ended` (C1).
-      const idle = await activeCodeOf(tx, fixtureId);
-      if (idle) {
-        await wipeStreamCodeTok(tx, idle.id, "withdrawn", auth.userId);
-        retired.push(idle.id);
-        log.info({ orgId: auth.orgId, fixtureId, codeId: idle.id }, "court stream: switched on — the match's idle own code was retired (Web G)");
-      }
+      // A phone that has left (silent past the present window) is released with the ON: its pairing must not stay current, or the
+      // desk's Go live and the panel would read it as the match's phone. A present one was refused above.
+      await endSilentOwnPairings(tx, fixtureId, now);
     }
     await tx`
       insert into fixture_stream_settings (fixture_id, org_id, court_stream, updated_by, updated_at, revision)
@@ -332,7 +328,6 @@ export async function setCourtStream(
          set court_stream = excluded.court_stream, updated_by = excluded.updated_by, updated_at = now(),
              revision = fixture_stream_settings.revision + 1`;
   });
-  fireNudge(nudgeCodesOver(retired));   // Push nudges (plan T1.4): the retired code's phone, if any, is told `over` (after the commit)
   if (!on) await stopCourtSessionOf(auth, fixtureId, deps);
   return { on };
 }
@@ -435,8 +430,8 @@ export async function courtRefusalOf(orgId: string, courtId: string, fixtureIds:
 
 /**
  * The desk's read of court streams for Match Day (spec §5.5): per court the live link with its phone's status and the court's
- * latest stored refusal, per match its switch and whether it has its own ACTIVE code that competes (`ownCodeCompetes`:
- * unused yet, a phone holds it or a session runs on it — the predicate `setCourtStream` refuses ON by). Two statements however many courts and
+ * latest stored refusal, per match its switch and whether its own code is paired to a phone (`ownCodeCompetes`: a phone holds
+ * it or a session of that phone runs — the predicate `setCourtStream` refuses ON by). Two statements however many courts and
  * matches: one over the links (the pairing and the open session by lateral join), one over the matches. No tok, no code.
  * The refusal is the newest stored one among the court's unfinished matches that have no open session (a success or a Go live
  * clears it); `competition_frozen` is served for a stored `not_entitled` while the competition is frozen (as `streamPhone`).
@@ -517,7 +512,7 @@ export async function courtStreamsForDay(
   for (const r of rows) switches.set(r.id, { on: r.court_stream === true, ownCode: r.own_code });
   const served = await servedRefusals(orgId, rows, (courtId) => links.has(courtId), async (courtId) => {
     const l = linkRefs.get(courtId);
-    return l === undefined ? null : courtFocus(await courtFactsOf(sql, l)).start;
+    return l === undefined ? null : courtFocus(await courtFactsOf(sql, l, now)).start;
   });
   for (const [courtId, refusal] of served) links.get(courtId)!.refusal = refusal;
   return { links, switches };

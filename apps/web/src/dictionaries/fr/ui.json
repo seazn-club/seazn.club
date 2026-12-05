@@ -8783,7 +8783,7 @@
   "matchDay.courtStream.phone.offline": "Téléphone hors ligne",
   "matchDay.courtStream.switch": "Diffuser",
   "matchDay.courtStream.notStreaming": "Le terrain ne diffuse pas",
-  "matchDay.courtStream.ownCode": "Ce match a son propre code de diffusion",
+  "matchDay.courtStream.ownCode": "Ce match est associé à son propre téléphone",
   "matchDay.courtStream.linking": "Association…",
   "matchDay.courtStream.withdrawing": "Arrêt…",
   "matchDay.courtStream.alt": "QR de diffusion du terrain",

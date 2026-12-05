@@ -259,14 +259,55 @@ describe.skipIf(!HAS_DB)("GET …/stream-phone — a court-streamed match names 
     expect((await readCourt()).data.court).toBeNull();
   });
 
-  it("a match with its own active code reads as its own: the switch left on does not name the court (the resolver prefers the own code)", async () => {
+  it("owner rule 2026-12-04: a minted own code nobody has paired does not take the match from its court — the court is named and the code stays active", async () => {
     await fresh();
     await ensureStreamCode(day.auth, fx);
-    await sql`insert into fixture_stream_settings (fixture_id, org_id, court_stream, revision) values (${fx}, ${day.orgId}, true, 1)
-              on conflict (fixture_id) do update set court_stream = true`;
+    await setCourtStream(day.auth, fx, true);
     const { data } = await readCourt();
-    expect(data.court).toBeNull();
-    expect(data.code?.state).toBe("active");
+    expect(data.court, "the court's phone streams the match").toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(data.code?.state, "the printed code is still active (it pairs again once the switch is off)").toBe("active");
+  });
+
+  it("a phone paired to the match's own code holds it: while it is present the court is not named and the panel reads that phone", async () => {
+    await fresh();
+    await ensureStreamCode(day.auth, fx);
+    await setCourtStream(day.auth, fx, true);
+    await withdrawCourtStream(day.auth, linked.id);              // no court is streaming it now, so the own code may pair
+    await pairPresentPhone(fx);
+    linked = await linkCourt2();                                  // the court's link opens again, the switch still on
+    const { data } = await readCourt();
+    expect(data.court, "the own phone holds the match").toBeNull();
+    expect(data.phone, "and the panel reads that phone").toMatchObject({ present: true });
+  });
+
+  it("a phone that went silent is released by the switch's ON: the court is named and the panel reads the COURT's phone, never the one that left", async () => {
+    await fresh();
+    await ensureStreamCode(day.auth, fx);
+    const gone = await pairPresentPhone(fx, { at: new Date(Date.now() - 10 * 60_000) });   // silent at any cadence
+    expect((await readCourt()).data.phone, "premise: before the ON the panel reads the own phone").toMatchObject({ present: false });
+    await setCourtStream(day.auth, fx, true);
+    const released = await readCourt();
+    expect(released.data.court).toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(released.data.phone, "the phone that left is not the match's phone").toBeNull();
+    await claim(linked, `court-phone-${randomUUID()}`);
+    const { data } = await readCourt();
+    expect(data.phone, "the court's phone is").toMatchObject({ present: true, model: "Pixel 8", mode: "automatic" });
+    expect(JSON.stringify(data), "and the released phone's id never reaches the panel").not.toContain(gone.phone);
+  });
+
+  it("a silent pairing left current on the own code beside the switch (it paired while the link was withdrawn) is not the panel's phone: the court's is", async () => {
+    await fresh();
+    await ensureStreamCode(day.auth, fx);
+    await setCourtStream(day.auth, fx, true);
+    await withdrawCourtStream(day.auth, linked.id);
+    const gone = await pairPresentPhone(fx, { at: new Date(Date.now() - 10 * 60_000) });
+    linked = await linkCourt2();
+    expect((await readCourt()).data.phone, "premise: nobody on the court code yet, so no phone — not the silent own one").toBeNull();
+    await claim(linked, `court-phone-${randomUUID()}`);
+    const { data, raw } = await readCourt();
+    expect(data.court).toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(data.phone).toMatchObject({ present: true, model: "Pixel 8", mode: "automatic" });
+    expect(raw.includes(gone.phone), "the phone that left").toBe(false);
   });
 
   it("the court phone is the match's phone: paired and present on the court's code, so the panel's Go live has a phone to start on", async () => {

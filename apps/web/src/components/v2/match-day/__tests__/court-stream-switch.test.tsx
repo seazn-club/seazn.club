@@ -49,8 +49,8 @@ describe("a refused turn", () => {
     await click(island);
     expect(apiV1).toHaveBeenCalledWith("/api/v1/fixtures/f-1/court-stream", { method: "PUT", json: { on: true } });
     expect(checked(island.tree()), "refused: not left showing ON").toBe(false);
-    expect(propsOf(find(island.tree(), "md-cs-switch-failed")!).children).toBe("This match has its own stream code");
-    expect(p.onRefused).toHaveBeenCalledWith("This match has its own stream code");
+    expect(propsOf(find(island.tree(), "md-cs-switch-failed")!).children).toBe("This match is paired to its own phone");
+    expect(p.onRefused).toHaveBeenCalledWith("This match is paired to its own phone");
     expect(p.onChanged).not.toHaveBeenCalled();
   });
 });
@@ -102,7 +102,7 @@ describe("what a screen reader hears", () => {
     const btn = propsOf(find(locked.tree(), "md-cs-switch")!);
     expect(btn["aria-label"]).toBe("Stream: Zara Khan v Ella Brooks");
     expect(btn["aria-describedby"]).toBe(propsOf(find(locked.tree(), "md-cs-switch-reason")!).id);
-    expect(propsOf(find(locked.tree(), "md-cs-switch-reason")!).children).toBe("This match has its own stream code");
+    expect(propsOf(find(locked.tree(), "md-cs-switch-reason")!).children).toBe("This match is paired to its own phone");
   });
 
   it("the row's refusal line is not a live region: the court's notice is the one announcement", async () => {

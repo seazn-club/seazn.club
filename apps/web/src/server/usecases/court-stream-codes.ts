@@ -14,7 +14,7 @@ import { courtFocus, type CourtFocus, type CourtMatchFacts } from "@/server/rela
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
 import { fitText, LABEL_MAX } from "./capture-phone";
 import { IN_PLAY, liveCallSql, notArchivedSql } from "./match-day-call";
-import type { ResolvedCode } from "./stream-codes";
+import { ownCodeCompetes, type ResolvedCode } from "./stream-codes";
 
 /** A court link as a resolved court code carries it (V525's court_stream_links, the court's name joined). */
 export type CourtLinkRef = {
@@ -65,19 +65,19 @@ type FactRow = {
  * there by a call that still holds (`liveCallSql`) — match-day.ts's admission rule, none of them in an archived division or
  * competition (`notArchivedSql`; Match Day blockers, controller ruling R6) — and, on whatever court it now is, archived or
  * not, any match under an open session of this link (controller ruling R8: the camera belongs to the court). `streamed` is the
- * match's Stream switch, read as false while the match has its own ACTIVE code (Task 4's guard, again here: a court never
- * streams a match that has a phone of its own). `ready` is Match Day's rule:
+ * match's Stream switch, read as false while its own code is paired to a phone (`ownCodeCompetes`, at `now`; Task 4's guard,
+ * again here: a court never streams a match that has a phone of its own). A minted code nobody has paired does not count:
+ * "whoever goes first wins" (owner, 2026-12-04), the switch came first and that code cannot pair. `ready` is Match Day's rule:
  * both entrants known (match-day.ts `qualifies`, its entrant half). `kickoffAt` is read for the in-play ones only.
  * `holdsCourt` is the first arm of that admission on its own — the match is on the link's court and in no archived division or
  * competition — so it is false only for the match R8 keeps under an open session after it left the court or was archived:
  * the camera's, but nobody's to score (`courtFocus`'s `scoringFixtureId`, O10 as amended 2026-12-01).
  */
-export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef): Promise<CourtMatchFacts[]> {
+export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef, now: Date = new Date()): Promise<CourtMatchFacts[]> {
   const rows = await exec<FactRow[]>`
     select x.* from (
       select f.id, f.status, f.scheduled_at, f.round_no, f.seq_in_round,
-             (coalesce(st.court_stream, false)
-                and not exists (select 1 from fixture_stream_codes oc where oc.fixture_id = f.id and oc.ended_at is null)) as streamed,
+             (coalesce(st.court_stream, false) and not ${ownCodeCompetes(exec, exec`f.id`, now)}) as streamed,
              st.auto_start_blocked_at is not null as latched,
              (he.id is not null and ae.id is not null) as ready,
              -- On this court and not archived: the first arm of the admission below, so false only for R8's one stay. A match
