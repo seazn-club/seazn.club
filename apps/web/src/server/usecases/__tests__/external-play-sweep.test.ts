@@ -113,9 +113,12 @@ import {
   playableWindow,
   sweepExternalPlay,
   SWEEP_JOBS,
+  __retryCandidates,
   type SweepDeps,
   type SweepReport,
 } from "../external-play/sweep";
+import { noShowCandidates } from "../external-play/sweep/no-show";
+import type { Pass } from "../external-play/sweep/pass";
 import {
   NO_PRUNE,
   NO_WINDOW,
@@ -690,6 +693,82 @@ describe.runIf(HAS_DB)("the sweep never touches a round the organiser has not op
     expect(tried.map((c) => c.input.payload)).toEqual([{ by: "both", reason: WALKOVER }]);
     expect(report.noShows).toBe(1);
     expect((await forfeitsWritten(b.fixtureId)).length).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// cron_gate() V571 keystone: a PLACEHOLDER (a fixture with a seat empty) is no board of the sweep.
+// The gate's external-play arm stopped counting such a row (db/migration/deltas/V571__stream_cron_gate_real_pairings.sql) on the premise that
+// no sweep action runs on an unpaired fixture. The select of job 1 (no_show) DOES read one in an opened round (it names no entrant); what stops
+// it is the action's guard (`loadOnlinePlayFixture`: both entrants), so the premise is a property of the pass, not of a regex over its text.
+// ---------------------------------------------------------------------------
+describe.runIf(HAS_DB)("the sweep runs no action on a placeholder in an OPENED round (the premise the gate's V571 arm rests on)", () => {
+  /** A one-board round opened through the real action, then three placeholder rows added to that SAME round: TBD vs TBD, home seat only, away
+   *  seat only. `openRound` refuses a round that holds an unpaired live row (`not_paired`), so a placeholder reaches an opened round the way a
+   *  board added after the open does. */
+  async function openedRoundWithPlaceholders() {
+    const r = await seedOnlineChessRound({ fixtures: 1 });
+    const opened = new Date(Date.now() - 60_000);
+    const res = await openRound({ stageId: r.stageId, roundNo: 1, actorUserId: r.ownerUserId }, { now: opened });
+    expect(res.opened, "premise: T19 opened the round").toBe(true);
+    const seat = r.boards[0]!;
+    const add = async (seq: number, home: string | null, away: string | null): Promise<string> => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into fixtures (stage_id, division_id, org_id, round_no, seq_in_round, ext_key, status, home_entrant_id, away_entrant_id)
+        values (${r.stageId}, ${r.divisionId}, ${r.orgId}, 1, ${seq}, ${`ph-${randomUUID().slice(0, 8)}`}, 'scheduled', ${home}, ${away})
+        returning id`;
+      return row!.id;
+    };
+    const placeholders = {
+      tbd: await add(2, null, null),
+      homeOnly: await add(3, seat.home.entrantId, null),
+      awayOnly: await add(4, null, seat.away.entrantId),
+    };
+    const pastDeadline = new Date(opened.getTime() + (CAP_MIN + 10) * 60_000);
+    return { r, board: r.boards[0]!, placeholders, ids: Object.values(placeholders), pastDeadline };
+  }
+
+  /** The three things that can have happened to a placeholder, read from the tables: a ledger row, a bridge row, and a changed status. */
+  async function untouched(ids: readonly string[]): Promise<void> {
+    for (const id of ids) {
+      expect(await sql`select 1 from score_events where fixture_id = ${id}`, `no score_event on ${id}`).toHaveLength(0);
+      expect(await bridgeOf(id), `no bridge row on ${id}`).toBeNull();
+      expect((await fixtureRow(id)).status, `${id} is still scheduled`).toBe("scheduled");
+      expect(scoring.calls.filter((c) => c.fixtureId === id), `the sweep never asked to score ${id}`).toEqual([]);
+    }
+  }
+
+  it("past the deadline, job 1 SELECTS the placeholders and acts on none: noShows 0, mintRetries 0, no failure, no ledger row, no bridge row", async () => {
+    const { r, board, ids, pastDeadline } = await openedRoundWithPlaceholders();
+    // The real board of the round is played out, so the only playable rows left are the placeholders and a no-show on the real one
+    // cannot be mistaken for an action on a placeholder (the positive pair below keeps it playable).
+    await sql`update fixtures set status = 'abandoned' where id = ${board.fixtureId}`;
+
+    // Premise (anti-vacuity): the candidate select reads every placeholder, so the action's guard is what stops them, not the select;
+    // and the mint retry's select never reaches one (it names both entrants and needs a bridge row's marker for the other arm).
+    const pass = { orgIds: [r.orgId] } as unknown as Pass;
+    const selected = (await noShowCandidates(pass)).map((c) => c.fixtureId);
+    for (const id of ids) expect(selected, `job 1's select reads the placeholder ${id}`).toContain(id);
+    const retry = (await __retryCandidates(pastDeadline, [r.orgId])).map((c) => c.fixtureId);
+    for (const id of ids) expect(retry, `the mint retry's select reads no placeholder (${id})`).not.toContain(id);
+
+    const report = await checkedPass({ now: pastDeadline, orgIds: [r.orgId] });
+    expect(report.scanned, "the pass looked at the placeholders").toBeGreaterThanOrEqual(ids.length);
+    expect(report.noShows, "no walkover on a placeholder").toBe(0);
+    expect(report.mintRetries).toBe(0);
+    expect(report.failures, "the guard returned; nothing threw").toEqual([]);
+    expect(report.heldForOrganiser, "nothing was held for the organiser either").toBe(0);
+    await untouched(ids);
+  });
+
+  it("the positive pair: in the SAME opened round the paired board IS forfeited, and the placeholders still are not", async () => {
+    // Without it the test above passes on a sweep that acts on nothing at all.
+    const { r, board, ids, pastDeadline } = await openedRoundWithPlaceholders();
+    const report = await checkedPass({ now: pastDeadline, orgIds: [r.orgId] });
+    expect(report.failures).toEqual([]);
+    expect(report.noShows, "the paired board is a no-show: nobody came").toBe(1);
+    expect(await forfeitsWritten(board.fixtureId), "the walkover is on the real board").toEqual([{ by: "both", reason: WALKOVER }]);
+    await untouched(ids);
   });
 });
 

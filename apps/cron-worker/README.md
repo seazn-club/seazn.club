@@ -57,15 +57,16 @@ looser than the route, its comment in the migration says what it leaves out. It 
   its job's key and a twin that does not; sweeps over the schema's own CHECK universes and over every sport; an empty database
   answers all-false; the owner guard; the grants). Every case runs in a rolled-back transaction in a sandbox schema of empty
   copies of the tables, so it is safe on a database other suites are using.
-- **`test/gate-sql.test.ts`**, here, with no database and no `apps/web` import: the migration's shape (SECURITY DEFINER, STABLE,
+- **`test/gate-sql.test.ts`**, here, with no database and no `apps/web` import: the NEWEST definition's shape (it reads the
+  highest `V<n>__stream_cron_gate*.sql`, and fails if a still-newer delta redefines the function; SECURITY DEFINER, STABLE,
   `search_path` pinned empty, every table schema-qualified, no write, execute for `service_role` only) and its keys against
   `GATE_KEYS` and the schedule.
 
 | Key | True when any of |
 | --- | --- |
 | `stream-tick` | a session is in an active state; a YouTube broadcast is open and not backed off; the output input of a Seazn session is not yet both locked and discovered; a replay row is due |
-| `external-play` | a bridge row is not finished (or a finished one still owes its strays); a room is open or its camera evidence unread; an arbiter watch is not removed; a parked room exists; a playable fixture of an online-play boardgame division that is not completed |
-| `external-play-premint` | a playable fixture of an online-play boardgame division that is not completed |
+| `external-play` | a bridge row is not finished (or a finished one still owes its strays); a room is open or its camera evidence unread; an arbiter watch is not removed; a parked room exists; a playable fixture of an online-play boardgame division **with both entrants set** (a real pairing), whatever the division's status, whether or not it has a start time, and whether its round is open or not yet opened (V571) |
+| `external-play-premint` | the pre-mint pass's own candidate rule (V571): a playable fixture of an online-play boardgame division that is not completed and has started (or the fixture is paired), whose camera policy is not `off` (stage, then division, then competition), that is not an unseated Swiss bye shell, whose round has never been opened, whose division has a live package that is paid or frozen, and at least one of whose two sides has no room yet |
 | `email-outbox` | a `queued` row is due or past its expiry; a `sending` row's lease lapsed |
 
 The function runs as its OWNER (the migrating role: a superuser locally and in CI, `BYPASSRLS` on Supabase), because every table
@@ -114,8 +115,24 @@ One gate call per pass, so at most 2 per invocation. Worst case at a fifth minut
 
 - With the app's `SEAZN_HOSTED_REPLAY` off, a Seazn session's input is never marked discovered, so `stream-tick` stays true
   while one exists: the function cannot see the app's flag. No harm, but no savings meanwhile.
-- An online-chess division with a playable fixture keeps `external-play` true, completed or not (the sweep's no-show and mint
-  retry ask no division status), and `external-play-premint` true while it is not completed (the pre-mint pass's own rule).
+- An online-chess division with a PAIRED playable fixture keeps `external-play` true, completed or not (the sweep's no-show and
+  mint retry ask no division status), and whether or not the board has a start time or its round is open: an open round (say
+  Swiss round 1 with real boards) keeps it true so the sweep keeps looking at it. A TBD-vs-TBD placeholder (no entrants, the
+  "Awaiting draw" rows a Swiss stage keeps for its future rounds) does NOT: the app can neither score, finish, mint nor rule a
+  no-show on it (V570 counted it, which held the gate open for a whole tournament). `external-play-premint` is the pre-mint
+  pass's own rule (premint.ts `premintBoardWhere`, repeated conjunct for conjunct) and is NOT "both entrants set": the pass
+  deliberately makes an unadopted room for a placeholder of a started division, so such a placeholder keeps the pre-mint key true
+  until both of its sides have a room, and not after. The function cannot see the pre-mint's env flag, the club's offer, a
+  billing freeze, the open check-in window or the call cap, so those keep it a superset. **Known limit:** where
+  `EXTERNAL_PLAY_PREMINT` is off (or the club is not offered online chess, or its competition is billing-frozen), the key stays
+  true for any started, paid-or-frozen, camera-on board of an unopened round that has a side with no room (a placeholder
+  included), because SQL cannot see the flag; the job answers `disabled` (or defers the row) on every firing, one idle call a
+  minute, until the round is opened or the rooms exist.
+- **Known limit: a placeholder's pre-minted room.** The room the pre-mint pass makes for a placeholder stays unended until the
+  sweep's teardown ends it (the board left the pre-mint's set, or its round was opened and played out), and an unended room
+  (`fixture_video_meetings.ended_at is null`) is its own `external-play` arm. So while such a room exists `external-play`
+  stays true through the ROOM arm, not through the board arm above, even though the placeholder itself no longer counts. This
+  only happens where `EXTERNAL_PLAY_PREMINT` is on, and ends when the room does.
 - A YouTube broadcast on a revoked connection keeps `stream-tick` true until the daily pass purges it (at most a day).
 
 ### Tests

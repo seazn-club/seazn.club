@@ -1,6 +1,7 @@
 /**
- * `cron_gate()` (db/migration/deltas/V<n>__stream_cron_gate.sql), the part a Worker test can hold WITHOUT a database and without
- * importing `apps/web`: the SHAPE of the migration's text, and its keys against the Worker's.
+ * `cron_gate()` (db/migration/deltas/V<n>__stream_cron_gate*.sql: V570 defined it, later deltas of the family redefine it, and the NEWEST
+ * is the live one), the part a Worker test can hold WITHOUT a database and without importing `apps/web`: the SHAPE of the newest
+ * definition's text, and its keys against the Worker's.
  *
  * Everything that needs the database, or the app's own declarations (the state lists, the output-input roles, the statement each arm
  * mirrors, a row that alone opens each job's key), is in `apps/web/src/server/__tests__/cron-gate-migration.test.ts`: that is the
@@ -12,42 +13,73 @@ import { describe, expect, it } from "vitest";
 import { GATE_KEYS } from "../src/gate";
 import { JOBS } from "../src/schedule";
 
-/** The migration, found by NAME and never by number (a rebase renumbers it) in the nearest ancestor that holds db/migration/deltas. */
-function findMigration(): string {
+/** `db/migration`, in the nearest ancestor that holds it. */
+function findMigrationDir(): string {
   let d = import.meta.dirname;
   for (let i = 0; i < 8; i++, d = dirname(d)) {
-    let names: string[];
     try {
-      names = readdirSync(join(d, "db/migration/deltas"));
+      readdirSync(join(d, "db/migration/deltas"));
+      return join(d, "db/migration");
     } catch {
       continue;
     }
-    const hits = names.filter((n) => /^V\d+__stream_cron_gate\.sql$/.test(n));
-    if (hits.length !== 1) throw new Error(`gate-sql: expected exactly one V<n>__stream_cron_gate.sql in ${d}/db/migration/deltas, found ${JSON.stringify(hits)}`);
-    return join(d, "db/migration/deltas", hits[0]!);
   }
   throw new Error("gate-sql: db/migration/deltas was not found above " + import.meta.dirname);
 }
+const MIGRATION_DIR = findMigrationDir();
 
-const MIGRATION = readFileSync(findMigration(), "utf8");
-/** The migration with its comments stripped: what is left is the code (and the one `comment on` literal). */
-const CODE = MIGRATION.replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "");
+/** The `cron_gate()` family, found by NAME and never by number (a rebase renumbers an unmerged one): `V<n>__stream_cron_gate*.sql`, oldest
+ *  first. V570 defined the function; every later member redefines it (`create or replace`), so the LAST is the live definition. The word
+ *  `stream` stays in every name (apps/web relay/__tests__/rls-static.test.ts folds deltas by it). */
+const FAMILY = readdirSync(join(MIGRATION_DIR, "deltas"))
+  .map((n) => /^V(\d+)__stream_cron_gate(?:_[a-z_]+)?\.sql$/.exec(n))
+  .filter((m): m is RegExpExecArray => m !== null)
+  .map((m) => ({ version: Number(m[1]), name: m[0], file: join(MIGRATION_DIR, "deltas", m[0]) }))
+  .sort((a, b) => a.version - b.version);
+if (FAMILY.length === 0) throw new Error("gate-sql: no V<n>__stream_cron_gate*.sql in db/migration/deltas");
+const LATEST = FAMILY[FAMILY.length - 1]!;
+
+/** A migration with its comments stripped: what is left is the code (and the one `comment on` literal). */
+const codeOf = (text: string): string => text.replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "");
 /** The function's own body: everything before the grants (whose `revoke ... from public` is not a table read). */
-const BODY = CODE.slice(0, CODE.indexOf("revoke all on function"));
+const bodyOf = (code: string): string => code.slice(0, code.indexOf("revoke all on function"));
+/** Every table a function body reads, as the migration names them (every schema-qualified name but the function itself). */
+const tablesOf = (body: string): string[] => [...new Set([...body.matchAll(/\$\{flyway:defaultSchema\}\.(\w+)/g)].map((m) => m[1]!))].filter((t) => t !== "cron_gate").sort();
+
+const MIGRATION = readFileSync(LATEST.file, "utf8");
+const CODE = codeOf(MIGRATION);
+const BODY = bodyOf(CODE);
 /** The grants: everything from the first revoke on. */
 const GRANTS = CODE.slice(CODE.indexOf("revoke all on function"));
-/** Every table the function reads, as the migration names them. */
-const TABLES = [...new Set([...BODY.matchAll(/\$\{flyway:defaultSchema\}\.(\w+)/g)].map((m) => m[1]!))].filter((t) => t !== "cron_gate").sort();
+const TABLES = tablesOf(BODY);
 
 describe("cron_gate migration: the shape of the text (the database half is apps/web/src/server/__tests__/cron-gate-migration.test.ts)", () => {
-  it("anti-vacuity: the function body and the grants were cut out of the file, and the function reads the 11 tables the Worker's four jobs need", () => {
+  it("anti-vacuity: the function body and the grants were cut out of the NEWEST definition, and it still reads every table V570's did", () => {
     expect(BODY.length, "the body").toBeGreaterThan(1000);
     expect(GRANTS.length, "the grants").toBeGreaterThan(300);
     expect(BODY + GRANTS, "the two halves are the whole of the code").toBe(CODE);
-    expect(TABLES).toEqual([
-      "divisions", "email_outbox", "fixture_external_play", "fixture_stream_inputs", "fixture_stream_sessions", "fixture_video_meetings",
-      "fixture_video_participants", "fixture_video_replays", "fixtures", "video_rooms_to_end", "youtube_broadcasts",
-    ]);
+    expect(FAMILY[0]!.name, "the family starts at the merged V570").toMatch(/^V570__stream_cron_gate\.sql$/);
+    // The tables are not typed here: V570's own are read from V570's text, and a later definition may add (the pre-mint arm reads the
+    // competition, its stages, the round opens and the online package) but must not stop reading what the four jobs needed.
+    const first = tablesOf(bodyOf(codeOf(readFileSync(FAMILY[0]!.file, "utf8"))));
+    expect(first.length, "V570's tables were read").toBeGreaterThan(0);
+    for (const t of first) expect(TABLES, `the newest definition (${LATEST.name}) still reads ${t}`).toContain(t);
+    expect(TABLES.length, "the newest definition's tables").toBeGreaterThanOrEqual(first.length);
+  });
+
+  it("the NEWEST definition of cron_gate() is the one this file reads: no later delta redefines it under a name outside the family", () => {
+    // Every migration under db/migration at or past the family's first version, whatever its name, that (re)defines the function.
+    const all = (readdirSync(MIGRATION_DIR, { recursive: true }) as string[])
+      .map((rel) => ({ rel, m: /(?:^|\/)V(\d+)__[^/]*\.sql$/.exec(rel) }))
+      .filter((x): x is { rel: string; m: RegExpExecArray } => x.m !== null)
+      .map((x) => ({ rel: x.rel, version: Number(x.m[1]) }))
+      .filter((x) => x.version >= FAMILY[0]!.version);
+    expect(all.length, "anti-vacuity: migrations at or past V570 were scanned").toBeGreaterThanOrEqual(FAMILY.length);
+    const definers = all.filter((x) => /create or replace function \$\{flyway:defaultSchema\}\.cron_gate\(\)/.test(readFileSync(join(MIGRATION_DIR, x.rel), "utf8")));
+    // positive pair: every member of the family IS a definer, so the scan can see one
+    for (const f of FAMILY) expect(definers.map((d) => d.rel), `${f.name} defines cron_gate()`).toContain(`deltas/${f.name}`);
+    const newest = definers.reduce((a, b) => (b.version > a.version ? b : a));
+    expect(`${MIGRATION_DIR}/${newest.rel}`, "the newest definer of cron_gate() is the file this test reads").toBe(LATEST.file);
   });
 
   it("is a read: SECURITY DEFINER, STABLE, search_path pinned empty, and not one write statement in the body", () => {
@@ -62,8 +94,13 @@ describe("cron_gate migration: the shape of the text (the database half is apps/
 
   it("every table it reads is schema-qualified (an empty search_path resolves nothing else)", () => {
     const froms = [...BODY.matchAll(/\b(?:from|join)\s+(\S+)/g)].map((m) => m[1]!);
-    expect(froms.length, "from/join targets found").toBe(13);
+    // Not a typed count: a table may be read in several arms, so the count only has to be at least one per table the function names, and
+    // the tables a from/join names must be EXACTLY the tables the body names anywhere (a table reached some other way, or one named
+    // without its schema, would make the two differ).
+    expect(froms.length, "from/join targets found").toBeGreaterThanOrEqual(TABLES.length);
     for (const t of froms) expect(t, `unqualified ${t}`).toMatch(/^(\$\{flyway:defaultSchema\}\.\w+|pg_catalog\.pg_roles)\)?$/);
+    const fromTables = [...new Set(froms.map((t) => /^\$\{flyway:defaultSchema\}\.(\w+)/.exec(t)?.[1]).filter((t): t is string => t !== undefined))].sort();
+    expect(fromTables, "the tables a from/join reads are the tables the body names").toEqual(TABLES);
   });
 
   it("execute goes to service_role only: public is revoked, every other grantee is revoked from the function's own ACL, and the one role named is guarded (a plain Postgres has none)", () => {

@@ -20,7 +20,10 @@ import type { PremintReport } from "@/server/usecases/external-play/premint";
  *  billing-frozen, or an open window. The report is returned as it is: a failed pass is a 200 whose body the Worker reads, never
  *  swallowed here.
  *  Schedule: apps/cron-worker/src/schedule.ts, EVERY firing of the env's fast trigger (every minute on both envs; stg's work gate,
- *  `cron_gate()`, holds the call back while no online board is waiting and adds a second pass half a minute in, and falls back to
+ *  `cron_gate()`, holds the call back while no board this pass could want is waiting (its own candidate rule, repeated in SQL: a started
+ *  or paired fixture of an online, camera-on division with a paid or frozen package, its round never opened, a side with no room yet; the
+ *  flag, the club's offer, a billing freeze and the open window are not visible to SQL, so with the flag off the key can stay true and
+ *  the pass answers `disabled` each minute) and adds a second pass half a minute in, and falls back to
  *  every 5th minute when it cannot answer), never retried (the next firing is the retry; the pass's lock answers an overlap with `skipped`).
  *  Cron-shaped like /api/cron/external-play: x-cron-secret header (CRON_SECRET), 503 when it is unset BEFORE 401 on a
  *  mismatch, so an unset secret can never read as "no auth required". The pass runs with the production defaults ALONE:

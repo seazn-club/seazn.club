@@ -4,7 +4,8 @@
  * says there may be work for it; otherwise the Worker never touches the app, so stg's Fly machine (`min_machines_running = 0`)
  * stays asleep through an idle night.
  *
- * The database side is `seazn_club.cron_gate()` (db/migration/deltas/V570__stream_cron_gate.sql): one read-only function that answers a
+ * The database side is `seazn_club.cron_gate()` (db/migration/deltas/V570__stream_cron_gate.sql, redefined by every later
+ * `V<n>__stream_cron_gate*.sql`, e.g. V571__stream_cron_gate_real_pairings.sql; the NEWEST is the live definition): one read-only function that answers a
  * jsonb object with one boolean per gated job, `{"stream-tick": bool, "external-play": bool, "external-play-premint": bool,
  * "email-outbox": bool}`. A key is TRUE when ANY of that job's candidate queries could return a row. The function's predicates are a
  * SUPERSET of the route's own (a key may say "maybe work", never "no work" when there is some): the route re-judges every
