@@ -83,6 +83,7 @@ import { createStages, generateStageFixtures } from "../stages";
 import { createCourt, createVenue } from "../venues";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 import { fixturesOf, playGeneric } from "./_americano-truth-rig";
+import { ruleRefusalOf } from "./_pair-format-cells";
 import { recordAmericanoNoShow } from "../americano-off-script";
 import { startDivision } from "../schedule";
 import { drawNextMexicanoRound } from "../stages";
@@ -101,7 +102,7 @@ afterAll(async () => {
 
 /** Out of this sweep by owner ruling (2026-11-09), each with the wave that owes its placement proof. */
 const EXCLUDED: Readonly<Record<string, string>> = {
-  ladder: "W7 (americano / mexicano / ladder): placement proof owed - its rows come from challenges, none at Generate",
+  ladder: "W7b (ladder): placement proof owed - its rows come from challenges, none at Generate",
 };
 /** How many keys the exclusion holds. A fourth key is a ruling, not an edit: this pin is what makes it one. W6 (T6-g) took
  *  double_elim out of it: a line fed by a bye line's loser is judged here from the engine's own bracket, like a knockout's. */
@@ -621,8 +622,8 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
 
 // ─── W7a app PR A (T12): the pair formats ────────────────────────────────────────────────────────────────────────────────
 // americano and mexicano on the league's path: Generate, then Auto-schedule BUILD + apply over the rig's two courts. A pair
-// format seats PERSONS, so each entrant here has one person behind it. Sports: the sweep's own two picks (team, individual)
-// plus generic/score (the format's reference sport, which scores) - a team-only sport is refused by name at create.
+// format seats PERSONS, so each entrant here has one person behind it. Sports: EVERY sport the engine offers the format (derived
+// from the pair-format rule), plus the refused picks (chess, a team-only sport), each refused by name at create.
 // EXPECTED VALUES are the rulebook's (rulebook-W7 :36): c* = min(c, floor(n/4)) courts a round, one fixture per court per round,
 // 4 * c* persons seated, the other n - 4 * c* sit out and hold no row; rows = c* x R. c and R are the template's own knobs.
 interface PairSport extends SportPick {
@@ -630,16 +631,22 @@ interface PairSport extends SportPick {
   /** The code a create of the pair format earns for this sport (Task 3), from the engine's own declarations; null = it is played. */
   refuses: string | null;
 }
-const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
+/** EVERY sport the engine offers americano / mexicano, derived from the rule the server's doors ask (`pairFormatRefusal` over the
+ *  module's own entrant model and variant config, via `ruleRefusalOf`) - never a list of keys. A sport is offered through its first
+ *  variant the rule does not refuse. A team-default sport that also takes individuals (badminton, tennis, ...) is narrowed to
+ *  individual players, as the Task 10 door tests do; generic plays its `score` variant (generic's win/loss variants are refused). */
+const OFFERED_PAIR_SPORTS: PairSport[] = (builtinModules as readonly AnySportModule[]).flatMap((m): PairSport[] => {
+  const variant = Object.keys(m.variants).find((v) => ruleRefusalOf(m, v, "americano") === null);
+  if (variant === undefined) return [];
+  return [{ key: m.key, variant, kind: "individual", config: m.key === "generic" ? GENERIC_CONFIG : { entrants: { kinds: ["individual"], defaultKind: "individual" } }, refuses: null }];
+});
 const PAIR_SPORTS: PairSport[] = [
-  { key: "generic", variant: "score", kind: "individual", config: GENERIC_CONFIG, refuses: null },
-  // Another sport that scores (R27): badminton, narrowed to individual players as the Task 10 door tests do.
-  { key: BADMINTON.key, variant: Object.keys(BADMINTON.variants)[0]!, kind: "individual", config: { entrants: { kinds: ["individual"], defaultKind: "individual" } }, refuses: null },
+  ...OFFERED_PAIR_SPORTS,
   // The sweep's own picks (one per declared default kind): the individual one is chess, the team one a team-only sport - both refused by name.
   ...SPORTS.map((s): PairSport => ({
     ...s,
     refuses: s.key === CHESS_SPORT_KEY ? CHESS_INDIVIDUAL_ONLY : !engineEntrantKinds(s.key).includes("individual") ? PAIR_FORMAT_NEEDS_INDIVIDUALS : null,
-  })),
+  })).filter((s) => s.refuses !== null),
 ];
 const pairKnobs = (mode: (typeof PAIR_FORMATS)[number]) => {
   const stage = draftsFor(mode, 8, false)[0]!;
@@ -658,9 +665,10 @@ const refusalOf = async (p: Promise<unknown>): Promise<{ code?: string; reason?:
 };
 const isRefused = (sport: PairSport): boolean => sport.refuses !== null;
 
-describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
-  const tally = { combos: 0, rows: 0, presses: 0, pairsChecked: 0, sitOutsSeen: 0, refused: new Map<string, number>() };
-  const noteRefusal = (code: string) => tally.refused.set(code, (tally.refused.get(code) ?? 0) + 1);
+// A plain describe: each `it` below carries its own `skipIf(!HAS_DB)` (#1349).
+describe("the pair formats on the timetable (W7a T12)", () => {
+  const TOO_FEW = "STAGE_NOT_READY/americano_too_few_players";
+  const bump = (m: Map<string, number>, key: string) => m.set(key, (m.get(key) ?? 0) + 1);
 
   /** Builds the division (one person behind each individual entrant), the stage at the template's own knobs. */
   async function build(mode: (typeof PAIR_FORMATS)[number], sport: PairSport, n: number) {
@@ -674,6 +682,8 @@ describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
 
   it.skipIf(!HAS_DB)("RB7-A9 americano: every played row holds a time and a court; a sit-out is no row", async () => {
     const { courts, rounds } = pairKnobs("americano");
+    const tally = { combos: 0, rows: 0, sitOutsSeen: 0, reruns: 0, refused: new Map<string, number>() };
+    const noteRefusal = (code: string) => bump(tally.refused, code);
     expect([courts, rounds], "the template's own knobs (two courts, seven rounds)").toEqual([2, 7]);
     for (const sport of PAIR_SPORTS) {
       for (const n of FIELDS) {
@@ -690,7 +700,7 @@ describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
           // Rulebook E2: under four players the draw is refused by name, and writes nothing (the empty case).
           expect(await refusalOf(generateStageFixtures(auth, stage!.id)), `${sport.key} n=${n}`).toEqual({ code: "STAGE_NOT_READY", reason: "americano_too_few_players", players: n });
           expect(await placedRows(stage!.id), "nothing written").toEqual([]);
-          noteRefusal("STAGE_NOT_READY/americano_too_few_players");
+          noteRefusal(TOO_FEW);
           continue;
         }
         await generateStageFixtures(auth, stage!.id);
@@ -708,6 +718,14 @@ describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
           tally.sitOutsSeen += n - seated.size; // each of these players holds no row this round
         }
         tally.rows += rows.length;
+        // A second Auto-schedule (BUILD over every row, only_unlocked false) RE-SOLVES the timetable, so a row may take another slot
+        // (observed: greedy re-orders a field of 5); what must hold is that it is the same rows - none lost, none duplicated - each
+        // still holding a time AND a court.
+        await place(auth, stage!.id);
+        const again = await placedRows(stage!.id);
+        expect(again.map((r) => r.id).sort(), `${sport.key} n=${n}: a second Auto-schedule keeps the same rows, none duplicated`).toEqual(rows.map((r) => r.id).sort());
+        for (const r of again) expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} n=${n} ${r.id}: still a time AND a court after the re-place`).toEqual([true, true]);
+        tally.reruns++;
       }
     }
     // Anti-vacuity: counted, and equal to the product the declarations name.
@@ -716,15 +734,19 @@ describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
     expect(tally.sitOutsSeen, "anti-vacuity: some round had a sit-out (field 5 seats 4 of 5)").toBeGreaterThan(0);
     const indiv = PAIR_SPORTS.filter((s) => !isRefused(s)).length;
     const team = PAIR_SPORTS.length - indiv;
+    expect(OFFERED_PAIR_SPORTS.length, "the derived offered set is non-empty").toBeGreaterThan(0);
+    expect(OFFERED_PAIR_SPORTS.map((x) => x.key), "the offered set includes generic").toContain("generic");
+    expect(OFFERED_PAIR_SPORTS.map((x) => x.key), "no refused sport is offered").not.toContain(CHESS_SPORT_KEY);
+    expect(tally.reruns, "re-places checked = offered sports x fields that draw").toBe(indiv * FIELDS.filter((n) => n >= 4).length);
     expect(indiv, "an individual sport swept").toBeGreaterThan(0);
     expect(team, "a team-only sport refused").toBeGreaterThan(0);
     for (const code of new Set(PAIR_SPORTS.flatMap((x) => (x.refuses === null ? [] : [x.refuses])))) {
       expect(tally.refused.get(code), `${code} refusals`).toBe(PAIR_SPORTS.filter((x) => x.refuses === code).length * FIELDS.length);
     }
     expect(new Set(PAIR_SPORTS.map((x) => x.refuses)), "played, team-only and chess all swept").toEqual(new Set([null, PAIR_FORMAT_NEEDS_INDIVIDUALS, CHESS_INDIVIDUAL_ONLY]));
-    expect(tally.refused.get("STAGE_NOT_READY/americano_too_few_players"), "field 3 refusals").toBe(indiv * FIELDS.filter((n) => n < 4).length);
+    expect(tally.refused.get(TOO_FEW), "field 3 refusals").toBe(indiv * FIELDS.filter((n) => n < 4).length);
     expect(tally.rows, "rows = sum over individual sports and fields of c* x R").toBe(indiv * FIELDS.reduce((s, n) => s + (n < 4 ? 0 : courtsUsed(courts, n) * rounds), 0));
-    console.info(`pair sweep americano: ${tally.combos} combos, ${tally.rows} rows, sit-out seats ${tally.sitOutsSeen}, refusals ${JSON.stringify([...tally.refused])}`);
+    console.info(`pair sweep americano: sports ${OFFERED_PAIR_SPORTS.map((x) => x.key).join(",")}; ${tally.combos} combos, ${tally.rows} rows, ${tally.reruns} re-places, sit-out seats ${tally.sitOutsSeen}, refusals ${JSON.stringify([...tally.refused])}`);
   }, 600_000);
 
   it.skipIf(!HAS_DB)("RB7-M9 each press places its own round; no later round exists to place", async () => {
@@ -736,13 +758,13 @@ describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
         const { auth, divisionId, create } = await build("mexicano", sport, n);
         if (isRefused(sport)) {
           expect((await refusalOf(create()))?.code, `${sport.key} n=${n}`).toBe(sport.refuses);
-          t.refused.set(sport.refuses!, (t.refused.get(sport.refuses!) ?? 0) + 1);
+          bump(t.refused, sport.refuses!);
           continue;
         }
         const [stage] = await create();
         if (n < 4) {
           expect(await refusalOf(generateStageFixtures(auth, stage!.id)), `${sport.key} n=${n}`).toEqual({ code: "STAGE_NOT_READY", reason: "americano_too_few_players", players: n });
-          t.refused.set("americano_too_few_players", (t.refused.get("americano_too_few_players") ?? 0) + 1);
+          bump(t.refused, TOO_FEW);
           continue;
         }
         const cStar = courtsUsed(courts, n);
@@ -781,13 +803,14 @@ describe.skipIf(!HAS_DB)("the pair formats on the timetable (W7a T12)", () => {
       }
     }
     const indiv = PAIR_SPORTS.filter((s) => !isRefused(s)).length;
+    expect(OFFERED_PAIR_SPORTS.map((x) => x.key), "the offered set includes generic").toContain("generic");
     const live = FIELDS.filter((n) => n >= 4).length;
     expect(t.combos, "combos asked").toBe(PAIR_SPORTS.length * FIELDS.length);
     expect(t.presses, "2 presses per (sport, field) that is drawn").toBe(2 * indiv * live);
     expect(t.pairs, "round-2 rows checked = sum of c* over drawn (sport, field)").toBe(indiv * FIELDS.reduce((s, n) => s + (n < 4 ? 0 : courtsUsed(courts, n)), 0));
     expect(t.pairs, "pairs checked").toBeGreaterThan(0);
-    expect(t.refused.get("americano_too_few_players"), "field 3 refusals").toBe(indiv * (FIELDS.length - live));
-    console.info(`pair sweep mexicano: ${t.combos} combos, ${t.presses} presses, ${t.pairs} round-2 rows, refusals ${JSON.stringify([...t.refused])}`);
+    expect(t.refused.get(TOO_FEW), "field 3 refusals").toBe(indiv * (FIELDS.length - live));
+    console.info(`pair sweep mexicano: sports ${OFFERED_PAIR_SPORTS.map((x) => x.key).join(",")}; ${t.combos} combos, ${t.presses} presses, ${t.pairs} round-2 rows, refusals ${JSON.stringify([...t.refused])}`);
   }, 600_000);
 });
 
