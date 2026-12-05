@@ -30,7 +30,7 @@ Who can still join a live division depends on the format and on how far play has
 | Double elimination that takes its places from an earlier stage | Refused: "This tournament has started — the entrant list is locked." |
 | A stage that takes its places from an earlier stage, such as a knockout after a league | Takes no one itself. The add goes to the division's first stage, so the row for that format applies |
 | Ladder | Accepted. The new entrant joins the bottom of the ladder, below everyone, and nobody else moves. They can challenge upward straight away |
-| Americano | Accepted |
+| Americano | Accepted. On a Mexicano the late player starts with no sit-outs, so while the field is bigger than the courts' seats they sit out first, until their count matches the rest |
 | Swiss that draws from the whole entrant list (no earlier stage feeds it) | Accepted while a round is left to join. Refused with "This Swiss is over." once it has finished, and with "The last round has started, so there is no round left to join." in its last round |
 | Knockout that draws from the whole entrant list, with a free place | Accepted and seated straight away |
 | The same knockout, with no free place and no match played yet | Added, but waits outside the bracket |
