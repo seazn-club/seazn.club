@@ -274,6 +274,29 @@ describe("RB7 pair-format refusals (W7a Task 3)", () => {
     expect((rules as { resultMode?: unknown } | null)?.resultMode, "nothing written").toBeUndefined();
   });
 
+  it.skipIf(!HAS_DB)("RB7-S5 the Format dialog's replace asks the rule the slot will CARRY, not only the body's: no wrong refusal, no wrong pass (fix wave item 2)", async () => {
+    // The replace keeps a matched slot's stored rules under a body that names none (R-T12-4), so what the new stage records under is
+    // the carried `resultMode`. The pair-format question was asked of the body alone.
+    const { winLoss, score } = await genericVariants();
+    const auth = await org();
+    // (a) a win_loss division whose americano slot plays Score by its own rule: a re-Apply with a body that names no rules keeps it - not refused.
+    const wl = await division(auth, "generic", winLoss, WIN_LOSS);
+    await createStages(auth, wl, americano("americano", { rules: { resultMode: "score" } }));
+    const [kept] = await replaceStages(auth, wl, [americano("mexicano")]);
+    expect(kept?.kind).toBe(AMERICANO);
+    const [{ rules }] = await sql<{ rules: { resultMode?: string } }[]>`select config -> 'rules' as rules from stages where id = ${kept!.id}`;
+    expect(rules?.resultMode, "the carry rode").toBe("score");
+    // (b) the other way: a score division whose slot (stored before any refusal) records win_loss: the re-Apply is refused, and the stages stand.
+    const sc = await division(auth, "generic", score, GENERIC_CONFIG);
+    const [legacy] = await createStages(auth, sc, americano());
+    await sql`update stages set config = jsonb_set(config, '{rules}', ${sql.json({ resultMode: "win_loss" })}) where id = ${legacy!.id}`;
+    expect(await refusal(replaceStages(auth, sc, [americano("mexicano")]))).toMatchObject({ status: 422, code: PAIR_FORMAT_NEEDS_SCORE });
+    expect((await stagesOf(sc)).map((s) => s.id)).toEqual([legacy!.id]);
+    // (c) the body's own rule still wins over the carry.
+    const [own] = await replaceStages(auth, sc, [americano("mexicano", { rules: { resultMode: "score" } })]);
+    expect(own?.kind).toBe(AMERICANO);
+  });
+
   it.skipIf(!HAS_DB)("RB7-S5 a division PATCH to win_loss with an americano stage is refused PAIR_FORMAT_NEEDS_SCORE", async () => {
     const { winLoss, score } = await genericVariants();
     const auth = await org();
@@ -357,14 +380,21 @@ describe("RB7 pair-format refusals (W7a Task 3)", () => {
     // the lock second must see what the first committed.
     const { winLoss, score } = await genericVariants();
     const auth = await org();
+    // Counted on THIS division's lock only (a one-key advisory lock keys on objid = the low 32 bits of hashtext, objsubid 1): every
+    // other test file's waiters on the shared database would otherwise satisfy, or starve, the premise.
+    let lockKey = "";
     const waiters = async () =>
-      (await sql<{ n: number }[]>`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)[0]!.n;
+      (await sql<{ n: number }[]>`
+        select count(*)::int as n from pg_locks
+         where locktype = 'advisory' and not granted and objsubid = 1
+           and objid::text::bigint = (hashtext(${lockKey})::bigint & 4294967295)`)[0]!.n;
     const until = async (n: number) => {
       for (let i = 0; i < 200 && (await waiters()) < n; i++) await new Promise((r) => setTimeout(r, 25));
       expect(await waiters(), `premise: ${n} writers queued on the division lock`).toBeGreaterThanOrEqual(n);
     };
     for (const first of ["patch", "create"] as const) {
       const divisionId = await division(auth, "generic", score, GENERIC_CONFIG);
+      lockKey = "division:" + divisionId;
       let release!: () => void;
       const held = new Promise<void>((r) => (release = r));
       let locked!: () => void;

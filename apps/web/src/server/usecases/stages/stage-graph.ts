@@ -222,6 +222,22 @@ function stageConfigsAtCreate(
   });
 }
 
+/** The stages the pair-format rule is asked of: each input with the `resultMode` it will RECORD under - its own rule, else the
+ *  rule its matched slot carries across `replaceStages`' delete-and-recreate (R-T12-4: a body that names no rules keeps the
+ *  slot's), else none (the division's). Asking the body alone refused a re-Apply of a win_loss division's Score-ruled slot, and
+ *  passed one whose carried rule records only a winner on a score division. */
+function pairFormatStagesOf(
+  inputs: readonly StageInput[],
+  carried: ReadonlyMap<string, { rules: Record<string, unknown> }> | undefined,
+): { kind: string; config: unknown }[] {
+  return inputs.map((s) => {
+    const sent = (s.config ?? {}) as Record<string, unknown>;
+    const sentRules = sent.rules !== null && typeof sent.rules === "object" ? (sent.rules as Record<string, unknown>) : undefined;
+    const mode = sentRules?.resultMode !== undefined ? sentRules.resultMode : carried?.get(`${s.seq}:${s.kind}`)?.rules.resultMode;
+    return { kind: s.kind, config: mode === undefined ? sent : { ...sent, rules: { ...(sentRules ?? {}), resultMode: mode } } };
+  });
+}
+
 /** RB4-D6's two API-only draw-override keys, in the order a refusal names them. A knockout reads both; a double elimination reads neither. */
 const DRAW_OVERRIDE_KEYS = ["slotOrder", "byes"] as const;
 
@@ -242,6 +258,8 @@ export async function assertStageBatchGates(
   auth: AuthCtx,
   divComp: ({ competition_id: string } & PairFormatDivision) | undefined,
   inputs: readonly StageInput[],
+  /** `replaceStages`' slots as they stand (`seq:kind` -> stored rules): what a body that names no rules will carry. */
+  carriedRules?: ReadonlyMap<string, { rules: Record<string, unknown> }>,
 ): Promise<number | null> {
   // A division's sport never changes after create (PatchDivision carries no sport_key), so the caller's read decides it.
   // The read is not an org check: `createStages` reads through the pooled `sql`, which bypasses RLS, so another org's
@@ -251,7 +269,7 @@ export async function assertStageBatchGates(
   // The division's effective entrant model (`entrantShapeOf`: its sport's declaration under its `config.entrants`) and the
   // result mode each stage will record under. Asked again under the division lock (`insertStageBatch`), where a division save
   // that committed after this unlocked read is seen.
-  if (divComp !== undefined) refusePairFormatOf(divComp, inputs);
+  if (divComp !== undefined) refusePairFormatOf(divComp, pairFormatStagesOf(inputs, carriedRules));
   // W7a app PR A Task 6 (RB7-T1): timed rounds are stored vocabulary app PR A cannot play (no Time call, no timed draw), so a stage that asks
   // for them is refused by name, the whole batch, at both writers - after the pair-format refusal (a format the division cannot play at all
   // answers first) and before any plan gate. The template door and `PATCH /stages/{id}` ask the same function.
@@ -408,7 +426,7 @@ async function insertStageBatch(
   // asked it of an unlocked read (to answer before the paid gate); a division save that narrowed Who plays or switched to
   // win_loss and committed since is seen here, and `patchDivision` asks the other half (a save over an americano that
   // stands) under the same lock - so a racing save and create never both land.
-  refusePairFormatOf(division, inputs);
+  refusePairFormatOf(division, pairFormatStagesOf(inputs, carried));
   // Before any insert: a refused rules fragment (or a preset the division cannot take) writes nothing, the whole batch.
   // The same door asks each stage's points the stage PUT's questions (W2c Task 13, `refuseStagePoints`), the old
   // fail-closed metrics check (Jul3/05 §8: a rule needing metrics the sport doesn't emit never reaches play) among them.
@@ -627,15 +645,21 @@ async function runReplaceStages(
   // division is a missing one (404 — a gate's 402 would confirm it exists). A division holding a result answers
   // FORMAT_LOCKED, the refusal the organiser can act on, ahead of any plan gate or frozen 402. The lock is asked
   // again under the advisory lock below: this read decides the ORDER of the refusals, that one is the guard.
-  const divComp = await withTenant(auth.orgId, async (tx) => {
+  const { head: divComp, standing } = await withTenant(auth.orgId, async (tx) => {
     const [head] = await tx<({ competition_id: string } & PairFormatDivision)[]>`
       select competition_id, sport_key, module_version, config from divisions where id = ${divisionId}`;
     if (!head) throw new HttpError(404, "division not found");
     await assertFormatUnlocked(tx, divisionId);
-    return head;
+    // The slots' stored rules, for the pair-format question (what a body that names none will carry; asked again under the lock).
+    const standing = await tx<{ seq: number; kind: string; rules: unknown }[]>`
+      select seq, kind, config -> 'rules' as rules from stages where division_id = ${divisionId}`;
+    return { head, standing };
   });
+  const standingRules = new Map<string, { rules: Record<string, unknown> }>(
+    standing.map((r) => [`${r.seq}:${r.kind}`, { rules: r.rules !== null && typeof r.rules === "object" && !Array.isArray(r.rules) ? (r.rules as Record<string, unknown>) : {} }]),
+  );
   // R-T13-2: every gate `createStages` asks of the batch. Pooled reads, so between the two transactions, never in one.
-  const stageCap = await assertStageBatchGates(auth, divComp, inputs);
+  const stageCap = await assertStageBatchGates(auth, divComp, inputs, standingRules);
   // Resolved BEFORE the transaction: the lookup queries the POOLED `sql` proxy
   // (`getLimit`), and `withTenant` pins a pooled connection for its whole
   // callback — see entitlement-freeze.ts. The set is keyed on the ORG, so it
