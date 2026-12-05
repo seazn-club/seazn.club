@@ -10,7 +10,8 @@
 //    (all four for "both"), get nothing, the rest one credit; an ordinary abandon (game-out) — all four one credit; cancelled — nobody;
 //    expunged — nobody, not counted.
 //  - bye (B7, F13): a terminal round the person was in the field for and not seated in. In the field = joined by the round's draw, and
-//    not yet left (`left_at`); a withdrawn player keeps the byes sat before leaving.
+//    not yet left (`left_at`, and `left_before_round` when the leave is known by round); a withdrawn player keeps the byes sat
+//    before leaving.
 //  - credit (B5, L4a): sit-outs (byes + credits) × own average (counted points ÷ counted games; 0 with no game), half-up to one
 //    decimal — the shown value is the ranked value. `byeCredit: "none"` credits 0.
 //  - order (L1, L2, L4, L5): total, then diff, then won; a full tie SHARES the place (1 + rows strictly better), shown by name.
@@ -53,6 +54,11 @@ export interface StandingsPerson {
   joined_at: string;
   /** F13: the individual entrant's withdrawal time; null while it has not left. */
   left_at: string | null;
+  /** Task 9 fix round 1 (I1): the first round the person was NO LONGER in the field for, when the leave is known by round rather
+   *  than by time (no withdrawal time is stored: the loader derives it from the last round that seats them). An americano draws
+   *  every round in one insert, so all its rounds share one draw time and `left_at` alone cannot tell a round before the leave
+   *  from one after it. Absent or null: the leave is read by time alone. Only a person who has left carries one. */
+  left_before_round?: number | null;
 }
 
 export interface StandingsRow {
@@ -222,6 +228,14 @@ export function americanoStandings(
   // Byes (B7, F13): per terminal round, the persons in the field at its draw and seated on none of its courts.
   const joined = new Map(persons.map((p) => [p.person_id, timeOf(p.joined_at, `person ${p.person_id}'s joined_at`)]));
   const left = new Map(persons.map((p) => [p.person_id, p.left_at === null ? null : timeOf(p.left_at, `person ${p.person_id}'s left_at`)]));
+  const leftBefore = new Map<string, number | null>();
+  for (const p of persons) {
+    const r = p.left_before_round ?? null;
+    // I1: a leave by round is a positive whole round, and only a person who has left (a leave time, not active) carries one.
+    if (r !== null && (!Number.isInteger(r) || r < 1)) throw new Error(`americanoStandings: person ${p.person_id}'s left_before_round ${r} is not a round`);
+    if (r !== null && (p.left_at === null || p.active)) throw new Error(`americanoStandings: person ${p.person_id} carries left_before_round but has not left`);
+    leftBefore.set(p.person_id, r);
+  }
   for (const [roundNo, r] of rounds) {
     if (!roundIsTerminal(fixtures, roundNo)) continue;
     for (const t of tally.values()) {
@@ -233,7 +247,9 @@ export function americanoStandings(
       const leftAt = left.get(id)!;
       // F13: once left, no further byes — the byes sat before leaving stand. Left AT the draw instant = gone before the draw read the
       // field (in the field ⇔ joined ≤ draw < left), so no bye. With no leave time, an inactive entrant was never in the field.
-      const inField = leftAt === null ? t.person.active : r.drawnAt < leftAt;
+      // I1: and, when the leave is known by round, a round before it (a round at or after it was not theirs to sit).
+      const before = leftBefore.get(id)!;
+      const inField = (leftAt === null ? t.person.active : r.drawnAt < leftAt) && (before === null || roundNo < before);
       if (inField) t.byes += 1;
     }
   }

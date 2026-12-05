@@ -31,6 +31,7 @@ import { createEntrants } from "../entrants";
 import { mergePersons } from "../person-merge";
 import { finalizeFixture, scoreEvent } from "../scoring";
 import { americanoPlacementTables, completeStage, createStages, generateStageFixtures } from "../stages";
+import { putStageRules } from "../stage-rules";
 import { startDivision } from "../schedule";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playGeneric, truthRig, type TruthFx, type TruthRig } from "./_americano-truth-rig";
@@ -277,6 +278,8 @@ describe("W7a Task 9: the table and the draw count the same results (L3)", () =>
       const credited = [...b1!.homeP, ...b1!.awayP].includes(p) && p !== absentee;
       want.set(p, credited ? pts + pts : pts);
     }
+    // Matches won (I2): round 1's two home pairs (24-18, 30-10); the walkover awards no match won and the 20-20 is level.
+    for (const p of r.persons) expect(by.get(p)!.won, `won ${p}`).toBe([...a1!.homeP, ...a2!.homeP].includes(p) ? 1 : 0);
     expect(by.get(absentee)!.credits, "the absentee gets nothing").toBe(0);
     expect(by.get(b1!.homeP[1]!)!.credits, "the partner is present: one credit").toBe(1);
     for (const p of b1!.awayP) expect(by.get(p)!.credits, "the opponents: one credit each").toBe(1);
@@ -305,6 +308,11 @@ describe("W7a Task 9: the table and the draw count the same results (L3)", () =>
       if (four.includes(p)) expect([row.credits, row.games, row.points, row.credit, row.total], p).toEqual([1, 1, pts, pts, 2 * pts]);
       else expect([row.credits, row.games, row.total], p).toEqual([0, 2, pts]);
     }
+    // Matches won (I2), by hand from the scores typed: a1's home pair (21-14), a2's away pair (17-21) and b2's home pair (21-19) won;
+    // the abandoned court awards nobody a match.
+    const winners = [...a1!.homeP, ...a2!.awayP, ...b2!.homeP];
+    for (const p of r.persons) expect(by.get(p)!.won, `won ${p}`).toBe(winners.filter((w) => w === p).length);
+    expect(winners.length, "anti-vacuity: six wins handed out").toBe(6);
   });
 
   it.skipIf(!HAS_DB)("RB7-O13 a no-show undone to scheduled leaves its absence rows unread", async () => {
@@ -440,7 +448,35 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
     const d = (await tableOf(mx)).by.get(dropped)!;
     // Every sit-out of theirs comes after their last seat (round 1 if they played it, else none): none is counted.
     expect([d.byes, d.games], "no bye after their last seat").toEqual([0, m1.has(dropped) ? 1 : 0]);
-  });
+    // I1 (Task 9 review): an americano draws every round at once, so the time cannot tell a round before the leave from one after
+    // it - the leave is read by round. Nine players, five rounds: one who played round 1 and sits out a LATER round withdraws after
+    // round 1; that later sit-out is not a bye (they had left). By hand: 0 byes, 1 game.
+    const up = await truthRig({ mode: "americano", rounds: 5, players: 9 });
+    const u1 = await seatedIn(up, 1);
+    let later: { p: string; round: number } | undefined;
+    for (let round = 2; round <= 5 && later === undefined; round++) {
+      const seated = await seatedIn(up, round);
+      const p = up.persons.find((x) => u1.has(x) && !seated.has(x));
+      if (p !== undefined) later = { p, round };
+    }
+    expect(later, "premise: someone seated in round 1 sits out a later round").toBeDefined();
+    for (const c of await courts(up, 1)) await playGeneric(up.auth, c.id, 21, 15);
+    await withdrawEntrantCascade(up.auth, up.ids[up.persons.indexOf(later!.p)]!);
+    // Every court still standing is played, so every round is terminal and its sit-outs are byes.
+    for (let round = 2; round <= 5; round++) for (const c of await courts(up, round)) if ((await statusOf(c.id)) === "scheduled") await playGeneric(up.auth, c.id, 21, 15);
+    const l = (await tableOf(up)).by.get(later!.p)!;
+    expect([l.byes, l.games], `round ${later!.round}'s sit-out came after they left`).toEqual([0, 1]);
+    // The ones who stayed keep their byes: every other person's byes = the terminal rounds that do not seat them (by the stored rows).
+    let stayed = 0;
+    const final = (await tableOf(up)).by;
+    for (const p of up.persons.filter((x) => x !== later!.p)) {
+      let sat = 0;
+      for (let round = 1; round <= 5; round++) if (!(await seatedIn(up, round)).has(p)) sat++;
+      expect(final.get(p)!.byes, `byes ${p}`).toBe(sat);
+      stayed++;
+    }
+    expect(stayed).toBe(8);
+  }, 240_000);
 
   it.skipIf(!HAS_DB)("RB7-E11 the view after Generate lists every player at 0", async () => {
     // differential: today [] - the old leaderboard joined decided/finalized fixtures only.
@@ -454,29 +490,41 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
 });
 
 describe("W7a Task 9: abandonPolicy share on a pair round (G2)", () => {
-  it.skipIf(!HAS_DB)("RB7-O3 an americano stage ignores abandonPolicy share: the abandon stays a four-credit abandon (division and stage rules)", async () => {
-    // G2 (Task 8 review): `share` turns an abandon into a decided draw at the running score - a counted game. Ignored on a pair round.
+  it.skipIf(!HAS_DB)("RB7-O3 an americano stage ignores abandonPolicy share inherited from its division: the abandon stays a four-credit abandon", async () => {
+    // G2 (Task 8 review): `share` turns an abandon into a decided draw at the running score - a counted game. A share the stage
+    // inherits (its league siblings need it) is ignored on a pair round; one set in the stage's OWN rules is refused at save (below).
     expect(PAIR_MINTING_STAGE_KINDS, "the literal in stage-decider-off.ts is the pair-minting kind set").toEqual([PAIR_ROUND_KIND]);
     const shared = { ...GENERIC_CONFIG, abandonPolicy: "share" };
     expect((liveStageCfg(shared, { kind: "league", config: {} }, builtinModules.find((m) => m.key === "generic")! as never) as { abandonPolicy?: string }).abandonPolicy, "control: a league keeps sharing").toBe("share");
-    let checked = 0;
-    for (const where of ["division", "stage"] as const) {
-      const r = await truthRig({
-        mode: "americano",
-        rounds: 1,
-        config: where === "division" ? shared : GENERIC_CONFIG,
-        stageConfig: where === "stage" ? { rules: { abandonPolicy: "share" } } : {},
-      });
-      const [c1] = await courts(r, 1);
-      await abandon(r, c1!.id);
-      expect(await statusOf(c1!.id), where).toBe("abandoned");
-      const [f] = await sql<{ outcome: unknown }[]>`select outcome from fixtures where id = ${c1!.id}`;
-      expect(f!.outcome, where).toBeNull();
-      const { by } = await tableOf(r);
-      for (const p of [...c1!.homeP, ...c1!.awayP]) expect([by.get(p)!.credits, by.get(p)!.games], `${where} ${p}`).toEqual([1, 0]);
-      checked++;
-    }
-    expect(checked).toBe(2);
+    const r = await truthRig({ mode: "americano", rounds: 1, config: shared });
+    const [c1] = await courts(r, 1);
+    await abandon(r, c1!.id);
+    expect(await statusOf(c1!.id)).toBe("abandoned");
+    const [f] = await sql<{ outcome: unknown }[]>`select outcome from fixtures where id = ${c1!.id}`;
+    expect(f!.outcome).toBeNull();
+    const { by } = await tableOf(r);
+    for (const p of [...c1!.homeP, ...c1!.awayP]) expect([by.get(p)!.credits, by.get(p)!.games], p).toEqual([1, 0]);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O3 abandonPolicy share in an americano stage's OWN rules is refused at save, on create and on the rules PUT; replay saves and a league takes share", async () => {
+    // Task 9 fix round 1 (m2): never ignored silently where the organiser typed it - refused on the field, CONFIG_INVALID.
+    const refusal = async (p: Promise<unknown>) => {
+      try {
+        await p;
+        return null;
+      } catch (e) {
+        const err = e as { code?: string; data?: { issues?: { path?: unknown[] }[] }; extra?: { issues?: { path?: unknown[] }[] } };
+        return { code: err.code, path: (err.data ?? err.extra)?.issues?.[0]?.path };
+      }
+    };
+    const r = await truthRig({ mode: "americano", rounds: 1, generate: false, start: false });
+    const americano = (seq: number, rules: Record<string, unknown>) => ({ seq, kind: "americano", name: `A${seq}`, config: { mode: "americano", courtCount: 2, rounds: 1, rules } }) as never;
+    expect(await refusal(createStages(r.auth, r.divisionId, americano(2, { abandonPolicy: "share" }))), "create").toEqual({ code: "CONFIG_INVALID", path: ["abandonPolicy"] });
+    expect(await refusal(putStageRules(r.auth, r.stageId, { rules: { abandonPolicy: "share" } })), "rules PUT").toEqual({ code: "CONFIG_INVALID", path: ["abandonPolicy"] });
+    const [{ config }] = await sql<{ config: { rules?: unknown } }[]>`select config from stages where id = ${r.stageId}`;
+    expect(config.rules, "nothing written").toBeUndefined();
+    expect(await refusal(putStageRules(r.auth, r.stageId, { rules: { abandonPolicy: "replay" } })), "replay saves").toBeNull();
+    expect(await refusal(createStages(r.auth, r.divisionId, { seq: 3, kind: "league" as never, name: "L", config: { rules: { abandonPolicy: "share" } } })), "a league takes share").toBeNull();
   });
 });
 
@@ -512,6 +560,77 @@ describe("W7a Task 9: the roster is per person (T8 review Q4)", () => {
     const seated = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 2).flatMap((f) => f.people);
     expect(seated.length).toBe(8);
     expect(new Set(seated).size, "each person seated once").toBe(8);
+  });
+});
+
+describe("W7a Task 9 fix round 1: one field rule, and a merge that waits for the draw", () => {
+  it.skipIf(!HAS_DB)("RB7-R1 a team of several in an americano division is refused at Generate by name; the table and the carry-over read one-person entrants only (m1)", async () => {
+    const r = await truthRig({ mode: "americano", rounds: 1, generate: false, start: false });
+    const members: string[] = [];
+    for (const n of ["Tea", "Tim"]) {
+      const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, ${n}, ${sql.json({})}) returning id`;
+      members.push(p!.id);
+    }
+    // A team of two, stored directly (as one stored before its division was narrowed). A one-person team plays as its person
+    // (withdrawal-americano.test.ts "an americano over TEAM entrants"): the rule is one member, one player.
+    const [team] = await sql<{ id: string }[]>`
+      insert into entrants (division_id, org_id, kind, display_name, status) values (${r.divisionId}, ${r.auth.orgId}, 'team', 'Team T', 'registered') returning id`;
+    for (const m of members) await sql`insert into entrant_members (entrant_id, person_id, org_id) values (${team!.id}, ${m}, ${r.auth.orgId})`;
+    let err: unknown;
+    try {
+      await generateStageFixtures(r.auth, r.stageId);
+    } catch (e) {
+      err = e;
+    }
+    expect([(err as { code?: string }).code, (err as { extra?: { entrant_ids?: string[] } }).extra?.entrant_ids], String(err)).toEqual(["AMERICANO_TEAM_ENTRANT", [team!.id]]);
+    expect((await fixturesOf(r.stageId)).length, "nothing drawn").toBe(0);
+    // The table's field is the one-person entrants: the team's two members are not on it.
+    const rows = await loaded(r);
+    expect(rows.map((x) => x.person_id).sort()).toEqual([...r.persons].sort());
+    // Withdrawn, the team no longer stops the draw; the carry-over seeds each individual once, never the team.
+    await sql`update entrants set status = 'withdrawn' where id = ${team!.id}`;
+    expect((await generateStageFixtures(r.auth, r.stageId)).created).toBe(2);
+    const tables = await withTenant(r.auth.orgId, (tx) => americanoPlacementTables(tx, r.stageId, r.divisionId));
+    const seeded = tables[0]!.rows.map((x) => x.entrantId);
+    expect(new Set(seeded).size, "one seed per entrant").toBe(seeded.length);
+    expect([...seeded].sort()).toEqual([...r.ids].sort());
+  });
+
+  it.skipIf(!HAS_DB)("RB7-E11 a person merge waits for a draw in flight on the division (the division lock), so the co-seat check sees the round it draws (m4)", async () => {
+    // A draw holds `division:` while it seats a round. The merge takes the same lock before it reads who sits together, so a round
+    // committed in between is seen and refused, never seated under it. Proved with a second connection holding the lock.
+    const r = await truthRig({ mode: "mexicano", rounds: 7 });
+    const [late] = await sql<{ id: string }[]>`
+      insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, ${"Late " + randomUUID().slice(0, 4)}, ${sql.json({})}) returning id`;
+    await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Late", seed: 9, members: [{ person_id: late!.id, is_captain: false, roles: [] }] }] as never);
+    const holder = postgres(process.env.DATABASE_URL!, { max: 1, connection: { search_path: process.env.DB_SCHEMA ?? "seazn_club" } });
+    let release!: () => void;
+    const released = new Promise<void>((res) => (release = res));
+    let held!: () => void;
+    const isHeld = new Promise<void>((res) => (held = res));
+    const holding = holder.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext(${"division:" + r.divisionId}))`;
+      held();
+      await released;
+    });
+    try {
+      await isHeld;
+      let done = false;
+      const merging = mergePersons(r.auth, r.persons[0]!, late!.id, { confirmedBy: r.auth.userId! }).then((m) => {
+        done = true;
+        return m;
+      });
+      await new Promise((res) => setTimeout(res, 1500));
+      expect(done, "the merge waits while the division's lock is held").toBe(false);
+      release();
+      await holding;
+      await merging;
+      expect(done).toBe(true);
+    } finally {
+      release();
+      await holding.catch(() => undefined);
+      await holder.end();
+    }
   });
 });
 

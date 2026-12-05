@@ -24,7 +24,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { assertNotFrozen, frozenCompetitionIds } from "./entitlement-freeze";
 import { heldAwards, rewriteHeldAwards } from "./award-rewrite";
 import { refuseInvalidatedOverrides } from "./fixture-override-guards";
-import { mergedStageRules, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal } from "./stage-rules-merge";
+import { mergedStageRules, refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal } from "./stage-rules-merge";
 import type { TiebreakerKey } from "@seazn/engine/sport";
 import { repinStageOwnRules, tableRulesRowsOf } from "@/server/engine-db/table-rules";
 import { refuseStageTableSave } from "./table-rule-guards";
@@ -191,6 +191,7 @@ export async function putStageRules(
     let nextRules: Record<string, unknown> | null | undefined;
     if (input.rules !== undefined) {
       if (input.rules !== null) refuseUnsettableKeys(module_, stage.sport_key, stage.stage_kind, stage.variant_key, stage.division_config, Object.keys(input.rules));
+      if (input.rules !== null) refusePairRoundShare(stage.stage_kind, input.rules);
       // "Inherit" is key ABSENCE, never an explicit null — the overlay spreads
       // what it is given, so a null reaching the column blanks the division's
       // value instead of deferring to it. `{rules: null}`, `{rules: {}}` and an

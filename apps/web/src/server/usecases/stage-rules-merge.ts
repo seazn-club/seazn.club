@@ -23,6 +23,7 @@ import { configIssuesOf } from "@/lib/config-issue-copy";
 import { HttpError } from "@/lib/errors";
 import { RULE_ERROR_STATUS, notSettableReasonEn, ruleErrorMessage } from "@/lib/rule-errors";
 import { divisionOnlyStageKeys } from "@/lib/online-time-control";
+import { isPairRoundStageKind } from "@/lib/pair-round-settle";
 
 /**
  * The allowlist, over the keys AS SENT (null-valued ones included): checked BEFORE any null strip, because the other
@@ -60,6 +61,17 @@ export function refuseUnsettableKeys(
       );
   }
   refuseDivisionOnlyKeys(sportKey, divisionConfig, sent);
+}
+
+/** Task 9 fix round 1 (m2; Task 8 review G2): `abandonPolicy: "share"` in an americano/mexicano stage's OWN rules is refused at save,
+ *  CONFIG_INVALID on the field - a shared abandon is a decided draw at the running score (a counted game), never a pair round's
+ *  four-credit abandon. A share the stage INHERITS from its division stays allowed (its league siblings need it) and is ignored on the
+ *  pair round (`liveStageCfg`, lib/stage-decider-off.ts). Asked by the create door (`stage-defaults.ts`) and the rules PUT. */
+export function refusePairRoundShare(kind: string, sentRules: Record<string, unknown>): void {
+  if (!isPairRoundStageKind(kind) || sentRules.abandonPolicy !== "share") return;
+  throw new EngineError("CONFIG_INVALID", "an americano or mexicano abandon credits each of the four players, so it cannot be shared", {
+    issues: [{ path: ["abandonPolicy"], message: "an americano or mexicano abandon credits each of the four players, so it cannot be shared" }],
+  });
 }
 
 /** D1's half of the allowlist, on its own for a division save that keeps the variant (the full re-ask is the variant's,

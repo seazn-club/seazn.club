@@ -425,6 +425,28 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
     expect([eve.points, eve.diff, eve.won, eve.games, eve.byes, eve.credits, eve.credit, eve.total]).toEqual([30, -33, 0, 3, 1, 0, 10, 40]);
   });
 
+  it("RB7-O8 an americano drawn upfront (every round one draw time): a leaver keeps the bye before their last seat and none after it (Task 9 I1)", () => {
+    // All six rounds share round 1's draw time (one insert). Eve withdrew after round 4; the loader knows her leave by round
+    // (left_before_round 5: the round after her last seat) and by a time after every draw. Same rounds as the O8 case above.
+    // By hand: byes = 1 (round 2, before her round-3 and round-4 seats); rounds 5 and 6 are after she left ⇒ none ⇒ 30 + 10 = 40.
+    // differential: by time alone every round reads "drawn before she left" ⇒ 3 byes ⇒ 3 × 10 = 30 credit ⇒ 60.
+    const one = drawnAt(1);
+    const persons = five().map((p) => (p.person_id === "e" ? { ...p, active: false, left_at: drawnAt(1, 1), left_before_round: 5 } : p));
+    const fixtures = [
+      court(1, ["a", "e"], ["b", "c"], [10, 21]),
+      court(2, ["a", "b"], ["c", "d"], [21, 15]),
+      court(3, ["b", "e"], ["a", "d"], [12, 21]),
+      court(4, ["c", "e"], ["a", "d"], [8, 21]),
+      court(5, ["a", "b"], ["c", "d"], [21, 15]),
+      court(6, ["a", "c"], ["b", "d"], [21, 15]),
+    ].map((f) => ({ ...f, created_at: one }));
+    const eve = byName(americanoStandings(persons, fixtures, AVERAGE)).get("Eve")!;
+    expect([eve.byes, eve.credit, eve.total]).toEqual([1, 10, 40]);
+    // Without the round, the time alone keeps every bye (the defect I1 names).
+    const byTime = persons.map((p) => (p.person_id === "e" ? { ...p, left_before_round: null } : p));
+    expect(byName(americanoStandings(byTime, fixtures, AVERAGE)).get("Eve")!.byes).toBe(3);
+  });
+
   it("RB7-B7 boundaries: a round is drawn at its earliest court; joined at the draw instant is in the field, left at it is not (F13)", () => {
     // Round 1 seats eight on two courts created three minutes apart (10:05 and 10:08); the round was drawn at 10:05, its earliest.
     // Ivy joined at 10:06 — after the draw, before the second court: missed, not sat (B7) ⇒ 0 byes.
@@ -598,6 +620,18 @@ describe("americanoStandings — assumptions are guards", () => {
       fixtures: () => [base()],
       message: /left_at "later" is not a time/,
     },
+    {
+      name: "a leave by round that is not a round",
+      persons: four().map((p) => (p.person_id === "a" ? { ...p, active: false, left_at: drawnAt(1, 1), left_before_round: 0 } : p)),
+      fixtures: () => [base()],
+      message: /left_before_round 0 is not a round/,
+    },
+    {
+      name: "a leave by round on a person who has not left",
+      persons: four().map((p) => (p.person_id === "a" ? { ...p, left_before_round: 2 } : p)),
+      fixtures: () => [base()],
+      message: /person a carries left_before_round but has not left/,
+    },
     // G4 (fix round 1): a person merge of two individual entrants of one division can leave one person on two seats.
     { name: "a person seated on both sides of one fixture", fixtures: () => [court(1, ["a", "b"], ["a", "d"], [21, 15])], message: /person a is seated twice in round 1/ },
     {
@@ -614,7 +648,7 @@ describe("americanoStandings — assumptions are guards", () => {
       expect(() => americanoStandings(c.persons ?? four(), c.fixtures(), c.settings ?? AVERAGE), c.name).toThrow(c.message);
       checked++;
     }
-    expect(checked).toBe(17);
+    expect(checked).toBe(19);
   });
 
   it("RB7-L3 interim (PR B flips): a decided match with no recorded score is 0–0 on points, and its decided winner still wins", () => {

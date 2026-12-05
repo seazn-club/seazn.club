@@ -14,7 +14,7 @@ import { takeCutIssue } from "@/lib/field-cut-gate";
 import { refuseCutBeyondTables } from "./cut-gate";
 import { resolveStoredProgression } from "../stored-progression";
 import { attachFeedRefs, engineRoundOf, laneDepthOf } from "@/server/engine-db/bracket-rounds";
-import { loadAmericanoStandings } from "../americano";
+import { americanoFieldEntrantSql, loadAmericanoStandings } from "../americano";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { cutEligiblePools, departedLoseBestNth, resolveProgressionSource, sourceShapeOf, persistCrossGroupDraws, sourcePoolKeys } from "../stage-seeding";
@@ -243,20 +243,19 @@ export async function americanoPlacementTables(
 ): Promise<PoolTable[]> {
   // W7a Task 9 (RB7-L1): the ONE table (`loadAmericanoStandings`: total, diff, won, then a shared place shown by name), read live - never a
   // snapshot, so a correction after the last round (a rows-only no-show re-record runs no completion hook, Task 7 m4) still moves the seeding.
-  // Each ranked person maps to their ACTIVE entrant of the division's field (the generator's own: any non-`pair` kind); a withdrawn or
+  // Each ranked person maps to their ACTIVE entrant of the division's field (`americanoFieldEntrantSql`, the generator's own); a withdrawn or
   // disqualified player is not seeded. One person behind two active entrants (a person merge) is seeded once, at the earlier entrant.
   const table = await loadAmericanoStandings(tx, stageId);
   const memberRows = await tx<{ entrant_id: string; person_id: string }[]>`
     select e.id as entrant_id, em.person_id
     from entrants e
     join entrant_members em on em.entrant_id = e.id
-    where e.division_id = ${divisionId} and e.kind <> 'pair' and e.status in ('registered', 'confirmed')
+    where e.division_id = ${divisionId} and ${americanoFieldEntrantSql(tx, "e")} and e.status in ('registered', 'confirmed')
     order by e.created_at desc, e.id desc`;
   // Ordered newest first, so the earliest entrant is the last write and wins.
   const entrantOf = new Map(memberRows.map((r) => [r.person_id, r.entrant_id]));
-  const ordered = table
-    .map((row) => entrantOf.get(row.person_id))
-    .filter((id): id is string => id !== undefined);
+  // Fix round 1 (m1): one seed per entrant, at its best-ranked person (an entrant is one player in this field; kept as a guard).
+  const ordered = [...new Set(table.map((row) => entrantOf.get(row.person_id)).filter((id): id is string => id !== undefined))];
   return [placementTable(ordered)];
 }
 

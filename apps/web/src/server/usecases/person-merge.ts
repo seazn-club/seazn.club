@@ -153,6 +153,19 @@ async function statsDivisionsOf(tx: Tx, ids: readonly string[]): Promise<string[
   return rows.map((r) => r.division_id);
 }
 
+/** Task 9 fix round 1 (m4): the divisions holding an americano/mexicano stage that either person plays in (any entrant of theirs).
+ *  A draw seats a round under the division's lock; the merge takes the same lock before it reads who sits together, so a round drawn
+ *  in between is seen and refused (MERGE_SEATED_TOGETHER), never seated under the merge. Read before any lock; the set cannot grow
+ *  under the merge (a new entrant in such a division commits under the same division lock). */
+async function americanoDivisionsOf(tx: Tx, ids: readonly string[]): Promise<string[]> {
+  const rows = await tx<{ division_id: string }[]>`
+    select distinct e.division_id from entrant_members em
+      join entrants e on e.id = em.entrant_id
+     where em.person_id in ${tx(ids)}
+       and exists (select 1 from stages s where s.division_id = e.division_id and s.kind = 'americano')`;
+  return rows.map((r) => r.division_id);
+}
+
 /**
  * Run a merge or unmerge with its division stats locks taken BEFORE any row
  * lock (review I1).
@@ -174,10 +187,19 @@ async function withStatsLocksFirst<T>(
   action: "merge" | "unmerge",
   divisionsToLock: (tx: Tx) => Promise<readonly string[]>,
   body: (tx: Tx, assertLocked: (divisions: readonly string[]) => void) => Promise<T>,
+  /** Task 9 fix round 1 (m4): divisions whose `division:` advisory lock is taken FIRST - before the stats locks and every row lock,
+   *  the house order's head (division: -> stage seats -> fixture: -> division-config:; nothing that holds a stats lock waits on a
+   *  division lock). Ascending, so two merges never take them crosswise. */
+  divisionLocksFirst?: (tx: Tx) => Promise<readonly string[]>,
 ): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await withTenant(orgId, async (tx) => {
+        if (divisionLocksFirst) {
+          for (const id of [...new Set((await divisionLocksFirst(tx)).map((d) => d.toLowerCase()))].sort()) {
+            await tx`select pg_advisory_xact_lock(hashtext(${"division:" + id}))`;
+          }
+        }
         const divisions = await divisionsToLock(tx);
         await lockPlayerStatsDivisions(tx, divisions);
         const locked = new Set(divisions.map((d) => d.toLowerCase()));
@@ -385,7 +407,7 @@ export async function mergePersons(
       returning id`;
 
     return { merge_id: merge!.id, survivor: updated!, divisions };
-  });
+  }, (tx) => americanoDivisionsOf(tx, pair));
   // The refold above committed, but the public copies built from the old rows
   // (the hub document, the ISR pages) still name the absorbed person, and no
   // stats read heals them: the snapshot is current, so the read-side check
@@ -918,7 +940,9 @@ async function repointFixtureAvailability(tx: Tx, survivorId: string, absorbedId
 }
 
 /** W7a T7 (V571): one human is absent from a match once - when both records were absent from the same match, the survivor's row stays
- *  (the absorbed one lives on in the snapshot). The rest move to the survivor, keeping the forfeit they name. By delete and re-insert:
+ *  (the absorbed one lives on in the snapshot). Unreachable since Task 9 (fix round 1, m5): two persons absent from one match were both
+ *  seated in its round, and that merge is refused first (MERGE_SEATED_TOGETHER, under the division lock) - the `on conflict` is kept as
+ *  a defence, not a path. The rest move to the survivor, keeping the forfeit they name. By delete and re-insert:
  *  app_user holds no UPDATE on fixture_absences (a row is replaced, never edited). */
 async function repointFixtureAbsences(tx: Tx, survivorId: string, absorbedId: string): Promise<void> {
   await tx`

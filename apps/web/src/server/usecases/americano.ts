@@ -39,6 +39,35 @@ export interface AmericanoView {
 const ACTIVE_ENTRANT: ReadonlySet<string> = new Set(["registered", "confirmed"]);
 const ABSENCE_READ: ReadonlySet<string> = new Set(ABSENCE_READ_STATUSES);
 
+/** Task 9 fix round 1 (m1): THE field of an americano/mexicano, one per-entrant rule - an entrant is ONE player when it is not a minted
+ *  `pair` (a seat, not a player) and holds exactly one member: an individual, or a one-person team (a sport whose default entrant is a
+ *  team builds its americano that way; withdrawal-americano.test.ts, award-abandon-no-draw.test.ts). Read by the table's roster
+ *  (below), the generator (`americanoGen`) and the carry-over (`americanoPlacementTables`), so one entrant is never read three ways.
+ *  `on` names the `entrants` row in the enclosing query. */
+export function americanoFieldEntrantSql(tx: Tx, on = "e") {
+  const e = tx(on);
+  return tx`(${e}.kind <> 'pair' and (select count(*) from entrant_members fm where fm.entrant_id = ${e}.id) = 1)`;
+}
+
+/** m1: an active entrant of more than one person (a real team) in an americano/mexicano division is refused at Generate, by name - its
+ *  members are not one player, and seating one of them (the old generator read) or all of them (the old table) were both wrong.
+ *  422 AMERICANO_TEAM_ENTRANT, the entrants named. */
+export async function refuseAmericanoTeamEntrants(tx: Tx, divisionId: string): Promise<void> {
+  const teams = await tx<{ id: string }[]>`
+    select e.id from entrants e
+     where e.division_id = ${divisionId} and e.kind <> 'pair' and e.status in ('registered', 'confirmed')
+       and (select count(*) from entrant_members m where m.entrant_id = e.id) > 1
+     order by e.created_at, e.id`;
+  if (teams.length > 0) {
+    throw new HttpError(
+      422,
+      "an americano or mexicano is played by individual players; withdraw the team entrants or enter their players one by one",
+      "AMERICANO_TEAM_ENTRANT",
+      { entrant_ids: teams.map((t) => t.id) },
+    );
+  }
+}
+
 interface FxJson {
   id: string;
   round_no: number | null;
@@ -89,8 +118,9 @@ function winnerOf(f: FxJson): "home" | "away" | null {
  * commit). Pure assembly after that; `americanoStandings` holds every rule and its guards (a throw blocks the panel, the carry-over and the
  * draw alike, by name).
  *
- * THE ROSTER (RB7-E11), per PERSON: the members of the division's entrants that are not this format's minted `pair`s (the generator's own
- * field, `americanoGen`), plus every person seated in the stage. A person behind two such entrants (a person merge can leave two individual
+ * THE ROSTER (RB7-E11), per PERSON: the member of each one-person entrant of the division (`americanoFieldEntrantSql`, the one field rule
+ * the generator and the carry-over read too; a team of several is refused at Generate, `refuseAmericanoTeamEntrants`), plus every
+ * person seated in the stage. A person behind two such entrants (a person merge can leave two individual
  * entrants of one person in one division, T8 review Q4) is ONE row: in the field while either entrant is active, joined at the earlier.
  * (A merge of two persons seated in one round is refused — person-merge.ts MERGE_SEATED_TOGETHER — so one seat is never two people.)
  *
@@ -100,6 +130,8 @@ function winnerOf(f: FxJson): "home" | "away" | null {
  * court that was NOT expunged (an expunged court is the withdrawal's own, not a round they stayed for). They keep every bye of a round drawn
  * up to that seat — they were provably in the field — and lose the ones after it, which they may or may not have sat (a bye then an exit
  * reads as an exit). With no later draw, after every draw. App PR B's join/leave record (americano_presence, V572) gives the exact time.
+ * Fix round 1 (I1): the same leave BY ROUND too (`left_before_round` = that last seat's round + 1, or 1 with none) - an americano draws
+ * every round in one insert, so its rounds share one draw time and the time alone kept every bye after the leave.
  */
 export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<StandingsRow[]> {
   const [read] = await tx<StandingsRead[]>`
@@ -121,7 +153,7 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
     field as (
       select em.person_id, e.status, e.created_at
         from entrants e join entrant_members em on em.entrant_id = e.id
-       where e.division_id = (select division_id from st) and e.kind <> 'pair'
+       where e.division_id = (select division_id from st) and ${americanoFieldEntrantSql(tx, "e")}
     ),
     people as (
       select person_id from field
@@ -157,6 +189,7 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
   // Each round's draw (its earliest court, as the standings read it) and, per person, the rounds seating them on a court not expunged.
   const drawOf = new Map<number, { ms: number; at: string }>();
   const lastSeat = new Map<string, number>();
+  const lastSeatRound = new Map<string, number>();
   const firstSeat = new Map<string, { ms: number; at: string }>();
   for (const f of fixtures) {
     const ms = Date.parse(f.created_at);
@@ -168,7 +201,10 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
     for (const p of [...f.home.persons, ...f.away.persons]) {
       const first = firstSeat.get(p);
       if (first === undefined || draw.ms < first.ms) firstSeat.set(p, draw);
-      if (!f.expunged) lastSeat.set(p, Math.max(lastSeat.get(p) ?? -Infinity, draw.ms));
+      if (!f.expunged) {
+        lastSeat.set(p, Math.max(lastSeat.get(p) ?? -Infinity, draw.ms));
+        lastSeatRound.set(p, Math.max(lastSeatRound.get(p) ?? 0, f.round_no));
+      }
     }
   }
   const draws = [...drawOf.values()].sort((a, b) => a.ms - b.ms);
@@ -194,7 +230,8 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
   const persons: StandingsPerson[] = [...byPerson.entries()].map(([person_id, s]) => {
     const name = nameOf.get(person_id);
     if (name === undefined) throw new Error(`loadAmericanoStandings: person ${person_id} has no name row`);
-    return { person_id, name, active: s.active, joined_at: s.joined, left_at: s.active ? null : derivedLeave(person_id) };
+    const left_at = s.active ? null : derivedLeave(person_id);
+    return { person_id, name, active: s.active, joined_at: s.joined, left_at, left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1 };
   });
   return americanoStandings(persons, fixtures, settings);
 }
@@ -209,6 +246,37 @@ export async function mexicanoDrawInput(tx: Tx, stageId: string, players: readon
     if (points === undefined) throw new Error(`mexicanoDrawInput: player ${p} is not on stage ${stageId}'s table`);
     return { playerId: p, points };
   });
+}
+
+/**
+ * Task 9 fix round 1 (Q5; spec 326/B1) - INTERIM: PR B deletes this for engine 12's rotation. Engine ^11.2.0's `pairMexicanoRound` seats
+ * the first 4·courts of its input and benches the tail, so a player at 0 (whose average, and so bye credit, stays 0) sat every round.
+ * The app picks who sits: the fewest sit-outs (byes + credits, the table's own count); among equal sit-outs the LOWEST placed (table
+ * order: place, then name). So nobody sits twice before everyone has sat once. Returns the draw's input for exactly the seated players, each with the table's `total`, so the
+ * engine seats everyone it is given. A field that fits the courts is returned whole.
+ */
+export async function mexicanoSeatedDrawInput(
+  tx: Tx,
+  stageId: string,
+  players: readonly string[],
+  courtCount: number,
+): Promise<{ playerId: string; points: number }[]> {
+  const table = await loadAmericanoStandings(tx, stageId);
+  const at = new Map(table.map((r, i) => [r.person_id, { row: r, order: i }]));
+  const seats = 4 * courtCount;
+  const field = players.map((p) => {
+    const hit = at.get(p);
+    if (hit === undefined) throw new Error(`mexicanoSeatedDrawInput: player ${p} is not on stage ${stageId}'s table`);
+    return { p, sitOuts: hit.row.byes + hit.row.credits, order: hit.order, total: hit.row.total };
+  });
+  const seated =
+    field.length <= seats
+      ? field
+      : // Who SITS: the fewest sit-outs so far, and among those the lowest placed. So the seats go to the most sit-outs first, then the
+        // better placed.
+        [...field].sort((a, b) => b.sitOuts - a.sitOuts || a.order - b.order).slice(0, seats);
+  const keep = new Set(seated.map((x) => x.p));
+  return field.filter((x) => keep.has(x.p)).map((x) => ({ playerId: x.p, points: x.total }));
 }
 
 interface FxRow {

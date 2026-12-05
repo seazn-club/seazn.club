@@ -22,7 +22,7 @@ import { storedStageRules } from "@/lib/stage-decider-off";
 import { defaultSwissChess } from "@/lib/swiss-draw";
 import { AMERICANO_SETTINGS_DEFAULT } from "@/lib/americano-settings";
 import { randomInt } from "node:crypto";
-import { refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal } from "./stage-rules-merge";
+import { refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal } from "./stage-rules-merge";
 import { swissRefusal } from "./swiss-refusal";
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -155,6 +155,7 @@ export function validatedStageConfig(
   }
   const sent = isObj(config.rules) ? config.rules : {};
   refuseUnsettableKeys(module, sportKey, kind, variant, divisionConfig, Object.keys(sent));
+  refusePairRoundShare(kind, sent);
   const out = withStageDefaults(module, kind, variant, config, carried);
   if (isObj(out.rules)) {
     const problem = stageRulesProblem(module, divisionConfig, out.rules);

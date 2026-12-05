@@ -18,7 +18,7 @@ import { HttpError } from "@/lib/errors";
 // The draw primitives moved to the engine-db layer (competition.ts reads them; usecases import engine-db, never the reverse).
 import { drawsRootField, knockoutDraws, knockoutDrawOrder } from "@/server/engine-db/knockout-draw";
 import { roundIsTerminal } from "@/lib/americano-standings";
-import { mexicanoDrawInput } from "../americano";
+import { americanoFieldEntrantSql, mexicanoSeatedDrawInput, refuseAmericanoTeamEntrants } from "../americano";
 export { drawsRootField, knockoutDraws, knockoutDrawOrder };
 
 // ---------------------------------------------------------------------------
@@ -105,19 +105,21 @@ export async function americanoGen(
   // a division with no individual kind, a generic division recording only a winner); this backstop refuses a stage stored
   // before those refusals, before a single pair is written. `cfg` is the stage's own config (a stage-scoped result mode).
   await refusePairFormat(tx, divisionId, ["americano"], cfg);
+  // Task 9 fix round 1 (m1): a team of several still in the field is refused by name, before anything is drawn.
+  await refuseAmericanoTeamEntrants(tx, divisionId);
   // players = the PERSONS behind the individual entrants
   const entrantIds = entrants.map((e) => e.id);
   if (entrantIds.length === 0) return [];
   // NOT the `pair` entrants: the division's active field also holds the pairs an earlier round minted
   // (`pairEntrantsFor`), and counting a pair's members as players put the same person twice in a mexicano's second
   // round (a [a, a] pair: duplicate `entrant_members` key) and made an americano's regenerate rotate a larger field.
-  // Only `pair` is excluded, not "everything but individual": a division whose model holds individuals may still hold a
-  // team entrant stored before its model was narrowed, which reads as its (one arbitrary) member. A division with no
-  // individual kind at all (a team-only sport, or one narrowed to pairs) never gets here: the backstop above refuses it.
+  // Task 9 fix round 1 (m1): the one field rule (`americanoFieldEntrantSql`, the table's and the carry-over's too) - a non-pair entrant
+  // of exactly one person (an individual, or a one-person team); an active team of several was refused above. A division with no individual kind at all
+  // (a team-only sport, or one narrowed to pairs) never gets here: the backstop above refuses it.
   const memberRows = await tx<{ entrant_id: string; person_id: string }[]>`
     select em.entrant_id, em.person_id from entrant_members em
     join entrants e on e.id = em.entrant_id
-    where em.entrant_id in ${tx(entrantIds)} and e.kind <> 'pair'`;
+    where em.entrant_id in ${tx(entrantIds)} and ${americanoFieldEntrantSql(tx, "e")}`;
   const personOf = new Map(memberRows.map((r) => [r.entrant_id, r.person_id]));
   // One seat per PERSON (W7a Task 9, T8 review Q4): a person merge can leave one person behind two individual entrants of the division; the
   // draw seats them once, as the table holds them once (`loadAmericanoStandings`).
@@ -140,13 +142,16 @@ export async function americanoGen(
     // (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`: decided, finalized, forfeited, abandoned, cancelled), the same the open count
     // (Finish, auto-advance) reads - and never otherwise. A walkover, an abandon, a finalize or a cancelled court never holds the session
     // back. NO round cap: a mexicano is open-ended (M5), `config.rounds` is the americano's rotation length only; the organiser's Finish ends
-    // it. The draw ranks by the table's own totals (`mexicanoDrawInput`), so the draw and the table count the same results (L3).
+    // it. The draw ranks by the table's own totals (`mexicanoSeatedDrawInput`, F11's `mexicanoDrawInput` over the seated), so the
+    // draw and the table count the same results (L3).
     const existing = await tx<{ round_no: number | null; status: string }[]>`
       select f.round_no, f.status from fixtures f where f.stage_id = ${stageId}`;
     const rows = existing.map((f) => ({ round_no: f.round_no ?? 0, status: f.status }));
     const highest = rows.length > 0 ? Math.max(...rows.map((f) => f.round_no)) : 0;
     if (highest > 0 && !roundIsTerminal(rows, highest)) return []; // wait
-    planned = [pairMexicanoRound(await mexicanoDrawInput(tx, stageId, players), { courtCount }, highest + 1)];
+    // Fix round 1 (Q5) - INTERIM, PR B deletes for engine 12's rotation: the app picks the 4·courts who play (fewest sit-outs sit, the
+    // lowest placed among them), so the engine's tail-bench never sits one player every round.
+    planned = [pairMexicanoRound(await mexicanoSeatedDrawInput(tx, stageId, players, courtCount), { courtCount }, highest + 1)];
   }
 
   const pairIds = await pairEntrantsFor(

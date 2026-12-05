@@ -13,6 +13,7 @@ import { sql } from "@/lib/db";
 import { appendEvent } from "@/server/engine-db";
 import { patchDivision } from "@/server/usecases/divisions";
 import { seedBracket } from "./helpers/seed-bracket";
+import { isPairRoundStageKind } from "@/lib/pair-round-settle";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 afterAll(async () => {
@@ -208,16 +209,20 @@ describe.skipIf(!HAS_DB)("I3 share applies in table stages only: every stage kin
     expect(checked).toBeGreaterThan(0);
   }, 600_000);
 
-  it("the positive pair - every TABLE kind keeps the policy: the same abandon under share is a drawn result the table credits", async () => {
+  it("the positive pair - every TABLE kind but the pair round keeps the policy: the same abandon under share is a drawn result the table credits", async () => {
     let checked = 0;
     for (const sport of sports)
       for (const kind of DRAW_KINDS) {
         const { b, id, seq } = await board(sport, kind);
         await appendEvent(b.auth.orgId, id, seq, { type: "core.abandon", payload: { reason: "weather" } });
-        expect(await fx(id), `${sport.key} ${kind}: shared`).toMatchObject({ status: "decided", outcome: { kind: "draw" } });
+        // W7a Task 9 (Task 8 review G2): a pair round's abandon credits all four (RB7-O3), never a shared draw - the division's share
+        // is ignored there (`liveStageCfg`), so the americano court stays abandoned with no outcome. Every other table kind shares.
+        if (isPairRoundStageKind(kind)) expect(await fx(id), `${sport.key} ${kind}: share ignored`).toMatchObject({ status: "abandoned", outcome: null });
+        else expect(await fx(id), `${sport.key} ${kind}: shared`).toMatchObject({ status: "decided", outcome: { kind: "draw" } });
         checked++;
       }
     expect(checked).toBe(sports.length * DRAW_KINDS.size);
+    expect([...DRAW_KINDS].filter((k) => isPairRoundStageKind(k)), "the pair round is a table kind, visited above").toEqual(["americano"]);
     expect(checked + sports.length * BRACKET_KINDS.size, "every stage kind was visited, by one half or the other").toBe(sports.length * StageKind.options.length);
   }, 600_000);
 
