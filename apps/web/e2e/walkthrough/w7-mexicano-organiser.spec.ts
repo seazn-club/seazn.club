@@ -203,7 +203,7 @@ test("W7 an organiser builds a generic mexicano of nine, plays three rounds with
   await expect(court.getByText(say("americano.walkover"))).toBeVisible({ timeout: STEP_MS });
   expect(await stageStatus(), "a no-show settles one match; the stage stays open").toBe("active");
   const credited = standings.locator('[data-testid^="americano-credit-"]');
-  await expect.poll(async () => await credited.count(), { timeout: STEP_MS, message: "the three players who turned up carry the credit mark (the absentee and the sitter do not)" }).toBe(3);
+  await expect.poll(async () => await credited.count(), { timeout: STEP_MS, message: "round 2 is still OPEN here: the three players who turned up carry the credit mark; the absentee and the round-2 sitter (no counted bye yet) do not" }).toBe(3);
   for (const t of await credited.allTextContents()) expect(t, "a credit shows ONE decimal").toMatch(/^incl\. \d+\.\d avg$/);
   await expect(page.getByTestId("americano-tie-line"), "the tie line sits under the table").toHaveText(say("americano.tieLine"));
   await expectNoHorizontalScroll(page);
@@ -217,6 +217,11 @@ test("W7 an organiser builds a generic mexicano of nine, plays three rounds with
   expect((await fixturesOf(request, divisionId)).filter((f) => f.round_no === 3).length, "the refused tap drew nothing").toBe(0);
   await score(2, [1], "21", "18");
   expect(await stageStatus(), "round 2 is terminal under auto-progress: still open").toBe("active");
+  const sitter2 = names.filter((n) => !round2Text.includes(n));
+  expect(sitter2, "exactly one player sits round 2").toHaveLength(PLAYERS - SEATS);
+  for (const n of sitter2) {
+    await expect(standings.locator('[data-testid^="americano-row-"]').filter({ hasText: n }).locator('[data-testid^="americano-credit-"]'), `${n} sat round 2, a terminal round: the bye credit shows on their row`).toHaveText(/^incl\. \d+\.\d avg$/, { timeout: STEP_MS });
+  }
   await expect(draw).not.toHaveAttribute("aria-disabled", "true", { timeout: STEP_MS });
   await draw.click();
   await expect(round(3).getByRole("heading", { name: say("schedule.round", { n: 3 }), exact: true })).toBeVisible({ timeout: STEP_MS });
@@ -247,20 +252,27 @@ test("W7 an organiser builds a generic mexicano of nine, plays three rounds with
   await page.getByTestId("division-builder-step-format").click();
   await expect(page.getByTestId("division-builder")).toHaveAttribute("data-step", "format");
   await showAllFormats(page);
+  // The card is either not offered at all (absent) or offered refused and disabled: never pickable. Count which branch ran.
+  const branch = { absent: 0, disabled: 0 };
   for (const key of ["americano", "mexicano"]) {
     const card = page.locator(`label[data-template="${key}"]`);
-    // The card is either not offered at all or is offered refused and disabled - never pickable.
-    if ((await card.count()) > 0) {
-      await expect(card.locator("input"), `${key} cannot be picked for football`).toBeDisabled();
-      await expect(card, `${key} says why`).toHaveAttribute("data-pair-refused", "PAIR_FORMAT_NEEDS_INDIVIDUALS");
+    if ((await card.count()) === 0) {
+      branch.absent++;
+      continue;
     }
+    branch.disabled++;
+    await expect(card.locator("input"), `${key} cannot be picked for football`).toBeDisabled();
+    await expect(card, `${key} says why`).toHaveAttribute("data-pair-refused", "PAIR_FORMAT_NEEDS_INDIVIDUALS");
   }
+  expect(branch.absent + branch.disabled, `both cards were judged (absent ${branch.absent}, disabled ${branch.disabled})`).toBe(2);
   await expectNoHorizontalScroll(page);
   const fDiv = await apiJson<{ id: string }>(request, `/api/v1/competitions/${fComp.data!.id}/divisions`, "POST", { name: `Football ${TAG}`, sport_key: "football", variant_key: FOOTBALL_VARIANT, config: {} });
   expect(fDiv.status, JSON.stringify(fDiv.error)).toBe(201);
   const refused = await apiJson(request, `/api/v1/divisions/${fDiv.data!.id}/stages`, "POST", { seq: 1, kind: "americano", name: "Rotation", config: { mode: "mexicano", courtCount: 2, rounds: 3 } });
   expect([refused.status, refused.error?.code]).toEqual([422, "PAIR_FORMAT_NEEDS_INDIVIDUALS"]);
-  expect(refused.error?.message, "the refusal names what to choose").toContain("Choose");
+  expect(refused.error?.message, "the refusal is the individuals sentence for a division that takes teams (RB7-R1)").toBe(
+    "Americano and Mexicano rotate individual players into pairs; this division takes teams. Choose another format, or a division of individual players.",
+  );
   const none = await apiJson<unknown[]>(request, `/api/v1/divisions/${fDiv.data!.id}/stages`);
   expect(none.data, "nothing written").toEqual([]);
 });

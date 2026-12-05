@@ -232,7 +232,13 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(bad.out.notes.some((n) => n.startsWith("mexicano-stalled-on-non-decided"))).toBe(false);
   });
 
-  it("the door, as the product has it: refused while a court is open (409 MEXICANO_ROUND_OPEN), refused before any round (409), drawn once the round is terminal, with no round cap; Generate answers created 0 on an open round", async () => {
+  it("the door, as the product has it: refused while a court is open (409 MEXICANO_ROUND_OPEN), refused before any round (422 STAGE_NOT_READY mexicano_not_drawn), drawn once the round is terminal, with no round cap; Generate answers created 0 on an open round", async () => {
+    // Before any round: the door is refused 422 STAGE_NOT_READY (mexicano_not_drawn), not a draw of round 1.
+    const fresh = new FakeAmericanoDriver({ mode: "mexicano", individualsOnly: true, undrawnStart: true });
+    await setUpDivision(ctxFor(fresh, "LIFECYCLE", { row: "mexicano" }), new Recorder(), 8);
+    expect(fresh.roundsGenerated()).toEqual([]);
+    await expect(fresh.nextRound!("s1")).rejects.toMatchObject({ status: 422, code: "STAGE_NOT_READY", extra: { reason: "mexicano_not_drawn" } });
+    expect(fresh.roundsGenerated(), "the refused door drew nothing").toEqual([]);
     const d = new FakeAmericanoDriver({ mode: "mexicano", individualsOnly: true });
     const ctx = ctxFor(d, "LIFECYCLE", { row: "mexicano" });
     const rec = new Recorder();

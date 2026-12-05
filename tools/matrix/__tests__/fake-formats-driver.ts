@@ -997,6 +997,8 @@ export interface FakeAmericanoOptions {
   /** Mexicano: once this many rounds exist, a generate creates nothing even
    *  with every fixture decided — a product that stops early. */
   readonly stallAfter?: number;
+  /** Mexicano: Start draws nothing, so the door can be asked before any round exists (the product answers 422 mexicano_not_drawn). */
+  readonly undrawnStart?: boolean;
   /** The product BEFORE the 2026-11-18 withdrawal fix (a deliberately WRONG
    *  product): an individual's withdrawal touches only their OWN fixtures, so
    *  the pair entrants holding their person play on (policy "none"), and a
@@ -1126,6 +1128,8 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
       // generate.ts mexicanoDoorVerdict (RB7-M6): the highest round
       // waits while a court of it is not terminal - a withdrawal's voided game is settled - quietly for Start and Generate (created 0),
       // refused by name (409 MEXICANO_ROUND_OPEN) for the door. No round cap: Finish ends a mexicano.
+      // americano-door.ts:52 - the door before any round is drawn: 422 STAGE_NOT_READY (reason mexicano_not_drawn); Generate draws round 1.
+      if (door && played === 0) throw new RefusedCall("POST", path, 422, "STAGE_NOT_READY", "No round of this mexicano is drawn yet. Generate draws the first round; Draw next round draws the ones after it.", null, { reason: "mexicano_not_drawn" });
       const open = this.fixtures.filter((f) => (f.round_no ?? 0) === played && !isTerminal(f.status));
       const heldShut = !initial && this.opts.stallAfter !== undefined && played >= this.opts.stallAfter;
       if (played > 0 && (open.length > 0 || heldShut)) {
@@ -1169,7 +1173,7 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
   override start(): Promise<StartOut> {
     return settle(() => {
       this.log("start");
-      const created = this.#write("/api/v1/divisions/d1/start", true);
+      const created = this.opts.undrawnStart === true ? 0 : this.#write("/api/v1/divisions/d1/start", true);
       this.stage!.status = "active";
       return { division_id: "d1", status: "active", started: true, generated: created };
     });
