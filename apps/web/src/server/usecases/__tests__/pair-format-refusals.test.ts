@@ -315,6 +315,27 @@ describe("RB7 pair-format refusals (W7a Task 3)", () => {
     expect(p!.config.resultMode).toBe("win_loss");
   });
 
+  it.skipIf(!HAS_DB)("RB7-S5 a stored refused stage does not hide a stage the division PATCH newly breaks (first-refusal masking; fix wave item 4)", async () => {
+    const { winLoss, score } = await genericVariants();
+    const auth = await org();
+    const divisionId = await division(auth, "generic", score, GENERIC_CONFIG);
+    // Stage 1 was stored before the refusal: its own Win/Loss rule on a Score division (refused today, already). Stage 2 is playable.
+    const [one] = await createStages(auth, divisionId, americano());
+    await sql`update stages set config = jsonb_set(config, '{rules}', ${sql.json({ resultMode: "win_loss" })}) where id = ${one!.id}`;
+    await createStages(auth, divisionId, { ...americano("mexicano"), seq: 2 });
+    // The save turns stage 2 to winner-only too: refused, though stage 1's refusal is unchanged and comes first.
+    expect(await refusal(patchDivision(auth, divisionId, { variant_key: winLoss } as never))).toMatchObject({ status: 422, code: PAIR_FORMAT_NEEDS_SCORE });
+    const [d] = await sql<{ variant_key: string }[]>`select variant_key from divisions where id = ${divisionId}`;
+    expect(d!.variant_key, "nothing written").toBe(score);
+    // The positive pair: with ONLY the already-refused stage standing, the same save changes nothing for it and lands.
+    const only = await division(auth, "generic", score, GENERIC_CONFIG);
+    const [legacy] = await createStages(auth, only, americano());
+    await sql`update stages set config = jsonb_set(config, '{rules}', ${sql.json({ resultMode: "win_loss" })}) where id = ${legacy!.id}`;
+    await patchDivision(auth, only, { variant_key: winLoss } as never);
+    const [o] = await sql<{ variant_key: string }[]>`select variant_key from divisions where id = ${only}`;
+    expect(o!.variant_key).toBe(winLoss);
+  });
+
   it.skipIf(!HAS_DB)("RB7-R1 a division PATCH narrowing Who plays to Pairs with an americano stage is refused PAIR_FORMAT_NEEDS_INDIVIDUALS", async () => {
     const auth = await org();
     const divisionId = await division(auth, "badminton", "short");

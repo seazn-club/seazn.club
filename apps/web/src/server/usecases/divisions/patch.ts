@@ -9,7 +9,7 @@ import {
 } from "@/lib/chess-individual-only";
 import { requireFeature } from "@/lib/entitlements";
 import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
-import { pairFormatErrorFor, pairFormatRefusalOf } from "@/lib/pair-format-refusal";
+import { pairFormatErrorFor, pairFormatRefusalsOf } from "@/lib/pair-format-refusal";
 import { EngineError, type StageKind } from "@seazn/engine/core";
 import { effectiveEntrantModel, fixtureKeysFor, type TiebreakerKey } from "@seazn/engine/sport";
 import { divisionTakesKind } from "@/lib/division-entrant-kinds";
@@ -1012,8 +1012,11 @@ async function refusePairFormatChange(
     select kind, config from stages where division_id = ${divisionId} and kind = any(${[...PAIR_MINTING_STAGE_KINDS]}::text[])`;
   if (stages.length === 0) return;
   const next = { ...current, config: nextConfig };
-  const after = pairFormatRefusalOf(next, stages);
-  if (after === null) return;
-  if (pairFormatRefusalOf(current, stages) === after) return;
-  throw pairFormatErrorFor(next, after);
+  // PER STAGE: a stage already refused before the save (stored before the refusal) must not hide another this save newly breaks - the
+  // first refusal of the whole list answered "unchanged" for the pair. A stage that stays refused as it was saves; one that is newly
+  // refused, or refused for a new reason, is the save's doing.
+  const before = pairFormatRefusalsOf(current, stages);
+  const after = pairFormatRefusalsOf(next, stages);
+  const changed = after.findIndex((r, i) => r !== null && r !== before[i]);
+  if (changed >= 0) throw pairFormatErrorFor(next, after[changed]!);
 }

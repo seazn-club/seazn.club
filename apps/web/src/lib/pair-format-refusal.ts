@@ -64,21 +64,25 @@ export interface PairFormatStage {
   config?: unknown;
 }
 
-/** The first refusal any of these stages earns in this division, or null. Each pair-minting stage is asked with its own
- *  result mode (`stageResultConfig`); the entrant model is the division's effective one (`entrantShapeOf`). */
-export function pairFormatRefusalOf(division: PairFormatDivision, stages: readonly PairFormatStage[]): PairFormatRefusal | null {
+/** The refusal each of these stages earns in this division, in order (null for a stage that earns none). Each pair-minting stage is
+ *  asked with its own result mode (`stageResultConfig`); the entrant model is the division's effective one (`entrantShapeOf`). */
+export function pairFormatRefusalsOf(division: PairFormatDivision, stages: readonly PairFormatStage[]): (PairFormatRefusal | null)[] {
   const entrantKinds = entrantShapeOf(division).kinds;
   const divisionConfig = (division.config ?? null) as Readonly<Record<string, unknown>> | null;
-  for (const s of stages) {
-    const refusal = pairFormatRefusal({
+  return stages.map((s) =>
+    pairFormatRefusal({
       sportKey: division.sport_key,
       entrantKinds,
       divisionConfig: stageResultConfig(divisionConfig, s.config),
       stageKinds: [s.kind],
-    });
-    if (refusal !== null) return refusal;
-  }
-  return null;
+    }),
+  );
+}
+
+/** The first refusal any of these stages earns in this division, or null. A caller comparing a division BEFORE and AFTER a change
+ *  must not use this: the first refused stage hides every later one (`pairFormatRefusalsOf`, per stage). */
+export function pairFormatRefusalOf(division: PairFormatDivision, stages: readonly PairFormatStage[]): PairFormatRefusal | null {
+  return pairFormatRefusalsOf(division, stages).find((r) => r !== null) ?? null;
 }
 
 /** Throw the refusal any of these stages earns in this division. */
