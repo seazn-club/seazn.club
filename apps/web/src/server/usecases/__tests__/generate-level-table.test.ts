@@ -564,7 +564,7 @@ describe.skipIf(!HAS_DB)("W2d concern 2 fix round 1 — the stored table follows
     );
   });
 
-  it("m1: every stage kind outside the table kinds — the generate stores no table (registry sweep over StageKind, counted)", async () => {
+  it("m1: every stage kind outside the table kinds — the generate stores no table, except an americano's one level table (registry sweep over StageKind, counted)", async () => {
     // The spec's table kinds (§5.7: a bracket has no table; scoring folds no other kind on a result): league, group, swiss.
     const tableKinds = ["league", "group", "swiss"];
     const CONFIG: Record<string, Record<string, unknown>> = { americano: { mode: "americano", courtCount: 1, rounds: 1 }, ladder: { challengeRange: 2 } };
@@ -581,7 +581,15 @@ describe.skipIf(!HAS_DB)("W2d concern 2 fix round 1 — the stored table follows
           await sql`insert into entrant_members (entrant_id, person_id, org_id) values (${id}, ${person.id}, ${s.auth.orgId})`;
         }
       const out = await generateStageFixtures(s.auth, s.stageId);
-      expect(await snapshotsOf(s.stageId), `${kind}: no table stored`).toEqual([]);
+      if (kind === "americano") {
+        // W7a T15 round 2 (re-review I1): an americano/mexicano stage stores the panel's ONE table (`rankWithStoredLots` ->
+        // `americanoStoredTable`) and refolds it on every write that moves the panel - its draw included (`refoldStageTable`), so a
+        // GET never reads a table older than the draw. Drawn, nothing played: one table, every player, level (RB7-E11).
+        const stored = await snapshotsOf(s.stageId);
+        expect(stored.map((t) => [t.pool_id, t.rows.length, isLevelTable(t.rows as never)]), `${kind}: the level table of its four players`).toEqual([[null, 4, true]]);
+      } else {
+        expect(await snapshotsOf(s.stageId), `${kind}: no table stored`).toEqual([]);
+      }
       if (WITNESSLESS.has(kind)) {
         expect(out.created, `premise: ${kind}'s generate creates nothing (so it is no witness)`).toBe(0);
         continue;
