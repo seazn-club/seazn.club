@@ -24,6 +24,7 @@ import { putStageRules } from "../stage-rules";
 import { generateStageFixtures } from "../stages";
 import { builtFor, engineValueFor } from "./_stage-probe";
 import { CHESS_INDIVIDUAL_ONLY, sportRefusesStageKind } from "@/lib/chess-individual-only";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "@/lib/pair-format-rule";
 import { createStagesWithLegacy } from "./_legacy-standalone-stage";
 import { createRefusalOf, expectedRefusals, observedRefusals, observedTally, recordRefusal, refusedCreates, ruleRefusalOf, saveRefusalOf } from "./_pair-format-cells";
 
@@ -216,6 +217,9 @@ describe.skipIf(!HAS_DB)("X-SR-1 putStageRules covers every sport", () => {
     const seen = observedTally(observed);
     expect(seen.cells, "the refused cells, per code").toEqual(expected.cells);
     expect(seen.creates, "the refused (sport, variant, kind) creates, per code").toEqual(expected.creates);
+    // Literal tripwire (fix wave): the counts as the registry stands today, typed here so the registry-derived pair above cannot move with
+    // a rule that silently stops (or starts) refusing. A new sport or variant moves a number here on purpose, in the same commit.
+    expect(seen.creates, "per-code refused creates, literal").toEqual({ [CHESS_INDIVIDUAL_ONLY]: 3, [PAIR_FORMAT_NEEDS_INDIVIDUALS]: 15, [PAIR_FORMAT_NEEDS_SCORE]: 1 });
     const createRefused = refusedCreates(observed);
     expect(createRefused, `${createRefused} (sport, variant, kind) creates refused`).toBe(Object.values(expected.creates).reduce((a, b) => a + b, 0));
     expect(combos, `${combos} (sport, variant, kind) combinations visited`).toBe(
