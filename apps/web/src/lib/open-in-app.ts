@@ -2,8 +2,9 @@
 // `origin` is siteOrigin(). The credential is only ever after `#`, which a browser never sends to a server.
 
 /** The release switch for the BUTTONS (not the links or pages, which ship everywhere): only the literal "1" shows them.
- *  `NEXT_PUBLIC_*` is baked at build time; fly.stg.toml sets it, fly.toml does not until the phone release that handles
- *  /app/* is on Play (lib/__tests__/open-in-app-release.test.ts). */
+ *  `NEXT_PUBLIC_*` is baked at build time; fly.stg.toml and fly.toml both set it (production since 2026-12-05, the phone
+ *  release that handles /app/* being on Play), and each deploy workflow hands it to `docker build` from its own config
+ *  (lib/__tests__/open-in-app-release.test.ts). */
 export function openInAppEnabled(): boolean {
   return process.env.NEXT_PUBLIC_OPEN_IN_APP === "1";
 }
