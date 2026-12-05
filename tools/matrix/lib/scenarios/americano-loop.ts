@@ -1,15 +1,18 @@
 // W1-driving Task 8 (D9, owner ruling 52). Americano plans every round at
 // Start's generate; a re-generate can plan again (false premise 3), so the
-// loop never generates. Mexicano plans one round per generate once the
-// previous round is decided. Both are bounded by the stage's own
-// config.rounds; a mexicano that stops early is a named stall, never ✅.
+// loop never generates. Mexicano is open-ended (RB7-M5): Start or Generate
+// draws round 1 and each later round is the door's (`nextRound`, Draw next
+// round) once the highest round is terminal. The loop is bounded by the
+// stage's own config.rounds; a mexicano whose door stays shut is a named
+// stall, never ✅.
 // Suspected product reds are RECORDED (→ W7), never fixed.
 //
 // Mexicano is `{ kind: "americano", config.mode: "mexicano" }`
 // (format-templates.ts:261, usecases/stages/), never a kind of its own: every
 // mexicano branch here keys on BOTH (review 3 I-1).
 import { generateAmericano, pairMexicanoRound } from "@seazn/engine/scheduling";
-import type { FixtureRow, StageRef } from "../driver/types.ts";
+import { DriverMisuse, RefusedCall, type FixtureRow, type StageRef } from "../driver/types.ts";
+import { isTerminal, type GenerateObs } from "../observed.ts";
 import { routeTo } from "../routing.ts";
 import { decideRound, recordGenerate, seatedOpen, type DivisionSetup, type Recorder, type RoundHook } from "./common.ts";
 import type { ScenarioContext } from "./types.ts";
@@ -20,7 +23,7 @@ type Mode = "americano" | "mexicano";
 /** The predicted product reds the loop names, each with the wave it routes
  *  to. The signature words are written verbatim: Task 15 Step 3's triage rule
  *  matches on them. */
-export const STALL_ROUTE = routeTo("W7", "mexicano-stalled-on-non-decided: a mexicano waits on ANY fixture not 'decided' (stages.ts:769), so a walkover or a void stops every later round (false premise 14, D9)");
+export const STALL_ROUTE = routeTo("W7", "mexicano-stalled-on-non-decided: the mexicano door waits on a court that is not terminal (generate.ts drawNextMexicanoRound, RB7-M6), so a court the loop cannot settle stops every later round (D9)");
 export const PAIR_PLAYERS_ROUTE = routeTo("W7", "mexicano-pair-entrants-counted-as-players: the active read has no kind filter (stages.ts:2290-2293), so round 1's pair entrants are players from round 2 (false premise 17)");
 export const TEAM_MEMBER_ROUTE = routeTo("W7", "americano on team entrants plays one arbitrary roster member per team (stages.ts:744-747, false premise 10)");
 
@@ -123,48 +126,66 @@ export async function playAmericano(ctx: ScenarioContext, rec: Recorder, setup: 
   await recordPersons(ctx, rec, setup, stage);
 }
 
+/** The mexicano door as an observation (the same record `recordGenerate` keeps, so every invariant that reads the run's draws reads these):
+ *  `POST /stages/{id}/next-round` - Generate with one refusal, MEXICANO_ROUND_OPEN while a court of the highest round is not terminal. */
+async function recordNextRound(ctx: ScenarioContext, rec: Recorder, stageId: string): Promise<{ fixtures: FixtureRow[] | null; refusal: RefusedCall | null }> {
+  const push = (g: GenerateObs) => { rec.generates.push(g); rec.track(stageId).generates.push(g); };
+  if (ctx.driver.nextRound === undefined) throw new DriverMisuse("playMexicano: this driver has no nextRound, so a mexicano's later rounds cannot be drawn (Draw next round is the only way)");
+  try {
+    const g = await ctx.driver.nextRound(stageId);
+    push({ status: 200, code: null, total: g.fixtures.length, created: g.created });
+    return { fixtures: g.fixtures, refusal: null };
+  } catch (e) {
+    if (!(e instanceof RefusedCall)) throw e;
+    push({ status: e.status, code: e.code, total: 0, created: 0, message: e.message });
+    return { fixtures: null, refusal: e };
+  }
+}
+
+/** Mexicano (RB7-M5, M6): open-ended. Generate (or Start) draws round 1; every later round is the door's - Draw next round - once the
+ *  highest round is terminal, never Generate's `created: 0` and never a round cap. The loop plays `config.rounds` rounds (its own bound),
+ *  then stops; the lifecycle's completion is the organiser's Finish (the stage's `/complete`). */
 export async function playMexicano(ctx: ScenarioContext, rec: Recorder, setup: DivisionSetup, stage: StageRef, hooks: Hooks): Promise<void> {
   const track = rec.track(stage.id);
   const rounds = roundsOf(stage);
   await viewAgrees(ctx, stage, "mexicano");
+  const refused = async (): Promise<void> => {
+    // A refused draw is NEVER signed from its body (controller ruling 2026-11-22). A pair entrant's person paired with their own entry raises
+    // the entrant_members key (V213:9), a database error, and the v1 catch-all answers a database error with a scrub that carries none of its
+    // text (W5 F1, b94e171a1a), so no live 5xx body can name the self-pair. The refusal is still recorded (status, code, message): I4 and I8
+    // red an unnamed 500.
+    track.exit = rec.exit = "refused_generate";
+    await recordPersons(ctx, rec, setup, stage);
+  };
+  // Round 1: Start drew it (a repeat Generate answers nothing created); a session Start left undrawn is Generate's.
+  if ((await ctx.driver.listFixtures(setup.division.id)).every((f) => f.stage_id !== stage.id)) {
+    if ((await recordGenerate(ctx, rec, stage.id)) === null) return refused();
+  }
   let played = 0;
-  // At most config.rounds generates: rounds 2..N, then the drained probe after round N.
-  for (let g = 0; g < rounds; g++) {
+  for (let r = 1; r <= rounds; r++) {
     const open = await openOf(ctx, setup, stage);
     if (open.length > 0) {
       await playLowest(ctx, rec, setup, stage, open, hooks);
       played++;
     }
-    const fixtures = await recordGenerate(ctx, rec, stage.id);
+    if (r === rounds) break;
+    const { fixtures, refusal } = await recordNextRound(ctx, rec, stage.id);
     if (fixtures === null) {
-      // A refused mexicano generate is NEVER signed from its body (controller ruling 2026-11-22). A pair entrant's person
-      // paired with their own entry raises the entrant_members key (V213:9), a database error, and the v1 catch-all
-      // answers a database error with a scrub that carries none of its text (W5 F1, b94e171a1a), so no live 5xx body can
-      // name the self-pair. The refusal is still recorded (status, code, message): I4 and I8 red an unnamed 500.
-      track.exit = rec.exit = "refused_generate";
-      await recordPersons(ctx, rec, setup, stage);
-      return;
+      // The product kept the door shut though the loop settled every court it can: a court the loop could not settle (a withdrawal's, a
+      // dispute) holds the round. A named stall, never a cap.
+      if (refusal?.code === "MEXICANO_ROUND_OPEN") {
+        track.exit = rec.exit = "stalled_rounds";
+        const blocking = (await ctx.driver.listFixtures(setup.division.id)).filter((f) => f.stage_id === stage.id && !isTerminal(f.status));
+        rec.notes.push(blocking.length > 0
+          ? `mexicano-stalled-on-non-decided: stalled after round ${played} of ${rounds}; ${blocking.length} fixture(s) not terminal (${[...new Set(blocking.map((f) => f.status))].join(", ")}) — predicted product red → ${STALL_ROUTE.wave}`
+          : `mexicano: stalled after round ${played} of ${rounds} (the door answered MEXICANO_ROUND_OPEN, every fixture terminal) — suspected product red → ${STALL_ROUTE.wave}`);
+        await recordPersons(ctx, rec, setup, stage);
+        return;
+      }
+      return refused();
     }
-    if (track.generates.at(-1)!.created > 0) continue;
-    track.exit = rec.exit = played >= rounds ? "drained" : "stalled_rounds";
-    if (played < rounds) {
-      // False premise 14: the product waits on ANY non-"decided" fixture
-      // (usecases/stages/) — a forfeited walkover, a void, a finalized row. Named
-      // so triage can route it without a harness hunt. Never cut_short: a stall
-      // is the product refusing to go on, not the harness's cap.
-      const blocking = (await ctx.driver.listFixtures(setup.division.id)).filter((f) => f.stage_id === stage.id && f.status !== "decided");
-      rec.notes.push(blocking.length > 0
-        ? `mexicano-stalled-on-non-decided: stalled after round ${played} of ${rounds}; ${blocking.length} fixture(s) not decided (${[...new Set(blocking.map((f) => f.status))].join(", ")}) — predicted product red → ${STALL_ROUTE.wave}`
-        : `mexicano: stalled after round ${played} of ${rounds} (generate created 0, every fixture decided) — suspected product red → ${STALL_ROUTE.wave}`);
-    }
-    await recordPersons(ctx, rec, setup, stage);
-    return;
   }
-  // The rounds-th generate still created fixtures: planning past the declared
-  // rounds is recorded, never played or trusted.
-  track.exit = rec.exit = "cap";
-  rec.facts.add("cut_short");
-  rec.notes.push(`mexicano: generate still created fixtures after config.rounds=${rounds} round(s)`);
+  track.exit = rec.exit = "drained";
   await recordPersons(ctx, rec, setup, stage);
 }
 

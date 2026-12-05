@@ -27,6 +27,7 @@ import { evaluateInvariants } from "../lib/invariants.ts";
 import { AmericanoModeMismatch, PAIR_PLAYERS_ROUTE, STALL_ROUTE, TEAM_MEMBER_ROUTE, americanoPlannedRounds, americanoRoundSize, modeOf, notePairEntrantDuplicates, playMexicano } from "../lib/scenarios/americano-loop.ts";
 import { lineupsPut, seatsEntrant } from "../lib/scenarios/assertions.ts";
 import { rosterSize } from "../lib/scenarios/rosters.ts";
+import { TERMINAL_STATUSES, isTerminal } from "../lib/observed.ts";
 import { MINTED_PAIRS_KIND_ROUTE, Recorder, decideFixture, ensureLineups, setUpDivision, type DivisionSetup } from "../lib/scenarios/common.ts";
 import { SCENARIOS } from "../lib/scenarios/index.ts";
 import { TARGET_OF } from "../lib/scenarios/m1-walkover.ts";
@@ -35,7 +36,7 @@ import type { CaseSpec, ScenarioContext, ScenarioKey } from "../lib/scenarios/ty
 import { entrantKindFor, resolveSportCfg } from "../lib/sport-cfg.ts";
 import { offlineBuilderDefault } from "../lib/variants.ts";
 import { FakeLeagueDriver } from "./fake-driver.ts";
-import { FAKE_COUNTS_PAIR_ENTRANTS_AS_PLAYERS_BY_DEFAULT, FakeAmericanoDriver, WAIT_UNLESS } from "./fake-formats-driver.ts";
+import { FAKE_COUNTS_PAIR_ENTRANTS_AS_PLAYERS_BY_DEFAULT, FakeAmericanoDriver } from "./fake-formats-driver.ts";
 import { StubPostgresError, catchAllText, entrantMembersPkeyFrom, entrantMembersPkeyText, wireCodeFor } from "./product-text.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -49,7 +50,7 @@ const ENTRANT_MEMBERS_SQL = resolve(REPO, "db/migration/v2-engine/tables/V213__e
 const HTTP_TS = resolve(REPO, "apps/web/src/server/api-v1/http.ts");
 /** The message the matrix records for a generate refused 500 INTERNAL with `body` - RefusedCall composes it itself (method, path,
  *  status, code, body), so a body is compared through the same constructor the driver throws. */
-const refusalMessage = (body: string, stageId = "s1"): string => new RefusedCall("POST", `/api/v1/stages/${stageId}/generate`, 500, wireCodeFor(500), body).message;
+const refusalMessage = (body: string, stageId = "s1", route: "generate" | "next-round" = "generate"): string => new RefusedCall("POST", `/api/v1/stages/${stageId}/${route}`, 500, wireCodeFor(500), body).message;
 /** The body a self-pair's 500 reaches the wire with: the v1 catch-all's own message expression run over the database error
  *  V213's key raises (product-text catchAllText) - the scrub, never the violation's text (W5 F1; ruling 2026-11-22). */
 const selfPairBody = (): string => catchAllText().bodyFor(new StubPostgresError(entrantMembersPkeyText().violation));
@@ -89,7 +90,8 @@ const laterSeating = (driver: FakeAmericanoDriver, round: number, person: string
 function sliceFunction(src: string, name: string): string {
   const at = src.indexOf(`async function ${name}(`);
   if (at < 0) throw new Error(`test: no function ${name}`);
-  const open = src.indexOf("{", src.indexOf(")", at));
+  // The body's brace follows the signature's closing `)` + optional return type (a parameter's doc comment or type literal holds earlier ones).
+  const open = at + src.slice(at).search(/\)(?:: [^{\n]*)? \{\n/) + src.slice(at).match(/\)(?:: [^{\n]*)? \{\n/)![0].length - 2;
   let depth = 0;
   for (let i = open; i < src.length; i++) {
     if (src[i] === "{") depth++;
@@ -207,12 +209,13 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(out.notes).toContain(`americano: 1 fixture(s) open after config.rounds=${ROUNDS}`);
   });
 
-  it("mexicano loop mechanics (individualsOnly, to isolate the loop): one generate per decided round plus the drained probe; created 0 before config.rounds is stalled_rounds with a note", async () => {
+  it("mexicano loop mechanics (individualsOnly, to isolate the loop): Start draws round 1, then ONE Draw next round per later round (never Generate); the door held shut before config.rounds is stalled_rounds with a note", async () => {
     const ok = new FakeAmericanoDriver({ mode: "mexicano", individualsOnly: true });
     const good = await runOn(ok, "LIFECYCLE", { row: "mexicano" });
-    // Rounds 2..7 + the drained probe after round 7 (PF-4: bare names).
-    expect(ok.calls.filter((c) => c === "generate").length).toBe(ROUNDS);
-    expect(ok.generates.map((g) => g.created)).toEqual([1, 1, 1, 1, 1, 1, 0].map((n) => n * COURTS));
+    // Rounds 2..7 through the door; Generate is never pressed (Start drew round 1) and is never expected to answer created 0.
+    expect(ok.calls.filter((c) => c === "nextRound").length).toBe(ROUNDS - 1);
+    expect(ok.calls.filter((c) => c === "generate").length).toBe(0);
+    expect(ok.generates.map((g) => g.created)).toEqual([1, 1, 1, 1, 1, 1].map((n) => n * COURTS));
     expect(ok.roundsGenerated()).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(ok.roundsDecided()).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(good.out.observed.stages[0]!.exit).toBe("drained");
@@ -223,26 +226,30 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(bad.out.notes.some((n) => /stalled after round 3 of 7/.test(n) && n.includes(`→ ${STALL_ROUTE.wave}`))).toBe(true);
     expect(bad.out.observed.stages[0]!.exit).toBe("stalled_rounds");
     expect(check(bad.checks, "life-loop-bounded").verdict).toBe("fail");
-    // A stall with every fixture decided is NOT the forfeit/void signature.
+    // The refusal is the door's own: 409 MEXICANO_ROUND_OPEN, recorded on the stage's generates.
+    expect(bad.out.observed.stages[0]!.generates.at(-1)).toMatchObject({ status: 409, code: "MEXICANO_ROUND_OPEN", created: 0 });
+    // A stall with every fixture terminal is NOT the open-court signature.
     expect(bad.out.notes.some((n) => n.startsWith("mexicano-stalled-on-non-decided"))).toBe(false);
   });
 
-  it("mexicano planning past config.rounds: the rounds-th generate still creating is the cap and cut_short, never played", async () => {
-    // The bound the harness reads (the listed stage) says 7; the product then plans as if 99.
-    class PlansPast extends FakeAmericanoDriver {
-      #listed = false;
-      override async listStages() {
-        const out = await super.listStages();
-        if (!this.#listed && this.stage !== null) { this.#listed = true; this.stage.config = { ...this.stage.config, rounds: 99 }; }
-        return out;
-      }
+  it("the door, as the product has it: refused while a court is open (409 MEXICANO_ROUND_OPEN), refused before any round (409), drawn once the round is terminal, with no round cap; Generate answers created 0 on an open round", async () => {
+    const d = new FakeAmericanoDriver({ mode: "mexicano", individualsOnly: true });
+    const ctx = ctxFor(d, "LIFECYCLE", { row: "mexicano" });
+    const rec = new Recorder();
+    const setup = await setUpDivision(ctx, rec, 8);
+    expect(d.roundsGenerated()).toEqual([1]);
+    await expect(d.nextRound!("s1")).rejects.toMatchObject({ status: 409, code: "MEXICANO_ROUND_OPEN", extra: { round: 1 } });
+    expect((await d.generate("s1")).created, "Generate on an open round answers created 0, never a refusal").toBe(0);
+    expect(d.roundsGenerated()).toEqual([1]);
+    for (const f of d.fixturesOfRound(1)) await decideFixture(ctx, rec, setup, f as never, { kind: "forfeit", by: "away", reason: "walkover", at: "before_start" });
+    // A forfeited court is terminal: the door opens, and keeps opening past config.rounds (7): there is no cap.
+    for (let r = 2; r <= ROUNDS + 2; r++) {
+      expect((await d.nextRound!("s1")).created, `round ${r}`).toBe(COURTS);
+      for (const f of d.fixturesOfRound(r)) await decideFixture(ctx, rec, setup, f as never, { kind: "forfeit", by: "away", reason: "walkover", at: "before_start" });
     }
-    const driver = new PlansPast({ mode: "mexicano", individualsOnly: true });
-    const { out } = await runOn(driver, "LIFECYCLE", { row: "mexicano" });
-    expect(out.observed.stages[0]!.exit).toBe("cap");
-    expect(driver.calls.filter((c) => c === "generate").length).toBe(ROUNDS);
-    expect(driver.roundsDecided()).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(out.notes).toContain(`mexicano: generate still created fixtures after config.rounds=${ROUNDS} round(s)`);
+    expect(d.roundsGenerated()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const americano = new FakeAmericanoDriver({ mode: "americano", individualsOnly: true });
+    await expect(americano.nextRound!("s1")).rejects.toMatchObject({ status: 422, code: "STAGE_NOT_MEXICANO" });
   });
 
   it("persons (PF-7): each individual entrant maps to its ONE linked person, each pair entrant to TWO — both counted; setup.persons reaches the observed stage end to end", async () => {
@@ -279,7 +286,7 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
   });
 
   it("fast-check (rule 10, m-2): playMexicano ITSELF over any per-round schedule of forfeit / void / withdraw, either sport, either person-id order, product or corrected player set — its exit and every note agree with the fake's own rows", async () => {
-    const reach = { runs: 0, round1Checks: 0, blockChecks: 0, dupSigned: 0, noDup: 0, stalledNonDecided: 0, refusedScrubbed: 0, drained: 0, namedPersons: 0 };
+    const reach = { runs: 0, round1Checks: 0, blockChecks: 0, dupSigned: 0, noDup: 0, passedTerminal: 0, refusedScrubbed: 0, drained: 0, namedPersons: 0 };
     await fc.assert(fc.asyncProperty(
       fc.constantFrom("generic", "badminton"),
       fc.boolean(),
@@ -310,18 +317,17 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
         const rows = driver.rows();
         const exit = rec.exit;
         const label = `${sport} seedOrdered=${seedOrderedPersons} individualsOnly=${individualsOnly} acts=${acts.join(",")}`;
-        expect(["drained", "stalled_rounds", "refused_generate", "cap"], label).toContain(exit);
-        const nonDecided = rows.filter((f) => f.status !== "decided");
-        expect(rec.notes.some((n) => n.startsWith("mexicano-stalled-on-non-decided:") || n.startsWith("mexicano: stalled after")), `${label}: stalled_rounds ⟺ a stall note`).toBe(exit === "stalled_rounds");
-        expect(rec.notes.some((n) => n.startsWith("mexicano-stalled-on-non-decided:")), `${label}: the non-decided form ⟺ a fixture not decided`).toBe(exit === "stalled_rounds" && nonDecided.length > 0);
-        if (exit === "stalled_rounds") expect(rec.facts.has("cut_short"), `${label}: a stall is never cut_short`).toBe(false);
-        // The product's wait, the fake held to it (I-3): no round past the lowest round holding a non-decided fixture.
-        // A fixture a withdrawal voided (expunged) no longer holds a round back on the product as it is.
-        const blockers = nonDecided.filter((f) => legacy || !driver.isExpunged(f.id));
-        if (blockers.length > 0) {
-          reach.blockChecks++;
-          expect(Math.max(...rows.map((f) => f.round_no ?? 0)), label).toBeLessThanOrEqual(Math.min(...blockers.map((f) => f.round_no ?? 0)));
-        }
+        expect(["drained", "refused_generate"], label).toContain(exit);
+        // The product's door (RB7-M6): a court the session cannot move past is one that is NOT TERMINAL - a forfeited walkover, a voided
+        // or abandoned game and a withdrawal's expunged game are all settled - so no act of this property ever shuts it, and the loop is
+        // never stalled; every round below the highest is whole terminal.
+        expect(rec.notes.some((n) => n.startsWith("mexicano-stalled-on-non-decided:") || n.startsWith("mexicano: stalled after")), `${label}: nothing here stalls the door`).toBe(false);
+        expect(rec.facts.has("cut_short"), `${label}: never cut short`).toBe(false);
+        const highest = Math.max(...rows.map((f) => f.round_no ?? 0));
+        const open = rows.filter((f) => (f.round_no ?? 0) < highest && !isTerminal(f.status));
+        expect(open.map((f) => f.id), `${label}: every round below the highest is terminal`).toEqual([]);
+        reach.blockChecks++;
+        if (acts.some((a, i) => (a === "forfeit" || a === "void") && i + 1 < highest)) reach.passedTerminal++;
         reach.round1Checks++;
         expect(driver.repeatsIn(1).size, `${label}: round 1 seats each person once`).toBe(0);
         // m-1: the seating signature ⟺ a repeat the fake's rows show in some round ≥ 2.
@@ -340,12 +346,11 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
         expect(rec.notes.some((n) => /^mexicano-pair-entrants-counted-as-players: round \d+ generate refused/.test(n)), `${label}: no refused-form signature`).toBe(false);
         if (exit === "refused_generate") {
           const last = rec.track(setup.stage.id).generates.at(-1);
-          expect(last, `${label}: a refused exit records its generate`).toMatchObject({ status: 500, code: wireCodeFor(500), message: refusalMessage(selfPairBody(), setup.stage.id) });
+          expect(last, `${label}: a refused exit records its generate`).toMatchObject({ status: 500, code: wireCodeFor(500), message: refusalMessage(selfPairBody(), setup.stage.id, "next-round") });
           const refusedRound = Math.max(0, ...rows.map((f) => f.round_no ?? 0)) + 1; // the round after the last the fake's own rows hold
           expect(driver.selfPairsIn(refusedRound), `${label}: the refused round ${refusedRound} is the fake's own self-pair`).toBeGreaterThan(0);
           reach.refusedScrubbed++;
         }
-        if (exit === "stalled_rounds" && nonDecided.length > 0) reach.stalledNonDecided++;
         if (exit === "drained") reach.drained++;
         return true;
       },
@@ -355,9 +360,9 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(reach.round1Checks).toBe(200);
     expect(reach.dupSigned, "runs with an observed round-≥2 repeat").toBeGreaterThan(0);
     expect(reach.noDup, "runs with none").toBeGreaterThan(0);
-    expect(reach.stalledNonDecided, "runs stalled on a forfeit or a void").toBeGreaterThan(0);
+    expect(reach.passedTerminal, "runs that played on past a forfeited or voided court").toBeGreaterThan(0);
     expect(reach.refusedScrubbed, "runs refused on the self-pair, each unsigned with the scrubbed body").toBeGreaterThan(0);
-    expect(reach.blockChecks, "runs judged against the wait").toBeGreaterThan(0);
+    expect(reach.blockChecks, "runs judged against the door").toBeGreaterThan(0);
     expect(reach.drained, "runs that played every round").toBeGreaterThan(0);
     expect(reach.namedPersons, "persons named across the runs (m-5)").toBeGreaterThan(0);
   }, 120_000);
@@ -367,11 +372,13 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     const gen = sliceFunction(src, "americanoGen");
     expect(gen).toContain("STAGE_NOT_READY");
     expect(gen).not.toMatch(/\nasync function /);
-    // A fixture a withdrawal voided (an expunged abandon on its ledger) is settled and no longer holds a round back; any
-    // other undecided fixture still does. The fake's `#expunged` is that read.
-    expect(gen.match(/existing\.some\(\(f\) => f\.status !== "decided" && !f\.expunged\)/g)?.length).toBe(1);
-    expect(gen).toMatch(/\$\{hasActiveAbandonSql\(tx, "f", \{ expunge: true \}\)\} as expunged/);
-    expect(WAIT_UNLESS).toBe("decided");
+    // RB7-M6: the next round waits on the HIGHEST round's courts not being terminal - the door's one reading (`mexicanoDoorVerdict`),
+    // quietly for Start and Generate, refused by name for the door - and there is no round cap. The set it reads is the matrix's own
+    // `isTerminal` set (the comment names it; the derivation is held by the product's status-set sweep).
+    expect(gen).toContain('mexicanoDoorVerdict(existing, stageId, opts.requireNextRound === true) === "wait"');
+    expect(gen).not.toMatch(/played\s*>=\s*rounds/);
+    const named = gen.match(/over `PAIR_ROUND_TERMINAL_STATUSES`: ([a-z, ]+)\)/)?.[1]?.split(", ").sort() ?? [];
+    expect(named, "the product's terminal set, as its own comment names it").toEqual([...TERMINAL_STATUSES].sort());
     // Since W3 T9 the shared active select lives in swissActiveEntrants (it adds the per-stage Swiss stamp), and
     // generateStageFixturesTx — every kind's Generate, americano's included — reads it.
     expect(src).toMatch(/\n {2}const active = await swissActiveEntrants\(tx, stage\.division_id, stageId\);/);
@@ -379,7 +386,7 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(active).toMatch(/status in \('registered', 'confirmed'\)/);
     expect(active).not.toMatch(/\bkind\b/);   // the ACTIVE read has no kind filter: the pair entrants are in it (false premise 17) ...
     // ... and the member read that turns entrants into players drops them (generators.ts americanoGen, fixed 2026-11-18).
-    const members = gen.match(/tx<\{ entrant_id: string; person_id: string \}\[\]>`([\s\S]*?)`/)?.[1] ?? "";
+    const members = gen.match(/tx<\{ entrant_id: string; person_id: string; in_field: boolean \}\[\]>`([\s\S]*?)`/)?.[1] ?? "";
     expect(members).toMatch(/join entrants e on e\.id = em\.entrant_id/);
     expect(members).toMatch(/e\.kind <> 'pair'/);
     expect(FAKE_COUNTS_PAIR_ENTRANTS_AS_PLAYERS_BY_DEFAULT).toBe(false);
@@ -392,14 +399,15 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
 
   it("team americano: the product's member read excludes only `pair` and has no order (text pin, I-2) — one arbitrary member per team, the LAST row read", () => {
     const gen = sliceFunction(stagesText(), "americanoGen");
-    const select = gen.match(/tx<\{ entrant_id: string; person_id: string \}\[\]>`([\s\S]*?)`/)?.[1] ?? "";
+    const select = gen.match(/tx<\{ entrant_id: string; person_id: string; in_field: boolean \}\[\]>`([\s\S]*?)`/)?.[1] ?? "";
     expect(select).toMatch(/from entrant_members/);
     // A team entrant is still a player (its kind is not `pair`); `= 'individual'` would drop every team-default sport.
     expect(select).toMatch(/e\.kind <> 'pair'/);
     expect(select).not.toMatch(/kind\s*=\s*'individual'/);
     expect(select).not.toMatch(/order by/i);
-    // A Map over every row: the last row per entrant wins (the fake's `players`).
-    expect(gen).toContain("const personOf = new Map(memberRows.map((r) => [r.entrant_id, r.person_id]));");
+    // A Map over every row of an in-field entrant (an individual or a one-person team; a team of several is refused by name): the last row per
+    // entrant wins (the fake's `players`).
+    expect(gen).toContain("const personOf = new Map(memberRows.filter((r) => r.in_field).map((r) => [r.entrant_id, r.person_id]));");
   });
 
   it("the fake serves a mexicano stage in the product's shape: kind americano, config.mode mexicano (review 3 I-1)", async () => {
@@ -486,7 +494,7 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     // neither the key nor the violation, so nothing in it could tell this 500 from any other (the cost of the ruling).
     const g = out.observed.stages[0]!.generates;
     expect(g.length).toBe(1);
-    expect(g[0]!.message).toBe(refusalMessage(selfPairBody()));
+    expect(g[0]!.message).toBe(refusalMessage(selfPairBody(), "s1", "next-round"));
     expect(g[0]!.message).not.toContain(entrantMembersPkeyText().name);
     expect(g[0]!.message).not.toContain(entrantMembersPkeyText().violation);
     expect(check(checks, "life-loop-bounded").evidence.some((e) => /exited refused_generate/.test(e))).toBe(true);
@@ -587,15 +595,15 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     let judged = 0;
     for (const [what, body] of bodies) {
       class Body500 extends FakeAmericanoDriver {
-        override async generate(stageId = "s1"): Promise<GenerateOut> {
-          this.log("generate", stageId);
-          throw new RefusedCall("POST", `/api/v1/stages/${stageId}/generate`, 500, wireCodeFor(500), body);
+        override async nextRound(stageId = "s1"): Promise<GenerateOut> {
+          this.log("nextRound", stageId);
+          throw new RefusedCall("POST", `/api/v1/stages/${stageId}/next-round`, 500, wireCodeFor(500), body);
         }
       }
       const driver = new Body500({ mode: "mexicano" });
       const o = await runOn(driver, "LIFECYCLE", { row: "mexicano", sport: "badminton" });
       expect(o.out.observed.stages[0]!.exit, what).toBe("refused_generate");
-      expect(o.out.observed.stages[0]!.generates.map((g) => [g.status, g.message]), what).toEqual([[500, refusalMessage(body)]]);
+      expect(o.out.observed.stages[0]!.generates.map((g) => [g.status, g.message]), what).toEqual([[500, refusalMessage(body, "s1", "next-round")]]);
       expect(driver.pairEntrantIds().length, `${what}: pair entrants exist, so only the body could have decided`).toBeGreaterThan(0);
       expect(o.out.notes.filter((n) => n.includes("mexicano-pair-entrants-counted-as-players")), what).toEqual([]);
       judged++;
@@ -605,9 +613,9 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
 
   it("a 4xx mexicano refusal carries no pair-entrant signature (it has a reason of its own)", async () => {
     class Refuses422 extends FakeAmericanoDriver {
-      override async generate(stageId = "s1"): Promise<GenerateOut> {
-        this.log("generate", stageId);
-        throw new RefusedCall("POST", `/api/v1/stages/${stageId}/generate`, 422, "STAGE_NOT_READY", "not ready");
+      override async nextRound(stageId = "s1"): Promise<GenerateOut> {
+        this.log("nextRound", stageId);
+        throw new RefusedCall("POST", `/api/v1/stages/${stageId}/next-round`, 422, "STAGE_NOT_READY", "not ready");
       }
     }
     const driver = new Refuses422({ mode: "mexicano" });
@@ -617,29 +625,20 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(out.notes.some((n) => n.includes("generate refused"))).toBe(false);
   });
 
-  it("mexicano M1 walkover (D14, false premise 14): the forfeit stalls every later round → stalled_rounds, a note, predicted W7", async () => {
+  it("mexicano M1 walkover (D14, RB7-M6): the forfeited court is terminal, the door opens, the session plays every round - nothing stalls", async () => {
     const driver = new FakeAmericanoDriver({ mode: "mexicano" });
     const { out, checks } = await runOn(driver, "M1", { row: "mexicano" });
     expect(check(checks, "m1-walkover-recorded").verdict).toBe("pass");
-    expect(check(checks, "life-loop-bounded").evidence.some((e) => /exited stalled_rounds/.test(e))).toBe(true);
-    expect(out.notes.filter((n) => n.startsWith("mexicano-stalled-on-non-decided: stalled after round 1 of 7; 1 fixture(s) not decided (forfeited)") && n.endsWith(`→ ${STALL_ROUTE.wave}`)).length).toBe(1);
-    expect(driver.roundsGenerated()).toEqual([1]);
-    // The FULL failing set, re-derived under FP-5 (T6-R2, recorded as a change
-    // from the plan's [I4, life-loop-bounded, life-stage-completed]): M1
-    // forfeits in round 1, so the stall comes before any round 2 (no
-    // duplicate). The loop exits stalled_rounds → life-loop-bounded. FP-5
-    // then asks the stalled stage to complete once; round 1 is all SETTLED
-    // (one decided, one forfeited → walkover), and the product completes a
-    // table stage on settled fixtures alone (engine-db/competition.ts), so the
-    // complete succeeds: I4 and life-stage-completed pass. I8 passes: the
-    // created-0 generate is a 2xx.
+    expect(out.observed.stages[0]!.exit).toBe("drained");
+    expect(out.notes.filter((n) => n.startsWith("mexicano-stalled-on-non-decided")), "no stall signature").toEqual([]);
+    expect(driver.roundsGenerated()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(driver.fixturesOfRound(1).some((f) => f.status === "forfeited"), "premise: round 1 holds the walkover").toBe(true);
+    expect(check(checks, "life-loop-bounded").verdict).toBe("pass");
     expect(check(checks, "life-stage-completed").verdict).toBe("pass");
-    expect(check(checks, "I4-nothing-ends-stuck").verdict, "judged, not abstained: the stall adds no cut_short").toBe("pass");
     expect(out.observed.stages[0]!.complete?.completed).toBe(true);
-    expect(failing(checks)).toEqual(["life-loop-bounded"]);
   });
 
-  it("a void on mexicano stalls it the same way: an abandoned round-1 fixture is not decided, so no later round comes", async () => {
+  it("a void on mexicano does not stall it: an abandoned round-1 fixture is terminal, so the next round is drawn", async () => {
     class VoidsOne extends FakeAmericanoDriver {
       override async start() {
         const out = await super.start();
@@ -649,10 +648,10 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     }
     const driver = new VoidsOne({ mode: "mexicano" });
     const { out, checks } = await runOn(driver, "LIFECYCLE", { row: "mexicano", sport: "badminton" });
-    expect(out.observed.stages[0]!.exit).toBe("stalled_rounds");
-    expect(driver.roundsGenerated()).toEqual([1]);
-    expect(out.notes.filter((n) => n.startsWith("mexicano-stalled-on-non-decided: stalled after round 1 of 7; 1 fixture(s) not decided (abandoned)")).length).toBe(1);
-    expect(check(checks, "life-loop-bounded").verdict).toBe("fail");
+    expect(out.observed.stages[0]!.exit).not.toBe("stalled_rounds");
+    expect(driver.roundsGenerated()).toContain(2);
+    expect(out.notes.filter((n) => n.startsWith("mexicano-stalled-on-non-decided"))).toEqual([]);
+    expect(check(checks, "life-loop-bounded").evidence.some((e) => /exited stalled_rounds/.test(e))).toBe(false);
   });
 
   it("mexicano R4 does NOT stall (review 2 I-3), swept over the registry and both person-id orders: the signature is written iff seed 3's person sits in a later round through ANY entrant", async () => {
@@ -676,7 +675,7 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
         // exited refused_generate on a 500 INTERNAL carrying the catch-all's scrub (ruling 2026-11-22), and no note signs it.
         expect(driver.selfPairsIn(2), `${label}: round 2 is the fake's own self-pair`).toBeGreaterThan(0);
         expect(out.observed.stages[0]!.exit, label).toBe("refused_generate");
-        expect(out.observed.stages[0]!.generates.at(-1), label).toMatchObject({ status: 500, code: wireCodeFor(500), message: refusalMessage(selfPairBody()) });
+        expect(out.observed.stages[0]!.generates.at(-1), label).toMatchObject({ status: 500, code: wireCodeFor(500), message: refusalMessage(selfPairBody(), "s1", "next-round") });
         expect(out.notes.some((n) => n.startsWith("mexicano-pair-entrants-counted-as-players: round 2 generate refused")), `${label}: no refused-form signature`).toBe(false);
         seen.refusedRound2++;
       }
@@ -776,7 +775,7 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(voided.length, "the withdrawal voided a round-1 game").toBeGreaterThan(0);
     expect(withdrawn!.voided).toBe(voided.length);
     expect(driver.roundsGenerated(), "round 2 was generated although a round-1 game is voided, not decided").toContain(2);
-    // The differing case: a RECORDED abandon (the scorer's, not a withdrawal's) in the same place still stalls the round.
+    // The same place, a RECORDED abandon (the scorer's, not a withdrawal's): terminal too, so the round is drawn as well (RB7-M6).
     const kept = new FakeAmericanoDriver({ mode: "mexicano" });
     const ctx2 = ctxFor(kept, "LIFECYCLE", { row: "mexicano", sport: "badminton" });
     const rec2 = new Recorder();
@@ -786,7 +785,7 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
         if (round === 1 && batch[0] !== undefined) await kept.abandonFixture(kept.fixtures.find((x) => x.id === batch[0]!.id)!);
       },
     });
-    expect(kept.roundsGenerated(), "a recorded abandon is not settled: nothing past round 1").toEqual([1]);
+    expect(kept.roundsGenerated(), "a recorded abandon is terminal: the session plays on").toContain(2);
   });
 
   it("M1 on americano (D14, ruling 51): targets the first fixture whose pair entrant has seed 1's person as a member, found through entrant members", async () => {

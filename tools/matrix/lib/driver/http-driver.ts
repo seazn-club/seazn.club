@@ -452,6 +452,11 @@ export class HttpDriver implements OrganiserDriver {
     return this.#call(`/api/v1/stages/${stageId}/americano`);
   }
 
+  /** The mexicano door (types.ts nextRound): the route Generate's later rounds are drawn through. */
+  async nextRound(stageId: string): Promise<GenerateOut> {
+    return this.#call(`/api/v1/stages/${stageId}/next-round`, "POST", {});
+  }
+
   async rebuild(stageId: string): Promise<void> {
     // usecases/stages/generate.ts rebuildStageFixtures: refuses whole (409
     // STAGE_HAS_RESULTS) once any fixture carries a result or a score event,

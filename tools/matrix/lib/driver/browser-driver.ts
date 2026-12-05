@@ -837,6 +837,12 @@ export class BrowserDriver implements OrganiserDriver {
     return this.#http.americanoView(stageId);
   }
 
+  /** Filler (ruling 47): the mexicano "Draw next round" door is the rotation's setup, never the act under test, so it is HTTP in every layer. */
+  nextRound(stageId: string): Promise<GenerateOut> {
+    this.#ledger.filler("nextRound");
+    return this.#write(() => this.#http.nextRound(stageId));
+  }
+
   /** The setup filler this driver ran, by name (mixed.ts FILLER). */
   get fillers(): Readonly<Partial<Record<FillerName, number>>> { return this.#ledger.fillers(); }
 

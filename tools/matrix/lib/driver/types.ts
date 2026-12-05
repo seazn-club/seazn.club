@@ -305,6 +305,11 @@ export interface OrganiserDriver {
    *  the rotation grid and the personal-points leaderboard. A stage of any
    *  other kind is a codeless 422 ("not an americano stage") → RefusedCall. */
   americanoView(stageId: string): Promise<AmericanoViewOut>;
+  /** A mexicano's "Draw next round" door (POST /stages/:id/next-round, usecases/stages/generate.ts drawNextMexicanoRound): it IS Generate with
+   *  one refusal, 409 MEXICANO_ROUND_OPEN while a court of the highest round is not terminal (422 STAGE_NOT_MEXICANO off a mexicano stage).
+   *  There is no round cap: Finish ends a mexicano. Answers as Generate does. A refusal throws RefusedCall. Optional: a driver without it
+   *  cannot draw a mexicano's later rounds, and the mexicano loop says so by name (DriverMisuse). */
+  nextRound?(stageId: string): Promise<GenerateOut>;
   standings(stageId: string, poolId: string | null): Promise<StandingsOut>;
   publicStandings(ref: { orgSlug: string; competitionSlug: string; divisionSlug: string }): Promise<PublicStandingsOut>;
   /** A probe: returns the refusal, never throws on 4xx. */

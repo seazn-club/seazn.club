@@ -952,11 +952,11 @@ export class FakeLadderDriver extends FakeLeagueDriver {
 //  - americano: the first generate (Start's, usecases/schedule/) plans every
 //    round (generateAmericano). A later one plans again over the players of
 //    that moment and inserts only the fixtures whose ext_key is new (:2436).
-//  - mexicano: each generate plans ONE round (pairMexicanoRound, points then
-//    person id, americano.ts:93-95) — unless any fixture of the stage is not
-//    WAIT_UNLESS (:769: a forfeited walkover and a recorded abandon both block,
-//    false premise 14; a fixture a WITHDRAWAL voided - an expunged abandon -
-//    no longer does, `legacyWithdrawal: true` restores the old wait), or `rounds` rounds exist (:770). A person's points: the
+//  - mexicano: open-ended (RB7-M5, generate.ts drawNextMexicanoRound). Start or Generate draws round 1; each later round is ONE round
+//    (pairMexicanoRound, points then person id, americano.ts:93-95) drawn once the highest round is TERMINAL (a forfeited walkover, a
+//    recorded abandon and a finalized game all are). While a court of it is open Generate answers nothing created and the DOOR
+//    (`nextRound`, POST /stages/{id}/next-round) is refused 409 MEXICANO_ROUND_OPEN; a fixture a WITHDRAWAL voided - an expunged abandon -
+//    is settled (`legacyWithdrawal: true` restores the old wait on it). There is no round cap. A person's points: the
 //    folded state's score.home/away of each DECIDED fixture, credited to every
 //    member of that side (:774-783; null → 0, and only generic's fold carries
 //    a score).
@@ -978,8 +978,6 @@ export class FakeLadderDriver extends FakeLeagueDriver {
 //  - The entrant list carries every entrant, the minted pairs included
 //    (entrants.ts listEntrants has no kind filter), each with its `kind`.
 
-/** usecases/stages/ — the mexicano wait: a fixture in any other status blocks the next round. */
-export const WAIT_UNLESS = "decided";
 /** usecases/stages/generators.ts americanoGen — the member read keeps the pair
  *  entrants an earlier round minted out of the players (`e.kind <> 'pair'`), so
  *  from mexicano round 2 they are NOT players (false premise 17, fixed). The
@@ -1115,7 +1113,7 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
     return pts;
   }
   /** One plan, written whole or refused whole (the generate's transaction). */
-  #write(path: string, initial: boolean): number {
+  #write(path: string, initial: boolean, door = false): number {
     const players = this.players();
     if (players.length < 4) throw new RefusedCall("POST", path, engineHttpStatus("STAGE_NOT_READY"), "STAGE_NOT_READY", "americano needs at least 4 individual players with linked persons");
     const courtCount = this.#cfgNumber("courtCount", Math.max(1, Math.floor(players.length / 4)));
@@ -1125,10 +1123,15 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
       planned = generateAmericano(players, { mode: "americano", courtCount, rounds });
     } else {
       const played = this.fixtures.length > 0 ? Math.max(...this.fixtures.map((f) => f.round_no ?? 0)) : 0;
-      // generators.ts americanoGen: `status !== "decided" && !expunged` - a fixture a withdrawal voided is settled.
-      if (this.fixtures.some((f) => f.status !== WAIT_UNLESS && (this.opts.legacyWithdrawal === true || !this.#expunged.has(f.id)))) return 0;
-      if (played >= rounds) return 0;
-      if (!initial && this.opts.stallAfter !== undefined && played >= this.opts.stallAfter) return 0;
+      // generate.ts mexicanoDoorVerdict (RB7-M6): the highest round
+      // waits while a court of it is not terminal - a withdrawal's voided game is settled - quietly for Start and Generate (created 0),
+      // refused by name (409 MEXICANO_ROUND_OPEN) for the door. No round cap: Finish ends a mexicano.
+      const open = this.fixtures.filter((f) => (f.round_no ?? 0) === played && !isTerminal(f.status));
+      const heldShut = !initial && this.opts.stallAfter !== undefined && played >= this.opts.stallAfter;
+      if (played > 0 && (open.length > 0 || heldShut)) {
+        if (door) throw new RefusedCall("POST", path, 409, "MEXICANO_ROUND_OPEN", `round ${played} is still being played`, null, { round: played });
+        return 0;
+      }
       const pts = this.personalPoints();
       planned = [pairMexicanoRound(players.map((p) => ({ playerId: p, points: pts.get(p) ?? 0 })), { courtCount }, played + 1)];
     }
@@ -1178,6 +1181,23 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
       let created: number;
       try {
         created = this.#write(`/api/v1/stages/${stageId}/generate`, false);
+      } catch (e) {
+        if (e instanceof RefusedCall) this.generates.push({ created: null, status: e.status });
+        throw e;
+      }
+      this.generates.push({ created, status: 200 });
+      return { created, existing, fixtures: this.rows() };
+    });
+  }
+  /** The mexicano door (generate.ts drawNextMexicanoRound): Generate with `requireNextRound`. */
+  override nextRound(stageId = "s1"): Promise<GenerateOut> {
+    return settle(() => {
+      this.log("nextRound", stageId);
+      if (this.mode !== "mexicano") throw new RefusedCall("POST", `/api/v1/stages/${stageId}/next-round`, 422, "STAGE_NOT_MEXICANO", "not a mexicano stage");
+      const existing = this.fixtures.length;
+      let created: number;
+      try {
+        created = this.#write(`/api/v1/stages/${stageId}/next-round`, false, true);
       } catch (e) {
         if (e instanceof RefusedCall) this.generates.push({ created: null, status: e.status });
         throw e;

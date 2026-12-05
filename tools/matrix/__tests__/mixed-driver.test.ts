@@ -241,7 +241,7 @@ describe("MixedLedger — setup filler (ruling 47)", () => {
   });
 
   it("FILLER is the plan's list, in its order, and shares no name with an organiser action type", () => {
-    expect([...FILLER]).toEqual(["setMembers", "putLineup", "entrantMembers", "confirmSeedProposal", "recomputeSeedProposal", "challenge", "americanoView", "scheduleFixtureNow"]);
+    expect([...FILLER]).toEqual(["setMembers", "putLineup", "entrantMembers", "confirmSeedProposal", "recomputeSeedProposal", "challenge", "americanoView", "nextRound", "scheduleFixtureNow"]);
     expect(FILLER.filter((f) => (ACTION_TYPES as readonly string[]).includes(f))).toEqual([]);
   });
 

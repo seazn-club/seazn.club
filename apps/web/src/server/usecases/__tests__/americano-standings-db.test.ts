@@ -495,6 +495,7 @@ describe("W7a Task 9: abandonPolicy share on a pair round (G2)", () => {
     // inherits (its league siblings need it) is ignored on a pair round; one set in the stage's OWN rules is refused at save (below).
     expect(PAIR_MINTING_STAGE_KINDS, "the literal in stage-decider-off.ts is the pair-minting kind set").toEqual([PAIR_ROUND_KIND]);
     const shared = { ...GENERIC_CONFIG, abandonPolicy: "share" };
+    // single-sport: the control reads one module's own live-config path (a league sharing the abandon policy); the module is an input, not the claim
     expect((liveStageCfg(shared, { kind: "league", config: {} }, builtinModules.find((m) => m.key === "generic")! as never) as { abandonPolicy?: string }).abandonPolicy, "control: a league keeps sharing").toBe("share");
     const r = await truthRig({ mode: "americano", rounds: 1, config: shared });
     const [c1] = await courts(r, 1);
