@@ -15,7 +15,8 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../index";
 import { CRICKET_DESIGN } from "../cricket/cricket-design";
 import { clockGoalDesign } from "../clock-goal/clock-goal-design";
 import { setDesign } from "../set/set-design";
-import { BREAK_ITEM_KINDS, type OnAirItem, type OverlayFrame, type SportDesign } from "../types";
+import { BREAK_ITEM_KINDS, type OnAirItem, type OutcomeMoment, type OverlayFrame, type SportDesign } from "../types";
+import { matchDrawnMoment } from "@/lib/overlay-match-drawn";
 import { ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf } from "./_frame";
 import { idleOf, sampleFrameFor, sponsorFrameFor } from "./_samples";
 import { OVERLAY_SCENES } from "../../overlay-scenes";
@@ -41,6 +42,9 @@ const GLOBALS = join(dirname(fileURLToPath(import.meta.url)), "../../../../app/g
 const CSS = readFileSync(GLOBALS, "utf8");
 /** globals.css and every design sheet the overlay core loads (`core/design-sheets.ts`): the CSS a page that draws a design gets. */
 const STYLESHEETS = [CSS, designSheetsText()].join("\n");
+
+/** Every outcome producer the union names — a `Record` over the union, so tsc refuses a producer added to it and left off this list. */
+const KNOWN_OUTCOME_MOMENTS: Record<OutcomeMoment, true> = { matchWon: true, matchDrawn: true };
 
 const draw = (d: SportDesign, frame: OverlayFrame): string => renderToStaticMarkup(createElement(d.Component, { frame }));
 
@@ -205,18 +209,38 @@ describe("the design contract", () => {
   });
 
   // G1: the three new declarations exist on every design, in their closed value sets.
-  it("every design declares `clock` (up | down), `breakCards` (an array) and `outcomeMoments` (an array of matchWon); the bug and cricket declare none (C14)", () => {
+  it("every design declares `clock` (up | down), `breakCards` (an array) and `outcomeMoments` (an array of known producers); the bug and cricket declare none (C14)", () => {
     let checked = 0;
     for (const d of DESIGNS) {
       expect(["up", "down"], `${d.id}: clock`).toContain(d.clock);
       expect(Array.isArray(d.breakCards), `${d.id}: breakCards`).toBe(true);
       expect(Array.isArray(d.outcomeMoments), `${d.id}: outcomeMoments`).toBe(true);
-      expect(d.outcomeMoments.filter((m) => m !== "matchWon"), `${d.id}: outcomeMoments names only known producers`).toEqual([]);
+      expect(d.outcomeMoments.filter((m) => !(m in KNOWN_OUTCOME_MOMENTS)), `${d.id}: outcomeMoments names only known producers`).toEqual([]);
       checked++;
     }
     expect(checked).toBe(DESIGNS.length);
     expect(LEGACY_BUG_DESIGN.outcomeMoments).toEqual([]);
     expect(CRICKET_DESIGN.outcomeMoments).toEqual([]);
+  });
+
+  // Group 3 (H1): the DRAW slab (`graphic "matchDrawn"`) is raised by `matchDrawnMoment` for a design that lists it. No registered design
+  // lists it yet (H6-H8 switch them, each with its own drawing), so what every design owes TODAY is that the slab, handed to its
+  // Component on air, renders: no throw, a markup that differs from the idle one, and the headline the producer worded. The moment is
+  // the REAL producer's (a fixture on both ends would prove the fixture).
+  it("every design renders a `matchDrawn` moment on air without throwing — designs counted, markup differs from idle, the headline is drawn", () => {
+    const moment = matchDrawnMoment({ live: { outcome: { kind: "draw" }, decidedSeq: 41, decidedType: "football.period" }, baselineSeq: 0, departed: false, msg: (k) => `<${k}>` })!;
+    expect(moment, "premise: the producer raised the slab").toMatchObject({ kind: "matchDrawn", graphic: "matchDrawn" });
+    let checked = 0;
+    for (const d of DESIGNS) {
+      if (!d.draws.includes("moment")) continue;
+      const idle = draw(d, frameOf());
+      const html = draw(d, frameOf({ onAir: { kind: "moment", moment } }));
+      expect(html, `${d.id} [${d.sports.join(",")}]: a DRAW on air changes what is drawn`).not.toBe(idle);
+      expect(html, `${d.id}: the slab's headline is drawn`).toContain(renderToStaticMarkup(createElement("i", null, moment.headline)).slice(3, -4));
+      checked++;
+    }
+    expect(checked, "every design that draws moments").toBe(DESIGNS.filter((d) => d.draws.includes("moment")).length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("no design emits <a>, <audio>, <video>, <iframe> or an on* navigation", () => {

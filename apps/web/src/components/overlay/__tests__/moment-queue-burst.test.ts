@@ -21,6 +21,7 @@
 import { describe, expect, it } from "vitest";
 import { INITIAL, compressedHoldMs, momentIdOf, momentQueueReducer as reduce } from "../moment-queue";
 import { matchWonMoment } from "@/lib/overlay-match-won";
+import { matchDrawnMoment } from "@/lib/overlay-match-drawn";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_FLOOR_MS, OVERLAY_MOMENT_HOLD_MS, OVERLAY_STALL_MS } from "../moment-timing";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { QueueDrive } from "./_queue-drive";
@@ -430,5 +431,35 @@ describe("a flip-back (H -> A -> H) on a stalled page airs the current winner's 
     read(d, ONE_SIDE, d.now + 1, backlog);
     d.runOut(F, H);
     expect(d.airings.length, "nothing replays").toBe(3);
+  });
+});
+
+// Group 3, H1: DRAW is the decisive card of a level result, drawn exactly as MATCH WON is: never compressed, never skipped (review owner
+// call 3 stands for it). The card is the REAL producer's (`matchDrawnMoment`), so the queue's rule is read off the moment's own graphic.
+describe("DRAW is a decisive card: never compressed and never skipped (H1)", () => {
+  const drawCard = (seq: number): OverlayMoment =>
+    matchDrawnMoment({ live: { outcome: { kind: "draw" }, decidedSeq: seq, decidedType: "football.period" }, baselineSeq: 0, departed: false, msg: (k) => k })!;
+
+  it("DRAW is no score slab: a backlog around it collapses on a stalled page, the card and the latest goal stay, and every kept item airs", () => {
+    const d = new QueueDrive(INITIAL, 0);
+    enqueueAt(d, [slab(1), slab(2), drawCard(3), slab(5)], 0);
+    expect(d.state.queue.map(momentIdOf), "premise: the real producer's id").toContain("3:matchDrawn");
+    d.fire(F, H); // goal 1 holds
+    d.step({ type: "tick", now: d.state.deadline! + OVERLAY_STALL_MS + 1, ...T }); // the page was asleep
+    enqueueAt(d, [slab(6)], d.now + 1);
+    expect(d.state.queue.map(momentIdOf), "the intermediate goals were skipped; DRAW and the latest goal stay").toEqual(["3:matchDrawn", "6:goal"]);
+    d.runOut(F, H);
+    const card = d.airings.find((a) => a.id === "3:matchDrawn")!;
+    expect(card, "DRAW aired").toBeDefined();
+    expect(card.outAt! - card.holdAt!, "in full: its own dwell, uncompressed").toBe(card.face.holdMs);
+  });
+
+  it("DRAW holds in full with goals waiting behind it, and a goal ahead of it counts only goals behind IT (DRAW is no backlog)", () => {
+    const d = new QueueDrive(INITIAL, 0);
+    enqueueAt(d, [slab(1), drawCard(2), slab(3)], 0);
+    d.runOut(F, H);
+    expect(d.airings.map((a) => a.id)).toEqual(["1:goal", "2:matchDrawn", "3:goal"]);
+    expect(d.airings.map((a) => a.outAt! - a.holdAt!), "goal 1 counts only goal 3 behind it (halved); DRAW holds in full").toEqual([H / 2, d.airings[1]!.face.holdMs, H]);
+    expect(d.airings[1]!.face.holdMs).toBe(8_000);
   });
 });
