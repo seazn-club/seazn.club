@@ -230,8 +230,9 @@ export interface SeededStage {
  *  `sourcesToTables` (stage-seeding.ts, the `timing:"setup"` propose/confirm
  *  path this session introduced) went straight to `sourceStandingsTables`,
  *  which reads `standings_snapshots` verbatim. An americano stage's own
- *  snapshot folds over the EPHEMERAL per-round pair entrants (Jul3/08 §3),
- *  so the setup path resolved qualifiers to pair-entrant ids that the next
+ *  snapshot then folded over the EPHEMERAL per-round pair entrants (Jul3/08 §3;
+ *  since W7a T15 I1 it holds the one americano table by individual entrant,
+ *  but it is not the seeding's: it seeds withdrawn players too), so the setup path resolved qualifiers to pair-entrant ids that the next
  *  stage's roster does not contain — a silent wrong draw, the same class of
  *  defect as ruling 10's groups_ko pools-C/D miss, reachable the moment an
  *  organiser puts a `timing:"setup"` stage behind an americano. Two readers

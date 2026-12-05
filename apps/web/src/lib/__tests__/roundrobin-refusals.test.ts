@@ -25,7 +25,7 @@ const PLAN: Record<string, { status: 409 | 422; en: string }> = {
   RR_SUBSTITUTE_PARTNER_REFUSED: { status: 422, en: "A pair can't change partners once play has started. Withdraw the pair and add a new one." },
   RR_ADHOC_ROUND_INVALID: { status: 422, en: "That round doesn't exist yet. Pick an existing round or the next one." },
   RR_RANK_OVERRIDE_POOL: { status: 422, en: "Each rank can be pinned once per pool, and never above the pool's size." },
-  RR_RANK_OVERRIDE_NOT_TABLE: { status: 422, en: "Ranks can only be pinned on a league, group, Swiss or americano table." },
+  RR_RANK_OVERRIDE_NOT_TABLE: { status: 422, en: "Ranks can only be pinned on a league, group or Swiss table." },
   // B4 fix wave (m4): a pin on a pooled stage before its pools are drawn.
   RR_RANK_OVERRIDE_UNDRAWN_POOLS: { status: 422, en: "Draw the pools first: a rank is pinned within its pool." },
   RR_CUT_EXCEEDS_FIELD: { status: 422, en: "{qualified} can't qualify from this field: it can supply at most {max}." },

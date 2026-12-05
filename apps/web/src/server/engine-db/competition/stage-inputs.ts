@@ -390,7 +390,8 @@ export function toTableStage(
   const adjustments = foldedAdjustments(inputs);
   const fields = {
     id: inputs.stage.id,
-    // americano rides the league fold (Jul3/08 §3)
+    // americano's COMPLETION rides the league fold (Jul3/08 §3: every line settled); its table never does - `rankWithStoredLots`
+    // ranks it by the one americano table (W7a T15 I1).
     kind: (inputs.stage.kind === "americano" ? "league" : inputs.stage.kind) as TableStage["kind"],
     entrants: inputs.entrants,
     // B3 ruling 2: no lot while the table's only content is adjustments (`cascadeWhileNothingPlayed`).

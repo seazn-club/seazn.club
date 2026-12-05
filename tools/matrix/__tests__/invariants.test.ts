@@ -1320,8 +1320,8 @@ describe("I10 americano", () => {
   const I4 = spec("I4-nothing-ends-stuck");   // T9-R4: which not-complete shape I4 reds, beside I10's note
   const persons = { A: ["p1"], B: ["p2"], C: ["p3"], D: ["p4"], P12: ["p1", "p2"], P34: ["p3", "p4"], P13: ["p1", "p3"], P24: ["p2", "p4"], P11: ["p1", "p1"] };
   const sidesOf = (fixtures: readonly ObservedFixture[]) => [...new Set(fixtures.flatMap((f) => [f.home, f.away]).filter((e): e is string => e !== null))];
-  /** finalRanks defaults to the sides the fixtures seat — what the product's fold ranks. */
-  const am = (fixtures: ObservedFixture[], finalRanks: string[] | null = sidesOf(fixtures), p: Partial<ObservedStage> = {}) => stage({
+  /** finalRanks defaults to the field's players — what the product's one americano table ranks (W7a T15 I1). */
+  const am = (fixtures: ObservedFixture[], finalRanks: string[] | null = ["A", "B", "C", "D"], p: Partial<ObservedStage> = {}) => stage({
     kind: "americano", field: ["A", "B", "C", "D"], persons, fixtures,
     complete: { status: 200, code: null, completed: true, finalRanks, seedProposal: null }, ...p,
   });
@@ -1332,10 +1332,10 @@ describe("I10 americano", () => {
     expect(evaluateInvariant(I10, run([am([])]))).toMatchObject({ verdict: "fail", checked: 0, evidence: ["stage seq 1: no round seated anyone"] });
     expect(evaluateInvariant(I10, run([am([fx({ roundNo: 1, status: "scheduled" })])]))).toMatchObject({ verdict: "fail", checked: 0 });
   });
-  it("two rounds, each person once per round, everyone plays, every seated pair ranked once — passes; checked counts round items, field persons and seated sides", () => {
+  it("two rounds, each person once per round, everyone plays, every player ranked once — passes; checked counts round items, field persons and ranked players", () => {
     const r = evaluateInvariant(I10, run([am([r1(), r2()])]));
     expect(r.verdict).toBe("pass");
-    // 4 persons × 2 rounds + 4 field persons + 4 seated pair entrants.
+    // 4 persons × 2 rounds + 4 field persons + 4 ranked players.
     expect(r.checked).toBe(4 * 2 + 4 + 4);
   });
   it("a person seated twice in one round fails naming the round and the person — across two seats, and within one seat", () => {
@@ -1361,7 +1361,8 @@ describe("I10 americano", () => {
     const team = { T: ["p1", "p2", "p3"], U: ["p4", "p5", "p6"], X2: ["p2"], Y4: ["p4"] };
     const teams = (fixtures: ObservedFixture[]) => stage({
       kind: "americano", field: ["T", "U"], persons: team, fixtures,
-      complete: { status: 200, code: null, completed: true, finalRanks: sidesOf(fixtures), seedProposal: null },
+      // A team of three is no player of an americano's table (the product refuses it at Generate, Task 9 m1): nothing is ranked.
+      complete: { status: 200, code: null, completed: true, finalRanks: [], seedProposal: null },
     });
     const played = evaluateInvariant(I10, run([teams([fx({ roundNo: 1, home: "X2", away: "Y4", outcome: win("X2") })])]));
     expect(played.verdict).toBe("pass");
@@ -1378,12 +1379,16 @@ describe("I10 americano", () => {
     const { persons: _drop, ...bare } = am([r1()]);
     expect(evaluateInvariant(I10, run([bare]))).toMatchObject({ verdict: "fail", evidence: ["stage seq 1: no persons observed — who sat cannot be read"] });
   });
-  it("finalRanks: each pair entrant the stage seated, exactly once, and nothing it did not seat", () => {
+  it("finalRanks: each player of the field (a one-person entrant), exactly once, and never a pair entrant (W7a T15 I1: one table)", () => {
     const ok = [r1(), r2()];
-    expect(evaluateInvariant(I10, run([am(ok, ["P12", "P34", "P13"])])).evidence).toEqual(["P24 not ranked"]);
-    expect(evaluateInvariant(I10, run([am(ok, ["P12", "P34", "P13", "P24", "P12"])])).evidence).toEqual(["P12 ranked 2×"]);
-    // An individual entrant is not a side the fold ranks.
-    expect(evaluateInvariant(I10, run([am(ok, ["P12", "P34", "P13", "P24", "A"])])).evidence).toEqual(["A ranked but not seated in this stage"]);
+    expect(evaluateInvariant(I10, run([am(ok, ["A", "B", "C"])])).evidence).toEqual(["D not ranked"]);
+    expect(evaluateInvariant(I10, run([am(ok, ["A", "B", "C", "D", "A"])])).evidence).toEqual(["A ranked 2×"]);
+    // The league fold of the minted pairs - the second table the product used to rank - reds by name.
+    expect(evaluateInvariant(I10, run([am(ok, sidesOf(ok))])).evidence).toEqual([
+      "A not ranked", "B not ranked", "C not ranked", "D not ranked",
+      "P12 ranked but not a player of this stage's field", "P34 ranked but not a player of this stage's field",
+      "P13 ranked but not a player of this stage's field", "P24 ranked but not a player of this stage's field",
+    ]);
   });
   it("PF-8 / T9-R2 / T9-R4: the rank items are skipped silently when /complete was never asked, and with a NAMED note when it answered not complete (the unnamed 200, which I4 also reds); the round and person items still judge", () => {
     const never = evaluateInvariant(I10, run([am([r1(), r2()], null, { complete: null })]));
@@ -1402,7 +1407,7 @@ describe("I10 americano", () => {
     const withRanks = evaluateInvariant(I10, run([am([r1(), r2()])]));
     expect(withRanks).toMatchObject({ verdict: "pass", checked: 4 * 2 + 4 + 4 });
     const noRanks = evaluateInvariant(I10, run([am([r1(), r2()], null)]));
-    expect(noRanks).toMatchObject({ verdict: "fail", checked: 4 * 2 + 4 + 1, evidence: ["stage seq 1: completed, but no finalRanks were read — the pair ranking cannot be judged"] });
+    expect(noRanks).toMatchObject({ verdict: "fail", checked: 4 * 2 + 4 + 1, evidence: ["stage seq 1: completed, but no finalRanks were read — the player ranking cannot be judged"] });
     // A completed stage with WRONG ranks is judged item by item.
     expect(evaluateInvariant(I10, run([am([r1(), r2()], ["P12"])])).verdict).toBe("fail");
   });

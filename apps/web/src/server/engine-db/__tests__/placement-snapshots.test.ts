@@ -17,6 +17,8 @@ import { sql } from "@/lib/db";
 import { appendEvent, completeStageIfReady } from "../index";
 import { seedBracket } from "./helpers/seed-bracket";
 import { playBadminton, rowsOf } from "./helpers/w2b-rig";
+import { americanoView } from "@/server/usecases/americano";
+import { fixturesOf, playGeneric, truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -212,15 +214,21 @@ describe.skipIf(!HAS_DB)("L3/#414 pass 2 — placement snapshot per stage kind",
     expect(await snapshotRanks(stageId)).toEqual([a, b]);
   });
 
-  it("americano: still folds through the league adapter (display snapshot shape unchanged)", async () => {
-    const { orgId, divisionId } = await seedDivision();
-    const stageId = await seedStage(divisionId, "americano");
-    const [a, b] = await Promise.all([seedEntrant(divisionId, "A", 1), seedEntrant(divisionId, "B", 2)]);
-    await seedDecidedFixture(orgId, stageId, divisionId, 1, 1, a, b, 2, 1);
-
-    const result = await completeStageIfReady(orgId, stageId);
+  it("americano: writes the ONE americano table over the players' individual entrants, never a league fold of the pairs (W7a T15 I1)", async () => {
+    // Was "still folds through the league adapter (display snapshot shape unchanged)": that pinned the league fold of the per-round PAIR
+    // entrants - a second americano table, ranked by league points, that the public tab, GET /standings and the export served (review I1,
+    // driven 2026-12-05). Built through the real usecases (an americano seats minted pairs; a raw two-individual line is no americano).
+    const r = await truthRig({ mode: "americano", players: 4, rounds: 3 });
+    const lines = await fixturesOf(r.stageId);
+    expect(lines.length, "premise: three rounds of one court").toBe(3);
+    for (const [i, f] of lines.entries()) await playGeneric(r.auth, f.id, 21, 10 + 3 * i);
+    const result = await completeStageIfReady(r.auth.orgId, r.stageId);
     expect(result.completed).toBe(true);
-    expect(await snapshotRanks(stageId)).toEqual([a, b]);
+    const ranked = await snapshotRanks(r.stageId);
+    const entrantOf = new Map(r.persons.map((p, i) => [p, r.ids[i]!]));
+    const panel = (await americanoView(r.auth, r.stageId)).leaderboard.map((row) => entrantOf.get(row.person_id));
+    expect(ranked, "the stored table is the panel's, by individual entrant").toEqual(panel);
+    expect(new Set(ranked), "every player once, no pair").toEqual(new Set(r.ids));
   });
 
   it("knockout: rebuilds the bracket from ext_key + outcome, INCLUDING a thirdPlace playoff", async () => {

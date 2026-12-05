@@ -12,6 +12,8 @@ import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
+import { log } from "@/server/logger";
+import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competition";
 import { standingAbsencesSql } from "./americano-off-script";
 
 export interface AmericanoMatch {
@@ -235,6 +237,53 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
     return { person_id, name, active: s.active, joined_at: s.joined, left_at, left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1 };
   });
   return americanoStandings(persons, fixtures, settings);
+}
+
+/**
+ * Task 15 fix wave (review I1): the americano's STORED table - the one table (`loadAmericanoStandings`) in the shape every stored-table
+ * reader takes (`standings_snapshots`: the public Standings tab, `GET /stages/{id}/standings`, the Standings export, the embed and the
+ * public API), so no surface shows a second table. It replaces the league fold of the per-round PAIR entrants, which ranked pairs by 3/1/0
+ * league points (driven 2026-12-05). Written wherever a table stage's table is written (`rankWithStoredLots`, engine-db/competition/
+ * standings.ts: every result's refold, the generate's, the completion's), so it is never a second computation - only the rows of the one.
+ *
+ * Each row is a player's individual entrant of the division's field (`americanoFieldEntrantSql`): the active one, else the newest (a
+ * withdrawn player keeps her place in the table, as on the panel; the readers mark her by status). `rank` is the place (a shared place is
+ * one rank twice), `points` the ranked total (points + credit), `won`/`drawn`/`lost` the counted matches, and `metrics` the counted points
+ * for and against and their difference (`for`, `against`, `diff`: the generic score sport's own metric keys, so its table prints them;
+ * another sport's metric columns read "—" - its points are 0-0 until app PR B reads them, as on the panel). Nothing counted: every row
+ * `level` (the engine's no-table marker, anti-goal 3), so no reader names a leader. A person with no individual entrant left in the field
+ * cannot be named by a stored row: left out, logged (`americano_table_unmapped`) - the panel still lists her.
+ */
+export async function americanoStoredTable(tx: Tx, stageId: string): Promise<(EngineStandingsRow & { rank: number })[]> {
+  const table = await loadAmericanoStandings(tx, stageId);
+  const entrants = await tx<{ entrant_id: string; person_id: string }[]>`
+    select e.id as entrant_id, em.person_id
+      from entrants e join entrant_members em on em.entrant_id = e.id
+     where e.division_id = (select division_id from stages where id = ${stageId}) and ${americanoFieldEntrantSql(tx, "e")}
+     order by (e.status in ('registered', 'confirmed')) asc, e.created_at asc, e.id asc`;
+  // Ordered least wanted first, so the last write wins: an active entrant over a departed one, then the newest.
+  const entrantOf = new Map(entrants.map((r) => [r.person_id, r.entrant_id]));
+  const level = table.every((row) => row.games === 0);
+  const rows: (EngineStandingsRow & { rank: number })[] = [];
+  for (const row of table) {
+    const entrantId = entrantOf.get(row.person_id);
+    if (entrantId === undefined) {
+      log.warn({ event: "americano_table_unmapped", stageId, personId: row.person_id }, "americano player has no individual entrant to name a stored row");
+      continue;
+    }
+    rows.push({
+      entrantId,
+      played: row.games,
+      won: row.won,
+      drawn: row.drawn,
+      lost: row.games - row.won - row.drawn,
+      points: row.total,
+      metrics: { for: row.points, against: row.points - row.diff, diff: row.diff },
+      rank: row.place,
+      ...(level ? { level: true } : {}),
+    });
+  }
+  return rows;
 }
 
 /** F11: the mexicano draw's input — each of the draw's `players` with the table's `total` from the same rows (fractional credits are legal

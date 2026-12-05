@@ -325,9 +325,24 @@ function inputsBefore(inputs: StageInputs, round: number, ledgerSeq: number | nu
  * refused, never ranked by an order nobody stored.
  */
 export async function rankWithStoredLots(tx: Tx, inputs: StageInputs): Promise<CompletedTableStage> {
+  if (inputs.kind === "americano") return americanoTable(tx, inputs.stage.id);
   const done = await rankWithStoredLotsRaw(tx, inputs);
   if (inputs.kind !== "league" && inputs.kind !== "group") return done;
   return withDepartedRankedLast(done, await stageTableWithdrawals(tx, inputs), inputs);
+}
+
+/** W7a T15 fix wave (review I1): an americano or mexicano is ranked by the ONE americano table (`americanoStoredTable`,
+ *  usecases/americano.ts), never by the league fold of its per-round pair entrants - so the stored table every reader serves, the
+ *  completion's `stage_completed` places and the panel cannot disagree. One table, no pool, no lots (a full tie shares the place, L4).
+ *  Imported at the call: usecases/americano.ts reaches this module back through the scoring seam. */
+async function americanoTable(tx: Tx, stageId: string): Promise<CompletedTableStage> {
+  const { americanoStoredTable } = await import("@/server/usecases/americano");
+  const rows = await americanoStoredTable(tx, stageId);
+  return {
+    events: [{ type: "stage_completed", stageId, finalRanks: rows.map((r) => ({ entrantId: r.entrantId, rank: r.rank })) }],
+    tables: { pools: [{ pool: "", rows }] },
+    newLotsDraws: [],
+  };
 }
 
 /** W5 T8 fix round 1 (C1): the entrants THIS stage's own withdrawal cascade settled — its active `table_withdrawal` rows

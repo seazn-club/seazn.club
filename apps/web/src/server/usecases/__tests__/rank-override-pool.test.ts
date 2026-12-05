@@ -523,9 +523,10 @@ describe.skipIf(!HAS_DB)("X-PO-4 (RB5-P7, ruling 288): a pin on a stage with no 
     const def = rows.map((r) => r.def).join(" ");
     return [...def.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
   }
-  /** Hand-typed from the rulebook: which of the stage kinds rank a table. */
-  const TABLE = ["league", "group", "swiss", "americano"];
-  const NOT_TABLE = ["knockout", "double_elim", "stepladder", "page_playoff", "ladder"];
+  /** Hand-typed from the rulebook: which of the stage kinds rank a table a pin can move. W7a T15 fix wave (review I1): americano is not one -
+   *  its one table orders by total, diff and won, and a full tie SHARES the place (RB7-L4): no pin, no lots. */
+  const TABLE = ["league", "group", "swiss"];
+  const NOT_TABLE = ["knockout", "double_elim", "stepladder", "page_playoff", "ladder", "americano"];
 
   it("X-PO-4 every stage kind is classified, and an override on each non-table kind is refused by name, nothing stored", async () => {
     const kinds = [...new Set(await declaredKinds())];
@@ -548,10 +549,10 @@ describe.skipIf(!HAS_DB)("X-PO-4 (RB5-P7, ruling 288): a pin on a stage with no 
     expect(checked).toBeGreaterThan(0);
   });
 
-  it("X-PO-4 the kinds that take a pin are the fold's own table kinds, and the rulebook's four (a kind added to one is added to both)", () => {
-    expect([...RANK_OVERRIDE_TABLE_KINDS].sort()).toEqual([...TABLE_KINDS].sort());
-    expect([...TABLE_KINDS].sort(), "anti-vacuity: the rulebook's four").toEqual([...TABLE].sort());
-    expect(TABLE_KINDS.size).toBe(4);
+  it("X-PO-4 the kinds that take a pin are the fold's own table kinds less americano, the rulebook's three (a kind added to one is added to both)", () => {
+    expect([...RANK_OVERRIDE_TABLE_KINDS].sort()).toEqual([...TABLE_KINDS].filter((k) => k !== "americano").sort());
+    expect([...RANK_OVERRIDE_TABLE_KINDS].sort(), "anti-vacuity: the rulebook's three").toEqual([...TABLE].sort());
+    expect(TABLE_KINDS.size, "the fold's table kinds still hold americano (its completion is a table's)").toBe(4);
   });
 
   it("X-PO-4 the positive pair: a league and a group stage still take an override", async () => {

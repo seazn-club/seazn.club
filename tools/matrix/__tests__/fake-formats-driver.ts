@@ -966,9 +966,10 @@ export class FakeLadderDriver extends FakeLeagueDriver {
 //    which false premise 17 makes reachable — writes two member rows with the
 //    same key: the entrant_members primary key (V213:9) refuses the insert and
 //    the whole generate is a 500 INTERNAL with nothing written.
-//  - Complete (engine-db/competition.ts:39, :399, :575-583): a table stage
-//    folded as a league — not complete with no fixture or any open one; else
-//    finalRanks = the stage's SIDES (the pair entrants, :360-365) by points.
+//  - Complete (engine-db/competition.ts:39, :399, :575-583): not complete with
+//    no fixture or any open one; else finalRanks = the field's PLAYERS (one-person
+//    entrants, any status) by personal points — the one americano table (W7a T15
+//    I1; before it, the stage's SIDES, the pair entrants, folded as a league).
 //  - Withdraw (withdrawal.ts americano branch, 2026-11-18): the fixtures of the
 //    pair entrants holding the withdrawn individual's person (americanoPairsHolding)
 //    are theirs too; every PENDING one is voided (an expunged abandon) and the
@@ -1248,17 +1249,18 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
   override tableEntrants(): string[] {
     return [...new Set(this.fixtures.flatMap((f) => [f.home_entrant_id, f.away_entrant_id]).filter((x): x is string => x !== null))];
   }
+  /** W7a T15 fix wave (review I1): the completion ranks the ONE americano table - every PLAYER of the field (a division entrant of one
+   *  person, any status: a withdrawn player keeps her place) by her personal points, never the pair entrants the rounds minted
+   *  (engine-db/competition/standings.ts `rankWithStoredLots` -> usecases/americano.ts `americanoStoredTable`). The fake models the
+   *  membership and a points order; the credits and the shared place are the product suites' (americano-one-table.test.ts). */
   #ranked(): string[] {
-    const m = sportModule(this.sport);
-    const pts = new Map(this.tableEntrants().map((id) => [id, 0]));
-    for (const f of this.fixtures) {
-      if (f.outcome === null || f.home_entrant_id === null || f.away_entrant_id === null) continue;
-      const d = declaredPoints(m, this.cfg, { kind: "americano", ...(f.round_no ? { roundNo: f.round_no } : {}) }, f.home_entrant_id, f.away_entrant_id, f.events);
-      if (d === null) continue;
-      pts.set(f.home_entrant_id, pts.get(f.home_entrant_id)! + d.home);
-      pts.set(f.away_entrant_id, pts.get(f.away_entrant_id)! + d.away);
-    }
-    return [...pts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
+    const pts = this.personalPoints();
+    const players = this.entrants.filter((e) => (this.members.get(e.id) ?? []).length === 1);
+    const of = (id: string) => {
+      const person = (this.members.get(id) ?? [])[0]?.person_id;
+      return person === undefined ? 0 : (pts.get(person) ?? 0);
+    };
+    return players.map((e) => e.id).sort((a, b) => of(b) - of(a) || (a < b ? -1 : 1));
   }
   override completeStage(): Promise<CompleteOut> {
     return settle(() => {

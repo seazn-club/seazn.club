@@ -3,8 +3,8 @@ import { log } from "@/server/logger";
 import { EngineError, StageKind } from "@seazn/engine/core";
 import { type BracketStage } from "@seazn/engine/competition";
 
-// americano folds like a table stage (Jul3/08 §3): its pair fixtures feed the
-// standard standings machinery.
+// americano completes like a table stage (Jul3/08 §3: every line settled); its TABLE is the one americano table
+// (`rankWithStoredLots` -> `americanoStoredTable`, W7a T15 I1), never a league fold of its pair fixtures.
 export const TABLE_KINDS = new Set(["league", "group", "swiss", "americano"]);
 
 // L3/#414 pass 2 — the bracket-shaped kinds. TABLE_KINDS (4) ∪ {"ladder"} (1)

@@ -73,6 +73,8 @@ export interface StandingsRow {
   total: number;
   diff: number;
   won: number;
+  /** T15 fix wave (I1): counted matches with no winner (a level result, T3) - neither won nor lost. The stored table's D column. */
+  drawn: number;
   /** Counted matches. */
   games: number;
   /** Rounds sat — the Byes column (B8, F13: byes only). */
@@ -166,6 +168,7 @@ interface Tally {
   points: number;
   conceded: number;
   won: number;
+  drawn: number;
   games: number;
   byes: number;
   credits: number;
@@ -180,7 +183,7 @@ export function americanoStandings(
   const tally = new Map<string, Tally>();
   for (const person of persons) {
     if (tally.has(person.person_id)) throw new Error(`americanoStandings: person ${person.person_id} is on the roster twice`);
-    tally.set(person.person_id, { person, points: 0, conceded: 0, won: 0, games: 0, byes: 0, credits: 0 });
+    tally.set(person.person_id, { person, points: 0, conceded: 0, won: 0, drawn: 0, games: 0, byes: 0, credits: 0 });
   }
   const of = (f: StandingsFixture, p: string): Tally => {
     const t = tally.get(p);
@@ -218,6 +221,7 @@ export function americanoStandings(
           t.games += 1;
           // m2: the decided result's winner wins — a null winner is a level result, neither a win nor a loss (T3).
           if (f.winner !== null && side === f[f.winner]) t.won += 1;
+          if (f.winner === null) t.drawn += 1;
         }
       }
     } else if (reading.kind === "credit") {
@@ -270,6 +274,7 @@ export function americanoStandings(
       total: totalTenths / 10,
       diff: t.points - t.conceded, // L2: a credit adds 0
       won: t.won,
+      drawn: t.drawn,
       games: t.games,
       byes: t.byes,
       credits: t.credits,

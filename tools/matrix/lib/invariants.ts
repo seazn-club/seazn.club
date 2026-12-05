@@ -514,9 +514,12 @@ const I9: InvariantSpec = {
 
 /** W1-driving Task 9. Each americano round seats a person at most once (a
  *  seat holding them twice counts two); every field entrant plays; and a
- *  completed stage ranks its SIDES — the pair entrants the product minted,
- *  folded as a league (engine-db/competition.ts:360-365, :399; Task 8 Step
- *  0) — exactly once each. PF-8: "never played" is seated in 0 fixtures of
+ *  completed stage ranks its PLAYERS — every field entrant of one person, any
+ *  status — exactly once each, and nothing else: the one americano table (W7a
+ *  T15 fix wave, review I1: engine-db/competition/standings.ts
+ *  `rankWithStoredLots` -> usecases/americano.ts `americanoStoredTable`). Before
+ *  it the product ranked its SIDES, the pair entrants it minted, folded as a
+ *  league — a second table; a pair entrant ranked now reds by name. PF-8: "never played" is seated in 0 fixtures of
  *  any status, and the rank items are skipped while the stage was never
  *  asked to complete (T9-R2), or with a named note when it answered not
  *  complete (T9-R4); a completed stage that read no finalRanks reds by name,
@@ -526,7 +529,7 @@ const I9: InvariantSpec = {
  *  (false premise 10; Task 8's W7 note). */
 const I10: InvariantSpec = {
   id: "I10-americano-seats-each-person-once",
-  description: "each americano round seats every person at most once, every field entrant plays, and a completed stage ranks each pair entrant it seated exactly once",
+  description: "each americano round seats every person at most once, every field entrant plays, and a completed stage ranks each player of the field exactly once (never a pair entrant)",
   stageKinds: ["americano"],
   abstainOn: ["cut_short"],
   abstainOnStageConfig: [],
@@ -573,9 +576,9 @@ const I10: InvariantSpec = {
         notes.push(`skipped the rank items of stage seq ${s.seq} (/complete answered ${s.complete.status} ${s.complete.code ?? "(no code)"}): stage not complete — no ranks to judge`);
         continue;
       }
-      if (s.complete.finalRanks === null) { checked++; fails.push(`stage seq ${s.seq}: completed, but no finalRanks were read — the pair ranking cannot be judged`); continue; }
-      const sides = [...new Set(seated.flatMap((f) => [f.home, f.away]).filter((e): e is string => e !== null))];
-      checked += rankItems(s.complete.finalRanks, sides, new Set(), "not seated in this stage", fails);
+      if (s.complete.finalRanks === null) { checked++; fails.push(`stage seq ${s.seq}: completed, but no finalRanks were read — the player ranking cannot be judged`); continue; }
+      const players = s.field.filter((e) => (persons[e] ?? []).length === 1);
+      checked += rankItems(s.complete.finalRanks, players, new Set(), "not a player of this stage's field", fails);
     }
     return result(fails, checked, notes);
   },

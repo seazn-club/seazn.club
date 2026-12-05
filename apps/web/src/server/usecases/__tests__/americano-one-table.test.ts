@@ -1,0 +1,169 @@
+// W7a app PR A Task 15 fix wave (review I1): ONE americano/mexicano table on every surface. The stored table of an americano stage
+// (`standings_snapshots`) is written from the one standings function (`loadAmericanoStandings` -> `americanoStandings`), mapped onto the
+// players' individual entrants - never the league fold of the per-round PAIR entrants it used to be. Every reader of the stored table
+// reads it: the public Standings tab (`public_standings_v`), `GET /stages/{id}/standings` (`getStandings`), the Standings export
+// (`buildDivisionDocModel`), the embed and the public API. Driven before the fix (2026-12-05, a 5-player americano, env w7a): the panel
+// ranked Pad 4, Pad 2, Pad 5, Pad 3, Pad 1 by total; the stored table, the view, GET /standings and the export all listed EIGHT pair
+// entrants ("Pad 1 / Pad 4" first on 4 league points). The news recap never reads an americano table (org-posts' own TABLE_KINDS is
+// league/group/swiss), so it is no reader here.
+//
+// EXPECTED VALUES: the all-level case is worked by hand from the rulebook (L1, L4, L4a, B5): five players on one court, every match 20-20,
+// each player sits one of the five rounds and plays four - points 80, credit 1 x 80/4 = 20, total 100, diff 0, won 0, so every player
+// shares place 1. The divergent case asserts PARITY with the panel's table (whose values the Task 8/9 suites work by hand) and that the
+// stored table differs from the league fold of the pairs it replaced.
+import { afterAll, describe, expect, it } from "vitest";
+import { sql } from "@/lib/db";
+import { americanoView } from "../americano";
+import { buildDivisionDocModel } from "../exports";
+import { completeStage, generateStageFixtures, getStandings } from "../stages";
+import { fixturesOf, playGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+afterAll(async () => {
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const c = g._sql;
+  g._sql = undefined;
+  await c?.end();
+});
+
+interface Stored {
+  entrantId: string;
+  rank?: number;
+  points: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  level?: boolean;
+  metrics: Record<string, number>;
+}
+
+/** The stored table's rows, in stored order. */
+async function storedRows(stageId: string): Promise<Stored[]> {
+  const snaps = await sql<{ pool_id: string | null; rows: Stored[] }[]>`select pool_id, rows from standings_snapshots where stage_id = ${stageId}`;
+  expect(snaps.map((s) => s.pool_id), "one stored table, no pool").toEqual([null]);
+  return snaps[0]!.rows;
+}
+
+/** entrant id -> { kind, person (its one member), display name }. */
+async function entrantsOf(divisionId: string) {
+  const rows = await sql<{ id: string; kind: string; display_name: string; persons: string[] }[]>`
+    select e.id, e.kind, e.display_name, array(select em.person_id from entrant_members em where em.entrant_id = e.id) as persons
+      from entrants e where e.division_id = ${divisionId}`;
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+/** The panel's table as [person, place, total, won, games, diff]. */
+async function panel(r: TruthRig) {
+  return (await americanoView(r.auth, r.stageId)).leaderboard;
+}
+
+/** Stored rows as the panel's tuple, through each row's entrant's one member. Refuses a pair or a team. */
+async function asPanel(r: TruthRig, rows: readonly Stored[]) {
+  const ents = await entrantsOf(r.divisionId);
+  return rows.map((row) => {
+    const e = ents.get(row.entrantId);
+    expect(e, `row ${row.entrantId} names an entrant of the division`).toBeDefined();
+    expect([e!.kind, e!.persons.length], `row ${row.entrantId} is one player`).toEqual(["individual", 1]);
+    return [e!.persons[0], row.rank, row.points, row.won, row.played, row.metrics.diff];
+  });
+}
+
+async function playAll(r: TruthRig, scores: readonly (readonly [number, number])[]): Promise<number> {
+  const fx = await fixturesOf(r.stageId);
+  let i = 0;
+  for (const f of fx) {
+    const [h, a] = scores[i++ % scores.length]!;
+    await playGeneric(r.auth, f.id, h, a);
+  }
+  return fx.length;
+}
+
+describe("W7a T15 I1: one americano table on every surface", () => {
+  it.skipIf(!HAS_DB)("RB7-L1 a completed americano's stored table is the panel's table: individual players, place, total (every reader)", async () => {
+    // differential: before the fix the stored table held 8 pair entrants ranked by league points.
+    const r = await truthRig({ mode: "americano", players: 5, rounds: 5 });
+    await sql`update competitions set visibility = 'public' where id = ${r.competitionId}`;
+    expect(await playAll(r, [[24, 18], [10, 30], [21, 20], [5, 27], [16, 16]]), "premise: five courts played").toBe(5);
+    const done = await completeStage(r.auth, r.stageId);
+    expect(done.completed, JSON.stringify(done)).toBe(true);
+
+    const table = await panel(r);
+    expect(table.length, "premise: five players on the panel").toBe(5);
+    expect(table.some((x) => x.credit > 0), "premise: a bye credit is in the totals").toBe(true);
+    const expected = table.map((x) => [x.person_id, x.place, x.total, x.won, x.games, x.diff]);
+
+    const stored = await storedRows(r.stageId);
+    expect(await asPanel(r, stored), "the stored table").toEqual(expected);
+    const pub = await sql<{ rows: Stored[] }[]>`select rows from public_standings_v where division_id = ${r.divisionId}`;
+    expect(pub.length, "the public view serves one table").toBe(1);
+    expect(await asPanel(r, pub[0]!.rows), "the public Standings tab's read").toEqual(expected);
+    const api = await getStandings(r.auth, r.stageId);
+    expect(await asPanel(r, api.rows as Stored[]), "GET /stages/{id}/standings").toEqual(expected);
+
+    // The export prints the stored table: its rows in the panel's order, each named by the player's entrant.
+    const ents = await entrantsOf(r.divisionId);
+    const nameOf = new Map([...ents.values()].filter((e) => e.kind === "individual").map((e) => [e.persons[0]!, e.display_name]));
+    const doc = await buildDivisionDocModel(r.auth, r.divisionId, "standings", { printedAt: "2026-12-05T09:00:00.000Z" });
+    const printed = doc.sections.flatMap((s) => s.table?.rows ?? []).map((row) => [row[0], row[1]]);
+    expect(printed, "the Standings export").toEqual(table.map((x) => [x.place, nameOf.get(x.person_id)]));
+
+    // The completion event names the players in the same places.
+    const [ev] = await sql<{ payload: { places: { entrantId: string; rank: number }[] } }[]>`
+      select payload from division_events where division_id = ${r.divisionId} and type = 'stage_completed' order by seq desc limit 1`;
+    expect(ev, "premise: the completion is on the ledger").toBeDefined();
+    expect(ev!.payload.places.map((p) => [ents.get(p.entrantId)?.persons[0], p.rank]), "stage_completed places").toEqual(table.map((x) => [x.person_id, x.place]));
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-L4 every match level: the stored table shares place 1 among all five, each at a total of 100 (hand-worked)", async () => {
+    // By hand, per player seated on g of the five courts (read from the stored rows): points 20g, sit-outs 5 - g, credit (5 - g) x 20g/g
+    // = 100 - 20g, so total 100, diff 0, no win, g level results - one shared place for all five, whoever the draw benched.
+    const r = await truthRig({ mode: "americano", players: 5, rounds: 5 });
+    expect(await playAll(r, [[20, 20]]), "premise: five courts").toBe(5);
+    expect((await completeStage(r.auth, r.stageId)).completed).toBe(true);
+    const seats = new Map<string, number>();
+    for (const f of await fixturesOf(r.stageId)) for (const p of f.people) seats.set(p, (seats.get(p) ?? 0) + 1);
+    expect([...seats.values()].reduce((a, b) => a + b, 0), "premise: twenty seats").toBe(20);
+    const stored = await storedRows(r.stageId);
+    expect(stored.length, "five players, no pair").toBe(5);
+    const ents = await entrantsOf(r.divisionId);
+    expect(new Set(stored.map((x) => ents.get(x.entrantId)!.persons[0])), "each player once").toEqual(new Set(r.persons));
+    for (const row of stored) {
+      const g = seats.get(ents.get(row.entrantId)!.persons[0]!) ?? 0;
+      expect([row.rank, row.points, row.played, row.won, row.drawn, row.lost, row.metrics.for, row.metrics.diff, row.level ?? false], row.entrantId).toEqual([
+        1, 100, g, 0, g, 0, 20 * g, 0, false,
+      ]);
+    }
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-L1 a mexicano finished after three rounds: the stored table is the panel's table", async () => {
+    const r = await truthRig({ mode: "mexicano", players: 5, rounds: 3 });
+    const scores: [number, number][] = [[24, 10], [12, 21], [18, 18]];
+    for (let round = 1; round <= 3; round++) {
+      const court = (await fixturesOf(r.stageId)).filter((f) => f.round_no === round);
+      expect(court.length, `premise: round ${round} holds one court`).toBe(1);
+      await playGeneric(r.auth, court[0]!.id, scores[round - 1]![0], scores[round - 1]![1]);
+      if (round < 3) expect((await generateStageFixtures(r.auth, r.stageId)).created, `round ${round + 1} drawn`).toBe(1);
+    }
+    expect((await completeStage(r.auth, r.stageId)).completed).toBe(true);
+    const table = await panel(r);
+    expect(table.some((x) => x.credit > 0), "premise: a bye credit is in the totals").toBe(true);
+    expect(await asPanel(r, await storedRows(r.stageId))).toEqual(table.map((x) => [x.person_id, x.place, x.total, x.won, x.games, x.diff]));
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-E11 nothing counted yet: the stored table lists every player, level, no place first", async () => {
+    // Empty case: drawn, nothing played. A level table is no table to the export and the recap (`isLevelTable`).
+    const r = await truthRig({ mode: "americano", players: 5, rounds: 5 });
+    const api = await getStandings(r.auth, r.stageId);
+    const rows = api.rows as Stored[];
+    expect(rows.length, "every player is on the table").toBe(5);
+    const ents = await entrantsOf(r.divisionId);
+    for (const row of rows) {
+      expect([ents.get(row.entrantId)?.kind, row.level, row.played, row.points], row.entrantId).toEqual(["individual", true, 0, 0]);
+    }
+    await expect(buildDivisionDocModel(r.auth, r.divisionId, "standings", { printedAt: "2026-12-05T09:00:00.000Z" })).rejects.toMatchObject({
+      code: "STANDINGS_NOT_AVAILABLE",
+    });
+  }, 120_000);
+});

@@ -20,7 +20,9 @@ import { attempt, finishRun, poolsOf } from "./w5a-table.ts";
 
 export const RANK_OVERRIDE_POOL_CODE = "RR_RANK_OVERRIDE_POOL";
 export const RANK_OVERRIDE_NOT_TABLE_CODE = "RR_RANK_OVERRIDE_NOT_TABLE";
-const TABLE_KINDS: ReadonlySet<string> = new Set(["league", "group", "swiss", "americano"]);
+// The kinds a pin is taken on (lib/rank-override.ts RANK_OVERRIDE_TABLE_KINDS). W7a T15 fix wave (I1): americano is not one - its one table
+// shares a tied place and takes no pin, so it is refused RR_RANK_OVERRIDE_NOT_TABLE like a bracket.
+const TABLE_KINDS: ReadonlySet<string> = new Set(["league", "group", "swiss"]);
 
 const byRank = (rows: StandingsOut["rows"]): StandingsOut["rows"] => [...rows].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
 

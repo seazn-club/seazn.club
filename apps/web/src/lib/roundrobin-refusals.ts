@@ -127,7 +127,7 @@ export const ROUND_ROBIN_REFUSALS: Record<RoundRobinRefusalCode, RoundRobinRefus
   },
   RR_RANK_OVERRIDE_NOT_TABLE: {
     status: 422,
-    en: "Ranks can only be pinned on a league, group, Swiss or americano table.",
+    en: "Ranks can only be pinned on a league, group or Swiss table.",
     key: "roundrobin.refusal.RR_RANK_OVERRIDE_NOT_TABLE",
   },
   RR_RANK_OVERRIDE_UNDRAWN_POOLS: {

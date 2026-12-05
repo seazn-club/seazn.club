@@ -8,9 +8,11 @@
 //
 // Client-safe and strip-types-safe: no imports.
 
-/** The stage kinds whose standings are a TABLE a rank can be pinned in: the fold's own declaration of table kinds
- *  (`engine-db/competition.ts` TABLE_KINDS - americano rides the league fold). Every other kind (a bracket, a ladder) has no table. */
-export const RANK_OVERRIDE_TABLE_KINDS: ReadonlySet<string> = new Set(["league", "group", "swiss", "americano"]);
+/** The stage kinds whose standings are a TABLE a rank can be pinned in: the fold's table kinds (`engine-db/competition/kinds.ts`
+ *  TABLE_KINDS) less americano. Every other kind (a bracket, a ladder) has no table. W7a T15 fix wave (review I1): an americano or
+ *  mexicano is ranked by the ONE americano table (`americanoStoredTable`), whose order is total, diff, won and a full tie SHARES the
+ *  place (L4) - no pin, no lots. Its table rides no league fold any more, so a pin would be stored and read by nothing: refused by name. */
+export const RANK_OVERRIDE_TABLE_KINDS: ReadonlySet<string> = new Set(["league", "group", "swiss"]);
 
 /** RB5-P7: does a stage of this kind report an organiser's rank pins (the public `has_rank_overrides`)? Only a table does. A placement
  *  game on a bracket also writes `config.rank_overrides`, which nothing there reads. */

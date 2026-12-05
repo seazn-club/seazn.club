@@ -490,10 +490,12 @@ export type SealedSetupCounts = Pick<StageRosterDrift["attachments"], "streams" 
 // about americano, and the error propagated out of here into F6's organiser
 // copy before review caught it. What is actually true:
 //
-//   - americano IS in engine-db/competition.ts's TABLE_KINDS, so its own
-//     completion snapshot folds REAL points via completeTableStage — but over
-//     the EPHEMERAL per-round PAIR entrants (Jul3/08 §3). That is precisely why
-//     the progression path never reads that snapshot: americanoPlacementTables
+//   - americano IS in engine-db/competition.ts's TABLE_KINDS, so it completes
+//     like a table; its completion snapshot used to fold REAL points over the
+//     EPHEMERAL per-round PAIR entrants (Jul3/08 §3) and, since W7a T15 I1, holds
+//     the one americano table by individual entrant (`americanoStoredTable`,
+//     withdrawn players kept in place). Either way the progression path never
+//     reads that snapshot: americanoPlacementTables
 //     (below) reads the one americano table (loadAmericanoStandings), maps it onto the division's
 //     individual entrants, and returns `placementTable(ordered)`. Both the
 //     on_complete and the setup path go through it. So americano does reach a
