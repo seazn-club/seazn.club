@@ -60,7 +60,9 @@ async function inspectPicture(img: Element, publicRoot: string): Promise<{ width
   // PICTURE_SRC admits no `.` but the extension's and no `/` past the section, so the path cannot
   // leave publicRoot; there is no second containment check (it could never fire, so nothing tests it).
   const file = resolve(publicRoot, `.${src}`);
-  const info = await stat(file).catch(() => null);
+  // The path is validated against PICTURE_SRC above and read at render time from public/; tracing the
+  // whole project for it would bloat the server bundle, so opt this one call out.
+  const info = await stat(/*turbopackIgnore: true*/ file).catch(() => null);
   if (!info || !info.isFile()) fail(src, `file not found (expected public${src})`);
   if (info.size > HELP_PICTURE_MAX_BYTES) {
     fail(src, `${Math.ceil(info.size / 1024)} KB is over the ${HELP_PICTURE_MAX_BYTES / 1024} KB budget`);
