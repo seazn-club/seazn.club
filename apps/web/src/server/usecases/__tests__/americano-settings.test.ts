@@ -373,10 +373,30 @@ describe("RB7-B4 the lock and a first start serialise", () => {
     await expect(parked.p).rejects.toMatchObject({ status: 409, code: "AMERICANO_SETTINGS_LOCKED" });
     expect(await configOf(r.stageId), "config unchanged").toEqual(before);
 
-    // BEFORE: a PATCH that commits first is the setting round 1 plays; the start is not refused by it, and the next PATCH is locked.
+    // BEFORE, as a real race: the PATCH in flight on one connection (it holds `division-config:` exclusive and is parked on its UPDATE, behind a
+    // row lock a holder keeps on the stage), the first start launched on another. The start must WAIT for the PATCH to commit and then play the
+    // setting that landed - never read the old one; the next PATCH is then locked. (The order is made by the locks, not by sequencing the calls.)
     const b = await rigOf(SPORTS[0]!);
-    expect((await patchAmericanoStage(b.auth, b.stageId, { byeCredit: "none" })).settings.byeCredit).toBe("none");
-    await startRoundOne(b);
+    const [bf1] = (await fixturesOf(b.stageId)).filter((f) => f.round_no === 1);
+    let patchPid!: number;
+    let start!: Promise<unknown>;
+    let startParked = false;
+    let patch!: Promise<{ settings: { byeCredit: string } }>;
+    await withTenant(b.auth.orgId, async (holder) => {
+      const [h] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      await holder`select 1 from stages where id = ${b.stageId} for no key update`;
+      patch = patchAmericanoStage(b.auth, b.stageId, { byeCredit: "none" });
+      await until("the PATCH parks on its UPDATE behind the holder, holding the division-config lock", async () => (await waitersOn(h!.pid)).length === 1);
+      [patchPid] = await waitersOn(h!.pid) as [number];
+      start = scoreEvent(b.auth, bf1!.id, { expected_seq: 0, type: "core.start", payload: {} });
+      let startSettled = false;
+      start.then(() => (startSettled = true), () => (startSettled = true));
+      await until("the start parks behind the PATCH in flight", async () => startSettled || (await waitersOn(patchPid)).length === 1);
+      startParked = !startSettled;
+    });
+    expect(startParked, "the first start waited for the PATCH in flight (division-config shared vs exclusive)").toBe(true);
+    expect((await patch).settings.byeCredit).toBe("none");
+    await start;
     expect((await configOf(b.stageId)).byeCredit, "the start played the setting that landed before it").toBe("none");
     expect((await refusal(patchAmericanoStage(b.auth, b.stageId, { byeCredit: "average" }))).code).toBe("AMERICANO_SETTINGS_LOCKED");
   });

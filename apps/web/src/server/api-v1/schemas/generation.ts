@@ -150,7 +150,9 @@ export const PatchAmericanoStage = z
     matchLength: z.enum(["game_out", "timed"]).optional(),
     roundMinutes: z.number().int().min(5).max(120).optional(),
   })
-  .strict();
+  .strict()
+  // Documentation only (a `.refine` would change the arm's parse, pre-flight F16(b)): the contract says at least one key, as the dispatcher enforces.
+  .meta({ minProperties: 1 });
 export type PatchAmericanoStage = z.infer<typeof PatchAmericanoStage>;
 
 /** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }`, a knockout stage's `{ thirdPlace }`, a double elimination's

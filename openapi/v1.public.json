@@ -28795,7 +28795,8 @@
                         "maximum": 120
                       }
                     },
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "minProperties": 1
                   }
                 ]
               },
