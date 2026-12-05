@@ -703,7 +703,9 @@ export async function reverseMerge(
     await restoreSlots(tx, "player_profiles", ids, rowsOf("player_profiles"), "sport_key");
     await restoreSlots(tx, "team_members", ids, rowsOf("team_members"), "team_id");
     await restoreSlots(tx, "fixture_availability", ids, rowsOf("fixture_availability"), "fixture_id");
-    await restoreSlots(tx, "fixture_absences", ids, rowsOf("fixture_absences"), "fixture_id");
+    // An absence rides a fixture and the forfeit event that recorded it (both CASCADE away with a deleted stage): the snapshot's rows for a
+    // match or an event that no longer exists are not put back - they would break the foreign keys and refuse an undo that has no expiry.
+    await restoreSlots(tx, "fixture_absences", ids, await absencesStillPlaced(tx, rowsOf("fixture_absences")), "fixture_id");
     await restoreSlots(tx, "suspensions", ids, rowsOf("suspensions"), "id");
     // lineups is the one two-column slot: (fixture_id, entrant_id). The keys are
     // compared as one concatenated text value rather than a row constructor —
@@ -861,6 +863,17 @@ async function restoreSlots(
     delete from ${tx(table)}
      where person_id in ${tx(ids)} and ${tx(keyCol)} in ${tx(keys)}`;
   await reinsertSnapshot(tx, table, rows);
+}
+
+/** The snapshot's `fixture_absences` rows whose fixture still stands and whose forfeit event is still on that fixture. */
+async function absencesStillPlaced(tx: Tx, rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+  if (rows.length === 0) return rows;
+  const live = await tx<{ fixture_id: string; event_id: string }[]>`
+    select e.fixture_id, e.id as event_id
+      from score_events e join fixtures f on f.id = e.fixture_id
+     where e.id in ${tx([...new Set(rows.map((r) => r.forfeit_event_id as string))])}`;
+  const stands = new Set(live.map((l) => `${l.fixture_id}:${l.event_id}`));
+  return rows.filter((r) => stands.has(`${r.fixture_id as string}:${r.forfeit_event_id as string}`));
 }
 
 /** Snapshot rows go back through `jsonb_populate_recordset`, which rebuilds them

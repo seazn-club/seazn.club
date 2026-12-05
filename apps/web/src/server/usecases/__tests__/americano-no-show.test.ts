@@ -489,6 +489,24 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
     expect(await counted(r, fx.id)).toEqual([home[0]!, home[1]!, away[0]!].sort());
   });
 
+  it.skipIf(!HAS_DB)("RB7-O13 an undo of a merge after the stage was deleted is not refused: the absences of a vanished match are not put back (fix wave item 11)", async () => {
+    // The snapshot holds the absence rows the merge moved; the stage delete cascaded the fixture and the forfeit event away. Re-inserting
+    // them broke the foreign keys and refused the whole undo, which Art. 16 says has no expiry.
+    const r = await truthRig({ rounds: 1 });
+    const { fx, away } = await firstMatch(r);
+    await recordAmericanoNoShow(r.auth, fx.id, [away[0]!]);
+    const [fresh] = await sql<{ id: string }[]>`
+      insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, 'Survivor', ${sql.json({})}) returning id`;
+    const moved = await mergePersons(r.auth, fresh!.id, away[0]!, { confirmedBy: r.auth.userId! });
+    expect(await absencesOf(fx.id), "premise: the merge moved the absence").toEqual([fresh!.id]);
+    await deleteStage(r.auth, r.stageId);
+    expect(await absencesOf(fx.id), "premise: the absence went with its match").toEqual([]);
+    await reverseMerge(r.auth, moved.merge_id, { confirmedBy: r.auth.userId! });
+    const [{ merged_into }] = await sql<{ merged_into: string | null }[]>`select merged_into from persons where id = ${away[0]!}`;
+    expect(merged_into, "the undo landed: the absorbed person is a person again").toBeNull();
+    expect(await absencesOf(fx.id), "nothing was put back for a match that no longer exists").toEqual([]);
+  });
+
   it.skipIf(!HAS_DB)("RB7-O13 deleting the stage removes its absences", async () => {
     const r = await truthRig({ rounds: 1 });
     const { fx, home } = await firstMatch(r);
