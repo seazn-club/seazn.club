@@ -735,6 +735,14 @@ describe("the pair formats on the timetable (W7a T12)", () => {
     const indiv = PAIR_SPORTS.filter((s) => !isRefused(s)).length;
     const team = PAIR_SPORTS.length - indiv;
     expect(OFFERED_PAIR_SPORTS.length, "the derived offered set is non-empty").toBeGreaterThan(0);
+    // Independent of the rule that derived the set (fix wave): the sports whose engine entrant model declares individual players, minus chess
+    // (the owner's individual-only ruling). A sport the rule wrongly refuses (or offers) moves this and goes red, instead of dropping out of the sweep.
+    const individualSports = (builtinModules as readonly AnySportModule[])
+      .filter((m) => m.key !== CHESS_SPORT_KEY && effectiveEntrantModel(m.entrantModel ?? null, null).kinds.includes("individual"))
+      .map((m) => m.key)
+      .sort();
+    expect(individualSports.length, "premise: the engine declares individual-player sports").toBeGreaterThan(0);
+    expect(OFFERED_PAIR_SPORTS.map((x) => x.key).sort(), "every individual-player sport but chess is offered, and no other").toEqual(individualSports);
     expect(OFFERED_PAIR_SPORTS.map((x) => x.key), "the offered set includes generic").toContain("generic");
     expect(OFFERED_PAIR_SPORTS.map((x) => x.key), "no refused sport is offered").not.toContain(CHESS_SPORT_KEY);
     expect(tally.reruns, "re-places checked = offered sports x fields that draw").toBe(indiv * FIELDS.filter((n) => n >= 4).length);
