@@ -270,11 +270,11 @@ describe("MatchRow - who is offered a no-show (RB7-O13: not yet played out, and 
 
   it("offered for scheduled, in_play and forfeited, and only to an editor; never for a settled court (counted)", () => {
     let checked = 0;
-    for (const [status, offered] of [["scheduled", true], ["in_play", true], ["forfeited", true], ["decided", false], ["finalized", false], ["void", false]] as const) {
+    for (const [status, offered] of [["scheduled", true], ["in_play", true], ["forfeited", true], ["decided", false], ["finalized", false], ["abandoned", false], ["cancelled", false]] as const) {
       expect(hasControl(status, true), `${status} as an editor`).toBe(offered);
       expect(hasControl(status, false), `${status} as a viewer`).toBe(false);
       checked += 2;
     }
-    expect(checked).toBe(12);
+    expect(checked).toBe(14);
   });
 });

@@ -120,6 +120,24 @@ describe("the abandon select names the option it will not take, with the engine'
   });
 });
 
+describe("the editor hands the stage's KIND to the abandon options (RB7-G2: an americano or mexicano round is credited to four, never shared)", () => {
+  it("an americano stage renders share disabled with the pair-round reason; a league stage, same cfg, offers it", () => {
+    const cfg = { allowDraws: true }; // draws on: the schema alone would offer share, so only the stage's kind can refuse it
+    const reason = (enUi as Record<string, string>)["rules.err.pairRoundShare"]!;
+    expect(reason, "premise: the reason has a sentence").toBeTruthy();
+    const pair = render("generic", "americano" as StageKind, {}, cfg);
+    expect(pair, "the abandon field is on an americano stage").toContain('data-testid="stage-rule-field-abandonPolicy"');
+    expect(pair).toMatch(/<option value="share" disabled=""/);
+    expect(pair).toContain('data-testid="stage-abandon-unavailable-share"');
+    expect(pair).toContain(reason);
+    const league = render("generic", "league", {}, cfg);
+    expect(league).toMatch(/<option value="share"/);
+    expect(league).not.toMatch(/<option value="share" disabled=""/);
+    expect(league).not.toContain("stage-abandon-unavailable-share");
+    expect(league).not.toContain(reason);
+  });
+});
+
 describe("the abandon field follows the engine's declarations (carries 'share only on draw kinds' and the carrom flip)", () => {
   it("generic offers the abandon field on a league and not on a knockout (abandonPolicy appliesTo the table kinds)", () => {
     let withField = 0;
