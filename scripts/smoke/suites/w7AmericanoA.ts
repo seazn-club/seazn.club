@@ -64,18 +64,25 @@ export async function w7AmericanoASuite(): Promise<void> {
     )?.id;
   }
   const americano = { seq: 1, kind: "americano", name: "Americano", config: { mode: "americano", courtCount: 2, rounds: 3 } };
+  /** T15 fix wave (review m8): a list read a check stands on. `rows` is set only when the GET answered 200 - a failed read is never
+   *  "nothing written" (it used to fold to `[]` and pass). */
+  async function listed<T>(path: string): Promise<{ status: number; rows: T[] | undefined }> {
+    const res = await v1(owner, path);
+    const rows = res.status === 200 ? v1data<T[] | undefined>(res) : undefined;
+    return { status: res.status, rows: Array.isArray(rows) ? rows : undefined };
+  }
 
   // T3 / RB7-R1: a team-only sport, read off the engine's registry (never typed here).
   {
     const team = builtinModules.find((m) => m.key !== CHESS_SPORT_KEY && !effectiveEntrantModel(m.entrantModel ?? null, null).kinds.includes("individual"));
     const divId = team ? await division("Team americano", team.key, Object.keys(team.variants)[0]!) : undefined;
     const res = divId ? await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", americano) : undefined;
-    const stages = divId ? (v1data<unknown[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`)) ?? []) : [];
+    const stages = divId ? await listed<unknown>(`/api/v1/divisions/${divId}/stages`) : undefined;
     const ok =
-      res?.status === 422 && res.json?.error?.code === PAIR_FORMAT_NEEDS_INDIVIDUALS && /Choose/.test(String(res.json?.error?.message)) && stages.length === 0;
+      res?.status === 422 && res.json?.error?.code === PAIR_FORMAT_NEEDS_INDIVIDUALS && /Choose/.test(String(res.json?.error?.message)) && stages?.rows?.length === 0;
     w7Check(
       `w7 RB7-R1 an americano stage on a team-only sport (${team?.key}) is refused 422 PAIR_FORMAT_NEEDS_INDIVIDUALS before the plan gate, naming what to choose, and writes no stage` +
-        (ok ? "" : ` — ${res?.status} ${res?.json?.error?.code} "${res?.json?.error?.message}", stages ${stages.length}`),
+        (ok ? "" : ` — ${res?.status} ${res?.json?.error?.code} "${res?.json?.error?.message}", stages GET ${stages?.status} ${stages?.rows?.length}`),
       ok,
     );
   }
@@ -101,12 +108,12 @@ export async function w7AmericanoASuite(): Promise<void> {
       ? await division("Badminton americano", badminton.key, Object.keys(badminton.variants)[0]!, { entrants: { kinds: ["individual"], defaultKind: "individual" } })
       : undefined;
     const res = divId ? await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", americano) : undefined;
-    const stages = divId ? (v1data<unknown[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/stages`)) ?? []) : [];
+    const stages = divId ? await listed<unknown>(`/api/v1/divisions/${divId}/stages`) : undefined;
     const featureKey = (res?.json?.error as { feature_key?: string } | undefined)?.feature_key;
-    const ok = res?.status === 402 && res.json?.error?.code === "PAYMENT_REQUIRED" && featureKey === "formats.advanced" && stages.length === 0;
+    const ok = res?.status === 402 && res.json?.error?.code === "PAYMENT_REQUIRED" && featureKey === "formats.advanced" && stages?.rows?.length === 0;
     w7Check(
       `w7 RB7-R6 an americano stage on a Community org's badminton division is refused 402 with feature_key formats.advanced and writes no stage` +
-        (ok ? "" : ` — ${res?.status} ${res?.json?.error?.code} feature_key=${featureKey}, stages ${stages.length}`),
+        (ok ? "" : ` — ${res?.status} ${res?.json?.error?.code} feature_key=${featureKey}, stages GET ${stages?.status} ${stages?.rows?.length}`),
       ok,
     );
   }
@@ -162,15 +169,15 @@ export async function w7AmericanoASuite(): Promise<void> {
     const res = matchId && absentId ? await v1(owner, `/api/v1/fixtures/${matchId}/no-show`, "POST", { absent: [absentId] }) : undefined;
     const answer = res ? v1data<{ status?: string; absent?: string[] } | undefined>(res) : undefined;
     const status = (await fixture())?.status;
-    const ledger = matchId ? (v1data<{ type: string; payload: { by?: string; reason?: string } }[] | undefined>(await v1(owner, `/api/v1/fixtures/${matchId}/events`)) ?? []) : [];
-    const forfeits = ledger.filter((e) => e.type === "core.forfeit");
+    const ledger = matchId ? await listed<{ type: string; payload: { by?: string; reason?: string } }>(`/api/v1/fixtures/${matchId}/events`) : undefined;
+    const forfeits = (ledger?.rows ?? []).filter((e) => e.type === "core.forfeit");
     const ok =
       entrants?.status === 201 && (startedDiv?.status ?? 500) < 300 && res?.status === 200 && answer?.status === "forfeited" &&
       answer.absent?.length === 1 && answer.absent[0] === absentId && status === "forfeited" &&
-      forfeits.length === 1 && forfeits[0]!.payload.by === homeId && forfeits[0]!.payload.reason === "walkover";
+      ledger?.status === 200 && forfeits.length === 1 && forfeits[0]!.payload.by === homeId && forfeits[0]!.payload.reason === "walkover";
     w7Check(
       `w7 RB7-O13 a no-show on a started americano's round-1 match answers 200 naming the absent player, and the match reads forfeited as the home pair's walkover` +
-        (ok ? "" : ` — entrants ${entrants?.status}, start-div ${startedDiv?.status}, no-show ${res?.status} ${res?.json?.error?.code}, status ${status}, forfeits ${JSON.stringify(forfeits.map((e) => e.payload))}`),
+        (ok ? "" : ` — entrants ${entrants?.status}, start-div ${startedDiv?.status}, no-show ${res?.status} ${res?.json?.error?.code}, status ${status}, events GET ${ledger?.status}, forfeits ${JSON.stringify(forfeits.map((e) => e.payload))}`),
       ok,
     );
 
@@ -216,7 +223,7 @@ export async function w7AmericanoASuite(): Promise<void> {
       const result = await appendScoreEvent(owner, f.id, "generic.result", { p1Score: 21, p2Score: 15 });
       decided.push(start.status === 201 && result.status === 201 ? 1 : 0);
     }
-    const fixtureCount = async () => (divId ? (v1data<unknown[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/fixtures`)) ?? []).length : -1);
+    const fixtureCount = async () => (divId ? ((await listed<unknown>(`/api/v1/divisions/${divId}/fixtures`)).rows?.length ?? -1) : -1);
     const next = stageId ? await v1(owner, `/api/v1/stages/${stageId}/next-round`, "POST") : undefined;
     const created = next ? v1data<{ created?: number } | undefined>(next)?.created : undefined;
     const drawOk =

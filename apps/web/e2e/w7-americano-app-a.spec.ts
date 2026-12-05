@@ -72,7 +72,7 @@ test.describe("W7a T3 refusals", () => {
 // T5 (RB7-R5, R6): the `formats.advanced` denied state, observed. A Community org is refused americano and mexicano at the server with
 // the 402 the paywall reads (`feature_key`), and the builder says so on the Format step: picking either card opens its existing UpgradeGate
 // (`data-feature` carries the same key as the 402 - the stable selector, journey-community.spec.ts). The negative pair: a knockout opens none.
-// The Community org has ONE active-competition slot, shared with the serial community specs, so the test retires its own leftovers first
+// The Community org has THREE active-competition slots (competitions.max_active, V393), shared with the serial community specs, so the test retires its own leftovers first
 // and archives its competition in `finally` (as ai-architect.spec.ts does).
 test.describe("W7a T5 denied state", () => {
   test.use({ storageState: "e2e/.auth/community.json" });
