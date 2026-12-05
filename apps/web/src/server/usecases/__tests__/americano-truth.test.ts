@@ -24,8 +24,8 @@ afterAll(async () => {
   await client?.end();
 });
 
-describe.skipIf(!HAS_DB)("RB7 pins that hold on main (W7a truth run, Task 1)", () => {
-  it("RB7-O11 mexicano round two seats each person once (no minted pair counted)", async () => {
+describe("RB7 pins that hold on main (W7a truth run, Task 1)", () => {
+  it.skipIf(!HAS_DB)("RB7-O11 mexicano round two seats each person once (no minted pair counted)", async () => {
     const r = await truthRig({ mode: "mexicano", players: 8, rounds: 3 });
     const played = await playRoundGeneric(r, 1);
     expect(played, "premise: round 1 held matches and they are decided").toBe(2);
@@ -48,7 +48,7 @@ describe.skipIf(!HAS_DB)("RB7 pins that hold on main (W7a truth run, Task 1)", (
     expect(new Set(seated), "and they are the eight individuals, nobody else").toEqual(new Set(r.persons));
   });
 
-  it("RB7-O10 a withdrawn player is never re-seated (americano drawn after the withdrawal, americano re-Generate, mexicano round two)", async () => {
+  it.skipIf(!HAS_DB)("RB7-O10 a withdrawn player is never re-seated (americano drawn after the withdrawal, americano re-Generate, mexicano round two)", async () => {
     // Americano, withdrawn BEFORE the draw: the generator's own active-entrant filter is what keeps the leaver out. (The later
     // arms cannot carry this claim: after a draw the cascade voids the leaver's matches and a re-Generate is idempotent.)
     const pre = await truthRig({ mode: "americano", players: 8, rounds: 3, generate: false, start: false });
