@@ -309,16 +309,9 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
         name: "the competition is over (410)", passKey: key, expect: { status: 410 },
         prepare: async () => ({ orgId: comp.orgId, body: { competition_id: endedCompId, pass_key: key } }),
       },
-      {
-        // `plans` is global, so the null is as short as the call and goes back in a `finally`. L is the rung nothing else in the shipped
-        // flow sells, which keeps the window off the rung the sibling pass suites buy.
-        name: "the rung has no synced price (503)", passKey: "event_pass_l", expect: { status: 503 },
-        prepare: async () => {
-          await sql`update plans set stripe_price_id_onetime = null where key = 'event_pass_l'`;
-          cleanups.push(async () => { await sql`update plans set stripe_price_id_onetime = ${STUB_ID.event_pass_l} where key = 'event_pass_l'`; });
-          return { orgId: comp.orgId, body: { competition_id: comp.compId, pass_key: "event_pass_l" } };
-        },
-      },
+      // The no-price refusal (503) is the ninth refusal before the guard and is pinned in pass-checkout-plan-gate.test.ts, not here: it
+      // needs `plans.stripe_price_id_onetime` NULL, a write to a table every pass suite shares, and that file serialises its own writes
+      // to it. Run beside the other pass suites, a null written from here reddened billing-pass-stream-credits in 3 of 7 runs.
     ];
 
     let checked = 0;
@@ -342,7 +335,7 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
     }
     console.info(`pass price guard order: ${checked} earlier refusals never asked Stripe for the price`);
     expect(checked).toBe(scenarios.length);
-    expect(checked).toBeGreaterThanOrEqual(9);
+    expect(checked, "eight refusals precede the guard here; the ninth (no synced price) is pinned in pass-checkout-plan-gate.test.ts").toBe(8);
     expect(drops(), "and nothing was paged").toEqual({ logged: 0, issues: 0 });
     expect(driftAlert, "no drift alert").not.toHaveBeenCalled();
 

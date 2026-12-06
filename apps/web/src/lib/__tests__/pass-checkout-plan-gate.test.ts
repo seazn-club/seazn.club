@@ -483,6 +483,18 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for (v17 #294
 
     expect((await passCheckoutPOST(req(compId, { pass_key: "event_pass_l" }))).status).toBe(503);
     expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
+    // The price guard is the LAST gate before the session (batch A gate M5; the other eight refusals are swept in
+    // pass-checkout-price-guard.test.ts): a rung with no price id never asks Stripe for one.
+    expect(stripeMock.priceRetrieve, "the no-price refusal came before the guard: Stripe was never asked for a price").not.toHaveBeenCalled();
+
+    // The positive pair, and the sequence: once the sync has run, the same buyer reaches the guard, which reads the price exactly once.
+    // Without it the "never asked" line above would pass for a spy that cannot see a read.
+    await giveLPrice("price_test_pass_l");
+    const afterSync = await passCheckoutPOST(req(compId, { pass_key: "event_pass_l" }));
+    expect(afterSync.status, "control: with a price id the checkout proceeds").toBe(200);
+    expect(stripeMock.priceRetrieve).toHaveBeenCalledTimes(1);
+    expect(stripeMock.priceRetrieve).toHaveBeenCalledWith("price_test_pass_l", { expand: ["currency_options"] });
+    expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a rung that is not a pass key at all", async () => {
