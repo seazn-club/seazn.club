@@ -5550,7 +5550,7 @@
   "engineError.LEVEL_RESULT_IN_BRACKET": "Enter the winner — a knockout match can't end level.",
   "engineErrorReason.LEVEL_RESULT_IN_BRACKET.finalize_unsettled": "Settle the match or record its decider before finalizing — a knockout match can't end level.",
   "engineErrorReason.SETTLE_NOT_APPLICABLE.withdrawn": "That side is no longer in the competition — choose the other side.",
-  "engineErrorReason.SETTLE_NOT_APPLICABLE.pair_round_abandon": "An abandoned americano or mexicano match credits each of its four players, so it can't be settled.",
+  "engineErrorReason.SETTLE_NOT_APPLICABLE.pair_round_abandon": "An abandoned americano or mexicano court counts for each of its four players, so it can't be settled.",
   "engineErrorReason.WRONG_PHASE.division_not_started": "This division hasn't started yet. The organiser starts it.",
   "engineError.LEVEL_RESULT_SEATED": "Something went wrong placing this result. We've been notified.",
   "engineError.FORFEIT_REASON_WRONG_PHASE": "That reason can't be recorded at this point of the match.",

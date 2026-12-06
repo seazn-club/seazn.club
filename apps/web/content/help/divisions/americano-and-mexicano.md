@@ -55,7 +55,7 @@ On the match, press **Record a no-show**. It asks "Who did not turn up?": tick e
 
 ## An abandoned court, and a cancelled one
 
-If a court cannot finish, **Abandon** it as you would any match (see [scoring basics](/help/scoring/basics#if-a-match-is-abandoned)). An abandoned court credits each of its four players. For that reason **Share the points** is not available on an americano or mexicano, and the Match rules show it disabled with the reason: "An americano or mexicano abandon credits each of the four players, so it cannot be shared. Choose another abandon rule." An abandoned court cannot be settled either: "An abandoned americano or mexicano match credits each of its four players, so it can't be settled." A **cancelled** court is different: it credits nobody, and it counts as finished for Draw next round and Finish.
+If a court cannot finish, **Abandon** it as you would any match (see [scoring basics](/help/scoring/basics#if-a-match-is-abandoned)). An abandoned court credits each of its four players. For that reason **Share the points** is not available on an americano or mexicano, and the Match rules show it disabled with the reason: "An americano or mexicano abandon credits each of the four players, so it cannot be shared. Choose another abandon rule." An abandoned court cannot be settled either: "An abandoned americano or mexicano court counts for each of its four players, so it can't be settled." A **cancelled** court is different: it credits nobody, and it counts as finished for Draw next round and Finish.
 
 ## What the app refuses
 
