@@ -269,10 +269,10 @@ export function Standings({ rows }: { rows: readonly StandingsRow[] }) {
                 {l.credit > 0 && (
                   <span
                     data-testid={`americano-credit-${l.person_id}`}
-                    title={msg("americano.creditTitle", { credit: oneDecimal(l.credit) })}
+                    title={msg("americano.creditTitle", { points: oneDecimal(l.credit) })}
                     className="ml-1.5 text-xs text-slate-500"
                   >
-                    {msg("americano.credit", { credit: oneDecimal(l.credit) })}
+                    {msg("americano.credit", { points: oneDecimal(l.credit) })}
                   </span>
                 )}
               </span>

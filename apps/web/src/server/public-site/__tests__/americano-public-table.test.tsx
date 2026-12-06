@@ -90,8 +90,8 @@ describe("W7a T15 round 2 the public americano table explains its totals", () =>
       const html = divisionHtml(dict, "americano");
       expect(html).toContain(`>${ui["americano.player"]}</th>`);
       expect(html).not.toContain(`>${t(dict, "table.team")}</th>`);
-      expect(html).toContain(ui["americano.credit"]!.replace("{credit}", "22.5"));
-      expect(html).toContain(ui["americano.creditTitle"]!.replace("{credit}", "22.5"));
+      expect(html).toContain(ui["americano.credit"]!.replace("{points}", "22.5"));
+      expect(html).toContain(ui["americano.creditTitle"]!.replace("{points}", "22.5"));
       // Only the credited row is marked.
       expect(html.match(/data-marker="credit"/g)?.length, "one credit mark").toBe(1);
       // Byes: the header, then each row's count, in the column just before Pts.
@@ -126,7 +126,7 @@ describe("W7a T15 round 2 the public americano table explains its totals", () =>
       ["b", true, []],
       ["c", false, []],
     ]);
-    expect(view.rows[0]!.markers![0]!.text).toBe(enUi["americano.credit"].replace("{credit}", "22.5"));
+    expect(view.rows[0]!.markers![0]!.text).toBe(enUi["americano.credit"].replace("{points}", "22.5"));
   });
 
   it("W7a T15 N2 a league table is unchanged: Team, no Byes, no mark, no 1=, no line (both tables)", () => {

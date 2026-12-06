@@ -42,7 +42,7 @@ export const creditOf = (row: Pick<StandingsRow, "metrics">): number | null => {
 export function creditMarker(row: Pick<StandingsRow, "metrics">, msg: Msg): RowMarkerT | null {
   const credit = creditOf(row);
   if (credit === null) return null;
-  const vars = { credit: oneDecimal(credit) };
+  const vars = { points: oneDecimal(credit) }; // not `credit`: the player-copy word sweep reads a {credit} placeholder as the word
   return { kind: "credit", text: msg("table.americano.credit", vars), title: msg("table.americano.creditTitle", vars) };
 }
 
