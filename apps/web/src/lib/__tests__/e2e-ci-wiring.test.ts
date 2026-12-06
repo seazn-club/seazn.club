@@ -335,6 +335,12 @@ const WALKTHROUGH_SPECS: string[] = [
   // period end, a set-winning point), the pad's atomic Correct on air, one assignment per break and the host's airing-row contract, the shoot-out
   // tracker, and the stale marker on a cut channel (bridge builds only). The compositor's ice hockey half is in cricket-overlay-seam-compositor.
   "group12-overlay-seam.spec.ts",
+  // Per-sport overlay GROUP 3, H13: the "other" design (carrom, generic, chess = the engine's `boardgame`) on the same two hosts, PHONE FIRST then the browser host
+  // (a seeded paired passthrough session; needs no stream slot): a board's slab, end card and one look, a foul naming the offender, the game-closing board's
+  // GAME WON / game-end card / title banner (never a card and a sponsor together), generic's SCORE / MATCH WON / Result / Stream ended with zero assignments,
+  // chess's pairing tile and CHECKMATE with the Result facts and no clock-shaped text outside Starting soon (R41), a carrom board taken back ON AIR on the REAL
+  // pad then re-recorded and Corrected (R40, R52, R55), and a decided match Corrected to a draw and to the other side's win (the new kind's slab airs once).
+  "group3-overlay-seam.spec.ts",
   // Title sponsor poster: an organiser picks and saves a poster (the crop warning, the stored url), a visitor sees it in the hero panel
   // and, at 320, the band, taps it and is counted, a second Title sponsor rotates in on the page's driven clock, Remove falls back to the
   // logo card, and a downgrade takes the placement away. Storage is stood in for at the browser's boundary (helpers/poster-art.ts).
