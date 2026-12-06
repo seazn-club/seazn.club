@@ -10,8 +10,8 @@ import { DIGIT_GAP_MIN, DIGIT_PAD_X } from "../../shared/digit-fit";
 import { GAP_SKEW_MAX, faceOfWeight, inkGaps, lineHeightPx } from "../../shared/__tests__/_digit-ink";
 import { DIVIDER_PX, ROW_PX, RULE_PX, STRIP_PX, TEXT_PX } from "../../shared/compact";
 import { TEXT_FLOOR_PX, exceptionOf, floorViolation } from "../../../__tests__/_text-floor";
-import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_TEXT_PX, GAME_W, HEAD_MAX, HEAD_TRACKING_PX, KIT_COL, LIVE_W, LOCKUP_H, MARK_W, NAME_MAX } from "../box-scale";
-import { BOX_H, EDGE_INSET, ITEM_GAP, LOCKUP_BOX, MATCH_TAG_BOX, SAFE_AREA, SAFE_W, SLAB_GAP, SLAB_H, SLAB_SLOT, SPONSOR_SLOTS, STACK_H, STACK_TOP, TOSS_BOX, TOSS_H } from "../geometry";
+import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_TEXT_PX, GAME_W, HEAD_MAX, HEAD_TRACKING_PX, KIT_COL, LIVE_W, LOCKUP_H, MARK_W, NAME_MAX, TOSS_COIN_PX, TOSS_TITLE_PX, TOSS_TITLE_TRACKING_PX } from "../box-scale";
+import { BOX_H, EDGE_INSET, ITEM_GAP, LOCKUP_BOX, MATCH_TAG_BOX, SAFE_AREA, SAFE_W, SLAB_GAP, SLAB_H, SLAB_SLOT, SPONSOR_SLOTS, STACK_H, STACK_TOP, TOSS_BOX, TOSS_H, TOSS_TEXT_W } from "../geometry";
 import { OTHER_CSS_TEXT, OTHER_RULES, pxOf, tokenPx, valueOf } from "./_other-css";
 import { LOCALES, msgOf } from "./_other-frames";
 
@@ -61,9 +61,15 @@ describe("the sheet follows the size tokens", () => {
       [".ovl-lockup-mono height", pxOf(".ot-lockup-slot .ovl-lockup-mono", "height"), LOCKUP_H - 6],
       [".ovl-lockup-mono line-height", pxOf(".ot-lockup-slot .ovl-lockup-mono", "line-height"), LOCKUP_H - 6],
       [".ovl-lockup-name font-size", pxOf(".ot-lockup-slot .ovl-lockup-name", "font-size"), BOX_TEXT_PX],
+      // The toss card's title is drawn at its TRUE size, the signed mock's own 62 px (the mock's note 6: it was once drawn at 18), not the compact scorebug's 30: the card is
+      // not the box. The unshrunk size is the token; `Fit` shrinks it by at most the floor's 75 % (the floor test below holds the SHRUNK size).
+      [".ot-toss-text font-size (unshrunk)", pxOf(".ot-toss-text", "font-size"), TOSS_TITLE_PX],
+      [".ot-toss-text letter-spacing", pxOf(".ot-toss-text", "letter-spacing"), TOSS_TITLE_TRACKING_PX],
+      [".ot-toss-text max-width", pxOf(".ot-toss-text", "max-width"), TOSS_TEXT_W],
+      [".ot-toss-coin width", pxOf(".ot-toss-coin", "width"), TOSS_COIN_PX],
     ];
     for (const [what, actual, expected] of rows) expect(actual, what).toBe(expected);
-    expect(rows.length, "anti-vacuity: every token row was read").toBe(24);
+    expect(rows.length, "anti-vacuity: every token row was read").toBe(28);
     // The header strip's tracking is ONE token: the strip reads it, no number is typed beside it (the A/B swap is a one-number change).
     expect(valueOf(".ot-head", "letter-spacing"), "the strip's tracking is the token").toBe("var(--ot-head-tracking)");
     expect(valueOf(".ot-row--away", "border-top"), "the divider is the token").toBe("var(--ot-div-h) solid #3a2a6e");

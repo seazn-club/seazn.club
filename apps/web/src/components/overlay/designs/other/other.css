@@ -441,11 +441,11 @@
   text-transform: uppercase;
 }
 .ot-toss-text {
-  max-width: 720px;
-  font-size: calc(57px * var(--cx-fit, 1));
+  max-width: 831px;
+  font-size: calc(62px * var(--cx-fit, 1));
   line-height: 66px;
   font-weight: 800;
-  letter-spacing: 1.5px;
+  letter-spacing: 3px;
   text-transform: uppercase;
 }
 .ot-toss--hold {
