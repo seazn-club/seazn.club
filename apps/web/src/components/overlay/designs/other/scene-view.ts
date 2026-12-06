@@ -11,7 +11,7 @@
 //   - names: a person or pair by R22 / R37 (`sideName`), a team in full; the codes are `OverlaySide.short` (R49 / R51).
 import { forfeitTag, NO_LEDGER } from "@/lib/forfeit-tag";
 import { carromFactsOf, chessFactsOf } from "@/lib/overlay-board-facts";
-import type { OverlaySide } from "@/lib/overlay-model";
+import { isNoResultStatus, type OverlaySide } from "@/lib/overlay-model";
 import { CHESS_METHOD_KEYS } from "@/lib/overlay-moments";
 import { bugLabelsOf, sideName } from "../shared/names";
 import type { OverlayFrame } from "../types";
@@ -136,5 +136,5 @@ export function resultViewOf(frame: OverlayFrame): ResultView {
 /** A match that stopped with no verdict (abandoned, cancelled, a no-result outcome): the card says so, with the model's status word. */
 export function noResultOf(frame: OverlayFrame): boolean {
   const { live, model } = frame;
-  return live.outcome?.kind === "no_result" || (!model.decided && (live.status === "abandoned" || live.status === "cancelled"));
+  return live.outcome?.kind === "no_result" || (!model.decided && isNoResultStatus(live.status));
 }

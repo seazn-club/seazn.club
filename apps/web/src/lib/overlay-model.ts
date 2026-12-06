@@ -360,6 +360,10 @@ export function splitLine(line: string): { big: string; sub?: string } {
  */
 export const OVERLAY_VOID_STATUSES = new Set(["cancelled", "abandoned", "forfeited"]);
 
+/** The ONE "called off with no verdict" status test every design's Result card reads (group 3 review I3): a void status that is NOT the forfeit - a forfeit is the third
+ *  void status and it carries a verdict, the award. Derived from the void list above rather than typed again, so a status added to that list moves every card with it. */
+export const isNoResultStatus = (status: string): boolean => OVERLAY_VOID_STATUSES.has(status) && status !== "forfeited";
+
 /** Every status `_THEMES.md` §3/§4's "Decided / void" row treats as the
  *  match having ended — `decided`/`finalized` plus the three void statuses.
  *  Deliberately NOT `scheduled`: that state has its own header branch.
