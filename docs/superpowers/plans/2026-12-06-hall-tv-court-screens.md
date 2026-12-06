@@ -182,6 +182,8 @@ Why: a TV scoring-QR scan, or any shared `/score/{token}` link, lands in the bro
 - [ ] **Step 1:** Failing tests: row absent when `NEXT_PUBLIC_OPEN_IN_APP` is not "1"; absent on a non-Android UA; absent at `md` and up; present on Android phone width with an `<a href>` equal to `/app/score#<token>`; anchor sits inside the `ph-no-capture` element with `rel="noreferrer"` and no `target`; the token never appears in any analytics-captured attribute. Positive pair: every negative case above has a case that shows it.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement with `OpenInAppRow`; do NOT add any route under `app/app/`. **Step 4:** Pass; mutate the Android gate, confirm red. Screenshot at 320/390 (button visible without pushing the scoreboard off the first screen) and 1280 (absent). **Step 5:** Commit.
 
+**Follow-up note (mobile repo, NOT in this plan):** let the Android app also claim `https://seazn.club/score/*` (intent filter + Play release; `assetlinks.json` is already served by `app/.well-known/assetlinks.json`). Then a scan of the TV scoring QR, or any `/score/{token}` link, opens the app directly when installed and the browser pad otherwise, with no button tap. The web side needs no change: the TV QR already encodes `/score/{token}`. The app must treat the path token as a credential (no logging, no analytics), as `/app/score#` does. iOS has no app; some in-app browsers (e.g. WhatsApp) skip app links.
+
 ---
 
 ## Self-review
