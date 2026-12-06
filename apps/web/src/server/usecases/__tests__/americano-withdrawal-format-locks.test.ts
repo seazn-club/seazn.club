@@ -415,7 +415,7 @@ async function leagueRig(n: number) {
   return { auth, divisionId: division.id, stageId: stage!.id, ids: rows.map((x) => x.id) };
 }
 
-describe("W7a T15 fix wave: americanoExpungedBeforePlaySql reads only a TRUE expunge, and only on an americano", () => {
+describe("W7a T15 fix wave: expungedBeforePlaySql reads only a TRUE expunge, and its kind scope", () => {
   it.skipIf(!HAS_DB)("W7a T15 m1 an expunge plus a core.abandon WITHOUT an `expunge` key still locks the rules and the format (NULL is not an expunge)", async () => {
     // NO PRODUCT PATH at engine 11.2.0 (review m1): after a no-result abandon the engine accepts only a void or a settle
     // (@seazn/engine dist/core/phase-tokens.js), and the cascade never expunges an abandoned no-result line (withdrawal.ts X-AB-5), so the
@@ -441,15 +441,20 @@ describe("W7a T15 fix wave: americanoExpungedBeforePlaySql reads only a TRUE exp
     expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano"))), "the division's format").toBe(LOCKED.replaceStages);
   }, 120_000);
 
-  it.skipIf(!HAS_DB)("W7a T15 m5 a LEAGUE withdrawal before any play still locks STAGE_FORMAT_LOCKED and FORMAT_LOCKED (the predicate is americano-scoped; lane B decides other kinds)", async () => {
-    // The kind clause (`xs.kind = 'americano'`) is no equivalent mutant: a league's cascade expunges its leaver's unplayed matches the same
-    // way, so without the clause the league's locks would open. Lane B widens this on purpose; until then this pins it.
+  it.skipIf(!HAS_DB)("W7a T15 m5, revised by the league/group fix: a LEAGUE withdrawal before any play leaves the stage rules and the format open", async () => {
+    // T15 pinned the americano-only scope here ("lane B decides other kinds"). The league/group fix widens the one predicate to
+    // `EXPUNGED_BEFORE_PLAY_KINDS` (americano, league, group) on purpose, so this pin flips to the open answer an americano gives.
+    // The kind clause stays no equivalent mutant: table-withdrawal-format-locks.test.ts keeps a knockout expunge-only line locked
+    // (adding knockout reds it) and pins the kind list to the engine's own `withdrawTableEntrant`.
     const l = await leagueRig(4);
     await withdrawEntrantCascade(l.auth, l.ids[0]!);
     const ledger = await ledgerOf(l.stageId);
     expect(ledger.expunged, "premise: the league withdrawal expunged a match").toBeGreaterThan(0);
     expect(ledger.starts, "premise: nothing was started").toBe(0);
-    expect(await outcome(putStageRules(l.auth, l.stageId, { rules: {} })), "the stage's rules").toBe(LOCKED.putStageRules);
-    expect(await outcome(replaceStages(l.auth, l.divisionId, [{ seq: 1, kind: "league" as never, name: "League", config: {} }])), "the division's format").toBe(LOCKED.replaceStages);
+    // differential: before the league/group fix, STAGE_FORMAT_LOCKED and FORMAT_LOCKED (`LOCKED`).
+    expect(await outcome(putStageRules(l.auth, l.stageId, { rules: {} })), "the stage's rules").toBe("ok");
+    expect(await outcome(replaceStages(l.auth, l.divisionId, [{ seq: 1, kind: "league" as never, name: "League", config: {} }])), "the division's format").toBe(
+      "409 FORMAT_CHANGE_CONFIRM",
+    );
   }, 120_000);
 });

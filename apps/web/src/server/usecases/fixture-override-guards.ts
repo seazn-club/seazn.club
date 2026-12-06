@@ -15,8 +15,8 @@ import { configWriteIssueList } from "./stage-rules-merge";
 // `fixture-rules.ts` `writeFixtureRulesOverride`) from being lost or invalidated by a write elsewhere. Their own module,
 // with no usecase import, because their callers (`stages/`, `history.ts`, `divisions.ts`) sit UNDER the writer's own
 // imports (`scoring.ts` imports `stages/`): putting them beside the writer would close an import cycle. One exception, the
-// expunged-before-play predicate (fix round 1, I-1): a SQL builder whose module imports no writer, read only inside
-// `refuseInvalidatedOverrides` at call time, so the cycle it closes through `stages/` never evaluates a binding early.
+// expunged-before-play predicate (fix round 1, I-1): a SQL builder in a leaf module (fixture-started-sql.ts imports no writer
+// and no `stages/` barrel - only `stages/decided-statuses`), read only inside `refuseInvalidatedOverrides` at call time.
 
 /** The match as the board names it. */
 export const matchName = (fixtureNo: number | null): string => (fixtureNo === null ? "This match" : `Match ${fixtureNo}`);

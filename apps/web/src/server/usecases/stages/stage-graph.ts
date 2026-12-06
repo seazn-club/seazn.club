@@ -710,8 +710,9 @@ async function runReplaceStages(
           });
         }
         // W7a T6b fix round 1 (m5): a withdrawal cascade running in the division settles these boards one transaction at a time
-        // and holds no advisory lock between them. A withdrawal before round 1 no longer locks an americano's format, so the clear
-        // would delete the boards under it (its next settle meets a deleted fixture and the run dies before it writes her status).
+        // and holds no advisory lock between them. A withdrawal before round 1 no longer locks an americano's format - nor, since
+        // the league/group fix, a league's or group's (`expungedBeforePlaySql`) - so the clear would delete the boards under it
+        // (its next settle meets a deleted fixture and the run dies before it writes her status).
         // Refused while its row stands; no row can appear after this read - taking one needs the `division:` held here
         // (withdrawal-cascade-lock.ts).
         if (await withdrawalCascadeRunning(tx, divisionId)) {
