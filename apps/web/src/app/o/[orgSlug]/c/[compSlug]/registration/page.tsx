@@ -16,7 +16,7 @@ import Link from "@/components/ui/console-link";
 import { Download } from "lucide-react";
 import { requireCompetitionPage } from "@/server/page-auth";
 import { getCompetition } from "@/server/usecases/competitions";
-import { feeBpsFor } from "@/server/usecases/registrations";
+import { effectiveFeeBpsFor } from "@/server/usecases/registrations";
 import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
@@ -160,8 +160,10 @@ export default async function RegistrationHubPage({
       rawRows.length === 0
         ? await fetchOrgCardUnsupportedCurrency(auth)
         : rawRows[0]!.org_stripe_unsupported_currency;
-    // Quoted only: a rate that cannot be read hides the fee line on the division page, never the page (feeBpsOrNull).
-    const feeBps = await feeBpsOrNull(() => feeBpsFor(auth.orgId, id));
+    // Quoted only: a rate that cannot be read hides the fee line on the division page, never the page (feeBpsOrNull). The EFFECTIVE
+    // rate, the one a charge uses: once the competition has taken a paid entry its rate is locked, and the live plan rate (what
+    // `feeBpsFor` answers) can already be a different one, so quoting it told an organiser a cut the next entrant would not pay.
+    const feeBps = await feeBpsOrNull(() => effectiveFeeBpsFor(id, auth.orgId));
     const currency = asCurrency(rawRows[0]?.org_currency ?? (await fetchOrgCurrency(auth)));
     configContext = { orgTz, orgSlug, currency, feeBps, cardUnsupportedCurrency };
 
@@ -228,7 +230,7 @@ export default async function RegistrationHubPage({
       fetchDivisionOptions(auth, id),
       fetchPoolSummary(auth, id),
       wantsConfigs ? fetchDivisionRows(auth, id) : null,
-      wantsConfigs ? feeBpsOrNull(() => feeBpsFor(auth.orgId, id)) : null,
+      wantsConfigs ? feeBpsOrNull(() => effectiveFeeBpsFor(id, auth.orgId)) : null,
     ]);
     openable = canEdit ? divisions.map((d) => ({ id: d.id, name: d.name })) : [];
     tabs = parseTabs(openable);

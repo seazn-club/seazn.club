@@ -19,8 +19,13 @@ export type CheckoutSecretResult =
    * cannot say *which* 400 this was, so it is still the useful thing to log.
    *
    * `status` is null when no response was received at all — a rejected fetch.
+   *
+   * `code` is the route's machine-readable refusal code when it sent one (`lib/http.ts` forwards an `HttpError`'s), and is ABSENT
+   * otherwise. A status cannot say WHICH 409 this was: the pass route's mint-guard refusal ("a payment was taken, don't pay again")
+   * and its on-sale refusal (`not_on_sale`: the pass is switched off) share it, and only the code tells them apart
+   * (`passCheckoutErrorKey`). Never rendered; it only picks a sentence.
    */
-  | { ok: false; error: string; status: number | null };
+  | { ok: false; error: string; status: number | null; code?: string };
 
 const FALLBACK_ERROR = "Checkout is unavailable right now. Please try again.";
 
@@ -53,6 +58,7 @@ async function fetchClientSecret(
         // may not, and `undefined` leaking into a `number | null` field would
         // route a known 503 into the generic "something went wrong" copy.
         status: typeof res.status === "number" ? res.status : null,
+        ...(typeof data?.code === "string" && data.code ? { code: data.code } : {}),
       };
     }
     return { ok: true, clientSecret };

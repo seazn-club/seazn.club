@@ -3,8 +3,9 @@
 -- docs/superpowers/specs/2026-12-06-plan-limits-and-streaming-credits-design.md; plan
 -- docs/superpowers/plans/2026-12-06-plan-limits-and-streaming-credits.md).
 --
--- EXPAND-ONLY; AMENDED IN-BRANCH. This file only ADDS rows, REPOINTS rows, widens CHECKs and re-issues functions with the
--- same signature. It drops and renames nothing, so it is expand-only for every money and quota path: the app version still
+-- EXPAND-ONLY; AMENDED IN-BRANCH. This file UPDATES plan figures in place, INSERTS new plan and override rows, and ADDS two lock
+-- columns, one trigger function and its two triggers. It widens no CHECK and re-issues no existing function. It drops and renames
+-- nothing, so it is expand-only for every money and quota path: the app version still
 -- running in prod keeps working against it while the new one builds (prod.yml's migrate -> build -> deploy window). The one
 -- accepted exception is the help pages: a page that renders the NULL per-division entrants token (Pro and Event Pass are now
 -- NULL) may error between migrate and deploy (server/help-tokens.ts refuses a token with no integer), until the new app is
@@ -141,13 +142,13 @@ begin
   perform pg_temp.v577_add('community',  'registration.fee_bps', null, 500);
   perform pg_temp.v577_add('pro',        'registration.fee_bps', null, 300);
   perform pg_temp.v577_add('event_pass', 'registration.fee_bps', null, 250);
-  -- The retired L rung is the Event Pass's twin on every key but its documented headroom caps (entitlements-sql-parity), and its
-  -- passes are repointed to `event_pass` by §4a: it charges what the Event Pass charges. A row here also means an L-pass
-  -- competition read before §4a cannot fall to the refusal above.
+  -- The retired L rung is the Event Pass's twin on every key but its documented headroom caps (entitlements-sql-parity): it charges
+  -- what the Event Pass charges. This file leaves its rows and any L pass where they are, so a row here also means a competition
+  -- holding an L pass cannot fall to the refusal above.
   perform pg_temp.v577_add('event_pass_l', 'registration.fee_bps', null, 250);
 
-  -- Every OTHER plan carrying a percent row keeps today's rate, in bps (today, `enterprise`, retired by §8): a row here means it
-  -- cannot fall to the refusal above before §8 moves it, and §8's Enterprise-vs-Pro diff sees Enterprise's fee.
+  -- Every OTHER plan carrying a percent row keeps today's rate, in bps (today, `enterprise`): a row here means no plan that carries a
+  -- percent row can fall to the refusal above, whatever happens to that plan's other rows.
   insert into plan_entitlements (plan_key, feature_key, bool_value, int_value)
   select plan_key, 'registration.fee_bps', null, int_value * 100
     from plan_entitlements

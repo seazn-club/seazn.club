@@ -7,6 +7,7 @@ import {
   expectNoHorizontalScroll,
   mintLoginPathBySql,
   orgGroupIdSql,
+  planCapSql,
 } from "../helpers";
 // Type-only (erased at build, so no `@/` alias resolution happens at runtime).
 // The wire test at the foot of this file names the rungs and the currency it
@@ -45,7 +46,7 @@ import { STRIPE_REQUEST_TIMEOUT_MS } from "../../src/lib/stripe";
 //
 // Use cases (spec 2026-07-21 "Use cases"), run at BOTH viewports:
 //   U1  buy from a bitten gate; checkout, pass active, gate gone, invoice exists
-//   U6  division 11 → Pro-only ceiling, pass credited, never re-sold
+//   U6  the division past the pass's cap → refused, pass credited, never re-sold
 //   U7  REMOVED by RS001 (registration demolition) — its mechanism was the
 //       public register POST, which no longer exists; owed back by RS006/RS007
 //   U12 billing page names the purchase and links its Stripe invoice
@@ -119,6 +120,19 @@ async function withDb<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promi
   } finally {
     await sql.end();
   }
+}
+
+/**
+ * A plan's division ceiling, read LIVE from `plan_entitlements` (the rows the resolver enforces) and never typed: the plan-limits
+ * re-cut moved the pass's from 10 to 25, and a typed 10 left U6 and U15 asking for the 11th division of 25. `null` is "unlimited" and
+ * `undefined` is "no row"; neither has a wall to fill up to and bite, so both fail LOUDLY rather than loop to a number nobody read.
+ */
+async function divisionCap(planKey: "community" | "event_pass"): Promise<number> {
+  const cap = await planCapSql("divisions.per_competition.max", planKey);
+  if (typeof cap !== "number") {
+    throw new Error(`divisions.per_competition.max must be a finite cap for ${planKey}, got ${String(cap)}`);
+  }
+  return cap;
 }
 
 interface Rig {
@@ -619,22 +633,24 @@ for (const vp of VIEWPORTS) {
       // unconditional skip (billing.spec.ts:255-257 learned this the hard way).
       expect(probeStatus).toBe(200);
 
-      // Community's `divisions.per_competition.max` is 4 — fill it, then bite.
-      for (const name of ["One", "Two", "Three", "Four"]) {
+      // Community's `divisions.per_competition.max` — fill it, then bite.
+      const communityCap = await divisionCap("community");
+      for (let n = 1; n <= communityCap; n++) {
         const d = await apiJson<{ id: string }>(
           page.request,
           `/api/v1/competitions/${rig.compId}/divisions`,
           "POST",
-          { name, ...GENERIC },
+          { name: `Division ${n}`, ...GENERIC },
         );
-        expect(d.status).toBe(201);
+        expect(d.status, `division ${n} of ${communityCap} on a community competition`).toBe(201);
         divisionIds.push(d.data!.id);
       }
+      expect(divisionIds).toHaveLength(communityCap);
       const bitten = await apiJson(
         page.request,
         `/api/v1/competitions/${rig.compId}/divisions`,
         "POST",
-        { name: "Five", ...GENERIC },
+        { name: `Division ${communityCap + 1}`, ...GENERIC },
       );
       expect(bitten.status).toBe(402);
 
@@ -713,44 +729,46 @@ for (const vp of VIEWPORTS) {
         .toContain(passMinor("event_pass"));
 
       // The gate is gone: the write that 402'd before now goes through.
-      const fifth = await apiJson<{ id: string }>(
+      const firstPastCommunity = await apiJson<{ id: string }>(
         page.request,
         `/api/v1/competitions/${rig.compId}/divisions`,
         "POST",
-        { name: "Five", ...GENERIC },
+        { name: `Division ${communityCap + 1}`, ...GENERIC },
       );
-      expect(fifth.status).toBe(201);
-      divisionIds.push(fifth.data!.id);
+      expect(firstPastCommunity.status).toBe(201);
+      divisionIds.push(firstPastCommunity.data!.id);
     });
 
-    test(`U6 · division 11 hits a Pro-only ceiling and the pass is never re-sold (${vp.name})`, async ({
+    test(`U6 · the division past the pass's cap is refused and the pass is never re-sold (${vp.name})`, async ({
       page,
     }) => {
       test.skip(!stripeUsable, "Stripe not usable — U1 skipped the pass money path");
-      test.setTimeout(180_000);
+      // One POST per division up to the pass's ceiling: the budget moves with the cap instead of sitting flat beside it.
+      const passCap = await divisionCap("event_pass");
+      test.setTimeout(Math.max(180_000, 90_000 + passCap * 5_000));
       await signIn(page, rig.ownerEmail);
 
-      // The pass grants 10. Fill 6..10, then ask for 11.
-      for (let n = divisionIds.length + 1; n <= 10; n++) {
+      // The pass grants `passCap` (read live, never typed). Fill up to it, then ask for one more.
+      for (let n = divisionIds.length + 1; n <= passCap; n++) {
         const d = await apiJson<{ id: string }>(
           page.request,
           `/api/v1/competitions/${rig.compId}/divisions`,
           "POST",
           { name: `Div ${n}`, ...GENERIC },
         );
-        expect(d.status, `division ${n} on a passed competition`).toBe(201);
+        expect(d.status, `division ${n} of ${passCap} on a passed competition`).toBe(201);
         divisionIds.push(d.data!.id);
       }
-      expect(divisionIds).toHaveLength(10);
+      expect(divisionIds).toHaveLength(passCap);
 
-      const eleventh = await apiJson(
+      const pastCap = await apiJson(
         page.request,
         `/api/v1/competitions/${rig.compId}/divisions`,
         "POST",
-        { name: "Div 11", ...GENERIC },
+        { name: `Div ${passCap + 1}`, ...GENERIC },
       );
-      expect(eleventh.status).toBe(402);
-      expect(eleventh.error?.code).toBe("PAYMENT_REQUIRED");
+      expect(pastCap.status).toBe(402);
+      expect(pastCap.error?.code).toBe("PAYMENT_REQUIRED");
 
       // The paywall now renders pass-OWNED: one Pro path out, no second sale.
       await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/d/new`);
@@ -982,13 +1000,14 @@ for (const vp of VIEWPORTS) {
       await page.goto(upgradeUrl(rig));
       await expect(page.locator("[data-pass-active]")).toBeVisible({ timeout: 20_000 });
 
-      // …and still GRANTS: an 11th division is refused, a 10th-slot write is not.
-      // (Divisions 5–10 exist only because the pass raised the cap from 4.)
+      // …and still GRANTS: a division past the pass's cap is refused, the last slot's write is not.
+      // (Every division past the community cap exists only because the pass raised it; U6 filled the competition to the pass's cap.)
+      const passCap = await divisionCap("event_pass");
       const overCap = await apiJson(
         page.request,
         `/api/v1/competitions/${rig.compId}/divisions`,
         "POST",
-        { name: "Post-downgrade 11", ...GENERIC },
+        { name: `Post-downgrade ${passCap + 1}`, ...GENERIC },
       );
       expect(overCap.status).toBe(402);
     });

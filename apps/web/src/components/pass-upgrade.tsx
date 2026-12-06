@@ -91,6 +91,8 @@ export async function beginPassCheckout(
 export interface PassCheckoutFailure {
   /** HTTP status, or null when no response arrived at all. */
   status: number | null;
+  /** The refusal's machine code, when the route sent one: what tells the pass route's two 409s apart (`passCheckoutErrorKey`). */
+  code?: string;
 }
 
 /**
@@ -288,7 +290,7 @@ export function PassRungLadder({
               data-pass-buy-error
               className="mt-2 text-[0.6875rem] leading-snug text-red-200"
             >
-              {t(dict, passCheckoutErrorKey(failure.status))}
+              {t(dict, passCheckoutErrorKey(failure.status, failure.code))}
             </p>
           )}
         </>
@@ -337,7 +339,7 @@ export function PassUpgradeButton({
     const result = await beginPassCheckout(competitionId, passKey);
     setLoading(false);
     if (result.ok) setClientSecret(result.clientSecret);
-    else setFailure({ status: result.status });
+    else setFailure({ status: result.status, ...(result.code === undefined ? {} : { code: result.code }) });
   }
 
   if (clientSecret) {

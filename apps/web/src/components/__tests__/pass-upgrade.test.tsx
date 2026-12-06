@@ -443,6 +443,32 @@ describe("PassUpgradeButton — the buyer's selection reaches checkout", () => {
     ).not.toThrow();
   });
 
+  // Batch A gate I1, through the real shell: the route's 409 `not_on_sale` must reach the buyer as its own sentence, and the mint
+  // guard's code-less 409 must still read as "under review". Both come back as the same status; only the code differs.
+  it("tells the buyer of a switched-off pass it is not on sale, never that a payment was taken", async () => {
+    secret.mockResolvedValue({ ok: false, error: "event_pass is not on sale", status: 409, code: "not_on_sale" });
+    const island = mount();
+    await press(island);
+
+    const html = renderToStaticMarkup(island.tree().find((el) => "data-pass-buy-error" in propsOf(el))!);
+    expect(html).toContain("The Event Pass is not on sale right now.");
+    // No apostrophes in the probes: renderToStaticMarkup escapes `'` to `&#x27;`, which would make a "don't" probe vacuous.
+    expect(html).not.toContain("pay again");
+    expect(html).not.toContain("taken a payment");
+    expect(buyButton(island.tree())).toBeDefined();
+  });
+
+  it("still tells a buyer whose payment was refused by the mint guard not to pay again (409, no code)", async () => {
+    secret.mockResolvedValue({ ok: false, error: "A payment for this competition is under review.", status: 409 });
+    const island = mount();
+    await press(island);
+
+    const html = renderToStaticMarkup(island.tree().find((el) => "data-pass-buy-error" in propsOf(el))!);
+    expect(html).toContain("pay again");
+    expect(html).toContain("taken a payment");
+    expect(html).not.toContain("not on sale");
+  });
+
   it("surfaces the refusal's status, so the buyer gets localised copy", async () => {
     secret.mockResolvedValue({ ok: false, error: "Billing is not yet configured", status: 503 });
     const island = mount();

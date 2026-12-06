@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   fetchCheckoutClientSecret,
+  fetchCreditPackCheckoutClientSecret,
   fetchPassCheckoutClientSecret,
   fetchRelayCheckoutClientSecret,
 } from "@/lib/billing-checkout-client";
@@ -172,6 +173,49 @@ describe("fetchPassCheckoutClientSecret", () => {
     if (!r.ok) {
       expect(r.error).toBe("Invalid input");
       expect(r.status).toBe(400);
+    }
+  });
+
+  // Batch A gate I1. The route has two different 409s: the mint guard's ("we already took a payment") and the on-sale switch's
+  // `not_on_sale` (the Event Pass is switched off). A status cannot tell them apart, so the machine-readable `code` has to cross
+  // this helper, or the buyer of a switched-off pass reads "we've already taken a payment, don't pay again".
+  it("carries the refusal's machine code beside the status", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      jsonResponse({ ok: false, error: "event_pass is not on sale", code: "not_on_sale" }, 409),
+    );
+    const r = await fetchPassCheckoutClientSecret("comp-1", "event_pass", fetchFn as unknown as typeof fetch);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.status).toBe(409);
+      expect(r.code).toBe("not_on_sale");
+    }
+  });
+
+  it("carries NO code for a refusal that sent none (the mint guard's 409)", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      jsonResponse({ ok: false, error: "A payment for this competition is under review." }, 409),
+    );
+    const r = await fetchPassCheckoutClientSecret("comp-1", "event_pass", fetchFn as unknown as typeof fetch);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.status).toBe(409);
+      expect(r.code).toBeUndefined();
+    }
+  });
+
+  it("carries the code on every checkout door that shares the helper", async () => {
+    const body = { ok: false, error: "x is not on sale", code: "not_on_sale" };
+    const doors = [
+      (f: typeof fetch) => fetchCheckoutClientSecret("pro", "monthly", f),
+      (f: typeof fetch) => fetchPassCheckoutClientSecret("comp-1", "event_pass", f),
+      (f: typeof fetch) => fetchCreditPackCheckoutClientSecret("credits_10", f),
+      (f: typeof fetch) => fetchRelayCheckoutClientSecret({ orgId: "o", fixtureId: "f", pack: 1 }, f),
+    ];
+    expect(doors.length).toBe(4);
+    for (const door of doors) {
+      const r = await door(vi.fn().mockResolvedValue(jsonResponse(body, 409)) as unknown as typeof fetch);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.code).toBe("not_on_sale");
     }
   });
 

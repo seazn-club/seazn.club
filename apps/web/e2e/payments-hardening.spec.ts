@@ -2,7 +2,7 @@ import { test, expect, type APIRequestContext, type Page } from "@playwright/tes
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { TAG, apiJson, activeOrg, loginUi } from "./helpers";
+import { TAG, apiJson, activeOrg, loginUi, planCapSql } from "./helpers";
 import { postSignedEvent, stripeEvent, stripeUid } from "./_stripe-events";
 import type { PassKey } from "../src/lib/currency";
 
@@ -35,18 +35,25 @@ const GENERIC_CONFIG = {
   progressScore: false,
 };
 
-/** Community's `entrants.per_division.max` (V319). An Event Pass lifts it to 128
- *  for its own competition, so entry 65 is the boundary that separates a passed
- *  comp (accepted, holds a real spot) from a community one (waitlisted). This is
- *  the grant the pass STILL uniquely provides after V310 made registration.paid
- *  true on every plan — card intake no longer closes on pass/plan loss, so the
- *  old "card payments temporarily unavailable" proof is dead.
+/** Community's `entrants.per_division.max`, read LIVE from `plan_entitlements` (the row the resolver enforces) and never typed: it was 64
+ *  (V319) and the plan-limits re-cut moved it to 32, which left a typed 64 filling a division at TWICE the cap. An Event Pass lifts it
+ *  for its own competition, so the entry one past it is the boundary that separates a passed comp (accepted, holds a real spot) from a
+ *  community one (waitlisted). This is the grant the pass STILL uniquely provides after V310 made registration.paid true on every plan
+ *  — card intake no longer closes on pass/plan loss, so the old "card payments temporarily unavailable" proof is dead.
  *
  *  RS001 deleted the only entry point that could observe this cap (the public
  *  register POST — see `submitPublicRegistration`); RS006 restored that
  *  route (cart-shaped) and the register page's live stepper, so T3, T7 and
- *  T10 all read this live again rather than as parked/unexecuted bodies. */
-const COMMUNITY_ENTRANT_CAP = 64;
+ *  T10 all read this live again rather than as parked/unexecuted bodies.
+ *
+ *  `null` is "unlimited" and `undefined` is "no row": neither has a boundary to sit a division ON, so both fail loudly. */
+async function communityEntrantCap(): Promise<number> {
+  const cap = await planCapSql("entrants.per_division.max", "community");
+  expect(cap, "community's entrants.per_division.max must be a FINITE cap, or there is no boundary to sit a division on").toEqual(
+    expect.any(Number),
+  );
+  return cap as number;
+}
 
 // ---------------------------------------------------------------------------
 // Signed-webhook harness (Step 1)
@@ -205,8 +212,8 @@ async function seedComp(
     // in the future, and it went stale. An Event Pass stops applying
     // PASS_END_GRACE_DAYS after ends_on (lib/entitlements.ts `passLockReason`,
     // matched by the SQL resolver's pass arm). So from 2026-09-28 UTC, every
-    // pass seeded onto these comps was locked on arrival: T3, T7 and T10's
-    // entry 65 waitlisted under the community cap instead of holding a spot
+    // pass seeded onto these comps was locked on arrival: in T3, T7 and T10 the
+    // entry past the community cap waitlisted instead of holding a spot
     // under the pass's.
     const [{ id: compId }] = await sql<{ id: string }[]>`
       insert into competitions
@@ -249,14 +256,14 @@ async function seedStripeDivision(
 }
 
 /** Fill a division to `taken` spot-holding entries (status 'pending'), inserted
- *  directly — 64 round-trips through the public endpoint would trip its per-IP
+ *  directly — a cap's worth of round-trips through the public endpoint would trip its per-IP
  *  rate limit long before they finished. One registration_groups cart per entry
  *  (V363/V364 split the old single-row shape); org_id is trigger-filled on both
  *  tables, never passed — `orgId` stays a parameter only so callers seeded before
  *  RS006 need no edit. event-pass.spec.ts's sibling fillDivision was deleted
  *  outright (its only caller went with it); this one survives because T3, T7
  *  and T10 (all restored, RS006/RS007) call it directly rather than
- *  round-tripping 64 entries through the public endpoint. */
+ *  round-tripping a cap's worth of entries through the public endpoint. */
 async function fillDivision(divisionId: string, _orgId: string, taken: number): Promise<void> {
   const tag = randomBytes(5).toString("hex");
   await withDb(async (sql) => {
@@ -526,24 +533,25 @@ test.describe("T2 · API keys cannot delete a competition", () => {
 // ===========================================================================
 
 test.describe("T3 · Event Pass refund revokes the pass", () => {
-  test("charge.refunded revokes the pass — the entrant cap drops 128 → 64", async ({
+  test("charge.refunded revokes the pass — the entrant cap drops back to the community plan's", async ({
     request,
   }) => {
     const intent = uid("pi");
     const org = await seedOrg({ plan: "community", chargesEnabled: true, connected: true });
     const { compId, compSlug } = await seedComp(org.orgId);
     // Uncapped by the organiser, so the PLAN quota is the only ceiling; sit the
-    // division ON the community cap so entry 65 separates a passed comp from a
+    // division ON the community cap so the entry one past it separates a passed comp from a
     // community one. (V310 killed the card-intake-closes proof — see the
-    // COMMUNITY_ENTRANT_CAP note; the entrant cap is what the pass still grants.)
+    // communityEntrantCap note; the entrant cap is what the pass still grants.)
+    const communityCap = await communityEntrantCap();
     const { divisionId } = await seedStripeDivision(compId, null);
     await grantPass(compId, org.orgId, "event_pass", intent);
-    await fillDivision(divisionId, org.orgId, COMMUNITY_ENTRANT_CAP);
+    await fillDivision(divisionId, org.orgId, communityCap);
 
-    // While the pass is held the cap is 128: entry 65 takes a real spot. A
+    // While the pass is held the cap is the pass's: the entry past the community cap takes a real spot. A
     // passless community org would waitlist this, so the assertion is NOT vacuous.
     const held = await submitPublicRegistration(
-      request, org.orgSlug, compSlug, divisionId, "Held 65",
+      request, org.orgSlug, compSlug, divisionId, `Held ${communityCap + 1}`,
     );
     expect(held.status).toBe(201);
     expect(held.data!.status).toBe("pending");
@@ -584,11 +592,11 @@ test.describe("T3 · Event Pass refund revokes the pass", () => {
       subject: subjectTpl!.replace("{rung}", rungM!),
     });
 
-    // … and the cap has dropped back to 64: the next entry (the 66th spot-holder)
+    // … and the cap has dropped back to the community plan's: the next entry (one past the spot the pass let in)
     // is over the community ceiling and waitlists. Reverting the revocation leaves
-    // the cap at 128 and this comes back 'pending' — so the assertion can still fail.
+    // the pass's cap in force and this comes back 'pending' — so the assertion can still fail.
     const afterRevoke = await submitPublicRegistration(
-      request, org.orgSlug, compSlug, divisionId, "After Refund 66",
+      request, org.orgSlug, compSlug, divisionId, `After Refund ${communityCap + 2}`,
     );
     expect(afterRevoke.status).toBe(201);
     expect(afterRevoke.data!.status).toBe("waitlisted");
@@ -878,20 +886,21 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
     ).toBeVisible({ timeout: 20_000 });
   });
 
-  test("Event Pass: a lost dispute revokes the pass — the entrant cap drops 128 → 64", async ({
+  test("Event Pass: a lost dispute revokes the pass — the entrant cap drops back to the community plan's", async ({
     request,
   }) => {
     const intent = uid("pi");
     const org = await seedOrg({ plan: "community", chargesEnabled: true, connected: true });
     const { compId, compSlug } = await seedComp(org.orgId);
     // Same entrant-cap proof as T3 (card intake no longer closes on pass loss).
+    const communityCap = await communityEntrantCap();
     const { divisionId } = await seedStripeDivision(compId, null);
     await grantPass(compId, org.orgId, "event_pass", intent);
-    await fillDivision(divisionId, org.orgId, COMMUNITY_ENTRANT_CAP);
+    await fillDivision(divisionId, org.orgId, communityCap);
 
-    // Pass held → cap 128 → entry 65 holds a spot (a passless community waitlists).
+    // Pass held → the pass's cap → the entry past the community cap holds a spot (a passless community waitlists).
     const held = await submitPublicRegistration(
-      request, org.orgSlug, compSlug, divisionId, "Held 65",
+      request, org.orgSlug, compSlug, divisionId, `Held ${communityCap + 1}`,
     );
     expect(held.status).toBe(201);
     expect(held.data!.status).toBe("pending");
@@ -915,10 +924,10 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
     );
     expect(passGone.length).toBe(0);
 
-    // Cap back to 64 → the 66th spot-holder waitlists. Reverting the dispute
-    // revocation leaves it 128 and this reads 'pending', so it can still fail.
+    // Cap back to the community plan's → the next spot-holder waitlists. Reverting the dispute
+    // revocation leaves the pass's cap and this reads 'pending', so it can still fail.
     const afterRevoke = await submitPublicRegistration(
-      request, org.orgSlug, compSlug, divisionId, "After Dispute 66",
+      request, org.orgSlug, compSlug, divisionId, `After Dispute ${communityCap + 2}`,
     );
     expect(afterRevoke.status).toBe(201);
     expect(afterRevoke.data!.status).toBe("waitlisted");
@@ -1177,7 +1186,7 @@ test.describe("T9 · past-due grace degrades to community after 14 days", () => 
 // ===========================================================================
 
 test.describe("T10 · a pass lifts the entrant cap on its own comp only", () => {
-  test("Community org: entry 65 waitlists on the no-pass comp, holds a spot on the passed comp", async ({
+  test("Community org: the entry past the community cap waitlists on the no-pass comp, holds a spot on the passed comp", async ({
     page,
   }) => {
     // RESTORED (RS006): this test was PARKED (RS001, `test.skip`) because no
@@ -1197,7 +1206,7 @@ test.describe("T10 · a pass lifts the entrant cap on its own comp only", () => 
     //      entries), so that old locator could never resolve.
     // Connect stays LIVE; only the paid entitlement lapsed (community plan). V310
     // made registration.paid true on every plan, so card intake no longer closes
-    // on plan loss — the entrant cap (community 64, pass 128) is the grant the pass
+    // on plan loss — the entrant cap (community's, lifted by the pass) is the grant the pass
     // still uniquely provides, and it is competition-scoped.
     const org = await seedOrg({ plan: "community", chargesEnabled: true, connected: true });
 
@@ -1208,9 +1217,10 @@ test.describe("T10 · a pass lifts the entrant cap on its own comp only", () => 
     const passedDiv = await seedStripeDivision(passed.compId, null);
     await grantPass(passed.compId, org.orgId, "event_pass");
 
-    // Both sit exactly ON the community cap; entry 65 is the question.
-    await fillDivision(plainDiv.divisionId, org.orgId, COMMUNITY_ENTRANT_CAP);
-    await fillDivision(passedDiv.divisionId, org.orgId, COMMUNITY_ENTRANT_CAP);
+    // Both sit exactly ON the community cap; the entry one past it is the question.
+    const communityCap = await communityEntrantCap();
+    await fillDivision(plainDiv.divisionId, org.orgId, communityCap);
+    await fillDivision(passedDiv.divisionId, org.orgId, communityCap);
 
     // Both card divisions render OPEN now (registration.paid holds on community),
     // so the register page alone proves nothing — the cap is what separates them.
@@ -1218,16 +1228,16 @@ test.describe("T10 · a pass lifts the entrant cap on its own comp only", () => 
     await expect(page.locator("#reg-who-name")).toBeVisible();
 
     const onPlain = await submitPublicRegistration(
-      page.request, org.orgSlug, plain.compSlug, plainDiv.divisionId, "Plain 65",
+      page.request, org.orgSlug, plain.compSlug, plainDiv.divisionId, `Plain ${communityCap + 1}`,
     );
     const onPassed = await submitPublicRegistration(
-      page.request, org.orgSlug, passed.compSlug, passedDiv.divisionId, "Passed 65",
+      page.request, org.orgSlug, passed.compSlug, passedDiv.divisionId, `Passed ${communityCap + 1}`,
     );
 
-    // The pass lifts entrants.per_division.max 64 → 128 for ITS comp: entry 65 holds.
+    // The pass lifts entrants.per_division.max for ITS comp: the entry past the community cap holds.
     expect(onPassed.status).toBe(201);
     expect(onPassed.data!.status).toBe("pending");
-    // …and only its comp — the sibling still waitlists at 64. This is also the
+    // …and only its comp — the sibling still waitlists at the community cap. This is also the
     // org-wide-leak guard: a raised cap must not spill to the no-pass comp.
     // (Drop the pass and BOTH waitlist; leak it org-wide and BOTH pass — either
     // way an arm flips, so neither assertion is vacuous.)

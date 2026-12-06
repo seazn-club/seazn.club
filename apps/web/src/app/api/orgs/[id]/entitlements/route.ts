@@ -5,6 +5,7 @@ import {
   countPublicDashboards,
 } from "@/server/usecases/entitlement-freeze";
 import { getLimit, hasFeature } from "@/lib/entitlements";
+import { LEGACY_FEE_PERCENT_KEY } from "@/lib/fee-rate";
 import { handler } from "@/lib/http";
 import { ORG_ROLES } from "@/lib/types";
 
@@ -45,10 +46,14 @@ export async function GET(
     // grace — and it coalesced int_value, which silently demoted every staff
     // "unlimited" grant to the plan's number. plan_entitlements is now read for
     // the KEY LIST only; every value comes from lib/entitlements.
+    //
+    // The legacy `registration.fee_percent` is left out of that list: V577 §3 put the charged rate in `registration.fee_bps` beside it and
+    // no charge reads the percent any more, so listing it would show a rate nothing bills. Its rows stay in the table until batch G.
     const rows = await sql<EntitlementKeyRow[]>`
       select feature_key, bool_value is not null as is_boolean
       from plan_entitlements
       where plan_key = ${planKey}
+        and feature_key <> ${LEGACY_FEE_PERCENT_KEY}
       order by feature_key`;
 
     // v2 usage (PROMPT-13): what the UI compares against the v2 quota keys.

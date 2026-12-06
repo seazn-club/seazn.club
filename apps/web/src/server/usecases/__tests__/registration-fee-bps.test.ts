@@ -53,7 +53,14 @@ import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { planFiniteInt, planInt } from "@/lib/__tests__/_plan-catalogue";
 import type { AnyPlanKey } from "@/lib/currency";
-import { handleRegistrationCheckoutCompleted, putRegistrationSettings, resumeRegistrationCheckout } from "../registrations";
+import {
+  effectiveFeeBpsFor,
+  feeBpsFor,
+  feeBpsOrNull,
+  handleRegistrationCheckoutCompleted,
+  putRegistrationSettings,
+  resumeRegistrationCheckout,
+} from "../registrations";
 import { SETTINGS_BASE, asOwner, fakeSession, loadWithGroup, makeUser, rig, seedOrg, seedRegistration } from "./_registration-fixtures";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -212,6 +219,46 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     const freshSettings = await putRegistrationSettings(r.owner, fresh.division.id, { ...SETTINGS_BASE, payment_method: "stripe", fee_cents: FEE });
     const freshMint = await mintFor({ ...r, competition: fresh.competition, division: fresh.division, settings: freshSettings }, "fresh@test.local");
     expect(freshMint.args.payment_intent_data?.application_fee_amount).toBe(cut(FEE, proBps));
+  });
+
+  // Batch A gate I3. The registration hub quotes "we keep N% of card entries" from `feeBpsOrNull(() => effectiveFeeBpsFor(competitionId,
+  // orgId))` (registration/page.tsx, pinned by the page test); this drives that exact read through the real resolver and the real mint, so
+  // the figure on screen is compared with the figure the next entrant is charged, not with a second copy of the rule.
+  it("12. a Community org locks 500 on its first paid entry, then buys the pass: the hub quotes 5% and the next entrant pays 5%, though the live rate is 2.5%", async () => {
+    const communityBps = await planFiniteInt(sql, "community", FEE_KEY);
+    const passBps = await planFiniteInt(sql, "event_pass", FEE_KEY);
+    expect(passBps, "premise: the pass is the lower rate, so buying it after the lock is the case that used to mis-quote").toBeLessThan(communityBps);
+    expect(cut(FEE, passBps), "premise: the two rates charge different amounts at FEE").not.toBe(cut(FEE, communityBps));
+
+    const r = await cardRig("community");
+    const quote = () => feeBpsOrNull(() => effectiveFeeBpsFor(r.competition.id, r.orgId));
+    // Before a paid entry nothing is locked: the quote is the live rate, the plan's.
+    expect(await quote(), "empty case: no lock yet, so the quote is the live community rate").toBe(communityBps);
+
+    const first = await mintFor(r, "quote-first@test.local");
+    expect(first.args.payment_intent_data?.application_fee_amount).toBe(cut(FEE, communityBps));
+    await handleRegistrationCheckoutCompleted(paidSession(first));
+    expect((await lockOf(r.competition.id)).fee_bps, "premise: the first paid entry locked community's rate").toBe(communityBps);
+
+    // The pass is bought AFTER the lock (what the Pass checkout does to a competition that already took money).
+    await sql`insert into competition_passes (competition_id, org_id, pass_key) values (${r.competition.id}, ${r.orgId}, 'event_pass')`;
+    await invalidateOrgEntitlements(r.orgId);
+    expect(await feeBpsFor(r.orgId, r.competition.id), "premise: the LIVE rate is now the pass's, which is what the page used to quote").toBe(passBps);
+
+    expect(await quote(), "the hub quotes the locked rate").toBe(communityBps);
+    const second = await mintFor(r, "quote-second@test.local");
+    expect(second.args.payment_intent_data?.application_fee_amount, "and the next entrant is charged exactly that").toBe(cut(FEE, communityBps));
+    expect(second.args.metadata?.fee_bps).toBe(String(communityBps));
+    expect(await quote(), "a second call: the quote is unchanged by the charge").toBe(communityBps);
+
+    // The pair: a sibling competition of the same org, never locked, with the pass, quotes and charges the pass's rate.
+    const fresh = await rig(r.owner);
+    await sql`insert into competition_passes (competition_id, org_id, pass_key) values (${fresh.competition.id}, ${r.orgId}, 'event_pass')`;
+    await invalidateOrgEntitlements(r.orgId);
+    const freshSettings = await putRegistrationSettings(r.owner, fresh.division.id, { ...SETTINGS_BASE, payment_method: "stripe", fee_cents: FEE });
+    expect(await feeBpsOrNull(() => effectiveFeeBpsFor(fresh.competition.id, r.orgId)), "an unlocked passed competition quotes the pass's rate").toBe(passBps);
+    const freshMint = await mintFor({ ...r, competition: fresh.competition, division: fresh.division, settings: freshSettings }, "quote-fresh@test.local");
+    expect(freshMint.args.payment_intent_data?.application_fee_amount).toBe(cut(FEE, passBps));
   });
 
   it("5. a missing, zero, null or out-of-range fee row refuses paid checkout fee_rate_unread and creates no session (I4c)", async () => {

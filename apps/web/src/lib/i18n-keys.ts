@@ -12664,6 +12664,7 @@ export type DictionaryKey =
   | "upgrade.buyCtaPlain"
   | "upgrade.buyError.ended"
   | "upgrade.buyError.generic"
+  | "upgrade.buyError.notOnSale"
   | "upgrade.buyError.rung"
   | "upgrade.buyError.stale"
   | "upgrade.buyError.underReview"

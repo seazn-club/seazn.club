@@ -24,7 +24,16 @@ const h = vi.hoisted(() => ({
   live: {} as Record<string, unknown>,
   create: vi.fn(),
   retrieve: vi.fn(),
+  /** The on-sale registry, as a mutable object (the recipe of billing/__tests__/on-sale-doors.test.ts): `onSale` reads it at call time. */
+  registry: {} as Record<string, boolean>,
 }));
+
+// Only the refusal-order sweep flips a key, and puts it back in a `finally`; every other test reads the shipped values.
+vi.mock("@/config/on-sale.json", async (importOriginal) => {
+  const actual = await importOriginal<{ default: Record<string, boolean> }>();
+  Object.assign(h.registry, actual.default);
+  return { default: h.registry };
+});
 
 vi.mock("@/lib/stripe", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/stripe")>()),
@@ -221,6 +230,129 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
     expect(h.retrieve, "the guard sits after every other refusal, just before the session").not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
     expect(await staffRows(KIND, "stripe_price", price), "no page for a price nobody tried to pay").toEqual([]);
+  });
+
+  // Batch A gate M5. The test above pins one refusal (the 410). The guard's own contract is wider: it is the LAST gate before the session,
+  // so a sale refused for ANY other reason never reaches Stripe: no price read, no drift alert, no session. Every refusal that precedes
+  // it in the route is swept here, each against a live price that is WRONG (so a guard that ran first would have answered 502 and paged),
+  // and a clean checkout is the positive pair that proves the spy would have seen a read.
+  it("every refusal that comes before the guard answers without asking Stripe for the price", async () => {
+    const wrong = (key: PassKey) => tablePassPrice(key, liveId("order"), { usd: 1 });
+    const mkOrg = async (plan: "community" | "enterprise") => {
+      const suffix = randomUUID().slice(0, 8);
+      const [{ id: orgId }] = await sql<{ id: string }[]>`
+        insert into organizations (name, slug) values (${"Order Org " + suffix}, ${"order-org-" + suffix}) returning id`;
+      await sql`with _seed_sub as (
+          insert into subscriptions (owner_user_id, plan_key, status, currency)
+          values (${h.user.id}, ${plan}, 'active', 'usd') returning id)
+        update organizations set subscription_id = (select id from _seed_sub) where id = ${orgId}`;
+      return orgId;
+    };
+    const mkComp = async (orgId: string, status = "draft") => {
+      const suffix = randomUUID().slice(0, 8);
+      const [{ id }] = await sql<{ id: string }[]>`
+        insert into competitions (org_id, name, slug, status) values (${orgId}, ${"Order Cup " + suffix}, ${"order-cup-" + suffix}, ${status}) returning id`;
+      return id;
+    };
+    const key = PASS_KEYS[0]!;
+    const cleanups: Array<() => Promise<void>> = [];
+    type Scenario = { name: string; passKey: PassKey; expect: { status: number; code?: string }; prepare: () => Promise<{ orgId: string; body: unknown }> };
+    const scenarios: Scenario[] = [
+      {
+        name: "the pass is switched off (409 not_on_sale)", passKey: key, expect: { status: 409, code: "not_on_sale" },
+        prepare: async () => {
+          h.registry.event_pass = false;
+          cleanups.push(async () => { h.registry.event_pass = true; });
+          return { orgId: comp.orgId, body: { competition_id: comp.compId, pass_key: key } };
+        },
+      },
+      {
+        name: "the body is not a pass checkout (400)", passKey: key, expect: { status: 400 },
+        prepare: async () => ({ orgId: comp.orgId, body: { competition_id: comp.compId, pass_key: "event_pass_xl" } }),
+      },
+      {
+        name: "the competition does not exist (404)", passKey: key, expect: { status: 404 },
+        prepare: async () => ({ orgId: comp.orgId, body: { competition_id: randomUUID(), pass_key: key } }),
+      },
+      {
+        name: "the competition is another organisation's (404)", passKey: key, expect: { status: 404 },
+        prepare: async () => ({ orgId: comp.orgId, body: { competition_id: await mkComp(await mkOrg("community")), pass_key: key } }),
+      },
+      {
+        // The L rung on an Enterprise org adds nothing, which is the gate's own premise (pass-checkout-plan-gate.test.ts).
+        name: "the plan already includes everything the pass adds (400)", passKey: "event_pass_l", expect: { status: 400 },
+        prepare: async () => {
+          const orgId = await mkOrg("enterprise");
+          return { orgId, body: { competition_id: await mkComp(orgId), pass_key: "event_pass_l" } };
+        },
+      },
+      {
+        name: "the competition already holds a pass (400)", passKey: key, expect: { status: 400 },
+        prepare: async () => {
+          const compId = await mkComp(comp.orgId);
+          await sql`insert into competition_passes (competition_id, org_id, pass_key) values (${compId}, ${comp.orgId}, ${key})`;
+          return { orgId: comp.orgId, body: { competition_id: compId, pass_key: key } };
+        },
+      },
+      {
+        name: "a payment for the competition was refused and not yet resolved (409)", passKey: key, expect: { status: 409 },
+        prepare: async () => {
+          const compId = await mkComp(comp.orgId);
+          const ref = `pi_order_${randomUUID().slice(0, 10)}`;
+          await sql`insert into pass_mint_refusals (stripe_ref, session_id, org_id, competition_id, pass_key, reason, expected_price_id, actual_price_id)
+                    values (${ref}, ${"cs_" + ref}, ${comp.orgId}, ${compId}, ${key}, 'price_mismatch', ${STUB_ID[key]}, 'price_other')`;
+          cleanups.push(async () => { await sql`delete from pass_mint_refusals where stripe_ref = ${ref}`; });
+          return { orgId: comp.orgId, body: { competition_id: compId, pass_key: key } };
+        },
+      },
+      {
+        name: "the competition is over (410)", passKey: key, expect: { status: 410 },
+        prepare: async () => ({ orgId: comp.orgId, body: { competition_id: endedCompId, pass_key: key } }),
+      },
+      {
+        // `plans` is global, so the null is as short as the call and goes back in a `finally`. L is the rung nothing else in the shipped
+        // flow sells, which keeps the window off the rung the sibling pass suites buy.
+        name: "the rung has no synced price (503)", passKey: "event_pass_l", expect: { status: 503 },
+        prepare: async () => {
+          await sql`update plans set stripe_price_id_onetime = null where key = 'event_pass_l'`;
+          cleanups.push(async () => { await sql`update plans set stripe_price_id_onetime = ${STUB_ID.event_pass_l} where key = 'event_pass_l'`; });
+          return { orgId: comp.orgId, body: { competition_id: comp.compId, pass_key: "event_pass_l" } };
+        },
+      },
+    ];
+
+    let checked = 0;
+    for (const sc of scenarios) {
+      try {
+        const { orgId, body } = await sc.prepare();
+        h.activeOrgId = orgId;
+        h.retrieve.mockClear();
+        h.create.mockClear();
+        h.live[STUB_ID[sc.passKey]] = wrong(sc.passKey);
+        const res = await passCheckout(json(body));
+        const out = (await res.json()) as { code?: string };
+        expect([sc.name, res.status, out.code], sc.name).toEqual([sc.name, sc.expect.status, sc.expect.code]);
+        expect(h.retrieve, `${sc.name}: Stripe was never asked for the price`).not.toHaveBeenCalled();
+        expect(h.create, `${sc.name}: no session`).not.toHaveBeenCalled();
+        checked++;
+      } finally {
+        for (const undo of cleanups.splice(0)) await undo();
+        delete h.live[STUB_ID[sc.passKey]];
+      }
+    }
+    console.info(`pass price guard order: ${checked} earlier refusals never asked Stripe for the price`);
+    expect(checked).toBe(scenarios.length);
+    expect(checked).toBeGreaterThanOrEqual(9);
+    expect(drops(), "and nothing was paged").toEqual({ logged: 0, issues: 0 });
+    expect(driftAlert, "no drift alert").not.toHaveBeenCalled();
+
+    // The positive pair: the same harness, nothing refusing, and the guard DOES read the price (once) and answers the 502 the wrong price earns.
+    h.activeOrgId = comp.orgId;
+    h.retrieve.mockClear();
+    h.live[STUB_ID[key]] = wrong(key);
+    const control = await passCheckout(json({ competition_id: comp.compId, pass_key: key }));
+    expect([control.status, (await control.json()).code], "control: with no earlier refusal the guard runs and refuses the wrong price").toEqual([502, "checkout_unavailable"]);
+    expect(h.retrieve, "control: it asked Stripe exactly once").toHaveBeenCalledTimes(1);
   });
 
   it("a price Stripe cannot return opens no session either (it fails closed, as a server error)", async () => {

@@ -381,8 +381,10 @@ export function offeredRungName(dict: Dict, rung: PassKey, sellableCount: number
  * is one unhandled throw away from being rendered to a buyer as purchase
  * advice. Mapping on status makes that structurally impossible.
  *
- * Five buckets, and the 4xx one is deliberately NOT narrowed to "bad rung":
+ * Six buckets, and the 4xx one is deliberately NOT narrowed to "bad rung":
  *
+ *   409 `not_on_sale`  the Event Pass is switched off (plan-limits A3): the door refused before any payment, so none exists. It shares
+ *        the 409 below and is told apart by its CODE, which is why this function takes one.
  *   409  a previous payment for this competition was taken and then REFUSED by
  *        the mint guard (v17 gap #326), so the sale is frozen until staff
  *        resolve it. Split out of the 4xx bucket because that bucket's whole
@@ -416,7 +418,12 @@ export function offeredRungName(dict: Dict, rung: PassKey, sellableCount: number
  *   else 5xx, a rejected fetch, an ok body with no secret. Nothing is known;
  *        say so, and invite a retry.
  */
-export function passCheckoutErrorKey(status: number | null): DictionaryKey {
+export function passCheckoutErrorKey(status: number | null, code?: string | null): DictionaryKey {
+  // The Event Pass is switched off (A3's `not_on_sale`, a 409 like the mint guard's), so no payment exists and none is under review.
+  // BEFORE the status arms: the 409 below would otherwise tell a buyer who was charged nothing "we've already taken a payment, don't
+  // pay again". Keyed on the CODE because the two 409s share a status; a 409 with no code, or one this map does not know, keeps the
+  // under-review sentence, which is the only safe thing to tell someone whose money may have gone.
+  if (status === 409 && code === "not_on_sale") return "upgrade.buyError.notOnSale";
   if (status === 409) return "upgrade.buyError.underReview";
   // Ahead of the 4xx arm below, which would otherwise swallow it: 410 is inside
   // that range, and order is the only thing keeping these two apart.

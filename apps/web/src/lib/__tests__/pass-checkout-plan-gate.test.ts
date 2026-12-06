@@ -96,6 +96,7 @@ import { sql } from "@/lib/db";
 import { POST as passCheckoutPOST } from "@/app/api/billing/pass-checkout/route";
 import { maybeAlertPassRungMismatch, reconcilePassCheckout } from "@/lib/billing";
 import { passCheckoutErrorKey } from "@/lib/pass-ladder";
+import { fetchPassCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { orgPlanKey, PASS_END_GRACE_DAYS } from "@/lib/entitlements";
 import { passBeatsPlan, passExceedsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 import { planFiniteInt } from "./_plan-catalogue";
@@ -856,6 +857,14 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
       // not tell an already-charged buyer to reload and try again.
       expect(passCheckoutErrorKey(409)).toBe("upgrade.buyError.underReview");
       expect(passCheckoutErrorKey(409)).not.toBe(passCheckoutErrorKey(400));
+      // Batch A gate I1: the SAME 409 read by the real client carries no `not_on_sale` code, so the buyer still gets the under-review
+      // sentence, never the switched-off-pass one (the pair of the on-sale-doors test).
+      const seen = await fetchPassCheckoutClientSecret(compId, "event_pass", (async () => refused) as unknown as typeof fetch);
+      expect(seen.ok).toBe(false);
+      if (!seen.ok) {
+        expect(seen.code).toBeUndefined();
+        expect(passCheckoutErrorKey(seen.status, seen.code)).toBe("upgrade.buyError.underReview");
+      }
       // Nothing was opened at Stripe — the brake is before the session create.
       expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
 

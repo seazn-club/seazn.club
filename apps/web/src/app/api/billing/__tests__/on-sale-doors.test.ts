@@ -67,6 +67,8 @@ import { balance, packBalance, reserve, walletIdFor } from "@/lib/credits";
 import { invalidateOrgEntitlements, getLimit } from "@/lib/entitlements";
 import { recordPassPurchase, reconcilePassCheckout } from "@/lib/billing";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
+import { fetchPassCheckoutClientSecret } from "@/lib/billing-checkout-client";
+import { passCheckoutErrorKey } from "@/lib/pass-ladder";
 import { STREAM_CREDIT_PACKS, streamPack, streamPackPriceAmounts } from "@/lib/stream-credit-packs";
 import { runEvent, processStripeEvent } from "@/server/usecases/billing-events";
 import { seedOrg } from "@/server/usecases/__tests__/_rig";
@@ -240,6 +242,21 @@ describe.skipIf(!HAS_DB)("every sale door reads its own switch", () => {
     console.info(`on-sale doors: ${checked} door calls (${ids.length} switches x ${ids.length} doors)`);
     expect(checked).toBe(ids.length * ids.length);
     expect(checked).toBeGreaterThan(0);
+  });
+
+  it("the pass door's real refusal reaches the buyer as the not-on-sale sentence, not the under-review one (route -> client -> map)", async () => {
+    // Batch A gate I1. Both pass-door 409s share a status; the CODE is the only thing that tells them apart, so the proof is the real
+    // route's real Response read by the real client and mapped by the real key function, with no hand-built body anywhere.
+    setOnly("event_pass", false);
+    h.activeOrgId = passOrg.orgId;
+    const res = await passCheckout(json("/api/billing/pass-checkout", { competition_id: passOrg.compId, pass_key: "event_pass" }));
+    const r = await fetchPassCheckoutClientSecret(passOrg.compId, "event_pass", (async () => res) as unknown as typeof fetch);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.status).toBe(409);
+    expect(r.code).toBe("not_on_sale");
+    expect(passCheckoutErrorKey(r.status, r.code)).toBe("upgrade.buyError.notOnSale");
+    expect(h.create, "and no session was opened").not.toHaveBeenCalled();
   });
 
   it("an off switch writes nothing: no Stripe session, no price lookup, no credits, no pass row, no Seazn change", async () => {
