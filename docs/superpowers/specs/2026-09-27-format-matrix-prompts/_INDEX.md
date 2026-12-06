@@ -2466,6 +2466,17 @@ Elsewhere the text is the controller's record.
      seed", "left after round N", "joined round N". (6) **Late join:** before saving, "Rounds X–Y will be redrawn to
      seat {name}. Rounds 1–W stay as they are." with the button "Add and redraw".
 
+333. **Mexicano "fewest repeats" counts occurrences** (2026-12-06, owner "apply rec", from W7a app PR B Task 3, finding
+     F2; RB7-M4). A shape's repeat count is the sum, over its two partnerships, of how many earlier rounds each pair
+     partnered in, so a pair that has partnered twice counts 2. M4 exists to stop people re-partnering, and counting
+     distinct partnerships would seat the same two a third time ahead of two once-before pairs. This is engine
+     12.0.0's reading; the reference model (`packages/reference` `mexicano-seating.ts`) follows it.
+
+334. **Ruling 325's bar is n − 1 off the exact case** (2026-12-06, owner "apply rec", from W7a app PR B Task 3 review
+     m1; clarifies 325, RB7-A5a). In 325, c is the courts in use, c* = min(c, ⌊n/4⌋). Under c*, ⌊n(n−1)/(4c*)⌋ ≥ n − 1
+     whenever the field is not exact, so the first term never binds. Stated plainly: a non-exact night owes zero
+     repeat partners for every R ≤ n − 1, then fewest repeats. Spare courts never lower the bar.
+
 ## Recommendations (mine — not rulings)
 
 - A guard-only W0 before the real fixes — **declined** by ruling 3.
