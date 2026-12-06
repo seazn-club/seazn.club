@@ -50,7 +50,7 @@ import {
 } from "@/lib/sponsor-plan";
 import { INITIAL, faceKey, momentIdOf, type MomentQueueState } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
-import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
+import { TWO_BEAT_OVER_DESIGN } from "./_two-beat-over-design";
 import type { BreakItemKind, OnAirItem } from "../designs/types";
 import { buildFrame } from "../core/build-frame";
 import { BASE_MODEL, keyMsg } from "../designs/__tests__/_frame";
@@ -83,7 +83,7 @@ const CRICKET: Design = {
   breakOrder: ["over-card", "innings-card", "sponsor"],
   draws: ["moment", "toss", "over-card", "sponsor", "innings-card", "batter-card"],
 };
-const BUG: Design = { name: "legacy bug", overCard: LEGACY_BUG_DESIGN.overCard, breakOrder: LEGACY_BUG_DESIGN.breakOrder, draws: LEGACY_BUG_DESIGN.draws };
+const TWO_BEAT: Design = { name: "two-beat over card", overCard: TWO_BEAT_OVER_DESIGN.overCard, breakOrder: TWO_BEAT_OVER_DESIGN.breakOrder, draws: TWO_BEAT_OVER_DESIGN.draws };
 
 // ── the world: one cricket snapshot's facts ────────────────────────────────────────────────────────────────────────────
 const closed = (over: number, inningsIndex = 0, runs = 6): OverlayClosedOver => ({
@@ -242,7 +242,7 @@ class Page {
       sideNames: SIDES,
       showMatchCard: this.showMatchCard,
       awaitingDelay: false,
-      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the two-beat double, cricket), nothing decided.
       breakCards: [],
       outcomeMoments: [],
       decision: { outcome: null, decidedSeq: null, decidedType: null },
@@ -343,9 +343,9 @@ const KINDS: Kind[] = [
   },
   {
     name: "the bug's over card (two beats)",
-    design: BUG,
-    ids: overIds(BUG),
-    redoIds: overIds(BUG),
+    design: TWO_BEAT,
+    ids: overIds(TWO_BEAT),
+    redoIds: overIds(TWO_BEAT),
     hold: END_OF_OVER_HOLD_MS,
     add: (w) => ({ ...w, lastSeq: S, closed: closed(3) }),
     undo: (w) => ({ ...w, lastSeq: S + 1, closed: closed(2) }),
@@ -388,7 +388,7 @@ describe("A — four rows × the six kinds T3 queues (counted 24)", () => {
   for (const k of KINDS) {
     it(`A1 ${k.name}: queued → dropped by an undo while it waits behind a showing break card; pair: no undo → it airs`, () => {
       // The blocker: an earlier ledger-keyed break card, listed throughout, holding while the item waits — an innings
-      // card for a design that draws one, else (the legacy bug) an earlier break's sponsor.
+      // card for a design that draws one, else (a design with none) an earlier break's sponsor.
       const innings = k.design.draws.includes("innings-card");
       const mount: W = innings ? { ...BASE, innings: [5] } : { ...BASE, lastSeq: 25, airings: [{ seq: 25, d: OVER_END }] };
       const blocker = innings ? "5:inningsCard" : sponsorMomentId(25, OVER_END.kind);
@@ -899,7 +899,7 @@ describe("D — known absences that are not undos (counted 6)", () => {
 // ── J — the TENNIS toss (groups 1-2, G1; P21/P26), counted 7 ───────────────────────────────────────────────────────────
 // The toss is generic now: its position is `tossPositionOf(sportKey, overlayTossOf(d))` and its source the sport's own
 // (`tossSourceOf`: tennis's is the FOLD). Every read is `stageRead(d, "tennis")` over the same snapshot as the list (the
-// Page's own `readOfW`), never a literal; the design is the legacy bug's, which draws a toss (C13: until G5b it airs tennis's).
+// Page's own `readOfW`), never a literal; the design is the two-beat double, which draws a toss (C13: until G5b it airs tennis's).
 describe("J — the tennis toss, through the retract guard (counted 7)", () => {
   const TOSS: OverlayTennisToss = { servesFirstSide: 1 };
   /** Before the toss: tennis, the pre-match page. */
@@ -907,12 +907,12 @@ describe("J — the tennis toss, through the retract guard (counted 7)", () => {
   /** The toss taken, no point played. */
   const PRE: W = { ...NONE, lastSeq: 2, tennisToss: TOSS };
   const CHANGEOVER: BreakDecl = { kind: "changeover", size: "minor" };
-  /** A showing break sponsor the toss can queue behind (the legacy bug draws no break card; the sponsor is its blocker, A1). */
+  /** A showing break sponsor the toss can queue behind (the two-beat double draws no break card; the sponsor is its blocker, A1). */
   const BLOCKED: W = { ...PRE, lastSeq: 25, airings: [{ seq: 25, d: CHANGEOVER }] };
   const blocker = sponsorMomentId(25, CHANGEOVER.kind);
   /** A page mounted before the toss that has aired it once. */
   function aired(): Page {
-    const p = new Page(BUG, NONE);
+    const p = new Page(TWO_BEAT, NONE);
     p.poll(PRE);
     p.runOut();
     expect(p.holds("0:toss"), "premise: the toss aired once").toBe(1);
@@ -920,7 +920,7 @@ describe("J — the tennis toss, through the retract guard (counted 7)", () => {
   }
   /** A page with the toss QUEUED behind a showing blocker. */
   function queuedBehind(): Page {
-    const p = new Page(BUG, NONE);
+    const p = new Page(TWO_BEAT, NONE);
     p.poll({ ...BLOCKED, tennisToss: null });
     p.wait(F);
     expect(p.currentId(), "premise: the blocker shows").toBe(blocker);
@@ -966,7 +966,7 @@ describe("J — the tennis toss, through the retract guard (counted 7)", () => {
   });
 
   it("J4 the toss voided while ON AIR → pulled and forgotten; re-recorded → airs once more (twice in all)", () => {
-    const p = new Page(BUG, NONE);
+    const p = new Page(TWO_BEAT, NONE);
     p.poll(PRE);
     p.wait(F);
     expect([p.currentId(), p.s.phase], "premise: the toss holds").toEqual(["0:toss", "hold"]);
@@ -984,11 +984,11 @@ describe("J — the tennis toss, through the retract guard (counted 7)", () => {
 
   it("J5 mounted mid-match (points played, so scoringStarted) → no toss card; pair: the same page before play airs it", () => {
     const mid: W = { ...PRE, lastSeq: 30, scoringStarted: true };
-    const p = new Page(BUG, mid);
+    const p = new Page(TWO_BEAT, mid);
     p.poll(mid);
     p.runOut();
     expect([p.holds("0:toss"), p.currentId()]).toEqual([0, null]);
-    const before = new Page(BUG, NONE);
+    const before = new Page(TWO_BEAT, NONE);
     before.poll(PRE);
     before.runOut();
     expect(before.holds("0:toss")).toBe(1);
@@ -1095,7 +1095,7 @@ describe("E — round 11's three breaks no longer replay; row 30 pinned (counted
     const poll = (lastSeq: number, recent: RecentEvent[]) => {
       const list = momentsFor("volleyball", recent, 10, msg, SIDES);
       d.step({ type: "sync", live: list, read: read(lastSeq, recent), now: d.now, foldMs: F, holdMs: H });
-      if (list.length > 0) d.step({ type: "enqueue", moments: list, now: d.now, foldMs: F, holdMs: H, breakOrder: BUG.breakOrder });
+      if (list.length > 0) d.step({ type: "enqueue", moments: list, now: d.now, foldMs: F, holdMs: H, breakOrder: TWO_BEAT.breakOrder });
       return list;
     };
     const S1 = 50;
@@ -1561,7 +1561,7 @@ describe("I — a corrected event is the SAME moment (R56; Calls, R40 rule 9), c
 
 describe("isProvenUndone (rule 2), every row named, counted 4", () => {
   it("P1 null → false; P2 equal → false; P3 below → true; P4 above → false", () => {
-    const at = (p: number | null): MomentRead => ({ ...readOfW(BASE), positions: { endOfOver: p, batterCard: null, toss: null } });
+    const at = (p: number | null): MomentRead => ({ ...readOfW(BASE), positions: { endOfOver: p, batterCard: null, toss: null, carromBoard: null } });
     const rows: [string, number | null, boolean][] = [
       ["P1 position null", null, false],
       ["P2 equal to the id's seq", 1003, false],
@@ -1606,7 +1606,7 @@ describe("the R40 property — a ledger-shaped model (invariants 1–4 after EVE
 
     fc.assert(
       fc.property(fc.boolean(), fc.array(op, { minLength: 30, maxLength: 70 }), (oneBeat, ops) => {
-        const design = oneBeat ? CRICKET : BUG;
+        const design = oneBeat ? CRICKET : TWO_BEAT;
         // The model: the ledger (append-only; a void is its own row), and its positions.
         type Ev = { seq: number; kind: Kind; voided: boolean };
         const ledger: Ev[] = [];

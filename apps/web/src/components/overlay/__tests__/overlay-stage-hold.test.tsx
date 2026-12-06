@@ -24,7 +24,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentType, ReactElement } from "react";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OverlayBug } from "../overlay-bug";
 import { ClockGoalBug } from "../designs/clock-goal/bug";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { expandDesigns } from "./_design-tree";
@@ -37,10 +36,9 @@ const FIXED_NOW = 1_700_000_000_000;
 const ANCHOR_MS = FIXED_NOW - 60_000;
 const DELAY_MS = 5_000;
 
-/** The scorebugs the designs draw: the legacy bug's and, since groups 1-2 G4b's switch (football, hockey, ice hockey — this test's
- *  football), the clock-and-goal design's. The design table is swept in `designs/__tests__/design-lookup.test.ts`; this test reads
- *  the model the scorebug was handed: `model` on the legacy bug, `frame.model` on the clock-and-goal bug. */
-const THEME_COMPONENTS = new Set<unknown>([OverlayBug, ClockGoalBug]);
+/** The scorebug this test's sport (football) draws: the clock-and-goal design's. The design table is swept in `designs/__tests__/design-lookup.test.ts`;
+ *  this test reads the model the scorebug was handed (`frame.model`). */
+const THEME_COMPONENTS = new Set<unknown>([ClockGoalBug]);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -117,8 +115,7 @@ const themeElOf = (tree: ReactElement[]): ReactElement | undefined =>
 const modelOf = (tree: ReactElement[]): OverlayModel | null => {
   const theme = themeElOf(tree);
   if (!theme) return null;
-  const props = propsOf(theme);
-  return (props.model ?? (props.frame as { model: OverlayModel }).model) as OverlayModel;
+  return (propsOf(theme).frame as { model: OverlayModel }).model;
 };
 
 const rootOf = (tree: ReactElement[]): ReactElement | undefined =>

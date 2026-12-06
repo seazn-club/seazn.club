@@ -19,7 +19,6 @@ import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { designFor } from "@/components/overlay/designs";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
-import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { Dict, Locale } from "@/lib/i18n-constants";
@@ -163,7 +162,6 @@ describe("the section, driven", () => {
     // What each sport draws comes from the engine's own table, never from the section.
     const cricketOwn = (sport: string) => designFor(sport) === CRICKET_DESIGN;
     expect(cricketOwn(SPORT_A), "premise: A draws a design that is not cricket's").toBe(false);
-    expect(designFor(SPORT_A), "premise: and not the legacy bug either — the clock-and-goal design (G4b)").not.toBe(LEGACY_BUG_DESIGN);
     expect(cricketOwn(SPORT_B), "premise: B draws cricket's own design").toBe(true);
     let checked = 0;
     for (const sport of [SPORT_A, SPORT_B, SPORT_A]) {

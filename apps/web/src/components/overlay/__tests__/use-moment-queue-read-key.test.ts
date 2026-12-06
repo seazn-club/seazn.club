@@ -15,7 +15,7 @@ import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START } from "@/lib/overlay-composit
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type SponsorCard, type SponsorPlan } from "@/lib/sponsor-plan";
 import { momentIdOf, type Phase } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS } from "../moment-timing";
-import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
+import { TWO_BEAT_OVER_DESIGN } from "./_two-beat-over-design";
 import { useMomentQueue } from "../use-moment-queue";
 import { consoleSink } from "../sponsor-airing-sink";
 import { fellBackSnapshot, snapshot } from "./_reads";
@@ -60,22 +60,22 @@ function Page(p: P) {
     cricketLive: p.data.cricketLive,
     cricketInningsBreak: p.data.cricketInningsBreak,
     batterBaseline: null,
-    overCard: LEGACY_BUG_DESIGN.overCard,
-    draws: LEGACY_BUG_DESIGN.draws,
+    overCard: TWO_BEAT_OVER_DESIGN.overCard,
+    draws: TWO_BEAT_OVER_DESIGN.draws,
     read,
     msg,
     sideShorts: SIDES,
     sideNames: SIDES,
     showMatchCard: p.showMatchCard,
     awaitingDelay: false,
-    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the two-beat double, cricket), nothing decided.
     breakCards: [],
     outcomeMoments: [],
     decision: { outcome: null, decidedSeq: null, decidedType: null },
     departed: false,
   });
   incomingKeys.push(incoming.map(momentIdOf).join(","));
-  const { current, phase } = useMomentQueue(incoming, read, { reducedMotion: false, sink: CONSOLE, breakOrder: LEGACY_BUG_DESIGN.breakOrder });
+  const { current, phase } = useMomentQueue(incoming, read, { reducedMotion: false, sink: CONSOLE, breakOrder: TWO_BEAT_OVER_DESIGN.breakOrder });
   frames.push({ at: clockNow(), id: current === null ? null : momentIdOf(current), phase });
   return null;
 }

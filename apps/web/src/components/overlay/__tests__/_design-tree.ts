@@ -12,17 +12,17 @@
 // component, which `walk` leaves as an element for its own test to render.
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import { DESIGN_BY_SPORT } from "../designs";
 import { ClockGoalMoment } from "../designs/clock-goal/moments";
 import type { OverlayFrame } from "../designs/types";
 import { OverlaySceneBackdrop } from "../overlay-scene";
 
 const DESIGN_COMPONENTS: ReadonlySet<unknown> = new Set(
-  [...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN].map((d) => d.Component),
+  [...Object.values(DESIGN_BY_SPORT)].map((d) => d.Component),
 );
 /** Hookless CHILDREN a design draws its moment slot through: the clock-and-goal design (groups 1-2 G4b: football, hockey, ice hockey)
- *  keeps its slot in `ClockGoalMoment`, a child component, where the legacy bug draws it inline. Expanded in place so a stage test reads
- *  `ovl-moment-slot` and its slab element where the design draws them, exactly as it does for the legacy design. */
+ *  keeps its slot in `ClockGoalMoment`, a child component. Expanded in place so a stage test reads
+ *  `ovl-moment-slot` and its slab element where the design draws them. */
 const EXPANDED_CHILDREN: ReadonlySet<unknown> = new Set([ClockGoalMoment]);
 
 export function expandDesigns(node: ReactNode, out: ReactElement[] = []): ReactElement[] {

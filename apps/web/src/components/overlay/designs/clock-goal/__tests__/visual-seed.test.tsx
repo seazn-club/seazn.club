@@ -21,7 +21,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseManifest, SEED_KINDS, type SeedKind } from "../../../../../../e2e/visual/manifest";
 import { overlaySideKindOf } from "@/lib/overlay-model";
 import { newLedger } from "@/server/overlay/__tests__/_ledgers";
-import { designFor, LEGACY_BUG_DESIGN } from "../../index";
+import { designFor } from "../../index";
 import { AWAY, HOME, setFrame, startedLedger } from "../../set/__tests__/_set-frames";
 import { group1Frame } from "./_group1-frames";
 
@@ -50,7 +50,6 @@ function hockeySeed(): SeedDrawn {
   }
   rig.add("hockey.clock", { running: false, at: { period: "Q1", elapsed: 60 } });
   const design = designFor("hockey");
-  expect(design, "hockey draws its own design, not the legacy bug").not.toBe(LEGACY_BUG_DESIGN);
   const html = renderToStaticMarkup(createElement(design.Component, { frame: group1Frame(rig) }));
   return {
     sport: "hockey",
@@ -64,7 +63,6 @@ function setSeed(): SeedDrawn {
   const rig = startedLedger("badminton", { variant: "bwf" });
   for (const wonBy of [HOME, HOME, AWAY]) rig.add("badminton.rally", { wonBy });
   const design = designFor("badminton");
-  expect(design, "badminton draws its own design, not the legacy bug").not.toBe(LEGACY_BUG_DESIGN);
   // The seed's entrants are `individual`; the side kind the page door hands the design is that entrant kind through the door's own mapping.
   const kind = overlaySideKindOf("individual");
   const frame = setFrame(rig, {

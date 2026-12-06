@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { fellBackSnapshot, snapshot } from "@/components/overlay/__tests__/_reads";
-import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
+import { TWO_BEAT_OVER_DESIGN } from "@/components/overlay/__tests__/_two-beat-over-design";
 import { BATTER_CARD_BASELINE_NONE } from "../overlay-cricket-cards";
 import { nextBaselines, stageIncoming, stageRead, type StageBaselines } from "../overlay-incoming";
 import { sponsorMomentId } from "../sponsor-plan";
@@ -26,7 +26,7 @@ const WINDOW = [13, 14, 15, 16, 17, 19, 20].map((s) => ball(s)).concat([ball(18,
 const KNOWN: OverlayLiveData = snapshot({ lastSeq: 20, recent: WINDOW, lastClosedOver: closed(3), scoringStarted: true });
 
 const read = (d: OverlayLiveData) => stageRead(d, "cricket");
-/** What the core stages from `d` under `b` (the legacy design's beat and draws). */
+/** What the core stages from `d` under `b` (the two-beat double's beat and draws). */
 const staged = (d: OverlayLiveData, b: StageBaselines) =>
   stageIncoming({
     sportKey: "cricket",
@@ -42,15 +42,15 @@ const staged = (d: OverlayLiveData, b: StageBaselines) =>
     cricketLive: d.cricketLive,
     cricketInningsBreak: d.cricketInningsBreak,
     batterBaseline: b.batter,
-    overCard: LEGACY_BUG_DESIGN.overCard,
-    draws: LEGACY_BUG_DESIGN.draws,
+    overCard: TWO_BEAT_OVER_DESIGN.overCard,
+    draws: TWO_BEAT_OVER_DESIGN.draws,
     read: read(d),
     msg,
     sideShorts: SIDES,
     sideNames: SIDES,
     showMatchCard: false,
     awaitingDelay: false,
-    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the two-beat double, cricket), nothing decided.
     breakCards: [],
     outcomeMoments: [],
     decision: { outcome: null, decidedSeq: null, decidedType: null },

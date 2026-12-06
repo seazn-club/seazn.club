@@ -21,12 +21,12 @@ describe("smoke design roots: the negative half compares by markup", () => {
     expect(sets[0], "the set root is not the clock-and-goal root").not.toBe(shared[0]);
   });
 
-  it("the four set sports' rows read to the set root, and a tennis page's others are cricket's, the clock-and-goal, the legacy bug's and the other design's roots", () => {
+  it("the four set sports' rows read to the set root, and a tennis page's others are cricket's, the clock-and-goal, and the other design's roots", () => {
     for (const sport of ["tennis", "badminton", "tabletennis", "volleyball"]) {
       expect(designRootFromSource(INDEX, sport).markup, sport).toBe(DESIGN_ROOT_MARKUP.SET_TENNIS);
     }
     const others = otherRootMarkups(DESIGN_ROOT_MARKUP.SET_TENNIS!);
-    expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN, DESIGN_ROOT_MARKUP.OTHER_CARROM].sort());
+    expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.OTHER_CARROM].sort());
   });
 
   it("generic's row reads to the SAME root as carrom's (one design, one factory, two constants), distinct from the other four (group 3 H7)", () => {
@@ -35,7 +35,7 @@ describe("smoke design roots: the negative half compares by markup", () => {
     expect(want.markup).toBe(DESIGN_ROOT_MARKUP.OTHER_GENERIC);
     expect(want.markup, "the two other-design constants share one root string").toBe(DESIGN_ROOT_MARKUP.OTHER_CARROM);
     const others = otherRootMarkups(want.markup).map((o) => o.markup);
-    expect(others.sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.SET_TENNIS, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN].sort());
+    expect(others.sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.SET_TENNIS].sort());
     expect(others, "its own root is not among them").not.toContain(want.markup);
   });
 
@@ -44,15 +44,15 @@ describe("smoke design roots: the negative half compares by markup", () => {
     expect(want.constant).toBe("OTHER_CARROM");
     expect(want.markup).toBe(DESIGN_ROOT_MARKUP.OTHER_CARROM);
     const others = otherRootMarkups(want.markup).map((o) => o.markup);
-    expect(others.sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.SET_TENNIS, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN].sort());
+    expect(others.sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.SET_TENNIS].sort());
     expect(others, "its own root is not among them").not.toContain(want.markup);
   });
 
-  it("a football page's own root is never in its 'others' set; the others are exactly cricket's, the set design's, the legacy bug's and the other design's", () => {
+  it("a football page's own root is never in its 'others' set; the others are exactly cricket's, the set design's and the other design's", () => {
     const want = designRootFromSource(INDEX, "football");
     const others = otherRootMarkups(want.markup);
     expect(others.some((o) => o.markup === want.markup), "the page's own root is not an 'other'").toBe(false);
-    expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.SET_TENNIS, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN, DESIGN_ROOT_MARKUP.OTHER_CARROM].sort());
+    expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.SET_TENNIS, DESIGN_ROOT_MARKUP.OTHER_CARROM].sort());
   });
 
   it("for EVERY sport row: the root resolves, its own markup is excluded, the rest are all present, and a page drawing only its own root passes (counted)", () => {
@@ -77,6 +77,6 @@ describe("smoke design roots: the negative half compares by markup", () => {
 
   it("a constant the table does not know is refused by name (a new design owes its row)", () => {
     expect(() => designRootFromSource("  football: NEW_DESIGN,\n", "football")).toThrow(/NEW_DESIGN.*no root markup/);
-    expect(() => designRootFromSource("  badminton: LEGACY_BUG_DESIGN,\n", "football")).toThrow(/no DESIGN_BY_SPORT row/);
+    expect(() => designRootFromSource("  badminton: CRICKET_DESIGN,\n", "football")).toThrow(/no DESIGN_BY_SPORT row/);
   });
 });

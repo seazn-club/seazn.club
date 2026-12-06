@@ -7,7 +7,7 @@ import { group1WireOf } from "@/server/overlay/clock-sport";
 import { projectOverlayLiveData } from "@/server/overlay/project";
 import { BREAK_ITEM_KINDS } from "../designs/types";
 
-/** The legacy bug's break order (`LEGACY_BUG_DESIGN.breakOrder`), which every pre-T3 queue test ran under. */
+/** The contract's full break order (every kind, the contract's own order), which every pre-T3 queue test ran under. */
 export const LEGACY_BREAK_ORDER = BREAK_ITEM_KINDS;
 
 /** A minimal in-play snapshot: every source known, an empty window, no cricket bundle. */

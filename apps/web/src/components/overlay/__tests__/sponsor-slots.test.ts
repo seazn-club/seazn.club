@@ -15,7 +15,7 @@ import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
 import { WATERMARK_BOX } from "../core/watermark";
 import { CARD_CLEARANCE_PX, CARD_MIN_H, CARD_MIN_W, cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
 import type { SportDesign } from "../designs/types";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import { DESIGN_BY_SPORT } from "../designs";
 import { clockGoalDesign } from "../designs/clock-goal/clock-goal-design";
 import { setDesign } from "../designs/set/set-design";
 import { otherDesign } from "../designs/other/other-design";
@@ -32,7 +32,7 @@ const SET_DESIGNS = (["tennis", "badminton", "tabletennis", "volleyball"] as con
 const OTHER_DESIGNS = (["carrom", "generic", "boardgame"] as const).map(otherDesign);
 /** The designs whose lockup hangs under their own bug or box, inside the band the design reserves: the only ones that opt into the inside rule. */
 const UNDER_BAND_DESIGNS = [...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS, ...OTHER_DESIGNS];
-const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN, ...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS, ...OTHER_DESIGNS])];
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), ...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS, ...OTHER_DESIGNS])];
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;

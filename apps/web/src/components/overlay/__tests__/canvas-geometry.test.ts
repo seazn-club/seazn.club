@@ -6,7 +6,7 @@
 // read back from a call.
 import { describe, expect, it } from "vitest";
 import { CARD_CLEARANCE_PX, CARD_INSET, CARD_MIN_H, CARD_MIN_W, cardRegionFor, type CanvasBox } from "../canvas-geometry";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import { DESIGN_BY_SPORT } from "../designs";
 
 const CANVAS = { width: 1920, height: 1080 } as const;
 
@@ -68,7 +68,7 @@ describe("cardRegionFor — step 9b: the largest inset strip beside the box, kep
   });
 
   it("for every design the table hands out, the region exists and never intersects its box", () => {
-    const designs = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+    const designs = [...new Set([...Object.values(DESIGN_BY_SPORT)])];
     let checked = 0;
     for (const def of designs) {
       const box = def.sceneCardSafeArea;

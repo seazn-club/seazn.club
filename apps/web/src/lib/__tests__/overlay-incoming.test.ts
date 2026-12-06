@@ -14,7 +14,7 @@ import { incomingKey, stageIncoming, type StageIncomingInput } from "@/lib/overl
 import { CLOSED_OVER_BASELINE_NONE } from "@/lib/overlay-end-of-over";
 import { sponsorMomentId, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type SponsorPlan } from "@/lib/sponsor-plan";
 import { buildOverlayRecent, overlayCricketBundleIds, replayDerived } from "@/server/overlay/recent";
-import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
+import { TWO_BEAT_OVER_DESIGN } from "@/components/overlay/__tests__/_two-beat-over-design";
 import { readOf } from "@/components/overlay/__tests__/_reads";
 import { DESIGN_BY_SPORT } from "@/components/overlay/designs";
 import type { SportDesign } from "@/components/overlay/designs/types";
@@ -46,15 +46,15 @@ const base = (over: Partial<StageIncomingInput> = {}): StageIncomingInput => ({
   cricketLive: null,
   cricketInningsBreak: null,
   batterBaseline: null,
-  overCard: LEGACY_BUG_DESIGN.overCard,
-  draws: LEGACY_BUG_DESIGN.draws,
+  overCard: TWO_BEAT_OVER_DESIGN.overCard,
+  draws: TWO_BEAT_OVER_DESIGN.draws,
   read: readOf(),
   msg,
   sideShorts: ["HAR", "RID"],
   sideNames: ["Harbour XI", "Ridge XI"],
   showMatchCard: false,
   awaitingDelay: false,
-  // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+  // Groups 1-2 (G3): a design with no break card and no outcome moment (the two-beat double, cricket), nothing decided.
   breakCards: [],
   outcomeMoments: [],
   decision: { outcome: null, decidedSeq: null, decidedType: null },
@@ -234,7 +234,7 @@ describe("groups 1-2 G3 — the break card and MATCH WON, staged through the rea
     const ht = rig.add("football.period", { phase: "HT" });
     const wire = wireOf(rig);
     const cards = CLOCK_GOAL_BREAK_CARDS.football!;
-    const drawsIt = [...LEGACY_BUG_DESIGN.draws, "break-card" as const];
+    const drawsIt = [...TWO_BEAT_OVER_DESIGN.draws, "break-card" as const];
     const cardsOf = <T extends { graphic?: string }>(list: readonly T[]): T[] => list.filter((m) => m.graphic === "breakCard");
     let checked = 0;
     // Every registered design, as it is today: since the G4b switch the three clock-and-goal sports draw break cards, so a half-time
@@ -252,7 +252,7 @@ describe("groups 1-2 G3 — the break card and MATCH WON, staged through the rea
     const row = (draws: readonly SportDesign["draws"][number][], breakCards: readonly string[], baseline = ht.seq - 1) =>
       cardsOf(stageFor("football", { draws, breakCards, outcomeMoments: [] }, wire, baseline));
     expect(row(drawsIt, cards), "draws it and names the kind: ONE").toHaveLength(1);
-    expect(row(LEGACY_BUG_DESIGN.draws, cards), "names the kind but does not draw break cards").toEqual([]);
+    expect(row(TWO_BEAT_OVER_DESIGN.draws, cards), "names the kind but does not draw break cards").toEqual([]);
     expect(row(drawsIt, []), "draws break cards but names no kind").toEqual([]);
     expect(row(drawsIt, ["period_end"]), "names another kind").toEqual([]);
     expect(row(drawsIt, cards, ht.seq), "mounted at the whistle").toEqual([]);
@@ -271,7 +271,7 @@ describe("groups 1-2 G3 — the break card and MATCH WON, staged through the rea
         sportKey: "football",
         recent: wire.recent,
         momentBaseline: 0,
-        draws: [...LEGACY_BUG_DESIGN.draws, "break-card"],
+        draws: [...TWO_BEAT_OVER_DESIGN.draws, "break-card"],
         breakCards: CLOCK_GOAL_BREAK_CARDS.football!,
         outcomeMoments: ["matchWon"],
         decision: { outcome: { kind: "win", winner: "H" }, decidedSeq: ht.seq, decidedType: "football.goal" },

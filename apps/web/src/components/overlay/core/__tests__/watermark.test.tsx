@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayStage, type OverlayStageProps } from "../../overlay-stage";
 import { CARD_CLEARANCE_PX, CARD_INSET, cardRegionFor, type CanvasBox } from "../../canvas-geometry";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../../designs";
+import { DESIGN_BY_SPORT } from "../../designs";
 import { OVERLAY_SCENES } from "../../overlay-scenes";
 import { LOGO_WATERMARK_OPACITY, WATERMARK_BOX } from "../watermark";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
@@ -26,7 +26,7 @@ const dictOf = (locale: string): Record<string, string> => JSON.parse(readFileSy
 
 /** Every design the table can hand out, each with one sport that reaches it. */
 const SPORT_PER_DESIGN = [...new Map([...Object.entries(DESIGN_BY_SPORT)].map(([sport, d]) => [d, sport])).entries()];
-const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT)])];
 
 const START = Date.parse("2026-11-17T10:00:00.000Z");
 const live = (over: Partial<OverlayLiveData> = {}): OverlayLiveData => ({

@@ -425,7 +425,6 @@ describe("the fallback (R65): a key the registry lacks draws the generic design,
       expect(html, `${key}: the box`).toContain('data-testid="ot-box"');
       expect(textOf(html, "ot-label-0"), `${key}: the frame's own home name`).toBe("ROVERS");
       expect(textOf(html, "ot-label-1"), `${key}: the frame's own away name`).toBe("ATHLETIC");
-      expect(html, `${key}: no legacy bug`).not.toContain("ovl-bug");
       checked++;
     }
     expect(checked).toBe(2);
