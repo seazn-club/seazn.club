@@ -53,7 +53,11 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
     const before = stage.config ?? {};
     const after = { ...before, ...patch };
     const changed = Object.keys(patch).some((k) => before[k] !== patch[k]);
-    if (changed) await tx`update stages set config = config || ${tx.json(patch as never)} where id = ${stageId}`;
+    // A visible literal of the three setting keys (an absent one is undefined, which JSON drops): the tie-break writers' source scan
+    // (table-writers-source.test.ts) can prove this write carries no tie-break order, as it does for patchSwissStage.
+    if (changed) {
+      await tx`update stages set config = config || ${tx.json({ byeCredit: patch.byeCredit, matchLength: patch.matchLength, roundMinutes: patch.roundMinutes } as never)} where id = ${stageId}`;
+    }
     return { result: { stage_id: stageId, settings: americanoSettingsOf(after) }, changed };
   });
   if (out.changed) await fireStageRevalidate(auth.orgId, stageId);
