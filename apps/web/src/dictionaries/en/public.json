@@ -790,6 +790,7 @@
   "overlay.chase.need": "Need {runs}",
   "overlay.chase.needBalls": "Need {runs} off {balls}",
   "overlay.watermark.alt": "Seazn Club",
+  "overlay.chess.delay": "{control}, {delay} s delay",
   "overlay.watchLive": "Watch live",
   "overlay.replay": "Replay",
   "overlay.slate.warmingHeadlineVs": "{home} vs {away}",

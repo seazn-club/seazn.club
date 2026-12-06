@@ -132,6 +132,78 @@ describe("R50 — designs import nothing the frame does not carry", () => {
   });
 });
 
+// Per-sport overlay group 3 H2 (review m8): ONE LEVEL DEEPER. A design importing `@/lib/x` is safe only while `x` is itself
+// free of the refused set — a lib helper that imported the time-control catalogue (`@/server/external-play/time-controls`,
+// which reaches `@/lib/errors`) would drag it into the client bundle through a design that never names a server module.
+// The set read is every `@/lib/*` module a design file imports by VALUE, plus the lib helpers written FOR designs and named
+// here (a helper no design imports yet is guarded from the day it exists, not from the day its first design lands).
+describe("R50, one level deeper — an @/lib module a design imports is itself free of the refused set", () => {
+  const SRC_DIR = join(DESIGNS_DIR, "../../..");
+
+  /** The lib helpers written for designs. H2: `overlay-board-facts` (chess facts and the time-control label, H8's reader). */
+  const DESIGN_HELPER_LIBS: readonly string[] = ["@/lib/overlay-board-facts"];
+
+  /** An `@/lib/...` specifier's file under src/, or null when none exists (`x.ts`, `x.tsx`, `x/index.ts`). */
+  function libFile(specifier: string): string | null {
+    const base = join(SRC_DIR, specifier.replace(/^@\//, ""));
+    for (const candidate of [`${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
+      try {
+        readFileSync(candidate, "utf8");
+        return candidate;
+      } catch {
+        // try the next form
+      }
+    }
+    return null;
+  }
+
+  it("PREMISE: the resolver finds a flat lib module, a nested one and a named helper, and refuses a name that is none", () => {
+    expect(libFile("@/lib/overlay-model"), "a flat module").toMatch(/lib\/overlay-model\.ts$/);
+    expect(libFile("@/lib/score/levels"), "a nested module").toMatch(/lib\/score\/levels\.tsx?$/);
+    expect(libFile("@/lib/no-such-module-anywhere")).toBeNull();
+    // The matcher sees the breach the one-level scan exists for, in a lib source's own words, and passes its type-only form.
+    const breach = specifiersOf("probe.ts", `import { findTimeControl } from "@/server/external-play/time-controls";\nimport type { T } from "@/server/x";`);
+    expect(breach.map((s) => [s.from, s.typeOnly, refusedBy(s.from) !== null])).toEqual([
+      ["@/server/external-play/time-controls", false, true],
+      ["@/server/x", true, true],
+    ]);
+  });
+
+  it("every named design helper lib exists (a typo here would guard nothing)", () => {
+    for (const name of DESIGN_HELPER_LIBS) expect(libFile(name), `${name} resolves to a file`).not.toBeNull();
+    expect(DESIGN_HELPER_LIBS.length, "anti-vacuity: a helper is named").toBeGreaterThan(0);
+  });
+
+  it("every @/lib module a design value-imports, and every named helper, has no value import from the refused set (files and specifiers counted, 0 => fail)", () => {
+    const reached = new Set<string>(DESIGN_HELPER_LIBS);
+    for (const { file, src } of designSources()) {
+      for (const s of specifiersOf(file, src)) if (!s.typeOnly && s.from.startsWith("@/lib/")) reached.add(s.from);
+    }
+    let files = 0;
+    let specifiers = 0;
+    const unresolved: string[] = [];
+    const breaches: string[] = [];
+    for (const spec of reached) {
+      const path = libFile(spec);
+      if (path === null) {
+        unresolved.push(spec);
+        continue;
+      }
+      files++;
+      for (const s of specifiersOf(path, readFileSync(path, "utf8"))) {
+        specifiers++;
+        const why = refusedBy(s.from);
+        if (why !== null && !s.typeOnly) breaches.push(`${spec}: "${s.from}" is ${why}`);
+      }
+    }
+    console.log(`designs -> @/lib: ${files} lib files, ${specifiers} specifiers checked`);
+    expect(files, "anti-vacuity: no lib module read").toBeGreaterThan(0);
+    expect(specifiers, "anti-vacuity: no lib specifier parsed").toBeGreaterThan(0);
+    expect(unresolved, "every @/lib value import resolves to a file").toEqual([]);
+    expect(breaches).toEqual([]);
+  });
+});
+
 // Per-sport overlay T6b Step 5 (the switch) and its fix round: a design's stylesheet reaches every page that draws a design
 // through ONE module, `core/design-sheets.ts`, which the overlay core imports for its side effect — so the sheet rides the
 // routes that mount an overlay stage (the overlay page, the template previews, the staff gallery) and not every route's

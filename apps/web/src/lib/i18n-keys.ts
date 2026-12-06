@@ -5434,6 +5434,7 @@ export type DictionaryKey =
   | "overlay.chase.need"
   | "overlay.chase.needBalls"
   | "overlay.chase.revised"
+  | "overlay.chess.delay"
   | "overlay.clock.aet"
   | "overlay.clock.endOrdinal"
   | "overlay.clock.endOt"

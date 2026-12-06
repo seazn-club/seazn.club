@@ -52,6 +52,11 @@ export const GALLERY_SLATE_META = {
  *  plays: generic has no default result mode (its schema refuses `{}`), and cricket's overlay is built around T20. */
 const GALLERY_PRESET: Readonly<Record<string, string>> = { cricket: "t20", generic: "score" };
 
+/** A sport whose sample needs a cfg no variant states. Chess (group 3 H2, R47): the module's variants name a family and no clock, but
+ *  the staff gallery must draw the header's time-control label, so the sample is a rapid 15+10 game — a catalogue control
+ *  (`SHIP1_TIME_CONTROLS`), read back through the loader's own `chessOf` (the gallery test pins the key to the catalogue's). */
+const GALLERY_CFG: Readonly<Record<string, unknown>> = { boardgame: { variant: "rapid", clock: { base: 900, increment: 10 } } };
+
 /** One seed for every walk: `mulberry32(7)` decides every shipped module by play (probe 2026-10-15: football in 8
  *  events, cricket 68, boardgame 3, carrom 20, generic 2, volleyball 7, badminton 4, tabletennis 7, tennis 5, icehockey
  *  7, hockey 9). A module that stops deciding is refused by name below, never drawn as a half-played "result". */
@@ -162,7 +167,7 @@ function stamp(events: readonly { type: string; payload: unknown }[], now: numbe
 function bareSample(sportKey: string, raw?: unknown): Sample {
   const sportModule = resolveLatestModule(sportKey);
   const preset = GALLERY_PRESET[sportKey];
-  const cfg = sportModule.configSchema.parse(raw ?? (preset === undefined ? {} : (sportModule.variants[preset] ?? {})));
+  const cfg = sportModule.configSchema.parse(raw ?? GALLERY_CFG[sportKey] ?? (preset === undefined ? {} : (sportModule.variants[preset] ?? {})));
   const catalog = resolvePositions(sportModule, cfg);
   const lineups: LineupPair = { home: lineupFor(catalog, "home"), away: lineupFor(catalog, "away") };
   return { sportKey, module: sportModule, cfg, lineups, played: [] };

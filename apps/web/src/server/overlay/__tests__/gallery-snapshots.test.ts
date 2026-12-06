@@ -32,6 +32,7 @@ import { matchWonMoment } from "@/lib/overlay-match-won";
 import { scoreLevels } from "@/lib/score/levels";
 import { tennisPadRules } from "@seazn/engine/pad";
 import { builtinModules } from "@seazn/engine/sports";
+import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../../dictionaries/en/public.json"), "utf8"));
@@ -195,6 +196,35 @@ describe("gallerySnapshots — the group 1 data a frame carries is the loader's 
           expect(Object.keys(row.person).sort(), `${sport}/${kind}: a name and its masked flag, never an id`).toEqual(["masked", "name"]);
         }
       }
+    }
+  });
+});
+
+describe("gallerySnapshots — the chess frame carries a time control (group 3 H2, R18/R47)", () => {
+  type Frame = Record<string, unknown>;
+  const snapshots = gallerySnapshots() as unknown as Record<string, Record<string, Frame>>;
+
+  it("only the boardgame sport carries `chess`, on every folded frame, and the warming frame (no events folded) none (counted)", () => {
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        const has = "chess" in snapshots[sport]![kind]!;
+        expect(has, `${sport}/${kind}`).toBe(sport === "boardgame" && kind !== "warming");
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every sport x kind").toBe(OVERLAY_SPORT_KEYS.length * GALLERY_SNAPSHOT_KINDS.length);
+  });
+
+  it("the live and ended chess samples carry a control the catalogue names (the sample is a rapid 15+10 game)", () => {
+    const control = SHIP1_TIME_CONTROLS.find((c) => c.key === "15+10")!;
+    for (const kind of ["live", "ended"] as const) {
+      const frame = snapshots.boardgame![kind]!;
+      expect(frame.chess, kind).toEqual({
+        variant: "rapid",
+        control: { base: control.limitSeconds, increment: control.incrementSeconds },
+        controlKey: control.key,
+      });
     }
   });
 });
