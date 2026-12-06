@@ -287,17 +287,25 @@ function retractByOf(
   return out;
 }
 
+/** The outcome family: the decisive cards ONE decision (one deciding seq) can raise, each its own id on that seq (`<seq>:matchWon:<winner>`,
+ *  `<seq>:matchDrawn`). A Correct of the deciding event can move a decision between them. */
+const OUTCOME_KINDS_OF_A_DECISION = ["matchWon", "matchDrawn"] as const;
+
 /**
- * MATCH WON airs when the winner it names differs from the LAST one this page accepted for that decision (groups 1-2, G5c review I-4).
- * The winner is part of the id (`<decided seq>:matchWon:<winner>`, `lib/overlay-match-won.ts`), so a Correct that FLIPS the winner is a
- * new id and airs. Flipping BACK (H -> A -> H) names a winner whose id is already `seen`, which would leave the viewer's last card naming
- * the wrong side. So accepting a MATCH WON forgets the OTHER winners' ids of the same decision seq: the id shape is unchanged, and the
- * same winner again (a same-winner Correct, a settle redone to the same side) is still the id the queue already holds.
+ * An outcome card airs when the verdict it names differs from the LAST one this page accepted for that decision (groups 1-2, G5c review
+ * I-4; group 3, H1 follow-up). The verdict is part of the id (`<decided seq>:matchWon:<winner>`, `lib/overlay-match-won.ts`;
+ * `<decided seq>:matchDrawn`, `lib/overlay-match-drawn.ts`), so a Correct that FLIPS it — the winner, or win <-> draw — is a new id and
+ * airs. Flipping BACK (H -> A -> H, win -> draw -> win) names a verdict whose id is already `seen`, which would leave the viewer's last
+ * card naming the wrong one. So accepting an outcome card forgets the OTHER outcome ids of the same decision seq, across the whole
+ * family: the id shape is unchanged, and the same verdict again (a same-winner Correct, a settle redone to the same side) is still the
+ * id the queue already holds. Another decision's ids are never touched.
  */
 function withoutSupersededWinners(seen: readonly string[], fresh: readonly OverlayMoment[]): readonly string[] {
-  const won = fresh.filter((m) => m.kind === "matchWon");
-  if (won.length === 0) return seen;
-  return seen.filter((id) => !won.some((m) => id === `${m.seq}:matchWon` || id.startsWith(`${m.seq}:matchWon:`)));
+  const decided = fresh.filter((m) => (OUTCOME_KINDS_OF_A_DECISION as readonly string[]).includes(m.kind));
+  if (decided.length === 0) return seen;
+  const ofDecision = (id: string): boolean =>
+    decided.some((m) => OUTCOME_KINDS_OF_A_DECISION.some((kind) => id === `${m.seq}:${kind}` || id.startsWith(`${m.seq}:${kind}:`)));
+  return seen.filter((id) => !ofDecision(id));
 }
 
 /** The waits of the cards still in `queue` — so `queuedAt` never outlives its card. */
