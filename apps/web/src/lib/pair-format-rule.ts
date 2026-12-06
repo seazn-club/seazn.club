@@ -16,13 +16,22 @@ import { PAIR_MINTING_STAGE_KINDS, entrantKindsRefuseStageKind, sportRefusesStag
 export const PAIR_FORMAT_NEEDS_INDIVIDUALS = "PAIR_FORMAT_NEEDS_INDIVIDUALS";
 /** A division whose matches record only a winner (generic `win_loss`) has no points to rank by. */
 export const PAIR_FORMAT_NEEDS_SCORE = "PAIR_FORMAT_NEEDS_SCORE";
+/** W7a app PR B Task 4 (RB7-S3): a sport with no entry in the engine's per-sport points table (`americanoRefusal` reason
+ *  `no_points_unit`) has no points to rank a pair format by. The server asks it LAST (pair-format-refusal.ts, which reads the
+ *  module), so this pure rule never answers it; it is here for its UI key (`pairFormatRefusalKey`). */
+export const PAIR_FORMAT_NO_POINTS_UNIT = "PAIR_FORMAT_NO_POINTS_UNIT";
 /** chess-individual-only.ts's CHESS_INDIVIDUAL_ONLY, restated because that file imports `@/` (plain node cannot load it);
  *  pair-format-rule.test.ts pins the two equal. */
 const CHESS_INDIVIDUAL_ONLY = "CHESS_INDIVIDUAL_ONLY";
 
-export type PairFormatRefusal = typeof CHESS_INDIVIDUAL_ONLY | typeof PAIR_FORMAT_NEEDS_INDIVIDUALS | typeof PAIR_FORMAT_NEEDS_SCORE;
+export type PairFormatRefusal =
+  | typeof CHESS_INDIVIDUAL_ONLY
+  | typeof PAIR_FORMAT_NEEDS_INDIVIDUALS
+  | typeof PAIR_FORMAT_NEEDS_SCORE
+  | typeof PAIR_FORMAT_NO_POINTS_UNIT;
 
-/** Every code `pairFormatRefusal` can answer, in the order it asks them. */
+/** Every code `pairFormatRefusal` can answer, in the order it asks them (the server's last check, PAIR_FORMAT_NO_POINTS_UNIT, is not
+ *  this pure rule's). */
 export const PAIR_FORMAT_REFUSALS: readonly PairFormatRefusal[] = Object.freeze([CHESS_INDIVIDUAL_ONLY, PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE]);
 
 /** What a division refused PAIR_FORMAT_NEEDS_INDIVIDUALS takes instead of individual players, so the refusal names it (RB7-R4:
@@ -44,6 +53,7 @@ export function pairFormatTakes(entrantKinds: readonly string[]): PairFormatTake
 export function pairFormatRefusalKey(code: unknown, extra?: unknown): string | null {
   if (code === CHESS_INDIVIDUAL_ONLY) return "divset.err.chessIndividualOnly";
   if (code === PAIR_FORMAT_NEEDS_SCORE) return "divset.err.pairFormatNeedsScore";
+  if (code === PAIR_FORMAT_NO_POINTS_UNIT) return "divset.err.pairFormatNoPointsUnit";
   if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS) return null;
   const takes = isObj(extra) ? extra.takes : undefined;
   const known = PAIR_FORMAT_TAKES.find((t) => t === takes) ?? "none";

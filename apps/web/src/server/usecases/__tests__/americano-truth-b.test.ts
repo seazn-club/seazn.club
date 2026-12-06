@@ -1,7 +1,8 @@
 // W7a app PR B, Task 1: the truth run BEFORE the engine 12.0.0 bump. Every `OBSERVED <n>` test drives the real usecases against
 // today's code (engine ^11.2.0) and asserts what it DOES today - including today's defects (a defect asserted here is the
 // "before" the Task that fixes it flips; Task 14 re-reads these rows). Nothing here is an expected-behaviour claim - except rows 3, 4
-// and 5, which app PR B Task 2's bump (engine 12.0.0) flipped to the rulebook's counts (X-AM-1, X-AM-5, RB7-L6).
+// and 5, which app PR B Task 2's bump (engine 12.0.0) flipped to the rulebook's counts (X-AM-1, X-AM-5, RB7-L6), and row 2, which app
+// PR B Task 4 flipped to the rulebook's points (X-AM-9; RB7-S2, S4: badminton rally points, summed over both games).
 //
 // Expected values: a count taken from the field's own arithmetic (n players -> n*(n-1)/2 partner pairs, 4*courts seats a round),
 // never from the code under test. The rest are OBSERVATIONS, said so in each title and comment.
@@ -127,7 +128,7 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
     expect(fx!.status, "the court stays started, undecided").not.toBe("decided");
   });
 
-  it.skipIf(!HAS_DB)("OBSERVED 2 (FX-G10): a badminton court decided on its own events: the leaderboard points and the panel's scores", async () => {
+  it.skipIf(!HAS_DB)("OBSERVED 2 (FX-G10): a badminton court decided on its own events: the leaderboard points and the panel's scores - app PR B Task 4: each sport's own points (X-AM-9)", async () => {
     const r = await truthRig({ sport: "badminton", variant: "bwf", mode: "americano", players: 8, rounds: 3 });
     const court1 = (await fixturesOf(r.stageId)).find((f) => f.round_no === 1 && f.seq_in_round === 1)!;
     await scoreEvent(r.auth, court1.id, { expected_seq: 0, type: "core.start", payload: {} });
@@ -147,9 +148,13 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
     ran++;
     expect(fx!.status, "premise: two games to 21 decide the court").toBe("decided");
     expect(rows.length, "premise: the court's four players are on the table").toBe(4);
-    // OBSERVED today: the table reads `state.score`, which a badminton fold does not carry, so the court counts nothing.
-    expect(rows.map((x) => x.points), "OBSERVED: no points reach the leaderboard").toEqual([0, 0, 0, 0]);
-    expect([m.team1.score, m.team2.score], "OBSERVED: the panel shows no score either").toEqual([null, null]);
+    // Before app PR B Task 4 the table read `state.score`, which a badminton fold does not carry, so the court counted [0, 0, 0, 0] and
+    // the panel showed [null, null]. Flipped to the rulebook (RB7-S2, S4): each player banks the pair's rally points over both games,
+    // home 21 + 21 = 42, away 15 + 15 = 30 (this test's own arithmetic over the two summaries it typed).
+    expect(rows.map((x) => [seated.home.includes(x.person_id) ? "home" : "away", x.points, x.diff]), "the pair's rally points, both games").toEqual(
+      rows.map((x) => (seated.home.includes(x.person_id) ? ["home", 42, 12] : ["away", 30, -12])),
+    );
+    expect([m.team1.score, m.team2.score], "the panel shows the same points").toEqual([42, 30]);
   });
 
   it.skipIf(!HAS_DB)("OBSERVED 3 (FX-G8): distinct partner pairs of a generic 8/2/7 and 12/3/11 - engine 12.0.0: every pair once (X-AM-1)", async () => {

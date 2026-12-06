@@ -3611,6 +3611,7 @@
   "divset.err.pairFormatNeedsIndividuals.teamsPairs": "Americano y Mexicano rotan a jugadores individuales en parejas; esta división admite equipos y parejas. Elige otro formato o una división de jugadores individuales.",
   "divset.err.pairFormatNeedsIndividuals.none": "Americano y Mexicano rotan a jugadores individuales en parejas; esta división no admite jugadores individuales. Elige otro formato o una división de jugadores individuales.",
   "divset.err.pairFormatNeedsScore": "Americano y Mexicano clasifican por puntos; esta división solo registra un ganador. Elige las reglas de Marcador.",
+  "divset.err.pairFormatNoPointsUnit": "Americano y Mexicano clasifican por puntos; este deporte no tiene puntos por los que clasificar. Elige otro formato.",
   "divset.err.entrantKindInUse": "Esta división todavía tiene participantes de tipo {kind}. Retíralos antes de quitar {kind} de esta división.",
   "divset.err.registrationKindInUse.one": "1 inscripción de tipo {kind} sigue pendiente. Retírala o recházala antes de quitar {kind} de esta división.",
   "divset.err.registrationKindInUse.other": "{count} inscripciones de tipo {kind} siguen pendientes. Retíralas o recházalas antes de quitar {kind} de esta división.",

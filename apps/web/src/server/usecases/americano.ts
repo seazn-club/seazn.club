@@ -10,7 +10,9 @@ import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-set
 import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { engineFixtureStatus } from "@/lib/fixture-engine-status";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { pairPointsOf } from "@/server/engine-db/americano-points";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { log } from "@/server/logger";
 import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competition";
@@ -24,7 +26,9 @@ export interface AmericanoMatch {
   team1: AmericanoSide;
   team2: AmericanoSide;
 }
-/** One pair of a court: the entrant, its label, its score and the persons seated (the no-show control names them). */
+/** One pair of a court: the entrant, its label, its points and the persons seated (the no-show control names them). `score` is the
+ *  pair's points as the table counts them (app PR B Task 4, RB7-S2/S4/S8: the sport's own unit, summed over every game or set) on a
+ *  COUNTED court, and null on any other (not played yet, a walkover, an abandon, a cancelled or expunged court). */
 export interface AmericanoSide {
   entrant_id: string;
   label: string;
@@ -80,8 +84,8 @@ interface FxJson {
   outcome: { kind?: string; winner?: string } | null;
   home: string | null;
   away: string | null;
-  home_score: unknown;
-  away_score: unknown;
+  /** The fold's stored state (`match_states.state`), null with no row. */
+  state: unknown;
   expunged: boolean;
   forfeit_by: string | null;
   absent: string[];
@@ -94,15 +98,18 @@ interface FieldJson {
   created_at: string;
 }
 interface StandingsRead {
-  stage: { id: string; division_id: string; kind: string; config: Record<string, unknown> | null } | null;
+  stage: { id: string; division_id: string; kind: string; config: Record<string, unknown> | null; sport_key: string; module_version: string } | null;
   fixtures: FxJson[];
   field: FieldJson[];
   names: { id: string; name: string }[];
 }
 
-/** A side's recorded points as the generic score mode stores them (`state.score.home` / `.away`); anything else is "not read yet" (null —
- *  INTERIM until app PR B reads each sport's own points unit: a sport without `state.score` scores 0–0, Task 8). */
-const scoreOf = (v: unknown): number | null => (typeof v === "number" ? v : null);
+/** RB7-L3: a fixture whose points count - decided or finalized (`engineFixtureStatus` "decided", the one DB -> engine mapping), with no
+ *  standing walkover (a walkover banks nobody points: PR A's O1/O10, X-AM-9 RB7-S2) and not expunged. Every other fixture's pairs bank
+ *  nothing, and its state is never read for points (an awarded walkover's synthesised state included: `awardedMatchState`). */
+function pointsCount(f: { status: string; expunged: boolean }, forfeitBy: string | null): boolean {
+  return engineFixtureStatus(f.status) === "decided" && forfeitBy === null && !f.expunged;
+}
 
 /** The decided result's winning side (Task 8 m2: what "matches won" reads), from the fold's stored outcome; null for a level result or none.
  *  A winner that is neither pair is a broken read, refused by name. */
@@ -115,7 +122,7 @@ function winnerOf(f: FxJson): "home" | "away" | null {
 }
 
 /**
- * THE read behind every americano/mexicano table: the stage's fixtures (round, draw time, status, the generic score, the decided winner),
+ * THE read behind every americano/mexicano table: the stage's fixtures (round, draw time, status, the folded state its points are read from, the decided winner),
  * each one's standing walkover side (`core.forfeit.by`, the latest not voided) and standing absences (`standingAbsencesSql`, Task 7's one
  * reading rule), its expunge (`hasActiveAbandonSql`), the seated persons of both pairs, and the roster — in ONE statement, so the statuses,
  * the ledger and the absence rows are read from one snapshot (Task 7 review m5/n3: two READ COMMITTED reads could straddle a no-show's
@@ -138,11 +145,23 @@ function winnerOf(f: FxJson): "home" | "away" | null {
  * every round in one insert, so its rounds share one draw time and the time alone kept every bye after the leave.
  */
 export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<StandingsRow[]> {
+  return (await readAmericanoTable(tx, stageId)).rows;
+}
+
+/** The read behind `loadAmericanoStandings`, with the fixtures it counted: the panel's view prints each court's points from these, so a
+ *  court on the panel and its four rows on the table are one read (RB7-S8). App PR B Task 4 (X-AM-9; RB7-S2, S4): a counted fixture's
+ *  points are the engine's per-sport points table over its folded state (`pairPointsOf`, the division's pinned module) - never
+ *  `state.score`, which only generic's score mode carries. */
+async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: StandingsRow[]; fixtures: StandingsFixture[] }> {
   const [read] = await tx<StandingsRead[]>`
-    with st as (select id, division_id, kind, config from stages where id = ${stageId}),
+    with st as (
+      select s.id, s.division_id, s.kind, s.config, d.sport_key, d.module_version
+        from stages s join divisions d on d.id = s.division_id
+       where s.id = ${stageId}
+    ),
     fx as (
       select f.id, f.round_no, f.created_at, f.status, f.outcome, f.home_entrant_id as home, f.away_entrant_id as away,
-             m.state -> 'score' -> 'home' as home_score, m.state -> 'score' -> 'away' as away_score,
+             m.state,
              ${hasActiveAbandonSql(tx, "f", { expunge: true })} as expunged,
              (select e.payload ->> 'by' from score_events e
                where e.fixture_id = f.id and e.type = 'core.forfeit'
@@ -172,19 +191,27 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
   if (!read?.stage) throw new Error(`loadAmericanoStandings: stage ${stageId} not found`);
   if (read.stage.kind !== "americano") throw new Error(`loadAmericanoStandings: stage ${stageId} is ${read.stage.kind}, not americano`);
   const settings = americanoSettingsOf(read.stage.config);
+  const { sport_key: sportKey, module_version: moduleVersion } = read.stage;
 
   const fixtures: StandingsFixture[] = read.fixtures.map((f) => {
     if (f.round_no === null) throw new Error(`loadAmericanoStandings: fixture ${f.id} has no round`);
+    // A walkover side stands only on the statuses that hold one (Task 7: forfeited, or finalized after it).
+    const forfeitBy = ABSENCE_READ.has(f.status) ? f.forfeit_by : null;
+    let points: { home: number; away: number } | null = null;
+    if (pointsCount(f, forfeitBy)) {
+      // A counted fixture was folded, so it has a stored state; one without is a broken read, refused by name.
+      if (f.state === null || f.state === undefined) throw new Error(`loadAmericanoStandings: counted fixture ${f.id} (${f.status}) has no folded state`);
+      points = pairPointsOf(sportKey, moduleVersion, f.state);
+    }
     return {
       id: f.id,
       round_no: f.round_no,
       created_at: f.created_at,
       status: f.status,
       expunged: f.expunged,
-      home: { entrant_id: f.home ?? "", persons: f.home_persons, score: scoreOf(f.home_score) },
-      away: { entrant_id: f.away ?? "", persons: f.away_persons, score: scoreOf(f.away_score) },
-      // A walkover side stands only on the statuses that hold one (Task 7: forfeited, or finalized after it).
-      forfeit_by: ABSENCE_READ.has(f.status) ? f.forfeit_by : null,
+      home: { entrant_id: f.home ?? "", persons: f.home_persons, score: points?.home ?? null },
+      away: { entrant_id: f.away ?? "", persons: f.away_persons, score: points?.away ?? null },
+      forfeit_by: forfeitBy,
       absent: f.absent,
       winner: winnerOf(f),
     };
@@ -237,7 +264,7 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
     const left_at = s.active ? null : derivedLeave(person_id);
     return { person_id, name, active: s.active, joined_at: s.joined, left_at, left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1 };
   });
-  return americanoStandings(persons, fixtures, settings);
+  return { rows: americanoStandings(persons, fixtures, settings), fixtures };
 }
 
 /**
@@ -251,7 +278,7 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
  * withdrawn player keeps her place in the table, as on the panel; the readers mark her by status). `rank` is the place (a shared place is
  * one rank twice), `points` the ranked total (points + credit), `won`/`drawn`/`lost` the counted matches, and `metrics` the counted points
  * for and against and their difference (`for`, `against`, `diff`: the generic score sport's own metric keys, so its table prints them;
- * another sport's metric columns read "—" - its points are 0-0 until app PR B reads them, as on the panel). Nothing counted: every row
+ * another sport's metric columns read "—"; the points are each sport's own unit, app PR B Task 4). Nothing counted: every row
  * `level` (the engine's no-table marker, anti-goal 3), so no reader names a leader. A person with no individual entrant left in the field
  * cannot be named by a stored row: left out, logged (`americano_table_unmapped`) - the panel still lists her.
  */
@@ -340,8 +367,6 @@ interface FxRow {
   home_entrant_id: string | null;
   away_entrant_id: string | null;
   status: string;
-  home_score: number | null;
-  away_score: number | null;
   home_label: string | null;
   away_label: string | null;
 }
@@ -356,11 +381,8 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
 
     const fixtures = await tx<FxRow[]>`
       select f.id, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id, f.status,
-             (m.state->'score'->>'home')::numeric as home_score,
-             (m.state->'score'->>'away')::numeric as away_score,
              eh.display_name as home_label, ea.display_name as away_label
       from fixtures f
-      left join match_states m on m.fixture_id = f.id
       left join entrants eh on eh.id = f.home_entrant_id
       left join entrants ea on ea.id = f.away_entrant_id
       where f.stage_id = ${stageId}
@@ -375,16 +397,20 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
     const playersOf = (entrantId: string | null) =>
       seatRows.filter((r) => r.entrant_id === entrantId).map((r) => ({ person_id: r.person_id, name: r.name }));
 
+    // Each court's points are the table's own read of it (RB7-S8): one reader for the panel and the table.
+    const table = await readAmericanoTable(tx, stageId);
+    const counted = new Map(table.fixtures.map((f) => [f.id, f]));
     const roundMap = new Map<number, AmericanoMatch[]>();
     for (const f of fixtures) {
+      const own = counted.get(f.id);
       const round = f.round_no ?? 0;
       const list = roundMap.get(round) ?? [];
       list.push({
         fixture_id: f.id,
         court: f.seq_in_round ?? 1,
         status: f.status,
-        team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: f.home_score, players: playersOf(f.home_entrant_id) },
-        team2: { entrant_id: f.away_entrant_id ?? "", label: f.away_label ?? "TBD", score: f.away_score, players: playersOf(f.away_entrant_id) },
+        team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: own?.home.score ?? null, players: playersOf(f.home_entrant_id) },
+        team2: { entrant_id: f.away_entrant_id ?? "", label: f.away_label ?? "TBD", score: own?.away.score ?? null, players: playersOf(f.away_entrant_id) },
       });
       roundMap.set(round, list);
     }
@@ -392,6 +418,6 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       .sort((a, b) => a[0] - b[0])
       .map(([round_no, matches]) => ({ round_no, matches }));
 
-    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: await loadAmericanoStandings(tx, stageId) };
+    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: table.rows };
   });
 }

@@ -5,7 +5,8 @@
 //
 // The rules, stated once in the plan and quoted where each is applied below:
 //  - counted (L3): decided or finalized, not a walkover; both pairs' recorded points count, and the decided winner's pair wins a
-//    match (a level result: neither, T3). A sport whose points PR A cannot read yet scores 0–0 meanwhile (interim, PR B).
+//    match (a level result: neither, T3). The points are each sport's own unit, summed over every game or set: the loader reads them
+//    from the engine's per-sport points table (app PR B Task 4, `server/engine-db/americano-points.ts`).
 //  - off-script, per seated person (O1, O3, B10, E15): a walkover — the persons its absence rows name, or with none the forfeiting pair
 //    (all four for "both"), get nothing, the rest one credit; an ordinary abandon (game-out) — all four one credit; cancelled — nobody;
 //    expunged — nobody, not counted.
@@ -157,9 +158,9 @@ function readingOf(f: StandingsFixture, settings: AmericanoSettings): Reading {
   }
 }
 
-/** A counted side's points: a whole, non-negative number. Both missing is a match whose sport's points unit PR A does not read yet
- *  (only generic `score` exposes `state.score`): INTERIM, 0–0 on points until app PR B reads the sport's unit (spec §5.1); its winner
- *  still wins (`winner`). One missing is a broken read. */
+/** A counted side's points: a whole, non-negative number. Both missing reads 0–0 on points and its winner still wins (`winner`); the
+ *  loader never hands one over since app PR B Task 4 (it reads every counted fixture's points from its folded state, and refuses a
+ *  counted fixture with no state by name). One missing is a broken read. */
 function countedScores(f: StandingsFixture): readonly [number, number] {
   const h = f.home.score;
   const a = f.away.score;

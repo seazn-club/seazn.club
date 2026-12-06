@@ -3611,6 +3611,7 @@
   "divset.err.pairFormatNeedsIndividuals.teamsPairs": "Americano en Mexicano rouleren individuele spelers in duo's; deze divisie kent teams en duo's. Kies een ander format, of een divisie van individuele spelers.",
   "divset.err.pairFormatNeedsIndividuals.none": "Americano en Mexicano rouleren individuele spelers in duo's; deze divisie kent geen individuele spelers. Kies een ander format, of een divisie van individuele spelers.",
   "divset.err.pairFormatNeedsScore": "Americano en Mexicano rangschikken op punten; deze divisie legt alleen een winnaar vast. Kies de Score-regels.",
+  "divset.err.pairFormatNoPointsUnit": "Americano en Mexicano rangschikken op punten; deze sport heeft geen punten om op te rangschikken. Kies een ander format.",
   "divset.err.entrantKindInUse": "Deze divisie heeft nog deelnemers als {kind}. Trek ze terug voordat je {kind} uit deze divisie haalt.",
   "divset.err.registrationKindInUse.one": "1 inschrijving als {kind} wacht nog. Trek die in of wijs die af voordat je {kind} uit deze divisie haalt.",
   "divset.err.registrationKindInUse.other": "{count} inschrijvingen als {kind} wachten nog. Trek ze in of wijs ze af voordat je {kind} uit deze divisie haalt.",

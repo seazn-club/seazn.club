@@ -3664,6 +3664,7 @@
   "divset.err.pairFormatNeedsIndividuals.teamsPairs": "L'Americano et le Mexicano font tourner des joueurs individuels en paires ; cette division accueille des équipes et des paires. Choisissez un autre format, ou une division de joueurs individuels.",
   "divset.err.pairFormatNeedsIndividuals.none": "L'Americano et le Mexicano font tourner des joueurs individuels en paires ; cette division n'accueille pas de joueurs individuels. Choisissez un autre format, ou une division de joueurs individuels.",
   "divset.err.pairFormatNeedsScore": "L'Americano et le Mexicano classent aux points ; cette division n'enregistre qu'un vainqueur. Choisissez les règles Score.",
+  "divset.err.pairFormatNoPointsUnit": "L'Americano et le Mexicano classent aux points ; ce sport n'a pas de points pour classer. Choisissez un autre format.",
   "divset.err.entrantKindInUse": "Cette division a encore des participants de type {kind}. Retirez-les avant de retirer {kind} de cette division.",
   "divset.err.registrationKindInUse.one": "1 inscription de type {kind} est encore en attente. Retirez-la ou refusez-la avant de retirer {kind} de cette division.",
   "divset.err.registrationKindInUse.other": "{count} inscriptions de type {kind} sont encore en attente. Retirez-les ou refusez-les avant de retirer {kind} de cette division.",

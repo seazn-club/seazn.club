@@ -649,11 +649,25 @@ describe("W7a Task 9 fix round 1: one field rule, and a merge that waits for the
   });
 });
 
+describe("W7a PR B Task 4: the loader reads each counted court's folded state (X-AM-9, RB7-S2)", () => {
+  it.skipIf(!HAS_DB)("X-AM-9 RB7-S2 a counted court with no folded state is refused by name, never read as 0-0", async () => {
+    // Assumption made a guard: a decided or finalized fixture was folded, so its state is stored. One without is a broken read; the table
+    // (and the panel, the draw and the carry-over behind it) refuses it by name instead of banking nothing.
+    const r = await truthRig({ mode: "americano", rounds: 1 });
+    const [c1] = await courts(r, 1);
+    await playGeneric(r.auth, c1!.id, 24, 18);
+    expect((await loaded(r)).filter((x) => x.points === 24).length, "premise: the court counts").toBe(2);
+    await sql`delete from match_states where fixture_id = ${c1!.id}`;
+    expect(await statusOf(c1!.id), "premise: still decided").toBe("decided");
+    await expect(loaded(r)).rejects.toThrow(`counted fixture ${c1!.id} (decided) has no folded state`);
+  });
+});
+
 describe("W7a Task 9: the counted predicate is sport-independent (L3, E12)", () => {
   it.skipIf(!HAS_DB)("RB7-L3 the counted predicate is sport-independent: a walkover moves the table and its finalize keeps it, in every sport offered americano", async () => {
     // Per sport: a no-show's walkover credits the present (O1) and a finalize of it is still read (finalized is in the one set). The counted
-    // half (points) is proved on generic above: PR A reads points off `state.score`, which only generic's score mode exposes, so every other
-    // sport's points stay 0 until app PR B swaps in the per-sport points table - asserted here, not assumed.
+    // half (points) is swept per sport in americano-points-sports.test.ts (app PR B Task 4: the engine's per-sport points table); here a
+    // walkover banks nobody points in any sport (X-AM-9 RB7-S2) - asserted, not assumed.
     const swept: string[] = [];
     const refused: string[] = [];
     const checked = await forEachSportAsync(async ({ key, module: m }) => {
@@ -673,7 +687,7 @@ describe("W7a Task 9: the counted predicate is sport-independent (L3, E12)", () 
       await finalizeFixture(r.auth, c1!.id, await seqOf(c1!.id));
       expect(await statusOf(c1!.id), key).toBe("finalized");
       expect(await credits(), `${key}: the finalized walkover is still read`).toEqual(after);
-      if (key !== "generic") expect((await loaded(r)).every((x) => x.points === 0), `${key}: points stay 0 until app PR B`).toBe(true);
+      expect((await loaded(r)).every((x) => x.points === 0), `${key}: a walkover banks no points`).toBe(true);
       swept.push(key);
     });
     expect(checked, "the registry holds sports").toBeGreaterThan(0);

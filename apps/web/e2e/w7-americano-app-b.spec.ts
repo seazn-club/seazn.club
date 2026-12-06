@@ -56,3 +56,65 @@ test.describe("W7a-B T2 bump", () => {
     expect(events.data?.map((e) => e.type), "nothing written").toEqual(["core.start"]);
   });
 });
+
+// T4 (X-AM-9; RB7-S2, S4, S8; FX-G10): an americano court scored on its sport's OWN events banks that sport's points on the panel's read.
+// Table tennis (the smoke drives badminton; the DB suite sweeps all five offered sports): the stage's rules shorten the match to one game
+// (`PUT /stages/{id}/rules {bestOf: 1}`, ruling 329), the court is played rally by rally to the variant's `finalSetTo` (read off the
+// engine) against 7, and `GET /stages/{id}/americano` prints that score on the court and on each of the four players' rows.
+test.describe("W7a-B T4 per-sport points", () => {
+  test("a table tennis americano court decided by rallies prints its points on the court and banks them for both players of each pair", async ({ request }) => {
+    const tt = builtinModules.find((m) => m.key === "tabletennis")!;
+    expect(tt.americano, "premise: table tennis declares a points entry").toBeDefined();
+    const variant = Object.keys(tt.variants)[0]!;
+    const target = (tt.variants as Record<string, { finalSetTo?: number }>)[variant]?.finalSetTo ?? 11;
+    const LOSER = 7;
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7a-B T4 points ${TAG}`, visibility: "private" });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: "Table tennis americano", sport_key: "tabletennis", variant_key: variant, config: {} });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    const entrants = [];
+    for (let i = 1; i <= 4; i++) {
+      const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `W7a-B T4 ${i} ${TAG}`, consent: {} });
+      expect(p.status, JSON.stringify(p.error)).toBe(201);
+      entrants.push({ kind: "individual", display_name: `W7a-B T4 ${i} ${TAG}`, seed: i, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
+    }
+    expect((await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", entrants)).status).toBe(201);
+    const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", {
+      seq: 1,
+      kind: "americano",
+      name: "Americano",
+      config: { mode: "americano", courtCount: 1, rounds: 3 },
+    });
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    const stageId = stage.data!.id;
+    const rules = await apiJson(request, `/api/v1/stages/${stageId}/rules`, "PUT", { rules: { bestOf: 1 } });
+    expect(rules.status, JSON.stringify(rules.error)).toBe(200);
+    expect((await apiJson(request, `/api/v1/stages/${stageId}/generate`, "POST")).status).toBeLessThan(300);
+    expect((await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST")).status).toBeLessThan(300);
+
+    type View = {
+      rounds: { matches: { fixture_id: string; team1: { entrant_id: string; score: number | null; players: { person_id: string }[] }; team2: { entrant_id: string; score: number | null; players: { person_id: string }[] } }[] }[];
+      leaderboard: { person_id: string; points: number; diff: number }[];
+    };
+    const view = async () => (await apiJson<View>(request, `/api/v1/stages/${stageId}/americano`)).data!;
+    const court = (await view()).rounds[0]!.matches[0]!;
+    expect([court.team1.score, court.team2.score], "nothing counted before play").toEqual([null, null]);
+    const wonBy: string[] = [];
+    for (let i = 0; i < LOSER; i++) wonBy.push(court.team1.entrant_id, court.team2.entrant_id);
+    for (let i = 0; i < target - LOSER; i++) wonBy.push(court.team1.entrant_id);
+    let seq = 0;
+    for (const ev of [{ type: "core.start", payload: {} }, ...wonBy.map((id) => ({ type: "tabletennis.rally", payload: { wonBy: id } }))]) {
+      const res = await apiJson<{ seq: number }>(request, `/api/v1/fixtures/${court.fixture_id}/events`, "POST", { expected_seq: seq, ...ev });
+      expect(res.status, `${ev.type} at ${seq}: ${JSON.stringify(res.error)}`).toBe(201);
+      seq = res.data!.seq;
+    }
+    const after = await view();
+    const scored = after.rounds[0]!.matches.find((m) => m.fixture_id === court.fixture_id)!;
+    expect([scored.team1.score, scored.team2.score], "the court prints the rally points").toEqual([target, LOSER]);
+    const by = new Map(after.leaderboard.map((r) => [r.person_id, r]));
+    for (const p of scored.team1.players) expect([by.get(p.person_id)?.points, by.get(p.person_id)?.diff], "home player").toEqual([target, target - LOSER]);
+    for (const p of scored.team2.players) expect([by.get(p.person_id)?.points, by.get(p.person_id)?.diff], "away player").toEqual([LOSER, LOSER - target]);
+    expect(scored.team1.players.length + scored.team2.players.length, "anti-vacuity: four players checked").toBe(4);
+  });
+});

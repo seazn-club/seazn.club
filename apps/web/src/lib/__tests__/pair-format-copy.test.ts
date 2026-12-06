@@ -13,7 +13,7 @@ import { ApiV1Error, apiV1 } from "@/lib/client-v1";
 import { v1 } from "@/server/api-v1/http";
 import { rulesWriteErrorText, settingsSaveErrorText } from "@/lib/config-issue-copy";
 import type { MessageKey } from "@/lib/messages";
-import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatErrorFor, type PairFormatDivision } from "@/lib/pair-format-refusal";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, PAIR_FORMAT_NO_POINTS_UNIT, pairFormatErrorFor, type PairFormatDivision } from "@/lib/pair-format-refusal";
 import type { HttpError } from "@/lib/errors";
 
 const esMsg = (key: MessageKey) => {
@@ -52,6 +52,8 @@ describe("RB7-R4 pair-format refusals in the reader's language", () => {
       { label: "team-only sport", err: pairFormatErrorFor(divisionOf(team.key, {}), PAIR_FORMAT_NEEDS_INDIVIDUALS), key: "divset.err.pairFormatNeedsIndividuals.teams" },
       { label: "a Pairs division", err: pairFormatErrorFor(divisionOf("badminton", { entrants: { kinds: ["pair"], defaultKind: "pair" } }), PAIR_FORMAT_NEEDS_INDIVIDUALS), key: "divset.err.pairFormatNeedsIndividuals.pairs" },
       { label: "winner-only results", err: pairFormatErrorFor(divisionOf("generic", { resultMode: "win_loss" }), PAIR_FORMAT_NEEDS_SCORE), key: "divset.err.pairFormatNeedsScore" },
+      // App PR B Task 4 (RB7-S3): no entry in the engine's points table (reached by a test double in americano-points-sports.test.ts).
+      { label: "no points unit", err: pairFormatErrorFor(divisionOf("badminton", {}), PAIR_FORMAT_NO_POINTS_UNIT), key: "divset.err.pairFormatNoPointsUnit" },
     ];
     let checked = 0;
     for (const c of cases) {

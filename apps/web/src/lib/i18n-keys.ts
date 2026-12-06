@@ -2533,6 +2533,7 @@ export type DictionaryKey =
   | "divset.err.pairFormatNeedsIndividuals.teams"
   | "divset.err.pairFormatNeedsIndividuals.teamsPairs"
   | "divset.err.pairFormatNeedsScore"
+  | "divset.err.pairFormatNoPointsUnit"
   | "divset.err.registrationKindInUse.one"
   | "divset.err.registrationKindInUse.other"
   | "divset.err.timeControlUnsupported"

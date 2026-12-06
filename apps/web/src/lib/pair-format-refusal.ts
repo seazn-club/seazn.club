@@ -5,11 +5,16 @@ import "server-only";
 // (`pairFormatRefusalKey`: `divset.err.pairFormatNeedsIndividuals.<takes>`, `divset.err.pairFormatNeedsScore`, `divset.err.chessIndividualOnly`); the English
 // here is the API client's.
 import type postgres from "postgres";
+import { americanoRefusal } from "@seazn/engine/competition";
 import { HttpError } from "@/lib/errors";
 import { CHESS_INDIVIDUAL_ONLY, chessIndividualOnlyError } from "@/lib/chess-individual-only";
+import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
+import { resolveModule } from "@/server/engine-db/registry";
 import { entrantShapeOf, type EntrantShapeSource } from "@/server/usecases/entrant-shape";
 import {
   PAIR_FORMAT_NEEDS_INDIVIDUALS,
+  PAIR_FORMAT_NEEDS_SCORE,
+  PAIR_FORMAT_NO_POINTS_UNIT,
   PAIR_FORMAT_TAKES,
   pairFormatRefusal,
   pairFormatTakes,
@@ -32,6 +37,9 @@ export const pairFormatNeedsIndividualsMessage = (takes: PairFormatTakes): strin
   `Americano and Mexicano rotate individual players into pairs; ${TAKES_EN[takes]}. Choose another format, or a division of individual players.`;
 export const PAIR_FORMAT_NEEDS_SCORE_MESSAGE =
   "Americano and Mexicano rank by points; this division records only a winner. Choose the Score rules.";
+/** RB7-S3: the sport has no entry in the engine's per-sport points table. */
+export const PAIR_FORMAT_NO_POINTS_UNIT_MESSAGE =
+  "Americano and Mexicano rank by points; this sport has no points to rank by. Choose another format.";
 /** Chess's own sentence names the reason; this says what to do instead (RB7-R4). */
 const CHESS_PAIR_FORMAT_ADVICE = "Americano and Mexicano make pairs. Choose another format.";
 
@@ -46,6 +54,7 @@ export function pairFormatError(code: PairFormatRefusal, extra?: Record<string, 
     const takes = PAIR_FORMAT_TAKES.find((t) => t === extra?.takes) ?? "none";
     return new HttpError(422, pairFormatNeedsIndividualsMessage(takes), code, { ...extra, takes });
   }
+  if (code === PAIR_FORMAT_NO_POINTS_UNIT) return new HttpError(422, PAIR_FORMAT_NO_POINTS_UNIT_MESSAGE, code, extra);
   return new HttpError(422, PAIR_FORMAT_NEEDS_SCORE_MESSAGE, code, extra);
 }
 
@@ -65,18 +74,23 @@ export interface PairFormatStage {
 }
 
 /** The refusal each of these stages earns in this division, in order (null for a stage that earns none). Each pair-minting stage is
- *  asked with its own result mode (`stageResultConfig`); the entrant model is the division's effective one (`entrantShapeOf`). */
+ *  asked with its own result mode (`stageResultConfig`); the entrant model is the division's effective one (`entrantShapeOf`).
+ *
+ *  W7a app PR B Task 4 (RB7-S3, S5): a pair-minting stage the pure rule admits is then asked the ENGINE's question LAST - does the
+ *  division's pinned module have an entry in the per-sport points table that admits this config (`americanoRefusal`)? Last, so every
+ *  earlier refusal (chess, no individual kind, win/loss) still answers first and keeps its own words. `no_points_unit` is
+ *  PAIR_FORMAT_NO_POINTS_UNIT; `result_mode_win_loss` is the win/loss refusal the rule already says (PAIR_FORMAT_NEEDS_SCORE). */
 export function pairFormatRefusalsOf(division: PairFormatDivision, stages: readonly PairFormatStage[]): (PairFormatRefusal | null)[] {
   const entrantKinds = entrantShapeOf(division).kinds;
   const divisionConfig = (division.config ?? null) as Readonly<Record<string, unknown>> | null;
-  return stages.map((s) =>
-    pairFormatRefusal({
-      sportKey: division.sport_key,
-      entrantKinds,
-      divisionConfig: stageResultConfig(divisionConfig, s.config),
-      stageKinds: [s.kind],
-    }),
-  );
+  return stages.map((s) => {
+    const cfg = stageResultConfig(divisionConfig, s.config);
+    const rule = pairFormatRefusal({ sportKey: division.sport_key, entrantKinds, divisionConfig: cfg, stageKinds: [s.kind] });
+    if (rule !== null || !PAIR_MINTING_STAGE_KINDS.includes(s.kind)) return rule;
+    const engine = americanoRefusal(resolveModule(division.sport_key, division.module_version), cfg);
+    if (engine === null) return null;
+    return engine.reason === "no_points_unit" ? PAIR_FORMAT_NO_POINTS_UNIT : PAIR_FORMAT_NEEDS_SCORE;
+  });
 }
 
 /** The first refusal any of these stages earns in this division, or null. A caller comparing a division BEFORE and AFTER a change

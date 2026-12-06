@@ -52,6 +52,8 @@ export const AMERICANO_ERROR_CODES = [
   "AMERICANO_NEEDS_COURT",
   "AMERICANO_ROUNDS_INVALID",
   "TIME_CALLED_NOT_OFFERED",
+  // App PR B Task 4 (RB7-S3): a sport with no entry in the engine's per-sport points table, through Task 3's key family (F5).
+  "PAIR_FORMAT_NO_POINTS_UNIT",
 ] as const;
 export type AmericanoErrorCode = (typeof AMERICANO_ERROR_CODES)[number];
 

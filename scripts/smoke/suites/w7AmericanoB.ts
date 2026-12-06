@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { check, newSession, signIn, tag, type V1Res, v1, v1data } from "../harness.ts";
+import { check, newSession, setPlan, signIn, tag, type V1Res, v1, v1data } from "../harness.ts";
 import { foldEpochOf } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 
@@ -12,12 +12,16 @@ import { builtinModules } from "@seazn/engine/sports";
  * On a started two-entrant badminton league, a phone's `core.start` sent at `foldEpochOf("badminton") - 1` (read off the engine, never typed)
  * is 426 ENGINE_OUTDATED naming the sport, the required epoch and the one sent, and writes nothing; the same write at the floor lands.
  *
+ * T4 (X-AM-9; RB7-S2, S4; FX-G10): a badminton americano court decided by RALLIES (`badminton.rally`, the sport's own scorer; the stage's
+ * rules shorten the match to one game through `PUT /stages/{id}/rules`, ruling 329) banks its rally points: `GET /stages/{id}/americano`
+ * prints the court at the game's target (the variant's `finalSetTo`, read off the engine) to 15, and both players of each pair hold it.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoB runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoBSuite(): Promise<void> {
-  // T2: 4.
-  const EXPECTED_CHECKS = 4;
+  // T2: 4. T4: 1.
+  const EXPECTED_CHECKS = 5;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -25,7 +29,7 @@ export async function w7AmericanoBSuite(): Promise<void> {
   };
 
   const owner = newSession();
-  await signIn(owner, `delivered+w7b_${tag}@resend.dev`);
+  const who = await signIn(owner, `delivered+w7b_${tag}@resend.dev`);
 
   // T2 / RB7-T8: the raised floor, on a sport that can now hold a Time.
   {
@@ -65,6 +69,67 @@ export async function w7AmericanoBSuite(): Promise<void> {
     w7Check("W7a-B T2 RB7-T8: the refusal wrote nothing (last_seq 0)", (await lastSeq()) === 0);
     const admitted = await write(floor);
     w7Check(`W7a-B T2 RB7-T8: the same write at epoch ${floor} lands (201, seq 1)`, admitted.status === 201 && v1data<{ seq: number }>(admitted).seq === 1);
+  }
+
+  // T4 / X-AM-9 RB7-S2 (FX-G10): a badminton americano court decided by rallies banks its rally points on the panel's table.
+  {
+    const SPORT = "badminton";
+    const module = builtinModules.find((m) => m.key === SPORT);
+    const variant = Object.keys(module?.variants ?? {})[0] ?? "";
+    // A best-of-1 game IS the deciding game: it is played to the variant's `finalSetTo` (the engine's declaration, never typed here).
+    const target = (module?.variants as Record<string, { finalSetTo?: number }> | undefined)?.[variant]?.finalSetTo ?? 0;
+    const LOSER = 15;
+    // Americano is a `formats.advanced` kind.
+    await setPlan(who.org_id, "pro", owner);
+    const compId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7 Americano B T4 ${tag}`, visibility: "private" }),
+    )?.id;
+    const divId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${compId}/divisions`, "POST", { name: "W7 B points", sport_key: SPORT, variant_key: variant, config: {} }),
+    )?.id;
+    const players: unknown[] = [];
+    for (let i = 0; i < 4; i++) {
+      const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7b T4 ${i + 1} ${tag}`, consent: {} }))?.id;
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+    }
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const stageId = divId
+      ? v1data<{ id: string } | undefined>(
+          await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "americano", name: "Americano", config: { mode: "americano", courtCount: 1, rounds: 3 } }),
+        )?.id
+      : undefined;
+    const rules = stageId ? await v1(owner, `/api/v1/stages/${stageId}/rules`, "PUT", { rules: { bestOf: 1 } }) : undefined;
+    const generated = stageId ? await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST") : undefined;
+    const started = divId ? await v1(owner, `/api/v1/divisions/${divId}/start`, "POST") : undefined;
+    type View = { rounds?: { matches?: { fixture_id: string; team1: { entrant_id: string; score: number | null }; team2: { entrant_id: string; score: number | null } }[] }[]; leaderboard?: { person_id: string; points: number }[] };
+    const view = async () => (stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${stageId}/americano`)) : undefined);
+    const court = (await view())?.rounds?.[0]?.matches?.[0];
+    // core.start, then the game rally by rally: alternating to LOSER-LOSER, then the home pair's rest.
+    const wonBy: string[] = [];
+    for (let i = 0; i < LOSER; i++) wonBy.push(court?.team1.entrant_id ?? "", court?.team2.entrant_id ?? "");
+    for (let i = 0; i < target - LOSER; i++) wonBy.push(court?.team1.entrant_id ?? "");
+    let seq = 0;
+    let writes = 0;
+    if (court) {
+      for (const ev of [{ type: "core.start", payload: {} }, ...wonBy.map((id) => ({ type: "badminton.rally", payload: { wonBy: id } }))]) {
+        const res = await v1(owner, `/api/v1/fixtures/${court.fixture_id}/events`, "POST", { expected_seq: seq, ...ev });
+        if (res.status !== 201) break;
+        seq = v1data<{ seq: number }>(res).seq;
+        writes++;
+      }
+    }
+    const after = await view();
+    const scored = after?.rounds?.[0]?.matches?.find((m) => m.fixture_id === court?.fixture_id);
+    const points = (after?.leaderboard ?? []).map((r) => r.points).sort((a, b) => b - a);
+    const ok =
+      target > LOSER && entrants?.status === 201 && rules?.status === 200 && (generated?.status ?? 500) < 300 && (started?.status ?? 500) < 300 &&
+      writes === 1 + target + LOSER && scored?.team1.score === target && scored?.team2.score === LOSER &&
+      JSON.stringify(points) === JSON.stringify([target, target, LOSER, LOSER]);
+    w7Check(
+      `W7a-B T4 X-AM-9 RB7-S2: a ${SPORT} americano court decided by ${target + LOSER} rallies prints ${target}-${LOSER} on GET /stages/{id}/americano and each player banks the pair's rally points` +
+        (ok ? "" : ` — target ${target}, entrants ${entrants?.status}, rules ${rules?.status}, generate ${generated?.status}, start ${started?.status}, writes ${writes}, court ${JSON.stringify([scored?.team1.score, scored?.team2.score])}, points ${JSON.stringify(points)}`),
+      ok,
+    );
   }
 
   check(`w7AmericanoB: all ${EXPECTED_CHECKS} counted checks ran (ran ${checked})`, checked === EXPECTED_CHECKS);

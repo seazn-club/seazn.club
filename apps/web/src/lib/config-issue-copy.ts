@@ -16,7 +16,7 @@ import { isUnreachable } from "@/lib/is-server-answer";
 import { ruleRefusalSentence } from "@/lib/rule-errors";
 import { divisionKindRefusalText } from "@/lib/entrant-kind-refusal";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
-import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatRefusalKey } from "@/lib/pair-format-rule";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, PAIR_FORMAT_NO_POINTS_UNIT, pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import { PAIR_ROUND_SHARE_REFUSED, americanoErrorText } from "@/lib/americano-error";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -139,12 +139,12 @@ export function rulesWriteErrorText(err: unknown, msg: Msg): string {
   return settingsSaveErrorText(err, msg, msg("schedule.error.failed"));
 }
 
-/** A pair-format refusal (PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE) in the reader's language, or null for any
- *  other error. Chess's own code keeps the readers it already has. */
+/** A pair-format refusal (PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, PAIR_FORMAT_NO_POINTS_UNIT) in the reader's language,
+ *  or null for any other error. Chess's own code keeps the readers it already has. */
 export function pairFormatRefusalText(err: unknown, msg: Msg): string | null {
   if (typeof err !== "object" || err === null) return null;
   const { code, extra } = err as { code?: unknown; extra?: unknown };
-  if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS && code !== PAIR_FORMAT_NEEDS_SCORE) return null;
+  if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS && code !== PAIR_FORMAT_NEEDS_SCORE && code !== PAIR_FORMAT_NO_POINTS_UNIT) return null;
   const key = pairFormatRefusalKey(code, extra);
   return key === null ? null : msg(key as MessageKey);
 }

@@ -3664,6 +3664,7 @@
   "divset.err.pairFormatNeedsIndividuals.teamsPairs": "Americano and Mexicano rotate individual players into pairs; this division takes teams and pairs. Choose another format, or a division of individual players.",
   "divset.err.pairFormatNeedsIndividuals.none": "Americano and Mexicano rotate individual players into pairs; this division takes no individual players. Choose another format, or a division of individual players.",
   "divset.err.pairFormatNeedsScore": "Americano and Mexicano rank by points; this division records only a winner. Choose the Score rules.",
+  "divset.err.pairFormatNoPointsUnit": "Americano and Mexicano rank by points; this sport has no points to rank by. Choose another format.",
   "divset.err.entrantKindInUse": "This division still has {kind} entrants. Withdraw them before you take {kind} out of this division.",
   "divset.err.registrationKindInUse.one": "1 {kind} entry is still waiting in registration. Withdraw or reject it before you take {kind} out of this division.",
   "divset.err.registrationKindInUse.other": "{count} {kind} entries are still waiting in registration. Withdraw or reject them before you take {kind} out of this division.",

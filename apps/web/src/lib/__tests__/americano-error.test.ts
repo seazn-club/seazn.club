@@ -48,6 +48,8 @@ const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   AMERICANO_NEEDS_COURT: { code: "AMERICANO_NEEDS_COURT", extra: {}, key: "americano.err.AMERICANO_NEEDS_COURT" },
   AMERICANO_ROUNDS_INVALID: { code: "AMERICANO_ROUNDS_INVALID", extra: {}, key: "americano.err.AMERICANO_ROUNDS_INVALID" },
   TIME_CALLED_NOT_OFFERED: { code: "TIME_CALLED_NOT_OFFERED", extra: { fixtureId: "f", reason: "game_out" }, key: "americano.err.TIME_CALLED_NOT_OFFERED.game_out" },
+  // App PR B Task 4 (RB7-S3): the engine's points table has no entry for the sport.
+  PAIR_FORMAT_NO_POINTS_UNIT: { code: "PAIR_FORMAT_NO_POINTS_UNIT", extra: {}, key: "divset.err.pairFormatNoPointsUnit" },
 };
 
 /** The other shapes each sentence takes: the STAGE_NOT_READY reasons, the facts the copy branches on, and a payload with nothing to name. */
@@ -92,9 +94,10 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
         checked++;
       }
     }
-    // 20 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED) + 13 shapes, × 4 locales.
+    // 21 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED; Task 4
+    // PAIR_FORMAT_NO_POINTS_UNIT) + 13 shapes, × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(132);
+    expect(checked).toBe(136);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {
