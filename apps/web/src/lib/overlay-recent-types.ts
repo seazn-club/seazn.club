@@ -75,12 +75,17 @@ export interface RecentPayload {
    *  when the scorer wrote none. */
   reason?: string;
   /** Groups 1-2 G2: a football penalty's / a set piece's / a shoot-out attempt's outcome token as recorded — the engine's own
-   *  (`saved` / `missed` / `post`, a set piece's also `scored`). Absent when not recorded (a set piece's outcome is optional). */
+   *  (`saved` / `missed` / `post`, a set piece's also `scored`). Absent when not recorded (a set piece's outcome is optional).
+   *  Group 3 H2: on a chess `boardgame.result` it is `"win"` or `"draw"` — the engine's own rule (`decideResult`): a named winner
+   *  is a win; no winner is a draw (a drawn game sent to the tie-break included); a double forfeit (a double walkover) carries none. */
   outcome?: string;
   /** Groups 1-2 G2: a period sport's set piece kind as recorded (`pc` | `stroke` | `ps`). */
   setPiece?: string;
   /** Groups 1-2 G2: a shoot-out kick / attempt: did it score. Absent on every other event. */
   scored?: boolean;
+  /** Group 3 H2 (R18): how a chess game ended, as the engine's `BoardgameMethod` records it (`checkmate`, `agreement`, ...). Absent
+   *  when the result named none. */
+  method?: string;
   /** Groups 1-2 G3: a period sport's shoot-out attempt the scorer recorded as a RETAKE (`void: true`, a defender's foul — the
    *  kernel's own flag, which its tally ignores). `true` or ABSENT, never `false`: only a retake carries it. The moment layer
    *  airs nothing for one. */
@@ -131,6 +136,10 @@ export interface RecentDerived {
   /** Groups 1-2 G2 (M4) — a suspension's minutes: the record's AWARDED minutes ?? the resolved cfg's class minutes (the
    *  engine's own precedence), `null` for a rest-of-match class. Absent on every other event. */
   suspensionMinutes?: number | null;
+  /** Group 3 H2 (R18, review m13) — a chess `boardgame.result` only: the engine's score text AFTER THIS event ("1 — 0", "½ — ½",
+   *  `summary().headline`). Event-accurate, unlike a page-global headline that a later withdrawal over a held draw rewrites. Absent
+   *  on every other event and every other sport. */
+  resultHeadline?: string;
   /** Groups 1-2 G2 — the natural breaks THIS event opened (`naturalBreaks.opensAt`, each sized by the sport's own
    *  declaration), every sport that declares breaks. Absent on an event that opened none — never `[]`. */
   breaksOpened?: RecentBreakOpened[];

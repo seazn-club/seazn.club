@@ -58,6 +58,7 @@ import {
 } from "@/lib/overlay-cricket";
 import { servingSide, setBreakdown } from "@/lib/public-site";
 import { log } from "@/server/logger";
+import { derivedHookOf } from "./board-derived";
 import { readPublicLineups } from "@/server/public-site/public-lineups";
 import { omit } from "@/lib/omit";
 import type { OverlayIntermission } from "@/components/public-site/live-score-data";
@@ -200,6 +201,19 @@ const rally: Project = (p, ctx) =>
  *  side on air would credit a side with a stoppage the rules took, so it carries no side. */
 const timeout: Project = (p, ctx) => strip({ side: p.technical === true ? undefined : ctx.sideOf(p.by) });
 
+/** `BoardgameResult` (chess) — group 3 H2 (R18). The side is the WINNER's (`winner`, an entrant id; absent or null for a draw), the
+ *  method as recorded (`checkmate`, `agreement`, ...), and `outcome` the engine's own rule for what the event decides
+ *  (`decideResult`): a named winner is a "win"; no winner is a "draw" — a drawn game the stage sends to the tie-break included,
+ *  because the DRAW is what the result says and the tie-break is a later event — EXCEPT a double forfeit, which is a double
+ *  walkover (nobody advances) and so no draw at all: no `outcome`. `winnerPerson` is NEVER read: the slab is about the game, and
+ *  a person is asked of the consent resolver only for what a moment names (`personIdsIn` runs these very projectors). */
+const chessResult: Project = (p, ctx) =>
+  strip({
+    side: ctx.sideOf(p.winner),
+    method: typeof p.method === "string" ? p.method : undefined,
+    outcome: p.method === "double_forfeit" ? undefined : typeof p.winner === "string" ? "win" : "draw",
+  });
+
 /**
  * Keyed by the ENGINE'S OWN recorded type string, never by a module's declared
  * `eventSchemas` — only eight of the eleven modules declare that record at all,
@@ -231,6 +245,7 @@ export const RECENT_PROJECT: Readonly<Record<string, Project>> = {
   "badminton.timeout": timeout,
   "tabletennis.timeout": timeout,
   "volleyball.timeout": timeout,
+  "boardgame.result": chessResult,
 };
 
 /**
@@ -779,6 +794,9 @@ export function replayDerived(args: {
             if (minutes !== undefined) derived.suspensionMinutes = minutes;
           }
         }
+        // Group 3 H2: the sport's own per-event facts (chess's `resultHeadline`), one table call (`board-derived.ts`).
+        const sportHook = derivedHookOf(sportKey);
+        if (sportHook !== undefined) Object.assign(derived, sportHook({ ev: event, before, after: state, summary }));
         if (opened.length > 0) derived.breaksOpened = opened;
         if (Object.keys(derived).length > 0) bySeq.set(event.seq, derived);
       }

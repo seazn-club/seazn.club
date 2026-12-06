@@ -335,7 +335,7 @@ describe.skipIf(!HAS_DB)("per-sport overlay T3 (R40 rule 4): every loader mark s
     expect(whole.recent?.length, "premise: the whole answer has a window").toBeGreaterThan(0);
     expect(whole.cricketLive, "premise: and a crease band").toBeDefined();
 
-    // Both doors fold under their own key (`overlay-fold-v7`, `overlay-fold-relay-v7`); each is faulted once.
+    // Both doors fold under their own key (`overlay-fold-v8`, `overlay-fold-relay-v8`); each is faulted once.
     for (const relay of [false, true]) {
       F.fold = true;
       const down = await loadOverlayLiveData(r.fixtureId, relay ? { relay: true } : {});
