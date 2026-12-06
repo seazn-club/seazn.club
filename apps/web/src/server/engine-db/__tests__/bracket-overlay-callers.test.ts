@@ -43,6 +43,11 @@
 // Quick match plan 1 (spec C23): the 21st, `usecases/quick-match-sports.ts` `quickMatchKnockoutCfg` - the cfg a quick match
 // knockout's match will play, resolved before any fixture exists, to decide whether a guest is offered a knockout. A
 // STAGE-level read like the chip's (`config_snapshot: null, rules_override: null`), so its row says `override: false`.
+//
+// W7a lane B (fix/league-group-withdrawal-lock): the 22nd, `usecases/expunged-line-refreeze.ts` `refreezeExpungedBeforePlay` - a
+// format save re-freezes the lines a league or group withdrawal expunged before play onto what they resolve to now (commit 5f55b9f1e9).
+// A FIXTURE-level read: it passes `{ config_snapshot: null, rules_override: r.rules_override }` (the row's own override over the
+// live format, as its first event would have frozen it), with the line's stage kind. Its row takes the override (no `override: false`).
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -84,8 +89,17 @@ import { stageFormatLines } from "@/server/public-site/stage-format-lines";
 import { patchDivision } from "@/server/usecases/divisions";
 import { writeFixtureRulesOverride } from "@/server/usecases/fixture-rules";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
-import { generateStageFixtures, unpairSwissRound } from "@/server/usecases/stages";
+import { createStages, generateStageFixtures, unpairSwissRound } from "@/server/usecases/stages";
 import { offerFor } from "@/server/usecases/quick-match-sports";
+import { createCompetition } from "@/server/usecases/competitions";
+import { createDivision } from "@/server/usecases/divisions";
+import { createEntrants } from "@/server/usecases/entrants";
+import { startDivision } from "@/server/usecases/schedule";
+import { putStageRules } from "@/server/usecases/stage-rules";
+import { withdrawEntrantCascade } from "@/server/usecases/withdrawal";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { insertLegacyEvents, seedBracket } from "./helpers/seed-bracket";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -202,12 +216,14 @@ const SITES: readonly { file: string; count: number; case: string; override?: fa
   { file: "apps/web/src/server/usecases/stages/swiss-gen.ts", count: 1, case: "stages.ts swissGen bye seat" },
   // Quick match (C23): a guest's knockout offer, decided on the cfg its matches will play - a stage with no fixture yet.
   { file: "apps/web/src/server/usecases/quick-match-sports.ts", count: 1, case: "quick-match-sports.ts offerFor", override: false },
+  // W7a lane B: a format save re-freezes a league/group withdrawal's expunged lines onto the live resolution, over each line's own override.
+  { file: "apps/web/src/server/usecases/expunged-line-refreeze.ts", count: 1, case: "expunged-line-refreeze.ts refreezeExpungedBeforePlay" },
 ];
 /** The ledger's total, which the source scan and the driven set must both reach. */
 const SITE_TOTAL = SITES.reduce((n, s) => n + s.count, 0);
 
 describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)", () => {
-  it("the site ledger is exact: 21 production calls, and none unlisted", () => {
+  it("the site ledger is exact: 22 production calls, and none unlisted", () => {
     const files: string[] = [];
     (function walk(d: string) {
       for (const e of readdirSync(d)) {
@@ -226,8 +242,8 @@ describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)"
       if (n > 0) found.set(rel, n);
     }
     expect(Object.fromEntries(found)).toEqual(Object.fromEntries(SITES.map((s) => [s.file, s.count])));
-    expect([...found.values()].reduce((a, b) => a + b, 0)).toBe(21);
-    expect(SITE_TOTAL, "the ledger's own rows add up to the scan").toBe(21);
+    expect([...found.values()].reduce((a, b) => a + b, 0)).toBe(22);
+    expect(SITE_TOTAL, "the ledger's own rows add up to the scan").toBe(22);
   });
 
   it("the comment stripper keeps a call and drops prose (both directions)", () => {
@@ -599,11 +615,60 @@ describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)"
     expect(expectNoOverrideArg()).toBe(1);
   });
 
-  // M3 (review): the ledger above pins the 21 sites in the SOURCE; this pins that the cases DROVE all 21 - 19 with the
+  it.skipIf(!HAS_DB)("expunged-line-refreeze.ts refreezeExpungedBeforePlay: a format save re-freezes a withdrawn league line over its own override, with the stage's kind", async () => {
+    // A badminton league (a table: the bracket overlay must NOT reach it - the call passes the stage's real kind, so the resolver
+    // lays nothing over it), a withdrawal before play expunges her lines, each line carries its own `bestOf` override, then a rules
+    // save moves the live format. The re-freeze resolves each of her frozen lines through the real entry.
+    const { auth } = await seedOrg("pro");
+    await setOrgPlan(auth.orgId, "pro");
+    await invalidateOrgEntitlements(auth.orgId);
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "RFZ " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
+    const division = await createDivision(auth, comp.id, {
+      name: "D", slug: "d-" + randomUUID().slice(0, 6), sport_key: "badminton", variant_key: "bwf", config: {},
+    } as never);
+    const entrants = await createEntrants(
+      auth, division.id,
+      Array.from({ length: 6 }, (_, i) => ({ kind: "individual", display_name: `E${i + 1}`, seed: i + 1, members: [] })) as never,
+    );
+    const [stage] = await createStages(auth, division.id, { seq: 1, kind: "league", name: "league", config: {} } as never);
+    await generateStageFixtures(auth, stage!.id);
+    await startDivision(auth, division.id);
+    await withdrawEntrantCascade(auth, entrants[0]!.id);
+    const hers = await sql<{ id: string; s: Record<string, unknown> | null }[]>`
+      select id, config_snapshot as s from fixtures
+       where stage_id = ${stage!.id} and status = 'abandoned' and ${entrants[0]!.id} in (home_entrant_id, away_entrant_id) order by id`;
+    expect(hers.length, "premise: her lines are expunged (abandoned)").toBeGreaterThan(0);
+    for (const h of hers) expect(h.s, "premise: the expunge froze each line").not.toBeNull();
+    await seedOverride({ stageId: stage!.id });
+
+    spy.mockClear();
+    await putStageRules(auth, stage!.id, { rules: { setTo: 11, finalSetTo: 11, cap: 15 } } as never);
+    // The calls THIS site made, picked off the spy's own stacks (the save's other readers call the resolver too).
+    const stacks = STACKS.slice(-spy.mock.calls.length);
+    const mine = spy.mock.calls
+      .map((c, i) => ({ c, st: stacks[i]!, out: spy.mock.results[i]!.value as Record<string, unknown> | null }))
+      .filter((x) => callSite(x.st).startsWith("apps/web/src/server/usecases/expunged-line-refreeze.ts:"));
+    expect(mine.length, "one resolution per frozen expunged line of hers").toBe(hers.length);
+    for (const x of mine) {
+      expect(x.c[0], "the row's own override, no snapshot").toMatchObject({ config_snapshot: null, rules_override: OVERRIDE });
+      expect((x.c[2] as { kind: string }).kind, "the stage's real kind reached the resolver").toBe("league");
+      expect(x.out?.bestOf, "the override was merged over the live format").toBe(OVERRIDE.bestOf);
+      expect(x.out, "a table stage takes no bracket overlay").not.toHaveProperty("tiebreak", true);
+      DRIVEN.add(callSite(x.st));
+    }
+    // …and the re-freeze wrote what the call returned: the new rules AND the override.
+    const after = await sql<{ s: Record<string, unknown> }[]>`select config_snapshot as s from fixtures where id in ${sql(hers.map((h) => h.id))}`;
+    for (const f of after) {
+      expect(f.s.bestOf).toBe(OVERRIDE.bestOf);
+      expect(f.s.setTo, "the rules save reached the re-freeze").toBe(11);
+    }
+  }, 120_000);
+
+  // M3 (review): the ledger above pins the 22 sites in the SOURCE; this pins that the cases DROVE all 22 - 20 with the
   // override, and the stage line and the quick match knockout offer without one (their rows say `override: false`). Sites come from the spy's own caller frames (`callSite`), so a case cannot vouch for a site it never
   // reached. Declared last: vitest runs a file's cases in order, so every case above has run (or was filtered out
   // with -t, in which case this one is filtered out too).
-  it.skipIf(!HAS_DB)("every one of the 21 call sites was driven (19 with the override, the two stage-level reads without), per the spy's caller frames", () => {
+  it.skipIf(!HAS_DB)("every one of the 22 call sites was driven (20 with the override, the two stage-level reads without), per the spy's caller frames", () => {
     const tally = (driven: ReadonlySet<string>) => {
       const byFile = new Map<string, number>();
       for (const site of driven) {
@@ -626,7 +691,7 @@ describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)"
       SITES.filter((s) => s.override === false).map((s) => s.file).sort(),
     );
     expect(DRIVEN.size + DRIVEN_NO_OVERRIDE.size, "anti-vacuity: the sites checked").toBe(SITE_TOTAL);
-    expect(SITE_TOTAL).toBe(21);
+    expect(SITE_TOTAL).toBe(22);
   });
 });
 
