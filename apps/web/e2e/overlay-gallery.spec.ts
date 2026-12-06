@@ -577,7 +577,7 @@ const fmt = (b: Box | null) => (b === null ? "none" : `{x:${b.x.toFixed(1)}, y:$
  * R51 (groups 1-2 G2b): the widest thing on air is no longer a four-letter code but a LABEL — a team's own name up to
  * `BOX_NAME_MAX_CHARS` (8) code points. "St. Ives" is eight code points and so now airs whole (`ST. IVES`, against its
  * rival's code), and the last two rows are the face's widest capitals EIGHT times over (the bug's column widens to hold
- * them at the 30 px text floor, `codeColumnWidth`). Their lengths are built from the constant, never typed.
+ * them at the 30 px text floor). Their lengths are built from the constant, never typed.
  */
 const WIDE_CODE_PAIRS = [
   { name: "Manchester United", away: "Manchester United Women", codes: ["UNIT", "WOME"] },

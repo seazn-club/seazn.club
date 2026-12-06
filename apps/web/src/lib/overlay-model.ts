@@ -314,7 +314,8 @@ export function overlaySideCodes(sides: readonly [OverlaySideInput, OverlaySideI
  *
  * A LIST rather than a step, because the choice is a MEASUREMENT and only the
  * browser can make it — §1 forbids wrapping, truncation and an ellipsis alike,
- * so the bar renders the first rung that fits its cell (`pickNameRung`).
+ * so the bar rendered the first rung that fit its cell (the bar and its measuring
+ * module are gone; the rungs stay the model's list).
  *
  * Deduped by value: a side whose short name is already its name, or whose short
  * name upper-cases to its own code, gets no rung that changes nothing on air —

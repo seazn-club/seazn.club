@@ -5,12 +5,12 @@
 // only when the one before doesn't fit on one line." The bar's card region holds ONE headline line beside cricket's
 // highlights (1728 × 636, card max-width 1100), and a 43-character winner runs the full sentence to three.
 //
-// MEASURED, NOT COUNTED — the name ladder's reason (`name-ladder.ts`): the display face is condensed, and a
+// MEASURED, NOT COUNTED: the display face is condensed, and a
 // character rule would be wrong one way or the other. Each rung is rendered once as a hidden, unwrapped probe; its
 // natural width against the card's content width says whether it fits on one line. The probes' widths do not depend
 // on which rung is on air and neither does the card's width, so the choice cannot oscillate.
 //
-// SPLIT ON PURPOSE, as `name-ladder.ts` is: `pickResultRung` and `resultLadderTexts` are arithmetic and unit-tested;
+// SPLIT ON PURPOSE: `pickResultRung` and `resultLadderTexts` are arithmetic and unit-tested;
 // the two functions that read boxes run only in a browser, and gallery check 4c covers them in every locale.
 
 /** The rungs, in order. `yield` keeps the compact short sentence (wrapping) and drops the highlights. */

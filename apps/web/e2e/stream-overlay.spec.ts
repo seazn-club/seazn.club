@@ -2046,4 +2046,4 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
 // "§1's name ladder on the bar (W2-F45)" lived here: two tests on `.ovl-team-name` and its probes, the bar's full-name
 // cell. The bar is gone (per-sport overlay T1) and with it the only surface that drew a full team name; the bug draws
-// the entrant's code, whose fit (`.ovl-bug-code`, `codeFitScale`) `overlay-gallery.spec.ts` measures in every cell.
+// the entrant's code, whose fit `overlay-gallery.spec.ts` measures in every cell.
