@@ -111,6 +111,16 @@ describe("RB7-A2 A3 A6 model 1: the exact case is whist, and every prefix is rep
     expect(sat.size).toBe(9);
     expect([...sat.values()].every((x) => x === 1)).toBe(true);
   });
+  it("RB7-A2 the opposition half: every pair partners exactly once but one round's courts are regrouped, so oppositions are off — not whist (review I2)", () => {
+    // Round 1 keeps its four partnerships (∞+0, 1+3, 2+6, 4+5) but plays ∞+0 v 2+6 and 1+3 v 4+5 instead of
+    // ∞+0 v 1+3 and 2+6 v 4+5: partners stay once each (28 pairs, 0 repeats); ∞–1 now opposes once and ∞–2 three times.
+    const rounds = whist8();
+    const r1 = rounds[0]!;
+    const [m1, m2] = r1.matches as [{ team1: Pair; team2: Pair }, { team1: Pair; team2: Pair }];
+    const regrouped: RefRound = { matches: [{ team1: m1.team1, team2: m2.team1 }, { team1: m1.team2, team2: m2.team2 }], byes: [] };
+    const v = rotationVerdict(8, 2, [regrouped, ...rounds.slice(1)]);
+    expect(v).toMatchObject({ legal: true, exact: true, partnerPairs: 28, repeats: 0, meetsBar: true, whist: false });
+  });
   it("RB7-A2 the whist test is not vacuous: a full-length 8-player schedule that repeats one partnership is not whist", () => {
     const rounds = whist8();
     // round 7 replaced by round 1 again: 4 repeated partnerships, 4 pairs never met
@@ -133,7 +143,7 @@ describe("RB7-A5 A5a E4 model 1: the ruling-325 bar off the exact case", () => {
     expect(noRepeatBar(7, 1)).toBe(6);
     expect(noRepeatBar(32, 1)).toBe(31); // ⌊32·31/4⌋ = 248, capped at 31
   });
-  it("RB7-A5a the bar binds off the cap: n = 32, c = 8 is not in A10 → min(⌊992/32⌋ = 31, 31) = 31; n = 30, c = 7 → min(⌊870/28⌋ = 31, 29) = 29; n = 11, c = 2 → min(⌊110/8⌋ = 13, 10) = 10", () => {
+  it("RB7-A5a the n − 1 cap gives the bar on these cells (the first term ties or exceeds it under c*): n = 32, c = 8 is not in A10 → min(⌊992/32⌋ = 31, 31) = 31; n = 30, c = 7 → min(⌊870/28⌋ = 31, 29) = 29; n = 11, c = 2 → min(⌊110/8⌋ = 13, 10) = 10", () => {
     expect(noRepeatBar(32, 8)).toBe(31);
     expect(noRepeatBar(30, 7)).toBe(29);
     expect(noRepeatBar(11, 2)).toBe(10);

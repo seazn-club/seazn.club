@@ -240,15 +240,19 @@ describe("X-AM-7 RB7-A12 O6 O8 O9 B9 a redraw from a 3-round history is legal an
 });
 
 describe("X-AM-8 RB7-L1–L5 L4a B5 B10 the installed comparator and creditedPoints agree with the reference", () => {
-  const toRow = (r: RefRow): AmericanoRow => ({ playerId: r.id, pointsWon: r.pointsWon, pointsConceded: r.pointsConceded, matchesWon: r.matchesWon, gamesPlayed: r.gamesPlayed, byes: r.byes, rotation: r.byes });
-  function agree(rows: readonly RefRow[], credit: ByeCredit): string[] {
+  /** A row with its rotation drawn apart from its byes (review I1): the credit reads byes (B5, B7), never rotation. */
+  type Row8 = RefRow & { rotation: number };
+  const toRow = (r: Row8): AmericanoRow => ({ playerId: r.id, pointsWon: r.pointsWon, pointsConceded: r.pointsConceded, matchesWon: r.matchesWon, gamesPlayed: r.gamesPlayed, byes: r.byes, rotation: r.rotation });
+  /** What the reference is handed as the credited sit-outs: the row's byes (the one line mutation I1-b swaps). */
+  const creditByes = (r: Row8): number => r.byes;
+  function agree(rows: readonly Row8[], credit: ByeCredit): string[] {
     const bad: string[] = [];
     for (const r of rows) {
-      const want = referenceCredit({ won: r.pointsWon, games: r.gamesPlayed, byes: r.byes }, credit);
+      const want = referenceCredit({ won: r.pointsWon, games: r.gamesPlayed, byes: creditByes(r) }, credit);
       const got = creditedPoints(toRow(r), credit).pointsTenths;
       if (got !== want) bad.push(`${credit} ${JSON.stringify(r)}: pointsTenths ${got}, reference ${want}`);
     }
-    const ref = new Map(referenceOrder(rows, credit).map((p) => [p.id, p.place]));
+    const ref = new Map(referenceOrder(rows.map((r) => ({ ...r, byes: creditByes(r) })), credit).map((p) => [p.id, p.place]));
     for (const p of rankAmericano(rows.map(toRow), credit)) if (p.rank !== ref.get(p.playerId)) bad.push(`${credit} ${p.playerId}: rank ${p.rank}, reference ${ref.get(p.playerId)} in ${JSON.stringify(rows)}`);
     for (const a of rows) {
       for (const b of rows) {
@@ -261,8 +265,8 @@ describe("X-AM-8 RB7-L1–L5 L4a B5 B10 the installed comparator and creditedPoi
   }
 
   it("X-AM-8 RB7-L4a the Task 0 pair: 21/15 over 4 games + 1 bye and 23/23 over 7 + 1 bye both credit 263 tenths; diff +6 ranks first", () => {
-    const a: RefRow = { id: "a", pointsWon: 21, pointsConceded: 15, matchesWon: 1, gamesPlayed: 4, byes: 1 };
-    const b: RefRow = { id: "b", pointsWon: 23, pointsConceded: 23, matchesWon: 1, gamesPlayed: 7, byes: 1 };
+    const a: Row8 = { id: "a", pointsWon: 21, pointsConceded: 15, matchesWon: 1, gamesPlayed: 4, byes: 1, rotation: 2 }; // a joiner baseline of 1
+    const b: Row8 = { id: "b", pointsWon: 23, pointsConceded: 23, matchesWon: 1, gamesPlayed: 7, byes: 1, rotation: 1 };
     expect(referenceCredit({ won: 21, games: 4, byes: 1 }, "average")).toBe(263);
     expect(referenceCredit({ won: 23, games: 7, byes: 1 }, "average")).toBe(263);
     expect(compareAmericanoRows(toRow(a), toRow(b), "average")).toBeLessThan(0);
@@ -270,11 +274,12 @@ describe("X-AM-8 RB7-L1–L5 L4a B5 B10 the installed comparator and creditedPoi
     expect(agree([a, b], "none")).toEqual([]);
   });
 
-  it("X-AM-8 RB7-L1–L5 L4a the installed comparator and creditedPoints agree with the reference — 500 fast-check sets, both credits", () => {
+  it("X-AM-8 RB7-L1–L5 L4a the installed comparator and creditedPoints agree with the reference — 500 fast-check sets, both credits, rotation drawn apart from byes", () => {
     let sets = 0;
     let rowsChecked = 0;
     let shared = 0;
     let with328 = 0;
+    let rotationMovesCredit = 0;
     const row = fc.record({
       // narrow ranges so whole-chain ties (L4) and 328-style credit coincidences occur; wide enough for every rung
       pointsWon: fc.integer({ min: 0, max: 24 }),
@@ -282,6 +287,7 @@ describe("X-AM-8 RB7-L1–L5 L4a B5 B10 the installed comparator and creditedPoi
       matchesWon: fc.integer({ min: 0, max: 3 }),
       gamesPlayed: fc.integer({ min: 0, max: 7 }),
       byes: fc.integer({ min: 0, max: 2 }),
+      baseline: fc.integer({ min: 0, max: 2 }), // rotation = byes + a joiner baseline (B9): the credit must not move
     });
     fc.assert(
       fc.property(fc.array(row, { minLength: 1, maxLength: 12 }), fc.array(fc.nat(), { maxLength: 6 }), fc.boolean(), (raw, dupes, add328) => {
@@ -290,11 +296,11 @@ describe("X-AM-8 RB7-L1–L5 L4a B5 B10 the installed comparator and creditedPoi
           const d = dupes.length > 0 ? dupes[i % dupes.length]! : 1;
           return i > 0 && d % 2 === 0 ? raw[d % i]! : r;
         });
-        const rows: RefRow[] = copied.map((r, i) => ({ id: `x${String(i).padStart(2, "0")}`, ...r }));
+        const rows: Row8[] = copied.map(({ baseline, ...r }, i) => ({ id: `x${String(i).padStart(2, "0")}`, ...r, rotation: r.byes + baseline }));
         // the 328 pair (26.25 and 26.2857…, both 263 tenths) rides in about half the sets, so a ranking by the exact
         // fraction would split them where the rulebook shares the credit (L4a)
         if (add328) {
-          rows.push({ id: "y328a", pointsWon: 21, pointsConceded: 15, matchesWon: 1, gamesPlayed: 4, byes: 1 }, { id: "y328b", pointsWon: 23, pointsConceded: 17, matchesWon: 1, gamesPlayed: 7, byes: 1 });
+          rows.push({ id: "y328a", pointsWon: 21, pointsConceded: 15, matchesWon: 1, gamesPlayed: 4, byes: 1, rotation: 1 }, { id: "y328b", pointsWon: 23, pointsConceded: 17, matchesWon: 1, gamesPlayed: 7, byes: 1, rotation: 3 });
           with328++;
         }
         const bad = [...agree(rows, "average"), ...agree(rows, "none")];
@@ -303,6 +309,9 @@ describe("X-AM-8 RB7-L1–L5 L4a B5 B10 the installed comparator and creditedPoi
         rowsChecked += rows.length;
         const places = referenceOrder(rows).map((p) => p.place);
         if (new Set(places).size < places.length) shared++;
+        // I1 witness: a reader crediting on rotation would give another credit somewhere in this set
+        const onRotation = rows.some((r) => referenceCredit({ won: r.pointsWon, games: r.gamesPlayed, byes: r.rotation }, "average") !== referenceCredit({ won: r.pointsWon, games: r.gamesPlayed, byes: r.byes }, "average"));
+        if (onRotation) rotationMovesCredit++;
       }),
       { numRuns: 500, seed: SEED },
     );
@@ -310,6 +319,7 @@ describe("X-AM-8 RB7-L1–L5 L4a B5 B10 the installed comparator and creditedPoi
     expect(rowsChecked).toBeGreaterThan(500);
     expect(shared, "sets holding a shared place (L4)").toBeGreaterThan(0);
     expect(with328, "sets holding the 328 pair").toBeGreaterThan(0);
+    expect(rotationMovesCredit, "sets where crediting on rotation instead of byes changes a credit (I1)").toBeGreaterThan(0);
   }, 120_000);
 });
 
@@ -356,13 +366,17 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
     expect(checked).toBe(4);
   });
 
-  it("X-MX-1 X-MX-2 X-MX-3 X-MX-4 RB7-M1–M4 B6 L6 the installed mexicano draw seats as the reference does — 200 rounds, histories with pairs partnered 2+ times (F2: cases 7 and 81)", () => {
+  it("X-MX-1 X-MX-2 X-MX-3 X-MX-4 RB7-M1–M4 B6 L6 the installed mexicano draw seats as the reference does — 400 rounds: histories with pairs partnered 2+ times (F2: cases 7 and 81), and 200 with rotation ≠ byes (I1)", () => {
     const rnd = prng(SEED);
     const int = (lo: number, hi: number): number => lo + Math.floor(rnd() * (hi - lo + 1));
+    // Rounds 200–399 hold rotation ≠ byes (review I1): sitters read rotation (B6, B9, B10), the credit reads byes (B5,
+    // B7). The baseline comes from its own stream, so rounds 0–199 (and F2's cases 7 and 81) are the same inputs as before.
+    const rnd2 = prng(SEED + 1);
     const disagreements: string[] = [];
-    const tally = { rounds: 0, round1Seeded: 0, withSitters: 0, withShared: 0, fallback: 0, splitReported: 0, multiCourt: 0, twiceMet: 0 };
+    const tally = { rounds: 0, round1Seeded: 0, withSitters: 0, withShared: 0, fallback: 0, splitReported: 0, multiCourt: 0, twiceMet: 0, rotationDiffers: 0, sitterFieldMatters: 0, creditFieldMatters: 0 };
     const countsDiffer: number[] = [];
-    for (let k = 0; k < 200; k++) {
+    for (let k = 0; k < 400; k++) {
+      const split = k >= 200;
       const n = int(4, 14);
       const courtCount = int(1, 4);
       const players = ids(n, "m");
@@ -389,8 +403,9 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
             continue;
           }
           const games = int(1, 6);
-          const byes = int(0, 1) + floor;
-          rows.push({ playerId: p, pointsWon: int(0, k % 2 === 0 ? 12 : 60), pointsConceded: int(0, 40), matchesWon: int(0, games), gamesPlayed: games, byes, rotation: byes });
+          const rot = int(0, 1) + floor; // the B1 spread (≤ 1) lives on rotation
+          const baseline = split && rot > 0 && rnd2() < 0.5 ? 1 : 0; // part of the rotation that is no bye (B9 joiner baseline)
+          rows.push({ playerId: p, pointsWon: int(0, k % 2 === 0 ? 12 : 60), pointsConceded: int(0, 40), matchesWon: int(0, games), gamesPlayed: games, byes: rot - baseline, rotation: rot });
         }
         // Random earlier partnerships, a pair often more than once: M4 counts each shape's earlier OCCURRENCES
         // (controller ruling, Task 3 F2). This is the stream that found F2 (cases 7 and 81).
@@ -408,7 +423,7 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
       const got: MexicanoRound = drawMexicanoRound({ roundNo: round1 ? 1 : int(2, 6), courtCount, rows, credit, partnerHistory: history, drawSeed, ...(seeds ? { seeds } : {}) });
       const gotSitters = [...got.byes].sort().join(",");
       const gotCourts = [...got.matches].sort((a, b) => a.court - b.court).map((m) => canonCourt(m.team1, m.team2));
-      const rotation = new Map(rows.map((r) => [r.playerId, r.rotation]));
+      const rotation = new Map(rows.map((r) => [r.playerId, r.rotation])); // B6 sits by rotation (the line mutation I1-a swaps)
       const shared = places.filter((g) => g.length > 1);
       const ways = places.reduce((acc, g) => acc * fact(g.length), 1);
       expect(ways, `case ${k}: linear extensions to enumerate`).toBeLessThanOrEqual(1_000_000);
@@ -447,13 +462,26 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
         };
         if (matched.courts.some((c, i) => distinctPick(playing.slice(4 * i, 4 * i + 4)) !== canonCourt(c.team1, c.team2))) countsDiffer.push(k);
       }
+      if (split && !round1) {
+        // I1 witnesses: would the wrong field have picked other sitters, or another order?
+        if (rows.some((r) => r.rotation !== r.byes)) tally.rotationDiffers++;
+        if (matched !== null) {
+          const byByes = referenceMexicanoSeating({ places: matched.order, rotation: new Map(rows.map((r) => [r.playerId, r.byes])), courts: courtCount, history });
+          if ([...byByes.sitters].sort().join(",") !== [...matched.sitters].sort().join(",")) tally.sitterFieldMatters++;
+        }
+        const orderBy = (field: "byes" | "rotation"): string => JSON.stringify(referenceOrder(rows.map((r) => ({ id: r.playerId, pointsWon: r.pointsWon, pointsConceded: r.pointsConceded, matchesWon: r.matchesWon, gamesPlayed: r.gamesPlayed, byes: r[field] })), credit));
+        if (orderBy("byes") !== orderBy("rotation")) tally.creditFieldMatters++;
+      }
       tally.rounds++;
       if (got.byes.length > 0) tally.withSitters++;
       if (shared.length > 0) tally.withShared++;
       if (got.matches.length > 1) tally.multiCourt++;
     }
-    expect(tally.rounds).toBe(200);
-    expect(tally.round1Seeded, "M1 round-1 cases").toBe(20);
+    expect(tally.rounds).toBe(400);
+    expect(tally.round1Seeded, "M1 round-1 cases").toBe(40);
+    expect(tally.rotationDiffers, "I1: rounds holding a row whose rotation ≠ byes").toBeGreaterThan(0);
+    expect(tally.sitterFieldMatters, "I1: rounds where sitting by byes would pick other sitters").toBeGreaterThan(0);
+    expect(tally.creditFieldMatters, "I1: rounds where crediting on rotation would give another order").toBeGreaterThan(0);
     expect(tally.withSitters, "B6 cases with sitters").toBeGreaterThan(0);
     expect(tally.withShared, "L6 cases with a shared place").toBeGreaterThan(0);
     expect(tally.splitReported, "X-MX-4 cases with a reported split").toBeGreaterThan(0);
