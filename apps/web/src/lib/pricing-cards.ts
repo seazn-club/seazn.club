@@ -1,4 +1,5 @@
 import { formatMinor, proPrice, type Currency, type PassKey } from "@/lib/currency";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 // Mutually referential with pass-ladder (it reads PASS_CREDIT_GRANT from here).
 // Safe and deliberate: neither side touches the other at module scope — both
 // references sit inside function bodies — so there is no initialisation order
@@ -73,7 +74,7 @@ export const FREE_CARD_BULLETS: readonly CardBullet[] = [
   // V310: charging entry fees is free on every plan — only the platform cut
   // differs (5 / 4 / 2 / 1% since V398). "Free-event" undersold Community and
   // made the pass look like it unlocked payment rather than a cheaper rate.
-  { key: "pricing.community.f4", vars: { fee: ["registration.fee_percent", "community"] } },
+  { key: "pricing.community.f4", vars: { fee: [FEE_BPS_KEY, "community"] } },
   { key: "pricing.community.f5" },
   { key: "pricing.community.f6" },
 ];
@@ -112,8 +113,8 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   {
     key: "pricing.pass.f4",
     vars: {
-      fee: ["registration.fee_percent", PASS_RUNG],
-      communityFee: ["registration.fee_percent", "community"],
+      fee: [FEE_BPS_KEY, PASS_RUNG],
+      communityFee: [FEE_BPS_KEY, "community"],
     },
   },
   { key: "pricing.pass.f5" },
@@ -176,7 +177,7 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // pro at N".
   { key: "pricing.pro.f1", vars: { divisions: ["divisions.per_competition.max", "pro"] } },
   { key: "pricing.pro.f2", vars: { entrants: ["entrants.per_division.max", "pro"] } },
-  { key: "pricing.pro.f3", vars: { fee: ["registration.fee_percent", "pro"] } },
+  { key: "pricing.pro.f3", vars: { fee: [FEE_BPS_KEY, "pro"] } },
   // W1 (entitlements v18, owner ruling 2026-08-30): was "Ball-by-ball & rally
   // scoring, player stats". V390 deleted `scoring.ball_by_ball` and
   // `scoring.rally_by_rally` from `plan_entitlements`, so two thirds of that
@@ -247,16 +248,27 @@ export function cardBullets(
   d: Dict,
   bullets: readonly CardBullet[],
   matrix: MatrixData,
+  locale?: string,
 ): string[] {
   const out: string[] = [];
   for (const bullet of bullets) {
-    const vars: Record<string, number> = {};
+    const vars: Record<string, string | number> = {};
     let readable = true;
     for (const [name, [feature, plan]] of Object.entries(bullet.vars ?? {})) {
       const value = matrix[feature]?.[plan]?.int_value;
       if (typeof value !== "number") {
         readable = false;
         break;
+      }
+      if (feature === FEE_BPS_KEY) {
+        // A card fee is stored in basis points (250 = 2.5%) and the copy writes its own "%": the number is the rate in percent, in
+        // the page's locale (a French card reads 2,5). A row that is not a whole rate suppresses the bullet like an absent one.
+        if (!isFeeBps(value)) {
+          readable = false;
+          break;
+        }
+        vars[name] = feeNumber(value, locale);
+        continue;
       }
       vars[name] = value;
     }
@@ -287,12 +299,12 @@ export interface TicketTier {
  *  home page is a Server Component that already has both in hand, and this
  *  module must stay pure (no `server-only`) because `lib/billing.ts` and
  *  `lib/pass-ladder.ts` import `PASS_CREDIT_GRANT` from it. */
-export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData): TicketTier[] {
+export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, locale?: string): TicketTier[] {
   return [
     {
       tier: t(d, "pricing.community.name"),
       price: t(d, "pricing.community.price"),
-      bullets: cardBullets(d, FREE_CARD_BULLETS, matrix).slice(0, 4),
+      bullets: cardBullets(d, FREE_CARD_BULLETS, matrix, locale).slice(0, 4),
     },
     {
       tier: t(d, "pricing.pass.name"),
@@ -306,14 +318,14 @@ export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData): Ti
       prefix: t(d, "pricing.pass.from"),
       price: formatMinor(lowestPassRung(currency).amountMinor, currency),
       period: t(d, "home.stub.once"),
-      bullets: cardBullets(d, PASS_CARD_BULLETS, matrix).slice(0, 4),
+      bullets: cardBullets(d, PASS_CARD_BULLETS, matrix, locale).slice(0, 4),
       glow: true,
     },
     {
       tier: t(d, "pricing.table.pro"),
       price: formatMinor(proPrice("monthly", currency), currency),
       period: t(d, "home.stub.perMonth"),
-      bullets: cardBullets(d, PRO_CARD_BULLETS, matrix).slice(0, 4),
+      bullets: cardBullets(d, PRO_CARD_BULLETS, matrix, locale).slice(0, 4),
     },
   ];
 }

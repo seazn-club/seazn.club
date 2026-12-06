@@ -4,6 +4,7 @@
 // them through here, grouped by ENTITLEMENT_DOMAINS so /pricing and
 // /admin/entitlements tell the same story.
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import {
   ALL_PLAN_KEYS,
@@ -168,10 +169,10 @@ function cellFormatter(feature: string): (cell: MatrixCell | undefined) => strin
 }
 
 /** Entry fees fold two keys into one honest cell: enabled + platform cut. */
-function feeCell(data: MatrixData, plan: PricingPlanKey): string {
+function feeCell(data: MatrixData, plan: PricingPlanKey, locale?: string): string {
   if (cellAt(data, "registration.paid", plan)?.bool_value !== true) return DASH;
-  const cut = cellAt(data, "registration.fee_percent", plan);
-  return cut?.int_value != null ? `${CHECK} ${cut.int_value}%` : CHECK;
+  const cut = cellAt(data, FEE_BPS_KEY, plan)?.int_value;
+  return isFeeBps(cut) ? `${CHECK} ${feeNumber(cut, locale)}%` : CHECK;
 }
 
 /**
@@ -212,11 +213,11 @@ function competitionsRow(data: MatrixData, feature: PassedEventFeature): Pricing
  * this is the row a buyer actually forms the number from, so it carries the
  * qualifier too, not just the FAQ three sections down).
  */
-function feesRow(data: MatrixData): PricingRow {
+function feesRow(data: MatrixData, locale?: string): PricingRow {
   return {
     labelKey: "pricing.matrix.fees",
     noteKey: "pricing.matrix.fees.note",
-    cells: cellsFor((plan) => feeCell(data, plan)),
+    cells: cellsFor((plan) => feeCell(data, plan, locale)),
   };
 }
 
@@ -286,12 +287,12 @@ function isEnterpriseOnlyFeature(data: MatrixData, feature: string): boolean {
   return PRICING_PLAN_KEYS.every((plan) => cellAt(data, feature, plan)?.bool_value !== true);
 }
 
-function buildRow(data: MatrixData, feature: string): PricingRow {
+function buildRow(data: MatrixData, feature: string, locale?: string): PricingRow {
   if (isPassedEventFeature(feature)) return competitionsRow(data, feature);
   if (feature === "orgs.max_owned") return orgsRow(data);
   // registration.paid is never rendered bare — it's folded with
-  // registration.fee_percent into the honest "fees" row instead.
-  if (feature === "registration.paid") return feesRow(data);
+  // registration.fee_bps into the honest "fees" row instead.
+  if (feature === "registration.paid") return feesRow(data, locale);
   if (feature === "streaming.credits.monthly") return streamCreditsRow(data);
   if (feature === "ai.credits.monthly") return aiCreditsRow(data);
   const fmt = cellFormatter(feature);
@@ -316,9 +317,9 @@ function buildRow(data: MatrixData, feature: string): PricingRow {
 
 /** One section per ENTITLEMENT_DOMAINS entry, in domain order. Keys not
  *  listed there (vestigial D9 keys + domains.custom) are never rendered. */
-export function buildPricingSections(data: MatrixData): PricingSection[] {
+export function buildPricingSections(data: MatrixData, locale?: string): PricingSection[] {
   return ENTITLEMENT_DOMAINS.map((domain) => ({
     labelKey: `pricing.matrix.section.${domain.slug}`,
-    rows: domain.features.map((feature) => buildRow(data, feature)),
+    rows: domain.features.map((feature) => buildRow(data, feature, locale)),
   }));
 }

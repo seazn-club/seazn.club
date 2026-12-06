@@ -74,10 +74,10 @@ Taking entry fees is free on every plan. What your plan changes is the fee we ke
 
 | Plan | Platform fee |
 | --- | --- |
-| Community | {{plan:registration.fee_percent:community}}% |
-| Event Pass | {{plan:registration.fee_percent:event_pass}}% |
-| Pro | {{plan:registration.fee_percent:pro}}% |
-| Enterprise | {{plan:registration.fee_percent:enterprise}}% |
+| Community | {{plan:registration.fee_bps:community}}% |
+| Event Pass | {{plan:registration.fee_bps:event_pass}}% |
+| Pro | {{plan:registration.fee_bps:pro}}% |
+| Enterprise | {{plan:registration.fee_bps:enterprise}}% |
 
 The Event Pass row is for the competition a pass covers. Stripe's own card processing fee is separate. Once a competition takes its first paid entry, its rate is locked for that competition. See [the entry-fee rate locks when sales start](/help/billing/groups#the-entry-fee-rate-locks-when-sales-start) and [how card entry fees flow](/help/registration/card-payments).
 

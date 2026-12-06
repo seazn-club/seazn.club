@@ -1645,6 +1645,14 @@ export async function planCapSql(
   });
 }
 
+/** A plan's card fee as the PERCENT a page prints, from the `registration.fee_bps` row (V577: basis points, the key a charge reads):
+ *  250 -> 2.5. Worked here as bps / 100, deliberately not through `lib/fee-rate`, which is the code a spec is checking. `undefined` when
+ *  the plan has no row, `null` when the row is null. */
+export async function planFeePercentSql(planKey: string): Promise<number | null | undefined> {
+  const bps = await planCapSql("registration.fee_bps", planKey);
+  return bps === undefined || bps === null ? bps : bps / 100;
+}
+
 /** The same cell as a BOOLEAN grant. `undefined` when the plan has no row —
  *  which the resolver reads as denied, and the table renders as a dash. */
 export async function planFlagSql(

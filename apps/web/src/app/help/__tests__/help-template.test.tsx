@@ -39,7 +39,8 @@ const article = (slug: string, markdown: string, extra: Partial<HelpArticle> = {
 });
 
 const cell = (int: number | null) => ({ int_value: int, bool_value: null });
-const MATRIX: MatrixData = { "registration.fee_percent": { community: cell(9), pro: cell(4) } };
+// Basis points, as the plan table holds them: 9% and 4%.
+const MATRIX: MatrixData = { "registration.fee_bps": { community: cell(900), pro: cell(400) } };
 
 // A fixture with h2 and h3 mixed, with an apostrophe and an ampersand for the slugger.
 const MIXED_MD = [
@@ -85,8 +86,8 @@ describe("the search index", () => {
 
   it("a token in the title or description: stripped without the plan table, resolved with it, never raw", async () => {
     const tokenised = article("billing/fixture-token", "## A\n\nbody\n", {
-      title: "Fees on Pro are {{plan:registration.fee_percent:pro}}%",
-      description: "Community pays {{plan:registration.fee_percent:community}}% per entry.",
+      title: "Fees on Pro are {{plan:registration.fee_bps:pro}}%",
+      description: "Community pays {{plan:registration.fee_bps:community}}% per entry.",
     });
     const [stripped] = await helpSearchIndex([tokenised]);
     expect(JSON.stringify(stripped)).not.toContain("{{");

@@ -699,20 +699,23 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
       "competitions.max_active": { community: { bool_value: null, int_value: 3 } },
       "divisions.per_competition.max": { community: { bool_value: null, int_value: 4 } },
       "entrants.per_division.max": { community: { bool_value: null, int_value: 64 } },
-      "registration.fee_percent": { community: { bool_value: null, int_value: 5 } },
+      "registration.fee_bps": { community: { bool_value: null, int_value: 500 } },
     };
     const rendered = cardBullets(en, FREE_CARD_BULLETS, full);
     expect(rendered.length, "every Community bullet should render from a complete matrix").toBe(6);
     expect(rendered.join(" | ")).not.toMatch(/[{}]/);
 
-    // A missing row, and a NULL row, each take their bullet with them.
+    // A missing row, and a NULL row, each take their bullet with them. So does a fee row that is not a rate a page may print (A2b):
+    // above the whole fee, or a percent typed where basis points belong.
     const broken: MatrixData[] = [
       { ...full, "entrants.per_division.max": {} },
       { ...full, "entrants.per_division.max": { community: { bool_value: null, int_value: null } } },
+      { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 10_001 } } },
+      { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 2.5 } } },
     ];
     for (const matrix of broken) {
       const out = cardBullets(en, FREE_CARD_BULLETS, matrix);
-      expect(out.length, "the entrant bullet must drop").toBe(5);
+      expect(out.length, "the bullet with the unreadable figure must drop").toBe(5);
       expect(out.join(" | "), "no half-rendered copy").not.toMatch(/[{}]/);
     }
 

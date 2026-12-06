@@ -140,12 +140,12 @@ describe("typedPlanFigureLines: hand-written cases", () => {
     "That costs €12 on Event Pass.",
     "| Enterprise | 2.5% |",
     "Enterprise pays 2% on entry fees.",
-    "Community pays 5% and {{plan:registration.fee_percent:pro}}% on Pro.", // a token beside a typed figure still hits
+    "Community pays 5% and {{plan:registration.fee_bps:pro}}% on Pro.", // a token beside a typed figure still hits
   ];
   const CLEAN = [
-    "| Community | {{plan:registration.fee_percent:community}} |",
-    "| Enterprise | {{plan:registration.fee_percent:enterprise}}% |",
-    "Fee: {{plan:registration.fee_percent:pro}}%",
+    "| Community | {{plan:registration.fee_bps:community}} |",
+    "| Enterprise | {{plan:registration.fee_bps:enterprise}}% |",
+    "Fee: {{plan:registration.fee_bps:pro}}%",
     "Add your 64 entrants and share the link.",
     "A 5% swing in the vote.", // a figure, but no plan named
     "The Pro Series trophy.", // "Pro" alone, no figure
@@ -209,7 +209,7 @@ describe("sweepPlanFigures: a planted corpus", () => {
     const planted = [
       { slug: "planted/typed", markdown: "intro\n| Enterprise | 2.5% |\nclean" },
       { slug: "planted/spelled", markdown: "intro\nOn Community you create three competitions.\nclean" },
-      { slug: "planted/clean", markdown: "intro\nFee {{plan:registration.fee_percent:pro}}% on Pro.\nTwo teams play." },
+      { slug: "planted/clean", markdown: "intro\nFee {{plan:registration.fee_bps:pro}}% on Pro.\nTwo teams play." },
     ];
     const sweep = sweepPlanFigures(planted);
     expect(sweep.problems).toHaveLength(2);
@@ -220,7 +220,7 @@ describe("sweepPlanFigures: a planted corpus", () => {
     expect(sweep.spelledLines).toBe(2); // "three competitions" and "Two teams", whatever they sit beside
   });
   it("is clean on a corpus with no defect", () => {
-    expect(sweepPlanFigures([{ slug: "planted/ok", markdown: "Fee {{plan:registration.fee_percent:pro}}% on Pro." }]).problems).toEqual([]);
+    expect(sweepPlanFigures([{ slug: "planted/ok", markdown: "Fee {{plan:registration.fee_bps:pro}}% on Pro." }]).problems).toEqual([]);
   });
 });
 
@@ -262,12 +262,12 @@ function strayBraces(text: string): string[] {
 describe("strayBraces: hand-written cases", () => {
   it("flags malformed tokens and ignores valid ones", () => {
     const BAD = [
-      "x {{Plan:registration.fee_percent:pro}} y",
-      "x {{ plan:registration.fee_percent:pro}} y",
-      "x {{PLAN:registration.fee_percent:pro}} y",
-      "x {{plan:registration.fee_percent}} y",
+      "x {{Plan:registration.fee_bps:pro}} y",
+      "x {{ plan:registration.fee_bps:pro}} y",
+      "x {{PLAN:registration.fee_bps:pro}} y",
+      "x {{plan:registration.fee_bps}} y",
       "x {{plan:}} y",
-      "Fee {{plan:registration.fee_percent:pro}} and {{oops}}",
+      "Fee {{plan:registration.fee_bps:pro}} and {{oops}}",
       "x {{online:row:1}} y",
       "x {{online:row:0:size}} y",
       "x {{online:row:1:colour}} y",
@@ -278,7 +278,7 @@ describe("strayBraces: hand-written cases", () => {
     const OK = [
       "",
       "No braces at all.",
-      "Fee {{plan:registration.fee_percent:pro}}% and {{plan:registration.fee_percent:community}}%.",
+      "Fee {{plan:registration.fee_bps:pro}}% and {{plan:registration.fee_bps:community}}%.",
       "A single { brace } is fine.",
       "| {{online:row:1:size}} | {{online:row:1:rounds}} | {{online:row:1:price}} | {{online:row:1:cameras}} |",
       "up to {{online:largest}} players, from {{online:smallest}}",
@@ -290,7 +290,7 @@ describe("strayBraces: hand-written cases", () => {
   });
   it("front matter allows no `{{` at all, even a valid token (it is never resolved)", () => {
     const frontMatterHit = (text: string) => text.includes("{{");
-    expect(frontMatterHit("Fees of {{plan:registration.fee_percent:pro}}%")).toBe(true);
+    expect(frontMatterHit("Fees of {{plan:registration.fee_bps:pro}}%")).toBe(true);
     expect(frontMatterHit("{{Plan:x}}")).toBe(true);
     expect(frontMatterHit("Plain description of the plans.")).toBe(false);
   });

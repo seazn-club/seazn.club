@@ -21,7 +21,7 @@ import { createStages, generateStageFixtures } from "../stages";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
 import { createApiKey } from "../api-keys";
-import { feePercentFor } from "../registrations";
+import { feeBpsFor } from "../registrations";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -592,36 +592,40 @@ describe.skipIf(!HAS_DB)("event pass (v3/07 §3)", () => {
     expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id)).toBe(passCap);
   });
 
-  // Fee ladder, re-cut by V398 for the additive-fee model: community 5 → pass 4
-  // → pro 2 → enterprise 1. The community leg is still the one that matters. It
-  // once had no row at all and fell back to platformFeeDefault(), which was
-  // EXACTLY the pass rate — so the pass discounted nothing.
-  //
-  // THE OLD PROOF OF THAT NO LONGER WORKS, and swapping the literals alone
-  // would have hidden it. This test used to add `not.toBe(await
-  // platformFeeDefault())`, reasoning that a resolved rate differing from the
-  // fallback proves a real row was read. Sound while community was 8 and the
-  // default 5. V398 cut community to 5 and the default is ALSO 5, so delete the
-  // community row today and `feePercentFor` still answers 5 — from the
-  // fallback — and the inequality check cannot tell the cases apart. Value
-  // inequality was a proxy; the row's presence is the actual claim, so it is
-  // now queried directly and survives whatever the two numbers do next.
-  it("fee percent ladder: community 5%, pass comps 3%, pro orgs 2%", async () => {
+  // Fee ladder, in basis points (V577 §3; the percent ladder it replaced was re-cut by V398): community, then the pass's lower
+  // rate on its own competition, then Pro. The community leg is the one that matters: it once had no row at all and fell
+  // back to the admin platform default, which was EXACTLY the pass rate, so the pass discounted nothing. A missing row now
+  // refuses checkout by name (`feeBpsFor`, fee_rate_unread), and the row's presence is asserted directly. Every expected rate is
+  // read from the rows, never typed.
+  it("fee ladder (basis points): the community row, the pass's lower rate on its competition, the better of Pro and the pass after", async () => {
     const { auth } = await seedOrg("community");
     const comp = await makeCompetition(auth, "Fee");
-    const [row] = await sql<{ int_value: number | null }[]>`
-      select int_value from plan_entitlements
-      where plan_key = 'community' and feature_key = 'registration.fee_percent'`;
-    expect(row, "community needs a real fee row, not the platform fallback").toBeDefined();
-    expect(row!.int_value).toBe(5);
-    expect(await feePercentFor(auth.orgId, comp.id)).toBe(5);
+    const rate = async (plan: string): Promise<number | undefined> => {
+      const [r] = await sql<{ int_value: number | null }[]>`
+        select int_value from plan_entitlements where plan_key = ${plan} and feature_key = 'registration.fee_bps'`;
+      return r?.int_value ?? undefined;
+    };
+    const community = await rate("community");
+    const pass = await rate("event_pass");
+    const pro = await rate("pro");
+    expect(community, "community needs a real fee row, not a refusal").toBeDefined();
+    expect(pass, "the pass has a row of its own").toBeDefined();
+    expect(pro, "pro has a row of its own").toBeDefined();
+    expect(pass!, "premise: the pass is cheaper than Community").toBeLessThan(community!);
+    expect(pass!, "premise: the pass is cheaper than Pro, so the pass arm is witnessed on Pro").toBeLessThan(pro!);
+    expect(await feeBpsFor(auth.orgId, comp.id)).toBe(community);
     // Org-level too — the community rate is not competition-scoped.
-    expect(await feePercentFor(auth.orgId)).toBe(5);
+    expect(await feeBpsFor(auth.orgId)).toBe(community);
     await grantPass(auth.orgId, comp.id);
     // The pass is the LOWER_IS_BETTER key: it must cut the rate, not raise it.
-    expect(await feePercentFor(auth.orgId, comp.id)).toBe(3);
+    expect(await feeBpsFor(auth.orgId, comp.id)).toBe(pass);
+    // The org-level read is untouched by a competition-scoped pass.
+    expect(await feeBpsFor(auth.orgId)).toBe(community);
+    // A Pro org holding a pass takes the better of the two: here the pass's, so a plan upgrade never RAISES a passed
+    // competition's rate. Pro without the pass is Pro's own.
     await setPlan(auth.orgId, "pro");
-    expect(await feePercentFor(auth.orgId, comp.id)).toBe(2);
+    expect(await feeBpsFor(auth.orgId, comp.id)).toBe(Math.min(pro!, pass!));
+    expect(await feeBpsFor(auth.orgId)).toBe(pro);
   });
 
   it("passed competitions never freeze", async () => {

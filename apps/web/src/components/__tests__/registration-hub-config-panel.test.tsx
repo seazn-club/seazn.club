@@ -170,7 +170,8 @@ const BASE_PROPS = {
   orgTz: "UTC",
   orgSlug: "riverside",
   currency: "usd" as const,
-  feePercentPct: 8,
+  // 825 bps = 8.25%: a rate with a decimal, so a reader that printed the raw bps or lost the point is caught.
+  feeBps: 825,
   cardUnsupportedCurrency: null,
   // RS005 F4 — baseline "no one waiting" case, matching every OTHER fixture
   // in this file that predates the re-price warning and asserts nothing
@@ -538,7 +539,8 @@ describe("RegistrationHubConfigPanel — every routable field has a render site 
           orgTz: "UTC",
           orgSlug: "riverside",
           currency: "usd" as const,
-          feePercentPct: 8,
+          feeBps: 825,
+          locale: "en",
           cardUnsupportedCurrency: null,
           chargesEnabled: true,
           orgPaymentInstructions: null,
@@ -898,7 +900,7 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     net.getResponse = { ...RESPONSE, payment_method: "stripe" };
     const onCard = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
     await flush();
-    expect(expandedText(onCard.tree())).toContain(t(uiEn, "reg.hub.config.feeCut", { keep: 92, pct: 8 }));
+    expect(expandedText(onCard.tree())).toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
 
     net.getResponse = { ...RESPONSE, payment_method: "offline" };
     const onOffline = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
@@ -906,7 +908,7 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     expect(
       expandedText(onOffline.tree()),
       "we take nothing when the organiser collects the money themselves",
-    ).not.toContain(t(uiEn, "reg.hub.config.feeCut", { keep: 92, pct: 8 }));
+    ).not.toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
   });
 
   // The solo-signups setting belongs to team divisions. It used to render an
@@ -984,7 +986,8 @@ describe("RegistrationHubConfigPanel — MoneySection warns about the waitlist r
     orgTz: "UTC",
     orgSlug: "riverside",
     currency: "usd" as const,
-    feePercentPct: 8,
+    feeBps: 825,
+    locale: "en",
     cardUnsupportedCurrency: null,
     chargesEnabled: true,
     orgPaymentInstructions: null,

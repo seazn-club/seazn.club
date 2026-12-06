@@ -1763,8 +1763,8 @@ export function unqualifiedFeeReversionFaults(label: string, markdown: string): 
  * CRITICAL 2, fix round 1 — a falsehood this task's own round-1 copy shipped.
  *
  * The locked rate is NOT a constant. `registrations/checkout-completion.ts` is the only writer of
- * `competitions.fee_bps` (and the legacy `fee_percent` beside it, V577 §3), its `where … and fee_bps is null` makes it
- * first-wins, and `lockBps = chargedFeeBps ?? reg.fee_bps` records what
+ * `competitions.fee_bps` (and the legacy `fee_percent` beside it, V577 §3), its `where … and (fee_bps is null or fee_bps = 0)` makes it
+ * first-wins (a 0 is no lock), and `lockBps = chargedFeeBps ?? reg.fee_bps` records what
  * the first paid CARD entry was actually billed (offline entries carry no rate
  * and leave the competition unlocked). So a competition that took a paid entry
  * BEFORE its pass was bought is locked at the pre-pass rate, and the pass cannot
@@ -3653,7 +3653,7 @@ export const FEE_LADDER_PLAN_KEYS: Record<string, string[]> = {
 
 /**
  * One row of a published fee ladder. A TYPED row (`| Community | 5% |`) carries its `percent`. A TOKEN row
- * (`| Community | {{plan:registration.fee_percent:community}}% |`, the form help pages use now) carries the plan key the
+ * (`| Community | {{plan:registration.fee_bps:community}}% |`, the form help pages use now) carries the plan key the
  * token reads in `tokenPlan` and a `null` percent: the page renders that cell from the plan table itself, so the rate can
  * never be stale, and the only thing left to get wrong is which plan's cell sits beside which label.
  */
@@ -3664,9 +3664,9 @@ export interface FeeLadderRow {
 }
 
 /** A token fee row. Matched on the RAW line: `plainProse` strips the underscores out of `event_pass`. */
-const FEE_TOKEN_ROW = /^\|\s*([^|]+?)\s*\|\s*\{\{plan:registration\.fee_percent:([a-z0-9_]+)\}\}\s*%\s*\|/;
+const FEE_TOKEN_ROW = /^\|\s*([^|]+?)\s*\|\s*\{\{plan:registration\.fee_bps:([a-z0-9_]+)\}\}\s*%\s*\|/;
 
-/** `| Community | 5% |` and `| Community | {{plan:registration.fee_percent:community}}% |` rows, from a markdown fee table. */
+/** `| Community | 5% |` and `| Community | {{plan:registration.fee_bps:community}}% |` rows, from a markdown fee table. */
 export function feeLadderRows(section: string): FeeLadderRow[] {
   const rows: FeeLadderRow[] = [];
   for (const line of section.split("\n")) {
@@ -3785,7 +3785,7 @@ export function passFeeRowFaults(
 }
 
 /**
- * The published fee ladder against `registration.fee_percent`, both ways: a row
+ * The published fee ladder against `registration.fee_bps`, both ways: a row
  * quoting a rate we do not charge, and a plan we charge that the table has
  * stopped listing. The second matters as much — the table is the page a reader
  * is sent to from four other articles, and a silently dropped row reads as "that
@@ -4442,7 +4442,7 @@ export const FEE_RATE_CLAIM_CLASSIFIERS = [
  * The three true things there are to say about the rate after a pass ends, all
  * of them anchored on the FIRST PAID CARD ENTRY, because that is the only thing
  * that decides the answer (`registrations/checkout-completion.ts` is the sole writer of
- * `competitions.fee_percent`, and its `where … and fee_percent is null` makes it
+ * `competitions.fee_bps`, and its `where … and (fee_bps is null or fee_bps = 0)` makes it
  * first-wins).
  *
  * There is deliberately no form for "the rate goes back up", because there is no

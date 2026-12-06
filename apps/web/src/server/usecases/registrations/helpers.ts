@@ -5,7 +5,6 @@ import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { getLimit } from "@/lib/entitlements";
 import { FEE_BPS_KEY, MAX_FEE_BPS } from "@/lib/fee-rate";
-import { platformFeeDefault } from "@/lib/platform-settings";
 import { log } from "@/server/logger";
 import type { AnyPlanKey } from "@/lib/currency";
 import type { RegistrationFormField } from "@/server/api-v1/schemas";
@@ -21,41 +20,6 @@ import { ageAt, isMinor, requiresDob } from "../registration-eligibility";
 
 export const REGISTRATION_TOKEN_PREFIX = "rg_";
 
-/** The platform cut for THIS org + competition (v3/07 §2 fee row), resolved in
- *  order: per-org override → the plan's `registration.fee_percent` entitlement
- *  → the admin-set platform default (spec §1).
- *
- *  DISPLAY ONLY since V577 §3: no charge reads it. A card charge reads `feeBpsFor` / `effectiveFeeBpsFor` below, in basis
- *  points, and refuses an unreadable rate instead of falling back. The remaining display readers move to bps in Task A2b.
- *
- *  No rate is written here on purpose. The ladder lives in `plan_entitlements`
- *  and this function reads it, so a number in this comment is a copy that can
- *  only drift — and had: it read "pro 2, event-pass 5" from V310 until V398
- *  re-cut the ladder underneath it. To learn the live rates, query that table
- *  or read the newest migration that writes `registration.fee_percent`.
- *
- *  `<= 0` falls through to the default alongside `null` on purpose: a plan row
- *  of 0 means "this plan sets no rate", never "this plan is free" — the same
- *  reading `effectiveFeeBpsFor` below takes for its lock check (`> 0`). */
-export async function feePercentFor(orgId: string, competitionId?: string): Promise<number> {
-  const pct = await getLimit(orgId, "registration.fee_percent", competitionId);
-  return pct == null || pct <= 0 ? platformFeeDefault() : pct;
-}
-
-/** The rate a PLAN charges, for copy that quotes it before an org is on that
- *  plan (the past-due remove dialog quotes Community's).
- *  The ladder `feePercentFor` walks for an org with no per-org override — the
- *  plan's row, else the platform default — so the number quoted is the number
- *  an org on that plan is charged. No pass and no override: there is no org or
- *  competition to resolve them for. */
-export async function planFeePercent(planKey: AnyPlanKey): Promise<number> {
-  const [row] = await sql<{ int_value: number | null }[]>`
-    select int_value from plan_entitlements
-     where plan_key = ${planKey} and feature_key = 'registration.fee_percent'`;
-  const pct = row?.int_value;
-  return pct == null || pct <= 0 ? platformFeeDefault() : pct;
-}
-
 /** A paid checkout whose card fee rate cannot be read: no `registration.fee_bps` row for the org's plan, a NULL, a rate of 0 or
  *  below, or one above the whole fee. Refused by name BEFORE any Stripe session exists (plan 2026-12-06 I4c). It is a 500 because
  *  the cause is the catalogue or a staff override, never the payer.
@@ -68,26 +32,38 @@ export class FeeRateUnreadError extends HttpError {
   }
 }
 
+/** The ONE guard a card fee rate passes before anything charges or quotes it: a missing row (which the resolver reads as 0), NULL, 0
+ *  or below, and anything above 10 000 throw `FeeRateUnreadError`, after logging what staff need to find the row. The percent
+ *  reader this replaced fell such a row through to the admin platform default; nothing here ever charges or prints a number nobody
+ *  set. `int_value` is an integer column, so three clauses are the whole space: NULL (an unlimited row), a missing row or a 0, and a
+ *  rate above the whole fee; test 5 of registration-fee-bps.test.ts has a case for each. `bps == null` is also the narrowing the
+ *  comparisons need: without it tsc refuses this line (TS18047), and at run time `null <= 0` would refuse it too. */
+function readableFeeBps(bps: number | null | undefined, where: Record<string, unknown>): number {
+  if (bps == null || bps <= 0 || bps > MAX_FEE_BPS) {
+    log.error({ ...where, read: bps ?? null, featureKey: FEE_BPS_KEY }, "fee_rate_unread: the card fee rate cannot be read; paid checkout refused");
+    throw new FeeRateUnreadError();
+  }
+  return bps;
+}
+
 /** The card fee rate for THIS org + competition, in basis points (250 = 2.5%): per-org override, else the plan's
  *  `registration.fee_bps` row, with an Event Pass's lower rate on a passed competition (`betterInt`, lib/pass-vs-plan.ts).
  *  No rate is written here; the catalogue is `plan_entitlements`.
  *
- *  FAILS CLOSED (plan 2026-12-06 FP16, I4c). A missing row (which the resolver reads as 0), NULL, 0 or below, and anything above
- *  10 000 throw `FeeRateUnreadError`. The percent reader above falls such a row through to the admin platform default; this one
- *  never charges a number nobody set. */
+ *  FAILS CLOSED (plan 2026-12-06 FP16, I4c): see `readableFeeBps`. Every reader of the rate is this one, a charge and the pages
+ *  that quote it alike. */
 export async function feeBpsFor(orgId: string, competitionId?: string): Promise<number> {
-  // `int_value` is an integer column, so three clauses are the whole space: NULL (an unlimited row), a missing row or a 0 (read
-  // as 0), and a rate above the whole fee; test 5 of registration-fee-bps.test.ts has a case for each. `bps == null` is also the
-  // narrowing the comparisons need: without it tsc refuses this line (TS18047), and at run time `null <= 0` would refuse it too.
-  const bps = await getLimit(orgId, FEE_BPS_KEY, competitionId);
-  if (bps == null || bps <= 0 || bps > MAX_FEE_BPS) {
-    log.error(
-      { orgId, competitionId: competitionId ?? null, read: bps, featureKey: FEE_BPS_KEY },
-      "fee_rate_unread: the card fee rate cannot be read; paid checkout refused",
-    );
-    throw new FeeRateUnreadError();
-  }
-  return bps;
+  return readableFeeBps(await getLimit(orgId, FEE_BPS_KEY, competitionId), { orgId, competitionId: competitionId ?? null });
+}
+
+/** The rate a PLAN charges, in basis points, for copy that quotes it before an org is on that plan (the past-due remove dialog
+ *  quotes Community's). The plan's own `registration.fee_bps` row, the one `feeBpsFor` walks for an org with no override: no
+ *  pass and no override, because there is no org or competition to resolve them for. Unreadable refuses by name, like a charge. */
+export async function planFeeBps(planKey: AnyPlanKey): Promise<number> {
+  const [row] = await sql<{ int_value: number | null }[]>`
+    select int_value from plan_entitlements
+     where plan_key = ${planKey} and feature_key = ${FEE_BPS_KEY}`;
+  return readableFeeBps(row?.int_value, { planKey });
 }
 
 /**
@@ -97,8 +73,9 @@ export async function feeBpsFor(orgId: string, competitionId?: string): Promise<
  * rate, immune to any plan change, group detach or pass refund mid-competition. Until then the rate is live (`feeBpsFor`), so an
  * organiser can still fix their plan before sales open.
  *
- * A locked rate is always a real charged rate, so `> 0` is the guard for "is it locked" (a 0 lock could only come from a 0 rate,
- * which `feeBpsFor` refuses). Reads `fee_bps` only: V577's trigger carries any percent the old app locks into it.
+ * A locked rate is a real charged rate, so `> 0` is the guard for "is it locked". A 0 is no lock: the old app's 0%-default
+ * incident left such rows, and the lock write (`checkout-completion.ts`) replaces a 0 with the first real rate it sees. Reads
+ * `fee_bps` only: V577's trigger carries any percent the old app locks into it.
  */
 export async function effectiveFeeBpsFor(competitionId: string, orgId: string): Promise<number> {
   const [c] = await sql<{ fee_bps: number | null }[]>`

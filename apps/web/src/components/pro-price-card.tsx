@@ -43,7 +43,7 @@ interface Props {
   /** v17 credits line (SPEC-6 A1) — localized on the server, rendered as one of
    *  the two tier differentiators (fee % + credits) above the feature list. */
   creditsLine?: string;
-  /** `pricing.card.feePill`, pre-filled with the live `registration.fee_percent`
+  /** `pricing.card.feePill`, pre-filled with the live `registration.fee_bps` (as a percent)
    *  (R14, entitlements v18 W3) — the same pill Free prints, so the fee rate
    *  reads the same way across every offer. Absent when the matrix could not
    *  supply the rate; suppressed, never rendered with a hole. */

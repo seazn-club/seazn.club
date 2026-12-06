@@ -932,7 +932,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     // never a filename list, which is the same mistake one level up.
     const live: Record<string, number | null> = {};
     for (const keys of Object.values(FEE_LADDER_PLAN_KEYS)) {
-      for (const key of keys) live[key] = await capFor("registration.fee_percent", key);
+      // The row is in basis points; a published ladder quotes percent. bps / 100, worked here (a rung at 250 bps is 2.5%).
+      for (const key of keys) {
+        const bps = await capFor("registration.fee_bps", key);
+        live[key] = bps === null ? null : bps / 100;
+      }
     }
 
     const found: Array<{ slug: string; rows: number }> = [];
@@ -987,7 +991,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     [/^organisations on one bill$/i, "orgs.max_owned"],
     [/^ai credits a month$/i, "ai.credits.monthly"],
     [/^free seazn credits a month$/i, "streaming.credits.monthly"],
-    [/^platform fee/i, "registration.fee_percent"],
+    [/^platform fee/i, "registration.fee_bps"],
   ];
   const tokenTableCells = async (label: string, markdown: string) => {
     const faults: string[] = [];
@@ -1051,8 +1055,9 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     const feeRow = resolved.split("\n").find((l) => /^\|\s*Platform fee/i.test(l));
     expect(feeRow, "the fee row moved").toBeDefined();
     for (const key of SELLABLE_PASS_KEYS) {
+      // bps / 100 worked here, never through `feeNumber`: the token resolver is the code under test.
       expect(feeRow!.split("|").map((c) => c.trim())[3], `${key}'s rate`).toBe(
-        `${await capFor("registration.fee_percent", key)}%`,
+        `${(await capFor("registration.fee_bps", key))! / 100}%`,
       );
     }
   });
@@ -1584,11 +1589,11 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
   });
 
   it("reads a token fee ladder: the rate is live by construction, so the pairing of label and cell is what is checked", () => {
-    // Registration help renders each cell from the plan table (`{{plan:registration.fee_percent:<plan>}}`), so there is
+    // Registration help renders each cell from the plan table (`{{plan:registration.fee_bps:<plan>}}`), so there is
     // no typed percent to compare. The rate cannot go stale; what can still go wrong is a label on the wrong plan's
     // cell, or a row that vanishes.
     const live = { community: 8, event_pass: 5, event_pass_l: 5, pro: 2, enterprise: 1 };
-    const tok = (plan: string) => `{{plan:registration.fee_percent:${plan}}}`;
+    const tok = (plan: string) => `{{plan:registration.fee_bps:${plan}}}`;
     const table = [
       "| Plan | Platform fee |",
       "| --- | --- |",

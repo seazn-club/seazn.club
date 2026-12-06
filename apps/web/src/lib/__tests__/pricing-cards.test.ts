@@ -31,6 +31,8 @@ import {
 import { sql } from "@/lib/db";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { resolveHelpTokens } from "@/server/help-tokens";
+import { feeNumber } from "@/lib/fee-rate";
+import { planFeeBps } from "@/server/usecases/registrations";
 
 /** A help article as a reader sees it: every `{{plan:<feature>:<plan>}}` token resolved against the live plan table, the
  *  way the help page renders it (server/help-tokens.ts). Billing help writes its plan figures as tokens (help rewrite,
@@ -64,6 +66,10 @@ const HAS_DB = !!process.env.DATABASE_URL;
 
 const EN = enMarketing as Record<string, string>;
 
+/** A basis-points rate as the percent text a card prints, worked by hand (bps / 100) and escaped for a RegExp: 250 -> "2\\.5".
+ *  Deliberately NOT `feeNumber`: the code under test cannot be the source of its own expected value. */
+const pctText = (bps: number): string => String(bps / 100).replace(".", "\\.");
+
 /** `{feature: {plan: int}}` in the shape `cardBullets` reads. */
 const matrixOf = (rows: Record<string, Record<string, number | null>>): MatrixData => {
   const out: MatrixData = {};
@@ -94,7 +100,8 @@ const FIXTURE_MATRIX: MatrixData = matrixOf({
   "competitions.max_active": { community: 3, pro: null },
   "divisions.per_competition.max": { community: 4, event_pass: 10, pro: 20 },
   "entrants.per_division.max": { community: 64, event_pass: 128, pro: 256 },
-  "registration.fee_percent": { community: 5, event_pass: 3, pro: 2 },
+  // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
+  "registration.fee_bps": { community: 500, event_pass: 250, pro: 300 },
 });
 
 /**
@@ -322,7 +329,7 @@ interface ApprovedBullets {
 const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   {
     array: "FREE_FEATURES",
-    why: "the Community card on /pricing (and, sliced, the home ticket stub). Numbers pinned to the live matrix by CARD_SURFACES below: competitions.max_active, divisions.per_competition.max, entrants.per_division.max and registration.fee_percent, all on plan_key 'community'. The remaining bullets name capabilities community genuinely has (registration.paid, discovery.listed, dashboard.public.max >= 1). W2 (entitlements v18, V393): bullet 1 read '10 active competitions' against a cap V393 re-cut to 3 — the card oversold the free tier threefold. It quotes NO share loop: V396 (owner ruling 2026-09-03) made dashboard.player_profiles, embeds.enabled and news.auto paid on Free, so a bullet naming any of them would sell what the resolver now refuses. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Community card on /pricing (and, sliced, the home ticket stub). Numbers pinned to the live matrix by CARD_SURFACES below: competitions.max_active, divisions.per_competition.max, entrants.per_division.max and registration.fee_bps, all on plan_key 'community'. The remaining bullets name capabilities community genuinely has (registration.paid, discovery.listed, dashboard.public.max >= 1). W2 (entitlements v18, V393): bullet 1 read '10 active competitions' against a cap V393 re-cut to 3 — the card oversold the free tier threefold. It quotes NO share loop: V396 (owner ruling 2026-09-03) made dashboard.player_profiles, embeds.enabled and news.auto paid on Free, so a bullet naming any of them would sell what the resolver now refuses. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
       "3 active competitions, 4 divisions",
       "64 entrants per division",
@@ -339,7 +346,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
       "Upgrades ONE competition while it runs",
       "10 divisions, 128 entrants each",
       "Advanced formats — americano, ladders",
-      "3% platform fee on entry fees taken by card, not 5%",
+      "2.5% platform fee on entry fees taken by card, not 5%",
       "Branded exports & public player cards",
       "Sponsor tiers & online sponsor invoices",
       "Realtime scoreboard & slideshow",
@@ -351,7 +358,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
     bullets: [
       "Unlimited competitions, 20 divisions each",
       "256 entrants per division",
-      "2% platform fee on entry fees taken by card",
+      "3% platform fee on entry fees taken by card",
       "Career stats across competitions",
       "Officials, exports, API keys",
       "Your club colours on public pages & slideshow",
@@ -496,7 +503,7 @@ interface CardClaim {
   /**
    * Which way is BETTER for the buyer. Default "higher" — an allowance.
    *
-   * `registration.fee_percent` is the exception and the containment rule found
+   * `registration.fee_bps` is the exception and the containment rule found
    * it on its first run: pro is 2% and pro_plus is 1%, so a naive "the higher
    * plan's number must be at least the lower plan's" reported the true
    * arrangement as a broken containment claim. A rate is a COST; containing it
@@ -592,7 +599,7 @@ const CARD_SURFACES: CardSurface[] = [
       { feature: "competitions.max_active", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+active\\s+competitions\\b`, "i") },
       { feature: "divisions.per_competition.max", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i") },
       { feature: "entrants.per_division.max", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i") },
-      { feature: "registration.fee_percent", plan: "community", says: (n) => new RegExp(`\\(${n}%\\s+fee\\b`, "i") },
+      { feature: "registration.fee_bps", plan: "community", says: (n) => new RegExp(`\\(${pctText(n)}%\\s+fee\\b`, "i") },
     ],
     booleans: [
       { feature: "registration.paid", plans: ["community"], says: /\bonline registration & entry fees\b/i },
@@ -618,7 +625,7 @@ const CARD_SURFACES: CardSurface[] = [
     claims: [
       { feature: "divisions.per_competition.max", plan: "event_pass", says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i") },
       { feature: "entrants.per_division.max", plan: "event_pass", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+each\\b`, "i") },
-      { feature: "registration.fee_percent", plan: "event_pass", betterWhen: "lower", says: (n) => new RegExp(`\\b${n}%\\s+platform\\s+fee\\b`, "i") },
+      { feature: "registration.fee_bps", plan: "event_pass", betterWhen: "lower", says: (n) => new RegExp(`\\b${pctText(n)}%\\s+platform\\s+fee\\b`, "i") },
       // The `event_pass_l` twin of the line above was DROPPED on 2026-09-05
       // with the rung's sale. It existed because one bullet sold both rungs, so
       // both had to charge what it quoted (fix round 2: L's fee was card-guarded
@@ -631,7 +638,7 @@ const CARD_SURFACES: CardSurface[] = [
       // The comparator the same bullet makes: "…not 5%". It is a claim about
       // COMMUNITY's rate sitting on the pass card, and it goes stale the moment
       // community's fee moves — which is exactly what F5 of the battery did.
-      { feature: "registration.fee_percent", plan: "community", says: (n) => new RegExp(`\\bnot\\s+${n}%`, "i") },
+      { feature: "registration.fee_bps", plan: "community", says: (n) => new RegExp(`\\bnot\\s+${pctText(n)}%`, "i") },
       // The two `event_pass_l` CAP claims went with the rung's sale on
       // 2026-09-05. They pinned the "— 20 divisions & 512 entrants on L" half
       // of bullet 2, and that half is gone from the copy: the card would
@@ -694,7 +701,7 @@ const CARD_SURFACES: CardSurface[] = [
         says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i"),
       },
       { feature: "entrants.per_division.max", plan: "pro", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i") },
-      { feature: "registration.fee_percent", plan: "pro", betterWhen: "lower", says: (n) => new RegExp(`\\b${n}%\\s+platform\\s+fee\\b`, "i") },
+      { feature: "registration.fee_bps", plan: "pro", betterWhen: "lower", says: (n) => new RegExp(`\\b${pctText(n)}%\\s+platform\\s+fee\\b`, "i") },
     ],
     booleans: [
       // W1 (entitlements v18, owner ruling 2026-08-30): the `scoring.ball_by_ball`
@@ -1537,24 +1544,27 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   /**
    * …and the two platform-fee rates the Event Pass card COMPARES.
    *
-   * The bullet is "3% platform fee on entry fees taken by card, not 5%" — a saving, not a
+   * The bullet is "2.5% platform fee on entry fees taken by card, not 5%" — a saving, not a
    * rate. Quoting only the pass's own would survive community's moving and stop
    * being a saving at all, which is why the bullet reads two rows and this
    * asserts both. V398 re-cut that ladder once already.
    */
   it("the Event Pass card quotes BOTH live fee rates, its own and the one it beats", async () => {
-    const passFee = await capFor("registration.fee_percent", "event_pass");
-    const communityFee = await capFor("registration.fee_percent", "community");
+    // Rows are in basis points; the bullet prints bps / 100 (worked here, not through the code under test).
+    const passFee = await capFor("registration.fee_bps", "event_pass");
+    const communityFee = await capFor("registration.fee_bps", "community");
+    const proFee = await capFor("registration.fee_bps", "pro");
     expect(passFee, "the pass fee must undercut community, or the bullet is not a saving").toBeLessThan(
       communityFee!,
     );
+    // The pass's rate is not a whole percent today (a decimal is the reason this card reads bps at all), so the proof is
+    // not a vacuous 250 / 100 == 250 / 100: a whole-percent column could not have said it.
+    expect(passFee! % 100, "premise: the pass rate carries a decimal, the case an integer-percent column cannot say").not.toBe(0);
     const cards = await liveCards();
-    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`${passFee}% platform fee`);
-    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`not ${communityFee}%`);
-    expect(cards.FREE_FEATURES!.join(" | ")).toContain(`(${communityFee}% fee on card payments)`);
-    expect(cards.PRO_FEATURES!.join(" | ")).toContain(
-      `${await capFor("registration.fee_percent", "pro")}% platform fee`,
-    );
+    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`${passFee! / 100}% platform fee`);
+    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`not ${communityFee! / 100}%`);
+    expect(cards.FREE_FEATURES!.join(" | ")).toContain(`(${communityFee! / 100}% fee on card payments)`);
+    expect(cards.PRO_FEATURES!.join(" | ")).toContain(`${proFee! / 100}% platform fee`);
   });
 
   // v17 (SPEC-6 A1): the /pricing card credit lines render the live
@@ -1591,28 +1601,37 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     }
   });
 
-  // FIX ROUND 4: the two percentages in this panel were pinned by nothing, while
-  // `registration.fee_percent` sits in the matrix at 8 and 2. The 8% is the one
-  // fix round 3 introduced into f4 — a number I added and did not pin.
+  // FIX ROUND 4: the two percentages in this panel were pinned by nothing, and A2b took them out of the dictionaries
+  // altogether: both rows carry a `{fee}` placeholder the billing page fills from the plan's `registration.fee_bps` row
+  // (planFeeBps -> feeNumber), so no locale can drift from the matrix by being typed. Pinned in three parts: the placeholder is
+  // there, no digit-percent is typed beside it, and the value the page puts in is the matrix's own (Pro is NOT Community's).
   it("the panel's platform-fee percentages are the matrix's, in all four locales", async () => {
+    let checked = 0;
     for (const [key, plan] of [
       ["billing.community.f4", "community"],
       ["billing.pro.f3", "pro"],
     ] as Array<[string, string]>) {
-      const pct = await capFor("registration.fee_percent", plan);
-      expect(pct, `${plan} must have a finite fee`).not.toBeNull();
+      const bps = await capFor("registration.fee_bps", plan);
+      expect(bps, `${plan} must have a finite fee`).not.toBeNull();
+      const other = await capFor("registration.fee_bps", plan === "pro" ? "community" : "pro");
+      expect(other, "premise: the two plans charge different rates, so a swapped column is visible").not.toBe(bps);
       for (const locale of LOCALES) {
-        expect(dict(locale)[key], `${locale} ${key}: the live ${plan} fee`).toMatch(
-          new RegExp(`(?<!\\d)${pct}\\s?%`),
+        const raw = dict(locale)[key]!;
+        expect(raw, `${locale} ${key}: carries the {fee} placeholder`).toContain("{fee}");
+        expect(raw, `${locale} ${key}: types no percentage of its own`).not.toMatch(/\d\s?%/);
+        // What the page renders: planFeeBps(plan) through feeNumber(bps, locale). The decimal mark is the locale's, worked here.
+        const shown = String(bps! / 100).replace(".", locale === "en" ? "." : ",");
+        const otherShown = String(other! / 100).replace(".", locale === "en" ? "." : ",");
+        const rendered = raw.replace("{fee}", feeNumber(await planFeeBps(plan as "community" | "pro"), locale));
+        expect(rendered, `${locale} ${key}: the live ${plan} fee`).toMatch(new RegExp(`\\((?<!\\d)${shown.replace(".", "\\.")}\\s?%\\)`));
+        // …and it must not quote the OTHER plan's rate, which is how a panel row comes to describe the wrong column.
+        expect(rendered, `${locale} ${key}: must not quote ${otherShown}%`).not.toMatch(
+          new RegExp(`(?<![\\d.,])${otherShown.replace(".", "\\.")}\\s?%`),
         );
-        // …and it must not quote the OTHER plan's rate, which is how a panel row
-        // comes to describe the wrong column.
-        const other = await capFor("registration.fee_percent", plan === "pro" ? "community" : "pro");
-        expect(dict(locale)[key], `${locale} ${key}: must not quote ${other}%`).not.toMatch(
-          new RegExp(`(?<!\\d)${other}\\s?%`),
-        );
+        checked += 1;
       }
     }
+    expect(checked, "anti-vacuity: two rows by four locales").toBe(8);
   });
 
   /**
@@ -2092,14 +2111,15 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       // mentions "a 5% platform fee", so an unscoped search finds a match even
       // when the table itself has drifted.
       const md = article();
-      const fee = async (plan: string) => await capFor("registration.fee_percent", plan);
+      const fee = async (plan: string) => await capFor("registration.fee_bps", plan);
       const rows: Array<[string, number | null]> = [
         ["Community", await fee("community")],
         ["Pro", await fee("pro")],
         ["Enterprise", await fee("enterprise")],
       ];
-      for (const [label, pct] of rows) {
-        expect(md, `${label} fee row`).toContain(`| ${label} | ${pct}% |`);
+      for (const [label, bps] of rows) {
+        // bps / 100, worked here: the help token prints it through `feeNumber`, which this must not call.
+        expect(md, `${label} fee row`).toContain(`| ${label} | ${bps! / 100}% |`);
       }
       // ONE "Event Pass" row covers both rungs, which is only honest while they
       // charge the same. If a rung's fee ever moves, this fails and the article
@@ -2108,7 +2128,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       const m = await fee("event_pass");
       const l = await fee("event_pass_l");
       expect(l, "the rungs share one fee row, so they must share a fee").toBe(m);
-      expect(md, "Event Pass fee row").toContain(`| Event Pass | ${m}% |`);
+      expect(md, "Event Pass fee row").toContain(`| Event Pass | ${m! / 100}% |`);
     });
   });
 
@@ -2187,9 +2207,12 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     });
     const cases: Array<[string, Matrix, string]> = [
       ["competitions.max_active null -> 3", moved("competitions.max_active", "pro", 3), "card claims UNLIMITED competitions.max_active, but the matrix caps pro at 3"],
-      ["community fee 8 -> 12", moved("registration.fee_percent", "community", 12), "does not quote the live community/registration.fee_percent (12)"],
-      ["event_pass fee 5 -> 7", moved("registration.fee_percent", "event_pass", 7), "does not quote the live event_pass/registration.fee_percent (7)"],
-      ["pro fee 2 -> 4", moved("registration.fee_percent", "pro", 4), "does not quote the live pro/registration.fee_percent (4)"],
+      ["community fee 5% -> 12% (500 -> 1200 bps)", moved("registration.fee_bps", "community", 1200), "does not quote the live community/registration.fee_bps (1200)"],
+      ["event_pass fee 2.5% -> 7% (250 -> 700 bps)", moved("registration.fee_bps", "event_pass", 700), "does not quote the live event_pass/registration.fee_bps (700)"],
+      // The decimal probe: a pass moved from 2.5% to 2% still reads "2.5%" on the card, and a whole-percent compare of 250 and
+      // 200 bps ("2" and "2") could not tell. 2.5% -> 2.75% is the case only the bps column can say.
+      ["event_pass fee 2.5% -> 2.75% (250 -> 275 bps)", moved("registration.fee_bps", "event_pass", 275), "does not quote the live event_pass/registration.fee_bps (275)"],
+      ["pro fee 3% -> 4% (300 -> 400 bps)", moved("registration.fee_bps", "pro", 400), "does not quote the live pro/registration.fee_bps (400)"],
       ["community divisions 4 -> 2", moved("divisions.per_competition.max", "community", 2), "does not quote the live community/divisions.per_competition.max (2)"],
       ["community comps 3 -> 7", moved("competitions.max_active", "community", 7), "does not quote the live community/competitions.max_active (7)"],
       ["community entrants 64 -> 16", moved("entrants.per_division.max", "community", 16), "does not quote the live community/entrants.per_division.max (16)"],

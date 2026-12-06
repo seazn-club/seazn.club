@@ -175,7 +175,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
               {t(d, "home.finale.title")}
             </h2>
             <p className="mb-10 text-sm text-[#b7aede]">{t(d, "home.finale.subhead")}</p>
-            <TicketStubs currency={currency} dict={d} matrix={planMatrix} />
+            <TicketStubs currency={currency} dict={d} matrix={planMatrix} locale={lang} />
             {/* "Create free account" is the wrong ask of someone who already
                 has one, so the signed-in pair leads with the console instead.
                 Starting a tournament stays available — an existing organiser is

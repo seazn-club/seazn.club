@@ -75,7 +75,7 @@ const L_PRICE = formatMinor(passPrice("usd", "event_pass_l"), "usd");
 
 /**
  * The keys this page's Event Pass ticket renders from: the two V341 makes the
- * rungs differ on, plus `registration.fee_percent` for the fee pills and the
+ * rungs differ on, plus `registration.fee_bps` for the fee pills and the
  * pass/Pro comparator.
  *
  * NOT a mirror of the live matrix. `event_pass_l`'s entrant cap is
@@ -93,12 +93,12 @@ const LIVE = [
   { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: 128 },
   // null int_value on a PRESENT row = unlimited.
   { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
-  // The fee ladder the fee pills and the comparator are derived from (V398:
-  // community 5, pass 4, pro 2).
-  { plan_key: "community", feature_key: "registration.fee_percent", bool_value: null, int_value: 5 },
-  { plan_key: "event_pass", feature_key: "registration.fee_percent", bool_value: null, int_value: 4 },
-  { plan_key: "event_pass_l", feature_key: "registration.fee_percent", bool_value: null, int_value: 4 },
-  { plan_key: "pro", feature_key: "registration.fee_percent", bool_value: null, int_value: 2 },
+  // The fee ladder the fee pills and the comparator are derived from, in BASIS POINTS (the key a charge reads): community 5%,
+  // pass 2.5%, pro 3%. The pass's decimal is the case an integer-percent column could not say.
+  { plan_key: "community", feature_key: "registration.fee_bps", bool_value: null, int_value: 500 },
+  { plan_key: "event_pass", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
+  { plan_key: "event_pass_l", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
+  { plan_key: "pro", feature_key: "registration.fee_bps", bool_value: null, int_value: 300 },
   { plan_key: "community", feature_key: "competitions.max_active", bool_value: null, int_value: 3 },
   { plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: null },
   { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 20 },
@@ -320,7 +320,7 @@ describe("/pricing's comparison table has no column for a rung nobody can buy", 
 });
 
 // ── The fee pills (R14): Free and Pro both print `{fee}% platform fee`,
-// derived from the SAME `registration.fee_percent` row the comparison table
+// derived from the SAME `registration.fee_bps` row the comparison table
 // renders from — never a typed number.
 describe("/pricing's fee pills are derived, never typed", () => {
   /** The pill's OWN text, scoped by its data attribute — never a bare
@@ -339,11 +339,11 @@ describe("/pricing's fee pills are derived, never typed", () => {
   it("prints Free's and Pro's own rate, and they differ", async () => {
     const { markup } = await render();
     expect(pillText(markup, "data-community-fee-pill")).toBe("5% fee on card entry fees");
-    expect(pillText(markup, "data-pro-fee-pill")).toBe("2% fee on card entry fees");
+    expect(pillText(markup, "data-pro-fee-pill")).toBe("3% fee on card entry fees");
   });
 
   it("suppresses a pill it cannot read rather than printing a hole", async () => {
-    const { markup } = await render(LIVE.filter((r) => r.feature_key !== "registration.fee_percent"));
+    const { markup } = await render(LIVE.filter((r) => r.feature_key !== "registration.fee_bps"));
     expect(pillText(markup, "data-community-fee-pill")).toBeNull();
     expect(pillText(markup, "data-pro-fee-pill")).toBeNull();
   });
@@ -360,9 +360,9 @@ describe("/pricing's FAQ has a dedicated Platform fee entry (W3 fix round 2, ite
     const question = (enMarketing as Record<string, string>)["pricing.faq.platformFee.q"]!;
     const answerTemplate = (enMarketing as Record<string, string>)["pricing.faq.platformFee.a"]!;
     expect(plain, "the question").toContain(question);
-    // The three LIVE rates (5/4/2, per the LIVE fixture) actually reach the
+    // The three LIVE rates (5, 2.5 and 3, per the LIVE fixture's bps rows) actually reach the
     // page, in the order the answer names them — not typed here.
-    expect(plain).toMatch(/5%.{0,60}4%.{0,60}2%/s);
+    expect(plain).toMatch(/5%.{0,60}2\.5%.{0,60}3%/s);
     // Additive, not instead of — the finding item 6 exists for.
     expect(answerTemplate.toLowerCase()).toMatch(/on top of|in addition|additive/);
     // Never pins a Stripe rate — checked on the SOURCE dictionary string, not
@@ -376,11 +376,34 @@ describe("/pricing's FAQ has a dedicated Platform fee entry (W3 fix round 2, ite
   });
 
   it("suppresses the entry rather than printing an unfilled placeholder if a rate cannot be read", async () => {
-    const { plain } = await render(LIVE.filter((r) => r.feature_key !== "registration.fee_percent"));
+    const { plain } = await render(LIVE.filter((r) => r.feature_key !== "registration.fee_bps"));
     expect(plain, "an unfilled placeholder must never reach the page").not.toMatch(/\{[a-z]\w*Fee\}/i);
     expect(plain).not.toContain(
       (enMarketing as Record<string, string>)["pricing.faq.platformFee.q"],
     );
+    // The "Can I charge entry fees?" answer quotes the same three rates (A2b made them placeholders), so it goes too.
+    expect(plain).not.toContain((enMarketing as Record<string, string>)["pricing.faq.fees.q"]);
+  });
+
+  it("the 'Can I charge entry fees?' answer quotes the live rates in every locale, the decimal in the locale's own mark", async () => {
+    // 5, 2.5 and 3 from the LIVE fixture's bps rows. The comma is the French/Spanish/Dutch mark; a typed "3%" could not say it.
+    const MARK: Record<string, string> = { en: "2.5", es: "2,5", fr: "2,5", nl: "2,5" };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const { plain } = await render(LIVE, locale);
+      const question = ({ en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>)[
+        locale
+      ]!["pricing.faq.fees.q"]!;
+      expect(plain, `${locale}: the question is on the page`).toContain(question);
+      const at = plain.indexOf(question);
+      const answer = plain.slice(at, at + 700);
+      expect(answer, `${locale}: Community, the pass and Pro, in the order the answer names them`).toMatch(
+        new RegExp(`5\\s?%.{0,80}${MARK[locale]!.replace(".", "\\.")}\\s?%.{0,120}3\\s?%`, "s"),
+      );
+      expect(answer, `${locale}: no unfilled placeholder`).not.toMatch(/\{[a-z]\w*Fee\}/i);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
   });
 
   it("is registered in FAQ_KEYS — a dictionary key nothing renders is an inert seam", async () => {
@@ -512,9 +535,9 @@ describe("the plan cards speak the visitor's language", () => {
   }, {});
 
   const bulletsIn = (locale: string): string[] => [
-    ...cardBullets(DICTS[locale]!, FREE_CARD_BULLETS, FIXTURE),
-    ...cardBullets(DICTS[locale]!, PASS_CARD_BULLETS, FIXTURE),
-    ...cardBullets(DICTS[locale]!, PRO_CARD_BULLETS, FIXTURE),
+    ...cardBullets(DICTS[locale]!, FREE_CARD_BULLETS, FIXTURE, locale),
+    ...cardBullets(DICTS[locale]!, PASS_CARD_BULLETS, FIXTURE, locale),
+    ...cardBullets(DICTS[locale]!, PRO_CARD_BULLETS, FIXTURE, locale),
   ];
 
   /**
@@ -538,6 +561,24 @@ describe("the plan cards speak the visitor's language", () => {
       expect(raw, `${locale}: a dictionary lookup missed and rendered its key`).toEqual([]);
     },
   );
+
+  /** The FAQ answers quote the three card rates through `{communityFee}`/`{passFee}`/`{proFee}`, each read from the fee_bps row of
+   *  the fixture and printed in the visitor's locale (A2b): the pass's 250 bps is 2.5, which French writes "2,5". Every expected
+   *  figure is worked from the row by `bps / 100`, never read back from `feeNumber`. */
+  it("the FAQ prints the pass's 2.5 as 2,5 in French and keeps the point in English", async () => {
+    const bpsOf = (plan: string): number =>
+      LIVE.find((r) => r.plan_key === plan && r.feature_key === "registration.fee_bps")!.int_value!;
+    const pass = String(bpsOf("event_pass") / 100);
+    const pro = String(bpsOf("pro") / 100);
+    expect(pass, "premise: the pass rate is a decimal an integer column could not carry").toBe("2.5");
+    const fr = (await render(LIVE, "fr")).plain;
+    expect(fr, "fr FAQ: pass rate with the decimal comma").toContain(`${pass.replace(".", ",")} % sur une compétition dotée d'un Pass Événement`);
+    expect(fr, "fr FAQ: Pro's whole rate").toContain(`${pro} % en Pro`);
+    expect(fr, "fr FAQ: no English point left in the quoted rate").not.toContain(`${pass} %`);
+    const en = (await render(LIVE, "en")).plain;
+    expect(en, "en FAQ keeps the point").toContain(`${pass}%`);
+    expect(en, "en FAQ: no comma").not.toContain(`${pass.replace(".", ",")}%`);
+  });
 
   it("would have caught the key that shipped", () => {
     const probe = /\b[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9]+){2,}\b/g;
@@ -576,7 +617,8 @@ describe("the plan cards speak the visitor's language", () => {
 
   it("still quotes the live caps and fee rates in a non-English locale", async () => {
     const { plain } = await render(LIVE, "es");
-    for (const figure of ["3", "4", "64", "5%", "10", "128", "256", "20", "2%"]) {
+    // The pass's 2.5% reads with a decimal comma on the Spanish page ("2,5%"), the one a point would get wrong.
+    for (const figure of ["3", "4", "64", "5%", "10", "128", "256", "20", "3%", "2,5%"]) {
       expect(plain, `es: the ${figure} figure`).toContain(figure);
     }
     expect(plain, "an unfilled placeholder reached the page").not.toMatch(/\{[a-z]\w*\}/i);

@@ -13,6 +13,7 @@ import {
   type MatrixData,
   type PricingPlanKey,
 } from "@/lib/pricing-matrix";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import {
@@ -73,8 +74,9 @@ const CELL_TONE: Record<PricingPlanKey, string> = {
 // not restored here as a stopgap.
 // W3 fix round 2 (item 6): `platformFee` is a DEDICATED entry — the existing
 // `fees` answer only covers the rates inside "Can I charge entry fees?",
-// which nobody scans looking for the fee itself. Rendered CONDITIONALLY
-// (see `platformFeeReadable` below): its rates are interpolated live from
+// which nobody scans looking for the fee itself. Both are rendered CONDITIONALLY
+// (see `platformFeeReadable` below; `fees` joined it in A2b, when its typed rates
+// became placeholders): their rates are interpolated live from
 // the same matrix the fee pills and comparison table read, and absence must
 // suppress the entry rather than print an unfilled `{communityFee}`
 // placeholder.
@@ -145,7 +147,7 @@ export default async function PricingPage({
   // enforces (spec 2026-07-18 pro-plus-tier §5; v17 SPEC-6 A1 for credits). DB
   // may be unreachable at build: fail soft to an empty table.
   const matrix: MatrixData = await loadPricingMatrix().catch(() => ({}));
-  const sections = buildPricingSections(matrix);
+  const sections = buildPricingSections(matrix, lang);
 
   // The credit chip on each card names STREAMING credits (owner, 2026-11-16: "remove AI credit and say Streaming");
   // AI credits are a row of the comparison table below. The count is the live `streaming.credits.monthly` value —
@@ -179,11 +181,13 @@ export default async function PricingPage({
   // the mockup repeats this pill across every offer). Absence must suppress
   // it, never render a hole: `feeCell`'s own "—" is a matrix-table concept,
   // not something a marketing pill should ever say.
-  const feePercent = (plan: string): number | null | undefined =>
-    matrix["registration.fee_percent"]?.[plan]?.int_value;
+  const feeBps = (plan: string): number | undefined => {
+    const bps = matrix[FEE_BPS_KEY]?.[plan]?.int_value;
+    return isFeeBps(bps) ? bps : undefined;
+  };
   const feePill = (plan: string): string | null => {
-    const fee = feePercent(plan);
-    return typeof fee === "number" ? t(d, "pricing.card.feePill", { fee }) : null;
+    const bps = feeBps(plan);
+    return bps !== undefined ? t(d, "pricing.card.feePill", { fee: feeNumber(bps, lang) }) : null;
   };
 
   // ── R14 stub slot 1: Size M — its price, caps, and one-time credit grant.
@@ -211,16 +215,14 @@ export default async function PricingPage({
   const passCta = await passColumnCta().catch(() => "signup" as const);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency);
 
-  const proFeePercent = feePercent("pro");
-  const passFeePercent = feePercent(offeredRung.key);
+  const proFeeBps = feeBps("pro");
+  const passFeeBps = feeBps(offeredRung.key);
   // W3 fix round 2 (item 6): the three live rates the new Platform fee FAQ
   // entry names — read once here so the FAQ, the fee pills and the crossover
   // comparator can never quote different numbers for the same plan.
-  const communityFeePercent = feePercent("community");
+  const communityFeeBps = feeBps("community");
   const platformFeeReadable =
-    typeof communityFeePercent === "number" &&
-    typeof passFeePercent === "number" &&
-    typeof proFeePercent === "number";
+    communityFeeBps !== undefined && passFeeBps !== undefined && proFeeBps !== undefined;
   // The FAQ used to hardcode "$19/mo" while the cards above it honoured the
   // currency switcher — a GBP visitor saw £ and $ on one page. Every answer is
   // interpolated with the same switched amounts instead; `t()` leaves an answer
@@ -232,12 +234,12 @@ export default async function PricingPage({
     pass: passLabel,
     pro: proMonthly,
     proAnnual: formatMinor(proPrice("annual", currency), currency),
-    // Read only by `pricing.faq.platformFee.a`, and only rendered when
-    // `platformFeeReadable` is true (see the FAQ_KEYS filter below) — the
+    // Read by `pricing.faq.platformFee.a` and `pricing.faq.fees.a` (A2b took the typed rates out of the latter), and only
+    // rendered when `platformFeeReadable` is true (see the FAQ_KEYS filter below) — the
     // `?? 0` here is unreachable in practice, never a rendered "0%".
-    communityFee: communityFeePercent ?? 0,
-    passFee: passFeePercent ?? 0,
-    proFee: proFeePercent ?? 0,
+    communityFee: feeNumber(communityFeeBps ?? 0, lang),
+    passFee: feeNumber(passFeeBps ?? 0, lang),
+    proFee: feeNumber(proFeeBps ?? 0, lang),
   };
 
   // Most matrix cells are locale-free literals (numbers, ∞, ✓, —); only the
@@ -422,7 +424,7 @@ export default async function PricingPage({
                         with 137px gaps where gap-y-3 asks for 10. The slack
                         now collects at the foot of the column instead. */}
                     <ul className="grid flex-1 content-start gap-x-7 gap-y-3 text-[0.95rem] leading-snug text-[#463a60] sm:grid-cols-2 sm:gap-y-2.5 sm:text-[0.9rem] lg:grid-cols-3">
-                      {cardBullets(d, PASS_CARD_BULLETS, matrix).map((f) => (
+                      {cardBullets(d, PASS_CARD_BULLETS, matrix, lang).map((f) => (
                         <li key={f} className="flex gap-2.5">
                           <span aria-hidden className="mt-[3px] shrink-0 text-[#3f6212]">
                             ✓
@@ -475,7 +477,7 @@ export default async function PricingPage({
                     </p>
                   )}
                   <ul className="mb-6 flex-1 space-y-2.5 text-sm text-slate-600">
-                    {cardBullets(d, FREE_CARD_BULLETS, matrix).map((f) => (
+                    {cardBullets(d, FREE_CARD_BULLETS, matrix, lang).map((f) => (
                       <li key={f} className="flex items-start gap-2">
                         <span className="mt-0.5 text-emerald-500">✓</span>
                         {f}
@@ -499,7 +501,7 @@ export default async function PricingPage({
                 <ProPriceCard
                   monthly={proMonthly}
                   annualPerMonth={formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}
-                  features={cardBullets(d, PRO_CARD_BULLETS, matrix)}
+                  features={cardBullets(d, PRO_CARD_BULLETS, matrix, lang)}
                   creditsLine={proCreditsLine ?? undefined}
                   feeLine={feePill("pro") ?? undefined}
                   // Every string the card paints, resolved HERE. The component
@@ -715,7 +717,7 @@ export default async function PricingPage({
                 {t(d, "pricing.faq.heading")}
               </h2>
               <div className="space-y-6">
-                {FAQ_KEYS.filter((k) => k !== "platformFee" || platformFeeReadable).map((k) => (
+                {FAQ_KEYS.filter((k) => (k !== "platformFee" && k !== "fees") || platformFeeReadable).map((k) => (
                   <div key={k} className="card p-6">
                     <h3 className="mb-2 font-semibold text-slate-800">
                       {t(d, `pricing.faq.${k}.q`)}

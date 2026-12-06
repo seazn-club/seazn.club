@@ -559,18 +559,18 @@ export async function passGrantsSuite(): Promise<void> {
     plainStages.length === 3 && plainStages.every((r) => r.status === 201),
   );
 
-  // === registration.fee_percent — the pass cuts the org's rate ============
+  // === registration.fee_bps — the pass cuts the org's rate ===============
   // Stated plainly, because this one is weaker than the rest and the reason
-  // matters: the rate has NO competition-scoped read surface. `feePercentFor`
+  // matters: the rate has NO competition-scoped read surface. `feeBpsFor`
   // is consumed in exactly two places (the registration checkout and the
   // sponsor checkout), and both feed it straight into a Stripe
   // `application_fee_amount` that never comes back out — so there is nothing
   // keyless to observe. What IS assertable is split in two:
   //   • the matrix itself — the pass row must still sit UNDER community's,
   //     which fails the moment a migration regresses the grant. Read from the
-  //     table and compared to each other rather than pinned to 5 and 8: V398
-  //     re-cut the whole ladder (community 8 -> 5, both pass rungs 5 -> 4) for
-  //     the additive fee model, and the claim this suite is making is that the
+  //     table (in basis points, the key a charge reads: V577) and compared to
+  //     each other rather than pinned to a number: the ladder has been re-cut
+  //     twice (V398, V577), and the claim this suite is making is that the
   //     pass is CHEAPER, never that either rate is a particular number;
   //   • the org-wide resolution — the competition-scoped pass rate must not
   //     become the org's rate, which is the leak this suite exists to catch.
@@ -582,7 +582,7 @@ export async function passGrantsSuite(): Promise<void> {
   try {
     feeMatrix = await feeDb<{ plan_key: string; int_value: number | null }[]>`
       select plan_key, int_value from plan_entitlements
-      where feature_key = 'registration.fee_percent'
+      where feature_key = 'registration.fee_bps'
         and plan_key in ('community', 'event_pass')`;
   } finally {
     await feeDb.end();
@@ -591,7 +591,7 @@ export async function passGrantsSuite(): Promise<void> {
   const passFee = feeFor("event_pass");
   const communityFee = feeFor("community");
   check(
-    `pass grants/fee: the pass still cuts the platform rate (${passFee}% against community's ${communityFee}%)`,
+    `pass grants/fee: the pass still cuts the platform rate (${passFee} bps against community's ${communityFee} bps)`,
     typeof passFee === "number" && typeof communityFee === "number" && passFee < communityFee,
   );
 
@@ -635,7 +635,7 @@ export async function passGrantsSuite(): Promise<void> {
     ent.entitlements["dashboard.player_profiles"]?.enabled === false,
   );
   check(
-    `pass grants/scope: every quota stays at the community figure org-wide (64/4/3 entrants/divisions/AI credits, fee ${communityFee}%)`,
+    `pass grants/scope: every quota stays at the community figure org-wide (64/4/3 entrants/divisions/AI credits, fee ${communityFee} bps)`,
     ent.entitlements["entrants.per_division.max"]?.limit === 64 &&
       ent.entitlements["divisions.per_competition.max"]?.limit === 4 &&
       ent.entitlements["ai.credits.monthly"]?.limit === 3 &&
@@ -643,7 +643,7 @@ export async function passGrantsSuite(): Promise<void> {
       // This is the LEAK half: the passed competition resolves `passFee`, and
       // the org must still resolve its own, whatever V398 (or its successor)
       // set them to.
-      ent.entitlements["registration.fee_percent"]?.limit === communityFee,
+      ent.entitlements["registration.fee_bps"]?.limit === communityFee,
   );
   check(
     "pass grants/scope: the save-point cap stays at the community figure org-wide (2), and the stage count reads unlimited (V471)",

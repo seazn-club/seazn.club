@@ -411,12 +411,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.community.f4",
-    why: "that Community can take online registrations AND card entry fees, ✓ row, at the 5% platform cut. Source of truth: plan_entitlements registration.enabled / registration.paid (both true on community) and registration.fee_percent (5 since V398, which re-cut the whole ladder to 5/4/2/1 for the additive fee model; it was 8). THIS ROW WAS FALSE until fix round 3: it read “Free-event registration”, the exact framing pricing-cards.ts records the public card being corrected away from, while f5 separately denied entry fees outright.",
+    why: "that Community can take online registrations AND card entry fees, ✓ row, at the community platform cut, which the row does not type: a {fee} placeholder the billing page fills from registration.fee_bps (A2b). Source of truth: plan_entitlements registration.enabled / registration.paid (both true on community) and registration.fee_bps. THIS ROW WAS FALSE until fix round 3: it read “Free-event registration”, the exact framing pricing-cards.ts records the public card being corrected away from, while f5 separately denied entry fees outright.",
     text: {
-      en: "Online registration & entry fees (5%)",
-      es: "Inscripción online y cuotas de inscripción (5%)",
-      fr: "Inscription en ligne et frais d’inscription (5 %)",
-      nl: "Online inschrijving & inschrijfgelden (5%)",
+      en: "Online registration & entry fees ({fee}%)",
+      es: "Inscripción online y cuotas de inscripción ({fee}%)",
+      fr: "Inscription en ligne et frais d’inscription ({fee} %)",
+      nl: "Online inschrijving & inschrijfgelden ({fee}%)",
     },
   },
   {
@@ -477,12 +477,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.pro.f3",
-    why: "that Pro takes online registrations and entry fees at its own platform cut. Source of truth: plan_entitlements registration.enabled / registration.paid and registration.fee_percent (2) on pro; the percentage is asserted against that row.",
+    why: "that Pro takes online registrations and entry fees at its own platform cut. Source of truth: plan_entitlements registration.enabled / registration.paid and registration.fee_bps on pro; the percentage is NOT typed here: the row carries a {fee} placeholder the billing page fills from that row (planFeeBps -> feeNumber, A2b), asserted by pricing-cards.test.ts.",
     text: {
-      en: "Online registration + entry fees (2%)",
-      es: "Inscripción en línea + cuotas de inscripción (2%)",
-      fr: "Inscription en ligne + frais d'inscription (2 %)",
-      nl: "Online inschrijving + inschrijfgelden (2%)",
+      en: "Online registration + entry fees ({fee}%)",
+      es: "Inscripción en línea + cuotas de inscripción ({fee}%)",
+      fr: "Inscription en ligne + frais d'inscription ({fee} %)",
+      nl: "Online inschrijving + inschrijfgelden ({fee}%)",
     },
   },
   {

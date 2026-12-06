@@ -38,7 +38,8 @@ import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { Tip } from "@/components/ui/tip";
 import Link from "@/components/ui/console-link";
 import { BillingGroupPanel } from "@/components/billing-group-panel";
-import { planFeePercent } from "@/server/usecases/registrations";
+import { planFeeBps } from "@/server/usecases/registrations";
+import { feeNumber } from "@/lib/fee-rate";
 import { OperatorConsole } from "@/components/operator-console";
 import { SettingsShell, navContext } from "../_components/settings-nav";
 import { allocationConsole } from "@/server/usecases/operator-allocation";
@@ -214,10 +215,17 @@ export default async function BillingPage({
     isPayer && sub?.id ? await allocationConsole(user.id).catch(() => null) : null;
   const showOperator = !!operator && operator.walletId === sub?.id && operator.members.length > 1;
 
-  // Community's live entry-fee rate, for the group panel's past-due remove
+  // Community's live entry-fee rate in basis points, for the group panel's past-due remove
   // dialog ("…New competitions there use Community's {fee}% fee"). Read from plan_entitlements here, never typed into the
   // panel; only fetched when the panel is mounted.
-  const communityFeePercent = isPayer && sub?.id ? await planFeePercent("community") : null;
+  const communityFeeBps = isPayer && sub?.id ? await planFeeBps("community") : null;
+
+  // The upgrade comparison below quotes both plans' card rates ("(5%)" / "(3%)"), read from the same rows a checkout charges
+  // from (`registration.fee_bps`), never typed into the dictionary. Only fetched when that section renders.
+  const upgradeFees =
+    (!isPaid || planLapsed) && isPayer
+      ? { community: feeNumber(await planFeeBps("community"), locale), pro: feeNumber(await planFeeBps("pro"), locale) }
+      : null;
 
   // Event Pass offer (task 19, entry point 2 of 4) — see <BillingPassOffer>.
   //
@@ -455,12 +463,12 @@ export default async function BillingPage({
             hides itself for a solo organisation with nothing to add — see the
             component. Placed directly under the plan because the plan card now
             describes the GROUP, and this is the list that makes that concrete. */}
-        {isPayer && sub?.id && communityFeePercent !== null && (
+        {isPayer && sub?.id && communityFeeBps !== null && (
           <div id="billing-group">
             <BillingGroupPanel
               subscriptionId={sub.id}
               currentUserId={user.id}
-              communityFeePercent={communityFeePercent}
+              communityFeeBps={communityFeeBps}
             />
           </div>
         )}
@@ -603,7 +611,7 @@ export default async function BillingPage({
             plan has LAPSED (raw pro, resolver → community) so a lapsed payer
             has a way back — the "Current plan" card's resubscribe CTA
             anchors here. */}
-        {(!isPaid || planLapsed) && isPayer && (
+        {upgradeFees && (
           <section id="upgrade" className="card p-5">
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
               {t(dict, "billing.upgradeToPro")}
@@ -619,7 +627,7 @@ export default async function BillingPage({
                   <li>✓ {t(dict, "billing.community.f1")}</li>
                   <li>✓ {t(dict, "billing.community.f2")}</li>
                   <li>✓ {t(dict, "billing.community.f3")}</li>
-                  <li>✓ {t(dict, "billing.community.f4")}</li>
+                  <li>✓ {t(dict, "billing.community.f4", { fee: upgradeFees.community })}</li>
                   <li className="text-slate-300">✗ {t(dict, "billing.community.f5")}</li>
                   <li className="text-slate-300">✗ {t(dict, "billing.community.f6")}</li>
                   <li className="text-slate-300">✗ {t(dict, "billing.community.f7")}</li>
@@ -634,7 +642,7 @@ export default async function BillingPage({
                 <ul className="mt-3 space-y-1 text-slate-700">
                   <li>✓ {t(dict, "billing.pro.f1")}</li>
                   <li>✓ {t(dict, "billing.pro.f2")}</li>
-                  <li>✓ {t(dict, "billing.pro.f3")}</li>
+                  <li>✓ {t(dict, "billing.pro.f3", { fee: upgradeFees.pro })}</li>
                   <li>✓ {t(dict, "billing.pro.f4")}</li>
                   <li>✓ {t(dict, "billing.pro.f5")}</li>
                   <li>✓ {t(dict, "billing.pro.f6")}</li>

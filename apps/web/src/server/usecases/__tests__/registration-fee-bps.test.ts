@@ -411,13 +411,19 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
       checked++;
     }
     // (e) a competition already carrying a 0 lock (the old app's 0%-default incident, carried into bps by V577's trigger) is
-    // NOT locked to the mint: it charges the live rate, never 0.
+    // NOT locked to the mint: it charges the live rate, never 0. And (Task A2b) the read and the write agree: the read treats 0
+    // as unlocked, so the first paid entry LOCKS the live rate over the 0, instead of leaving a lock that never locks.
     {
       const r = await cardRig("community");
       await sql`update competitions set fee_percent = 0 where id = ${r.competition.id}`;
       expect(await lockOf(r.competition.id), "premise: the old app's 0 lock, carried").toEqual({ fee_bps: 0, fee_percent: 0 });
       const m = await mintFor(r, "zero-lock@test.local");
       expect(m.args.payment_intent_data?.application_fee_amount, "(e)").toBe(cut(FEE, communityBps));
+      await handleRegistrationCheckoutCompleted(paidSession(m));
+      expect(await lockOf(r.competition.id), "(e) the paid entry locked the live rate over the 0").toEqual(communityLock);
+      // A second call: the lock is real now and a replay moves nothing.
+      await handleRegistrationCheckoutCompleted(paidSession(m));
+      expect(await lockOf(r.competition.id), "(e) a replay").toEqual(communityLock);
       checked++;
     }
     expect(checked, "anti-vacuity: every case ran").toBe(5);
@@ -450,6 +456,32 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
       // A broken guard WRITES the refused value into a real plan's cell, which every parallel suite reads: put it back whatever
       // happened above, so a red here (or a mutation run) never poisons the catalogue.
       await sql`update plan_entitlements set int_value = ${before} where plan_key = ${plan} and feature_key = ${FEE_KEY}`;
+      await cacheDelPattern("ent:*");
+    }
+  });
+  it("11. the plan-cell route refuses a registration.fee_percent edit, naming registration.fee_bps, and the cell stays (Task A2b)", async () => {
+    // The percent rows stay in the table for the old app until batch G, but no charge reads them: a staff edit there would look
+    // like a fee change and bill nothing, the same trap the org override route already refuses.
+    const plan = "pro";
+    const before = await planInt(sql, plan, LEGACY_KEY);
+    expect(before, "premise: the percent row exists on the plan").not.toBeNull();
+    let checked = 0;
+    try {
+      for (const int_value of [before! + 1, before!, 0, null]) {
+        const res = await planCellWrite({ plan_key: plan, feature_key: LEGACY_KEY, int_value });
+        expect(res.status, `int_value ${int_value}`).toBe(400);
+        const body = JSON.stringify(await res.json());
+        expect(body, `int_value ${int_value}: the refusal names the key to write instead`).toContain(FEE_KEY);
+        expect(await planInt(sql, plan, LEGACY_KEY), `int_value ${int_value}: the cell is unchanged`).toBe(before);
+        checked++;
+      }
+      expect(checked, "anti-vacuity: every value was tried").toBe(4);
+      // The pair: another key on the same plan is still writable through the same route (the guard is the key, not the route).
+      const other = await planInt(sql, plan, "divisions.per_competition.max");
+      const ok = await planCellWrite({ plan_key: plan, feature_key: "divisions.per_competition.max", int_value: other });
+      expect(ok.status, await ok.clone().text()).toBe(200);
+    } finally {
+      await sql`update plan_entitlements set int_value = ${before} where plan_key = ${plan} and feature_key = ${LEGACY_KEY}`;
       await cacheDelPattern("ent:*");
     }
   });

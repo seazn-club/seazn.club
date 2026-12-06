@@ -36,18 +36,18 @@ function tokenCellFaults(tokens: { token: string; feature: string; plan: string 
 
 describe("the token checker itself (no database)", () => {
   const matrix: MatrixData = {
-    "registration.fee_percent": { community: { int_value: 5, bool_value: null }, pro: { int_value: null, bool_value: null } },
+    "registration.fee_bps": { community: { int_value: 500, bool_value: null }, pro: { int_value: null, bool_value: null } },
     "branding.custom_colour": { pro: { int_value: null, bool_value: true } },
   };
   const t = (feature: string, plan: string) => ({ token: `{{plan:${feature}:${plan}}}`, feature, plan });
 
   it("passes an integer cell and flags a missing plan, a missing feature, a null cell and a boolean cell", () => {
-    expect(tokenCellFaults([t("registration.fee_percent", "community")], matrix)).toEqual([]);
+    expect(tokenCellFaults([t("registration.fee_bps", "community")], matrix)).toEqual([]);
     const faults = tokenCellFaults(
       [
-        t("registration.fee_percent", "enterprise"),
+        t("registration.fee_bps", "enterprise"),
         t("no.such.feature", "pro"),
-        t("registration.fee_percent", "pro"),
+        t("registration.fee_bps", "pro"),
         t("branding.custom_colour", "pro"),
       ],
       matrix,
@@ -84,7 +84,10 @@ describe.skipIf(!HAS_DB)("every plan token in the help content has an integer ce
       const rows = await sql<{ int_value: number | null }[]>`
         select int_value from plan_entitlements where feature_key = ${feature} and plan_key = ${plan}`;
       expect(rows.length, `${token}: exactly one plan_entitlements row`).toBe(1);
-      expect(resolveHelpTokens(token, matrix), token).toBe(String(rows[0]!.int_value));
+      // The fee cell is stored in basis points and printed as a percent (bps / 100, worked here, not through `feeNumber`);
+      // every other cell prints as written.
+      const stored = rows[0]!.int_value!;
+      expect(resolveHelpTokens(token, matrix), token).toBe(feature === "registration.fee_bps" ? String(stored / 100) : String(stored));
     }
   });
 
@@ -101,7 +104,7 @@ describe.skipIf(!HAS_DB)("every plan token in the help content has an integer ce
 
   it("a token for a plan with no cell would be caught (the check can fail)", async () => {
     const matrix = await loadPricingMatrix();
-    expect(tokenCellFaults([{ token: "{{plan:registration.fee_percent:no_such_plan}}", feature: "registration.fee_percent", plan: "no_such_plan" }], matrix)).toHaveLength(1);
-    expect(() => resolveHelpTokens("{{plan:registration.fee_percent:no_such_plan}}", matrix)).toThrow(/no_such_plan/);
+    expect(tokenCellFaults([{ token: "{{plan:registration.fee_bps:no_such_plan}}", feature: "registration.fee_bps", plan: "no_such_plan" }], matrix)).toHaveLength(1);
+    expect(() => resolveHelpTokens("{{plan:registration.fee_bps:no_such_plan}}", matrix)).toThrow(/no_such_plan/);
   });
 });

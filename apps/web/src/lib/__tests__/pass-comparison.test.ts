@@ -37,8 +37,12 @@ describe("compareCell", () => {
     expect(compareCell("number", { bool: null, int: 64 })).toEqual({ type: "value", text: "64" });
   });
 
-  it("prints a percentage with its sign", () => {
-    expect(compareCell("percent", { bool: null, int: 5 })).toEqual({ type: "value", text: "5%" });
+  it("prints the card fee, stored in basis points, as a percentage with its sign", () => {
+    // [bps, the text]: each worked by hand (bps / 100). 250 is the pass's rate, which a whole-percent column could not say.
+    const CASES: [number, string][] = [[500, "5%"], [300, "3%"], [250, "2.5%"], [125, "1.25%"]];
+    for (const [int, text] of CASES) expect(compareCell("fee", { bool: null, int }), `${int} bps`).toEqual({ type: "value", text });
+    // The viewer's locale: the same rate reads 2,5% in French.
+    expect(compareCell("fee", { bool: null, int: 250 }, "fr")).toEqual({ type: "value", text: "2,5%" });
   });
 
   it("reads a missing numeric row as unlimited, not as nothing", () => {
@@ -63,7 +67,11 @@ describe("compareCell", () => {
   it("never renders an unknown fee as a promise", () => {
     // "Unlimited platform fee" is not a thing, and a blank fee cell would read
     // as free. An unreadable rate says nothing at all.
-    expect(compareCell("percent", undefined)).toEqual({ type: "no" });
+    expect(compareCell("fee", undefined)).toEqual({ type: "no" });
+    expect(compareCell("fee", { bool: null, int: null })).toEqual({ type: "no" });
+    // …and a value that is no rate (above the whole fee, a fraction) is just as unknown.
+    expect(compareCell("fee", { bool: null, int: 10_001 })).toEqual({ type: "no" });
+    expect(compareCell("fee", { bool: null, int: 2.5 })).toEqual({ type: "no" });
   });
 });
 

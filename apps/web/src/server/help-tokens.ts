@@ -9,13 +9,17 @@
 // RENDERING RULES
 //  - int_value features only: the cell's integer, as written ("5", not "5%").
 //    The Markdown keeps its own "%" or unit, so a sentence reads the same as it
-//    did when the figure was typed.
+//    did when the figure was typed. ONE cell is not printed as written: the card
+//    fee (`registration.fee_bps`) is stored in basis points, and its token prints
+//    the percent (250 -> "2.5", 300 -> "3") through `feeNumber`, so a table that
+//    writes `{{plan:registration.fee_bps:event_pass}}%` reads "2.5%".
 //  - A boolean or null cell, an unknown feature or an unknown plan THROWS,
 //    naming the token. Never an empty string, never the raw token: a help page
 //    showing a hole where a price should be is worse than a failed render.
 //  - Prices and currency amounts are not rendered by this token. There is no
 //    single right rendering for them (currency, billing interval, tax), so a
 //    price stays typed until a task decides that.
+import { FEE_BPS_KEY, MAX_FEE_BPS, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { ONLINE_SIZES, includedRounds, packagePrice } from "@/lib/online-chess-package";
 import type { MatrixData } from "@/lib/pricing-matrix";
 
@@ -46,6 +50,16 @@ export function resolveHelpTokens(markdown: string, matrix: MatrixData): string 
       throw new Error(
         `help token ${token}: '${feature}' on plan '${plan}' has no integer value (boolean and null cells are not rendered)`,
       );
+    }
+    if (feature === FEE_BPS_KEY) {
+      // A card rate a page may print: whole basis points inside 0..10 000. Anything else is a corrupt row, and a help page
+      // that cannot say its rate fails by naming the token, like every other unreadable cell, never prints a number nobody set.
+      if (!isFeeBps(cell.int_value)) {
+        throw new Error(
+          `help token ${token}: '${feature}' on plan '${plan}' is ${cell.int_value}, not a rate in whole basis points (0 to ${MAX_FEE_BPS})`,
+        );
+      }
+      return feeNumber(cell.int_value);
     }
     return String(cell.int_value);
   });

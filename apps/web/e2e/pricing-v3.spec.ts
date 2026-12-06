@@ -5,6 +5,7 @@ import {
   grantCompetitionPassSql,
   competitionPath,
   planCapSql,
+  planFeePercentSql,
   planFlagSql,
 } from "./helpers";
 // Prices from the seed, never from a literal — this file has carried a stale
@@ -107,9 +108,11 @@ test.describe("pricing page v3", () => {
         await expect(cell("Entrants per division", plan), `entrants/${plan}`).toHaveText(
           await capText("entrants.per_division.max", plan),
         );
-        await expect(cell("Platform fee on entry fees", plan), `fee/${plan}`).toContainText(
-          `${await capText("registration.fee_percent", plan)}%`,
-        );
+        // The fee row is stored in basis points and printed as a percent: the pass's 250 reads "2.5%".
+        let fee = await planFeePercentSql(plan);
+        if (fee === undefined && isPassColumn(plan)) fee = await planFeePercentSql("community");
+        expect(fee, `premise: ${plan} has a card fee`).toBeGreaterThan(0);
+        await expect(cell("Platform fee on entry fees", plan), `fee/${plan}`).toContainText(`${fee}%`);
       }
       // …and the two rows that carry a TICK rather than a number, which is a
       // different renderer and its own failure mode.

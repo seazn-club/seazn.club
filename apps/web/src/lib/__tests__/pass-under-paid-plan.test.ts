@@ -13,7 +13,7 @@
 //
 //   * pass better  → pass wins   (divisions: the M pass vs Pro, both read from the table)
 //   * plan better  → plan wins   (streaming credits: Pro vs the M pass, both read from the table)
-//   * lower better → smaller wins (registration.fee_percent: Pro 2% vs pass 5%)
+//   * lower better → smaller wins (registration.fee_bps: Enterprise below the pass, the pass below Pro)
 //   * pass says false → plan's true survives (the pass never revokes)
 //
 // Real Postgres required; skipped without DATABASE_URL.
@@ -110,15 +110,28 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
     expect(await getLimit(orgId, key, compId)).toBe(Math.max(passRow, planRow));
   });
 
-  it("charges the PLAN's lower entry-fee percentage, not the pass's higher one", async () => {
-    // The money case. Pro takes 2%, both rungs take 5%. A plain max-of-both
-    // would bill a Pro organiser 5% on every entry to their passed competition
-    // — the pass they bought making them worse off.
-    await setPlan(orgId, "pro");
-    const planFee = await getLimit(orgId, "registration.fee_percent", compId);
+  it("charges the LOWER of the plan's and the pass's entry-fee rate, in basis points, whichever side that is", async () => {
+    // The money case, read from the table in the key a charge reads (V577, `registration.fee_bps`). A plain max-of-both would
+    // bill the organiser the HIGHER rate on every entry to their passed competition: a pass, or a plan, that they PAID for
+    // making them worse off. Both directions are witnessed, so neither can be a boring pass:
+    //   * Enterprise charges less than the pass: the plan's lower rate must survive the pass;
+    //   * Pro charges MORE than the pass (3% against 2.5%): the pass lowers it.
+    const key = "registration.fee_bps";
+    const pass = await planFiniteInt(sql, "event_pass_l", key);
+    const pro = await planFiniteInt(sql, "pro", key);
+    const enterprise = await planFiniteInt(sql, "enterprise", key);
+    expect(enterprise, "premise: Enterprise undercuts the pass, so the plan-lower arm is witnessed").toBeLessThan(pass);
+    expect(pass, "premise: the pass undercuts Pro, so the pass-lower arm is witnessed").toBeLessThan(pro);
+
+    await setPlan(orgId, "enterprise");
+    expect(await getLimit(orgId, key, compId), "no pass yet: the plan's own rate").toBe(enterprise);
     await grantPass(orgId, compId, "event_pass_l");
-    expect(await getLimit(orgId, "registration.fee_percent", compId)).toBe(planFee);
-    expect(planFee).toBe(2);
+    expect(await getLimit(orgId, key, compId), "the pass must not raise the plan's rate").toBe(enterprise);
+
+    await setPlan(orgId, "pro");
+    expect(await getLimit(orgId, key, compId), "the pass lowers Pro's rate on its own competition").toBe(pass);
+    // …and only on that competition: the org-level read is Pro's own.
+    expect(await getLimit(orgId, key)).toBe(pro);
   });
 
   it("does not let the pass switch off a feature the plan grants", async () => {

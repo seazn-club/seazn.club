@@ -67,8 +67,8 @@ function envFallback(): number {
 }
 
 /** Platform's default cut of entry fees, in percent. Resolution: admin-set
- *  platform_settings row → PLATFORM_FEE_PERCENT env → 5. Plans and per-org
- *  overrides sit ABOVE this default (see feePercentFor in registrations). */
+ *  platform_settings row → PLATFORM_FEE_PERCENT env → 5. No card charge or fee line reads it any more (A2a): a card rate is the
+ *  org override or the plan's `registration.fee_bps` row (`feeBpsFor` in registrations), and no row refuses by name. */
 export async function platformFeeDefault(): Promise<number> {
   const cached = await cacheGet<{ v: number }>(cacheKey());
   if (cached) return cached.v;

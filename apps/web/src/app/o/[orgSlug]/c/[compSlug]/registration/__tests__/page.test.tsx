@@ -77,9 +77,9 @@ const h = vi.hoisted(() => ({
   poolQueries: 0,
 }));
 
-const feePercentForMock = vi.hoisted(() => vi.fn(async () => 8));
+const feeBpsForMock = vi.hoisted(() => vi.fn(async () => 800));
 // listRegistrations is a HEAVY usecase (Stripe/entitlements/DB) — mocked the
-// same way feePercentFor already is, rather than exercised for real through
+// same way feeBpsFor already is, rather than exercised for real through
 // the @/lib/db fake below (that fake's tx() only ever answers the Settings
 // tab's own query shapes; listRegistrations' joined SELECT is a different
 // shape it was never built to recognise). Real SQL correctness for
@@ -110,19 +110,19 @@ vi.mock("@/server/usecases/competitions", () => ({
 
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 
-// RS004 W3c: page.tsx now imports feePercentFor for the config panel's
+// RS004 W3c: page.tsx now imports feeBpsFor for the config panel's
 // platform-cut copy. Mocked rather than left to hit the real entitlements/
 // cache/DB stack (usecases/registrations/ is a heavy module this page test does
 // not otherwise pull in) — real behaviour is covered by
 // fetch-division-rows.test.ts's real-Postgres suite, same split as
 // fetchDivisionRows/fetchOrgCurrency below.
 vi.mock("@/server/usecases/registrations", () => ({
-  feePercentFor: feePercentForMock,
+  feeBpsFor: feeBpsForMock,
   listRegistrations: listRegistrationsMock,
   // RS012 `/code-review high` finding 3: data.ts's fetchPoolSummary (now
   // exercised for real by the poolSummary wiring test below) also imports
   // `rosterCapExpr`/`effectivePoolDeadline` from this SAME module — a bare
-  // {feePercentFor, listRegistrations} mock left them undefined and crashed
+  // {feeBpsFor, listRegistrations} mock left them undefined and crashed
   // the instant fetchPoolSummary's non-empty path ran ("No 'rosterCapExpr'
   // export is defined on the mock"). Inert stand-ins, not `importOriginal`,
   // to keep this file's own stated reason for mocking the module at all
@@ -290,8 +290,8 @@ beforeEach(() => {
   h.poolSlotRows = [];
   h.poolMetaRows = [];
   h.poolQueries = 0;
-  feePercentForMock.mockClear();
-  feePercentForMock.mockResolvedValue(8);
+  feeBpsForMock.mockClear();
+  feeBpsForMock.mockResolvedValue(800);
   listRegistrationsMock.mockClear();
   listRegistrationsMock.mockResolvedValue([]);
 });
@@ -382,7 +382,7 @@ describe("registration hub — ?tab= switching", () => {
 
   it("does not resolve fee_percent on the Registrants tab either — same wasted-read guard (W3c)", async () => {
     await Page({ params, searchParams: Promise.resolve({ tab: "registrants" }) });
-    expect(feePercentForMock).not.toHaveBeenCalled();
+    expect(feeBpsForMock).not.toHaveBeenCalled();
   });
 
   it("does not run listRegistrations on the Settings tab (RS005 W2a mirror, direction 2 — task acceptance's own wording)", async () => {
@@ -1020,15 +1020,15 @@ describe("registration hub — config panel context (RS004 W3c)", () => {
     expect(configOf(tree)!.orgSlug).toBe("riverside");
   });
 
-  it("passes feePercentFor's resolved value as feePercentPct", async () => {
-    feePercentForMock.mockResolvedValue(5);
+  it("passes feeBpsFor's resolved value (basis points, 250 = 2.5%) as feeBps", async () => {
+    feeBpsForMock.mockResolvedValue(250);
     const tree = walkPage(await Page({ params, searchParams: noTab }));
-    expect(configOf(tree)!.feePercentPct).toBe(5);
+    expect(configOf(tree)!.feeBps).toBe(250);
   });
 
-  it("resolves fee_percent for THIS org and competition", async () => {
+  it("resolves the card fee rate (fee_bps) for THIS org and competition", async () => {
     await Page({ params, searchParams: noTab });
-    expect(feePercentForMock).toHaveBeenCalledWith("org-1", "comp-1");
+    expect(feeBpsForMock).toHaveBeenCalledWith("org-1", "comp-1");
   });
 
   it("reads cardUnsupportedCurrency off the row's own org_stripe_unsupported_currency when rows exist", async () => {
@@ -1201,19 +1201,19 @@ describe("registration hub — division settings tabs (B7 T24)", () => {
       orgTz: "UTC",
       orgSlug: "riverside",
       currency: "usd",
-      feePercentPct: 8,
+      feeBps: 800,
       cardUnsupportedCurrency: null,
     });
   });
 
   it("Registrants with tabs open: their settings load too (Settings rows + fee cut, once each), against the dropdown's divisions", async () => {
-    feePercentForMock.mockResolvedValue(6);
+    feeBpsForMock.mockResolvedValue(600);
     const tree = await page({ tab: "registrants", open: `${A},${GONE}` });
     expect(hostProps(tree).state).toEqual({ active: "registrants", open: [A] });
     expect(h.divisionRowsQueries).toBe(1);
-    expect(feePercentForMock).toHaveBeenCalledTimes(1);
+    expect(feeBpsForMock).toHaveBeenCalledTimes(1);
     expect((hostProps(tree).divisions as { division: { division_id: string } }[]).map((d) => d.division.division_id)).toEqual([A]);
-    expect(configOf(tree)!.feePercentPct).toBe(6);
+    expect(configOf(tree)!.feeBps).toBe(600);
     expect(tree.some((e) => e.type === RegistrationHubRegistrantsPanel)).toBe(true);
   });
 
@@ -1223,7 +1223,7 @@ describe("registration hub — division settings tabs (B7 T24)", () => {
     expect(hostProps(tree).divisions).toEqual([]);
     expect(configOf(tree)).toBeNull();
     expect(h.divisionRowsQueries).toBe(0);
-    expect(feePercentForMock).not.toHaveBeenCalled();
+    expect(feeBpsForMock).not.toHaveBeenCalled();
   });
 
   it("a viewer gets no division tab on any tab — `open` is dropped and nothing extra is read", async () => {
@@ -1231,7 +1231,7 @@ describe("registration hub — division settings tabs (B7 T24)", () => {
     let checked = 0;
     for (const searchParams of [{ open: A }, { tab: "registrants", open: A }, { tab: `division:${A}`, open: A }]) {
       h.divisionRowsQueries = 0;
-      feePercentForMock.mockClear();
+      feeBpsForMock.mockClear();
       const tree = await page(searchParams);
       const state = hostProps(tree).state as { active: unknown; open: string[] };
       expect(state.open, JSON.stringify(searchParams)).toEqual([]);
@@ -1240,7 +1240,7 @@ describe("registration hub — division settings tabs (B7 T24)", () => {
       expect(hostProps(tree).divisions).toEqual([]);
       if (searchParams.tab === "registrants") {
         expect(h.divisionRowsQueries).toBe(0);
-        expect(feePercentForMock).not.toHaveBeenCalled();
+        expect(feeBpsForMock).not.toHaveBeenCalled();
       }
       checked += 1;
     }

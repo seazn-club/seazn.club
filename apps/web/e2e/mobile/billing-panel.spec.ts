@@ -14,7 +14,7 @@ import {
   TAG,
   apiJson,
   expectNoHorizontalScroll,
-  planCapSql,
+  planFeePercentSql,
   releaseSeededOrgSql,
   setOrgSubscriptionSql,
   splitOrgIntoOwnGroupSql,
@@ -22,7 +22,7 @@ import {
 import { projectTag } from "./_shared";
 
 test("past-due group's remove dialog offers only Community, at this width", async ({ page }) => {
-  const fee = await planCapSql("registration.fee_percent", "community");
+  const fee = await planFeePercentSql("community");
   expect(fee, "premise: Community sets its own entry-fee rate").toBeGreaterThan(0);
 
   // A realistic long name: the dialog sentence interpolates it, and a phone sheet is where that overflows.

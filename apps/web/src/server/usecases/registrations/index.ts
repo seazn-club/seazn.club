@@ -57,8 +57,7 @@ export type {
 } from "./types";
 export {
   REGISTRATION_TOKEN_PREFIX,
-  feePercentFor,
-  planFeePercent,
+  planFeeBps,
   feeBpsFor,
   effectiveFeeBpsFor,
   FeeRateUnreadError,

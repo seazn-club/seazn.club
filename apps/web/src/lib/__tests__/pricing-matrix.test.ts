@@ -124,12 +124,13 @@ const DATA: MatrixData = {
   "streaming.relay": { community: cell(null, true), event_pass: cell(null, true), pro: cell(null, true) },
   "streaming.credits.monthly": { community: cell(1), event_pass: cell(3), pro: cell(5), enterprise: cell(20) },
   "ai.credits.monthly": { community: cell(3), pro: cell(8), enterprise: cell(500) },
-  "registration.fee_percent": {
-    community: cell(5),
-    event_pass: cell(3),
+  // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
+  "registration.fee_bps": {
+    community: cell(500),
+    event_pass: cell(250),
     // Flat across rungs by decision (#294): L buys size, not a cheaper cut.
-    event_pass_l: cell(3),
-    pro: cell(2),
+    event_pass_l: cell(250),
+    pro: cell(300),
   },
   // W3-A (2026-09-06, V399): the per-division RECORD is free on every plan —
   // community caught up. Kept in the fixture (an all-true row still renders,
@@ -405,17 +406,25 @@ describe("buildPricingSections — the /pricing pivot", () => {
     expect(cells("pricing.matrix.streaming.relay")).toEqual({ community: "✓", event_pass: "✓", pro: "✓" });
   });
 
-  it("folds registration.paid + fee_percent into one entry-fee cell, keyed pricing.matrix.fees", () => {
-    // V310 as re-cut by V398: every column charges; the ladder is what differs,
-    // now 5/3/2/1 (V526), after 5/4/2/1 and 8/5/2/1.
+  it("folds registration.paid + fee_bps into one entry-fee cell, keyed pricing.matrix.fees", () => {
+    // V310 as re-cut by V398: every column charges; the ladder is what differs. Read from `registration.fee_bps` (V577), so the
+    // pass's 250 prints "2.5%", a decimal the old whole-percent column could not hold.
     // #294: the fee is FLAT across rungs — L buys size, not a cheaper cut.
     // Equal cells on the two pass columns are the assertion that keeps that
     // honest, so they move together or not at all.
     expect(cells("pricing.matrix.fees")).toMatchObject({
       community: "✓ 5%",
-      event_pass: "✓ 3%",
-      pro: "✓ 2%",
+      event_pass: "✓ 2.5%",
+      pro: "✓ 3%",
     });
+    // The viewer's locale sets the decimal mark: the same 250 bps reads 2,5% on the French page.
+    const fr = buildPricingSections(DATA, "fr").flatMap((sec) => sec.rows).find((r) => r.labelKey === "pricing.matrix.fees")!;
+    expect(fr.cells.event_pass).toBe("✓ 2,5%");
+    // A fee row that is not a printable rate takes the figure away rather than printing a wrong one.
+    const broken = buildPricingSections({ ...DATA, "registration.fee_bps": { ...DATA["registration.fee_bps"], pro: cell(2.5) } })
+      .flatMap((sec) => sec.rows)
+      .find((r) => r.labelKey === "pricing.matrix.fees")!;
+    expect(broken.cells.pro, "a fractional bps is no rate").not.toMatch(/\d/);
     // The 1% rung did not disappear with pro_plus — it moved to `enterprise`,
     // which is not a /pricing column by design (§4: Contact-us, not a priced
     // offer). `entitlements-v18-matrix.test.ts` pins the row itself.
@@ -592,32 +601,28 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
     }
   });
 
-  // The community row must EXIST and be > 0. `feePercentFor`
-  // (server/usecases/registrations/) falls back to platformFeeDefault() when
-  // getLimit returns null OR <= 0. Without a real row the pass would discount
-  // nothing.
+  // The community row must EXIST and be > 0. `feeBpsFor` (server/usecases/registrations/) REFUSES a checkout with
+  // `fee_rate_unread` when getLimit returns null OR <= 0 (A2a: there is no fallback to the admin platform default any more).
+  // Existence is asserted directly, on the row itself, whatever the numbers do next.
   //
-  // WHY EXISTENCE IS ASSERTED DIRECTLY AND NOT VIA THE FALLBACK'S VALUE. This
-  // test used to prove the row was there by showing the resolved rate differed
-  // from `platformFeeDefault()` — sound while community was 8 and the default
-  // was 5. V398 cut community to 5, which is EXACTLY the platform default, so
-  // that proof collapsed: delete the community row today and `feePercentFor`
-  // still answers 5, from the fallback, and the value-inequality check cannot
-  // tell the two apart. Value inequality was only ever a PROXY for existence;
-  // `toBeDefined()` on the row itself is the thing we actually mean, and it
-  // keeps working whatever the two numbers do next.
-  it("ladders registration.fee_percent 5/3/2/1 with an EXPLICIT community row", async () => {
-    const get = await load("registration.fee_percent");
-    expect(get("community"), "community needs a real row, not the env fallback").toBeDefined();
-    expect(get("community")?.int_value).toBe(5);
-    expect(get("event_pass")?.int_value).toBe(3);
-    expect(get("event_pass_l")?.int_value).toBe(3);
-    expect(get("pro")?.int_value).toBe(2);
-    // V393 moved the 1% floor from pro_plus onto enterprise. The LADDER is the
-    // assertion, not the plan name: each step must be strictly cheaper than
-    // the one before, or a customer pays more for buying more.
-    expect(get("enterprise")?.int_value).toBe(1);
+  // The ladder is in BASIS POINTS: `registration.fee_bps` is the key a charge reads (V577). The legacy percent rows stay until
+  // the contract migration drops them, and v577-fee-bps-migration.test.ts pins that they still say floor(bps / 100).
+  it("ladders registration.fee_bps 500/250/250/300/100 with an EXPLICIT community row", async () => {
+    const get = await load("registration.fee_bps");
+    expect(get("community"), "community needs a real row, not a fallback").toBeDefined();
+    expect(get("community")?.int_value).toBe(500);
+    expect(get("event_pass")?.int_value).toBe(250);
+    expect(get("event_pass_l")?.int_value).toBe(250);
+    expect(get("pro")?.int_value).toBe(300);
+    // V393 moved the floor from pro_plus onto enterprise.
+    expect(get("enterprise")?.int_value).toBe(100);
     expect(get("community")!.int_value!).toBeGreaterThan(0);
+    // The pass undercuts Community (it is a saving), and every rung's rate is a printable one.
+    expect(get("event_pass")!.int_value!).toBeLessThan(get("community")!.int_value!);
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+      const bps = get(plan)?.int_value;
+      expect(Number.isInteger(bps) && bps! > 0 && bps! <= 10_000, `${plan} is a rate a page may print (${bps} bps)`).toBe(true);
+    }
   });
 
   // Deliberate: logos are table stakes, removing OUR badge is not. V396 (W2
@@ -635,8 +640,8 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
 
   // Consequence the guard depends on: branding and registration.paid must stop
   // being "lifted by the pass" (community now equals event_pass), while
-  // fee_percent stays lifted at 8 vs 5.
-  it("drops branding + registration.paid from the pass-lifted set, keeps fee_percent", async () => {
+  // fee_bps stays lifted (the pass's 250 against Community's 500).
+  it("drops branding + registration.paid from the pass-lifted set, keeps fee_bps", async () => {
     const lifted = await sql<{ feature_key: string }[]>`
       select ep.feature_key
       from plan_entitlements ep
@@ -648,7 +653,7 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
     const keys = lifted.map((r) => r.feature_key);
     expect(keys).not.toContain("branding");
     expect(keys).not.toContain("registration.paid");
-    expect(keys).toContain("registration.fee_percent");
+    expect(keys).toContain("registration.fee_bps");
   });
 });
 

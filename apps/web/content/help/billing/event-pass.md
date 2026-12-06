@@ -17,7 +17,7 @@ The pass raises its competition to **{{plan:divisions.per_competition.max:event_
 | --- | --- | --- | --- |
 | Divisions in this competition | {{plan:divisions.per_competition.max:community}} | {{plan:divisions.per_competition.max:event_pass}} | {{plan:divisions.per_competition.max:pro}} |
 | Entrants per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:event_pass}} | {{plan:entrants.per_division.max:pro}} |
-| Platform fee on card entry fees | {{plan:registration.fee_percent:community}}% | {{plan:registration.fee_percent:event_pass}}% | {{plan:registration.fee_percent:pro}}% |
+| Platform fee on card entry fees | {{plan:registration.fee_bps:community}}% | {{plan:registration.fee_bps:event_pass}}% | {{plan:registration.fee_bps:pro}}% |
 | Applies to | Every competition | This competition | Every competition |
 
 The pass also adds, for that competition only:

@@ -136,7 +136,7 @@ async function moveJoiner(g: ViewGroup, replies?: Parameters<typeof stubFetch>[1
   const island = renderIsland(BillingGroupPanel, {
     subscriptionId: "grp-1",
     currentUserId: ME,
-    communityFeePercent: 5,
+    communityFeeBps: 500,
   });
   await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
   const move = island.tree().find((el) => el.type === "button" && textOf(el).includes(JOINER));
@@ -217,7 +217,7 @@ describe("the dialog a payer reads", () => {
   });
 
   it("the remove dialog's promise and the attach dialog agree: both say no extra charge", () => {
-    const remove = t(en, "billing.group.detach.confirmBodyRiderInUse", { org: "X", fee: 5 });
+    const remove = t(en, "billing.group.detach.confirmBodyRiderInUse", { org: "X", fee: "5" });
     const attach = t(en, "billing.group.attach.confirmPaidPlace", { org: "X" });
     expect(remove).toMatch(/at no extra charge/);
     expect(attach).toMatch(/at no extra charge/);

@@ -17,10 +17,11 @@ vi.mock("@/components/marketing/marketing-shell", () => ({
   MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); } }));
-// Fees no plan really charges, and all different: a typed figure in the page or the copy cannot match them.
+// Fees no plan really charges, and all different: a typed figure in the page or the copy cannot match them. In BASIS POINTS
+// (the key a charge reads), with one decimal rate: 1125 bps is 11.25%, which a whole-percent column could not say.
 const matrix = vi.hoisted(() => ({
   value: {
-    "registration.fee_percent": { community: { int_value: 13 }, event_pass: { int_value: 11 }, pro: { int_value: 7 } },
+    "registration.fee_bps": { community: { int_value: 1300 }, event_pass: { int_value: 1125 }, pro: { int_value: 700 } },
   } as Record<string, Record<string, { int_value: number | null }>>,
 }));
 vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix: async () => matrix.value }));
@@ -72,11 +73,14 @@ describe("/product/registration", () => {
 
   it("the fees are the plan table's own, one row per plan; a plan with no fee in the table gets no row", async () => {
     const html = ticketOf(await renderPage(Page, { lang: "en" }));
-    const fees = matrix.value["registration.fee_percent"]!;
-    for (const plan of ["community", "event_pass", "pro"]) expect(textOf(html), plan).toContain(`${fees[plan]!.int_value}%`);
+    const fees = matrix.value["registration.fee_bps"]!;
+    // bps / 100, worked here: 1300 -> 13, 1125 -> 11.25, 700 -> 7.
+    for (const plan of ["community", "event_pass", "pro"]) expect(textOf(html), plan).toContain(`${fees[plan]!.int_value! / 100}%`);
     expect(html.split("<li").length - 1).toBe(3);
+    // The French page prints the decimal comma (the sign follows the dictionary's own spacing).
+    expect(textOf(ticketOf(await renderPage(Page, { lang: "fr" })))).toMatch(/11,25\s?%/);
     const saved = matrix.value;
-    matrix.value = { "registration.fee_percent": { community: saved["registration.fee_percent"]!.community!, pro: { int_value: null } } };
+    matrix.value = { "registration.fee_bps": { community: saved["registration.fee_bps"]!.community!, pro: { int_value: null } } };
     try {
       const partial = ticketOf(await renderPage(Page, { lang: "en" }));
       expect(partial.split("<li").length - 1).toBe(1);

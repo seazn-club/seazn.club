@@ -205,9 +205,8 @@ describe("fee math (pure)", () => {
     // `application_fee_amount` larger than the entry fee itself was untested
     // (entitlements v18 W2, pass-4 review finding 1; the mutant was run).
     //
-    // A rate above 100 is not reachable through `feePercentFor` today —
-    // `setPlatformFeeDefault` bounds the platform default to 0-100 and every
-    // plan row is a single digit — and that is precisely why the clamp is a
+    // A rate above 100 is not reachable through `feeBpsFor` today — it refuses
+    // anything above the whole fee and every plan row is a few hundred bps — and that is precisely why the clamp is a
     // last line of defence rather than dead code: the rate arrives from a
     // `plan_entitlements.int_value` that no constraint bounds, so a
     // fat-fingered migration is the shape it exists to survive. Stripe rejects
@@ -1247,8 +1246,8 @@ describe.skipIf(!HAS_DB)("registration flows (doc 16 §1.1, PROMPT-20a)", () => 
     expect(offlineStill.fee_cents).toBe(500);
 
     // …and since V310 (D19) the card method needs only live Connect, not a
-    // plan. Community pays for it in the rate instead — 8% vs Pro's 2%
-    // (registration.fee_percent, see entitlements-v2.test.ts).
+    // plan. Community pays for it in the rate instead, a higher one than Pro's
+    // (registration.fee_bps, see entitlements-v2.test.ts).
     const card = await putRegistrationSettings(owner, division.id, {
       enabled: true, entrant_kind: "individual", fee_cents: 500,
       form_fields: [], opens_at: null, closes_at: null, capacity: null, refund_lock_at: null,

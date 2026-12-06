@@ -570,34 +570,31 @@ describe.skipIf(!HAS_DB)("stripe-plans ladder — credit packs against the plan 
 
 // ── The PLATFORM FEE ladder, in `plan_entitlements` ──────────────────────────
 //
-// Added after the W2 pass-4 review (2026-09-04) found the V398 guard NULL-blind.
+// Added after the W2 pass-4 review (2026-09-04) found the V398 guard NULL-blind, and MOVED to basis points by Task A2b
+// (V577): `registration.fee_bps` is the key a card charge reads, so it is the key this ladder guards. The legacy
+// `registration.fee_percent` rows stay until the contract migration drops them; guarding them would pin a dead key.
 //
-// V398 re-cut `registration.fee_percent` for the additive fee model and closed
-// with a `do $$` block that lists the five rates and raises on "a rate this
-// migration does not set". That block is written as
-// `(plan_key, int_value) not in (...)`, and SQL's three-valued logic makes it
-// blind twice over: a row whose `int_value` is NULL compares UNKNOWN and is
-// never selected, and a ladder with NO ROWS AT ALL `string_agg`s to NULL, which
-// the `if wrong is not null` reads as clean. It also runs exactly once, at
-// apply time — every way the ladder can rot arrives AFTER that.
+// V398's own migration guard closed with a `do $$` block written as `(plan_key, int_value) not in (...)`, and SQL's
+// three-valued logic makes it blind twice over: a row whose `int_value` is NULL compares UNKNOWN and is never selected, and a
+// ladder with NO ROWS AT ALL `string_agg`s to NULL, which the `if wrong is not null` reads as clean. It also runs exactly once,
+// at apply time — every way the ladder can rot arrives AFTER that.
 //
-// NULL IS NOT UNLIMITED HERE. Everywhere else in this matrix a null `int_value`
-// means "no ceiling" (V393's header states it, and `compareCell` renders it as
-// "Unlimited"). A RATE has no such reading: `feePercentFor` resolves
-// `getLimit(...) == null || <= 0` to `platformFeeDefault()`, which is 5. So a
-// null on `pro` does not make Pro's registrations free and does not make them
-// uncapped — it silently charges an organiser sold 2% the Free rate of 5%, on
-// every entry, with nothing anywhere going red. A MISSING row lands in the same
-// place by a different route (`getLimit` reads no row as 0, and `<= 0` falls
-// through to the same default), which is why coverage and nullity are both
-// faults here rather than one being the other's proxy.
+// NULL IS NOT UNLIMITED HERE. Everywhere else in this matrix a null `int_value` means "no ceiling" (V393's header states it, and
+// `compareCell` renders it as "Unlimited"). A RATE has no such reading. Since A2a `feeBpsFor` FAILS CLOSED: a null, a missing
+// row, a 0 or a value above the whole fee refuses the checkout with `fee_rate_unread` (500) rather than charging a default. So
+// a bad rate no longer bills the wrong amount silently, it stops that plan's paid entries outright, which is why coverage and
+// nullity are both faults here rather than one being the other's proxy.
 //
-// Every rate is READ, never typed — the file rule at the top of this test. What
-// is stated here is the SHAPE the rates have to keep, so a legitimate reprice
-// moves the numbers and this block still refuses the combinations the owner
-// ruled out.
+// Every rate is READ, never typed — the file rule at the top of this test. What is stated here is the SHAPE the rates have to
+// keep, so a legitimate reprice moves the numbers and this block still refuses the combinations the owner ruled out.
+//
+// ONE RULE WAS RETIRED, on purpose. This ladder used to fault a pass rung that was not DEARER than the entry plan (Pro): the
+// rung was "a strict subset of the plan on every other axis", so a cheaper cut would have made the subscription the dominated
+// buy. The plan-limits ladder (design 2026-12-06, owner) sets the Event Pass at 2.5% under Pro's 3%, and the pass is no longer a
+// subset of Pro (it has more divisions, courts at once and AI credits: pass-checkout-plan-gate.test.ts pins "the one-rung pass
+// beats Pro" against the rows). Keeping the rule would red the live ladder the owner chose; it is not weakened, it is gone.
 
-/** `plan_key` → `registration.fee_percent`.`int_value`. A key absent from the
+/** `plan_key` → `registration.fee_bps`.`int_value`. A key absent from the
  *  map is a plan with NO ROW, which is a different fault from a null rate. */
 type FeeRates = ReadonlyMap<string, number | null>;
 
@@ -606,9 +603,6 @@ interface LadderShape {
   plans: readonly string[];
   /** The plan an organiser pays us nothing for: it must charge the MOST. */
   free: string;
-  /** The cheapest graduated subscription — the plan the entry rung is a
-   *  strict subset of, which is why its rate must be the better one. */
-  entry: string;
   /** The pass rungs, from the seed. */
   rungs: readonly string[];
 }
@@ -628,7 +622,7 @@ function feeLadderFaults(rates: FeeRates, shape: LadderShape): string[] {
   const empty: string[] = [];
   if (shape.plans.length === 0) empty.push("fee ladder: no plan keys to check");
   if (shape.rungs.length === 0) empty.push("fee ladder: no pass rungs to check");
-  if (rates.size === 0) empty.push("fee ladder: registration.fee_percent has no rows at all");
+  if (rates.size === 0) empty.push("fee ladder: registration.fee_bps has no rows at all");
   if (empty.length > 0) return empty;
 
   const faults: string[] = [];
@@ -638,29 +632,26 @@ function feeLadderFaults(rates: FeeRates, shape: LadderShape): string[] {
 
   for (const plan of shape.plans) {
     if (!rates.has(plan)) {
-      faults.push(
-        `${plan}: no registration.fee_percent row — getLimit reads a missing row as 0 and feePercentFor charges platformFeeDefault() instead`,
-      );
+      faults.push(`${plan}: no registration.fee_bps row — a card checkout on this plan refuses with fee_rate_unread`);
       continue;
     }
     const rate = rates.get(plan) ?? null;
     if (rate === null) {
       faults.push(
-        `${plan}: registration.fee_percent is NULL — null means UNLIMITED for a cap key, but for a rate feePercentFor reads it as unset and charges platformFeeDefault() instead`,
+        `${plan}: registration.fee_bps is NULL — null means UNLIMITED for a cap key, but a rate read as null refuses the checkout with fee_rate_unread`,
       );
     } else if (rate <= 0) {
-      faults.push(
-        `${plan}: registration.fee_percent is ${rate} — a plan row of 0 or less means "this plan sets no rate", so feePercentFor charges platformFeeDefault() instead`,
-      );
-    } else if (rate > 100) {
-      faults.push(`${plan}: registration.fee_percent is ${rate}%, which is more than the whole fee`);
+      faults.push(`${plan}: registration.fee_bps is ${rate} — a plan row of 0 or less is no rate, so a card checkout refuses with fee_rate_unread`);
+    } else if (rate > 10_000) {
+      faults.push(`${plan}: registration.fee_bps is ${rate} bps, which is more than the whole fee`);
+    } else if (!Number.isInteger(rate)) {
+      faults.push(`${plan}: registration.fee_bps is ${rate}, which is not a whole number of basis points`);
     } else {
       usable.set(plan, rate);
     }
   }
 
-  // Paying us must buy a lower cut. This is the whole shape of the V398 ladder
-  // and the claim the /pricing Event Pass card makes in words ("not 5%").
+  // Paying us must buy a lower cut. This is the claim the /pricing Event Pass card makes in words ("not 5%").
   const free = usable.get(shape.free);
   if (free === undefined) {
     faults.push(`the free plan (${shape.free}) has no usable rate — the ladder has no anchor`);
@@ -669,24 +660,7 @@ function feeLadderFaults(rates: FeeRates, shape: LadderShape): string[] {
       if (plan === shape.free) continue;
       if (rate >= free) {
         faults.push(
-          `${plan}: ${rate}% does not undercut the free plan's ${free}% — an organiser who pays us a subscription or a pass must pay a smaller cut`,
-        );
-      }
-    }
-  }
-
-  // ...and the pass must stay the DEARER rate. Pass M is a strict subset of the
-  // entry plan on every other axis (see "keeps the entry pass rung under a
-  // MONTH of the plan that dominates it" above, which names the entry-fee rate
-  // as one of them). A rung that also charged less would make the subscription
-  // the dominated buy on every axis at once.
-  const entry = usable.get(shape.entry);
-  if (entry !== undefined) {
-    for (const rung of shape.rungs) {
-      const rate = usable.get(rung);
-      if (rate !== undefined && rate <= entry) {
-        faults.push(
-          `${rung}: ${rate}% is not dearer than the ${shape.entry} plan's ${entry}% — the rung is a subset of that plan on every other axis, so the subscription would be dominated`,
+          `${plan}: ${rate} bps does not undercut the free plan's ${free} bps — an organiser who pays us a subscription or a pass must pay a smaller cut`,
         );
       }
     }
@@ -703,17 +677,16 @@ describe("the platform fee ladder — the rules themselves", () => {
   const LIVE: LadderShape = {
     plans: ["community", "pro", "event_pass", "event_pass_l", "enterprise"],
     free: "community",
-    entry: "pro",
     rungs: ["event_pass", "event_pass_l"],
   };
   const rates = (over: Record<string, number | null> = {}): FeeRates =>
     new Map<string, number | null>(
       Object.entries({
-        community: 5,
-        pro: 2,
-        event_pass: 4,
-        event_pass_l: 4,
-        enterprise: 1,
+        community: 500,
+        pro: 300,
+        event_pass: 250,
+        event_pass_l: 250,
+        enterprise: 100,
         ...over,
       }),
     );
@@ -727,41 +700,45 @@ describe("the platform fee ladder — the rules themselves", () => {
     // `if wrong is not null` calls that clean. The empty set answers "no" to
     // every question a fault rule asks.
     expect(feeLadderFaults(new Map(), LIVE)).toEqual([
-      "fee ladder: registration.fee_percent has no rows at all",
+      "fee ladder: registration.fee_bps has no rows at all",
     ]);
     expect(feeLadderFaults(rates(), { ...LIVE, plans: [] }).join(" ")).toContain("no plan keys");
     expect(feeLadderFaults(rates(), { ...LIVE, rungs: [] }).join(" ")).toContain("no pass rungs");
   });
 
-  it("faults a NULL rate, naming what it silently charges instead", () => {
-    // The finding: `(plan_key, int_value) not in (...)` compares UNKNOWN
-    // against a null and never selects the row, so V398's guard would have
-    // passed a Pro plan quietly charging the 5% platform default.
+  it("faults a NULL rate, naming what the checkout does about it", () => {
+    // The finding: `(plan_key, int_value) not in (...)` compares UNKNOWN against a null and never selects the row, so V398's guard
+    // would have passed a Pro plan with no readable rate.
     const faults = feeLadderFaults(rates({ pro: null }), LIVE);
-    expect(faults.join(" ")).toContain("pro: registration.fee_percent is NULL");
-    expect(faults.join(" ")).toContain("platformFeeDefault()");
+    expect(faults.join(" ")).toContain("pro: registration.fee_bps is NULL");
+    expect(faults.join(" ")).toContain("fee_rate_unread");
   });
 
   it("faults a MISSING rate, which lands in the same place by another route", () => {
     const missing = new Map(rates());
     missing.delete("pro");
-    expect(feeLadderFaults(missing, LIVE).join(" ")).toContain("pro: no registration.fee_percent row");
+    expect(feeLadderFaults(missing, LIVE).join(" ")).toContain("pro: no registration.fee_bps row");
   });
 
   it("faults a zero rate — a plan row of 0 means unset, never free", () => {
-    expect(feeLadderFaults(rates({ pro: 0 }), LIVE).join(" ")).toContain(
-      'pro: registration.fee_percent is 0',
-    );
+    expect(feeLadderFaults(rates({ pro: 0 }), LIVE).join(" ")).toContain('pro: registration.fee_bps is 0');
+  });
+
+  it("faults a rate above the whole fee and a fraction of a basis point", () => {
+    expect(feeLadderFaults(rates({ pro: 10_001 }), LIVE).join(" ")).toContain("more than the whole fee");
+    expect(feeLadderFaults(rates({ pro: 2.5 }), LIVE).join(" ")).toContain("not a whole number of basis points");
   });
 
   it("faults a paid plan that does not undercut the free rate", () => {
-    expect(feeLadderFaults(rates({ pro: 5 }), LIVE).join(" ")).toContain("does not undercut");
-    expect(feeLadderFaults(rates({ event_pass: 6 }), LIVE).join(" ")).toContain("does not undercut");
+    expect(feeLadderFaults(rates({ pro: 500 }), LIVE).join(" ")).toContain("does not undercut");
+    expect(feeLadderFaults(rates({ event_pass: 600 }), LIVE).join(" ")).toContain("does not undercut");
   });
 
-  it("faults a pass rung priced better than the plan that dominates it", () => {
-    expect(feeLadderFaults(rates({ event_pass: 2 }), LIVE).join(" ")).toContain("is not dearer");
-    expect(feeLadderFaults(rates({ event_pass_l: 1 }), LIVE).join(" ")).toContain("is not dearer");
+  it("does NOT fault a pass rung priced under the entry plan: the one-rung pass undercuts Pro by design", () => {
+    // The retired rule's inverse, so the retirement is a tested decision and not a missing check: the live shape (pass 250
+    // against Pro 300) is clean, and so is a pass cheaper still.
+    expect(feeLadderFaults(rates(), LIVE)).toEqual([]);
+    expect(feeLadderFaults(rates({ event_pass: 120, event_pass_l: 120 }), LIVE)).toEqual([]);
   });
 });
 
@@ -775,7 +752,7 @@ describe.skipIf(!HAS_DB)("the platform fee ladder — the live matrix", () => {
       select key, is_public from plans where key = any(${declared}) order by key`;
     const rateRows = await sql<{ plan_key: string; int_value: number | null }[]>`
       select plan_key, int_value from plan_entitlements
-       where feature_key = 'registration.fee_percent'`;
+       where feature_key = 'registration.fee_bps'`;
 
     // The free plan, DERIVED: the one public plan the Stripe seed does not sell.
     // Named nowhere here, so a second free tier is a visible fault rather than
@@ -784,17 +761,10 @@ describe.skipIf(!HAS_DB)("the platform fee ladder — the live matrix", () => {
     const free = planRows.filter((p) => p.is_public && !sold.has(p.key)).map((p) => p.key);
     expect(free, "exactly one public plan should carry no Stripe price").toHaveLength(1);
 
-    // The entry subscription: the cheapest graduated plan, the same derivation
-    // `entryMonthly` uses for the price bounds above.
-    const entry = [...tieredPlans].sort(
-      (a, b) => point(a.prices.monthly, ANCHOR_CURRENCY) - point(b.prices.monthly, ANCHOR_CURRENCY),
-    )[0]!;
-
     return {
       shape: {
         plans: planRows.map((p) => p.key),
         free: free[0]!,
-        entry: entry.key,
         rungs: passes.map((p) => p.key),
       },
       rates: new Map(rateRows.map((r) => [r.plan_key, r.int_value])),
@@ -804,7 +774,7 @@ describe.skipIf(!HAS_DB)("the platform fee ladder — the live matrix", () => {
   it("has a ladder in the database to check at all", async () => {
     const { shape, rates } = await liveShape();
     expect(shape.plans.length, "no plans").toBeGreaterThan(1);
-    expect(rates.size, "registration.fee_percent has no rows").toBeGreaterThan(1);
+    expect(rates.size, "registration.fee_bps has no rows").toBeGreaterThan(1);
     expect(shape.rungs.length, "no pass rungs").toBeGreaterThan(1);
   });
 

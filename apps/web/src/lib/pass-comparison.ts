@@ -19,7 +19,9 @@
  * `CompareCell` into words in the viewer's language.
  */
 
-export type CompareKind = "number" | "percent" | "flag";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
+
+export type CompareKind = "number" | "fee" | "flag";
 
 export interface CompareRow {
   /** `ui` dictionary key for the row label. */
@@ -46,7 +48,7 @@ export const PASS_COMPARE_ROWS: readonly CompareRow[] = [
   // Task 5 (V322): scheduling.ai.runs_per_division.max no longer has a
   // plan_entitlements row (the credit wallet meters runs on every tier now),
   // so there is no longer a number for this table to quote.
-  { labelKey: "upgrade.limit.fee", features: ["registration.fee_percent"], kind: "percent" },
+  { labelKey: "upgrade.limit.fee", features: [FEE_BPS_KEY], kind: "fee" },
   {
     labelKey: "upgrade.limit.formats",
     features: ["formats.advanced", "formats.double_elim"],
@@ -110,14 +112,19 @@ export type CompareCell =
  * and `__tests__/pass-comparison.test.ts` pins today's matrix shape so a key
  * that quietly loses its row cannot slip through as "Unlimited".
  */
-export function compareCell(kind: CompareKind, cell: MatrixCell): CompareCell {
+export function compareCell(kind: CompareKind, cell: MatrixCell, locale?: string): CompareCell {
   if (kind === "flag") return cell?.bool === true ? { type: "yes" } : { type: "no" };
   if (cell === undefined || cell.int === null) {
-    // A percentage with no row is not "unlimited", it is unknown — and an
+    // A fee with no row is not "unlimited", it is unknown — and an
     // unknown fee must never render as a promise.
-    return kind === "percent" ? { type: "no" } : { type: "unlimited" };
+    return kind === "fee" ? { type: "no" } : { type: "unlimited" };
   }
-  return { type: "value", text: kind === "percent" ? `${cell.int}%` : String(cell.int) };
+  // The card fee is stored in basis points (250 = 2.5%): printed as the percent a reader knows. A value that is not a rate is
+  // unknown too, never printed.
+  if (kind === "fee") {
+    return isFeeBps(cell.int) ? { type: "value", text: `${feeNumber(cell.int, locale)}%` } : { type: "no" };
+  }
+  return { type: "value", text: String(cell.int) };
 }
 
 /** Does this row describe the feature key a ceiling arrived with? */

@@ -51,12 +51,15 @@ const { BillingGroupPanel, detachDialogKind } = await import("../billing-group-p
 const en = await getDictionary("en", "ui");
 const ME = "user-me";
 
-// Deliberately OFF the plan ladder: no `registration.fee_percent` row has ever
-// held 7, so a panel that typed the live Community rate (5 today, V398) instead
-// of reading its prop cannot pass. The live value itself is read from
-// plan_entitlements by the host page (planFeePercent, DB-tested in
-// server/usecases/__tests__/plan-fee-percent.test.ts) and by the e2e.
-const FEE = 7;
+// Deliberately OFF the plan ladder: no `registration.fee_bps` row holds 750, so a
+// panel that typed the live Community rate (500 today) instead of reading its prop
+// cannot pass. The prop is BASIS POINTS and the dialog prints the percent: 750 reads
+// "7.5%", never "750%" and never "7%". The live value itself is read from
+// plan_entitlements by the host page (planFeeBps, DB-tested in
+// server/usecases/__tests__/plan-fee-bps.test.ts) and by the e2e.
+const FEE_BPS = 750;
+/** 750 bps / 100, worked by hand: the number the dictionary's own "%" follows. */
+const FEE = "7.5";
 
 const group = (over: Partial<ViewGroup> = {}): ViewGroup => ({
   id: "grp-1",
@@ -157,7 +160,7 @@ async function removeNorthside(g: ViewGroup): Promise<{ opts: ConfirmOptions; po
   const island = renderIsland(BillingGroupPanel, {
     subscriptionId: "grp-1",
     currentUserId: ME,
-    communityFeePercent: FEE,
+    communityFeeBps: FEE_BPS,
   });
   await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
   const removes = island

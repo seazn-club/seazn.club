@@ -1541,6 +1541,25 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
   });
 
   /**
+   * The "Can I charge entry fees?" answer carries NO typed rate (A2b). Its three percentages are `{communityFee}`, `{passFee}`
+   * and `{proFee}`, filled by the pricing page from the `registration.fee_bps` rows through `feeNumber`, so a reprice cannot
+   * leave it quoting last quarter's cut and a decimal rate carries the locale's own mark. Per locale, so a half-updated
+   * translation set cannot keep one typed figure.
+   */
+  it("pricing.faq.fees.a quotes its three rates as placeholders, never as typed percentages, in every locale", () => {
+    let checked = 0;
+    for (const locale of DICTIONARY_LOCALES) {
+      const answer = load(locale, "marketing")["pricing.faq.fees.a"]!;
+      for (const slot of ["{communityFee}", "{passFee}", "{proFee}"]) {
+        expect(answer, `${locale}: the ${slot} slot`).toContain(slot);
+      }
+      expect(answer, `${locale}: a typed percentage beside the placeholders`).not.toMatch(/\d\s?%/);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
+
+  /**
    * THE PIN PROVES DELIBERATE; THE SCAN PROVES TRUE — and the matrix note needs
    * both.
    *
@@ -1980,7 +1999,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       "billing.community.f2": "two caps — divisions.per_competition.max AND entrants.per_division.max, both pinned as whole tokens by the same test (the divisions digit was asserted by nothing until fix round 5)",
       "billing.community.f3": "a cap — pinned as a whole token against dashboard.public.max",
       "billing.pro.f2": "a cap — pinned as a whole token against entrants.per_division.max",
-      "billing.pro.f3": "a rate — pinned against registration.fee_percent, plus the inverse that it must not quote the other plan's rate",
+      "billing.pro.f3": "a rate — a {fee} placeholder filled from registration.fee_bps, pinned by pricing-cards.test.ts, plus the inverse that it must not quote the other plan's rate",
     };
     /**
      * …and the OTHER quantity shape: a row whose claim is the WORD "unlimited"
@@ -2039,8 +2058,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       expect(why.length, `${key} has no reason`).toBeGreaterThan(20);
       const value = en[key];
       expect(value, `${key}: exempted as numeric but absent from en/ui.json`).toBeTruthy();
+      // A number is a digit, or the `{fee}` placeholder the billing page fills from `registration.fee_bps` (A2b took the
+      // typed percentages out of the dictionaries). Both are quantities; a boolean row ("Realtime scoreboard") has neither.
       expect(
-        /\d/.test(value!),
+        /\d|\{fee\}/.test(value!),
         `${key}: exempted as NUMERIC but its copy ("${value}") quotes no number — a boolean row cannot be laundered through this list`,
       ).toBe(true);
     }
@@ -2352,6 +2373,34 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
     }
     return out;
   };
+
+  /**
+   * `pricing.meta.description` quotes Pro's and Community's card fee, and it is the one place a rate stays TYPED: a metadata
+   * description is a single cached document served to crawlers, so (like its two dollar amounts, pinned above against the seed)
+   * it cannot be interpolated per request. Pinned instead against the `registration.fee_bps` rows, so a reprice reds here
+   * instead of quietly advertising the old cut. The expected text is bps / 100, worked here.
+   */
+  it("pricing.meta.description quotes Pro's and Community's live card fee, in all four locales", async () => {
+    const bps = async (plan: string): Promise<number> => {
+      const [row] = await sql<{ int_value: number | null }[]>`
+        select int_value from plan_entitlements where plan_key = ${plan} and feature_key = 'registration.fee_bps'`;
+      expect(row?.int_value, `${plan} has a card fee row`).toEqual(expect.any(Number));
+      return row!.int_value!;
+    };
+    const pro = (await bps("pro")) / 100;
+    const community = (await bps("community")) / 100;
+    expect(pro, "premise: the two rates differ, so a swapped pair is visible").not.toBe(community);
+    let checked = 0;
+    for (const locale of DICTIONARY_LOCALES) {
+      const description = load(locale, "marketing")["pricing.meta.description"]!;
+      const mark = (n: number) => String(n).replace(".", locale === "en" ? "\\." : ",");
+      expect(description, `${locale}: Pro's fee ${pro}% then Community's ${community}%`).toMatch(
+        new RegExp(`(?<![\\d.,])${mark(pro)}\\s?%.{0,40}(?<![\\d.,])${mark(community)}\\s?%`),
+      );
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
 
   // Five tests lived here, all about the Pro Plus card and the FAQ answer under
   // it, and all five were DELETED in W2 (entitlements v18) — the plan is gone

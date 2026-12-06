@@ -3,7 +3,7 @@
 // 10 000))`, today's rounding at registrations/helpers.ts `applicationFeeCents`), never read back from the module under test.
 // Another sport: N/A, the fee is per entry and has no sport input.
 import { describe, expect, it } from "vitest";
-import { applicationFeeMinor, bpsToLegacyPercent, feeNumber, formatFeePercent, percentToBps } from "@/lib/fee-rate";
+import { applicationFeeMinor, bpsToLegacyPercent, feeNumber, formatFeePercent, isFeeBps, percentToBps, staffFeeRateLabel } from "@/lib/fee-rate";
 
 describe("applicationFeeMinor: the platform's cut of one card charge, in minor units", () => {
   // [fee in minor units, rate in bps, the cut] — each worked by hand in its comment.
@@ -53,6 +53,34 @@ describe("feeNumber: the rate as a bare, locale-neutral number (help tokens, cop
   it("refuses a fractional or negative bps value", () => {
     for (const bps of [2.5, -1, Number.NaN]) expect(() => feeNumber(bps), String(bps)).toThrow(RangeError);
   });
+
+  it("A2b: with a locale, the decimal is that locale's (a French page reads 2,5, never 2.5), and a whole percent stays whole", () => {
+    // The copy that interpolates this number appends its own "%" (`pricing.pass.f4`: "{fee}% platform fee"), so the number alone
+    // carries the locale. [locale, bps, the number]: each worked by hand.
+    const CASES: [string, number, string][] = [
+      ["en", 250, "2.5"],
+      ["fr", 250, "2,5"],
+      ["es", 250, "2,5"],
+      ["nl", 250, "2,5"],
+      ["fr", 300, "3"],
+      ["fr", 9750, "97,5"], // the organiser's share of a 2.5% entry
+      ["en", 10_000, "100"], // no grouping separator: 100, never 1,00
+    ];
+    let checked = 0;
+    for (const [locale, bps, text] of CASES) {
+      expect(feeNumber(bps, locale), `${bps} bps in ${locale}`).toBe(text);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: the table was walked").toBe(CASES.length);
+  });
+});
+
+describe("isFeeBps: the one answer to 'is this a rate a page may print'", () => {
+  it("accepts a whole number from 0 to the whole fee, and nothing else", () => {
+    for (const ok of [0, 1, 250, 500, 10_000]) expect(isFeeBps(ok), String(ok)).toBe(true);
+    // null / undefined: an absent row. 10 001: above the whole fee. 2.5: a percent typed where bps belong.
+    for (const bad of [null, undefined, -1, 2.5, 10_001, Number.NaN, "250"]) expect(isFeeBps(bad), String(bad)).toBe(false);
+  });
 });
 
 describe("formatFeePercent: the rate as a person reads it, in their locale", () => {
@@ -94,5 +122,25 @@ describe("percentToBps and bpsToLegacyPercent: the two directions between the co
   it("refuses a value that is not a whole, non-negative number of bps, and a percent that is not finite", () => {
     for (const bps of [2.5, -100, Number.NaN]) expect(() => bpsToLegacyPercent(bps), String(bps)).toThrow(RangeError);
     for (const pct of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(() => percentToBps(pct), String(pct)).toThrow(RangeError);
+  });
+});
+
+describe("staffFeeRateLabel: what the /admin org page shows for an org's resolved card rate", () => {
+  it("prints a readable rate as a percent with up to two decimals", () => {
+    // [bps, the text], each worked by hand (bps / 100).
+    const CASES: [number, string][] = [[250, "2.5%"], [300, "3%"], [500, "5%"], [100, "1%"], [125, "1.25%"], [10_000, "100%"]];
+    for (const [bps, text] of CASES) expect(staffFeeRateLabel(bps), `${bps} bps`).toBe(text);
+  });
+
+  it("says plainly that a rate it cannot read is unreadable, and never prints a number for it", () => {
+    // Null (an unlimited row), absent, 0 (no rate), above the whole fee and a fraction: each is a rate a checkout refuses on.
+    const UNREADABLE: (number | null | undefined)[] = [null, undefined, 0, 10_001, 2.5, -1];
+    for (const bps of UNREADABLE) {
+      const label = staffFeeRateLabel(bps);
+      expect(label, `${String(bps)}`).toContain("unreadable");
+      expect(label, `${String(bps)}: names the refusal staff will see`).toContain("fee_rate_unread");
+      expect(label, `${String(bps)}: prints no figure`).not.toMatch(/\d+(\.\d+)?%/);
+    }
+    expect(UNREADABLE.length, "anti-vacuity: six cases walked").toBe(6);
   });
 });

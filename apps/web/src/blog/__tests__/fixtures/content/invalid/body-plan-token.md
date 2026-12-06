@@ -18,4 +18,4 @@ Players on the same score meet in round two.
 
 Ana finishes round one on {{fact:swiss-round-two.anaPoints}} points.
 
-The fee is {{plan:registration.fee_percent:pro}} of each entry.
+The fee is {{plan:registration.fee_bps:pro}} of each entry.

@@ -487,6 +487,7 @@ export default async function CompetitionUpgradePage({
 
       <Comparison
         dict={dict}
+        locale={locale}
         columns={columns}
         matrix={matrix}
         // Whichever pass columns are on screen: both while both are for sale,
@@ -848,12 +849,15 @@ function PlanPanel({
  */
 function Comparison({
   dict,
+  locale,
   columns,
   matrix,
   highlight,
   ceilingFeature,
 }: {
   dict: Dict;
+  /** The viewer's locale: the fee row prints a decimal (2.5% reads "2,5" in French). */
+  locale: Locale;
   columns: string[];
   matrix: Matrix;
   /** Plan columns to emphasise, or null when nothing is being sold. */
@@ -954,7 +958,7 @@ function Comparison({
                     >
                       <Cell
                         dict={dict}
-                        cell={compareCell(row.kind, matrix.get(planKey)?.get(row.features[0]))}
+                        cell={compareCell(row.kind, matrix.get(planKey)?.get(row.features[0]), locale)}
                       />
                     </td>
                   ))}

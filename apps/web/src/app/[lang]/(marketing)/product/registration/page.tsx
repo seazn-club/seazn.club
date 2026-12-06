@@ -5,6 +5,7 @@ import { RegistrationDemo } from "@/components/marketing/product/registration-de
 import { registrationDemoLabels } from "@/components/marketing/product/registration-demo-labels";
 import { Accent, Closing, DemoBand, PageHero, ProductPage, Questions, Road, SplitBand, Ticket } from "@/components/marketing/product/parts";
 import { preferredCurrency } from "@/lib/currency-server";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { REG_DEMO } from "@/lib/marketing/registration-demo";
@@ -46,8 +47,8 @@ export default async function RegistrationProductPage({ params }: { params: Prom
   const money = (minor: number) =>
     new Intl.NumberFormat(lang, { style: "currency", currency: currency.toUpperCase(), maximumFractionDigits: 0 }).format(minor / 100);
   const feeRows = FEE_PLANS.flatMap(([key, plan]) => {
-    const fee = matrix["registration.fee_percent"]?.[plan]?.int_value;
-    return typeof fee === "number" ? [{ label: s(`ticket.row.${key}`), value: s("ticket.fee", { fee }) }] : [];
+    const bps = matrix[FEE_BPS_KEY]?.[plan]?.int_value;
+    return isFeeBps(bps) ? [{ label: s(`ticket.row.${key}`), value: s("ticket.fee", { fee: feeNumber(bps, lang) }) }] : [];
   });
   const entered = Array.from({ length: REG_DEMO.capacity + 1 }, (_, paid) => money(paid * REG_DEMO.feeMinor));
 

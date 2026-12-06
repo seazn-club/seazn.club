@@ -1,7 +1,7 @@
 import { sql } from "@/lib/db";
 import { requireSuperadmin, logStaffAction } from "@/lib/admin";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
-import { FEE_BPS_KEY, LEGACY_FEE_PERCENT_KEY, staffFeeBpsRefusal } from "@/lib/fee-rate";
+import { staffFeeRefusal } from "@/lib/fee-rate";
 import { handler, HttpError } from "@/lib/http";
 import { fireOrgRevalidate } from "@/server/public-site/revalidate";
 import { z } from "zod";
@@ -37,19 +37,10 @@ export async function POST(
     if (expires_at && new Date(expires_at).getTime() <= Date.now()) {
       throw new HttpError(400, "The expiry must be in the future.");
     }
-    // The card fee (plan 2026-12-06 I4d, fix round 1): the band both staff doors share (`staffFeeBpsRefusal`), refused here where
-    // staff can still fix it, never at an entrant's pay page. And the old percent key is refused outright: no charge reads it since
-    // V577 §3, so a "1%" deal written there would be billed at the plan's rate.
-    if (feature_key === LEGACY_FEE_PERCENT_KEY) {
-      throw new HttpError(
-        400,
-        `${LEGACY_FEE_PERCENT_KEY} no longer sets any charge. Write the deal as ${FEE_BPS_KEY}, in basis points (250 = 2.5%).`,
-      );
-    }
-    if (feature_key === FEE_BPS_KEY) {
-      const refusal = staffFeeBpsRefusal(int_value);
-      if (refusal) throw new HttpError(400, refusal);
-    }
+    // The card fee (plan 2026-12-06 I4d, fix round 1): the guard both staff doors share (`staffFeeRefusal`: the rate's band, and the
+    // dead percent key refused outright), refused here where staff can still fix it, never at an entrant's pay page.
+    const refusal = staffFeeRefusal(feature_key, int_value);
+    if (refusal) throw new HttpError(400, refusal);
 
     await sql`
       insert into org_entitlement_overrides (org_id, feature_key, bool_value, int_value, expires_at, reason)

@@ -373,7 +373,7 @@ async function resolveFromDb(
   // The overlay below is therefore the BETTER of the two, per axis, and never
   // the pass wholesale: L's 20-division cap must not claw back Pro's unlimited
   // divisions on the way past. `betterInt` also knows the one key where better
-  // means smaller (`registration.fee_percent`), which a plain max would get
+  // means smaller (`registration.fee_bps`), which a plain max would get
   // backwards and charge a Pro organiser 5% instead of 2%.
   if (competitionId) {
     // Also load the competition's lifecycle so a pass on an ARCHIVED or
