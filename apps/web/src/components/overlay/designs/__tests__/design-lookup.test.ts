@@ -1,5 +1,5 @@
 // T1 (per-sport overlay plan, Batch 1): every engine sport resolves to a design through ONE table, and anything the
-// table does not hold falls back to the legacy bug. The sports come from the engine's own registry (`forEachSport`),
+// table does not hold falls back to the GENERIC design (group 3 H7, R65). The sports come from the engine's own registry (`forEachSport`),
 // never a typed list, so a twelfth sport reds the count below until it is given a row.
 import { describe, expect, it } from "vitest";
 import { forEachSport } from "@seazn/engine/testkit";
@@ -7,7 +7,7 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../index";
 import { CRICKET_DESIGN } from "../cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../set/set-design";
-import { OTHER_CARROM, otherDesign } from "../other/other-design";
+import { OTHER_CARROM, OTHER_GENERIC, otherDesign } from "../other/other-design";
 
 describe("designFor — the one lookup", () => {
   it("every engine sport resolves to a design, counted", () => {
@@ -21,14 +21,39 @@ describe("designFor — the one lookup", () => {
     expect(n).toBe(Object.keys(DESIGN_BY_SPORT).length);
   });
 
-  it("the two sports still on the bug (group 3's H7 and H8 switch them), and an unknown key, are the legacy bug", () => {
-    const keys = ["boardgame", "generic", "no-such-sport"];
+  it("the one sport still on the bug (group 3's H8 switches it) is the legacy bug", () => {
+    expect(designFor("boardgame")).toBe(LEGACY_BUG_DESIGN);
+    expect(DESIGN_BY_SPORT.boardgame).toBe(LEGACY_BUG_DESIGN);
+  });
+
+  // Group 3 H7 (R65): the fallback is the generic design, never the legacy bug and never null. T1's "unknown key -> legacy bug" row, REWRITTEN: a key the table lacks
+  // (junk, a sport added before its row) draws generic's box, and the known keys still resolve to their own designs (counted, so a fallback that swallowed every key reds).
+  it("an unknown key is the generic design (R65): never the legacy bug, never null; the known keys still resolve to their own rows", () => {
+    const unknown = ["no-such-sport", "", "Carrom", "chess", "tennis ", "constructor"];
     let checked = 0;
-    for (const k of keys) {
-      expect(designFor(k), k).toBe(LEGACY_BUG_DESIGN);
+    for (const k of unknown) {
+      expect(Object.hasOwn(DESIGN_BY_SPORT, k), `premise: ${JSON.stringify(k)} is no registered key`).toBe(false);
+      expect(designFor(k), JSON.stringify(k)).toBe(OTHER_GENERIC);
+      expect(designFor(k), JSON.stringify(k)).not.toBe(LEGACY_BUG_DESIGN);
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked, "unknown keys checked").toBe(unknown.length);
+    let known = 0;
+    for (const [key, design] of Object.entries(DESIGN_BY_SPORT)) {
+      expect(designFor(key), key).toBe(design);
+      known++;
+    }
+    expect(known, "registered keys checked").toBe(Object.keys(DESIGN_BY_SPORT).length);
+    expect(new Set(Object.values(DESIGN_BY_SPORT)).size, "the fallback did not collapse the table onto one design").toBeGreaterThan(1);
+  });
+
+  // Group 3 H7: the fifth switch. Generic draws the "other" design, read by identity, naming only its own sport; the factory is memoised.
+  it("generic is the other design, its own row", () => {
+    expect(designFor("generic")).toBe(OTHER_GENERIC);
+    expect(DESIGN_BY_SPORT.generic).toBe(OTHER_GENERIC);
+    expect(OTHER_GENERIC.sports).toEqual(["generic"]);
+    expect(otherDesign("generic"), "the factory is memoised: one object per sport").toBe(OTHER_GENERIC);
+    expect(OTHER_GENERIC).not.toBe(OTHER_CARROM);
   });
 
   // Group 3 H6: the fourth switch. Carrom draws the "other" design, read by identity (a row that pointed back at the bug, or at a copy, reds), naming only its
@@ -58,7 +83,7 @@ describe("designFor — the one lookup", () => {
     }
     expect(checked).toBe(4);
     const onBug = Object.entries(DESIGN_BY_SPORT).filter(([, d]) => d === LEGACY_BUG_DESIGN).map(([k]) => k).sort();
-    expect(onBug, "the sports left on the legacy bug (group 3's deletion removes it)").toEqual(["boardgame", "generic"]);
+    expect(onBug, "the sport left on the legacy bug (group 3's deletion removes it)").toEqual(["boardgame"]);
   });
 
   // Groups 1-2 G4b: the second switch. Football, hockey and ice hockey each draw the clock-and-goal design, read by identity
@@ -88,7 +113,7 @@ describe("designFor — the one lookup", () => {
   });
 
   it("a prototype member is not a sport: designFor('toString') is the fallback, never Object.prototype's function", () => {
-    expect(designFor("toString")).toBe(LEGACY_BUG_DESIGN);
-    expect(designFor("__proto__")).toBe(LEGACY_BUG_DESIGN);
+    expect(designFor("toString")).toBe(OTHER_GENERIC);
+    expect(designFor("__proto__")).toBe(OTHER_GENERIC);
   });
 });

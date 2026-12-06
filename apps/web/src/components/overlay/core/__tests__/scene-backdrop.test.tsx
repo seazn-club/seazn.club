@@ -20,15 +20,15 @@ import { designFor } from "../../designs";
 import { CRICKET_DESIGN } from "../../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../../designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../../designs/set/set-design";
-import { OTHER_CARROM } from "../../designs/other/other-design";
+import { OTHER_CARROM, OTHER_GENERIC } from "../../designs/other/other-design";
 import { manualChannel } from "../../__tests__/_live-harness";
 
 /** The three sports the clock-and-goal design draws (groups 1-2 G4b's switch). */
 const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
 /** The four sports the set design draws (groups 1-2 G5b's switch). */
 const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
-/** Group 3 H6: the "other" design (carrom; H7 generic and H8 chess join it). */
-const OTHER_DESIGNS: readonly unknown[] = [OTHER_CARROM];
+/** Group 3 H6-H7: the "other" design (carrom, generic; H8 chess joins it). */
+const OTHER_DESIGNS: readonly unknown[] = [OTHER_CARROM, OTHER_GENERIC];
 
 /** The scenes that draw a backdrop (`sceneFor` names them; the core renders `OverlaySceneBackdrop` for each). */
 const SCENES: readonly SceneId[] = ["starting", "reconnecting", "final"];
@@ -112,8 +112,8 @@ describe("the scene backdrop is the host's (R20)", () => {
     expect(cricketRows, "cricket × 3 scenes × 3 hosts").toBe(SCENES.length * HOSTS.length);
     expect(clockGoalRows, "football, hockey, ice hockey × 3 scenes × 3 hosts").toBe(3 * SCENES.length * HOSTS.length);
     expect(setRows, "tennis, badminton, table tennis, volleyball × 3 scenes × 3 hosts").toBe(4 * SCENES.length * HOSTS.length);
-    expect(otherRows, "carrom × 3 scenes × 3 hosts").toBe(1 * SCENES.length * HOSTS.length);
-    expect(bugRows, "boardgame, generic: the sports left on the bug").toBe(2 * SCENES.length * HOSTS.length);
+    expect(otherRows, "carrom, generic × 3 scenes × 3 hosts").toBe(2 * SCENES.length * HOSTS.length);
+    expect(bugRows, "boardgame: the sport left on the bug").toBe(1 * SCENES.length * HOSTS.length);
     expect(bugRows).toBe(checked - cricketRows - clockGoalRows - setRows - otherRows);
   });
 
