@@ -26,6 +26,7 @@ import { maskDisplayName } from "@/lib/name-display";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { scoreLevels } from "@/lib/score/levels";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
+import { BYE_SLOT_LABEL } from "@/lib/bye-line";
 import { appendEvent } from "@/server/engine-db/append-event";
 import { servingSideOf } from "@/server/engine-db/serving";
 import { deleteCompetition } from "@/server/usecases/competitions";
@@ -35,7 +36,7 @@ import { putScheduleSettings } from "@/server/usecases/schedule";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { createCourt, createVenue } from "@/server/usecases/venues";
 import { createQuickMatchAnyFormat } from "@/server/usecases/__tests__/_quick-match-knockout";
-import { at, between, person, place, seedCompetition, seedDay, setStatus, type Day, type Pair } from "@/server/usecases/__tests__/_match-day-seed";
+import { at, between, person, place, seedCompetition as seedCompetitionRaw, seedDay as seedDayRaw, setStatus, type Day, type Pair } from "@/server/usecases/__tests__/_match-day-seed";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { resolveQuickMatchToken } from "@/server/usecases/quick-match-home";
@@ -52,6 +53,24 @@ vi.mock("@/server/logger", () => {
   return { log: quiet };
 });
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
+// A seam to change the database BETWEEN the court view's two reads (the matches, then what they show): `kickoffsOf` is the call that
+// sits between them. Off (null) for every test but the race tests, which set it and prove it ran.
+const race = vi.hoisted(() => ({ run: null as null | (() => Promise<void>), ran: 0 }));
+vi.mock("@/server/engine-db/kickoff", async (orig) => {
+  const real = await orig<typeof import("@/server/engine-db/kickoff")>();
+  return {
+    ...real,
+    kickoffsOf: async (...args: Parameters<typeof real.kickoffsOf>) => {
+      const run = race.run;
+      race.run = null;
+      if (run) {
+        race.ran++;
+        await run();
+      }
+      return real.kickoffsOf(...args);
+    },
+  };
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -102,6 +121,21 @@ function expectShape(view: CourtView): number {
 }
 
 // ── rig ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** A division in `setup` has published no schedule, and a court acts idle for it (the publish gate, header of court-view.ts). Every
+ *  seed below publishes its divisions (`scheduled`), so the gate is exercised only by its own tests, which seed with the raw helpers. */
+const publish = async (competitionId: string): Promise<void> => {
+  await sql`update divisions set status = 'scheduled' where competition_id = ${competitionId} and status = 'setup'`;
+};
+async function seedDay(): Promise<Day> {
+  const day = await seedDayRaw();
+  await publish(day.comp.id);
+  return day;
+}
+const seedCompetition: typeof seedCompetitionRaw = async (...args) => {
+  const comp = await seedCompetitionRaw(...args);
+  await publish(comp.id);
+  return comp;
+};
 /** What the database says the org's `realtime` entitlement is for a competition: its own SQL function, a second implementation
  *  beside the one the read model calls (`lib/entitlements.ts`), so the two are compared and neither is trusted. */
 const sqlRealtime = async (orgId: string, competitionId: string): Promise<boolean> => {
@@ -126,13 +160,14 @@ async function start(day: Day, fixtureId: string, minute: number): Promise<void>
 
 const finish = (fixtureId: string): Promise<void> => setStatus(fixtureId, "decided");
 
-/** The statuses the database declares for a fixture, read from its own check constraint (never a list typed here). */
-async function declaredStatuses(): Promise<string[]> {
+/** The statuses the database declares for a table's status column, read from its own check constraint (never a list typed here);
+ *  `marker` is a status only that constraint holds. */
+async function declaredStatuses(table: "fixtures" | "divisions" = "fixtures", marker = "needs_decision"): Promise<string[]> {
   const rows = await sql<{ def: string }[]>`
     select pg_get_constraintdef(oid) as def from pg_constraint
-     where conrelid = 'fixtures'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%needs_decision%'`;
+     where conrelid = ${table}::regclass and contype = 'c' and pg_get_constraintdef(oid) like ${"%" + marker + "%"}`;
   const [row] = rows;
-  if (!row) throw new Error("precondition: the fixtures status check constraint was not found");
+  if (!row) throw new Error(`precondition: the ${table} status check constraint was not found`);
   return [...row.def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]!);
 }
 
@@ -144,13 +179,14 @@ async function rename(entrantId: string, name: string): Promise<void> {
 let BADMINTON_V: string;
 const createdQuickMatchCompetitions: string[] = [];
 const SIDES = ["Ravi & Sam", "Priya & Tom", "Lee & Ana", "Jo & Max"];
-async function makeQuickMatch(): Promise<Awaited<ReturnType<typeof resolveQuickMatchToken>> & object> {
+async function makeQuickMatch(format: "league" | "league_knockout" = "league"): Promise<Awaited<ReturnType<typeof resolveQuickMatchToken>> & object> {
   const input: CreateQuickMatch = {
     name: `TV qm ${randomUUID().slice(0, 8)}`,
     sport_key: "badminton",
     variant_key: BADMINTON_V,
     kind: "pair",
-    format: "league",
+    format,
+    qualifiers: format === "league_knockout" ? 2 : null,
     sides: SIDES,
     plays: 1,
     email: null,
@@ -691,6 +727,7 @@ describe.skipIf(!HAS_DB)("getCourtView: who serves (f), what the score reads (le
     });
     const [stage] = await createStages(day.auth, d.id, { seq: 1, kind: "league", name: "League", config: {} });
     await generateStageFixtures(day.auth, stage!.id);
+    await publish(day.comp.id);
     const [f] = await sql<{ id: string; home: string; away: string }[]>`
       select id, home_entrant_id as home, away_entrant_id as away from fixtures where stage_id = ${stage!.id}`;
     await place(day, f!.id, 0, day.courts.c1);
@@ -1010,5 +1047,247 @@ describe.skipIf(!HAS_DB)("getWallView", () => {
     const full = await getWallView((await wallLink(day)).code, at(0));
     expect(full.courts.length).toBe(6);
     expect(new Set(full.courts.map((c) => c.match!.fixtureId)).size).toBe(6);
+  });
+});
+
+// ── review fix round (I1, minors 1 to 5) ────────────────────────────────────────────────────────────────────────────────
+
+/** The sides of a bye line (`isByeLine`, lib/bye-line.ts: scheduled, no outcome, an empty side carrying the bye slot label). */
+async function makeByeLine(fixtureId: string): Promise<void> {
+  await sql`update fixtures set home_entrant_id = null, home_slot_label = ${sql.json({ key: BYE_SLOT_LABEL.key, params: {} })} where id = ${fixtureId}`;
+}
+/** A double elimination's draw-dead line (`isStoredVoidLine`: abandoned, no outcome, both seats empty). */
+async function makeVoidLine(fixtureId: string): Promise<void> {
+  await sql`update fixtures set status = 'abandoned', outcome = null, home_entrant_id = null, away_entrant_id = null where id = ${fixtureId}`;
+}
+
+describe.skipIf(!HAS_DB)("the publish gate (I1): a division still in setup contributes nothing to a court or a wall", () => {
+  it("a court of a setup division acts idle, live match and all; the same court after publish shows the match; the wall follows", async () => {
+    const day = await seedDayRaw(); // the raw seed: its division is in setup
+    const { p1, p2, p3, p4 } = pairsOf(day);
+    const live = between(day.comp, p1, p2);
+    const queued = between(day.comp, p3, p4);
+    await place(day, live.id, 0, day.courts.c1);
+    await start(day, live.id, 1);
+    await place(day, queued.id, 30, day.courts.c2);
+    const [{ status }] = await sql<{ status: string }[]>`select status from divisions where id = ${day.comp.divisionId}`;
+    expect(status, "premise: the seed's division is in setup").toBe("setup");
+    const c1 = (await courtLink(day, day.courts.c1)).code;
+    const c2 = (await courtLink(day, day.courts.c2)).code;
+    const wall = (await wallLink(day)).code;
+
+    let checked = 0;
+    for (const code of [c1, c2]) {
+      const idle = await getCourtView(code, at(5));
+      expect(idle, "a court acts idle for a setup division").toMatchObject({ state: "upnext", match: null, divisionIds: [], sportKey: "generic" });
+      expect(JSON.stringify(idle), "nothing of the match is in the view").not.toContain(live.id);
+      checked++;
+    }
+    expect(await getWallView(wall, at(5))).toMatchObject({ state: "ready", courts: [], divisionIds: [] });
+
+    await sql`update divisions set status = 'scheduled' where id = ${day.comp.divisionId}`;
+    expect(await getCourtView(c1, at(5))).toMatchObject({ state: "live", match: { fixtureId: live.id } });
+    expect(await getCourtView(c2, at(5))).toMatchObject({ state: "upnext", match: { fixtureId: queued.id } });
+    const published = await getWallView(wall, at(5));
+    expect(published.courts.map((c) => c.state)).toEqual(["live", "upnext"]);
+    expect(checked).toBe(2);
+  });
+
+  it("every status a division can hold: only setup hides its matches (the four are read off the database's own check)", async () => {
+    const declared = await declaredStatuses("divisions", "setup");
+    expect(declared.length, "the divisions status check lists its statuses").toBeGreaterThanOrEqual(4);
+    const day = await seedDayRaw();
+    const { p1, p2 } = pairsOf(day);
+    const f = between(day.comp, p1, p2);
+    await place(day, f.id, 0, day.courts.c1);
+    const link = await courtLink(day, day.courts.c1);
+    let checked = 0;
+    let hidden = 0;
+    for (const status of declared) {
+      await sql`update divisions set status = ${status} where id = ${day.comp.divisionId}`;
+      const view = await getCourtView(link.code, at(1));
+      expect(view.match?.fixtureId ?? null, status).toBe(status === "setup" ? null : f.id);
+      if (view.match === null) hidden++;
+      checked++;
+    }
+    expect(checked).toBe(declared.length);
+    expect(hidden, "exactly one status hides").toBe(1);
+  });
+
+  it("the gate is per division: a setup division's earlier match does not shadow a published division's match on the same court", async () => {
+    const day = await seedDay(); // published generic division
+    const { p1, p2 } = pairsOf(day);
+    const shown = between(day.comp, p1, p2);
+    await place(day, shown.id, 60, day.courts.c1);
+    const [hiddenFx] = await badmintonFixtures(day.auth, day.comp.id, day.courts.c1, { published: false });
+    await place(day, hiddenFx!.id, 0, day.courts.c1); // earlier than the published match, so only the gate keeps it off
+    const view = await getCourtView((await courtLink(day, day.courts.c1)).code, at(1));
+    expect(view).toMatchObject({ state: "upnext", sportKey: "generic", match: { fixtureId: shown.id }, divisionIds: [day.comp.divisionId] });
+    expect(JSON.stringify(view)).not.toContain(hiddenFx!.id);
+  });
+});
+
+describe.skipIf(!HAS_DB)("a bye line and a stored void line are not matches (minor 3)", () => {
+  it("never shown, never up next, never counted: a court holding only such lines is empty, and one with a real match shows the real match", async () => {
+    const day = await seedDay();
+    const { p1, p2, p3, p4 } = pairsOf(day);
+    const bye = between(day.comp, p1, p2);
+    const voided = between(day.comp, p3, p4);
+    const real = between(day.comp, p1, p3);
+    await place(day, bye.id, 0, day.courts.c1);
+    await place(day, voided.id, 0, day.courts.c2);
+    await place(day, real.id, 60, day.courts.c3);
+    await makeByeLine(bye.id);
+    await makeVoidLine(voided.id);
+    const on = async (court: string) => getCourtView((await courtLink(day, court)).code, at(1));
+
+    // Only a bye line: nothing to show (not "up next: a bye"). Only a void line (status abandoned): not "standings" either.
+    expect(await on(day.courts.c1)).toMatchObject({ state: "upnext", match: null, divisionIds: [] });
+    expect(await on(day.courts.c2)).toMatchObject({ state: "upnext", match: null, divisionIds: [] });
+    // Beside a real match, scheduled LATER: still the real match.
+    await place(day, bye.id, 0, day.courts.c3);
+    await place(day, voided.id, 0, day.courts.c3);
+    expect((await on(day.courts.c3)).match?.fixtureId).toBe(real.id);
+    // Beside a finished real match: standings (a bye line does not keep the court "up next").
+    await finish(real.id);
+    expect(await on(day.courts.c3)).toMatchObject({ state: "standings", match: null });
+    // The wall counts neither: only court 3 (with its finished match) is on it.
+    const wall = await getWallView((await wallLink(day)).code, at(1));
+    expect(wall.courts.map((c) => c.courtName)).toEqual(["Court 3"]);
+  });
+});
+
+describe.skipIf(!HAS_DB)("a quick match: its division, its expiry, and a League + Knockout (I1 exemption, minors 1 and 3)", () => {
+  it("a quick match's division is `active` from creation, so the publish gate (setup only) never touches it: both formats read at once", async () => {
+    let checked = 0;
+    for (const format of ["league", "league_knockout"] as const) {
+      const qm = await makeQuickMatch(format);
+      const [row] = await sql<{ status: string }[]>`select d.status from divisions d where d.competition_id = ${qm.competitionId}`;
+      expect(row!.status, `${format}: premise, the division is not in setup`).toBe("active");
+      const view = await getCourtView((await createQuickMatchTvLink(qm)).code, at(0));
+      expect(view.state, format).toBe("upnext");
+      expect(view.match, format).not.toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("an expired quick match opens nothing; a saved one (no expiry) and one not yet expired open; the expiry is the home's own rule", async () => {
+    const qm = await makeQuickMatch();
+    const link = await createQuickMatchTvLink(qm);
+    expect((await getCourtView(link.code, at(0))).state, "premise: alive").toBe("upnext");
+    await sql`update quick_matches set expires_at = now() - interval '1 minute' where id = ${qm.id}`;
+    expect(await getCourtView(link.code, at(0)), "expired").toEqual(UNAVAILABLE);
+    expect(await resolveQuickMatchToken_isAlive(qm), "the home agrees: it is gone too").toBe(false);
+    await sql`update quick_matches set expires_at = null where id = ${qm.id}`;
+    expect((await getCourtView(link.code, at(0))).state, "a saved quick match has no expiry and is alive").toBe("upnext");
+    await sql`update quick_matches set expires_at = now() + interval '1 day' where id = ${qm.id}`;
+    expect((await getCourtView(link.code, at(0))).state, "not yet expired").toBe("upnext");
+  });
+
+  it("a League + Knockout walked match by match: while a league match remains the up next is a league match, never the knockout's seat-empty line; after the league the unseated line is up next with TBD sides and offers no scoring QR", async () => {
+    const qm = await makeQuickMatch("league_knockout");
+    const link = await createQuickMatchTvLink(qm);
+    const rows = await sql<{ id: string; kind: string; home: string | null; away: string | null }[]>`
+      select f.id, s.kind, f.home_entrant_id as home, f.away_entrant_id as away
+        from fixtures f join stages s on s.id = f.stage_id join divisions d on d.id = f.division_id
+       where d.competition_id = ${qm.competitionId} order by s.seq, f.round_no, f.seq_in_round`;
+    const league = rows.filter((r) => r.kind === "league");
+    const knockout = rows.filter((r) => r.kind === "knockout");
+    expect([league.length, knockout.length], "premise: six league matches and one knockout line").toEqual([6, 1]);
+    expect(knockout.every((r) => r.home === null && r.away === null), "premise: the knockout line is seat-empty").toBe(true);
+
+    const seen: string[] = [];
+    for (let i = 0; i < league.length; i++) {
+      const view = await getCourtView(link.code, at(i));
+      expect(view.state, `league match ${i + 1}`).toBe("upnext");
+      const id = view.match!.fixtureId;
+      expect(knockout.map((k) => k.id), "never the knockout line").not.toContain(id);
+      expect(league.map((l) => l.id)).toContain(id);
+      expect(view.match!.sides.map((s) => s.name), "a league match has both sides").not.toContain("—");
+      seen.push(id);
+      await finish(id);
+    }
+    expect(new Set(seen).size).toBe(6);
+    const after = await getCourtView(link.code, at(10));
+    expect(after.state).toBe("upnext");
+    expect(after.match).toMatchObject({ fixtureId: knockout[0]!.id, status: "scheduled" });
+    expect(after.match!.sides.map((s) => s.name)).toEqual(["—", "—"]);
+    expect(after.scoringQr, "an unseated line cannot be scored").toEqual({ enabled: true, fixtureId: null });
+  });
+});
+
+/** Whether the quick match's home still resolves (a second implementation of the same expiry rule, `resolveQuickMatchToken`). */
+async function resolveQuickMatchToken_isAlive(qm: { id: string }): Promise<boolean> {
+  const [r] = await sql<{ alive: boolean }[]>`select (expires_at is null or expires_at > now()) as alive from quick_matches where id = ${qm.id}`;
+  return r!.alive;
+}
+
+describe.skipIf(!HAS_DB)("a court's state and its match come from one read (minor 2)", () => {
+  /** The shape a view must have whatever raced it: live has an in-play match, up next has none or a queued one, standings none. */
+  function expectCoherent(view: CourtView): void {
+    if (view.state === "live") {
+      expect(view.match?.status, "live carries an in-play match").toBe("in_play");
+    } else if (view.state === "upnext") {
+      if (view.match !== null) expect(view.match.status, "up next carries a queued match").toBe("scheduled");
+    } else {
+      expect(view.match, view.state).toBeNull();
+    }
+  }
+
+  it("a queued match that starts between the two reads is still 'up next, scheduled' (never up next with an in-play match)", async () => {
+    const day = await seedDay();
+    const { p1, p2 } = pairsOf(day);
+    const f = between(day.comp, p1, p2);
+    await place(day, f.id, 0, day.courts.c1);
+    const link = await courtLink(day, day.courts.c1);
+    race.ran = 0;
+    race.run = () => start(day, f.id, 1);
+    const view = await getCourtView(link.code, at(2));
+    expect(race.ran, "the seam ran: the match really changed between the reads").toBe(1);
+    const [now] = await sql<{ status: string }[]>`select status from fixtures where id = ${f.id}`;
+    expect(now!.status, "premise: it is in play by now").toBe("in_play");
+    expectCoherent(view);
+    expect(view).toMatchObject({ state: "upnext", match: { fixtureId: f.id, status: "scheduled", serving: null, elapsed: null } });
+    // The next poll sees the new truth.
+    expectCoherent(await getCourtView(link.code, at(2)));
+    expect((await getCourtView(link.code, at(2))).state).toBe("live");
+  });
+
+  it("a live match that vanishes between the two reads reads 'up next, nothing' for that poll (never live with no match)", async () => {
+    const day = await seedDay();
+    const { p1, p2 } = pairsOf(day);
+    const f = between(day.comp, p1, p2);
+    await place(day, f.id, 0, day.courts.c1);
+    await setStatus(f.id, "in_play"); // no ledger: it can be deleted outright
+    const link = await courtLink(day, day.courts.c1);
+    race.ran = 0;
+    race.run = async () => {
+      await sql`delete from fixtures where id = ${f.id}`;
+    };
+    const view = await getCourtView(link.code, at(2));
+    expect(race.ran).toBe(1);
+    expectCoherent(view);
+    expect(view).toMatchObject({ state: "upnext", match: null });
+    expect(view.scoringQr).toEqual({ enabled: false, fixtureId: null });
+  });
+});
+
+describe.skipIf(!HAS_DB)("the unavailable answer is a fresh object (minor 5)", () => {
+  it("a caller that edits the view it was handed changes nobody else's answer", async () => {
+    const a = await getCourtView("nope", at(0));
+    a.divisionIds.push("x");
+    a.palette.sportKey = "tampered";
+    a.scoringQr.enabled = true;
+    a.state = "live";
+    const b = await getCourtView("nope", at(0));
+    expect(b).toEqual(UNAVAILABLE);
+    expect(b).not.toBe(a);
+    const w1 = await getWallView("nope", at(0));
+    w1.courts.push(a);
+    w1.divisionIds.push("x");
+    const w2 = await getWallView("nope", at(0));
+    expect(w2).toEqual({ state: "unavailable", courts: [], competitionName: "", realtime: false, divisionIds: [] });
+    expect(w2).not.toBe(w1);
   });
 });

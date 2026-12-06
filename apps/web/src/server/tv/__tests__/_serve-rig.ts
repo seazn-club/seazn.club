@@ -77,8 +77,14 @@ export interface BadmintonFixture {
   away: string;
 }
 
-/** A badminton singles division of `competitionId` on `courtId`: four players, its round robin's six fixtures (unplaced). */
-export async function badmintonFixtures(auth: AuthCtx, competitionId: string, courtId: string): Promise<BadmintonFixture[]> {
+/** A badminton singles division of `competitionId` on `courtId`: four players, its round robin's six fixtures (unplaced), published
+ *  (`scheduled`) unless `opts.published` is false. */
+export async function badmintonFixtures(
+  auth: AuthCtx,
+  competitionId: string,
+  courtId: string,
+  opts: { published?: boolean } = {},
+): Promise<BadmintonFixture[]> {
   const d = await createDivision(auth, competitionId, { name: "Singles", sport_key: "badminton", variant_key: "bwf", config: {} });
   await createEntrants(
     auth,
@@ -90,6 +96,9 @@ export async function badmintonFixtures(auth: AuthCtx, competitionId: string, co
   });
   const [stage] = await createStagesOnLegacyOnline(auth, d.id, { seq: 1, kind: "league", name: "League", config: {} });
   await generateStageFixtures(auth, stage!.id);
+  // A division in `setup` is invisible on a court (the publish gate): publish it unless the test is about the gate. After the
+  // fixtures exist, so the setup writes above ran on a division still in setup.
+  if (opts.published !== false) await sql`update divisions set status = 'scheduled' where id = ${d.id}`;
   return sql<BadmintonFixture[]>`
     select id, home_entrant_id as home, away_entrant_id as away from fixtures where stage_id = ${stage!.id} order by round_no, seq_in_round`;
 }

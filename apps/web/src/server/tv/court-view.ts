@@ -21,7 +21,13 @@ import "server-only";
 //      kick-off is the match's last active `core.start` (`kickoffsOf`: `fixtures` has no such column, and `scheduled_at` is a plan);
 //   2. else the NEXT match not yet played, by `scheduled_at` (a match with no time sorts last), then the stage and round order;
 //   3. else, every match played: the standings. A court with no match at all is "up next" with nothing, not an error.
-// A cancelled match never counts, and nor does a match of an archived division.
+// Not a match, so never shown and never counted: a cancelled one, a bye line or a stored void line (`byeLineSql`,
+// `storedVoidLineSql`: a bracket's bye is no match and a double elimination's draw-dead line is no match), one of an archived
+// division, and one of a division still in `setup`. THE PUBLISH GATE: a division in setup has published no schedule (the public
+// view, `public_fixtures_v` V499, nulls its times, courts and officials, and the relay's page facts do the same), and a court
+// board is a schedule, so a court acts idle for such a division until it is published. A quick match is not held by it: its
+// division is `active` from creation (`startDivisionInTx`), so the one rule serves both (pinned in the quick-match tests).
+// A quick match also expires (`quick_matches.expires_at`; a saved one carries none), and an expired one opens nothing.
 import { contrastRatio } from "@/lib/contrast";
 import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
@@ -30,6 +36,7 @@ import { scoreLevels, type ScoreLevels } from "@/lib/score/levels";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { kickoffsOf, type Kickoff } from "@/server/engine-db/kickoff";
 import { servingSideOf, sportReadsServe } from "@/server/engine-db/serving";
+import { byeLineSql, storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
 import { log } from "@/server/logger";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
 import { resolveTvCode, type TvLink } from "./links";
@@ -88,7 +95,9 @@ export function passesContrast(colour: string, boardColour: string): boolean {
   }
 }
 
-const UNAVAILABLE: CourtView = {
+/** The neutral view of a link that opens nothing. A FRESH object each time: a caller that mutates what it was handed (a route
+ *  adding a field, a test) must not change the next caller's answer. */
+const unavailable = (): CourtView => ({
   state: "unavailable",
   sportKey: "generic",
   courtName: "",
@@ -97,22 +106,25 @@ const UNAVAILABLE: CourtView = {
   palette: { sportKey: "generic" },
   scoringQr: { enabled: false, fixtureId: null },
   divisionIds: [],
-};
-const UNAVAILABLE_WALL: WallView = { state: "unavailable", courts: [], competitionName: "", realtime: false, divisionIds: [] };
+});
+const unavailableWall = (): WallView => ({ state: "unavailable", courts: [], competitionName: "", realtime: false, divisionIds: [] });
 
 // ── what a link points at ───────────────────────────────────────────────────────────────────────────────────────────────
 
 type Scope = { orgId: string; competitionId: string; competitionName: string };
 
 /** The competition a link may read, or null. The org of the link must be the org of the competition (and of the court): the managing
- *  doors can never write a link that disagrees, so a disagreement is a corrupt row, and this door reads nothing for it. */
+ *  doors can never write a link that disagrees, so a disagreement is a corrupt row, and this door reads nothing for it. A quick
+ *  match reads only while it is alive: the same rule as its home (`resolveQuickMatchToken`), where a NULL expiry is a saved match,
+ *  alive, and a bare `expires_at > now()` would kill every saved link. */
 async function competitionOf(link: TvLink): Promise<Scope | null> {
   if (link.quickMatchId !== null) {
     const [row] = await sql<{ id: string; name: string }[]>`
       select c.id, c.name
         from quick_matches q
         join competitions c on c.id = q.competition_id and c.org_id = q.org_id
-       where q.id = ${link.quickMatchId} and q.org_id = ${link.orgId}`;
+       where q.id = ${link.quickMatchId} and q.org_id = ${link.orgId}
+         and (q.expires_at is null or q.expires_at > now())`;
     return row ? { orgId: link.orgId, competitionId: row.id, competitionName: row.name } : null;
   }
   if (link.competitionId === null) return null;
@@ -127,6 +139,9 @@ type Row = {
   division_id: string;
   court_id: string | null;
   status: string;
+  /** The seats, as read WITH the status: a view's state, its match's status and its seats come from this one read. */
+  home: string | null;
+  away: string | null;
   scheduled_at: Date | null;
   round_no: number;
   seq_in_round: number;
@@ -134,19 +149,21 @@ type Row = {
   sport_key: string;
 };
 
-/** The competition's matches that count: not cancelled, in a division that is not archived. `courtId` narrows to one court;
+/** The competition's matches that count: matches (no bye or void line), not cancelled, in a division that is neither archived nor
+ *  still in setup (the publish gate in the header). `courtId` narrows to one court;
  *  `placed` keeps only matches that sit on some court (the wall). Both only NARROW the read (this door is polled by every TV): the
  *  per-court grouping in `viewsOf` is what decides which match is on which court, so a read that dropped them would still be right. */
 async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: true } | { all: true }): Promise<Row[]> {
   const where =
     "courtId" in filter ? sql`and f.court_id = ${filter.courtId}` : "placed" in filter ? sql`and f.court_id is not null` : sql``;
   return sql<Row[]>`
-    select f.id, f.division_id, f.court_id, f.status, f.scheduled_at, f.round_no, f.seq_in_round,
+    select f.id, f.division_id, f.court_id, f.status, f.home_entrant_id as home, f.away_entrant_id as away, f.scheduled_at, f.round_no, f.seq_in_round,
            coalesce(s.seq, 0) as stage_seq, d.sport_key
       from fixtures f
       join divisions d on d.id = f.division_id and d.competition_id = ${scope.competitionId} and d.archived_at is null
+                        and d.status <> 'setup'
       left join stages s on s.id = f.stage_id
-     where f.status <> 'cancelled' ${where}`;
+     where f.status <> 'cancelled' and not ${byeLineSql(sql, "f")} and not ${storedVoidLineSql(sql, "f")} ${where}`;
 }
 
 // ── what a court shows ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -161,7 +178,7 @@ const byScheduled = (a: Row, b: Row): number => {
   return ta === tb ? byPlan(a, b) : ta < tb ? -1 : 1;
 };
 
-type Chosen = { state: "live" | "upnext" | "standings"; row: Row | null; sportKey: string; kickoff: Kickoff | null };
+type Chosen = { state: "live" | "upnext" | "standings"; row: Row | null; sportKey: string };
 
 /** One court's pick from its matches (cancelled ones are already out). `kickoffs` covers every in-play match of the batch. */
 function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>): Chosen {
@@ -182,27 +199,19 @@ function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>): C
       return byPlan(a, b);
     });
     const row = ranked[0]!;
-    return { state: "live", row, sportKey: row.sport_key, kickoff: kickoffs.get(row.id) ?? null };
+    return { state: "live", row, sportKey: row.sport_key };
   }
   if (queued.length > 0) {
     const row = [...queued].sort(byScheduled)[0]!;
-    return { state: "upnext", row, sportKey: row.sport_key, kickoff: null };
+    return { state: "upnext", row, sportKey: row.sport_key };
   }
   // Every match is over, or the court holds none: no match to show either way.
-  return { state: rows.length > 0 ? "standings" : "upnext", row: null, sportKey, kickoff: null };
+  return { state: rows.length > 0 ? "standings" : "upnext", row: null, sportKey };
 }
 
 type EntrantRead = { id: string; kind: string; display_name: string; colour: string | null };
-type Detail = {
-  fixtureId: string;
-  divisionId: string;
-  status: string;
-  home: string | null;
-  away: string | null;
-  youth: boolean;
-  player_name_display: string | null;
-  summary: unknown;
-};
+/** What the second read adds to a chosen row: the division's name policy and the engine's summary (content, never state). */
+type Detail = { fixtureId: string; youth: boolean; player_name_display: string | null; summary: unknown };
 
 /** The stored team colour (`team_display_v.colors.home_primary`, never `.primary`: nothing writes that), or null. Only a team
  *  entrant has a `team_id`, so only a team reads one: an individual or a pair joins no `team_display_v` row. */
@@ -225,24 +234,28 @@ async function serveOf(fixtureId: string, sportKey: string, summary: unknown): P
   return side === "home" ? 0 : side === "away" ? 1 : null;
 }
 
-/** The matches of `chosen` as they read on a screen: masked names, usable colours, the engine's own score and server. */
+/** The matches of `chosen` as they read on a screen: masked names, usable colours, the engine's own score and server. The match's
+ *  status and seats are the CHOSEN ROW's (the read that decided the court's state), never re-read, so a fixture that changes
+ *  between the two reads cannot give a state that disagrees with its match. A chosen fixture the second read no longer finds (it
+ *  was deleted in between) is absent from the answer, and the caller degrades the court to "up next" with nothing. */
 async function describeMatches(
-  scope: Scope,
   chosen: readonly Row[],
   now: Date,
   kickoffs: ReadonlyMap<string, Kickoff>,
 ): Promise<Map<string, { match: CourtMatch; seated: boolean }>> {
   const out = new Map<string, { match: CourtMatch; seated: boolean }>();
   if (chosen.length === 0) return out;
-  const ids = chosen.map((r) => r.id);
-  const details = await sql<Detail[]>`
-    select f.id as "fixtureId", f.division_id as "divisionId", f.status, f.home_entrant_id as home, f.away_entrant_id as away,
-           d.youth, d.player_name_display, ms.summary
-      from fixtures f
-      join divisions d on d.id = f.division_id
-      left join match_states ms on ms.fixture_id = f.id
-     where f.id in ${sql(ids)}`;
-  const entrantIds = [...new Set(details.flatMap((d) => [d.home, d.away]).filter((x): x is string => x !== null))];
+  const details = new Map(
+    (
+      await sql<Detail[]>`
+        select f.id as "fixtureId", d.youth, d.player_name_display, ms.summary
+          from fixtures f
+          join divisions d on d.id = f.division_id
+          left join match_states ms on ms.fixture_id = f.id
+         where f.id in ${sql(chosen.map((r) => r.id))}`
+    ).map((d) => [d.fixtureId, d]),
+  );
+  const entrantIds = [...new Set(chosen.flatMap((r) => [r.home, r.away]).filter((x): x is string => x !== null))];
   const entrants =
     entrantIds.length === 0
       ? []
@@ -253,9 +266,10 @@ async function describeMatches(
            where e.id in ${sql(entrantIds)}`;
   // One mask per division (a division's entrants share its policy). A team is never masked: the mask itself bypasses kind = 'team'.
   const read = new Map<string, EntrantRead>();
-  for (const d of new Set(details.map((x) => x.divisionId))) {
-    const policy = details.find((x) => x.divisionId === d)!;
-    const inDivision = entrants.filter((e) => e.division_id === d);
+  for (const divisionId of new Set(chosen.map((r) => r.division_id))) {
+    const policy = details.get(chosen.find((r) => r.division_id === divisionId)!.id);
+    if (policy === undefined) continue;
+    const inDivision = entrants.filter((e) => e.division_id === divisionId);
     const masked = await maskPublicEntrantNames(
       inDivision.map((e) => ({ id: e.id, kind: e.kind, display_name: e.display_name })),
       { youth: policy.youth, player_name_display: policy.player_name_display },
@@ -265,34 +279,35 @@ async function describeMatches(
       read.set(m.id, { id: m.id, kind: m.kind, display_name: m.display_name, colour: homePrimary(source.colors) });
     }
   }
-  for (const d of details) {
-    const row = chosen.find((r) => r.id === d.fixtureId)!;
+  for (const row of chosen) {
+    const d = details.get(row.id);
+    if (d === undefined) continue;
     const board = resolveSportPalette(row.sport_key).board;
     const side = (entrantId: string | null): Side => {
       const e = entrantId === null ? undefined : read.get(entrantId);
       return { name: e?.display_name ?? "—", colour: e?.colour != null && passesContrast(e.colour, board) ? e.colour : null };
     };
-    const inPlay = d.status === "in_play";
-    const kick = kickoffs.get(d.fixtureId);
+    const inPlay = row.status === "in_play";
+    const kick = kickoffs.get(row.id);
     const perSide = (d.summary as { perSide?: { entrantId?: unknown; line?: unknown }[] } | null)?.perSide;
     const lineOf = (entrantId: string | null): string | null => {
       const found = entrantId === null ? undefined : perSide?.find((p) => p.entrantId === entrantId);
       return typeof found?.line === "string" ? found.line : null;
     };
-    const [homeLine, awayLine] = [lineOf(d.home), lineOf(d.away)];
-    out.set(d.fixtureId, {
+    const [homeLine, awayLine] = [lineOf(row.home), lineOf(row.away)];
+    out.set(row.id, {
       match: {
-        fixtureId: d.fixtureId,
-        divisionId: d.divisionId,
-        sides: [side(d.home), side(d.away)],
-        serving: inPlay ? await serveOf(d.fixtureId, row.sport_key, d.summary) : null,
+        fixtureId: row.id,
+        divisionId: row.division_id,
+        sides: [side(row.home), side(row.away)],
+        serving: inPlay ? await serveOf(row.id, row.sport_key, d.summary) : null,
         levels: scoreLevels(d.summary),
         lines: homeLine !== null && awayLine !== null ? [homeLine, awayLine] : null,
         status: inPlay ? "in_play" : "scheduled",
         elapsed: inPlay && kick !== undefined ? Math.max(0, Math.floor((now.getTime() - kick.at.getTime()) / 1000)) : null,
       },
       // Both seats held by an entrant: a bracket's TBD seat is a match nobody can score yet.
-      seated: d.home !== null && d.away !== null,
+      seated: row.home !== null && row.away !== null,
     });
   }
   return out;
@@ -302,7 +317,6 @@ type CourtRef = { id: string | null; name: string };
 
 /** One view per court of `courts`, from `rows` (the matches of those courts). `scoringQr` is the link's own flag. */
 async function viewsOf(
-  scope: Scope,
   scoringQr: boolean,
   realtime: boolean,
   courts: readonly CourtRef[],
@@ -318,7 +332,6 @@ async function viewsOf(
     return { court: c, mine, pick: choose(mine, kickoffs) };
   });
   const matches = await describeMatches(
-    scope,
     picks.flatMap((p) => (p.pick.row === null ? [] : [p.pick.row])),
     now,
     kickoffs,
@@ -326,8 +339,11 @@ async function viewsOf(
   return picks.map(({ court, mine, pick: p }) => {
     const found = p.row === null ? undefined : matches.get(p.row.id);
     const match = found?.match ?? null;
+    // A court is "live" or "up next" only with a match to show: if the chosen one vanished between the reads, it reads "up next"
+    // with nothing for this poll (never "live" with no match).
+    const state = p.row !== null && found === undefined ? "upnext" : p.state;
     return {
-      state: p.state,
+      state,
       sportKey: p.sportKey,
       courtName: court.name,
       match,
@@ -352,30 +368,30 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   const link = await resolveTvCode(code);
   // A wall row already has no court and no quick match (the table's `tv_links_shape` check), so `link.courtId === null` below would
   // refuse it too; the kind is checked first so a future link kind that carries a court cannot open as one.
-  if (link === null || link.kind !== "court") return UNAVAILABLE;
+  if (link === null || link.kind !== "court") return unavailable();
   const scope = await competitionOf(link);
-  if (scope === null) return UNAVAILABLE;
+  if (scope === null) return unavailable();
   if (link.quickMatchId !== null) {
     const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-    const [view] = await viewsOf(scope, link.scoringQr, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now);
-    return view ?? UNAVAILABLE;
+    const [view] = await viewsOf(link.scoringQr, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now);
+    return view ?? unavailable();
   }
-  if (link.courtId === null) return UNAVAILABLE;
+  if (link.courtId === null) return unavailable();
   const [court] = await sql<{ name: string }[]>`
     select name from courts where id = ${link.courtId} and archived_at is null`;
-  if (!court) return UNAVAILABLE;
+  if (!court) return unavailable();
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-  const [view] = await viewsOf(scope, link.scoringQr, realtime, [{ id: link.courtId, name: court.name }], await matchesOf(scope, { courtId: link.courtId }), now);
-  return view ?? UNAVAILABLE;
+  const [view] = await viewsOf(link.scoringQr, realtime, [{ id: link.courtId, name: court.name }], await matchesOf(scope, { courtId: link.courtId }), now);
+  return view ?? unavailable();
 }
 
 /** What a wall link's screen shows now: one court view per court that holds a match of the competition, in the board's court
  *  order (venue, then court). A wall link has no scoring QR of its own: every cell is off. */
 export async function getWallView(code: string, now: Date = new Date()): Promise<WallView> {
   const link = await resolveTvCode(code);
-  if (link === null || link.kind !== "wall") return UNAVAILABLE_WALL;
+  if (link === null || link.kind !== "wall") return unavailableWall();
   const scope = await competitionOf(link);
-  if (scope === null) return UNAVAILABLE_WALL;
+  if (scope === null) return unavailableWall();
   const rows = await matchesOf(scope, { placed: true });
   const courtIds = [...new Set(rows.flatMap((r) => (r.court_id === null ? [] : [r.court_id])))];
   const courts =
@@ -389,7 +405,7 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
            order by v.sort, v.name, ct.sort, ct.name, ct.id`;
   const shown = new Set(courts.map((c) => c.id));
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-  const views = await viewsOf(scope, false, realtime, courts, rows, now);
+  const views = await viewsOf(false, realtime, courts, rows, now);
   return {
     state: "ready",
     courts: views,
