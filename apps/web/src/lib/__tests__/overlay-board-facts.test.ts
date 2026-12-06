@@ -207,6 +207,43 @@ describe("chessFactsOf — the tie-break", () => {
     expect(facts.tiebreakDecided).toBe(false);
   });
 
+  it("`tiebreakDecided` needs BOTH halves: a recorded rung under any outcome that is not THAT rung's tie-break win reads false (the mirror of the garbage-detail row)", () => {
+    // No single engine ledger holds "a rung recorded, the outcome something else": the tie-break closes the game and the engine's own
+    // outcome is then exactly that rung's win (asserted below for every rung). So the pair is built from TWO engine ledgers, summary
+    // from one and outcome from another - the shape of a frame whose two halves disagree (an outcome that has not arrived yet, or
+    // one from a different decision), which the helper must not read as decided.
+    const decidedBy = (rung: (typeof TIEBREAK_RUNGS)[number]): LedgerRig => {
+      const rig = drawnToTiebreak();
+      if (rung === "armageddon") rig.add("boardgame.tiebreak", { rung, black: AWAY, result: ARMAGEDDON_RESULTS[0] });
+      else rig.add("boardgame.tiebreak", { rung, winner: HOME, score: TIEBREAK_SCORES[1]! });
+      return rig;
+    };
+    const others: { what: string; outcome: OverlayLiveData["outcome"] }[] = [{ what: "an outcome that has not arrived (null)", outcome: null }];
+    const award = drawnToTiebreak();
+    award.add("core.forfeit", { by: AWAY, reason: "withdrew" });
+    others.push({ what: "a withdrawal's award", outcome: outcomeOf(award) });
+    const plain = started({ tiebreak: true });
+    plain.add("boardgame.result", { winner: HOME, method: "resign" });
+    others.push({ what: "a plain win (resign)", outcome: outcomeOf(plain) });
+    others.push({ what: "a draw", outcome: { kind: "draw" } as OverlayLiveData["outcome"] });
+    let checked = 0;
+    for (const rung of TIEBREAK_RUNGS) {
+      const rig = decidedBy(rung);
+      const summary = rig.summary() as never;
+      const own = outcomeOf(rig) as { kind?: string; method?: string } | null;
+      expect(own?.kind, `premise: ${rung}'s own outcome is a win`).toBe("win");
+      expect(own?.method, `premise: the engine names the rung in the method`).toBe(`tiebreak_${rung}`);
+      expect(chessFactsOf(summary, outcomeOf(rig)).tiebreakDecided, `${rung}: its own pair is decided (the positive pair)`).toBe(true);
+      const elsewhere = TIEBREAK_RUNGS.filter((r) => r !== rung).map((r) => ({ what: `${r}'s own tie-break win`, outcome: outcomeOf(decidedBy(r)) }));
+      for (const { what, outcome } of [...others, ...elsewhere]) {
+        expect(chessFactsOf(summary, outcome).tiebreakDecided, `${rung} recorded, ${what}`).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked, "(rung, mismatched outcome) pairs driven").toBe(TIEBREAK_RUNGS.length * (others.length + TIEBREAK_RUNGS.length - 1));
+    expect(checked).toBeGreaterThan(0);
+  });
+
   it("a withdrawal over the pending tie-break decides by the award, not by a tie-break: `tiebreakDecided` stays false", () => {
     const rig = drawnToTiebreak();
     rig.add("core.forfeit", { by: AWAY, reason: "withdrew" });
