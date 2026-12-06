@@ -23,18 +23,17 @@ import { youtubeLandingFrom } from "@/lib/youtube";
 import { searchOf } from "@/lib/routes";
 import { requireOrgPage } from "@/server/page-auth";
 import { streamingPageAccess } from "@/server/stream-panel-context";
-import { listStreamTargets, seaznOfferOf } from "@/server/usecases/stream-targets";
+import { listStreamTargets, seaznOfferOf, seaznOfferable } from "@/server/usecases/stream-targets";
 import { overlayDictOf } from "@/lib/overlay-dict";
-import { seaznHostedLive } from "@/server/relay/config";
 import { CLUB_PREVIEW_SPONSORS, clubScorePreview } from "@/server/stream-club-score";
 import { defaultDeps, expireTargetHolders } from "@/server/usecases/stream-sessions";
 
-/** Task 33b: the org's Seazn switch for the Seazn Hosted card, read ONLY with SEAZN_HOSTED_LIVE on (off, nothing offers Seazn and the
- *  page draws no card). Read from the switch itself, never from the list: the list leaves Seazn out while the switch is off, and the card
+/** Task 33b: the org's Seazn switch for the Seazn Hosted card, read ONLY with SEAZN_HOSTED_LIVE on AND the `seazn_hosted` on-sale switch on
+ *  (A3: off either way, nothing offers Seazn and the page draws no card, with no empty slot where it was). Read from the switch itself, never from the list: the list leaves Seazn out while the switch is off, and the card
  *  is the one control that turns it back on. An org with no active Seazn row (no product path makes one: V541's trigger makes it, and
  *  removing it is refused) is reported and gets the page without the card — never an error page in place of its own channels. */
 async function seaznSwitchOf(orgId: string): Promise<{ offered: boolean } | null> {
-  if (!seaznHostedLive()) return null;
+  if (!seaznOfferable()) return null;
   try {
     return await seaznOfferOf(orgId);
   } catch (err) {

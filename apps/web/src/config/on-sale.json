@@ -1,0 +1,11 @@
+{
+  "event_pass": true,
+  "stream_pack_1": true,
+  "stream_pack_5": true,
+  "stream_pack_20": true,
+  "credits_10": true,
+  "credits_25": true,
+  "credits_50": true,
+  "credits_100": true,
+  "seazn_hosted": true
+}

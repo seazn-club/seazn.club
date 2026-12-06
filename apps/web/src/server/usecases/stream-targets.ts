@@ -19,6 +19,7 @@ import {
   archiveStreamTarget, insertStreamTarget, lockStreamTarget, readKeyHints, replaceTargetKey, type StoredStreamTarget,
 } from "@/server/relay/secret-columns";
 import { seaznHostedLive } from "@/server/relay/config";
+import { onSale, requireOnSale } from "@/lib/on-sale";
 import { connectionViews } from "@/server/youtube/connections";
 import { holderRows, listHolder, wireHolder, type TargetHolder } from "./stream-target-holders";
 
@@ -60,6 +61,12 @@ export class TargetUnreadableError extends HttpError {
   }
 }
 
+/** A3: may Seazn-hosted be offered or started on this deployment NOW? The deployment's flag (SEAZN_HOSTED_LIVE) AND the on-sale switch
+ *  (`seazn_hosted`, config/on-sale.json). The ONE answer for every reader of "is Seazn on offer": the Streaming list, the fixture's
+ *  default pick and the pick's and the start's refusal. It gates only NEW picks and starts: a live Seazn session never asks it, so it
+ *  keeps running and Stop still works, and a replay stays playable (neither reads this). */
+export const seaznOfferable = (): boolean => seaznHostedLive() && onSale("seazn_hosted");
+
 /** Seazn-hosted video (V541): the ONE place the Seazn row's visibility and order are decided, for the Streaming list and the
  *  fixture's default pick alike. LIVE on: Seazn first, then the rest oldest-first — and the Seazn row only while the org's switch
  *  (V559 `offered`, Task 33) is on. LIVE off: the row is left out whatever the switch says (the flag is the master) and the order
@@ -73,7 +80,7 @@ export const seaznOrder = (on: boolean) => (on ? sql`order by (kind = 'seazn') d
  *  start (`startBroadcast`): true when the row is the Seazn destination and it may not be picked or started now, because the
  *  deployment's flag is off or the org switched Seazn off. Both doors answer it with the pick's own 422 seazn_unavailable. An
  *  external row (`seazn` false) is never closed by it. */
-export const seaznClosed = (row: { seazn: boolean; offered: boolean }, on: boolean = seaznHostedLive()): boolean =>
+export const seaznClosed = (row: { seazn: boolean; offered: boolean }, on: boolean = seaznOfferable()): boolean =>
   row.seazn && !(on && row.offered);
 
 const seaznRowMissing = () => new HttpError(404, "the Seazn destination was not found");
@@ -95,6 +102,9 @@ export async function seaznOfferOf(orgId: string): Promise<{ offered: boolean }>
  *  still works, and recordings and replays stay playable, downloadable and deletable — none of those readers reads `offered`. */
 export async function setSeaznOffered(auth: AuthCtx, orgId: string, offered: boolean): Promise<{ offered: boolean }> {
   if (auth.orgId !== orgId) throw new HttpError(404, "organization not found");
+  // A3: turning Seazn-hosted ON is a sale door and follows the on-sale switch. Turning it OFF is never refused: a switch that would
+  // not let an organiser stop offering Seazn would be a trap, not a gate.
+  if (offered) requireOnSale("seazn_hosted");
   const [row] = await sql<{ offered: boolean }[]>`
     update org_stream_targets set offered = ${offered}
      where org_id = ${orgId} and kind = 'seazn' and archived_at is null returning offered`;
@@ -109,7 +119,7 @@ const streamKeyEmpty = () => new HttpError(422, "The stream key is empty", STREA
 export async function listStreamTargets(auth: AuthCtx, orgId: string, opts: { channelsOnly?: boolean } = {}): Promise<StreamTarget[]> {
   if (auth.orgId !== orgId) throw new HttpError(404, "organization not found");
   const channelsOnly = opts.channelsOnly === true;
-  const seazn = seaznHostedLive();
+  const seazn = seaznOfferable();
   const [rows, hints, holders, connections] = await Promise.all([
     sql<{ id: string; kind: StreamTarget["kind"]; label: string; watch_url: string | null; created_at: string; youtube_connection_id: string | null }[]>`
       select id, kind, label, watch_url, created_at, youtube_connection_id from org_stream_targets

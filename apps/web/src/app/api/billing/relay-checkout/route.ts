@@ -16,6 +16,7 @@ import { NextResponse } from "next/server";
 import { captureError } from "@/lib/sentry";
 import { relayUnavailable } from "@/server/relay/drivers";
 import { log } from "@/server/logger";
+import { requireOnSale } from "@/lib/on-sale";
 
 /** Every error the Stripe SDK raises for a request carries a `type` of `Stripe…Error` (invalid request, API, connection,
  *  rate limit, authentication, permission, idempotency). Read by shape, as billing-manage.ts reads it — a genuine bug
@@ -112,6 +113,9 @@ export async function POST(req: Request) {
     const { orgId, subscriptionId } = await requireBillingOwner();
     const body = schema.parse(await req.json());
     if (body.orgId !== orgId) throw new HttpError(400, "orgId does not match the billing organisation");
+    // A3: this pack's own on-sale switch (`stream_pack_<size>`), before any lookup, gate or Stripe call. New sales only: a pack
+    // already bought keeps spending and a session opened while on sale is still fulfilled (I10).
+    requireOnSale(`stream_pack_${body.pack}`);
 
     // Where the buyer lands afterwards, and which competition's entitlements the gates below read. A fixture purchase
     // is scoped to its competition (an Event Pass grants for the competition it was bought for); a Settings purchase has

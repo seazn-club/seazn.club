@@ -12,6 +12,7 @@ import { PASS_KEYS } from "@/lib/currency";
 import { routes } from "@/lib/routes";
 import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { passExceedsPlan } from "@/lib/pass-vs-plan";
+import { requireOnSale } from "@/lib/on-sale";
 
 const schema = z
   .object({
@@ -35,6 +36,10 @@ export async function POST(req: Request) {
     // Only owners may spend the org's money.
     const { user } = await requireOrgRole(orgId, ["owner"]);
     const { competition_id, pass_key } = schema.parse(await req.json());
+    // A3: the Event Pass's on-sale switch. The first check after the parse, before ANY read or Stripe call, so a switched-off pass
+    // costs nothing. It gates NEW sales only: a session opened while on sale is still fulfilled by the webhook (I10), and a pass
+    // already held keeps lifting its competition. Every rung shares the one `event_pass` switch.
+    requireOnSale("event_pass");
 
     // `name` is the Stripe invoice line description — without it an org that
     // buys three passes sees three identical rows on its billing page.
