@@ -88,6 +88,13 @@ function cellsOf(html: string): DrawnCell[] {
     });
 }
 const cellOf = (html: string, id: string): DrawnCell | undefined => cellsOf(html).find((c) => c.id === id);
+/** The figure each side carries between the names when the card has no open-game points to show: the ENGINE's own per-side line (`summary().perSide`) for the ledger, its first token
+ *  (the model's `big`). Paired with `openPoints`, the same game's points the card draws when it CAN read them, so a fallback test proves the two differ and a swap or a blank dies. */
+const engineFigures = (rig: LedgerRig): [string, string] => {
+  const perSide = summaryThrough(rig, rig.events.length).perSide as { line: string }[];
+  expect(perSide, "premise: the engine states a line per side").toHaveLength(2);
+  return [perSide[0]!.line.split(" ")[0]!, perSide[1]!.line.split(" ")[0]!];
+};
 const figures = (html: string): [string | undefined, string | undefined] => [textOf(html, "ovl-break-score-0"), textOf(html, "ovl-break-score-1")];
 
 describe("what the design declares: the engine's two natural breaks, both carded", () => {
@@ -322,11 +329,18 @@ describe("assumptions as guards: a card whose facts the wire does not hold draws
   });
 
   it("no summary on the wire (a fold fallback): a board end keeps the board's own result and omits the game score and the next breaker", () => {
-    const rig = carromRig();
-    const ev = bankBoard(rig, HOME, 4);
+    // A game already closed (home 1-0 up) so the engine's per-side figure ("1" / "0") is neither the open game's points nor a zero a blank-ish mutant could reach by luck.
+    const rig = carromRig({ bestOf: 5 });
+    closeGame(rig, HOME);
+    const ev = bankBoard(rig, AWAY, 4);
     const { frame } = onAirCard(rig, ev.seq, "board_end");
     const noFold: OverlayFrame = { ...frame, live: { ...frame.live, summary: null } };
     expect(cellsOf(drawOf(OTHER_CARROM, noFold)).map((c) => c.id)).toEqual(["board"]);
+    // Review M4: with no open game to read, the figure between the names is the model's per-side line (the engine's), never the game's points, blank or swapped.
+    const withFold = figures(drawOf(OTHER_CARROM, frame));
+    const fallback = figures(drawOf(OTHER_CARROM, noFold));
+    expect(fallback, "the fallback figure is the engine's per-side line").toEqual(engineFigures(rig));
+    expect(fallback, "premise: it is a different figure from the open game's points the card draws when it can read them").not.toEqual(withFold);
   });
 
   it("no summary on the wire: a game end of a LATER game has no table to list the finished games from, so it draws the headline word (no half list)", () => {
@@ -343,16 +357,20 @@ describe("assumptions as guards: a card whose facts the wire does not hold draws
 
   it("the open game moved on while the card holds: the board end omits the game score and the next breaker (they belong to a later game now)", () => {
     const rig = carromRig({ bestOf: 5 });
-    const board = bankBoard(rig, HOME, 4);
+    closeGame(rig, HOME);
+    const board = bankBoard(rig, AWAY, 4);
     const { frame, moment } = onAirCard(rig, board.seq, "board_end");
-    // The window still holds the opener (the card keeps its facts) while the summary the page reads now is a LATER game's: the engine's own summary after a game closed and the next opened.
+    // The window still holds the opener (the card keeps its facts) while the summary the page reads now is a LATER game's: the engine's own summary after game 2 closed and game 3 opened.
     const later = carromRig({ bestOf: 5 });
-    bankBoard(later, HOME, 4);
     closeGame(later, HOME);
-    bankBoard(later, AWAY, 2);
+    closeGame(later, AWAY);
+    bankBoard(later, HOME, 2);
     const moved: OverlayFrame = { ...frame, live: { ...frame.live, summary: setFrame(later).live.summary } };
     const cells = cellsOf(drawOf(OTHER_CARROM, withMoment(moved, moment)));
     expect(cells.map((c) => c.id), "the board's own result only").toEqual(["board"]);
+    // Review M4: the open game is a later game's now, so the figure falls back to the model's per-side line (the engine's), not the later game's points.
+    expect(figures(drawOf(OTHER_CARROM, withMoment(moved, moment))), "the fallback figure").toEqual(engineFigures(rig));
+    expect(figures(drawOf(OTHER_CARROM, withMoment(frame, moment))), "premise: the in-sync card draws the game's points instead").not.toEqual(engineFigures(rig));
   });
 
   it("another kind, or a moment without the card payload, draws nothing it was not told: the reader answers null", () => {
