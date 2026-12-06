@@ -7,6 +7,7 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../index";
 import { CRICKET_DESIGN } from "../cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../set/set-design";
+import { OTHER_CARROM, otherDesign } from "../other/other-design";
 
 describe("designFor — the one lookup", () => {
   it("every engine sport resolves to a design, counted", () => {
@@ -20,14 +21,23 @@ describe("designFor — the one lookup", () => {
     expect(n).toBe(Object.keys(DESIGN_BY_SPORT).length);
   });
 
-  it("the three sports still on the bug, and an unknown key, are the legacy bug", () => {
-    const keys = ["boardgame", "carrom", "generic", "no-such-sport"];
+  it("the two sports still on the bug (group 3's H7 and H8 switch them), and an unknown key, are the legacy bug", () => {
+    const keys = ["boardgame", "generic", "no-such-sport"];
     let checked = 0;
     for (const k of keys) {
       expect(designFor(k), k).toBe(LEGACY_BUG_DESIGN);
       checked++;
     }
-    expect(checked).toBe(4);
+    expect(checked).toBe(3);
+  });
+
+  // Group 3 H6: the fourth switch. Carrom draws the "other" design, read by identity (a row that pointed back at the bug, or at a copy, reds), naming only its
+  // own sport; the factory is memoised, so the constant IS what the factory hands out.
+  it("carrom is the other design, its own row", () => {
+    expect(designFor("carrom")).toBe(OTHER_CARROM);
+    expect(DESIGN_BY_SPORT.carrom).toBe(OTHER_CARROM);
+    expect(OTHER_CARROM.sports).toEqual(["carrom"]);
+    expect(otherDesign("carrom"), "the factory is memoised: one object per sport").toBe(OTHER_CARROM);
   });
 
   // Groups 1-2 G5b: the third switch. Tennis, badminton, table tennis and volleyball each draw the set design, read by identity (a row that
@@ -48,7 +58,7 @@ describe("designFor — the one lookup", () => {
     }
     expect(checked).toBe(4);
     const onBug = Object.entries(DESIGN_BY_SPORT).filter(([, d]) => d === LEGACY_BUG_DESIGN).map(([k]) => k).sort();
-    expect(onBug, "the sports left on the legacy bug (group 3's deletion removes it)").toEqual(["boardgame", "carrom", "generic"]);
+    expect(onBug, "the sports left on the legacy bug (group 3's deletion removes it)").toEqual(["boardgame", "generic"]);
   });
 
   // Groups 1-2 G4b: the second switch. Football, hockey and ice hockey each draw the clock-and-goal design, read by identity

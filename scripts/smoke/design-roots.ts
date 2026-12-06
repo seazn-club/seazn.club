@@ -18,6 +18,8 @@ export const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
   SET_BADMINTON: 'data-testid="ovl-design-set"',
   SET_TABLETENNIS: 'data-testid="ovl-design-set"',
   SET_VOLLEYBALL: 'data-testid="ovl-design-set"',
+  // Group 3 H6: carrom draws the "other" design (its root, `ovl-design-other`); generic (H7) and chess (H8) join it through the same factory.
+  OTHER_CARROM: 'data-testid="ovl-design-other"',
 };
 
 /** The design the sport's page draws, READ THROUGH THE DECLARATION: `designs/index.ts`'s `DESIGN_BY_SPORT` row, parsed as text

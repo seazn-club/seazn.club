@@ -73,12 +73,12 @@ function clockTextOf(html: string): string {
   return match[1]!;
 }
 
-/** One sport per design that draws a clock this static render can read: the legacy bug's (carrom, a sport still on it) and the clock-and-goal
+/** One sport per design that draws a clock this static render can read: the legacy bug's (boardgame, the last sport on it; carrom left it at group 3's H6) and the clock-and-goal
  *  design's. The set design (G5b) has NO analogue here: its header's match timer is the match's own `useMatchElapsed` (effect-driven, so a
  *  static render never holds it) and its sports carry no `clock`. The timer takes the same `presentationNowOffsetMs` the clock does (`overlay-core.tsx`); a rendered-header proof of the
  *  delayed timer needs an island with timers - OWED, reported with G5b's close-out. */
 const CLOCK_SPORTS = [
-  ["carrom", "the legacy bug"],
+  ["boardgame", "the legacy bug"],
   ["football", "the clock-and-goal design"],
 ] as const;
 

@@ -1,0 +1,300 @@
+// Per-sport overlay group 3 H6/H7 - the "other" design's stylesheet and size tokens: its 30 px floor (one named exception), the sheet following `box-scale.ts` and
+// `geometry.ts`, the digits' room, the cells' width, the name column, the header strip's width in every locale, and reduced motion. Every declaration is READ from
+// `other.css`; every figure it must agree with is the owner's ruling (30, 3, 2, 38), the token files or the FACE (`_font-measure.ts`), never the sheet being checked.
+// Counts are reported, and zero checked is a failure.
+import { describe, expect, it } from "vitest";
+import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
+import { barlowBold, barlowExtraBold } from "../../clock-goal/__tests__/_font-measure";
+import { FIT_FLOOR } from "../../cricket/fit";
+import { DIGIT_GAP_MIN, DIGIT_PAD_X } from "../../shared/digit-fit";
+import { GAP_SKEW_MAX, faceOfWeight, inkGaps, lineHeightPx } from "../../shared/__tests__/_digit-ink";
+import { DIVIDER_PX, ROW_PX, RULE_PX, STRIP_PX, TEXT_PX } from "../../shared/compact";
+import { TEXT_FLOOR_PX, exceptionOf, floorViolation } from "../../../__tests__/_text-floor";
+import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_TEXT_PX, GAME_W, HEAD_MAX, HEAD_TRACKING_PX, KIT_COL, LIVE_W, LOCKUP_H, MARK_W, NAME_MAX } from "../box-scale";
+import { BOX_H, EDGE_INSET, ITEM_GAP, LOCKUP_BOX, MATCH_TAG_BOX, SAFE_AREA, SAFE_W, SLAB_GAP, SLAB_H, SLAB_SLOT, SPONSOR_SLOTS, STACK_H, STACK_TOP, TOSS_BOX, TOSS_H } from "../geometry";
+import { OTHER_CSS_TEXT, OTHER_RULES, pxOf, tokenPx, valueOf } from "./_other-css";
+import { LOCALES, msgOf } from "./_other-frames";
+
+const CANVAS_H = 1080;
+
+describe("the sheet follows the size tokens", () => {
+  it("premise: the tokens are the owner's: 30 px text, the smallest row that holds it (31), a 3 px rule, a 2 px divider, a 38 strip, option B's 2 px tracking", () => {
+    expect(BOX_TEXT_PX, "the owner's one size").toBe(30);
+    expect(TEXT_PX).toBe(30);
+    expect(BOX_ROW_H).toBe(ROW_PX);
+    expect(BOX_ROW_H, "the demo's row, re-derived from the face by `minCellPx`").toBe(31);
+    expect(BOX_RULE_H).toBe(RULE_PX);
+    expect(BOX_RULE_H).toBe(3);
+    expect(BOX_DIV_H).toBe(DIVIDER_PX);
+    expect(BOX_DIV_H).toBe(2);
+    expect(BOX_HEAD_H, "the header strip holds a 30 px line with 4 px above and below").toBe(STRIP_PX);
+    expect(BOX_HEAD_H).toBe(30 + 2 * 4);
+    expect(LOCKUP_H).toBe(STRIP_PX);
+    expect(BOX_H, "the box: the rule + the strip + two rows + the divider").toBe(3 + 38 + 2 * 31 + 2);
+    expect(HEAD_TRACKING_PX, "option B of the mocks' HS1-HS8 (A is 3.95)").toBe(2);
+  });
+
+  it("every declaration that follows a token is the token (counted)", () => {
+    const rows: [what: string, actual: number, expected: number][] = [
+      ["--ot-mark-w", tokenPx("--ot-mark-w"), MARK_W],
+      ["--ot-kit-col", tokenPx("--ot-kit-col"), KIT_COL],
+      ["--ot-name-max", tokenPx("--ot-name-max"), NAME_MAX],
+      ["--ot-game-w", tokenPx("--ot-game-w"), GAME_W],
+      ["--ot-live-w", tokenPx("--ot-live-w"), LIVE_W],
+      ["--ot-head-max", tokenPx("--ot-head-max"), HEAD_MAX],
+      ["--ot-head-h", tokenPx("--ot-head-h"), BOX_HEAD_H],
+      ["--ot-row-h", tokenPx("--ot-row-h"), BOX_ROW_H],
+      ["--ot-div-h", tokenPx("--ot-div-h"), BOX_DIV_H],
+      ["--ot-head-tracking", tokenPx("--ot-head-tracking"), HEAD_TRACKING_PX],
+      [".ot-box border-top", Number(/^(\d+(?:\.\d+)?)px solid /.exec(valueOf(".ot-box", "border-top") ?? "")?.[1]), BOX_RULE_H],
+      [".ot-bar width", pxOf(".ot-bar", "width"), KIT_COL],
+      [".ot-nm font-size", pxOf(".ot-nm", "font-size"), BOX_TEXT_PX],
+      [".ot-c font-size", pxOf(".ot-c", "font-size"), BOX_TEXT_PX],
+      [".ot-head font-size", pxOf(".ot-head", "font-size"), BOX_TEXT_PX],
+      [".ot-head height", pxOf(".ot-head", "height"), BOX_HEAD_H],
+      [".ot-head max-width", pxOf(".ot-head", "max-width"), HEAD_MAX],
+      [".ot-row height", pxOf(".ot-row", "height"), BOX_ROW_H],
+      [".ot-lockup-slot height", pxOf(".ot-lockup-slot", "height"), LOCKUP_H],
+      [".ovl-lockup height", pxOf(".ot-lockup-slot .ovl-lockup", "height"), LOCKUP_H],
+      // The mono and the logo are the lockup's height less 3 px above and below.
+      [".ovl-lockup-mono width", pxOf(".ot-lockup-slot .ovl-lockup-mono", "width"), LOCKUP_H - 6],
+      [".ovl-lockup-mono height", pxOf(".ot-lockup-slot .ovl-lockup-mono", "height"), LOCKUP_H - 6],
+      [".ovl-lockup-mono line-height", pxOf(".ot-lockup-slot .ovl-lockup-mono", "line-height"), LOCKUP_H - 6],
+      [".ovl-lockup-name font-size", pxOf(".ot-lockup-slot .ovl-lockup-name", "font-size"), BOX_TEXT_PX],
+    ];
+    for (const [what, actual, expected] of rows) expect(actual, what).toBe(expected);
+    expect(rows.length, "anti-vacuity: every token row was read").toBe(24);
+    // The header strip's tracking is ONE token: the strip reads it, no number is typed beside it (the A/B swap is a one-number change).
+    expect(valueOf(".ot-head", "letter-spacing"), "the strip's tracking is the token").toBe("var(--ot-head-tracking)");
+    expect(valueOf(".ot-row--away", "border-top"), "the divider is the token").toBe("var(--ot-div-h) solid #3a2a6e");
+  });
+});
+
+describe("the sheet follows the placements", () => {
+  it("the stack, the slab slot, the toss card, the match tag and the lockup sit where `geometry.ts` pins them (counted)", () => {
+    const rows: [what: string, actual: number, expected: number][] = [
+      [".ot-stack top", pxOf(".ot-stack", "top"), STACK_TOP],
+      [".ot-stack left", pxOf(".ot-stack", "left"), 0],
+      [".ot-moment-slot top", pxOf(".ot-moment-slot", "top"), SLAB_SLOT.y],
+      [".ot-moment-slot left", pxOf(".ot-moment-slot", "left"), SLAB_SLOT.x],
+      [".ot-moment-slot width", pxOf(".ot-moment-slot", "width"), SLAB_SLOT.width],
+      [".ot-moment-slot height", pxOf(".ot-moment-slot", "height"), SLAB_SLOT.height],
+      [".ot-slab height", pxOf(".ot-slab", "height"), SLAB_H],
+      [".ot-toss top", pxOf(".ot-toss", "top"), TOSS_BOX.y],
+      [".ot-toss left", pxOf(".ot-toss", "left"), TOSS_BOX.x],
+      [".ot-toss height", pxOf(".ot-toss", "height"), TOSS_H],
+      [".ot-toss max-width", pxOf(".ot-toss", "max-width"), TOSS_BOX.width],
+      [".ot-mt left", pxOf(".ot-mt", "left"), MATCH_TAG_BOX.x],
+      [".ot-mt top", pxOf(".ot-mt", "top"), MATCH_TAG_BOX.y],
+      [".ot-mt height", pxOf(".ot-mt", "height"), MATCH_TAG_BOX.height],
+      [".ot-mt max-width", pxOf(".ot-mt", "max-width"), MATCH_TAG_BOX.width],
+      [".ot-box max-width", pxOf(".ot-box", "max-width"), SAFE_W],
+    ];
+    for (const [what, actual, expected] of rows) expect(actual, what).toBe(expected);
+    expect(rows.length, "anti-vacuity").toBe(16);
+  });
+
+  it("the boxes agree with each other: the stack ends 36 off the floor, the lockup hangs under the box, a slab and the toss card rise a gap over the stack, a break item a clearance", () => {
+    expect(SAFE_AREA.y + SAFE_AREA.height, "the band the design reserves ends at the edge inset").toBe(CANVAS_H - EDGE_INSET);
+    expect(SAFE_AREA.height).toBe(STACK_H);
+    expect(SAFE_AREA.y).toBe(STACK_TOP);
+    expect(LOCKUP_BOX.y, "the lockup starts where the box ends").toBe(STACK_TOP + BOX_H);
+    expect(LOCKUP_BOX.y + LOCKUP_BOX.height, "...and ends where the band does").toBe(SAFE_AREA.y + SAFE_AREA.height);
+    expect(SLAB_SLOT.y + SLAB_SLOT.height + SLAB_GAP, "a slab's bottom edge is one gap over the stack").toBe(STACK_TOP);
+    expect(TOSS_BOX.y + TOSS_BOX.height + SLAB_GAP, "the toss card's too").toBe(STACK_TOP);
+    let checked = 0;
+    for (const slot of Object.values(SPONSOR_SLOTS)) {
+      expect(slot.y + slot.height + ITEM_GAP, "a break item's bottom edge is one clearance over the stack").toBe(STACK_TOP);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: the three looks").toBe(3);
+    expect(SAFE_AREA.width, "the band is the box's widest").toBe(SAFE_W);
+  });
+});
+
+describe("the 30 px text floor (D9), one named exception (the lockup's label, 20 px, owner ruling 2026-12-04)", () => {
+  it("every font-size the sheet declares is px >= the floor, in a form the scan can read (count reported)", () => {
+    const below: string[] = [];
+    const unparsed: string[] = [];
+    let checked = 0;
+    let excepted = 0;
+    for (const rule of OTHER_RULES) {
+      if (declaredValue(rule, "font") !== undefined) unparsed.push(`${rule.selector} { font } - unparsed font-size form`);
+      const size = declaredValue(rule, "font-size");
+      if (size === undefined) continue;
+      checked++;
+      const m = /^(\d+(?:\.\d+)?)px$/.exec(size);
+      const fit = /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
+      if (m === null && fit === null) {
+        unparsed.push(`${rule.selector} { font-size: ${size} }`);
+        continue;
+      }
+      // A FIT size is shrunk to at most `FIT_FLOOR` (75 %, R23): the SHRUNK size is the one held to the floor.
+      const shown = m !== null ? Number(m[1]) : Number(fit![1]) * FIT_FLOOR;
+      const wrong = floorViolation(rule.selector, shown);
+      if (wrong !== undefined) below.push(`${wrong} <- ${size}`);
+      if (exceptionOf(rule.selector) !== undefined) excepted++;
+    }
+    console.log(`other.css font-size declarations checked: ${checked}, held to the one exception instead of the floor: ${excepted}`);
+    expect(excepted, "anti-vacuity: the sheet declares the exception's rule once, so the exception is exercised").toBe(1);
+    expect(checked, "anti-vacuity: the sheet declares its sizes").toBeGreaterThanOrEqual(15);
+    expect(unparsed).toEqual([]);
+    expect(below, `rules below ${TEXT_FLOOR_PX}px`).toEqual([]);
+  });
+
+  it("EVERY text the box draws is exactly 30 px - the names, the digits, the header strip, the match tag (no Fit, no exemption; counted)", () => {
+    let checked = 0;
+    for (const selector of [".ot-nm", ".ot-c", ".ot-head", ".ot-mt", ".ot-toss-kicker"]) {
+      expect(pxOf(selector, "font-size"), `${selector}: the owner's 30`).toBe(TEXT_FLOOR_PX);
+      checked++;
+    }
+    // The cell modifiers and the strip's parts inherit the base size: none may declare its own.
+    for (const selector of [".ot-c--won", ".ot-c--lost", ".ot-c--level", ".ot-c--live", ".ot-c--result", ".ot-nm--win", ".ot-head-label", ".ot-head-timer"]) {
+      expect(valueOf(selector, "font-size"), `${selector}: inherits the 30, declares none of its own`).toBeUndefined();
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(13);
+    expect(valueOf(".ot-nm", "text-overflow"), "a name is never cut with an ellipsis").not.toBe("ellipsis");
+    expect(valueOf(".ot-nm", "font-size")).not.toMatch(/--cx-fit/);
+    expect(selectorsWithExceptions(), "exactly one selector is the exception").toEqual([".ot-lockup-slot .ovl-lockup-label"]);
+  });
+});
+function selectorsWithExceptions(): string[] {
+  const seen = new Set<string>();
+  for (const rule of OTHER_RULES) if (declaredValue(rule, "font-size") !== undefined && exceptionOf(rule.selector) !== undefined) seen.add(rule.selector);
+  return [...seen];
+}
+
+describe("the digits, the names and the strip fit their cells (the face's own metrics)", () => {
+  it("every text's ink has at least 4 px above and below it in its cell, and sits in the middle (the sheet's own line-height; counted)", () => {
+    let checked = 0;
+    const vars = { "--ot-row-h": BOX_ROW_H, "--ot-head-h": BOX_HEAD_H };
+    for (const [what, selector, base, cell] of [
+      ["name", ".ot-nm", ".ot-nm", BOX_ROW_H],
+      ["finished game", ".ot-c", ".ot-c", BOX_ROW_H],
+      ["live cell", ".ot-c--live", ".ot-c", BOX_ROW_H],
+      ["result cell", ".ot-c--result", ".ot-c", BOX_ROW_H],
+      ["header strip", ".ot-head", ".ot-head", BOX_HEAD_H],
+      ["match tag", ".ot-mt", ".ot-mt", BOX_ROW_H],
+    ] as const) {
+      const weight = valueOf(selector, "font-weight") ?? valueOf(base, "font-weight");
+      const lh = lineHeightPx(valueOf(selector, "line-height") ?? valueOf(base, "line-height"), TEXT_FLOOR_PX, vars);
+      const g = inkGaps(faceOfWeight(weight), TEXT_FLOOR_PX, lh, cell);
+      expect(g.above, `${what}: room above the ink`).toBeGreaterThanOrEqual(DIGIT_GAP_MIN - 1e-6);
+      expect(g.below, `${what}: room below the ink (the baseline's side, where an untrimmed line runs out first)`).toBeGreaterThanOrEqual(DIGIT_GAP_MIN - 1e-6);
+      expect(Math.abs(g.above - g.below), `${what}: centred in its cell (within the baseline snap)`).toBeLessThanOrEqual(GAP_SKEW_MAX);
+      checked++;
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("every digit cell is as wide as its digits (the tabular advance the page sets them at) and a pad each side: 2 finished figures, 3 live (counted)", () => {
+    let checked = 0;
+    for (const [what, selector, digits, width] of [
+      ["finished game", ".ot-c", 2, tokenPx("--ot-game-w")],
+      ["live cell", ".ot-c--live", 3, tokenPx("--ot-live-w")],
+    ] as const) {
+      const weight = valueOf(selector, "font-weight") ?? valueOf(".ot-c", "font-weight");
+      const ink = digits * faceOfWeight(weight).tabularDigitWidth(BOX_TEXT_PX);
+      expect(ink + 2 * DIGIT_PAD_X, `${what}: ${digits} digits (weight ${weight}) at ${BOX_TEXT_PX} px = ${ink.toFixed(1)} px in a ${width} px cell`).toBeLessThanOrEqual(width + 1e-6);
+      expect(width, `${what}: no wider than its digits need`).toBeLessThanOrEqual(Math.ceil(ink) + 2 * DIGIT_PAD_X);
+      // The cell's own padding is the pad each side (a cell with none would lose the room the width was sized for).
+      const pad = (valueOf(".ot-c", "padding") ?? "").split(/\s+/).map((p) => Number.parseFloat(p));
+      expect([pad[1], pad[3] ?? pad[1]], `${what}: the cell keeps the pad its width was sized for`).toEqual([DIGIT_PAD_X, DIGIT_PAD_X]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+    expect(valueOf(".ot-c--live", "font-weight"), "the live cell is the 800 it is sized from").toBe("800");
+  });
+
+  it("the name column holds the 12 widest capitals of the face with the name's padding: the owner's longest whole name never clips (counted)", () => {
+    const caps = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝŒŠŽÐÞ/.-'"];
+    const spacing = pxOf(".ot-nm", "letter-spacing");
+    const width = (c: string): number => barlowBold.width(c, BOX_TEXT_PX, spacing);
+    const widest = caps.reduce((best, c) => (width(c) > width(best) ? c : best), "A");
+    const padding = (valueOf(".ot-nm", "padding") ?? "").split(/\s+/).map((p) => Number.parseFloat(p));
+    const [, right, , left] = padding;
+    const need = 12 * width(widest) + left! + right!;
+    expect(need, `12 x ${widest} (${(12 * width(widest)).toFixed(0)} px) and the padding fit ${NAME_MAX}`).toBeLessThanOrEqual(NAME_MAX);
+    expect(NAME_MAX - need, "...and the cap is not a lot looser than that").toBeLessThan(40);
+    expect(caps.length, "anti-vacuity: the charset ran").toBeGreaterThan(60);
+    expect(barlowBold.missing(widest), "the face has the glyph").toEqual([]);
+  });
+
+  it("the header strip's longest line fits the strip in every locale: the board and the timer, the extra board, the final word (counted)", () => {
+    const spacing = HEAD_TRACKING_PX;
+    const padX = (valueOf(".ot-head", "padding") ?? "").split(/\s+/).map((p) => Number.parseFloat(p));
+    const [, right, , left] = padX;
+    const gap = pxOf(".ot-head", "gap");
+    let checked = 0;
+    let widest = 0;
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      const game = msg("overlay.header.game", { n: 9 });
+      const lines = [
+        `${game} · ${msg("overlay.header.board", { n: 12, of: 12 })}`,
+        `${game} · ${msg("overlay.header.extraBoard")}`,
+        msg("overlay.header.final"),
+      ];
+      for (const line of lines) {
+        const shown = line.toUpperCase();
+        expect(barlowBold.missing(shown), `${locale}: the face has every glyph of ${JSON.stringify(shown)}`).toEqual([]);
+        const timer = barlowBold.width("1:59:59", BOX_TEXT_PX, spacing);
+        const total = barlowBold.width(shown, BOX_TEXT_PX, spacing) + gap + timer + left! + right!;
+        widest = Math.max(widest, total);
+        expect(total, `${locale}: ${shown} + the timer fits the strip's cap`).toBeLessThanOrEqual(HEAD_MAX);
+        checked++;
+      }
+    }
+    console.log(`other.css header strip: ${checked} lines checked, the widest ${widest.toFixed(0)} px in ${HEAD_MAX}`);
+    expect(checked, "anti-vacuity: locales x lines").toBe(LOCALES.length * 3);
+  });
+
+  it("the slab's word block and figure leave the side's name room to read in every locale (the face, the sheet's sizes; counted)", () => {
+    // Reason for the budget: at least ten characters of the side's name stay readable at the fit floor beside the word and the figure.
+    const NAME_ROOM = 400;
+    const wordSpacing = pxOf(".ot-slab-word", "letter-spacing");
+    const wordPad = (valueOf(".ot-slab-word", "padding") ?? "").split(/\s+/).map((p) => Number.parseFloat(p));
+    const scoreSpacing = valueOf(".ot-slab-score", "letter-spacing") === undefined ? 0 : pxOf(".ot-slab-score", "letter-spacing");
+    const slot = pxOf(".ot-moment-slot", "width");
+    const tail = pxOf(".ot-slab", "padding-right") + pxOf(".ot-slab-score", "margin-left");
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      const words = [
+        msg("overlay.moment.board", { n: 16 }),
+        msg("overlay.carrom.gameWon", { n: 9 }),
+        msg("overlay.moment.gameWon", { n: 9 }),
+        msg("overlay.carrom.reason.foul"),
+        msg("overlay.carrom.reason.due_coins"),
+        msg("overlay.moment.matchWon"),
+        msg("overlay.moment.draw"),
+      ];
+      for (const word of words) {
+        const shown = word.toUpperCase();
+        expect(barlowExtraBold.missing(shown), `${locale}: ${shown}`).toEqual([]);
+        const block = barlowExtraBold.width(shown, pxOf(".ot-slab-word", "font-size"), wordSpacing) + wordPad[1]! + wordPad[3]!;
+        const figure = barlowExtraBold.width("-12", pxOf(".ot-slab-score", "font-size"), scoreSpacing);
+        expect(slot - block - figure - tail, `${locale}: ${shown} leaves the name room`).toBeGreaterThanOrEqual(NAME_ROOM);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: locales x words").toBe(LOCALES.length * 7);
+  });
+});
+
+describe("the sheet's discipline: no !important, reduced motion last", () => {
+  it("declares no !important (the frozen rule outranks by specificity, not by force)", () => {
+    expect(OTHER_CSS_TEXT.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/!important/);
+  });
+
+  it("the reduced-motion rule is the LAST rule and stops every animation under the root; every animation the sheet declares is named in a keyframes block (counted)", () => {
+    const last = OTHER_RULES.at(-1)!;
+    expect(last.selector, "the frozen rule is last").toBe(".ot.ot-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly)");
+    expect(declaredValue(last, "animation")).toBe("none");
+    const keyframes = [...OTHER_CSS_TEXT.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]!);
+    const used = [...OTHER_CSS_TEXT.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/animation:\s*([\w-]+)\s/g)].map((m) => m[1]!).filter((n) => n !== "none");
+    expect(used.length, "anti-vacuity: the sheet animates").toBeGreaterThan(4);
+    for (const name of used) expect(keyframes, `animation ${name} has its keyframes`).toContain(name);
+  });
+});
