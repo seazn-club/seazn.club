@@ -11,10 +11,10 @@
 > - Prod syncs Stripe **after** deploy. The pass checkout gains a price-drift guard (A4).
 > - The pass-credit buckets carry no foreign key (C3).
 > - The clock-start predicate is one SQL function, run on every append (C2).
-> - Changes from review findings I1–I15 and minors m1–m13, each at its task. I1, I2, I9 and m13 apply the coordinator's recommendations and are marked **"owner ruling 12-06 pending confirmation"**.
+> - Changes from review findings I1–I15 and minors m1–m13, each at its task. I1, I2, I9 and m13 apply the coordinator's recommendations and are marked **"owner ruling 12-06 (confirmed)"**.
 
 > **Revision 4 (2026-12-06):** two coordinator amendments.
-> - The I1 grandfather rule is refined (still pending confirmation). An existing pass whose competition already has play starts its clock at deploy. One with no play waits for its first match, like a new pass. For both, the 90-day safety stop counts from deploy, not purchase (C2 §4b, test 10; census C9).
+> - The I1 grandfather rule is refined (still confirmed 12-06). An existing pass whose competition already has play starts its clock at deploy. One with no play waits for its first match, like a new pass. For both, the 90-day safety stop counts from deploy, not purchase (C2 §4b, test 10; census C9).
 > - Each minor m1–m13 was re-checked against the review's full text:
 >   - m2: no `event_pass` chess-rate row.
 >   - m5: the lock audit includes `start.ts:464`.
@@ -190,11 +190,11 @@
 | Q5 | Badge removal (`dashboard.branding`) is staff-granted per organisation, like `api.write`; no plan grants it. **Requirement:** the Seazn badge and watermark still appear everywhere they appear today. | E1b. |
 | Q6 | An organisation over the new limits gets a staff override, so its existing events are untouched. New limits apply to new competitions. | A0 → A1 Step 0 → deploy step 2, with audit rows. |
 | Opus | Accepted as written: A2, C2, C3, C5, D1, D4, D5, E2 and the final review. Review I15 moves D5's seat to D2, adds E1a, and adds an Opus review at the Batch C gate. A2 is split; Opus sits on A2a. | **Agents and seats**. |
-| C1 | **Owner ruling 12-06 pending confirmation.** TWO PRs: PR 1 has an expand-only V577 with dual-write; PR 2 is the contract (batch G), shipped after prod runs PR 1. | Global Constraints; batch G. |
-| I1 | **Owner ruling 12-06 pending confirmation (refined 12-06).** Grandfather every pass that exists at V577 and applies today. If its competition already has a qualifying play event, the clock starts at deploy. If it has no play yet, the clock stays NULL and starts at the first match, the same as a new pass. For these passes the 90-day safety stop counts from deploy, not purchase, so an old purchase date cannot end a pass at once. A pass that does not apply today (competition completed, archived, or ended more than 7 days ago; `V343`) stays ended. | C2 §4b backfill, test 10; A0 C9. |
-| I2 | **Owner ruling 12-06 pending confirmation.** A competition leaves the active count only while its pass is live OR it has a started, unfinished division. This closes defect #347's permanent free slot. | C2; C4. |
-| I9 | **Owner ruling 12-06 pending confirmation.** The 80% line shows the saving over the REMAINING unpaid places only, and no figure when the fee is locked. Copy covers `max === null`. | B4. |
-| m13 | **Owner ruling 12-06 pending confirmation.** No code. Staff email the Pro payers about 2% → 3% before deploy. | **Deploy** step 3. |
+| C1 | **Owner ruling 12-06 confirmed 12-06.** TWO PRs: PR 1 has an expand-only V577 with dual-write; PR 2 is the contract (batch G), shipped after prod runs PR 1. | Global Constraints; batch G. |
+| I1 | **Owner ruling 12-06 confirmed 12-06 (refined 12-06).** Grandfather every pass that exists at V577 and applies today. If its competition already has a qualifying play event, the clock starts at deploy. If it has no play yet, the clock stays NULL and starts at the first match, the same as a new pass. For these passes the 90-day safety stop counts from deploy, not purchase, so an old purchase date cannot end a pass at once. A pass that does not apply today (competition completed, archived, or ended more than 7 days ago; `V343`) stays ended. | C2 §4b backfill, test 10; A0 C9. |
+| I2 | **Owner ruling 12-06 confirmed 12-06.** A competition leaves the active count only while its pass is live OR it has a started, unfinished division. This closes defect #347's permanent free slot. | C2; C4. |
+| I9 | **Owner ruling 12-06 confirmed 12-06.** The 80% line shows the saving over the REMAINING unpaid places only, and no figure when the fee is locked. Copy covers `max === null`. | B4. |
+| m13 | **Owner ruling 12-06 confirmed 12-06.** No code. Staff email the Pro payers about 2% → 3% before deploy. | **Deploy** step 3. |
 
 ---
 
