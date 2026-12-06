@@ -21,6 +21,9 @@ import { BoxShell, type OtherHead, type OtherRow } from "./box-shell";
 import { carromHeadOf } from "./carrom/header";
 import { carromSlabOf } from "./carrom/moments";
 import { carromRowsOf } from "./carrom/rows";
+import { genericHeadOf } from "./generic/header";
+import { genericSlabOf } from "./generic/moments";
+import { genericRowsOf } from "./generic/rows";
 import { LOCKUP_BOX, SAFE_AREA, SPONSOR_SLOTS, airBandsOf } from "./geometry";
 import { OtherMatchTag } from "./match-tag";
 import { otherSceneCard } from "./scenes";
@@ -39,6 +42,7 @@ export interface OtherReader {
 /** THE table a new sport extends (H7 generic, H8 chess). */
 const READERS = {
   carrom: { rows: carromRowsOf, header: carromHeadOf, slab: carromSlabOf, outcomeMoments: ["matchWon", "matchDrawn"] },
+  generic: { rows: genericRowsOf, header: genericHeadOf, slab: genericSlabOf, outcomeMoments: ["matchWon", "matchDrawn"] },
 } as const satisfies Record<string, OtherReader>;
 
 export type OtherSport = keyof typeof READERS;
@@ -103,3 +107,4 @@ export function otherDesign(sport: OtherSport): SportDesign {
 
 /** One design per sport as a NAMED CONSTANT: `designs/index.ts` spells each table row `<sport>: CONSTANT,` (the smoke suite reads the row as text), never a call. */
 export const OTHER_CARROM: SportDesign = otherDesign("carrom");
+export const OTHER_GENERIC: SportDesign = otherDesign("generic");

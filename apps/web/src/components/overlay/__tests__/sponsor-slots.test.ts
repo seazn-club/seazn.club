@@ -28,8 +28,8 @@ const CLOCK_GOAL_DESIGNS = (["football", "hockey", "icehockey"] as const).map(cl
 /** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
  *  the template registry onto the designs) — and the clock-and-goal and set designs. */
 const SET_DESIGNS = (["tennis", "badminton", "tabletennis", "volleyball"] as const).map(setDesign);
-/** Group 3 H6: the "other" designs (carrom; H7 generic, H8 chess add theirs), swept from their own factory (the factory memoises, so the table holds the SAME objects). */
-const OTHER_DESIGNS = (["carrom"] as const).map(otherDesign);
+/** Group 3 H6-H7: the "other" designs (carrom, generic; H8 chess adds its), swept from their own factory (the factory memoises, so the table holds the SAME objects). */
+const OTHER_DESIGNS = (["carrom", "generic"] as const).map(otherDesign);
 /** The designs whose lockup hangs under their own bug or box, inside the band the design reserves: the only ones that opt into the inside rule. */
 const UNDER_BAND_DESIGNS = [...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS, ...OTHER_DESIGNS];
 const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN, ...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS, ...OTHER_DESIGNS])];

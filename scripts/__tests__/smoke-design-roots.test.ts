@@ -29,6 +29,16 @@ describe("smoke design roots: the negative half compares by markup", () => {
     expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN, DESIGN_ROOT_MARKUP.OTHER_CARROM].sort());
   });
 
+  it("generic's row reads to the SAME root as carrom's (one design, one factory, two constants), distinct from the other four (group 3 H7)", () => {
+    const want = designRootFromSource(INDEX, "generic");
+    expect(want.constant).toBe("OTHER_GENERIC");
+    expect(want.markup).toBe(DESIGN_ROOT_MARKUP.OTHER_GENERIC);
+    expect(want.markup, "the two other-design constants share one root string").toBe(DESIGN_ROOT_MARKUP.OTHER_CARROM);
+    const others = otherRootMarkups(want.markup).map((o) => o.markup);
+    expect(others.sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.SET_TENNIS, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN].sort());
+    expect(others, "its own root is not among them").not.toContain(want.markup);
+  });
+
   it("carrom's row reads to the other design's root, which is none of the four before it (group 3 H6)", () => {
     const want = designRootFromSource(INDEX, "carrom");
     expect(want.constant).toBe("OTHER_CARROM");

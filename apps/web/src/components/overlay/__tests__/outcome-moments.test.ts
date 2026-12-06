@@ -31,6 +31,7 @@ interface Row {
 }
 const NONE: Cell = [];
 const WON: Cell = ["matchWon"];
+const DRAWN: Cell = ["matchDrawn"];
 
 /** The configs under which the ENGINE's own declaration says a match of this sport can end level (`supportsDraws` on a table stage):
  *  the module's default config, each variant it ships, and the default with ONE string-enum field of its config schema set to each
@@ -55,16 +56,16 @@ export function drawingCfgsOf(sportKey: string): Record<string, unknown>[] {
 /** Sports whose walk never draws but whose engine can (so the `null` is "not measured", and a REAL row below measures it). */
 const UNMEASURED_BY_WALK: readonly string[] = ["carrom"];
 
-/** What the unmodified staging produced (4abc73bfd9), committed, moved by each group 3 switch. The clock-and-goal, set and (H6) other designs list `matchWon`
- *  (groups C14); cricket and the legacy bug list none. The `draw` column is the engine WALK's reach: a sport whose walk draws is read by its own rows
- *  (carrom's, by play, in the I3 describe below). */
+/** What the unmodified staging produced (4abc73bfd9), committed, moved by each group 3 switch. The clock-and-goal, set and (H6, H7) other designs list `matchWon`
+ *  (groups C14), and the other designs also `matchDrawn`; cricket and the legacy bug list none. The `draw` column is the engine WALK's reach: a sport whose walk
+ *  draws is read there (generic's, DRAWN), one whose walk is silent by its own rows (carrom's, by play, in the I3 describe below). */
 export const TODAY: Readonly<Record<string, Row>> = {
   badminton: { win: WON, atMount: NONE, draw: null, voided: NONE },
   boardgame: { win: NONE, atMount: NONE, draw: NONE, voided: NONE },
   carrom: { win: WON, atMount: NONE, draw: null, voided: NONE },
   cricket: { win: NONE, atMount: NONE, draw: NONE, voided: NONE },
   football: { win: WON, atMount: NONE, draw: NONE, voided: NONE },
-  generic: { win: NONE, atMount: NONE, draw: NONE, voided: NONE },
+  generic: { win: WON, atMount: NONE, draw: DRAWN, voided: NONE },
   hockey: { win: WON, atMount: NONE, draw: NONE, voided: NONE },
   icehockey: { win: WON, atMount: NONE, draw: NONE, voided: NONE },
   tabletennis: { win: WON, atMount: NONE, draw: null, voided: NONE },
@@ -253,9 +254,9 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
     expect(cells).toBeGreaterThan(SPORTS.length * 2 - 1);
   });
 
-  it("only the group 3 designs switched so far list a draw (H6: carrom; H7 and H8 add theirs): every other registered design and the legacy bug list none", () => {
+  it("only the group 3 designs switched so far list a draw (H6: carrom, H7: generic; H8 adds chess's): every other registered design and the legacy bug list none", () => {
     // The sports whose design lists DRAW, named: a design listing it without drawing the slab (H6-H8) is the inert seam this row guards.
-    const LISTING_DRAW = ["carrom"];
+    const LISTING_DRAW = ["carrom", "generic"];
     const listing: string[] = [];
     let checked = 0;
     for (const sportKey of SPORTS) {
@@ -267,9 +268,10 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
     expect(LEGACY_BUG_DESIGN.outcomeMoments).toEqual([]);
   });
 
-  it("chess and generic map to the legacy bug until H7-H8: the OUTCOME PRODUCERS stage none on them — win 0, draw 0 (H5's rule slabs are counted below)", () => {
-    // Named and counted, never skipped (review-3 I3): H5 and each switch step moves these.
-    const RECORDED = ["boardgame", "generic"] as const;
+  it("chess maps to the legacy bug until H8: the OUTCOME PRODUCERS stage none on it — win 0, draw 0 (H5's rule slabs are counted below)", () => {
+    // Named and counted, never skipped (review-3 I3): H5 and each switch step moves these (H6 took carrom off this list, H7 generic).
+    const RECORDED = ["boardgame"] as const;
+    expect(RECORDED.length, "anti-vacuity: a sport is still on the legacy bug").toBeGreaterThan(0);
     for (const sportKey of RECORDED) {
       expect(designFor(sportKey), `${sportKey} is still on the legacy bug`).toBe(LEGACY_BUG_DESIGN);
       const win = decidedLedger(sportKey, "win")!;
@@ -283,7 +285,7 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
 // ── H5: the INTERIM end-moment counts, by name (review-3 I3) ───────────────────────────────────────────────────────────────────
 // Group 3 still maps to the legacy bug, whose `outcomeMoments` is `[]` (groups C14), so MATCH WON and DRAW never stage for it and only H5's
 // own rules stage an end: a chess result is its method slab (a win) or the DRAW slab (a draw); carrom's deciding board or adjustment and
-// generic's `generic.result` card raise nothing. H6 and H7 move carrom and generic to exactly 1; H8 leaves chess at 1 (pinned); the interim
+// generic's `generic.result` card raise nothing. H6 and H7 moved carrom and generic to exactly 1; H8 leaves chess at 1 (pinned); the interim
 // never ships on its own (one PR). The end moments are the staged moments of an END kind, plus the chess `result` slab, plus anything the
 // DECIDING event itself raised (its ROOT seq is the moment's `seq` for every rule here, R56).
 describe("H5: the interim end-moment counts, by name (legacy bug, group 3 sports, counted)", () => {
@@ -320,20 +322,19 @@ describe("H5: the interim end-moment counts, by name (legacy bug, group 3 sports
     void AWAY;
   });
 
-  it("a generic win stages NOTHING (0) until H7: the deciding event raises no slab, and a generic draw the same where the walk reaches one", () => {
-    let checked = 0;
-    for (const sportKey of ["generic"] as const) {
-      const win = decidedLedger(sportKey, "win")!;
-      expect(win, `premise: ${sportKey}'s walk decides a win`).not.toBeNull();
-      expect(endsOf(sportKey, wireOf(win.rig), win.deciding.seq - 1, win.deciding.seq), `${sportKey}: win`).toEqual([]);
-      checked++;
-      const draw = decidedLedger(sportKey, "draw");
-      if (draw !== null) {
-        expect(endsOf(sportKey, wireOf(draw.rig), draw.deciding.seq - 1, draw.deciding.seq), `${sportKey}: draw`).toEqual([]);
-        checked++;
-      }
-    }
-    expect(checked, "anti-vacuity: the sport's win was staged").toBeGreaterThanOrEqual(1);
+  // H7 (the generic switch): the generic design lists both producers, so a decided generic ledger stages EXACTLY ONE end moment - MATCH WON for a win, DRAW for a draw
+  // (a `score` card level under `allowDraws`). The `generic.result` card itself raises no rule slab of its own.
+  it("a generic win stages exactly ONE end moment (MATCH WON) and a generic draw exactly ONE (DRAW), on the generic design", () => {
+    const win = decidedLedger("generic", "win")!;
+    expect(win, "premise: the walk decides a generic win").not.toBeNull();
+    const wins = endsOf("generic", wireOf(win.rig), win.deciding.seq - 1, win.deciding.seq);
+    expect(wins.map((m) => m.kind), "a win: exactly one end moment, MATCH WON").toEqual(["matchWon"]);
+    expect(momentIdOf(wins[0]!), "its id is the deciding seq plus the engine's winner").toBe(`${win.deciding.seq}:matchWon:${win.outcome.winner}`);
+    const draw = decidedLedger("generic", "draw");
+    expect(draw, "premise: the walk reaches a generic draw (a score card level, draws allowed)").not.toBeNull();
+    const draws = endsOf("generic", wireOf(draw!.rig), draw!.deciding.seq - 1, draw!.deciding.seq);
+    expect(draws.map((m) => m.kind), "a draw: exactly one end moment, DRAW").toEqual(["matchDrawn"]);
+    expect(momentIdOf(draws[0]!), "its id is the deciding seq").toBe(`${draw!.deciding.seq}:matchDrawn`);
   });
 
   // H6 (the carrom switch): the carrom design lists both producers, so a decided carrom ledger stages EXACTLY ONE end moment - MATCH WON for a win. The deciding

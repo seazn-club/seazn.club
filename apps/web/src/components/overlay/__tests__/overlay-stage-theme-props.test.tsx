@@ -23,7 +23,7 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../designs/set/set-design";
-import { OTHER_CARROM } from "../designs/other/other-design";
+import { OTHER_CARROM, OTHER_GENERIC } from "../designs/other/other-design";
 import type { SportDesign } from "../designs/types";
 import { declaresToss } from "@/lib/overlay-openers";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
@@ -132,7 +132,7 @@ describe("OverlayStage threads its dictionary to the theme (`msg`)", () => {
     // A sport WITH a toss (review d, PR #974): its toss line is the only line here a dictionary writes. The match card read
     // here is the legacy card's (`ovl-slate-*`, drawn by the legacy bug and, as an interim until H11, by the other design); since T6b's switch cricket draws its
     // own scene card, so the sport is the first the engine declares a toss for among those - derived, never typed.
-    const TOSS_SPORT = Object.keys(DESIGN_BY_SPORT).find((k) => [LEGACY_BUG_DESIGN, OTHER_CARROM].includes(designFor(k)) && declaresToss(k));
+    const TOSS_SPORT = Object.keys(DESIGN_BY_SPORT).find((k) => [LEGACY_BUG_DESIGN, OTHER_CARROM, OTHER_GENERIC].includes(designFor(k)) && declaresToss(k));
     expect(TOSS_SPORT, "PREMISE: a sport on the legacy match card declares a toss").toBeDefined();
     const html = renderToStaticMarkup(<OverlayStage {...props({ dict: partial, sportKey: TOSS_SPORT! })} />);
     expect(headlineOf(html), "the theme reads props.dict").toBe("ZZTOP Milton Keynes Rovers Northbridge Athletic");
@@ -171,6 +171,7 @@ describe("OverlayStage mounts scorebug + match card when scheduled", () => {
     [LEGACY_BUG_DESIGN, { scorebug: '<div class="ovl-bug"', card: 'data-testid="ovl-slate-card"' }],
     // Group 3 H6: the other design's box (`ot-box`); its match card is the legacy `OverlayMatchCard` as an interim until H11 (`designs/other/scenes.tsx`).
     [OTHER_CARROM, { scorebug: 'data-testid="ot-box"', card: 'data-testid="ovl-slate-card"' }],
+    [OTHER_GENERIC, { scorebug: 'data-testid="ot-box"', card: 'data-testid="ovl-slate-card"' }],
     [CRICKET_DESIGN, { scorebug: 'data-testid="cricket-strip"', card: 'data-testid="cricket-scene-card"' }],
     // Groups 1-2 G4b / G6: the clock-and-goal design's bug, and its own match card (the signed scene cards, `gs-scene-card`).
     [CLOCK_GOAL_FOOTBALL, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
@@ -244,15 +245,17 @@ describe("the bug ignores slate copy while LIVE (no match card)", () => {
       return html.slice(at);
     };
     const bugSports = Object.keys(DESIGN_BY_SPORT).filter((k) => designFor(k) === LEGACY_BUG_DESIGN);
+    expect(bugSports.length, "anti-vacuity: a sport still draws the legacy bug").toBeGreaterThan(0);
     const [first, ...rest] = bugSports;
     const reference = subtree(renderToStaticMarkup(<OverlayStage {...props({ sportKey: first!, initial: LIVE })} />));
-    let checked = 0;
+    // Every sport read counts: the first draws the reference (its bug is drawn, `subtree` asserts it), each other is held against it. Group 3's H6-H7 took carrom
+    // and generic off the bug, so ONE sport (boardgame) is left until H8 deletes the bug and this row: the pairwise half is empty today and the row still reads that sport.
+    let compared = 0;
     for (const sportKey of rest) {
       expect(subtree(renderToStaticMarkup(<OverlayStage {...props({ sportKey, initial: LIVE })} />)), `${sportKey} vs ${first}`).toBe(reference);
-      checked++;
+      compared++;
     }
-    console.log(`legacy-bug sports compared: ${checked} against ${first}`);
-    expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    expect(checked).toBe(bugSports.length - 1);
+    console.log(`legacy-bug sports read: ${1 + compared} (${compared} compared against ${first})`);
+    expect(1 + compared, "every sport on the bug was read").toBe(bugSports.length);
   });
 });

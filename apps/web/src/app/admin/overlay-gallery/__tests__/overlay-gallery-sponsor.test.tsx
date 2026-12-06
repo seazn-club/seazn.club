@@ -12,7 +12,7 @@ import { LEGACY_BUG_DESIGN, designFor } from "@/components/overlay/designs";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "@/components/overlay/designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "@/components/overlay/designs/set/set-design";
-import { OTHER_CARROM } from "@/components/overlay/designs/other/other-design";
+import { OTHER_CARROM, OTHER_GENERIC } from "@/components/overlay/designs/other/other-design";
 import type { SportDesign } from "@/components/overlay/designs/types";
 import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
 import { builtinModules } from "@seazn/engine/sports";
@@ -68,6 +68,7 @@ const PLACEMENT = new Map<SportDesign, (slot: SponsorStyle, box: CanvasBox) => s
   [SET_VOLLEYBALL, (_slot, box) => slotStyle(box)],
   // Group 3 H6: the other design draws T4's shared card in its declared slot (`.ot-bslot`), the legacy bug's way. H7 and H8 add their constants.
   [OTHER_CARROM, (_slot, box) => slotStyle(box)],
+  [OTHER_GENERIC, (_slot, box) => slotStyle(box)],
 ]);
 
 async function renderGallery(keep: (c: GalleryCell) => boolean) {
