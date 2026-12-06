@@ -262,12 +262,13 @@ const PRO_CARD_BODY = across("ui", "upgrade.proCard.body");
 const BILLING_PAGE = readFileSync("src/app/o/[orgSlug]/settings/billing/page.tsx", "utf8");
 // F2 (plan-limits): the five FIGURE rows (competitions, divisions, entrants, dashboards) moved their keys out of the page into
 // `lib/billing-plan-rows.ts`, which builds each from `plan_entitlements`; the page renders whatever it returns. So the row set is
-// the keys either file names (the Pro entrants row has a second shape, `.f2.formatMax`, for a NULL cap).
+// the keys either file names (a row has a second shape for the other state of one cell: `.formatMax` for a NULL entrants cap, `.capped` for a
+// capped competitions row).
 const BILLING_ROWS = readFileSync("src/lib/billing-plan-rows.ts", "utf8");
 const PANEL_KEYS: string[] = [
   ...new Set(
     [BILLING_PAGE, BILLING_ROWS].flatMap((src) =>
-      [...src.matchAll(/"(billing\.(?:community|pro)\.f\d+(?:\.formatMax)?)"/g)].map((m) => m[1]!),
+      [...src.matchAll(/"(billing\.(?:community|pro)\.f\d+(?:\.(?:formatMax|capped))?)"/g)].map((m) => m[1]!),
     ),
   ),
 ].sort();
@@ -1069,9 +1070,11 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // was renamed `capsFormatMax` (same count).
     // 344 -> 360: F1 fix round 1 added the match-length unit words, `pricing.streams.matchHours.one/other` and
     // `pricing.streams.matchMinutes.one/other` (4 keys x 4 locales), the plural forms of "3 hours" the pages used to type.
+    // 364 -> 372: F2-2 added `billing.community.f2.formatMax` and `billing.pro.f1.capped` (2 keys x 4 locales): the variants that keep one
+    // figure when the other cell is in a different state.
     // 360 -> 364: F2 added `billing.pro.f2.formatMax`, the billing panel's wording for a NULL Pro entrants cell (1 key x 4 locales). The
     // five existing figure rows (`billing.community.f1/f2/f3`, `billing.pro.f1/f2`) kept their pins and changed their TEXT to placeholders.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(364);
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(372);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -2037,6 +2040,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       "billing.community.f2": "two caps — {divisions} and {entrants}, filled from divisions.per_competition.max AND entrants.per_division.max, both pinned as whole tokens by the same test",
       "billing.community.f3": "a cap — a {dashboards} placeholder filled from dashboard.public.max, pinned as a whole token by the same test",
       "billing.pro.f2": "a cap — an {entrants} placeholder filled from entrants.per_division.max, pinned as a whole token by pricing-cards.test.ts 'billing.pro.f2 carries the live pro entrant cap'",
+      "billing.pro.f1.capped": "TWO caps — {competitions} and {divisions}, filled from competitions.max_active AND divisions.per_competition.max; built only when competitions is capped or unreadable (never 'unlimited'), pinned by pricing-cards.test.ts 'billing.pro.f1 says unlimited only for the unlimited row' and billing-plan-rows.test.ts",
       "billing.pro.f3": "a rate — a {fee} placeholder filled from registration.fee_bps, pinned by pricing-cards.test.ts, plus the inverse that it must not quote the other plan's rate",
     };
     /**
@@ -2064,12 +2068,16 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     const mixed: Record<string, string> = {
       "billing.pro.f1": "TWO rows, one of each shape: competitions.max_active is null on pro (the WORD) and divisions.per_competition.max is 20 since V393 (the NUMBER). Pinned by pricing-cards.test.ts 'billing.pro.f1 says unlimited for the unlimited row and quotes the cap for the capped one', which also forbids any digit that is not the live division cap — so a second figure cannot ride in beside it.",
     };
-    /** …and a FOURTH shape (F2): the entrants row for a NULL cap — a sentence with no figure that is also not "unlimited". */
+    /** …and a FOURTH shape (F2): the entrants row for a NULL cap — a sentence with no figure that is also not "unlimited". A FIFTH
+     *  (`formatMaxWithFigure`, F2-2) is the same sentence beside a figure that is still readable. */
+    const formatMaxWithFigure: Record<string, string> = {
+      "billing.community.f2.formatMax": "Community's divisions cap plus the format's maximum for a NULL entrants cell (F2-2): the divisions figure is a {divisions} placeholder, the entrants half quotes no number and never says unlimited. Built only for a stored NULL by lib/billing-plan-rows.ts; pinned by billing-plan-rows.test.ts",
+    };
     const formatMax: Record<string, string> = {
       "billing.pro.f2.formatMax": "Pro's entrants cap is NULL (V577), so no plan cap exists and each format's own maximum applies. Pinned by pricing-cards.test.ts 'billing.pro.f2 carries the live pro entrant cap, or the format's maximum'; built only for a stored NULL by lib/billing-plan-rows.ts",
     };
     const unclassified = PANEL_KEYS.filter(
-      (k) => !declared.has(k) && !(k in numeric) && !(k in unlimited) && !(k in mixed) && !(k in formatMax),
+      (k) => !declared.has(k) && !(k in numeric) && !(k in unlimited) && !(k in mixed) && !(k in formatMax) && !(k in formatMaxWithFigure),
     );
     expect(unclassified, "panel rows in neither PANEL_CLAIMS nor the numeric list").toEqual([]);
     // …and the inverse: a declared row the page no longer renders is a rule
@@ -2165,16 +2173,31 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       }
     }
 
+    // The FORMAT-MAXIMUM row beside a figure (F2-2): names the format, quotes the figure it still has, never says unlimited.
+    for (const [key, why] of Object.entries(formatMaxWithFigure)) {
+      expect(PANEL_KEYS, `${key} is classified but not rendered`).toContain(key);
+      expect(why.length, `${key} has no reason`).toBeGreaterThan(20);
+      for (const locale of DICTIONARY_LOCALES) {
+        const value = load(locale, "ui")[key];
+        expect(value, `${locale} ${key}: exempted as format-maximum-with-figure but absent`).toBeTruthy();
+        expect(FORMAT_WORD[locale].test(value!), `${locale} ${key}: never names the format`).toBe(true);
+        expect(FIGURE.test(value!), `${locale} ${key}: quotes no figure — the divisions half is unstated`).toBe(true);
+        expect(UNLIMITED_WORD[locale].test(value!), `${locale} ${key}: says unlimited — the format's maximum still binds`).toBe(false);
+      }
+    }
+
     // All three sets FROZEN by content, so growing any of them is a deliberate
     // edit rather than a quiet one — the laundering route the reviewer measured.
     expect(
-      [...Object.keys(numeric), ...Object.keys(unlimited), ...Object.keys(mixed), ...Object.keys(formatMax)].sort(),
+      [...Object.keys(numeric), ...Object.keys(unlimited), ...Object.keys(mixed), ...Object.keys(formatMax), ...Object.keys(formatMaxWithFigure)].sort(),
       "the exemption sets are frozen — adding a row must be deliberate",
     ).toEqual([
       "billing.community.f1",
       "billing.community.f2",
+      "billing.community.f2.formatMax",
       "billing.community.f3",
       "billing.pro.f1",
+      "billing.pro.f1.capped",
       "billing.pro.f2",
       "billing.pro.f2.formatMax",
       "billing.pro.f3",
@@ -2352,17 +2375,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
   // the approved-copy gate for the values that make a pinned claim. A tip whose
   // claim is NOT pinned can still drift in translation; that is the gap, and it
   // is the same one every unpinned dictionary value has.
-  const TIP_MIRROR_EXCEPTIONS: Record<string, string> = {
-    // PRE-EXISTING, and NOT this task's to fix: both sides are stale against
-    // `plan_entitlements.schedule.checkpoints.max` (community 2 since V319, pro
-    // 5, pro_plus unlimited). `tips.ts` says "One save point is free, Pro
-    // includes five, Pro Plus is unlimited" — wrong about Community. The
-    // dictionary says "One save point is free; more need Pro" — wrong about
-    // Community AND silent about Pro Plus. Fixing it is a four-locale copy
-    // change in a different claim family; listing it keeps it visible.
-    "tips.schedule.save-points.body":
-      "#303 — both sides stale vs schedule.checkpoints.max (community 2 since V319, pro 5, pro_plus unlimited). tips.ts says 'One save point is free' (V290's 1, not V319's 2); the dictionary says 'more need Pro' and is silent on Pro Plus. A four-locale copy change in a different claim family, tracked with this wave's other out-of-scope copy defects.",
-  };
+  // EMPTY since F2 (plan-limits): the one entry, `tips.schedule.save-points.body`, was stale on both sides against
+  // `schedule.checkpoints.max`; F2 re-wrote both to the same sentence and `feature-copy.test.ts` now pins the caps it quotes to the live
+  // rows in all four locales, so the mirror covers it like every other tip. A new exception needs a reason and a test that retires it.
+  const TIP_MIRROR_EXCEPTIONS: Record<string, string> = {};
 
   it("keeps config/tips.ts and the en dictionary identical — a tips.ts-only fix is cosmetic", () => {
     const en = load("en", "ui");

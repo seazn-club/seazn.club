@@ -41,11 +41,6 @@ export const TIPS = {
     body: "League plays everyone once and ranks by points. Knockout eliminates losers. Groups + knockout qualifies the top of each group. Swiss pairs equals with equals — good for big fields on short time.",
     helpSlug: "formats/overview",
   },
-  "billing.downgrade-freeze": {
-    title: "What downgrading freezes",
-    body: "Nothing is deleted. Anything over the Community limits becomes read-only until you upgrade again or archive something. Your logo and your card entry fees keep working — only the platform fee goes back to {fee}% — while Pro extras like your brand colour, branded exports and API keys switch off.",
-    helpSlug: "billing/downgrade",
-  },
   "billing.groups": {
     title: "One subscription, several organisations",
     body: "A subscription can pay for more than one organisation. They share one card and one invoice, but each keeps its own limits, its own Stripe connection and its own payouts.",

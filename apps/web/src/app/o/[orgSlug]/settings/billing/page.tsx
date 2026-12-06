@@ -239,8 +239,9 @@ export default async function BillingPage({
       : null;
   // …and the same section's figure rows (competitions, divisions, entrants, dashboards) read the rows the resolver enforces too, never a
   // number typed into the dictionary. A row that cannot be built from them is dropped (lib/billing-plan-rows.ts), and a failed read
-  // leaves the matrix empty so the grid still renders without them.
-  const upgradeMatrix = upgradeFees ? await loadPricingMatrix().catch((): MatrixData => ({})) : null;
+  // draws no figure rows at all (null, not an empty matrix: an empty matrix would read as one data fault per cell) while the grid
+  // still renders.
+  const upgradeMatrix: MatrixData | null = upgradeFees ? await loadPricingMatrix().catch(() => null) : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
   const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
 

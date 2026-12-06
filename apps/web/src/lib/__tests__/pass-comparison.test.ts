@@ -54,21 +54,22 @@ describe("compareCell", () => {
     expect(LOCALE_TEXT.length, "anti-vacuity: four locales").toBe(4);
   });
 
-  it("reads a missing numeric row as unlimited, not as nothing", () => {
-    // `getLimit` reads a null int_value (and, for this renderer, an absent row)
-    // as "no ceiling configured". Rendering a blank would tell a buyer the plan
-    // offers least in a row where it offers most. Enterprise is where the
-    // unlimited caps live after V393; no cell this table renders is unlimited
-    // any more, which is why the branch is pinned here rather than from the DB.
-    expect(compareCell("number", undefined)).toEqual({ type: "unlimited" });
+  it("reads a stored NULL numeric cap as unlimited, and a MISSING row as a dash (never as a promise)", () => {
+    // `getLimit` reads a null int_value as "no ceiling configured": a stored NULL is Pro's unlimited divisions, and rendering a blank
+    // there would tell a buyer the plan offers least in a row where it offers most. A MISSING row is the other state (F2-2, one meaning
+    // per state): the table did not load it, which is a data fault, so it reads as a dash instead of quietly passing as "Unlimited".
     expect(compareCell("number", { bool: null, int: null })).toEqual({ type: "unlimited" });
+    expect(compareCell("number", undefined)).toEqual({ type: "missing" });
+    expect(compareCell("number", { bool: null, int: 25 })).toEqual({ type: "value", text: "25" });
   });
 
-  it("reads a NULL or missing ENTRANTS cell as the format's maximum, never as Unlimited (V577: Pro and the pass hold NULL)", () => {
+  it("reads a NULL ENTRANTS cell as the format's maximum, never as Unlimited, and a MISSING row as a dash (V577: Pro and the pass hold NULL)", () => {
     // The entrants cap NULL means "no plan cap, the format's own ceiling applies" (a 32-team bracket is 32 whatever the plan). It is not
     // "unlimited": the same NULL on the divisions row is. F1's pricing matrix says "Format maximum"; the upgrade page must say it too.
     expect(compareCell("entrants", { bool: null, int: null })).toEqual({ type: "formatMax" });
-    expect(compareCell("entrants", undefined)).toEqual({ type: "formatMax" });
+    // A MISSING row is a data fault, not "no cap": it reads as a dash (F2-2), so the two states never share a word.
+    expect(compareCell("entrants", undefined)).toEqual({ type: "missing" });
+    expect(compareCell("entrants", undefined)).not.toEqual(compareCell("entrants", { bool: null, int: null }));
     // The positive pair: a finite entrants cap is still its number, and every other numeric row still says unlimited for NULL.
     expect(compareCell("entrants", { bool: null, int: 32 })).toEqual({ type: "value", text: "32" });
     expect(compareCell("number", { bool: null, int: null })).toEqual({ type: "unlimited" });

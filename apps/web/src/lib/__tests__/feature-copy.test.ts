@@ -8,6 +8,11 @@ import {
 } from "@/lib/feature-copy";
 import { freeClaimFaults, type PaywallReason } from "@/lib/copy-truth";
 import { sql } from "@/lib/db";
+import { TIPS } from "@/config/tips";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 
 /**
  * The vocabulary a price claim has to reach for. The ruling on the
@@ -422,6 +427,35 @@ describe.skipIf(!process.env.DATABASE_URL)("every paywall reason names the plan 
     expect(caps, "premise: plan_entitlements holds schedule.checkpoints.max").toBeDefined();
     expect(Number(quoted![1])).toBe(caps!.community!.int);
     expect(Number(quoted![2])).toBe(caps!.pro!.int);
+  });
+
+  // F2 (plan-limits): the Save points tip (`tips.schedule.save-points.body`, History panel) types the same two caps in four languages.
+  // It had no pin at all, and its exemption claimed both sides were stale. Each locale's sentence is read for the caps it quotes and
+  // each is compared with the live rows; the sentences are not placeholders because the tip renders in a client panel with no catalogue.
+  it("tips.schedule.save-points.body quotes the save-point caps plan_entitlements holds, in every locale", async () => {
+    const caps = (await rows())["schedule.checkpoints.max"];
+    expect(caps, "premise: plan_entitlements holds schedule.checkpoints.max").toBeDefined();
+    expect(caps!.community!.int, "premise: community's cap is finite").toBeTypeOf("number");
+    expect(caps!.pro!.int, "premise: pro's cap is finite").toBeTypeOf("number");
+    const SENTENCE: Record<string, RegExp> = {
+      en: /Community keeps (\d+) save points per division and Pro keeps (\d+)\./,
+      es: /Community conserva (\d+) puntos de guardado por división y Pro conserva (\d+)\./,
+      fr: /Community conserve (\d+) points de sauvegarde par division et Pro en conserve (\d+)\./,
+      nl: /Community houdt (\d+) opslagpunten per divisie en Pro houdt er (\d+)\./,
+    };
+    const DICTS: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as never;
+    let checked = 0;
+    for (const [locale, pattern] of Object.entries(SENTENCE)) {
+      const body = DICTS[locale]!["tips.schedule.save-points.body"];
+      const quoted = pattern.exec(body ?? "");
+      expect(quoted, `${locale}: the tip quotes both caps in its sentence`).not.toBeNull();
+      expect(Number(quoted![1]), `${locale}: Community's cap`).toBe(caps!.community!.int);
+      expect(Number(quoted![2]), `${locale}: Pro's cap`).toBe(caps!.pro!.int);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+    // The mirror the tip's TypeScript registry must keep (config/tips.ts is what a tip-less render falls back to).
+    expect(TIPS["schedule.save-points"].body).toBe(enUi["tips.schedule.save-points.body"]);
   });
 
   it("reds in BOTH directions, and on an empty input", async () => {

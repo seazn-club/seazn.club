@@ -36,9 +36,11 @@ export interface PassRungOption {
   key: PassKey;
   /** Price in the display currency's minor units. */
   amountMinor: number;
-  /** null = unlimited — `plan_entitlements`' own convention for "no ceiling". */
-  entrants: number | null;
-  divisions: number | null;
+  /** Three states, three readings (F2-2). A number is the cap. `null` is a STORED no-cap, and it does not mean the same on both rows:
+   *  for entrants the format's own maximum applies ("Format maximum"), for divisions it is genuinely unlimited. `undefined` is no
+   *  row at all, a data fault, and prints as a dash — never as either of the other two. */
+  entrants: number | null | undefined;
+  divisions: number | null | undefined;
   /** AI credits granted on purchase. PER RUNG since entitlements v18 W2 T5
    *  (design R9): M grants 25, L grants 50. It was flat, and while it was, this
    *  card advertised M's 25 beside L's price — the number a buyer reads on the
@@ -60,7 +62,7 @@ export interface SellablePassRungOption extends PassRungOption {
  *  `PassKey`. A rung that is off sale is never quoted here, so asking a caller
  *  for its caps would be asking it to read a matrix row it must not print. */
 export type PassRungCaps = Readonly<
-  Record<SellablePassKey, { entrants: number | null; divisions: number | null }>
+  Record<SellablePassKey, { entrants: number | null | undefined; divisions: number | null | undefined }>
 >;
 
 /**

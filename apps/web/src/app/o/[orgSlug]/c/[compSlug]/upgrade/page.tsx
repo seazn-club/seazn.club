@@ -108,13 +108,17 @@ import { groupAlreadyRedeemed, withinCreditWindow } from "@/server/usecases/pass
 /** `plan_key → feature_key → cell` for the plans a given state compares. */
 type Matrix = Map<string, Map<string, NonNullable<MatrixCell>>>;
 
+/** Read beside the comparison rows: not a table row, but the one cell "no limit on how many competitions" is true of (see `ProNext`). */
+const PRO_COMPETITIONS_FEATURE = "competitions.max_active";
+const MATRIX_FEATURES: string[] = [...PASS_COMPARE_FEATURES, PRO_COMPETITIONS_FEATURE];
+
 async function readMatrix(planKeys: string[]): Promise<Matrix> {
   const rows = await sql<
     { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[]
   >`
     select plan_key, feature_key, bool_value, int_value
     from plan_entitlements
-    where plan_key in ${sql(planKeys)} and feature_key in ${sql(PASS_COMPARE_FEATURES)}`;
+    where plan_key in ${sql(planKeys)} and feature_key in ${sql(MATRIX_FEATURES)}`;
   const matrix: Matrix = new Map(planKeys.map((k) => [k, new Map()]));
   for (const r of rows)
     matrix.get(r.plan_key)?.set(r.feature_key, { bool: r.bool_value, int: r.int_value });
@@ -374,9 +378,11 @@ export default async function CompetitionUpgradePage({
   // page cannot quote different limits for the same rung. Only ever rendered in
   // the `offer` state — a paid org's `columns` has no pass rows at all, and the
   // ticket it gets is the held stub or nothing.
+  // `.int` is read WITHOUT `?? null`: a stored NULL (no cap) and a missing row are different facts (F2-2) and the ladder prints them
+  // differently, so collapsing the second into the first would turn a data fault into "Format maximum" / "Unlimited divisions".
   const rungCaps = (planKey: PassKey) => ({
-    entrants: matrix.get(planKey)?.get("entrants.per_division.max")?.int ?? null,
-    divisions: matrix.get(planKey)?.get("divisions.per_competition.max")?.int ?? null,
+    entrants: matrix.get(planKey)?.get("entrants.per_division.max")?.int,
+    divisions: matrix.get(planKey)?.get("divisions.per_competition.max")?.int,
   });
   // The tip beside the buy link says what the pass's card rate is against Community's. Both come out of the same `matrix` the table
   // below prints, and a rate that cannot be read as one (absent, NULL, out of band) drops the tip — a footnote — rather than print
@@ -551,6 +557,7 @@ export default async function CompetitionUpgradePage({
           orgName={page.org.name}
           creditEligible={creditEligible}
           trialAvailable={trialAvailable}
+          proCompetitionsUnlimited={matrix.get("pro")?.get(PRO_COMPETITIONS_FEATURE)?.int === null}
         />
       )}
 
@@ -1036,6 +1043,13 @@ function Cell({ dict, cell }: { dict: Dict; cell: CompareCell }) {
   if (cell.type === "value") return <>{cell.text}</>;
   if (cell.type === "unlimited") return <>{t(dict, "upgrade.compare.unlimited")}</>;
   if (cell.type === "formatMax") return <>{t(dict, "upgrade.compare.formatMax")}</>;
+  if (cell.type === "missing")
+    return (
+      <span title={t(dict, "upgrade.compare.unavailable")} className="text-slate-300">
+        <span aria-hidden>—</span>
+        <span className="sr-only">{t(dict, "upgrade.compare.unavailable")}</span>
+      </span>
+    );
   if (cell.type === "yes")
     return (
       <span title={t(dict, "upgrade.compare.included")}>
@@ -1069,6 +1083,7 @@ function ProNext({
   orgName,
   creditEligible,
   trialAvailable,
+  proCompetitionsUnlimited,
 }: {
   dict: Dict;
   state: UpgradePageState;
@@ -1080,6 +1095,8 @@ function ProNext({
    *  the org's subscription. The CTA below drops its trial clause once this
    *  is false, whatever pass state put the card on screen. */
   trialAvailable: boolean;
+  /** Pro's `competitions.max_active` is a STORED NULL. A missing row is not "no limit", so it never reaches `true` here. */
+  proCompetitionsUnlimited: boolean;
 }) {
   const held = state.kind === "owned" || state.kind === "ceiling";
   // An ended pass reads as "already bought something here" for this panel's
@@ -1112,7 +1129,11 @@ function ProNext({
           ended
             ? "pass.entry.ended.nextBody"
             : held
-              ? "upgrade.owned.nextBody"
+              ? // "no limit on how many competitions" is a claim about Pro's competitions cap, so it is made only while that cell is a
+                // stored NULL (the billing panel's "Unlimited competitions" row is guarded the same way).
+                proCompetitionsUnlimited
+                ? "upgrade.owned.nextBody"
+                : "upgrade.owned.nextBodyCapped"
               : "upgrade.proCard.body",
           { org: orgName },
         )}

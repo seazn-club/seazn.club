@@ -232,12 +232,56 @@ describe("the billing page's plan figure rows (F2)", () => {
     expect(html, "the capped Community rows still print").toContain("✓ 6 divisions, 48 entrants each");
   });
 
+  // F2-2: one meaning per state. A stored NULL entrants cap is "the format's maximum"; a MISSING row is a data fault and reads as a dash.
+  // The two never share words, on either plan's row.
+  it("reads a MISSING entrants row as a dash on both plans' rows, apart from the NULL words", async () => {
+    const without = (plan: "community" | "pro") => {
+      const m = matrixOf({ entrants: 777 });
+      const cells = m["entrants.per_division.max"] as Record<string, ReturnType<typeof cell>>;
+      delete cells[plan];
+      return m;
+    };
+    h.matrix = without("pro");
+    const proMissing = await text();
+    expect(proMissing, "Pro's missing row: a dash in the entrants figure's place").toContain("✓ — entrants per division");
+    expect(proMissing, "…never the NULL sentence").not.toContain("up to the format");
+    expect(proMissing, "Community's own row still prints its figures").toContain("✓ 6 divisions, 48 entrants each");
+
+    h.matrix = without("community");
+    const communityMissing = await text();
+    expect(communityMissing, "Community's missing row: the divisions figure survives, entrants is a dash").toContain("✓ 6 divisions, — entrants each");
+    expect(communityMissing).not.toContain("up to the format");
+
+    // The NULL pair, on both plans: the format's maximum, and no dash.
+    h.matrix = matrixOf({ entrants: null });
+    const proNull = await text();
+    expect(proNull).toContain("✓ Entrants per division up to the format&#x27;s maximum");
+    expect(proNull).not.toContain("— entrants per division");
+    const nullCommunity = matrixOf({ entrants: 777 });
+    (nullCommunity["entrants.per_division.max"] as Record<string, ReturnType<typeof cell>>).community = cell(null);
+    h.matrix = nullCommunity;
+    const communityNull = await text();
+    expect(communityNull).toContain("✓ 6 divisions, entrants up to the format&#x27;s maximum");
+    expect(communityNull).not.toContain("— entrants each");
+  });
+
+  it("keeps Pro's divisions figure when competitions are capped, dropping only the 'unlimited' claim", async () => {
+    h.matrix = { ...matrixOf({ entrants: 777 }), "competitions.max_active": { community: cell(7), pro: cell(50) } };
+    const html = await text();
+    expect(html).toContain("✓ 50 active competitions, 33 divisions each");
+    expect(html).not.toMatch(/Unlimited competitions/);
+  });
+
   it("drops a row it cannot build, never prints it wrong, and the page still renders (empty and unreadable matrix)", async () => {
     for (const matrix of [{}, null] as const) {
       h.matrix = matrix;
       const html = await text();
       expect(html, "the upgrade grid still renders").toContain('id="upgrade"');
       expect(html, "no figure row prints").not.toMatch(/✓ (?:\d+ active competitions|\d+ public dashboards|Unlimited competitions)/);
+      // An EMPTY matrix has no entrants row: the one figure with a three-way reading says so, with a dash. A FAILED read draws no
+      // figure rows at all.
+      if (matrix === null) expect(html, "a failed read draws no figure row").not.toContain("entrants per division");
+      else expect(html, "an empty matrix is a missing row, which is a dash").toContain("✓ — entrants per division");
       expect(html, "and no placeholder leaks").not.toMatch(/\{(?:competitions|divisions|entrants|dashboards)\}/);
       expect(h.panelMounted, "payment recovery's group panel is still mounted").toBeGreaterThan(0);
       h.panelMounted = 0;

@@ -211,7 +211,34 @@ describe("PassRungLadder — what the buyer is shown", () => {
     expect(html).toContain("Up to 10 divisions");
     expect(html).toContain("128 entrants each");
     expect(html).toContain("Up to 20 divisions");
-    expect(html).toContain("Unlimited entrants");
+  });
+
+  it("says Format maximum, never Unlimited, for a pass whose entrants cap is NULL (the same words as the table below it)", () => {
+    // F2-2: one meaning per state. A stored NULL on the entrants row is "no plan cap, the format's own maximum applies"; the comparison
+    // table prints it as `upgrade.compare.formatMax`, so the radio must not call the same cell "Unlimited entrants".
+    const { html } = ladder();
+    const formatMax = t(dict, "upgrade.ladder.entrantsFormatMax");
+    expect(formatMax, "the key resolves (t() returns the key on a miss)").not.toBe("upgrade.ladder.entrantsFormatMax");
+    expect(html).toContain(formatMax.replace(/'/g, "&#x27;"));
+    expect(html).not.toMatch(/Unlimited entrants/i);
+    // The positive pair: a finite cap still prints its number, and a NULL DIVISIONS cell is still "Unlimited divisions".
+    expect(html).toContain("128 entrants each");
+    const nullDivisions = ladder({ options: [{ ...OPTIONS[1], divisions: null }] }).html;
+    expect(nullDivisions).toContain("Unlimited divisions");
+  });
+
+  it("prints a dash line for a rung whose caps row is MISSING, apart from both a number and a stored NULL (F2-2)", () => {
+    const missing = ladder({ options: [{ ...OPTIONS[1], entrants: undefined, divisions: undefined }] }).html;
+    const entrantsMissing = t(dict, "upgrade.ladder.entrantsMissing");
+    const divisionsMissing = t(dict, "upgrade.ladder.divisionsMissing");
+    expect(entrantsMissing).toContain("—");
+    expect(divisionsMissing).toContain("—");
+    expect(missing).toContain(entrantsMissing);
+    expect(missing).toContain(divisionsMissing);
+    // A missing row is a data fault, never a promise: no "Unlimited", no "Format maximum"-style words, no stale number.
+    expect(missing).not.toMatch(/Unlimited/i);
+    expect(missing).not.toContain(t(dict, "upgrade.ladder.entrantsFormatMax").replace(/'/g, "&#x27;"));
+    expect(missing).not.toContain("128 entrants");
   });
 
   it("carries no best-value marker", () => {

@@ -245,14 +245,20 @@ export function PassRungLadder({
                     the page and never written down (lib/pass-comparison.ts). */}
                 <span className="mt-1.5 block text-[0.6875rem] leading-snug text-white/60">
                   <span className="block">
-                    {option.divisions === null
-                      ? t(dict, "upgrade.ladder.divisionsUnlimited")
-                      : t(dict, "upgrade.ladder.divisionsCapped", { count: option.divisions })}
+                    {option.divisions === undefined
+                      ? t(dict, "upgrade.ladder.divisionsMissing")
+                      : option.divisions === null
+                        ? t(dict, "upgrade.ladder.divisionsUnlimited")
+                        : t(dict, "upgrade.ladder.divisionsCapped", { count: option.divisions })}
                   </span>
                   <span className="block">
-                    {option.entrants === null
-                      ? t(dict, "upgrade.ladder.entrantsUnlimited")
-                      : t(dict, "upgrade.ladder.entrantsCapped", { count: option.entrants })}
+                    {/* F2-2, one meaning per state: a stored NULL is the format's maximum (the comparison table's own words), a
+                        MISSING row is a dash. Neither is "Unlimited" — that word is only ever true of divisions. */}
+                    {option.entrants === undefined
+                      ? t(dict, "upgrade.ladder.entrantsMissing")
+                      : option.entrants === null
+                        ? t(dict, "upgrade.ladder.entrantsFormatMax")
+                        : t(dict, "upgrade.ladder.entrantsCapped", { count: option.entrants })}
                   </span>
                 </span>
               </span>

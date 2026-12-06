@@ -465,6 +465,28 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "ui",
+    key: "billing.community.f2.formatMax",
+    why: "Community’s division cap and entrant ceiling when entrants.per_division.max is NULL: the divisions figure is a {divisions} placeholder the billing page fills from plan_entitlements, and the sentence says the format’s own maximum applies instead of quoting an entrants number — it must never read “unlimited”. The billing page builds it only for a stored NULL (lib/billing-plan-rows.ts, F2-2); a finite cap uses billing.community.f2 and a missing row prints a dash in that row's entrants place.",
+    text: {
+      en: "{divisions} divisions, entrants up to the format's maximum",
+      es: "{divisions} divisiones, participantes hasta el máximo del formato",
+      fr: "{divisions} divisions, participants jusqu'au maximum du format",
+      nl: "{divisions} divisies, deelnemers tot het maximum van het format",
+    },
+  },
+  {
+    file: "ui",
+    key: "billing.pro.f1.capped",
+    why: "Pro’s competition and division allowances when competitions.max_active is CAPPED: the sentence quotes both caps through {competitions} and {divisions} placeholders and never says “unlimited”. The billing page builds it for a capped or unreadable competitions row (lib/billing-plan-rows.ts, F2-2) so the divisions figure survives; billing.pro.f1 is the sentence for the stored NULL.",
+    text: {
+      en: "{competitions} active competitions, {divisions} divisions each",
+      es: "{competitions} competiciones activas, {divisions} divisiones cada una",
+      fr: "{competitions} compétitions actives, {divisions} divisions chacune",
+      nl: "{competitions} actieve competities, {divisions} divisies elk",
+    },
+  },
+  {
+    file: "ui",
     key: "billing.community.f3",
     why: "Community’s public-dashboard cap, ✓ row. Source of truth: plan_entitlements dashboard.public.max on community. The number is asserted as a whole token, not a substring — a `toContain(\"1\")` would have passed “10 public dashboards”. W2: the cap has been 3 (V393) and is now 2 (V396), and this row said 1 through all three values — the plural changes with it in every language. The tightening to 2 is only honest because the same wave stopped `assertPublicQuota` counting finished and passed competitions, so the cap meters live surfaces rather than history. F2 (plan-limits): the figure is no longer typed here — the row carries a placeholder the billing page fills from plan_entitlements (lib/billing-plan-rows.ts), so this pin guards the WORDS and pricing-cards.test.ts proves the rendered figure.",
     text: {

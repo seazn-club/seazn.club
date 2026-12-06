@@ -98,6 +98,8 @@ const h = vi.hoisted(() => ({
     // null = unlimited, which is exactly what L grants (V341).
     { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
     { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 256 },
+    // Pro's competitions cap: NULL (no cap) is the one state in which "no limit on how many competitions" is true (F2).
+    { plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: null },
     // scheduling.ai.runs_per_division.max retired (v17 Phase 2 Task 5, V322).
     { plan_key: "community", feature_key: "registration.fee_bps", bool_value: null, int_value: 800 },
     { plan_key: "event_pass", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
@@ -413,9 +415,47 @@ describe("not owned — the owner", () => {
       expect(entrants, "Community's finite cap is still its number").toContain(">32<");
       expect(entrants, "the entrants row never says Unlimited").not.toContain("Unlimited");
       expect(divisions, "the divisions row keeps its word for NULL (Pro)").toContain("Unlimited");
+      // The WHOLE page, not just the table row: the ladder radios above the table read the same NULL cell and used to call it
+      // "Unlimited entrants" while the table said "Format maximum" (F2-2, one meaning per state).
+      expect(html, "no surface on the page calls a NULL entrants cap unlimited").not.toMatch(/Unlimited entrants/i);
+      expect(html, "premise: the ladder radios are on the page").toContain('type="radio"');
+      const ladderMax = uiEn["upgrade.ladder.entrantsFormatMax"].replace(/'/g, "&#x27;");
+      expect(html, "the pass's ladder line uses the table's meaning").toContain(ladderMax);
     } finally {
       h.matrix.splice(0, h.matrix.length, ...saved);
     }
+  });
+
+  // F2-2: a MISSING row is a data fault and reads as a dash, apart from a stored NULL ("Format maximum") and a number.
+  it("F2-2: a MISSING entrants row reads as a dash on the table and the ladder, never as Format maximum, and the NULL state still does", async () => {
+    const saved = h.matrix.map((r) => ({ ...r }));
+    try {
+      for (let i = h.matrix.length - 1; i >= 0; i--) {
+        const r = h.matrix[i];
+        if (r.feature_key === "entrants.per_division.max" && (r.plan_key === "event_pass" || r.plan_key === "pro")) h.matrix.splice(i, 1);
+      }
+      const html = await render();
+      const rowOf = (label: string): string => {
+        const at = html.indexOf(`>${label}<`);
+        expect(at, `the table has a "${label}" row`).toBeGreaterThan(-1);
+        return html.slice(at, html.indexOf("</tr>", at));
+      };
+      const entrants = rowOf(uiEn["upgrade.limit.entrants"]);
+      expect(entrants, "Community's row is untouched").toContain(">32<");
+      expect((entrants.match(new RegExp(uiEn["upgrade.compare.unavailable"], "g")) ?? []).length, "the pass and Pro cells each carry the dash").toBeGreaterThanOrEqual(2);
+      expect((entrants.match(/—/g) ?? []).length, "two dash cells").toBe(2);
+      expect(entrants, "a missing row is not the stored-NULL words").not.toContain("Format maximum");
+      expect(entrants).not.toContain("Unlimited");
+      expect(html).not.toMatch(/Unlimited entrants/i);
+      expect(html, "the ladder line is the dash line").toContain(uiEn["upgrade.ladder.entrantsMissing"]);
+      expect(html, "…and not the NULL line").not.toContain(uiEn["upgrade.ladder.entrantsFormatMax"].replace(/'/g, "&#x27;"));
+    } finally {
+      h.matrix.splice(0, h.matrix.length, ...saved);
+    }
+    // The pair: restored rows bring the numbers back, so the dashes above were the missing rows' doing.
+    const back = await render();
+    expect(back).toContain(">64<");
+    expect(back).not.toContain(uiEn["upgrade.ladder.entrantsMissing"]);
   });
 });
 
@@ -956,6 +996,36 @@ describe("ended — the pass is on the record but has stopped applying", () => {
     // Not vacuous: the still-active state genuinely does use that sentence.
     heldPass();
     expect(await render()).toContain(t(uiEn, "upgrade.owned.nextBody", { org: "Riverside CC" }));
+  });
+
+  // F2 (plan-limits, m2): "no limit on how many competitions you run at once" is a claim about Pro's `competitions.max_active`. It is
+  // said only while that cell is a stored NULL, the way the billing panel's "Unlimited competitions" row is; a capped or missing cell
+  // gets the sentence without the claim.
+  it("says Pro has no limit on competitions only while the row is NULL", async () => {
+    const noLimit = t(uiEn, "upgrade.owned.nextBody", { org: "Riverside CC" });
+    const withoutClaim = t(uiEn, "upgrade.owned.nextBodyCapped", { org: "Riverside CC" });
+    expect(noLimit).toMatch(/no limit on how many competitions/);
+    expect(withoutClaim, "the guarded variant makes no such claim").not.toMatch(/no limit|unlimited/i);
+    heldPass();
+    const saved = h.matrix.map((r) => ({ ...r }));
+    const setPro = (value: number | null | "missing") => {
+      h.matrix.splice(0, h.matrix.length, ...saved.filter((r) => !(r.plan_key === "pro" && r.feature_key === "competitions.max_active")));
+      if (value !== "missing") h.matrix.push({ plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: value });
+    };
+    try {
+      setPro(null);
+      const open = await render();
+      expect(open, "NULL: the claim is true and is made").toContain(noLimit);
+      expect(open).not.toContain(withoutClaim);
+      for (const capped of [50, "missing"] as const) {
+        setPro(capped);
+        const html = await render();
+        expect(html, `Pro competitions ${String(capped)}: no claim`).not.toMatch(/no limit on how many competitions/);
+        expect(html, `Pro competitions ${String(capped)}: the guarded sentence`).toContain(withoutClaim);
+      }
+    } finally {
+      h.matrix.splice(0, h.matrix.length, ...saved);
+    }
   });
 
   it("offers Create the next edition alongside Go Pro", async () => {

@@ -1819,13 +1819,30 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         `${locale} f1: quotes a figure no row backs`,
       ).toEqual([]);
     }
-    // The guard on the typed word: once Pro's competitions row is capped, or unreadable, the sentence is NOT built (it would say
-    // "unlimited" about a capped row). Dropped, never printed wrong.
+    // The guard on the typed word (F2-2): once Pro's competitions row is capped, or unreadable, the "unlimited" sentence is NOT built.
+    // The divisions figure is not collateral: it moves to the sentence that quotes the cap (or a dash for an unreadable row).
     const cell = (v: number | null) => ({ bool_value: null, int_value: v });
     const capped = proPlanRows({ "competitions.max_active": { pro: cell(50) }, "divisions.per_competition.max": { pro: cell(15) }, "entrants.per_division.max": { pro: cell(null) } });
-    expect(capped.f1, "a capped competitions row must not read 'unlimited'").toBeNull();
+    expect(capped.f1, "a capped competitions row keeps the divisions figure, under the capped sentence").toEqual({
+      key: "billing.pro.f1.capped",
+      vars: { competitions: 50, divisions: 15 },
+    });
     const unread = proPlanRows({ "divisions.per_competition.max": { pro: cell(15) } });
-    expect(unread.f1, "an unreadable competitions row drops the sentence").toBeNull();
+    expect(unread.f1, "an unreadable competitions row is a dash, not 'unlimited'").toEqual({
+      key: "billing.pro.f1.capped",
+      vars: { competitions: "—", divisions: 15 },
+    });
+    let sentences = 0;
+    for (const locale of LOCALES) {
+      const d = dict(locale);
+      noTypedFigure(d["billing.pro.f1.capped"], `${locale} billing.pro.f1.capped`);
+      const text = renderRow(locale, capped.f1, "pro.f1 capped");
+      expect(text, `${locale}: a capped row never says unlimited`).not.toMatch(UNLIMITED[locale]!);
+      expect((text.match(/\d+/g) ?? []).sort(), `${locale}: exactly the competitions cap and the divisions cap`).toEqual(["15", "50"]);
+      expect(renderRow(locale, unread.f1, "pro.f1 unread"), `${locale}: the unreadable competitions figure is a dash`).toContain("—");
+      sentences += 1;
+    }
+    expect(sentences, "anti-vacuity: four locales").toBe(4);
   });
 
   // ── v17 #294: the same D22 discipline, now for TWO rungs ──────────────────

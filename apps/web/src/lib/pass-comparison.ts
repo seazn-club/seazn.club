@@ -98,6 +98,8 @@ export type CompareCell =
   | { type: "unlimited" }
   /** The entrants row's NULL: no plan cap, the format's own maximum applies (V577: Pro and the pass). Never "unlimited". */
   | { type: "formatMax" }
+  /** The row was not loaded at all: a data fault, never a promise. Renders as a dash, apart from a stored NULL (F2-2: one meaning per state). */
+  | { type: "missing" }
   | { type: "yes" }
   | { type: "no" };
 
@@ -105,10 +107,11 @@ export type CompareCell =
  * What one cell of the table says.
  *
  * The load-bearing case is a numeric key with NO CAP — a row whose `int_value`
- * is null, or no row at all. In the resolver that means "no ceiling was
- * configured", which `getLimit` reads as unlimited, and it is exactly how Pro
- * grants unlimited divisions (the row exists; the cap is null). Rendering it as
- * a blank would tell a buyer Pro offers nothing in the row where it offers most.
+ * is null. In the resolver that means "no ceiling was configured", which
+ * `getLimit` reads as unlimited, and it is exactly how Pro grants unlimited
+ * divisions (the row exists; the cap is null). Rendering it as a blank would
+ * tell a buyer Pro offers nothing in the row where it offers most. A MISSING row
+ * is the other state and is NOT the same words (F2-2): it is a dash.
  *
  * The same absence on a FLAG is the opposite claim: off, because a feature
  * nobody granted is not granted. The kinds are split for exactly this reason,
@@ -117,9 +120,12 @@ export type CompareCell =
  */
 export function compareCell(kind: CompareKind, cell: MatrixCell, locale?: string): CompareCell {
   if (kind === "flag") return cell?.bool === true ? { type: "yes" } : { type: "no" };
-  if (cell === undefined || cell.int === null) {
-    // A fee with no row is not "unlimited", it is unknown — and an
-    // unknown fee must never render as a promise.
+  if (cell === undefined) {
+    // No row is not "no cap": it is unknown, and an unknown cell must never render as a promise (a fee: not included; any other
+    // number: a dash). A STORED null below is the plan's own answer and reads as words.
+    return kind === "fee" ? { type: "no" } : { type: "missing" };
+  }
+  if (cell.int === null) {
     if (kind === "fee") return { type: "no" };
     // An entrants cap with no value is the format's maximum, the same words the pricing matrix uses (`pricing.matrix.formatMax`).
     return kind === "entrants" ? { type: "formatMax" } : { type: "unlimited" };
