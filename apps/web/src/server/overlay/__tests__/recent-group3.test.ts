@@ -1,4 +1,4 @@
-// Per-sport overlay group 3 H2 + H3 (R18) — the chess half (H2) and the carrom half (H3, below) of the `recent` projector: what a `boardgame.result` carries on the
+// Per-sport overlay group 3 H2 + H3 + H4 (R18) — the chess half (H2), the carrom half (H3) and the generic half (H4, last) of the `recent` projector: what a `boardgame.result` carries on the
 // overlay wire (`side`, `method`, `outcome`), and the privacy floor (`winnerPerson` is never read, so its id never asks the
 // consent resolver and never reaches the payload).
 //
@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { foldMatch } from "@seazn/engine/core";
 import { BoardgameMethod, DECISIVE_METHODS, DRAWN_METHODS, type BoardgameState } from "@seazn/engine/sports/boardgame";
 import { carrom } from "@seazn/engine/sports/carrom";
+import { generic } from "@seazn/engine/sports/generic";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
 import { RECENT_PROJECT, buildOverlayRecent, personIdsIn, recentWindow } from "../recent";
 import { AWAY, HOME, newLedger, type LedgerRig } from "./_ledgers";
@@ -364,5 +365,119 @@ describe("carrom person ids — `personIdsIn` asks for the queen coverer and the
     bankBoard(rig, HOME, 4);
     adjust(rig, AWAY, 1, { reason: "foul" });
     expect(personIdsIn(recentWindow(rig.fold().active), [rig.home, rig.away])).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// H4 (R18) — generic's one scoring action, `generic.score {by, points != 0, person?}`: the SIZE of the press, the side that pressed
+// it and the person it credits. The decided `generic.result` card is carried with an empty payload (its outcome rides H1's
+// producers, so no projector is owed). `points` is SIGNED as recorded: a correction of -2 is -2 (H5 airs nothing for it), never
+// its magnitude. `person` is generic's FREE STRING (the engine checks no lineup), so only a person the consent resolver names is
+// carried: a withheld person, or a string that is no seeded lineup person, leaves the key out.
+// ---------------------------------------------------------------------------------------------------------------------------------
+const genericRig = (variant = "score"): LedgerRig => {
+  const rig = newLedger("generic", { variant });
+  rig.add("core.start", {});
+  return rig;
+};
+const pressesOf = (rig: LedgerRig, personOf?: (id: unknown) => RecentPerson | undefined) =>
+  buildOverlayRecent({ active: rig.fold().active, sides: [HOME, AWAY], personOf: personOf ?? namedPersonOf }).filter((e) => e.type === "generic.score");
+/** The consent stand-in over a real line-up: only the seeded ids resolve, any other free string is nobody. */
+const lineupOnly = (seeded: readonly string[]) => (id: unknown): RecentPerson | undefined =>
+  typeof id === "string" && seeded.includes(id) ? { name: `Player ${id}`, masked: false } : undefined;
+
+describe("`generic.score` projector — the empty cases first", () => {
+  it("EMPTY CASE: a ledger with no press carries no `generic.score`; the result card is carried with an empty payload; nobody is asked for", () => {
+    const rig = genericRig();
+    expect(pressesOf(rig), "no press, no entry").toEqual([]);
+    expect(personIdsIn(recentWindow(rig.fold().active), [rig.home, rig.away])).toEqual([]);
+    rig.add("generic.result", { winnerId: HOME, p1Score: 3, p2Score: 1 });
+    const card = buildOverlayRecent({ active: rig.fold().active, sides: [HOME, AWAY], personOf: namedPersonOf }).find((e) => e.type === "generic.result");
+    expect(card?.payload, "the result card is carried, unprojected (its outcome is H1's producers')").toEqual({});
+  });
+
+  it("the projector is registered and total on a junk payload (a press with nothing readable carries nothing, never a throw)", () => {
+    expect(typeof RECENT_PROJECT["generic.score"], "premise: registered").toBe("function");
+    let checked = 0;
+    for (const junk of [{}, { by: 7, points: "x", person: 5 }, { by: "nobody", points: Number.NaN }, { points: 0 }]) {
+      expect(RECENT_PROJECT["generic.score"]!(junk, { sideOf: () => undefined, personOf: () => undefined }), JSON.stringify(junk)).toEqual({});
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
+
+describe("`generic.score` projector — side, signed points, consented person", () => {
+  it("a +3 press by home carries the side, the points and the consented person; the same press by away differs in the side only", () => {
+    const rig = genericRig();
+    rig.add("generic.score", { by: HOME, points: 3, person: "H-p1" });
+    rig.add("generic.score", { by: AWAY, points: 3, person: "A-p1" });
+    const [home, away] = pressesOf(rig);
+    expect(home!.payload).toEqual({ side: 0, points: 3, person: { name: "Player H-p1", masked: false } });
+    expect(away!.payload).toEqual({ side: 1, points: 3, person: { name: "Player A-p1", masked: false } });
+  });
+
+  it("a -2 correction is -2 as recorded (never its magnitude), by the side that was corrected", () => {
+    const rig = genericRig();
+    rig.add("generic.score", { by: HOME, points: 3 });
+    rig.add("generic.score", { by: HOME, points: -2 });
+    rig.add("generic.score", { by: AWAY, points: 1 });
+    rig.add("generic.score", { by: AWAY, points: -1 });
+    expect(pressesOf(rig).map((e) => [e.payload.side, e.payload.points])).toEqual([[0, 3], [0, -2], [1, 1], [1, -1]]);
+  });
+
+  it("a press naming no person carries no `person` key; a press with a person withheld by consent carries none either, its points and side stay", () => {
+    const rig = genericRig();
+    rig.add("generic.score", { by: HOME, points: 2 });
+    rig.add("generic.score", { by: HOME, points: 2, person: "H-p1" });
+    const none = pressesOf(rig).map((e) => e.payload);
+    expect(none[0], "no person recorded").toEqual({ side: 0, points: 2 });
+    expect("person" in none[0]!).toBe(false);
+    const withheld = pressesOf(rig, () => undefined).map((e) => e.payload);
+    expect(withheld[1], "consent withheld the recorded person").toEqual({ side: 0, points: 2 });
+    expect("person" in withheld[1]!).toBe(false);
+  });
+
+  it("a `person` string that is no seeded line-up person is absent (generic's person is a free string); a seeded one stays", () => {
+    const rig = genericRig();
+    rig.add("generic.score", { by: HOME, points: 1, person: "not-in-the-lineup" });
+    rig.add("generic.score", { by: HOME, points: 1, person: "H-p1" });
+    const [stranger, seeded] = pressesOf(rig, lineupOnly(["H-p1", "A-p1"]));
+    expect(stranger!.payload).toEqual({ side: 0, points: 1 });
+    expect("person" in stranger!.payload).toBe(false);
+    expect(seeded!.payload.person).toEqual({ name: "Player H-p1", masked: false });
+  });
+
+  it("a struck press is gone from the window; a press after it is still there (the voided point never airs)", () => {
+    const rig = genericRig();
+    const first = rig.add("generic.score", { by: HOME, points: 3, person: "H-p1" });
+    rig.add("generic.score", { by: AWAY, points: 2 });
+    rig.voidOf(first);
+    expect(pressesOf(rig).map((e) => [e.payload.side, e.payload.points])).toEqual([[1, 2]]);
+  });
+
+  it("over EVERY variant the module declares (win_loss and score, counted): the same press carries the same payload", () => {
+    const variants = Object.keys(generic.variants as Record<string, unknown>);
+    expect(variants.length, "premise: the module declares more than one variant").toBeGreaterThan(1);
+    let checked = 0;
+    for (const variant of variants) {
+      const rig = genericRig(variant);
+      rig.add("generic.score", { by: AWAY, points: 5, person: "A-p1" });
+      rig.add("generic.score", { by: AWAY, points: -3 });
+      expect(pressesOf(rig).map((e) => e.payload), variant).toEqual([{ side: 1, points: 5, person: { name: "Player A-p1", masked: false } }, { side: 1, points: -3 }]);
+      checked++;
+    }
+    expect(checked).toBe(variants.length);
+  });
+});
+
+describe("generic person ids — `personIdsIn` asks for the credited person and nobody else", () => {
+  it("over a window of presses: exactly the credited ids are asked, once each; a press naming nobody asks for nobody", () => {
+    const rig = genericRig();
+    rig.add("generic.score", { by: HOME, points: 3, person: "H-p1" });
+    rig.add("generic.score", { by: AWAY, points: 2 });
+    rig.add("generic.score", { by: AWAY, points: 2, person: "A-p2" });
+    rig.add("generic.score", { by: HOME, points: -1, person: "H-p1" });
+    expect([...personIdsIn(recentWindow(rig.fold().active), [rig.home, rig.away])].sort()).toEqual(["A-p2", "H-p1"]);
   });
 });

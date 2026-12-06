@@ -242,6 +242,18 @@ const carromAdjust: Project = (p, ctx) => {
   });
 };
 
+/** `GenericScore` — group 3 H4 (R18), generic's one scoring action. `side` is the side that pressed (`by`), `points` the press's
+ *  SIGNED size as recorded (a correction of -2 is -2: the sign is the fact, so a consumer can tell a press from a take-back), and
+ *  `person` the credited player — generic's `person` is a free string the engine never checks against a line-up, so only an id the
+ *  consent resolver names is carried (`personIdsIn` runs this very projector, so the resolver sees the credited id and nothing
+ *  else). The decided `generic.result` card has no projector: its outcome rides the producers. */
+const genericScore: Project = (p, ctx) =>
+  strip({
+    side: ctx.sideOf(p.by),
+    points: typeof p.points === "number" && Number.isFinite(p.points) && p.points !== 0 ? p.points : undefined,
+    person: ctx.personOf(p.person),
+  });
+
 /**
  * Keyed by the ENGINE'S OWN recorded type string, never by a module's declared
  * `eventSchemas` — only eight of the eleven modules declare that record at all,
@@ -276,6 +288,7 @@ export const RECENT_PROJECT: Readonly<Record<string, Project>> = {
   "boardgame.result": chessResult,
   "carrom.board.summary": carromBoard,
   "carrom.game.adjust": carromAdjust,
+  "generic.score": genericScore,
 };
 
 /**

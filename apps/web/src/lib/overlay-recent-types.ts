@@ -87,6 +87,11 @@ export interface RecentPayload {
   /** Group 3 H2 (R18): how a chess game ended, as the engine's `BoardgameMethod` records it (`checkmate`, `agreement`, ...). Absent
    *  when the result named none. */
   method?: string;
+  /** Group 3 H4 (R18): a generic `generic.score` press — the SIGNED size of the press, as recorded (a +3 press is 3, a -2
+   *  correction is -2, never its magnitude; the engine's schema refuses zero). `side` is the side that pressed (`by`) and
+   *  `person` the credited player, present only when the consent resolver names one (generic's `person` is a free string, so a
+   *  string that is no line-up person is absent). Absent on every other event. */
+  points?: number;
   /** Group 3 H3 (R18): a carrom `carrom.game.adjust` — the SIGNED change to `side`'s game score, as recorded (never zero: the
    *  engine's schema refuses it). Absent on every other event. */
   delta?: number;
