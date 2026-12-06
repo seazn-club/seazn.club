@@ -21,7 +21,8 @@
 
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 
-export type CompareKind = "number" | "fee" | "flag";
+/** `entrants` is a `number` row whose NULL is not "unlimited": the plan sets no cap and the format's own maximum applies. */
+export type CompareKind = "number" | "entrants" | "fee" | "flag";
 
 export interface CompareRow {
   /** `ui` dictionary key for the row label. */
@@ -43,7 +44,7 @@ export interface CompareRow {
  */
 export const PASS_COMPARE_ROWS: readonly CompareRow[] = [
   { labelKey: "upgrade.limit.divisions", features: ["divisions.per_competition.max"], kind: "number" },
-  { labelKey: "upgrade.limit.entrants", features: ["entrants.per_division.max"], kind: "number" },
+  { labelKey: "upgrade.limit.entrants", features: ["entrants.per_division.max"], kind: "entrants" },
   // The AI-runs row (upgrade.limit.aiRuns) was retired here in v17 Phase 2
   // Task 5 (V322): scheduling.ai.runs_per_division.max no longer has a
   // plan_entitlements row (the credit wallet meters runs on every tier now),
@@ -93,8 +94,10 @@ export type MatrixCell = { bool: boolean | null; int: number | null } | undefine
 export type CompareCell =
   /** A figure to print as-is ("10", "8%"). */
   | { type: "value"; text: string }
-  /** No ceiling — Pro's `divisions.per_competition.max` row has a NULL cap. */
+  /** No ceiling — a numeric row with a NULL cap (the divisions and teams rows). */
   | { type: "unlimited" }
+  /** The entrants row's NULL: no plan cap, the format's own maximum applies (V577: Pro and the pass). Never "unlimited". */
+  | { type: "formatMax" }
   | { type: "yes" }
   | { type: "no" };
 
@@ -117,7 +120,9 @@ export function compareCell(kind: CompareKind, cell: MatrixCell, locale?: string
   if (cell === undefined || cell.int === null) {
     // A fee with no row is not "unlimited", it is unknown — and an
     // unknown fee must never render as a promise.
-    return kind === "fee" ? { type: "no" } : { type: "unlimited" };
+    if (kind === "fee") return { type: "no" };
+    // An entrants cap with no value is the format's maximum, the same words the pricing matrix uses (`pricing.matrix.formatMax`).
+    return kind === "entrants" ? { type: "formatMax" } : { type: "unlimited" };
   }
   // The card fee is stored in basis points (250 = 2.5%): printed as the percent a reader knows. A value that is not a rate is
   // unknown too, never printed.

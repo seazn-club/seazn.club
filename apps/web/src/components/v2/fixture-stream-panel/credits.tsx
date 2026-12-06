@@ -3,6 +3,7 @@
 import { Component, Fragment, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { fetchRelayCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { loadCheckoutSheet } from "../stream-checkout-sheet-loader";
 import { formatMinor, type Currency } from "@/lib/currency";
@@ -199,6 +200,7 @@ export interface StreamCreditsBodyProps {
 export function StreamCreditsBody(p: StreamCreditsBodyProps) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
+  const matchLength = useStreamLength();
   // At balance 0 the chooser IS the section (nothing behind it to go back to), as the Phone tab's forced chooser is.
   const forced = p.balance < 1;
   // A3: with no pack on sale there is nothing to choose and nothing to say "Buy more" about.
@@ -227,6 +229,7 @@ export function StreamCreditsBody(p: StreamCreditsBodyProps) {
         creditsCard(msg, locale, {
           currency: p.currency,
           monthlyAllowance: p.monthlyAllowance,
+          matchLength,
           tilesDisabled: p.busy || p.checkoutOpen,
           checkoutError: p.checkoutError,
           closable: p.showBuy && !forced,
@@ -249,6 +252,8 @@ export function creditsCard(
   o: {
     currency: Currency;
     monthlyAllowance: number;
+    /** `useStreamLength()`: the cap on one credit's match, in words — the sentence's `{length}`. */
+    matchLength: string;
     tilesDisabled: boolean;
     /** Task 33e follow-up: the seat is paused — the tiles are disabled (`tilesDisabled` says so too) and say so to assistive tech. */
     paused?: boolean;
@@ -269,7 +274,7 @@ export function creditsCard(
   return (
     <div className="mt-3">
           <h5 className="text-sm font-semibold text-slate-700">{msg("stream.credits.title")}</h5>
-          <p className="mt-1 text-xs text-slate-600">{msg("stream.credits.line")}</p>
+          <p data-testid="stream-credits-length" className="mt-1 text-xs text-slate-600">{msg("stream.credits.line", { length: o.matchLength })}</p>
           {o.monthlyAllowance >= 1 && (
             // Task 14b (R4): why a club with free credits might still buy — and which ones expire.
             <p data-testid="stream-credits-monthly" className="mt-1 text-xs text-slate-600">

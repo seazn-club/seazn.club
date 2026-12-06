@@ -117,6 +117,19 @@ vi.mock("@/lib/client-v1", async (importOriginal) => ({
   apiV1: (url: string, options?: { method?: string; json?: unknown }) => apiV1(url, options),
 }));
 
+// The match length a credit covers is `MAX_DURATION_MINUTES` (server/relay/config.ts), read by the credits card's line and the ended
+// chip through `streamLength`. `cfg.real` is the REAL constant (read once from the module, never typed here); `cfg.minutes` is what
+// the module hands out, so a test can move it and prove the screens follow instead of agreeing with 180 by luck.
+const cfg = vi.hoisted(() => ({ real: 0, minutes: 0 }));
+vi.mock("@/server/relay/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/relay/config")>();
+  cfg.real = actual.MAX_DURATION_MINUTES;
+  cfg.minutes = actual.MAX_DURATION_MINUTES;
+  const mod = { ...actual };
+  Object.defineProperty(mod, "MAX_DURATION_MINUTES", { get: () => cfg.minutes, enumerable: true });
+  return mod;
+});
+
 // The panel reads the URL only to STRIP a consumed return (G5); whether it opens on a return is the page's word.
 const searchParamsMock = vi.hoisted(() => {
   let p = new URLSearchParams("");
@@ -1123,6 +1136,90 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
     expect(rates.some(([, n]) => n === 1) && rates.some(([, n]) => n > 1), "V426 covers both forms").toBe(true);
   });
 
+  // F2 (plan-limits): the sweep above reads V426's INSERT, which is where the rate began, not what the catalogue says now (a later
+  // migration or a staff edit moves `plan_entitlements` and leaves V426 alone). This one reads the LIVE rows, so the note is held to
+  // the figure the grant itself reads (`streamMonthlyRate`), and prints how many plans it checked. DB-gated: skipped without a database.
+  describe.skipIf(!process.env.DATABASE_URL)("F2: the monthly note prints the plan's LIVE streaming.credits.monthly", () => {
+    it("every plan's live rate prints as that plan's n (singular at 1), and a plan with no grant shows no note", async () => {
+      const { sql } = await import("@/lib/db");
+      const live = await sql<{ plan_key: string; int_value: number | null }[]>`
+        select plan_key, int_value from plan_entitlements where feature_key = 'streaming.credits.monthly' order by plan_key`;
+      expect(live.length, "anti-vacuity: the catalogue has monthly-credit rows").toBeGreaterThan(0);
+      let checked = 0;
+      for (const { plan_key: plan, int_value: n } of live) {
+        if (n === null || n < 1) {
+          // A plan with no monthly grant shows no note (a note promising credits the plan never grants is the defect).
+          expect(byTestId(body({ view: null, balance: 0, monthlyAllowance: 0 }), "stream-credits-monthly"), `${plan}: no grant, no note`).toBeUndefined();
+        } else {
+          const note = textAt(body({ view: null, balance: 0, monthlyAllowance: n }), "stream-credits-monthly");
+          expect(note, `${plan}: the sentence is the dictionary's, filled with the live n`).toBe(
+            n === 1 ? m("stream.credits.monthlyNote.one") : m("stream.credits.monthlyNote.other", { n }),
+          );
+          expect(note, `${plan}: the number itself is on screen`).toContain(String(n));
+        }
+        checked += 1;
+      }
+      expect(checked, "every live row was judged").toBe(live.length);
+      // The singular arm runs whatever the catalogue holds today: a plan granting exactly 1 reads the .one sentence, with no plural noun.
+      const one = textAt(body({ view: null, balance: 0, monthlyAllowance: 1 }), "stream-credits-monthly");
+      expect(one).toBe(m("stream.credits.monthlyNote.one"));
+      expect(one, "singular").not.toContain("credits each month");
+      // …and the plural arm for a count the catalogue does not hold, so a literal 1 or a hard-coded live value cannot pass.
+      expect(textAt(body({ view: null, balance: 0, monthlyAllowance: 7 }), "stream-credits-monthly")).toBe(m("stream.credits.monthlyNote.other", { n: 7 }));
+    });
+  });
+
+  // F2 (plan-limits): "up to 3 hours" was typed into two sentences (the card's line, the ended chip). Both now name the relay's own
+  // `MAX_DURATION_MINUTES` through `streamLength`. The expected words are worked by hand from the rule in lib/stream-figures.ts
+  // (hours when the cap is at least 60 minutes and a multiple of 6, else minutes), at lengths that are NOT today's 180, so a typed
+  // "3 hours" cannot agree with the constant by luck.
+  describe("F2: the match length on the Phone tab follows MAX_DURATION_MINUTES", () => {
+    afterEach(() => {
+      cfg.minutes = cfg.real;
+    });
+    const LENGTHS: [number, string][] = [[240, "4 hours"], [60, "1 hour"], [90, "1.5 hours"], [100, "100 minutes"], [45, "45 minutes"]];
+
+    it("the credits card's line says the cap in words, at today's cap and at five others", () => {
+      expect(cfg.real, "premise: today's cap is a whole number of hours, so the first case below is the real screen").toBeGreaterThanOrEqual(60);
+      let checked = 0;
+      for (const [minutes, words] of [[cfg.real, `${cfg.real / 60} hours`], ...LENGTHS] as [number, string][]) {
+        cfg.minutes = minutes;
+        const line = textAt(body({ view: null, balance: 0 }), "stream-credits-length");
+        expect(line, `${minutes} minutes`).toBe(m("stream.credits.line", { length: words }));
+        expect(line, `${minutes} minutes: no placeholder left`).not.toContain("{");
+        checked++;
+      }
+      expect(checked, "anti-vacuity: today's cap and five others").toBe(1 + LENGTHS.length);
+    });
+
+    it("the ended chip for a stream that hit the cap says the same words", () => {
+      const ended = { state: "completed" as const, startedAt: "2026-09-14T11:00:00Z", endedAt: "2026-09-14T11:45:00Z", endReason: "max_duration" as const };
+      let checked = 0;
+      for (const [minutes, words] of LENGTHS) {
+        cfg.minutes = minutes;
+        expect(textAt(body({ view: session(ended), balance: 1 }), "stream-end-reason"), `${minutes} minutes`).toBe(
+          m("stream.phone.ended.reason.max_duration", { length: words }),
+        );
+        checked++;
+      }
+      expect(checked).toBe(LENGTHS.length);
+    });
+
+    it("no locale types the cap into either sentence: each carries the placeholder once and no digit", () => {
+      let checked = 0;
+      for (const [locale, dict] of Object.entries({ en: enUi, es: esUi, fr: frUi, nl: nlUi }) as [string, Record<string, string>][]) {
+        for (const key of ["stream.credits.line", "stream.phone.ended.reason.max_duration"]) {
+          const copy = dict[key] ?? "";
+          expect(copy.split("{length}").length, `${locale} ${key}: one {length}`).toBe(2);
+          // The card's line also says "1 credit = 1 match" (the cost per match: a table of its own at D1), so a lone "1" is allowed.
+          expect(copy.replace("{length}", "").replace(/(?<![\d.,])1(?![\d.,])/g, ""), `${locale} ${key}: no cap typed beside it`).not.toMatch(/\d/);
+          checked++;
+        }
+      }
+      expect(checked, "anti-vacuity: two sentences in four locales").toBe(8);
+    });
+  });
+
   it("Task 14b (R4): no allowance, no note — and the note lives in the credits card, so a closed card shows none", () => {
     expect(byTestId(body({ view: null, balance: 0, monthlyAllowance: 0 }), "stream-credits-monthly"), "the empty case").toBeUndefined();
     expect(byTestId(body({ view: null, balance: 2, monthlyAllowance: 5 }), "stream-credits-monthly"), "card closed").toBeUndefined();
@@ -1729,7 +1826,7 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
     expect(textAt(paid, "stream-ended")).toContain(m("stream.phone.ended.duration", { duration: "45:00" }));
     expect(textAt(paid, "stream-credit-used")).toBe(m("stream.phone.ended.credits"));
     expect(attr(byTestId(paid, "stream-replay")!, "href")).toBe("https://www.youtube.com/watch?v=abc");
-    expect(textAt(paid, "stream-end-reason")).toBe(m(END_REASON_KEYS.max_duration));
+    expect(textAt(paid, "stream-end-reason")).toBe(m(END_REASON_KEYS.max_duration, { length: `${cfg.real / 60} hours` }));
     expect(byTestId(paid, "stream-again")).toBeDefined();
     // A restart inside the reuse window, or a refunded consume: no credit was used, so the chip must not claim one.
     const waived = body({ view: session({ ...base, creditUsed: false }), balance: 1 });
@@ -1746,7 +1843,8 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
       operator_stopped: "Stopped from the phone",
       auto_stopped: "Stopped automatically after the result",
       phone_lost: `The phone and its video were gone for ${BODY.phoneLostMinutes} min`,
-      max_duration: "Reached the 3-hour limit",
+      // The cap is `MAX_DURATION_MINUTES` (180 = 3 hours today): worked from the constant by hand, never through `streamLength`.
+      max_duration: `Reached the limit of ${cfg.real / 60} hours`,
       relay_ended: "Stream stopped unexpectedly",
     };
     const reasons = Object.keys(END_REASON_KEYS) as (keyof typeof END_REASON_KEYS)[];
@@ -1811,7 +1909,7 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
       const paid = body({ view: session({ ...live, creditUsed: true }), balance: 1 });
       expect(endedChips(paid), `${endReason}: paid stop`).toEqual(["stream-ended-duration", "stream-credit-used", "stream-end-reason"]);
       expect(textAt(paid, "stream-ended-duration"), endReason).toBe(m("stream.phone.ended.duration", { duration: "0:15" }));
-      expect(textAt(paid, "stream-end-reason"), endReason).toBe(m(END_REASON_KEYS[endReason], { minutes: BODY.phoneLostMinutes }));
+      expect(textAt(paid, "stream-end-reason"), endReason).toBe(m(END_REASON_KEYS[endReason], { minutes: BODY.phoneLostMinutes, length: `${cfg.real / 60} hours` }));
       expect(textAt(paid, "stream-end-reason"), `${endReason}: every placeholder is filled`).not.toMatch(/\{\w+\}/);
       const free = body({ view: session({ ...live, creditUsed: false }), balance: 1 });
       expect(endedChips(free), `${endReason}: free restart`).toEqual(["stream-ended-duration", "stream-end-reason"]);

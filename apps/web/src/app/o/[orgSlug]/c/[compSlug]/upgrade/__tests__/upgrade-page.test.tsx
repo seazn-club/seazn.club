@@ -216,7 +216,11 @@ vi.mock("@stripe/react-stripe-js", () => ({
   EmbeddedCheckout: () => <div data-stripe-embedded-checkout />,
 }));
 vi.mock("@/lib/stripe-browser", () => ({ stripePromise: Promise.resolve(null) }));
-vi.mock("@/components/ui/tip", () => ({ Tip: () => <span data-tip /> }));
+// The tip records the `vars` it was handed, as an attribute, so a test reads what the page filled in (the tip's own forwarding to
+// `msg` is components/ui/__tests__/tip-vars.test.tsx).
+vi.mock("@/components/ui/tip", () => ({
+  Tip: (p: { id: string; vars?: Record<string, string | number> }) => <span data-tip={p.id} data-tip-vars={p.vars ? JSON.stringify(p.vars) : ""} />,
+}));
 
 import Page from "../page";
 // Pure module (no db, no server-only) — the real rung list, so the paid-plan
@@ -387,6 +391,78 @@ describe("not owned — the owner", () => {
 
   it("renders Pro's absent division cap as unlimited, not as a blank", async () => {
     expect(await render()).toContain("Unlimited");
+  });
+
+  // F2 (plan-limits): V577 made Pro's and the pass's entrants cap NULL. NULL there is "the format's own maximum", not "unlimited" (the
+  // same NULL on the divisions row IS unlimited), and F1's pricing matrix already says so; this table said "Unlimited" for both.
+  it("F2: a NULL entrants cell reads \"Format maximum\" on the entrants row, while a NULL divisions cell still reads \"Unlimited\"", async () => {
+    const saved = h.matrix.map((r) => ({ ...r }));
+    try {
+      for (const r of h.matrix) {
+        if (r.feature_key === "entrants.per_division.max" && (r.plan_key === "event_pass" || r.plan_key === "pro")) r.int_value = null;
+      }
+      const html = await render();
+      const rowOf = (label: string): string => {
+        const at = html.indexOf(`>${label}<`);
+        expect(at, `the table has a "${label}" row`).toBeGreaterThan(-1);
+        return html.slice(at, html.indexOf("</tr>", at));
+      };
+      const entrants = rowOf(uiEn["upgrade.limit.entrants"]);
+      const divisions = rowOf(uiEn["upgrade.limit.divisions"]);
+      expect((entrants.match(/Format maximum/g) ?? []).length, "the pass and Pro columns both say it").toBe(2);
+      expect(entrants, "Community's finite cap is still its number").toContain(">32<");
+      expect(entrants, "the entrants row never says Unlimited").not.toContain("Unlimited");
+      expect(divisions, "the divisions row keeps its word for NULL (Pro)").toContain("Unlimited");
+    } finally {
+      h.matrix.splice(0, h.matrix.length, ...saved);
+    }
+  });
+});
+
+// F2 (plan-limits): the Event Pass tip beside the buy link quotes the pass's card rate against Community's. Both come from the matrix
+// the comparison table prints, never from the dictionary. The fixture's rates (250 and 800 bps) are not today's catalogue, and each
+// expected figure is worked by hand: 250 / 100 = 2.5, 800 / 100 = 8.
+describe("the Event Pass tip's fees come from the matrix (F2)", () => {
+  const tipVars = (html: string): Record<string, string> | null => {
+    const m = /data-tip="billing\.event-pass" data-tip-vars="([^"]*)"/.exec(html);
+    expect(m, "the tip is on the page").not.toBeNull();
+    return m![1] ? JSON.parse(m![1].replace(/&quot;/g, '"')) : null;
+  };
+  const setFee = (plan: string, value: number | null) => {
+    const row = h.matrix.find((r) => r.plan_key === plan && r.feature_key === "registration.fee_bps");
+    expect(row, `the fixture has a ${plan} fee row`).toBeDefined();
+    row!.int_value = value;
+  };
+  const restore = () => {
+    setFee("community", 800);
+    setFee("event_pass", 250);
+  };
+
+  it("hands the tip the pass rate and Community's rate as the percent numbers", async () => {
+    expect(tipVars(await render())).toEqual({ passFee: "2.5", fee: "8" });
+  });
+
+  it("follows the rows: change both rates and the tip's figures change with them", async () => {
+    try {
+      setFee("community", 500);
+      setFee("event_pass", 300);
+      expect(tipVars(await render())).toEqual({ passFee: "3", fee: "5" });
+    } finally {
+      restore();
+    }
+  });
+
+  it("drops the tip, never a half-filled one, when either rate cannot be read as a rate", async () => {
+    for (const [plan, bad] of [["event_pass", null], ["community", null], ["event_pass", 0], ["community", 10_001]] as const) {
+      try {
+        setFee(plan, bad);
+        expect(await render(), `${plan} fee ${String(bad)}`).not.toContain('data-tip="billing.event-pass"');
+      } finally {
+        restore();
+      }
+    }
+    // The positive pair: restored rows bring the tip back, so the drops above were the rates' doing.
+    expect(await render()).toContain('data-tip="billing.event-pass"');
   });
 });
 

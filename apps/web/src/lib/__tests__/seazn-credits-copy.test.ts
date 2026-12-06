@@ -14,11 +14,18 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { MAX_DURATION_MINUTES } from "@/server/relay/config";
+import { streamLength, UI_LENGTH_KEYS } from "@/lib/stream-figures";
+import type { Dict } from "@/lib/i18n-constants";
+import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
 
 const DICT_ROOT = fileURLToPath(new URL("../../dictionaries/", import.meta.url));
 const HELP_ROOT = fileURLToPath(new URL("../../../content/help/", import.meta.url));
 
 type Locale = "en" | "es" | "fr" | "nl";
+const UI_DICTS: Record<Locale, Dict> = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as unknown as Record<Locale, Dict>;
 const LOCALES: readonly Locale[] = ["en", "es", "fr", "nl"];
 
 /** The retired names, per locale, as they stood in the dictionaries on 2026-11-23. English also catches the hyphenated
@@ -117,14 +124,20 @@ describe("Seazn credits: the retired names are gone from the dictionaries", () =
       expect(Number.isInteger(hours), "the relay cap is a whole number of hours, as the line says").toBe(true);
       expect(line, "the retired '1 match = 1 credit' order").not.toMatch(OLD_LINE);
       expect(line.startsWith(`1 ${CREDIT_WORD[locale][0]} = 1 `), `${locale}: credit first — ${line}`).toBe(true);
-      expect(line, `${locale}: the relay cap in hours — ${line}`).toMatch(new RegExp(`\\b${hours}\\b`));
+      // F2 (plan-limits): the cap is no longer typed into the sentence. The line carries `{length}` (once), and the ONLY digit left in
+      // it is the leading "1" of "1 credit = 1 match"; the words come from `streamLength` over the relay's own cap.
+      expect(line.split("{length}").length, `${locale}: one {length} placeholder — ${line}`).toBe(2);
+      expect(line.replace("{length}", "").replace(/(?<![\d.,])1(?![\d.,])/g, ""), `${locale}: no cap typed beside it`).not.toMatch(/\d/);
+      const filled = line.replace("{length}", streamLength(UI_DICTS[locale], locale, UI_LENGTH_KEYS));
+      expect(filled, `${locale}: the relay cap in hours — ${filled}`).toMatch(new RegExp(`\\b${hours}\\b`));
+      expect(filled, `${locale}: no placeholder left`).not.toMatch(/[{}]/);
     });
   }
 
   it("en: the line is the owner's wording, word for word", () => {
-    expect(dictionary("en").get("ui:stream.credits.line")).toBe(
-      `1 credit = 1 match stream, up to ${MAX_DURATION_MINUTES / 60} hours.`,
-    );
+    // Worked by hand from the relay's own cap: 180 minutes read as hours (see lib/stream-figures.ts), so "up to 3 hours".
+    const line = dictionary("en").get("ui:stream.credits.line")!.replace("{length}", streamLength(UI_DICTS.en, "en", UI_LENGTH_KEYS));
+    expect(line).toBe(`1 credit = 1 match stream, up to ${MAX_DURATION_MINUTES / 60} hours.`);
   });
 });
 

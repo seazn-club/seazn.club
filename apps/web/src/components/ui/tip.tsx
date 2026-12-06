@@ -16,8 +16,12 @@ export function Tip({
   id,
   className = "",
   small = false,
+  vars,
 }: {
   id: TipId;
+  /** Values for the `{placeholder}`s in the tip's body (a rate the caller read from the catalogue). A body with a placeholder the
+   *  caller does not fill would print it raw, so a caller that cannot read the figure renders no tip at all. */
+  vars?: Record<string, string | number>;
   className?: string;
   /** Table headers and other dense chrome — smaller ⓘ, same popover. */
   small?: boolean;
@@ -25,7 +29,7 @@ export function Tip({
   const msg = useMsg();
   const { helpSlug } = TIPS[id];
   const title = msg(`tips.${id}.title`);
-  const body = msg(`tips.${id}.body`);
+  const body = msg(`tips.${id}.body`, vars);
   const href = helpUrl(helpSlug);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);

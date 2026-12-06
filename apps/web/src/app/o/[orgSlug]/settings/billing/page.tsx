@@ -40,6 +40,9 @@ import { Tip } from "@/components/ui/tip";
 import Link from "@/components/ui/console-link";
 import { BillingGroupPanel } from "@/components/billing-group-panel";
 import { planFeeBps } from "@/server/usecases/registrations";
+import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
+import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
+import type { MatrixData } from "@/lib/pricing-matrix";
 import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
 import { feeNumber } from "@/lib/fee-rate";
 import { OperatorConsole } from "@/components/operator-console";
@@ -234,6 +237,12 @@ export default async function BillingPage({
     (!isPaid || planLapsed) && isPayer
       ? { community: await upgradeFeeText("community"), pro: await upgradeFeeText("pro") }
       : null;
+  // …and the same section's figure rows (competitions, divisions, entrants, dashboards) read the rows the resolver enforces too, never a
+  // number typed into the dictionary. A row that cannot be built from them is dropped (lib/billing-plan-rows.ts), and a failed read
+  // leaves the matrix empty so the grid still renders without them.
+  const upgradeMatrix = upgradeFees ? await loadPricingMatrix().catch((): MatrixData => ({})) : null;
+  const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
+  const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
 
   // Event Pass offer (task 19, entry point 2 of 4) — see <BillingPassOffer>.
   //
@@ -635,9 +644,9 @@ export default async function BillingPage({
                   {t(dict, "billing.plan.free")}
                 </p>
                 <ul className="mt-3 space-y-1 text-slate-500">
-                  <li>✓ {t(dict, "billing.community.f1")}</li>
-                  <li>✓ {t(dict, "billing.community.f2")}</li>
-                  <li>✓ {t(dict, "billing.community.f3")}</li>
+                  {figureRow(upgradeRows?.community.f1)}
+                  {figureRow(upgradeRows?.community.f2)}
+                  {figureRow(upgradeRows?.community.f3)}
                   {upgradeFees.community !== null && (
                     <li>✓ {t(dict, "billing.community.f4", { fee: upgradeFees.community })}</li>
                   )}
@@ -653,8 +662,8 @@ export default async function BillingPage({
                   <span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span>
                 </p>
                 <ul className="mt-3 space-y-1 text-slate-700">
-                  <li>✓ {t(dict, "billing.pro.f1")}</li>
-                  <li>✓ {t(dict, "billing.pro.f2")}</li>
+                  {figureRow(upgradeRows?.pro.f1)}
+                  {figureRow(upgradeRows?.pro.f2)}
                   {upgradeFees.pro !== null && <li>✓ {t(dict, "billing.pro.f3", { fee: upgradeFees.pro })}</li>}
                   <li>✓ {t(dict, "billing.pro.f4")}</li>
                   <li>✓ {t(dict, "billing.pro.f5")}</li>

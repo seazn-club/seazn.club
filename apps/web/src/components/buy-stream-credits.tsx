@@ -13,6 +13,7 @@
 import { Component, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { loadCheckoutSheet } from "@/components/v2/stream-checkout-sheet-loader";
 import { fetchRelayCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { formatMinor, type Currency } from "@/lib/currency";
@@ -57,6 +58,7 @@ export function BuyStreamCredits({
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
+  const matchLength = useStreamLength();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<BuyError | null>(null);
   // The plan lost streaming between the page load and the tap (a downgrade, an override): the route's 402.
@@ -113,7 +115,7 @@ export function BuyStreamCredits({
   return (
     <div data-testid="credits-stream-buy">
       <h3 className="text-sm font-semibold text-slate-700">{msg("stream.credits.title")}</h3>
-      <p className="mt-0.5 text-xs text-slate-500">{msg("stream.credits.line")}</p>
+      <p data-testid="credits-stream-buy-line" className="mt-0.5 text-xs text-slate-500">{msg("stream.credits.line", { length: matchLength })}</p>
       <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
         {packs.map((pack) => {
           // The amount the pack's Stripe price charges in the checkout's currency. A currency the price has no option for

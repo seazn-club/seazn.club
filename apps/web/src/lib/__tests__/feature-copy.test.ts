@@ -413,6 +413,17 @@ describe.skipIf(!process.env.DATABASE_URL)("every paywall reason names the plan 
     expect(Number(quoted![2])).toBe(caps!.pro!.int);
   });
 
+  // F2 (plan-limits): the save-point reason types both caps too ("Community keeps 2 per division and Pro keeps 10"), and unlike the
+  // organisation cap above nothing held it to the rows: a re-cut of `schedule.checkpoints.max` would have left it false and green.
+  it("schedule.checkpoints.max quotes the save-point caps plan_entitlements holds", async () => {
+    const quoted = /Community keeps (\d+) per division and Pro keeps (\d+)/.exec(featureReason("schedule.checkpoints.max"));
+    expect(quoted, "the reason quotes both caps").not.toBeNull();
+    const caps = (await rows())["schedule.checkpoints.max"];
+    expect(caps, "premise: plan_entitlements holds schedule.checkpoints.max").toBeDefined();
+    expect(Number(quoted![1])).toBe(caps!.community!.int);
+    expect(Number(quoted![2])).toBe(caps!.pro!.int);
+  });
+
   it("reds in BOTH directions, and on an empty input", async () => {
     const live = await rows();
     // A key community GRANTS, sold as a Pro feature. `cricket.dls` is the case

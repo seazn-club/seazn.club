@@ -92,6 +92,7 @@ import {
   type PassLockReason,
 } from "@/lib/entitlements";
 import { planLabel } from "@/lib/plan-label";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { getPassPurchases, type PassPurchaseRow } from "@/server/usecases/billing-manage";
 import { upgradePageState, type UpgradePageState } from "@/lib/upgrade-page-state";
 import {
@@ -377,6 +378,16 @@ export default async function CompetitionUpgradePage({
     entrants: matrix.get(planKey)?.get("entrants.per_division.max")?.int ?? null,
     divisions: matrix.get(planKey)?.get("divisions.per_competition.max")?.int ?? null,
   });
+  // The tip beside the buy link says what the pass's card rate is against Community's. Both come out of the same `matrix` the table
+  // below prints, and a rate that cannot be read as one (absent, NULL, out of band) drops the tip — a footnote — rather than print
+  // a hole or a stale figure. The rung is the first one ON SALE that has a readable rate.
+  const feeBpsOf = (plan: string) => matrix.get(plan)?.get(FEE_BPS_KEY)?.int;
+  const passFeeBps = SELLABLE_PASS_KEYS.map((k) => feeBpsOf(k)).find(isFeeBps);
+  const communityFeeBps = feeBpsOf("community");
+  const passTipVars =
+    isFeeBps(passFeeBps) && isFeeBps(communityFeeBps)
+      ? { passFee: feeNumber(passFeeBps, locale), fee: feeNumber(communityFeeBps, locale) }
+      : null;
   const ladderOptions: PassRungOption[] = passLadderOptions(currency, {
     event_pass: rungCaps("event_pass"),
   })
@@ -509,8 +520,8 @@ export default async function CompetitionUpgradePage({
       />
 
       {/* The table shows each offer's OWN matrix, which for a paying reader is
-          half the story: beside Pro's uncapped divisions and 2% fee, L's 20 and
-          5% read as a downgrade they are about to buy. They are not — the
+          half the story: beside Pro's own caps and card fee, a pass column's
+          figures can read as a downgrade they are about to buy. They are not — the
           resolver takes the better of the two per axis (V344), so the only line
           that changes for this reader is the one the pass raises. Said here
           rather than by rewriting the table, because the table's job is to show
@@ -522,7 +533,7 @@ export default async function CompetitionUpgradePage({
       {state.kind === "offer" && (
         <p className="mt-3 flex items-start gap-1.5 text-xs text-slate-500">
           {t(dict, "upgrade.slotNote")}
-          <Tip id="billing.event-pass" small />
+          {passTipVars && <Tip id="billing.event-pass" small vars={passTipVars} />}
         </p>
       )}
 
@@ -1024,6 +1035,7 @@ function Comparison({
 function Cell({ dict, cell }: { dict: Dict; cell: CompareCell }) {
   if (cell.type === "value") return <>{cell.text}</>;
   if (cell.type === "unlimited") return <>{t(dict, "upgrade.compare.unlimited")}</>;
+  if (cell.type === "formatMax") return <>{t(dict, "upgrade.compare.formatMax")}</>;
   if (cell.type === "yes")
     return (
       <span title={t(dict, "upgrade.compare.included")}>

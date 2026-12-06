@@ -33,6 +33,8 @@ import { sql } from "@/lib/db";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { resolveHelpTokens } from "@/server/help-tokens";
 import { feeNumber } from "@/lib/fee-rate";
+import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
+import { t } from "@/lib/i18n-runtime";
 import { planFeeBps } from "@/server/usecases/registrations";
 
 /** A help article as a reader sees it: every `{{plan:<feature>:<plan>}}` token resolved against the live plan table, the
@@ -1442,9 +1444,10 @@ describe("the card-bullet guards survive a rewording", () => {
 // the two. These bullets and the in-app billing panel are hand-written prose —
 // they cannot be generated from the matrix — so this is the comparison.
 //
-// Every number a plan card quotes must be the number the resolver enforces. If
-// you are here because you moved a cap: change the copy, in all four
-// dictionaries, not this test.
+// Every number a plan card quotes must be the number the resolver enforces. The
+// marketing cards and the billing panel's figure rows (F2) carry placeholders and
+// read the rows at render time, so moving a cap changes no copy; if you are here
+// because a sentence still TYPES a cap, interpolate it, in all four dictionaries.
 //
 // Real Postgres required; skipped without DATABASE_URL (CI sets it).
 describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces", () => {
@@ -1661,20 +1664,8 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   // localised four ways. Numerals are identical across these locales, so the
   // digits are checkable without reading the prose around them — and a
   // half-updated translation set is exactly how the drift started.
-  // Fix round 3: f3 quotes `dashboard.public.max` and was the one numeric row of
-  // this panel nothing read. Its neighbours f4-f7 are pinned by polarity in
-  // dictionary-copy-truth.test.ts; this closes the panel's numeric axis.
-  it("billing.community.f3 carries the live public-dashboard cap in all four locales", async () => {
-    const dashboards = await capFor("dashboard.public.max", "community");
-    expect(dashboards, "community must have a finite public-dashboard cap").not.toBeNull();
-    for (const locale of LOCALES) {
-      // A WHOLE TOKEN, not a substring. `toContain("1")` passed "10 public
-      // dashboards" — the pin read as green on a value ten times the cap.
-      expect(dict(locale)["billing.community.f3"], `${locale} f3`).toMatch(
-        new RegExp(`(?<!\\d)${dashboards}(?!\\d)`),
-      );
-    }
-  });
+  // Fix round 3 pinned `billing.community.f3` (`dashboard.public.max`), the one numeric row of this panel nothing read. F2 moved it, with
+  // f1/f2 and Pro's two rows, behind placeholders: see "billing.community.f1/f2/f3 carry the live caps through placeholders" below.
 
   // FIX ROUND 4: the two percentages in this panel were pinned by nothing, and A2b took them out of the dictionaries
   // altogether: both rows carry a `{fee}` placeholder the billing page fills from the plan's `registration.fee_bps` row
@@ -1737,48 +1728,80 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(value, label).toMatch(wholeNumber(cap!));
   };
 
-  it("billing.community.f1/f2 carry the live caps, as whole numbers, in all four locales", async () => {
+  // F2 (plan-limits): the billing panel's five figure rows used to TYPE their caps ("3 active competitions", "256 entrants per
+  // division"), which is how V577 left four of them false. They now carry placeholders, and the page fills them from the same rows the
+  // resolver enforces (`lib/billing-plan-rows.ts` over `loadPricingMatrix`). So the proof has two halves, per locale: the dictionary
+  // types NO figure (placeholders only), and the sentence the page builds from the LIVE rows quotes each live cap as a whole token.
+  // Every expected number is read from `plan_entitlements` here; none is typed.
+  const livePlanRows = async () => {
+    const matrix = await loadPricingMatrix();
+    return { community: communityPlanRows(matrix), pro: proPlanRows(matrix), matrix };
+  };
+  /** A panel row as the page renders it: the dictionary's sentence for `row.key` with the row's own figures. */
+  const renderRow = (locale: string, row: PlanRow | null, label: string): string => {
+    expect(row, `${locale} ${label}: the page builds this row from the live rows`).not.toBeNull();
+    return t(dict(locale), row!.key, row!.vars);
+  };
+  const noTypedFigure = (value: string | undefined, label: string) => {
+    expect(value, `${label}: exists`).toBeTruthy();
+    expect(value!.replace(/\{\w+\}/g, ""), `${label}: types no figure of its own`).not.toMatch(/\d/);
+  };
+
+  it("billing.community.f1/f2/f3 carry the live caps through placeholders, as whole numbers, in all four locales", async () => {
     const entrants = await capFor("entrants.per_division.max", "community");
     const comps = await capFor("competitions.max_active", "community");
     const divisions = await capFor("divisions.per_competition.max", "community");
+    const dashboards = await capFor("dashboard.public.max", "community");
+    const { community } = await livePlanRows();
+    let checked = 0;
     for (const locale of LOCALES) {
       const d = dict(locale);
-      quotesCap(d["billing.community.f1"], comps, `${locale} f1 competitions.max_active`);
-      quotesCap(d["billing.community.f2"], divisions, `${locale} f2 divisions.per_competition.max`);
-      quotesCap(d["billing.community.f2"], entrants, `${locale} f2 entrants.per_division.max`);
+      for (const key of ["billing.community.f1", "billing.community.f2", "billing.community.f3"]) noTypedFigure(d[key], `${locale} ${key}`);
+      quotesCap(renderRow(locale, community.f1, "f1"), comps, `${locale} f1 competitions.max_active`);
+      quotesCap(renderRow(locale, community.f2, "f2"), divisions, `${locale} f2 divisions.per_competition.max`);
+      quotesCap(renderRow(locale, community.f2, "f2"), entrants, `${locale} f2 entrants.per_division.max`);
+      quotesCap(renderRow(locale, community.f3, "f3"), dashboards, `${locale} f3 dashboard.public.max`);
+      checked += 4;
     }
+    expect(checked, "anti-vacuity: four figures in four locales").toBe(16);
   });
 
-  it("billing.pro.f2 carries the live pro entrant cap in all four locales", async () => {
+  it("billing.pro.f2 carries the live pro entrant cap, or the format's maximum when the row is NULL, in all four locales", async () => {
     const entrants = await capFor("entrants.per_division.max", "pro");
+    const { pro } = await livePlanRows();
     for (const locale of LOCALES) {
-      quotesCap(dict(locale)["billing.pro.f2"], entrants, `${locale} billing.pro.f2`);
+      const d = dict(locale);
+      noTypedFigure(d["billing.pro.f2"], `${locale} billing.pro.f2`);
+      noTypedFigure(d["billing.pro.f2.formatMax"], `${locale} billing.pro.f2.formatMax`);
+      const text = renderRow(locale, pro.f2, "pro.f2");
+      if (entrants === null) {
+        // V577: Pro has no entrants cap; the format's own maximum applies. The sentence says so and quotes no number.
+        expect(text, `${locale}: the NULL cell is the format's maximum`).toBe(d["billing.pro.f2.formatMax"]);
+        expect(text, `${locale}: no number beside "format"`).not.toMatch(/\d/);
+      } else {
+        quotesCap(text, entrants, `${locale} billing.pro.f2`);
+      }
     }
+    // The branch the live row does NOT take is still proven, on a matrix whose Pro cell is the other value: a finite cap is quoted whole.
+    const finite = proPlanRows({ "competitions.max_active": { pro: { bool_value: null, int_value: null } }, "divisions.per_competition.max": { pro: { bool_value: null, int_value: 9 } }, "entrants.per_division.max": { pro: { bool_value: null, int_value: 777 } } });
+    for (const locale of LOCALES) quotesCap(renderRow(locale, finite.f2, "pro.f2 (finite)"), 777, `${locale} billing.pro.f2 at 777`);
+    // …and so is the NULL branch, on a matrix whose cell is NULL, whatever the live row holds.
+    const open = proPlanRows({ "competitions.max_active": { pro: { bool_value: null, int_value: null } }, "divisions.per_competition.max": { pro: { bool_value: null, int_value: 9 } }, "entrants.per_division.max": { pro: { bool_value: null, int_value: null } } });
+    expect(open.f2, "a NULL entrants cell is the format's maximum").toEqual({ key: "billing.pro.f2.formatMax", vars: {} });
   });
 
   /**
-   * …and `billing.pro.f1`, whose exemption reason claimed it was "pinned against
-   * competitions.max_active / divisions.per_competition.max". Nothing asserted
-   * it: null -> 10 redded no panel rule, and "500 competitions & divisions" was
-   * green.
-   *
-   * W2 (entitlements v18) is the case that rule was written for and never saw:
-   * V393 capped `divisions.per_competition.max` on pro at 20 while
-   * `competitions.max_active` stayed null, so ONE of the two rows the sentence
-   * covered stopped being unlimited. The old assertion — "say unlimited, and
-   * carry no digit at all" — would have to be WEAKENED to accept the truth,
-   * which is the signal that it was asserting the wrong thing: it pinned the
-   * shape of a sentence rather than the two rows underneath it.
-   *
-   * Now each row is judged on its own. The word is required for the row that is
-   * genuinely unlimited, the number for the row that is not, and a digit is no
-   * longer forbidden — it is REQUIRED, and required to be the live one.
+   * …and `billing.pro.f1`, whose exemption reason claimed it was "pinned against competitions.max_active /
+   * divisions.per_competition.max". Nothing asserted it for a long time: null -> 10 redded no panel rule, and "500 competitions &
+   * divisions" was green. Now each row is judged on its own: the word "unlimited" is typed in the sentence, so the page builds the
+   * row ONLY when `competitions.max_active` is NULL (the row it describes), and the divisions figure is the live one.
    */
-  it("billing.pro.f1 says unlimited for the unlimited row and quotes the cap for the capped one", async () => {
+  it("billing.pro.f1 says unlimited only for the unlimited row and quotes the live divisions cap", async () => {
     const comps = await capFor("competitions.max_active", "pro");
     const divisions = await capFor("divisions.per_competition.max", "pro");
-    expect(comps, "pro competitions.max_active").toBeNull();
+    expect(comps, "premise: pro competitions.max_active is NULL (unlimited), the row the sentence's word describes").toBeNull();
     expect(divisions, "pro divisions.per_competition.max").not.toBeNull();
+    const { pro } = await livePlanRows();
     const UNLIMITED: Record<string, RegExp> = {
       en: /\bunlimited\b/i,
       es: /\bilimitad/i,
@@ -1786,16 +1809,23 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       nl: /\bonbeperkt/i,
     };
     for (const locale of LOCALES) {
-      const value = dict(locale)["billing.pro.f1"]!;
+      noTypedFigure(dict(locale)["billing.pro.f1"], `${locale} billing.pro.f1`);
+      const value = renderRow(locale, pro.f1, "pro.f1");
       expect(value, `${locale} f1: must say unlimited (competitions)`).toMatch(UNLIMITED[locale]!);
       quotesCap(value, divisions, `${locale} f1 divisions.per_competition.max`);
-      // …and it must not quote the OTHER row's absence as a number. Pro's
-      // competition cap is null; any second figure here would be one.
+      // …and it must not quote the OTHER row's absence as a number. Pro's competition cap is null; any second figure here would be one.
       expect(
         (value.match(/\d+/g) ?? []).filter((d) => d !== String(divisions)),
         `${locale} f1: quotes a figure no row backs`,
       ).toEqual([]);
     }
+    // The guard on the typed word: once Pro's competitions row is capped, or unreadable, the sentence is NOT built (it would say
+    // "unlimited" about a capped row). Dropped, never printed wrong.
+    const cell = (v: number | null) => ({ bool_value: null, int_value: v });
+    const capped = proPlanRows({ "competitions.max_active": { pro: cell(50) }, "divisions.per_competition.max": { pro: cell(15) }, "entrants.per_division.max": { pro: cell(null) } });
+    expect(capped.f1, "a capped competitions row must not read 'unlimited'").toBeNull();
+    const unread = proPlanRows({ "divisions.per_competition.max": { pro: cell(15) } });
+    expect(unread.f1, "an unreadable competitions row drops the sentence").toBeNull();
   });
 
   // ── v17 #294: the same D22 discipline, now for TWO rungs ──────────────────

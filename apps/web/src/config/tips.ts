@@ -43,7 +43,7 @@ export const TIPS = {
   },
   "billing.downgrade-freeze": {
     title: "What downgrading freezes",
-    body: "Nothing is deleted. Anything over the Community limits becomes read-only until you upgrade again or archive something. Your logo and your card entry fees keep working — only the platform fee goes back to 5% — while Pro extras like your brand colour, branded exports and API keys switch off.",
+    body: "Nothing is deleted. Anything over the Community limits becomes read-only until you upgrade again or archive something. Your logo and your card entry fees keep working — only the platform fee goes back to {fee}% — while Pro extras like your brand colour, branded exports and API keys switch off.",
     helpSlug: "billing/downgrade",
   },
   "billing.groups": {
@@ -120,7 +120,7 @@ export const TIPS = {
     // longer adds it. What the pass still adds is the cross-division CAREER
     // rollup (`stats.player.career`), for the divisions inside the competition
     // it covers, so that is what this sentence names.
-    body: "For this competition only: the pass gives it 128 entrants per division and up to 10 divisions. It adds branded exports, public player cards, career stats, auto officials assignment, discipline tracking, embeds, sponsor tiers and online sponsor invoices, the realtime scoreboard, a one-time AI credit top-up and a 3% platform fee instead of 5%. It is not Pro — your brand colour on public pages, API access and your organisation's own limits all stay Pro. A passed competition stops counting against your active-competition limit; the pass doesn't carry to next season's edition.",
+    body: "For this competition only: the pass gives it 128 entrants per division and up to 10 divisions. It adds branded exports, public player cards, career stats, auto officials assignment, discipline tracking, embeds, sponsor tiers and online sponsor invoices, the realtime scoreboard, a one-time AI credit top-up and a {passFee}% platform fee instead of {fee}%. It is not Pro — your brand colour on public pages, API access and your organisation's own limits all stay Pro. A passed competition stops counting against your active-competition limit; the pass doesn't carry to next season's edition.",
     helpSlug: "billing/event-pass",
   },
   "registration.platform-fee": {

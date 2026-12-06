@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, Copy, ExternalLink, Info, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { ChannelSafetyNotice } from "@/components/v2/stream-channel-safety";
 import { FixtureDestinationPicker } from "../fixture-destination-picker";
 import { platformName } from "../stream-platform-mark";
@@ -180,6 +181,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const streamingHref = useStreamingHref();
   const msgPlural = useMsgPlural();
   const locale = useLocaleOrDefault();
+  const matchLength = useStreamLength();
   const state = phoneTabState(p.view);
   // The chooser opens either because the org cannot start without credits (FORCED — there is nothing behind it to go
   // back to), or because the organiser asked for it from "Buy more" — mid-session included. A plan refusal (I1) takes
@@ -995,7 +997,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
               <span data-testid="stream-end-reason" className={CHIP}>
                 {/* W19: `phone_lost` names the window the server ended it by — its own number, never one typed into the
                     copy. The other reasons carry no placeholder and ignore it. */}
-                {msg(END_REASON_KEYS[p.view.endReason], { minutes: p.phoneLostMinutes })}
+                {msg(END_REASON_KEYS[p.view.endReason], { minutes: p.phoneLostMinutes, length: matchLength })}
               </span>
             )}
           </div>
@@ -1121,6 +1123,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
         creditsCard(msg, locale, {
           currency: p.currency,
           monthlyAllowance: p.monthlyAllowance,
+          matchLength,
           tilesDisabled: p.busy || frozen || p.checkoutOpen || p.seatPaused === true,
           paused: p.seatPaused,
           checkoutError: p.checkoutError,

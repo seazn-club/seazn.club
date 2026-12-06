@@ -14,6 +14,8 @@
 //
 // Real Postgres required for the second half; skipped without DATABASE_URL.
 import { afterAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { sql } from "@/lib/db";
 import {
   PASS_COMPARE_FEATURES,
@@ -62,6 +64,20 @@ describe("compareCell", () => {
     expect(compareCell("number", { bool: null, int: null })).toEqual({ type: "unlimited" });
   });
 
+  it("reads a NULL or missing ENTRANTS cell as the format's maximum, never as Unlimited (V577: Pro and the pass hold NULL)", () => {
+    // The entrants cap NULL means "no plan cap, the format's own ceiling applies" (a 32-team bracket is 32 whatever the plan). It is not
+    // "unlimited": the same NULL on the divisions row is. F1's pricing matrix says "Format maximum"; the upgrade page must say it too.
+    expect(compareCell("entrants", { bool: null, int: null })).toEqual({ type: "formatMax" });
+    expect(compareCell("entrants", undefined)).toEqual({ type: "formatMax" });
+    // The positive pair: a finite entrants cap is still its number, and every other numeric row still says unlimited for NULL.
+    expect(compareCell("entrants", { bool: null, int: 32 })).toEqual({ type: "value", text: "32" });
+    expect(compareCell("number", { bool: null, int: null })).toEqual({ type: "unlimited" });
+    // Only the entrants row carries the entrants kind: a second row given it would print "Format maximum" for a cap that is not one.
+    const entrantsRows = PASS_COMPARE_ROWS.filter((r) => r.kind === "entrants");
+    expect(entrantsRows.map((r) => r.features[0])).toEqual(["entrants.per_division.max"]);
+    expect(PASS_COMPARE_ROWS.filter((r) => r.features[0] === "entrants.per_division.max").every((r) => r.kind === "entrants")).toBe(true);
+  });
+
   it("reads a missing flag row as off", () => {
     // Absence is the opposite claim for a boolean: a feature nobody granted is
     // not granted. Sharing one rule across both kinds would either hide Pro's
@@ -81,6 +97,21 @@ describe("compareCell", () => {
     expect(compareCell("fee", { bool: null, int: 2.5 })).toEqual({ type: "no" });
     // 0 is no rate either: a checkout refuses it, so the table must not promise "0%".
     expect(compareCell("fee", { bool: null, int: 0 })).toEqual({ type: "no" });
+  });
+});
+
+describe("the entrants word", () => {
+  it("is the pricing matrix's own \"Format maximum\" in each of the four locales (one phrase for one fact)", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const read = (ns: string) => JSON.parse(readFileSync(join(process.cwd(), "src/dictionaries", locale, `${ns}.json`), "utf8")) as Record<string, string>;
+      const marketing = read("marketing")["pricing.matrix.formatMax"];
+      const ui = read("ui")["upgrade.compare.formatMax"];
+      expect(marketing, `${locale}: premise, the matrix has the phrase`).toBeTruthy();
+      expect(ui, `${locale}: the upgrade table has it`).toBe(marketing);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
   });
 });
 
@@ -196,6 +227,28 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     // The label has to exist for the page to render it; it survived V393's
     // removal in all four dictionaries precisely so this restore is copy-free.
     expect(row!.labelKey).toBe("upgrade.limit.profiles");
+  });
+
+  it("renders each live entrants cell as its number, or as the format's maximum when the row holds NULL (both branches run)", async () => {
+    // Every cell is read from `plan_entitlements`; none is typed here. V577 left Pro and the pass at NULL and Community at a number, so
+    // both branches have a live witness, and the count says so: a move of the data that left one branch unrun would be a failure.
+    const seen = await cells();
+    let numbers = 0;
+    let formatMax = 0;
+    for (const plan of ["community", "event_pass", "pro"]) {
+      const row = seen.get(`${plan}|entrants.per_division.max`);
+      expect(row, `${plan} has an entrants row`).toBeDefined();
+      const cell = compareCell("entrants", { bool: row!.bool_value, int: row!.int_value });
+      if (row!.int_value === null) {
+        expect(cell, `${plan}: NULL`).toEqual({ type: "formatMax" });
+        formatMax++;
+      } else {
+        expect(cell, `${plan}: ${row!.int_value}`).toEqual({ type: "value", text: String(row!.int_value) });
+        numbers++;
+      }
+    }
+    expect(numbers, "a live plan with a finite entrants cap").toBeGreaterThan(0);
+    expect(formatMax, "a live plan with NULL entrants (Pro and the pass since V577)").toBeGreaterThan(0);
   });
 
   it("keeps the entrants row honest — the claim this table was built to fix", async () => {

@@ -17,14 +17,21 @@ vi.mock("@/lib/stream-credit-packs", () => ({
   },
 }));
 
-import { streamLength, streamPackLine } from "../stream-figures";
+import { streamLength, streamPackLine, UI_LENGTH_KEYS } from "../stream-figures";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/marketing.json";
 import es from "@/dictionaries/es/marketing.json";
 import fr from "@/dictionaries/fr/marketing.json";
 import nl from "@/dictionaries/nl/marketing.json";
+import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
 
 const DICTS: Record<Locale, Dict> = { en, es, fr, nl } as unknown as Record<Locale, Dict>;
+// The in-product surfaces (the buy tiles, the Phone tab, the ended chip) read the `ui` dictionary, which carries its own copy of
+// the two unit plurals under `UI_LENGTH_KEYS`. The words must be the marketing ones, in every locale.
+const UI_DICTS: Record<Locale, Dict> = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as unknown as Record<Locale, Dict>;
 const LOCALES: Locale[] = ["en", "es", "fr", "nl"];
 
 describe("streamLength", () => {
@@ -44,6 +51,11 @@ describe("streamLength", () => {
     [126, { en: "2.1 hours", es: "2,1 horas", fr: "2,1 heures", nl: "2,1 uur" }],
     [100, { en: "100 minutes", es: "100 minutos", fr: "100 minutes", nl: "100 minuten" }],
     [45, { en: "45 minutes", es: "45 minutos", fr: "45 minutes", nl: "45 minuten" }],
+    // Below an hour AND a multiple of 6 minutes: 30 is 0.5 hours and 54 is 0.9 hours by arithmetic, so only the `>= 60` floor keeps
+    // them in minutes ("30 minutes", never "0.5 hours" / "0,5 heure"). 45, 100 and 1 are not multiples of 6 and never reach the
+    // floor, so these two are the cases that kill its removal.
+    [30, { en: "30 minutes", es: "30 minutos", fr: "30 minutes", nl: "30 minuten" }],
+    [54, { en: "54 minutes", es: "54 minutos", fr: "54 minutes", nl: "54 minuten" }],
     [1, { en: "1 minute", es: "1 minuto", fr: "1 minute", nl: "1 minuut" }],
   ];
 
@@ -53,6 +65,18 @@ describe("streamLength", () => {
       h.minutes = minutes;
       for (const locale of LOCALES) {
         expect(streamLength(DICTS[locale], locale), `${minutes} minutes in ${locale}`).toBe(want[locale]);
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: every case in every locale").toBe(CASES.length * LOCALES.length);
+  });
+
+  it("says the same words from the in-product `ui` dictionary, for every case, in all four locales", () => {
+    let checked = 0;
+    for (const [minutes, want] of CASES) {
+      h.minutes = minutes;
+      for (const locale of LOCALES) {
+        expect(streamLength(UI_DICTS[locale], locale, UI_LENGTH_KEYS), `ui: ${minutes} minutes in ${locale}`).toBe(want[locale]);
         checked += 1;
       }
     }

@@ -20,6 +20,9 @@ const h = vi.hoisted(() => ({
   planKey: "community",
   panelFee: undefined as unknown,
   panelMounted: 0,
+  // F2: the figure rows' source (`loadPricingMatrix`). `null` makes the read throw, the soft-fail path.
+  matrix: {} as Record<string, Record<string, { bool_value: boolean | null; int_value: number | null }>> | null,
+  matrixReads: 0,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -74,6 +77,13 @@ vi.mock("@/lib/entitlements", () => ({
   orgPlanKey: async () => h.planKey,
 }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+vi.mock("@/lib/pricing-matrix-server", () => ({
+  loadPricingMatrix: async () => {
+    h.matrixReads += 1;
+    if (h.matrix === null) throw new Error("matrix unreadable");
+    return h.matrix;
+  },
+}));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 vi.mock("@/server/usecases/operator-allocation", () => ({ allocationConsole: async () => null }));
 // `planFeeBps` is the only thing taken from the registrations barrel; the error class comes from the REAL fee-unread module.
@@ -133,6 +143,8 @@ beforeEach(() => {
   h.planKey = "community";
   h.panelFee = undefined;
   h.panelMounted = 0;
+  h.matrix = {};
+  h.matrixReads = 0;
 });
 
 describe("the billing page's quoted card rates (A2b fix round 1, M1)", () => {
@@ -177,5 +189,73 @@ describe("the billing page's quoted card rates (A2b fix round 1, M1)", () => {
   it("only the unreadable-rate refusal is swallowed: any other failure reading a rate still fails the page", async () => {
     h.rates = { community: "boom", pro: 300 };
     await expect(render()).rejects.toThrow("connection terminated");
+  });
+});
+
+// F2 (plan-limits): the panel's five FIGURE rows read the rows the resolver enforces, never a number typed into the dictionary. The
+// fixture's figures are NOT today's catalogue (so a row that kept a typed "3 active competitions" / "256 entrants" cannot agree by
+// luck), and each expected sentence is worked by hand from the dictionary's wording over those figures.
+describe("the billing page's plan figure rows (F2)", () => {
+  const cell = (int: number | null) => ({ bool_value: null, int_value: int });
+  const matrixOf = (pro: { entrants: number | null }) => ({
+    "competitions.max_active": { community: cell(7), pro: cell(null) },
+    "divisions.per_competition.max": { community: cell(6), pro: cell(33) },
+    "entrants.per_division.max": { community: cell(48), pro: cell(pro.entrants) },
+    "dashboard.public.max": { community: cell(9), pro: cell(null) },
+  });
+  /** The page's HTML with React's text-node separators removed, so a sentence reads as one string. */
+  const text = async () => (await render()).replace(/<!-- -->/g, "");
+
+  it("prints the live caps in the dictionary's wording, for both plans", async () => {
+    h.matrix = matrixOf({ entrants: 777 });
+    const html = await text();
+    for (const row of [
+      "7 active competitions",
+      "6 divisions, 48 entrants each",
+      "9 public dashboards",
+      "Unlimited competitions, 33 divisions each",
+      "777 entrants per division",
+    ]) {
+      expect(html, row).toContain(`✓ ${row}`);
+    }
+    expect(html, "no placeholder leaks").not.toMatch(/\{(?:competitions|divisions|entrants|dashboards)\}/);
+    // The typed figures of the old copy are gone: none of today's catalogue (3 / 4 / 64 / 2, 20, 256) is in these rows.
+    expect(html).not.toContain("256 entrants per division");
+    expect(html).not.toContain("3 active competitions");
+  });
+
+  it("says the format's maximum, never a number or 'unlimited', for a NULL Pro entrants cell", async () => {
+    h.matrix = matrixOf({ entrants: null });
+    const html = await text();
+    expect(html).toContain("✓ Entrants per division up to the format&#x27;s maximum");
+    expect(html).not.toMatch(/Unlimited entrants/i);
+    expect(html, "the capped Community rows still print").toContain("✓ 6 divisions, 48 entrants each");
+  });
+
+  it("drops a row it cannot build, never prints it wrong, and the page still renders (empty and unreadable matrix)", async () => {
+    for (const matrix of [{}, null] as const) {
+      h.matrix = matrix;
+      const html = await text();
+      expect(html, "the upgrade grid still renders").toContain('id="upgrade"');
+      expect(html, "no figure row prints").not.toMatch(/✓ (?:\d+ active competitions|\d+ public dashboards|Unlimited competitions)/);
+      expect(html, "and no placeholder leaks").not.toMatch(/\{(?:competitions|divisions|entrants|dashboards)\}/);
+      expect(h.panelMounted, "payment recovery's group panel is still mounted").toBeGreaterThan(0);
+      h.panelMounted = 0;
+    }
+  });
+
+  it("says 'unlimited' about competitions only while Pro's competitions row is NULL", async () => {
+    h.matrix = { ...matrixOf({ entrants: 777 }), "competitions.max_active": { community: cell(7), pro: cell(50) } };
+    const html = await text();
+    expect(html, "a capped Pro competitions row must not read unlimited").not.toMatch(/Unlimited competitions/);
+    expect(html, "Community's own cap row still prints").toContain("✓ 7 active competitions");
+  });
+
+  it("does not read the matrix for an org that is already on a paid plan (no upgrade panel to fill)", async () => {
+    h.planKey = "pro";
+    h.matrix = matrixOf({ entrants: 777 });
+    const html = await text();
+    expect(html).not.toContain("✓ 7 active competitions");
+    expect(h.matrixReads, "no read for a panel nobody sees").toBe(0);
   });
 });
