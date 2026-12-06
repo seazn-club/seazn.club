@@ -413,6 +413,31 @@ describe("I3: a carrom draw by play stages the DRAW slab once; a shared abandon 
     expect(checked, "both ledgers were driven").toBe(Object.keys(LEDGERS).length);
   });
 
+  it("the ICF default (tieBoard extra) plays an EXTRA board past the cap and decides a winner: MATCH WON once and NEVER a DRAW - the DRAW slab is the tieBoard 'draw' house rule's alone (read off the engine, counted)", () => {
+    const sportModule = moduleOf("carrom");
+    const supports = (cfg: unknown) => (sportModule.supportsDraws as (c: unknown, stage: string) => boolean)(sportModule.configSchema.parse(cfg), "league");
+    expect(supports({ maxBoards: 2, bestOf: 1 }), "premise: the engine declares no draw for this rule").toBe(false);
+    let checked = 0;
+    for (const extraWinner of [HOME, AWAY] as const) {
+      const rig = carromRig({ maxBoards: 2, bestOf: 1 });
+      bankBoard(rig, HOME, 4);
+      bankBoard(rig, AWAY, 4); // level at the cap: the DRAW rule would close the game here; this rule plays on
+      expect((rig.fold().outcome as { kind?: string } | null)?.kind ?? null, `${extraWinner}: premise, level at the cap decides nothing under the ICF default`).not.toBe("draw");
+      expect(rig.fold().outcome ?? null, `${extraWinner}: premise, the match is still on`).toBeNull();
+      const deciding = bankBoard(rig, extraWinner, 3); // the extra board (Law 56b)
+      const outcome = rig.fold().outcome as { kind?: string; winner?: string } | null;
+      expect(outcome?.kind, `${extraWinner}: premise, the engine decided a win`).not.toBe("draw");
+      expect(outcome?.winner, `${extraWinner}: premise, the winner is the extra board's`).toBe(extraWinner);
+      const wire = wireOf(rig);
+      expect(wire.decidedSeq, `${extraWinner}: the loader read the engine's deciding seq`).toBe(deciding.seq);
+      const staged = stagedEnd("carrom", designFor("carrom"), wire, deciding.seq - 1).map(momentIdOf);
+      expect(staged, `${extraWinner}: exactly one end moment, MATCH WON`).toEqual([`${deciding.seq}:matchWon:${extraWinner}`]);
+      expect(staged.some((id) => id.endsWith(":matchDrawn")), `${extraWinner}: no DRAW`).toBe(false);
+      checked++;
+    }
+    expect(checked, "both extra-board winners driven").toBe(2);
+  });
+
   it("the shared abandon under the same rule reads a draw from the engine and stages NO DRAW (a core.* decision is no sport's)", () => {
     const rig = carromRig({ ...DRAW_RULE, bestOf: 1, abandonPolicy: "share" });
     const abandon = rig.add("core.abandon", { reason: "rain" });
