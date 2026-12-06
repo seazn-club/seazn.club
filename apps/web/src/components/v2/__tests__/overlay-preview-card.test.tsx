@@ -11,6 +11,7 @@
 // from the card. Every sweep prints what it checked and fails on zero.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, type ReactElement } from "react";
+import { builtinModules } from "@seazn/engine/sports";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +19,6 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 // (`messages` below is the English `ui` catalog; the overlay's own strings come from `public.json`.)
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { designFor } from "@/components/overlay/designs";
-import { SET_BREAK_CARDS } from "@/components/overlay/designs/set/break-cards";
 import { overlayPhaseFor, RESULT_TO_FINAL_MS } from "@/components/overlay/core/phase";
 import { OverlayPreview, type OverlayPreviewProps } from "@/components/overlay/overlay-preview";
 import { phaseForScene, sceneFor } from "@/components/overlay/overlay-scene";
@@ -456,9 +456,16 @@ describe("Break", () => {
     expect(onFrame(i).over, "the first item again").toBe(true);
   });
 
+  /** Whether the engine's module for `sport` declares a clock (a `<sport>.clock` event): only such a sport's break is TIMED, an `intermission` to count. The break of a sport
+   *  with no clock (a set sport's rally boundary, carrom's board / game end) has none whatever its design cards. The module's own declaration, never a list of sports. */
+  const breakIsTimed = (sport: string): boolean =>
+    (builtinModules.find((m) => m.key === sport)?.eventSchemas as Record<string, unknown> | undefined)?.[`${sport}.clock`] !== undefined;
+
   it("each sport's break draws the items its design declares, in its order, each real: a sweep", () => {
     let checked = 0;
     let breakCards = 0;
+    const timed: string[] = [];
+    const untimed: string[] = [];
     for (const sport of OVERLAY_SPORT_KEYS) {
       const design = designFor(sport);
       const i = island(sport);
@@ -475,10 +482,10 @@ describe("Break", () => {
       if (first === "break-card") {
         expect(p.moment?.graphic, `${sport}`).toBe("breakCard");
         // The card is drawn over the match AT its break: the snapshot is the break state's (the engine's break open on the wire).
-        // The clocked sports hold the engine's timed interval; a set sport's break is a rally boundary (no interval): the proof is the window's own
-        // `breaksOpened`, computed above for every sport (`hasBreakCard` needs it).
-        if (Object.hasOwn(SET_BREAK_CARDS, sport)) expect(p.snapshot.intermission ?? null, `${sport}: a set sport has no timed interval`).toBeNull();
-        else expect(p.snapshot.intermission, `${sport}: the break card's frame holds the engine's open break`).toBeTruthy();
+        // The sports whose engine declares a clock hold the engine's timed interval; a set sport's break is a rally boundary and carrom's a board / game end (no
+        // interval): the proof is the window's own `breaksOpened`, computed above for every sport (`hasBreakCard` needs it).
+        if (breakIsTimed(sport)) { expect(p.snapshot.intermission, `${sport}: the break card's frame holds the engine's open break`).toBeTruthy(); timed.push(sport); }
+        else { expect(p.snapshot.intermission ?? null, `${sport}: no clock, no timed interval`).toBeNull(); untimed.push(sport); }
         expect(p.snapshot.recent, `${sport}: the card's frame is the break state's window`).toEqual(statesOf(sport).break.recent);
         breakCards++;
       } else if (first === "over-card") expect(p.moment?.graphic, `${sport}`).toBe("endOfOver");
@@ -488,13 +495,15 @@ describe("Break", () => {
     }
     console.log(`sports whose break was checked: ${checked} (${breakCards} open on a break card)`);
     expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
-    expect(breakCards, "football, hockey, ice hockey and the four set sports open on their break card").toBe(["football", "hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball"].length);
+    expect(breakCards, "football, hockey, ice hockey, the four set sports and carrom open on their break card").toBe(["football", "hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball", "carrom"].length);
+    expect(timed.length, `carded sports with a timed break: ${timed.join(",")}`).toBeGreaterThan(0);
+    expect(untimed, "carrom's card is a carded break with no timed interval (the sweep's regression pair)").toContain("carrom");
   });
 
   it("a break-card sport's break steps break card -> sponsor -> break card, each for its own hold, and never two at once", async () => {
     vi.useFakeTimers();
     let checked = 0;
-    for (const sport of ["football", "hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball"]) {
+    for (const sport of ["football", "hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball", "carrom"]) {
       const i = island(sport);
       pick(i, "break");
       expect(stageProps(i).moment?.graphic, `${sport}: the break card first`).toBe("breakCard");
@@ -508,7 +517,7 @@ describe("Break", () => {
       expect(stageProps(i).snapshot.intermission ?? null, `${sport}: the sponsor's frame is the chip's own live state`).toEqual(statesOf(sport).live.intermission ?? null);
       checked++;
     }
-    expect(checked, "anti-vacuity").toBe(7);
+    expect(checked, "anti-vacuity").toBe(8);
   });
 
   it("the empty case: nobody on stream → the break draws the over card alone (cricket), the break card alone (football), nothing extra elsewhere", async () => {
@@ -526,17 +535,25 @@ describe("Break", () => {
     await vi.advanceTimersByTimeAsync(10 * BREAK_CARD_HOLD_MS);
     expect(stageProps(football).moment?.graphic, "one item is no loop").toBe("breakCard");
     expect(stageProps(football).sponsor).toBeUndefined();
-    // A sport on the legacy bug (carrom): no over closed, no break card, no sponsor - a plain frame.
+    // Group 3 H9: carrom draws a break card whoever sponsors (the engine's board end / game end), so with nobody on stream it is the break's one item.
     const carrom = island("carrom", { sponsors: [] });
     pick(carrom, "break");
-    expect(stageProps(carrom).moment, "no over closed, no sponsor: a plain frame").toBeUndefined();
+    expect(stageProps(carrom).moment?.graphic, "the other design's break card, sponsors or not").toBe("breakCard");
+    await vi.advanceTimersByTimeAsync(10 * BREAK_CARD_HOLD_MS);
+    expect(stageProps(carrom).moment?.graphic, "one item is no loop").toBe("breakCard");
     expect(stageProps(carrom).sponsor).toBeUndefined();
+    // A sport whose design cards nothing (generic): no over closed, no break card, no sponsor - a plain frame. (Read off the design's declaration, so the pair is not vacuous.)
+    expect(designFor("generic").breakCards, "premise: generic cards no break").toEqual([]);
+    const generic = island("generic", { sponsors: [] });
+    pick(generic, "break");
+    expect(stageProps(generic).moment, "no over closed, no sponsor: a plain frame").toBeUndefined();
+    expect(stageProps(generic).sponsor).toBeUndefined();
     // A set sport draws its break card whoever sponsors (G5b): the break's one item.
     const tennis = island("tennis", { sponsors: [] });
     pick(tennis, "break");
     expect(stageProps(tennis).moment?.graphic, "the set design's break card, sponsors or not").toBe("breakCard");
     expect(stageProps(tennis).sponsor).toBeUndefined();
-    expect(frameHtml(carrom), "the stage still draws").toContain('data-testid="ovl-root"');
+    expect(frameHtml(generic), "the stage still draws").toContain('data-testid="ovl-root"');
   });
 });
 

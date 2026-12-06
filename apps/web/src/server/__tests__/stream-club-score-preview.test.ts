@@ -4,10 +4,15 @@
 //
 // Real gallery snapshots (the engine folds); only the failure is injected, at the one external call (`captureError`).
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { builtinModules } from "@seazn/engine/sports";
 import { designFor } from "@/components/overlay/designs";
-import { SET_BREAK_CARDS } from "@/components/overlay/designs/set/break-cards";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
+
+/** Whether the engine's module for `sport` declares a clock (a `<sport>.clock` event): only such a sport's break is TIMED, an `intermission` to count. The break of a sport
+ *  with no clock (a set sport's rally boundary, carrom's board / game end) has none whatever its design cards. The module's own declaration, never a list of sports. */
+const breakIsTimed = (sport: string): boolean =>
+  (builtinModules.find((m) => m.key === sport)?.eventSchemas as Record<string, unknown> | undefined)?.[`${sport}.clock`] !== undefined;
 
 const reported = vi.hoisted(() => [] as unknown[][]);
 vi.mock("@/lib/sentry", () => ({ captureError: (...a: unknown[]) => { reported.push(a); } }));
@@ -19,6 +24,8 @@ beforeEach(() => { reported.length = 0; forgetPreviewStatesMemo(); });
 describe("previewStatesOf", () => {
   it("every overlay sport yields its five real states (the gallery's three, an abandoned one and the first carded break), and a sport the overlay cannot render yields the scheduled card in all five — reported, not thrown", () => {
     let checked = 0;
+    const timed: string[] = [];
+    const untimed: string[] = [];
     for (const sport of OVERLAY_SPORT_KEYS) {
       const states = previewStatesOf(sport, "org-1");
       expect(Object.keys(states).sort(), sport).toEqual(["abandoned", "break", "ended", "live", "warming"]);
@@ -33,15 +40,18 @@ describe("previewStatesOf", () => {
         // The break the card marks is open in the window's own fold (`breaksOpened`, what the card's producer reads), for every carded sport.
         const opened = (states.break.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);
         expect(opened.some((k) => designFor(sport).breakCards.includes(k)), `${sport}: the window opened a carded break (${opened.join(",")})`).toBe(true);
-        // A timed interval (`intermission`) exists only for the clocked sports; a set sport's break is a rally boundary with no interval to count.
-        if (Object.hasOwn(SET_BREAK_CARDS, sport)) expect(states.break.intermission ?? null, `${sport}: a set sport has no timed interval`).toBeNull();
-        else expect(states.break.intermission, `${sport}: the carded break is open`).toBeTruthy();
+        // A timed interval (`intermission`) exists only where the engine declares a clock; a set sport's break is a rally boundary and carrom's a board / game end,
+        // none with an interval to count. Both sides are counted below, so neither is a vacuous half.
+        if (breakIsTimed(sport)) { expect(states.break.intermission, `${sport}: the carded break is open`).toBeTruthy(); timed.push(sport); }
+        else { expect(states.break.intermission ?? null, `${sport}: no clock, no timed interval`).toBeNull(); untimed.push(sport); }
       } else expect(states.break, `${sport}: no carded break: the live state`).toEqual(states.live);
       checked++;
     }
     expect(reported, "no real sport is reported").toHaveLength(0);
     expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
     expect(checked).toBeGreaterThan(0);
+    expect(timed.length, `carded sports with a timed break: ${timed.join(",")}`).toBeGreaterThan(0);
+    expect(untimed, "carrom's card is a carded break with no timed interval (the sweep's regression pair)").toContain("carrom");
     const unknown = previewStatesOf("zz_not_an_overlay_sport", "org-9");
     expect(Object.values(unknown).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled", "scheduled", "scheduled"]);
     expect(unknown.live.summary).toBeNull();
