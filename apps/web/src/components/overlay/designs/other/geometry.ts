@@ -5,7 +5,7 @@
 // All of the design's geometry in one pure module, so the design factory, the tests and the gallery spec read one set of boxes (nothing here imports React).
 import type { SportDesign } from "../types";
 import type { CanvasBox } from "../../canvas-geometry";
-import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, LOCKUP_H } from "./box-scale";
+import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, LOCKUP_H, TOSS_COIN_PX } from "./box-scale";
 
 const CANVAS_H = 1080;
 /** The box's distance from the canvas edge (the 5 % title-safe inset's bottom, 36). */
@@ -36,6 +36,13 @@ export const LOCKUP_BOX: CanvasBox = { x: 0, y: STACK_TOP + BOX_H, width: LOCKUP
 export const SLAB_SLOT: CanvasBox = { x: 0, y: STACK_TOP - SLAB_GAP - SLAB_H, width: 1344, height: SLAB_H };
 /** Where the toss card sits: one slab-gap off the stack's top edge. */
 export const TOSS_BOX: CanvasBox = { x: SLOT_LEFT, y: STACK_TOP - SLAB_GAP - TOSS_H, width: 1050, height: TOSS_H };
+/** The room the toss title has inside that card: its width less the lime edge (6), the padding (21 / 48), the coin and the gap between (30). The title is at its true size
+ *  up to this, then `Fit` shrinks it, then it ends in an ellipsis. */
+const TOSS_EDGE = 6;
+const TOSS_PAD_L = 21;
+const TOSS_PAD_R = 48;
+const TOSS_GAP = 30;
+export const TOSS_TEXT_W = TOSS_BOX.width - TOSS_EDGE - TOSS_PAD_L - TOSS_COIN_PX - TOSS_GAP - TOSS_PAD_R;
 
 const SLOT_SIZE: Readonly<Record<keyof SportDesign["sponsorSlots"], { width: number; height: number }>> = {
   // The shared card's own fit (`sponsor-card.test.tsx`; G4b's measured slots): a 43-character name needs the 1000 and the 142.

@@ -26,6 +26,12 @@ export const LOCKUP_H = STRIP_PX;
 /** The header strip's letter-spacing, px: option B of the mocks' HS1-HS8 (A is 3.95). */
 export const HEAD_TRACKING_PX = 2;
 
+/** The toss card's title at its TRUE size (the signed mock g3m06d1's own `.g_toss h3`: 62 px, 3 px tracking; orchestrator ruling "toss title at true size"): the card is a raised
+ *  card, not the compact box, so it does not take the box's 30 px. `Fit` shrinks it by at most the 75 % floor (46.5 px, still over 30). The coin beside it is 114 px. */
+export const TOSS_TITLE_PX = 62;
+export const TOSS_TITLE_TRACKING_PX = 3;
+export const TOSS_COIN_PX = 114;
+
 /** The digit cells' widths: what their digits need - two for a finished game (700), three for the live cell and the generic tally (800: its digits are 4 % wider
  *  than the 700's, `DIGIT_FACES`) - with a pad each side. A cell grows to its content past these (`minmax(w, max-content)`), so a line like "N/R" never clips. */
 export const GAME_W = digitsW(2, BOX_TEXT_PX);
