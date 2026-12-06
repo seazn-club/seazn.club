@@ -8,7 +8,9 @@
 -- running in prod keeps working against it while the new one builds (prod.yml's migrate -> build -> deploy window). The one
 -- accepted exception is the help pages: a page that renders the NULL per-division entrants token (Pro and Event Pass are now
 -- NULL) may error between migrate and deploy (server/help-tokens.ts refuses a token with no integer), until the new app is
--- live. Owner ruling 2026-12-06: that risk is accepted for help pages only. Later tasks of PR 1 append their sections below;
+-- live. Owner ruling 2026-12-06: that risk is accepted for help pages only. A second accepted effect of the same window: the
+-- old app may sell the old pass to a Pro org at the old price between migrate and deploy; the window is minutes and the product
+-- change (the one-rung pass now beats Pro) is intended. Later tasks of PR 1 append their sections below;
 -- the contract migration that drops what this one replaced is PR 2's. The number is re-checked at build time; whichever
 -- branch merges second renumbers.
 --
