@@ -2,84 +2,207 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Revised 2026-12-06 (same day, before any build)** for two owner requirements relayed by the coordinator: (1) the plan follows the `codebase-design` skill, the `frontend-design` skill and standard engineering practice (see **Architecture**, the engineering lines in **Global Constraints**, and the design direction in every UI task); (2) every task names its agent types and models (the **Agents** line under each title and the **Agents and seats** table).
+> **Revision 1 (2026-12-06, before any build):** two owner requirements relayed by the coordinator. (1) The plan follows the `codebase-design` skill, the `frontend-design` skill and standard engineering practice: see **Architecture**, the engineering lines in **Global Constraints**, and the design direction in every UI task. (2) Every task names its agent types and models: the **Agents** line under each title and the **Agents and seats** table.
+>
+> **Revision 2 (2026-12-06):** the owner's answers to Q1–Q6 and the Opus approvals, in **Owner rulings**. Where a ruling differs from the design, the ruling wins. Q4 is the main case: free streaming on the pass covers every own channel, not only YouTube. A new owner requirement was added: the Seazn badge and watermark stay on every surface that shows them today (task E1b).
+>
+> **Revision 3 (2026-12-06):** the Fable plan review (verdict "Ready after fixes"; summary at `.superpowers/sdd/plan-limits/plan-review-fable-2026-12-06.md` in the main checkout), folded in whole.
+> - The work is now **two PRs**. PR 1 is batches A–F and carries an **expand-only** V577. PR 2 is batch G, the contract.
+> - Prod syncs Stripe **after** deploy. The pass checkout gains a price-drift guard (A4).
+> - The pass-credit buckets carry no foreign key (C3).
+> - The clock-start predicate is one SQL function, run on every append (C2).
+> - Changes from review findings I1–I15 and minors m1–m13, each at its task. I1, I2, I9 and m13 apply the coordinator's recommendations and are marked **"owner ruling 12-06 pending confirmation"**.
 
-> **Revised 2026-12-06 (second pass) with the owner's answers to Q1–Q6 and the Opus approvals** — see **Owner rulings** below. Where a ruling differs from the design (Q4: free streaming on the pass covers every own channel, not only YouTube), the ruling wins. New owner requirement folded in: the Seazn badge and watermark stay on every surface that shows them today (E1).
+**Goal:** the plan figures change as follows.
+- Community gets tighter limits and more Seazn credits.
+- Pro and a single Event Pass get the 2026-12-06 figures.
+- Enterprise disappears.
+- Streaming is charged per path: OBS free, own-channel streams free on a live pass, Seazn-hosted one credit. A courts-at-once limit applies.
+- Every figure is read from one place, and every sellable thing has an off switch.
 
-**Goal:** Community gets tighter limits and more Seazn credits, Pro and a single Event Pass get the 2026-12-06 figures, Enterprise disappears, and streaming is charged per path (OBS free, own-channel streams free on a live pass, Seazn-hosted one credit) with a courts-at-once limit. Every figure is read from one place, and every sellable thing has an off switch.
+**Architecture:** the main parts are below; the full module table is in **Architecture**.
+- **Figures** stay in `plan_entitlements`. They are read through the two interfaces that already exist: `getLimit`/`hasFeature` per organisation, and `loadPricingMatrix` per plan.
+- **Prices** stay in `config/stripe-plans.json` and the Seazn-credit pack table.
+- **On sale:** one switch registry decides what is on sale.
+- **Migrations:** schema and data change in two migrations. PR 1's V577 only adds and repoints, so the app version still running in prod keeps working while the new one builds. PR 2's contract migration drops what PR 1 replaced.
+- **Pass end and clock start:** each is ONE SQL function.
+- **Stream cost:** ONE lookup table. The cost is decided at start and stored on the session.
 
-**Architecture:** Figures stay in `plan_entitlements` and are read through the two interfaces that already exist (`getLimit`/`hasFeature` per organisation, `loadPricingMatrix` per plan). Prices stay in `config/stripe-plans.json` and the Seazn-credit pack table. One new switch registry decides what is on sale. One Flyway migration (V577, amended inside the branch) carries every data and schema change. The pass's end is ONE SQL function. A stream's cost is ONE lookup table, decided at start and stored on the session.
+**Tech stack:**
+- Next.js 16: read `node_modules/next/dist/docs/` before touching a route.
+- TypeScript 7, Node 26.
+- Postgres + Flyway, `postgres.js`.
+- Vitest (node environment); Playwright (CI dispatch only); `scripts/smoke/`.
+- Stripe **sandbox** in tests only (fakes). No task runs a sandbox sync from the branch (I12).
 
-**Tech stack:** Next.js 16 (read `node_modules/next/dist/docs/` before touching a route), TypeScript 7, Node 26, Postgres + Flyway, `postgres.js`, Vitest (node environment), Playwright (CI dispatch only), `scripts/smoke/`, Stripe **sandbox**.
+**Spec:** `docs/superpowers/specs/2026-12-06-plan-limits-and-streaming-credits-design.md` (binding, amended by **Owner rulings**).
+- Inputs, in the main checkout: `.superpowers/sdd/plan-limits-repin-2026-12-06.md` and `.superpowers/sdd/credits-economics-2026-12-06.md`.
+- The 2026-11-22 plan is superseded.
 
-**Spec:** `docs/superpowers/specs/2026-12-06-plan-limits-and-streaming-credits-design.md` (binding). Inputs: `.superpowers/sdd/plan-limits-repin-2026-12-06.md`, `.superpowers/sdd/credits-economics-2026-12-06.md` (main checkout). Executors read the spec and this plan; the 2026-11-22 plan is superseded (its premise, dropping the Event Pass, is reversed).
-
-**Tree pinned:** `feat/plan-limits-recut` = `origin/main` `d2fd0c489b` + the design commit. Every `file:line` below was read at that tree. **Re-pin before editing.**
+**Tree pinned:** `feat/plan-limits-recut` = `origin/main` `d2fd0c489b` + the design commit.
+- Every `file:line` below was read at that tree; revision 3's new cites were re-verified there on 2026-12-06.
+- **Re-pin before editing.**
 
 ---
 
 ## Global Constraints
 
 **Figures (design §2, §6; owner rulings):**
-- Community: entrants per division **32**; divisions per competition **4**; active competitions **2**; saved teams (`teams.max`, org-wide, team entrants do not count) **16**; advanced formats off; card fee **5%**; AI credits **3 / month**; Seazn credits **5 / month**; courts streaming at once **1**.
-- Pro: price unchanged; entrants per division = format max (**NULL** in `plan_entitlements`); divisions **15**; active competitions unlimited; saved teams **100**; advanced formats on; card fee **3%**; AI credits **8 / month**; Seazn credits **20 / month per organisation**; courts at once **4**.
-- Event Pass (one-off, one rung): **$29.99 / €27.99 / £24.99 / ₹1,499**; entrants = format max (NULL); divisions **25**; active competitions and teams = the plan's (no pass row); advanced formats on; card fee **2.5%**; AI credits **10**, expire with the pass; Seazn credits **10**, expire with the pass; courts at once **8**; streams to the organiser's own channel (YouTube, Facebook, Twitch, Kick, custom RTMP) **free** while the pass applies (owner ruling Q4).
-- Event Pass clock: starts at the first match (scored or started, any division), runs **30 days**, safety stop **90 days after purchase**: the pass ends at `least(first match + 30 days, purchase + 90 days)`, so a first match on day 75 gets 15 days (owner ruling Q2). At expiry nothing stops mid-event: existing entrants stay, nobody new is added above 32, the fee returns to 5% (lock rule: Q3), unused pass credits expire.
-- Streams: OBS free on every plan; phone → the organiser's own channel (any non-Seazn destination) 1 credit / match, free on a live pass (Q4); on the pass only Seazn-hosted uses credits; Seazn-hosted 1 credit / match on every plan. One credit = one match ≤ 3 hours; restart rules unchanged. Courts at once counts phone and Seazn-hosted sessions, never OBS, and applies to free pass streams.
-- Seazn-credit packs (1 / 5 / 20): USD **$1.99 / $8.99 / $29.99**; GBP **£1.79 / £7.49 / £24.99**; EUR **€1.99 / €8.49 / €27.99**; INR **₹99 / ₹449 / ₹1,499**. Credits bought at the old price stay valid.
-- Online chess: **2 credits per 16 players, 4 with cameras**.
-- A competition keeps its locked fee (lock unchanged). No plan-based match limit; no competition-wide entrant cap.
+- **Community:**
+  - entrants per division **32**; divisions per competition **4**; active competitions **2**; saved teams **16** (`teams.max`, org-wide; team entrants do not count)
+  - advanced formats off
+  - card fee **5%**
+  - AI credits **3 / month**; Seazn credits **5 / month**
+  - courts streaming at once **1**
+- **Pro:**
+  - price unchanged
+  - entrants per division = format max (**NULL** in `plan_entitlements`); divisions **15**; active competitions unlimited; saved teams **100**
+  - advanced formats on
+  - card fee **3%**
+  - AI credits **8 / month**; Seazn credits **20 / month per organisation**
+  - courts at once **4**
+- **Event Pass** (one-off, one rung):
+  - price **$29.99 / €27.99 / £24.99 / ₹1,499**
+  - entrants = format max (NULL); divisions **25**; active competitions and teams = the plan's
+  - advanced formats on
+  - card fee **2.5%**
+  - AI credits **10** and Seazn credits **10**, both expiring with the pass
+  - courts at once **8**
+  - streams to the organiser's own channel are **free** while the pass applies: YouTube, Facebook, Twitch, Kick, custom RTMP (Q4)
+- **Event Pass clock:**
+  - Starts at the first match: the first qualifying event in any division, scored or started.
+  - Ends at `least(clock start + 30 days, safety stop)`. The safety stop is purchase + 90 days, so a first match on day 75 gets 15 days (Q2).
+  - Passes applying at deploy are grandfathered: their clock starts at deploy (I1, pending).
+- **At expiry nothing stops mid-event:**
+  - existing entrants stay, and nobody new is added above 32
+  - the fee returns to 5% for unlocked competitions; a locked competition keeps its rate (Q3)
+  - unused pass credits expire
+  - a competition with a started, unfinished division keeps its place outside the active-competition count (I2, pending)
+- **Streams:**
+  - OBS: free on every plan.
+  - Phone → own channel: 1 credit / match, free on a live pass (Q4). On the pass, only Seazn-hosted uses credits.
+  - Seazn-hosted: 1 credit / match on every plan.
+  - One credit = one match of at most `MAX_DURATION_MINUTES` (`server/relay/config.ts:73`, 180). Restart rules are unchanged.
+  - Courts at once counts phone and Seazn-hosted sessions, never OBS, and also counts free pass streams.
+- **Seazn-credit packs (1 / 5 / 20):**
+  - USD **$1.99 / $8.99 / $29.99**
+  - GBP **£1.79 / £7.49 / £24.99**
+  - EUR **€1.99 / €8.49 / €27.99**
+  - INR **₹99 / ₹449 / ₹1,499**
+  - Credits bought at the old price stay valid.
+- **Online chess:** **2 credits per 16 players, 4 with cameras**. A package keeps the rate it was priced at until it is changed (I6).
+- **Fee lock:** a competition keeps its locked fee; the lock rule is unchanged.
+- **Not in scope:** a plan-based match limit; a competition-wide entrant cap.
 
 **Single source of truth (design §1b + engineering practice):**
-- A figure lives in exactly one place: `plan_entitlements` (plan figures, including `streaming.credits.monthly`, `streaming.own_channel_free`, `streaming.courts_at_once.max`, `online_chess.credits_per_16`), `config/stripe-plans.json` (Pro, pass and AI-pack prices), `lib/stream-credit-packs.ts` (Seazn-credit pack prices), `config/on-sale.json` (switches). No figure is typed into product code, copy, help, blog, emails or Stripe product descriptions.
-- Tests take expected values from those same sources (`getLimit`, `loadPricingMatrix`, `stripePlans`, `STREAM_CREDIT_PACKS`), never retyped. A design figure appears in a test only as a rulebook row when the thing under test is the reader (and then once, labelled "design §n").
-- Switches by kind: a sale switch (Event Pass, each credit pack, Seazn-hosted) is a `config/on-sale.json` boolean; own-channel free on the pass is the `event_pass` row of `streaming.own_channel_free`; the court limit off is a NULL `streaming.courts_at_once.max`. A switch gates **new** sales and offers only, never what a customer already bought.
-- Who flips what: a global figure or switch is a reviewed migration or config change; per-organisation exceptions stay `org_entitlement_overrides` via /admin. No customer "request more" button.
+- **One home per figure.** No figure is typed into product code, copy, help, blog, emails or Stripe product descriptions.
+  - `plan_entitlements`: plan figures, including `streaming.credits.monthly`, `streaming.own_channel_free`, `streaming.courts_at_once.max`, `online_chess.credits_per_16` and `registration.fee_bps`.
+  - `config/stripe-plans.json`: Pro, pass and AI-pack prices.
+  - `lib/stream-credit-packs.ts`: Seazn-credit pack prices.
+  - `config/on-sale.json`: switches.
+  - `MAX_DURATION_MINUTES`: the per-credit match length.
+- **Tests read the same sources.** Expected values come from `getLimit`, `loadPricingMatrix`, `stripePlans`, `STREAM_CREDIT_PACKS`, or a direct SQL read of `plan_entitlements`; they are never retyped.
+  - A test never takes its expectation from the function under test (m7).
+  - A design figure appears in a test only as a rulebook row, once, labelled "design §n".
+- **Switches by kind.** A switch gates **new** sales and offers only, never what a customer already bought; a session opened while on sale is fulfilled after the switch goes off (I10).
+  - A sale switch (Event Pass, each credit pack, Seazn-hosted) is a `config/on-sale.json` boolean.
+  - Own-channel free on the pass is the `event_pass` row of `streaming.own_channel_free`.
+  - Turning the court limit off means a NULL `streaming.courts_at_once.max`.
+- **Who flips what.** A global figure or switch is a reviewed migration or config change. Per-organisation exceptions stay `org_entitlement_overrides` via /admin, and each writes its `staff_audit_log` row. There is no customer "request more" button.
 
 **Engineering practice:**
-- Pricing and limit rules are pure functions in `lib/` or `server/relay/domain/` (no I/O), tested apart from the database; the usecase reads, the rule decides.
-- **Fail closed on an unread plan**: a missing or NULL row where a number is owed (chess rate, courts limit, fee) refuses by name, never prices at 0 or admits unlimited by accident. (`NULL` = unlimited is an explicit catalogue value, distinct from a missing row.)
-- **Money writes are idempotent**: every ledger write carries its existing idempotency key or anchor; a webhook replay, a retried start and a second call write nothing new.
-- **Never mid-event**: no change here may refuse an action on a running division or a running stream that was allowed before it.
-- Pool nesting: every `getLimit`/`hasFeature`/`frozenCompetitionIds` runs **before** `withTenant`/`sql.begin`, never inside (`entitlement-freeze.ts:356-366`).
-- Server files: read `apps/web/src/server/MODULARIZATION.md` first. `server/usecases/entrants.ts` is **exactly 1,500 lines**: net zero lines in this PR. `registration-submit.ts` (1,726) is **not edited**. `lib/billing.ts` (1,659) and `lib/credits.ts` (1,688) may only shrink, except `lib/credits.ts` ≤ +15 net (C3); new code goes in new modules.
-- One migration: `db/migration/deltas/V577__plan_limits_and_streaming_credits.sql`, amended inside the branch (never corrected forward). Re-check the number at build (`git ls-tree -r origin/<every branch> db/migration/deltas`): V577 was free on all origin branches at `d2fd0c489b`, and the W7a PR B plan also queues for the next number; whichever merges second renumbers.
-- Stripe: **sandbox only** inside tasks (`npm run stripe:sync` against sandbox keys; manual sandbox archives). Live prices and archives are an owner-go step at deploy, never a task.
+- **Pure rules.** Pricing and limit rules are pure functions in `lib/` or `server/relay/domain/` with no I/O, tested apart from the database. The usecase reads; the rule decides.
+- **Fail closed on an unread plan.** Where a number is owed (fee, chess rate, courts limit), a missing or unreadable row refuses by name. It never prices at 0, never falls back silently, and never admits unlimited by accident.
+  - `NULL` = unlimited is an explicit catalogue value only on caps.
+  - On the fee, NULL, missing or ≤ 0 all refuse `fee_rate_unread` (I4c).
+- **Idempotent money writes.** Every ledger write carries its existing idempotency key or anchor. A webhook replay, a retried start and a second call write nothing new.
+- **Never mid-event.** No change here may refuse an action on a running division or a running stream that was allowed before it.
+- **Pool nesting.** Every `getLimit`/`hasFeature`/`frozenCompetitionIds` call runs **before** `withTenant`/`sql.begin`, never inside (`entitlement-freeze.ts:356-366`).
+- **Server file sizes.** Read `apps/web/src/server/MODULARIZATION.md` first.
+  - `server/usecases/entrants.ts` is **exactly 1,500 lines**: net zero lines.
+  - `server/usecases/registration-submit.ts` (1,726 lines) is over the limit and B1 must edit it. B1 Step 0 first splits it verbatim, behind an identical barrel, in its own behaviour-neutral commit.
+  - `lib/billing.ts` (1,659) and `lib/credits.ts` (1,688) may only shrink, except `lib/credits.ts` ≤ +15 net (C3).
+  - New code goes in new modules.
+- **Two PRs, expand then contract (C1, pending).** During `prod.yml`'s migrate → build → deploy window, the old app runs against the new schema.
+  - **PR 1 (batches A–F):** one migration, `db/migration/deltas/V577__plan_limits_and_streaming_credits.sql`, amended inside the branch (never corrected forward). It only ADDS columns, rows and functions, REPOINTS rows, widens CHECKs and re-issues functions with the same signature. It drops and renames nothing.
+  - **PR 2 (batch G):** the contract migration. It ships only after prod has run PR 1's app for at least 24 hours.
+  - **Migration number:** re-check it at build (`git ls-tree -r origin/<every branch> db/migration/deltas`). V577 was free on every origin branch at `d2fd0c489b`. The W7a PR B plan also queues for it; whichever merges second renumbers.
+- **Migration tests find files by suffix** (`*__plan_limits_and_streaming_credits.sql`), never by V-number, so a renumber breaks no test (m3).
+  - One harness, `apps/web/src/server/__tests__/_v577-harness.ts`, applies up to the previous migration on a scratch schema, seeds, then applies V577. It is modelled on `server/__tests__/cron-gate-migration.test.ts`, built in A2a, and reused by C2, D4 and E2.
+- **Seeds create real parent rows** (org, competition, `competition_passes`, subscription) through the existing rigs. No test disables a foreign key or inserts an orphan (m8).
+- **Stripe:**
+  - Tasks use fakes shaped like Stripe objects and never run `stripe:sync`.
+  - All price amount edits land in ONE commit, the last before merge (D5) (I12).
+  - After merge, `stg.yml` syncs the sandbox and `prod.yml` syncs live after the tag deploy (A4).
+  - Hand archives are the only manual Stripe work (see **Deploy**).
 
 **House rules (every task):**
-- `docs/superpowers/TEST-STRATEGY.md`: list state transitions and the empty case; test a second call, an empty input, after a withdrawal or void, and another sport; every sweep prints its count and zero is a failure; mutate the guard you added once and record the killer.
-- Owner rules: no entitlement pin tests (test the doors); a removed thing (the L rung, size-pack sales, Enterprise, `pass_applies`, the pass→Pro credit) gets **no** absence test, refusal test or zero-hit grep acceptance clause; edit or delete the tests that read it and test its replacement only. A grep to FIND the work, run once before editing, is fine.
-- All four test types where they apply (unit, e2e, smoke, regression). Agents **never run Playwright locally**: each task lists its e2e spec files and the orchestrator dispatches them on CI (`gh workflow run e2e.yml --ref feat/plan-limits-recut -f specs="<files>"`); ONE full CI e2e before merge.
-- Never run the full vitest suite, full tsc or full e2e locally. Builds only through `seazn-env` (never a bare `next build`).
-- Copy: every new or changed user-facing string in all 4 locales (`dictionaries/{en,es,fr,nl}`), then `npm run i18n:gen-keys`. Help and blog are English only. Credits are "Seazn credits".
-- UI: required reading `frontend-design` skill; house theme and existing components first; mobile-first; screenshots at **320, 768, 1280**, no horizontal page scroll; `/admin` at **1280 only**. Shots via `next dev` (one build at a time), shown for sign-off on the local server `:8765`, never committed. Show 2 options on `:8765` before building any NEW placement.
-- Help/blog/marketing follow the product in this PR (`.claude/skills/docs-follow-product/SKILL.md`, sections B, C, E).
-- Before every commit: `npm run openapi:gen && git status --porcelain` empty after the regen commit.
-- Commit trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (or the harness reminder's line, if it differs).
+- **`docs/superpowers/TEST-STRATEGY.md`:** list state transitions and the empty case. Test a second call, an empty input, after a withdrawal or void, and another sport. Every sweep prints its count, and zero is a failure. Mutate the guard you added once and record the killer.
+- **Owner rules:**
+  - No entitlement pin tests; test the doors.
+  - A removed thing gets **no** absence test, refusal test or zero-hit grep acceptance clause. That covers the L rung, size-pack sales, Enterprise, `pass_applies` and the pass→Pro credit.
+  - Edit or delete the tests that read a removed thing; test its replacement only. A grep to FIND the work, run once before editing, is fine.
+- **All four test types where they apply:** unit, e2e, smoke, regression.
+- **e2e:** agents **never run Playwright locally**.
+  - Each task lists its spec files, and the orchestrator dispatches them: `gh workflow run e2e.yml --ref feat/plan-limits-recut -f specs="<files>"`.
+  - "Every `e2e/mobile/*.spec.ts`" means listing all of them explicitly (19 at the pin, from `ls apps/web/e2e/mobile/*.spec.ts`). The gate checks that the run reports the same file count (m11).
+  - ONE full CI e2e runs before merge.
+- **No full local runs.** Never run the full vitest suite, full tsc or full e2e locally. Builds only go through `seazn-env`, never a bare `next build`.
+- **Copy:**
+  - Every new or changed user-facing string goes in all 4 locales (`dictionaries/{en,es,fr,nl}`), then `npm run i18n:gen-keys`.
+  - Count copy uses plural keys (`.one` / `.other`) (m5).
+  - Help and blog are English only. Credits are "Seazn credits".
+- **UI:**
+  - Required reading: the `frontend-design` skill. House theme and existing components first; mobile-first.
+  - Screenshots at **320, 768, 1280**, with no horizontal page scroll; `/admin` at **1280 only**.
+  - Take shots via `next dev` (one build at a time), show them for sign-off on the local server `:8765`, and never commit them.
+  - Show 2 options on `:8765` before building any NEW placement.
+- **Docs follow the product.** Help, blog and marketing change in the same PR (`.claude/skills/docs-follow-product/SKILL.md`, sections B, C, E).
+- **Before every commit:** after the regen commit, `npm run openapi:gen && git status --porcelain` must print nothing.
+- **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (or the harness reminder's line, if it differs).
 
 ---
 
-## Owner rulings (2026-12-06, answers to the plan's questions)
+## Owner rulings (2026-12-06)
 
 | # | Ruling | Where it lands |
 |---|---|---|
-| Q1 | The Event Pass price does **not** count toward Pro (approved with the design). | C5 runs unconditionally: removes the pass→Pro credit path; no credit-toward-Pro work anywhere. |
-| Q2 | The 90-day stop stays: `least(first match + 30 d, purchase + 90 d)`; a first match on day 75 gets 15 days. | C2 test 3 pins day 89 applies / day 91 does not. |
-| Q3 | A competition that locked 2.5% during the pass keeps it after expiry (fee lock unchanged). | A2 lock test; C4 sequence. |
-| Q4 | Free streaming on the pass covers **any own-channel destination** (YouTube, Facebook, Twitch, Kick, custom RTMP); only Seazn-hosted uses credits. "YouTube-free" is renamed "own-channel free" everywhere (key `streaming.own_channel_free`, copy). | A1 key; D1 cost table; D3 and F1 copy. |
-| Q5 | Badge removal (`dashboard.branding`) is staff-granted per organisation via `org_entitlement_overrides`, like `api.write`; no plan grants it. **New requirement:** the Seazn badge / watermark still appears everywhere it appears today; Enterprise removal must not drop it from any surface. | E1 (staff grant + surface list + regression over Community / Pro / Event Pass). |
-| Q6 | An organisation already over the new limits gets a staff override so its existing events are untouched; the new limits apply to new competitions. | A0 census → A1 Step 0 override list → deploy-day staff step with audit rows. |
-| Opus | Proposals accepted as written: A2, C2, C3, C5, D1, D4, D5, E2 and the final whole-branch review. | **Agents and seats** table. |
+| Q1 | The Event Pass price does **not** count toward Pro (approved with the design). | C5 removes the credit-toward-Pro path. It keeps only the refund-reversal half, and only if the census finds redemptions (I5). |
+| Q2 | The 90-day stop stays: `least(clock + 30 d, purchase + 90 d)`. A first match on day 75 gets 15 days. | C2 pins it: day 89 applies, day 91 does not. |
+| Q3 | A competition that locked 2.5% during the pass keeps it after expiry (fee lock unchanged). | A2a lock test; C4 sequence. |
+| Q4 | Free streaming on the pass covers **any own-channel destination**; only Seazn-hosted uses credits. "YouTube-free" is renamed "own-channel free" (key `streaming.own_channel_free`). | A1, D1, D3, F1. |
+| Q5 | Badge removal (`dashboard.branding`) is staff-granted per organisation, like `api.write`; no plan grants it. **Requirement:** the Seazn badge and watermark still appear everywhere they appear today. | E1b. |
+| Q6 | An organisation over the new limits gets a staff override, so its existing events are untouched. New limits apply to new competitions. | A0 → A1 Step 0 → deploy step 2, with audit rows. |
+| Opus | Accepted as written: A2, C2, C3, C5, D1, D4, D5, E2 and the final review. Review I15 moves D5's seat to D2, adds E1a, and adds an Opus review at the Batch C gate. A2 is split; Opus sits on A2a. | **Agents and seats**. |
+| C1 | **Owner ruling 12-06 pending confirmation.** TWO PRs: PR 1 has an expand-only V577 with dual-write; PR 2 is the contract (batch G), shipped after prod runs PR 1. | Global Constraints; batch G. |
+| I1 | **Owner ruling 12-06 pending confirmation.** Grandfather: a pass that applies at deploy has its clock start at deploy. Consequence: a pass bought for an event more than 30 days after deploy ends before that event; census C9 counts them. | C2 §4b backfill; A0 C9. |
+| I2 | **Owner ruling 12-06 pending confirmation.** A competition leaves the active count only while its pass is live OR it has a started, unfinished division. This closes defect #347's permanent free slot. | C2; C4. |
+| I9 | **Owner ruling 12-06 pending confirmation.** The 80% line shows the saving over the REMAINING unpaid places only, and no figure when the fee is locked. Copy covers `max === null`. | B4. |
+| m13 | **Owner ruling 12-06 pending confirmation.** No code. Staff email the Pro payers about 2% → 3% before deploy. | **Deploy** step 3. |
 
 ---
 
-## Review Focus (five likeliest uncovered failures; each is pinned in its owning task)
+## Review Focus (the five likeliest uncovered failures; each is pinned in its owning task)
 
-1. **A figure still typed somewhere** — a pack price, the pass price, `1 · 5 · 20`, "about a coffee", "60 on Enterprise" or an old cap left in a dictionary, help page, blog post, email or Stripe description. Expected: every money figure and plan figure a person reads is interpolated from its source. *Pinned:* F5 `no-typed-figures` sweep, built from the sources, count > 0.
-2. **A switch-off that leaves a checkout path open** — the menu hides the pass but `POST /api/billing/pass-checkout`, `relay-checkout`, `credit-pack-checkout` or a Seazn start from the phone/API still sells it. Expected: every sale door refuses an off-sale id; the menu is not the guard. *Pinned:* A3 door sweep over every `SellableId`.
-3. **The pass clock with no match ever started** — and the first score event being a withdrawal's `core.abandon{expunge}`, which `appendEvent` sees as event 1 (`append-event.ts:555`). Expected: the pass stops at purchase + 90 days; an expunge never starts the clock. *Pinned:* C2 tests 1 and 4.
-4. **Concurrency counted across organisations on one bill** — and a court stream moving to its next match counting its own outgoing session. Expected: the limit is per organisation (each org on a Pro bill gets 4); a court's next match on the same court link is never refused at the limit. *Pinned:* D2 tests 4 and 5.
-5. **A legacy Enterprise org on deploy day** — a `subscriptions.plan_key = 'enterprise'` row, or a Stripe event naming an unknown price. Expected: it resolves to Community (rate limit 60), or, when the census found it and the owner chose repoint, it lands on Pro with `api.write` kept by override; nothing throws. *Pinned:* E1 `an org on an unknown plan key resolves Community everywhere`, E2 `an Enterprise org before V577 is a Pro org with api.write and badge removal after it`.
+1. **A figure still typed somewhere.**
+   - Examples: a pack price, the pass price, `1 · 5 · 20`, "3 hours", "about a coffee", "60 on Enterprise", or an old cap left in a dictionary, help page, blog post, email or Stripe description.
+   - Expected: every figure a person reads is interpolated from its source.
+   - *Pinned:* the F5 sweep built from the sources (count > 0); F6 for e2e and smoke pins.
+2. **A sale path open after a switch-off, or charging an amount nobody quoted.**
+   - Examples: the menu hides the pass but a door still sells it; or the live Stripe price has moved before the app that quotes it.
+   - Expected: every door refuses an off-sale id; a checkout whose live price ≠ the table is refused before a session exists; Stripe syncs only after the new app deploys.
+   - *Pinned:* the A3 door sweep; the A4 drift guard and workflow-order test.
+3. **The pass clock started by something that is not a match.**
+   - Examples: a withdrawal's cascade forfeit or expunge arriving as event 1; a note before play that the `lastSeq === 0` gate missed; a pass with no match ever; a pass applying on deploy day.
+   - Expected: only a qualifying event starts the clock, on whichever append first carries one. No match ⇒ the safety stop ends it. A grandfathered pass runs 30 days from deploy.
+   - *Pinned:* C2 tests 1, 4, 5, 10 and 11.
+4. **Concurrency counted across organisations on one bill**, or a court's outgoing session counted against its own next match.
+   - Expected: the limit is per organisation, and a court link moving on is never refused at the limit.
+   - *Pinned:* D2 tests 4 and 5.
+5. **A legacy Enterprise org, or an old-app write, on deploy day.**
+   - Cases: an `enterprise` subscription; a Stripe event naming an unknown price; a checkout session minted by the old app carrying `fee_percent`.
+   - Expected: the subscription is repointed to Pro with an override for every key where Enterprise was better. An unknown price resolves Community. A legacy session locks `fee_percent × 100` bps. Nothing throws.
+   - *Pinned:* E1a, E2 and A2a test 6.
 
 ---
 
@@ -87,18 +210,22 @@
 
 | # | Premise (source) | What the tree says | Consequence |
 |---|---|---|---|
-| FP1 | The Event Pass 2.5% fee is a one-line data change (design §1b, §2) | `plan_entitlements.int_value` is `integer` (`V101__billing.sql:50`, `v1-baseline/V024:5`); the lock columns `competitions.fee_percent` (`V316:25`) and `registration_groups.fee_percent` (`V363:84`; moved off `registrations` by `V364:78`) are `integer`. 2.5 cannot be stored. | A2 moves every fee rate to basis points (`registration.fee_bps`: 500 / 300 / 250). |
-| FP2 | "A competition keeps the fee it locked at creation" (§2) | The lock is taken at the first **paid** entry (`V316`; `registrations/helpers.ts:56-73`; stamped at `checkout-completion.ts:461`). A competition that locks 2.5% during the pass keeps it after expiry, which collides with §4 "the fee returns to 5%". | Lock rule unchanged. Owner ruling Q3: the lock wins; a competition locked at 2.5% keeps 2.5% after expiry; "returns to 5%" applies to unlocked and new competitions (C4 pins it). |
-| FP3 | `api.write` is the only Enterprise-only grant (§5) | `ENTERPRISE_FEATURES = {api.write, dashboard.branding}` (`lib/feature-copy.ts:387-390`); badge removal is Enterprise-only since V396. | Owner ruling Q5: both staff-granted per organisation (E1); the badge itself stays on every surface that shows it today (E1 surface regression). |
-| FP4 | An unknown plan key resolves to Community (§5, as if already so) | `viewerPlanFrom` maps every unknown key to `"enterprise"` (`lib/viewer-plan.ts:55-58`); `isPaidPlan` is `planKey !== "community"` (`lib/entitlements.ts:102`), so an unknown key counts as paid. | E1 adds one pure `knownPlanKey` guard at each entry point. |
-| FP5 | "At expiry nothing stops mid-event" (§4) holds today | When a pass stops applying, its competition counts toward `competitions.max_active` again (`entitlement-freeze.ts:138-146`), and `frozenCompetitionIds` (`:367`) freezes the least-recently-active one. With a 30-day clock this fires mid-event routinely. | C2 makes the quota exclusion bare pass **existence**; the clock only governs entitlements. |
-| FP6 | Start is an entrant door (2026-11-22 plan Task 2) | Start adds no entrant; refusing it on the plan cap after a downgrade or a pass expiry stops an event whose entrants "stay" (§4). | Start keeps only the format-max refusal (`schedule/publish.ts:308`); B1 tests that a pre-start division above the cap starts. |
-| FP7 | "Destination is chosen per match" and "Seazn-hosted the organiser turns on" are new (§6) | Both exist: the per-fixture pick (`fixture_stream_settings.target_chosen`, V431; picker at the Phone tab Ready step, `phone-tab-body.tsx:252-260`) and the org switch (`org_stream_targets.offered`, V559; `stream-targets.ts:96`), behind `SEAZN_HOSTED_LIVE` (`relay/config.ts:425`). | D3 adds the cost at the pick and the copy reasons; no new pick model, no new toggle. |
-| FP8 | Chess 2/4 per 16 is a price edit | `quote.ts:179` values what a paid package holds at **today's** price (`packagePrice(paid.size, …)`): after the re-price a 16-player package bought for 1 credit is valued at 2, so a resize undercharges and a move-down refunds credits never paid. | D4 reads what a package holds from its own row (`credits_paid − credits_refunded − credits_forfeited`, V560:27-28). |
-| FP9 | Size packs only need dropping from the copy (§4) | `size_pack_32` is live: `stripe-plans.json:156-170`, `app/api/billing/size-pack-checkout/`, `app/api/admin/size-packs/`, `server/usecases/size-pack-checkout.ts`, a `/pricing` add-on line; bought rows raise caps through `addonBonus` (`lib/entitlements.ts`). | C1 stops the sale and keeps honouring bought `org_addons` rows. |
-| FP10 | Pass credits are plan figures (§1b) | The pass's AI grant is a typed constant `PASS_CREDIT_GRANT` = 5 / 8 (`lib/pricing-cards.ts:161`); stale comments say 4% and "25 on M" (`stripe-plans.json:56`, `lib/billing.ts:924`). | C3 reads the grant from the `event_pass` rows; the constant and the stale comments go. |
-| FP11 | OBS streams use "realtime messages only" (§6 table) | The overlay page still polls for non-phone hosts (Stage A decision 19, per the economics note). | No pricing consequence (OBS starts no session); recorded only. |
-| FP12 | Online chess's Community cap is 64 in tests | Literal 64s at `online-entrant-cap.test.ts:75,111,164,363`, `online-entrant-cap-doors.test.ts:68,134,187-189`, `online-entrant-cap-wiring.test.tsx:363`, `_online-size-rig.ts:89-90`, `online-entrant-size-doors.test.ts:459-461`. | B2 derives them from `getLimit`. |
+| FP1 | The Event Pass 2.5% fee is a one-line data change (design §1b, §2) | `plan_entitlements.int_value` is `integer` (`V101__billing.sql:50`). The lock columns `competitions.fee_percent` (`V316:25`) and `registration_groups.fee_percent` (`V363:84`; moved off `registrations` by `V364:78`) are `integer`. | A2a adds basis points beside the percent columns (expand-only, dual-write). G1 drops the percent columns. |
+| FP2 | "A competition keeps the fee it locked at creation" (§2) | The lock is taken at the first **paid** entry: `checkout-completion.ts:461-465` stamps `competitions.fee_percent` from the session's `fee_percent` metadata (`:163`). | Lock rule unchanged; Q3 (the lock wins). Sessions minted by the old app carry percent and are read ×100 (A2a). |
+| FP3 | `api.write` is the only Enterprise-only grant (§5) | `ENTERPRISE_FEATURES = {api.write, dashboard.branding}` (`lib/feature-copy.ts:387-390`). | Q5: both are staff-granted (E1b). |
+| FP4 | An unknown plan key resolves to Community (§5) | `viewerPlanFrom` maps unknown keys to `"enterprise"` (`lib/viewer-plan.ts:55-58`). `isPaidPlan` is `planKey !== "community"` (`lib/entitlements.ts:102`). | E1a: one `knownPlanKey` guard. |
+| FP5 | "At expiry nothing stops mid-event" (§4) holds today | When a pass stops applying, its competition counts toward `competitions.max_active` again (`entitlement-freeze.ts:138-146`) and can be frozen (`:367`). Making the exclusion bare pass existence would revive defect #347: a permanent free slot (`entitlement-freeze.ts:115-121`, `competitions.ts:126-133`). | C2 bounds the exclusion: pass live OR a started, unfinished division (I2). |
+| FP6 | Start is an entrant door | Start adds no entrant. | Start keeps only the format-max refusal (`schedule/publish.ts:308`). |
+| FP7 | The per-match destination pick and the Seazn-hosted switch are new (§6) | Both exist: `fixture_stream_settings.target_chosen` (V431); the Phone tab picker (`phone-tab-body.tsx:252-260`); `org_stream_targets.offered` (V559, `stream-targets.ts:96`); `SEAZN_HOSTED_LIVE` (`relay/config.ts:425`). | D3 adds the cost at the pick and the copy reasons. |
+| FP8 | Chess 2/4 per 16 is a price edit | **Six** sites value a paid package at today's rate: `pay.ts:122` (`assertBooks` value invariant, `:111-128`), `quote.ts:179`, `quote.ts:189`, `online-receipt.ts:198`, `online-size-options.ts:43`, `online-size-options.ts:97`. After the re-price, every untouched old-rate package fails `assertBooks` with a 500 on its next payment, a resize undercharges, and a move-down refunds credits never paid. | D4 stores the rate on the package row (`credits_per_16`, V577 §7) and values held credits from the row. |
+| FP9 | Size packs only need dropping from the copy | `size_pack_32` is live: checkout and admin routes, `addonBonus`, and a webhook fulfilment limb (`billing-events/checkout.ts:50`). | C1 stops the sale; bought rows stay honoured; the limb stays until G2 (I10). |
+| FP10 | Pass credits are plan figures | `PASS_CREDIT_GRANT` = 5 / 8 is typed at `lib/pricing-cards.ts:161`. | C3 reads the `event_pass` rows. |
+| FP11 | OBS streams use "realtime messages only" | The overlay page still polls for non-phone hosts. | No pricing consequence; recorded. |
+| FP12 | The online chess Community cap is 64 in tests | Literal 64s in five test files (repin §5). | B2 derives them. |
+| FP13 | Stripe sync is safe where it sits | `prod.yml` runs live `stripe:sync` (`:119-133`) after migrate (`:106`) but BEFORE build and `flyctl deploy` (`:205`); `stg.yml` does the same (`:109-123`, deploy `:206`). The old app then charges the new pass price, and pack checkouts hit the drift guard for the whole build. | A4 moves sync after deploy and gives pass checkout the pack-style drift guard. |
+| FP14 | A pass-credit row can reference its pass | A refund deletes `competition_passes` (`lib/billing.ts:1069`), and so does a lost dispute (`billing-events/disputes.ts:86`). With a foreign key the webhook would loop on error 23503. | C3: plain uuid, no FK; a missing pass reads as ended. |
+| FP15 | The registration cap counts the roster | `hardCap` is judged against registrations only (`registration-submit.ts:901-936`; the comment at `:941` says so). Direct entrants plus sign-ups can seat 62 on a cap of 32. Only online divisions count both (`countOnlineHeld`, `online-entrant-cap.ts:180`). | B1 judges the plan arm on entrants plus sign-ups through `countOnlineHeld`. |
+| FP16 | `feePercentFor`'s fallback is a safety net | A missing or ≤ 0 fee row silently charges the admin platform default (`registrations/helpers.ts:35-38`). | A2a fails closed (`fee_rate_unread`). |
 
 ---
 
@@ -106,70 +233,137 @@
 
 | Module (seam) | Interface | Pattern | Why it is deep enough to exist |
 |---|---|---|---|
-| **Plan resolver** `lib/entitlements.ts` (existing) | `getLimit(org, key, competition?)`, `hasFeature(...)`, `requireFeature(...)` | — | Overrides, pass overlay (`betterInt`), add-on bonus, plan degradation and a 5-minute cache behind three functions. Every door and money path calls it; new keys need no new reader. |
-| **Plan catalogue** `lib/pricing-matrix-server.ts` `loadPricingMatrix()` (existing) | `() => MatrixData` | — | The per-plan read for surfaces that quote a plan before an org is on it (pricing, cards, help tokens, desk "Pro raises this", /admin). Extended to the new keys; `enterprise` dropped from its read list (`:32`). |
-| **Fee rate** `lib/fee-rate.ts` (new, pure, client-safe) | `applicationFeeMinor(feeMinor, bps)`, `formatFeePercent(bps, locale)`, `feeNumber(bps)`, `percentToBps(pct)` | — | Replaces percent arithmetic spread over registrations, pricing, emails and admin; one place knows that 250 means 2.5%. |
-| **On-sale registry** `config/on-sale.json` + `lib/on-sale.ts` (new) | `onSale(id: SellableId): boolean`, `SELLABLE_IDS` | Registry | One switch per sellable consulted at every sale door and every offer render; a reviewed config, not a staff screen (design §1b). |
-| **Pass window** SQL `pass_ends_at(purchased_at, clock_started_at)` (new) | one immutable function | — | The single authority for "is the pass live" and "when does it end": the TS resolver, `org_has_feature`, the billing page and expiry all call it, so there is no TS twin to drift. Clock stamp seam: `appendEvent`'s first-event branch, the one function every score path passes through. |
-| **Pass credit bucket** (extends both ledgers) | `pass` bucket + `pass_competition_id`; spend order list per ledger | Strategy (ordered bucket list) | Mirrors the existing monthly/grant use-or-lose bucket; lazy expiry under the existing money lock. |
-| **Stream cost** `server/relay/domain/stream-cost.ts` (new, pure) | `streamPathOf(...)`, `streamCost(path, { ownChannelFree })` | Lookup table (strategy as data) | Replaces an if/else on mode × destination × plan; a future change to which paths the pass waives is one table line. The cost is decided at start and stored on the session, so go-live charges what the organiser was shown. |
-| **Admission ladder** `server/relay/domain/session.ts` `admit()` (existing) | `admit(AdmitInput)` | Policy (ordered refusals) | Courts-at-once is one more rung, ordered with the others; the count is a SQL read in the usecase. |
-| **Plan-key guard** `lib/plan-keys.ts` (new, pure) | `knownPlanKey(raw): PlanKey` | — | One answer for "unknown or legacy plan key" at the four places a raw key enters. |
-| **Chess price** `lib/online-chess-package.ts` (existing) | `packagePrice(size, cameras, creditsPer16)` | — | Stays pure; the rate is read once per request; what a package holds comes from its row. |
+| **Plan resolver** `lib/entitlements.ts` (existing) | `getLimit`, `hasFeature`, `requireFeature` | — | Overrides, the pass overlay (`betterInt`), the add-on bonus, plan degradation and a 5-minute cache, behind three functions. New keys need no new reader. |
+| **Plan catalogue** `lib/pricing-matrix-server.ts` `loadPricingMatrix()` (existing) | `() => MatrixData` | — | The per-plan read for surfaces that quote a plan before an org is on it. |
+| **Fee rate** `lib/fee-rate.ts` (new, pure) | `applicationFeeMinor`, `feeNumber`, `formatFeePercent`, `percentToBps` | — | One place knows that 250 means 2.5%. |
+| **On-sale registry** `config/on-sale.json` + `lib/on-sale.ts` (new) | `onSale(id)`, `SELLABLE_IDS` | Registry | One switch per sellable, read at every door, offer and help block. |
+| **Price drift guard** (existing pattern, `lib/relay-checkout.ts:85-120`) | `passPriceDrift(passKey, price)` beside `streamPackPriceDrift` (`lib/stream-credit-packs.ts:152`) | — | The checkout refuses an amount the table does not quote. This extends the existing guard; it is not a new adapter interface. |
+| **Pass window** SQL `pass_ends_at(purchased_at, clock_started_at, safety_stop_at)` (new, `stable`) | one function | — | The single authority for "live" and "ends". The resolver, `org_has_feature`, billing copy, the quota exclusion and expiry all call it. |
+| **Clock start** SQL `starts_pass_clock(type, payload)` (new, `immutable`) | one function | — | The single predicate for "this event is play". It is called by `appendEvent`'s stamp and by the V577 backfill, so there is no TS twin (I3). |
+| **Pass credit bucket** (extends both ledgers) | `pass` bucket + `pass_competition_id` (no FK) | Strategy (spend order by soonest expiry) | Mirrors the existing use-or-lose bucket. Expiry is lazy, under the existing money lock. |
+| **Stream cost** `server/relay/domain/stream-cost.ts` (new, pure) | `streamPathOf`, `streamCost` | Lookup table | Mode × destination × plan as one table, decided at start and stored on the session. |
+| **Admission ladder** `server/relay/domain/session.ts` `admit()` (existing) | `admit(AdmitInput)` | Policy (ordered refusals) | Courts-at-once is one more rung. |
+| **Plan-key guard** `lib/plan-keys.ts` (new, pure) | `knownPlanKey(raw)` | — | One answer for unknown or legacy keys. |
+| **Chess price** `lib/online-chess-package.ts` (existing) | `packagePrice(size, cameras, creditsPer16)` | — | Pure. The rate is read from the catalogue for new quotes and from the row for held value. |
 
-**Rejected candidates (no present need):** a `PlanFiguresService` over `getLimit` (pass-through: fails the deletion test); a DB table plus staff screen for sale switches (design: reviewed config); a Stripe price adapter interface (one adapter, `scripts/stripe-sync.ts` + `resolveStreamPackPriceId`, is a hypothetical seam); a `CourtLimitPolicy` class (one rule, one caller; the ladder already orders refusals); a TS twin of the pass window (two authorities drift); moving `KEY_RATE` into `plan_entitlements` (not asked).
+**Rejected candidates (no present need):**
+- a `PlanFiguresService` (pass-through)
+- a DB table plus staff screen for switches (the design says reviewed config)
+- a Stripe price adapter interface (one adapter)
+- a `CourtLimitPolicy` class (one rule)
+- a TS twin of the pass window or the clock predicate (two authorities drift)
+- moving `KEY_RATE` into entitlements (not asked)
 
 ---
 
 ## Agents and seats
 
-Default for every task: implementer `implementer-sonnet` (Sonnet), reviewer `reviewer-sonnet` (Sonnet). **Opus (owner-approved)** rows run their implementer seat on `implementer` (Opus); their task review stays `reviewer-sonnet`, and the final whole-branch review is `reviewer` (Opus).
+**Defaults:**
+- Every task: implementer `implementer-sonnet` (Sonnet), reviewer `reviewer-sonnet` (Sonnet).
+- **Opus (owner-approved)** rows run their implementer seat on `implementer` (Opus); their task review stays `reviewer-sonnet`.
+- The Batch C gate review and the final whole-branch review are `reviewer` (Opus).
 
 | Task | Implementer | Reviewer | Opus | Reason |
 |---|---|---|---|---|
-| A0 census (orchestrator, read-only) | — | — | n | |
-| A1 V577 figures, new keys, override list | Sonnet | Sonnet | n | |
-| A2 fee rates in basis points | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | the application fee charged on every card entry |
+| A0 census | orchestrator | — | n | |
+| A1 figures, keys, override list | Sonnet | Sonnet | n | |
+| A2a fee bps core | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | the application fee on every card entry |
+| A2b fee bps readers | Sonnet | Sonnet | n | |
 | A3 on-sale registry | Sonnet | Sonnet | n | |
+| A4 Stripe sync order + pass drift guard | Sonnet | Sonnet | n | |
 | B1 entrant doors | Sonnet | Sonnet | n | |
-| B2 other doors, capacity save, chess literals | Sonnet | Sonnet | n | |
+| B2 other doors | Sonnet | Sonnet | n | |
 | B3 builder cap line | Sonnet | Sonnet | n | |
 | B4 desk notice + player sweep | Sonnet | Sonnet | n | |
-| C1 one rung, new price, size packs off sale, `passGrants` suite | Sonnet | Sonnet | n | |
-| C2 pass clock | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | Event Pass clock/expiry decides paid entitlements |
-| C3 pass credits expire | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | Event Pass expiry writes ledger rows |
+| C1 one rung, size packs off sale, `passGrants` | Sonnet | Sonnet | n | |
+| C2 pass clock | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | Event Pass clock/expiry |
+| C3 pass credits | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | expiry writes ledger rows |
 | C4 expiry sequence | Sonnet | Sonnet | n | |
-| C5 pass→Pro credit removal (Q1: remove) | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | Stripe credit path on a subscription |
-| D1 stream cost + charge | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | credit charge per path |
-| D2 courts at once | Sonnet | Sonnet | n | |
-| D3 streaming choice surfaces (UI) | Sonnet | Sonnet | n | |
-| D4 chess price | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | re-sized package after the re-price under- or over-charges (FP8) |
-| D5 pack re-price | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | pack re-price |
-| E1 plan-key guard, rate limit, staff-granted features, badge surfaces | Sonnet | Sonnet | n | |
-| E2 Enterprise repoint-then-delete | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | the Enterprise repoint-then-delete migration |
-| E3 Enterprise residue | Sonnet | Sonnet | n | |
+| C5 pass→Pro credit removal | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | Stripe credit path |
+| Batch C gate review | — | **Opus** (`reviewer`) | **Opus (owner-approved, I15)** | money path batch |
+| D1 stream cost | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | credit charge per path |
+| D2 courts at once | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved, moved from D5 by I15)** | lock order on the start path |
+| D3 streaming choice surfaces | Sonnet | Sonnet | n | |
+| D4 chess price | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | re-priced packages (FP8) |
+| D5 prices commit (packs + pass) | Sonnet | Sonnet | n (moved to D2) | |
+| E1a plan-key guard, rate, unknown price | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved, I15)** | access and billing resolution |
+| E1b staff-granted features + badge surfaces | Sonnet | Sonnet | n | |
+| E2 Enterprise repoint + overrides | **Opus** (`implementer`) | Sonnet | **Opus (owner-approved)** | the Enterprise migration |
+| E3a Enterprise tests | Sonnet | Sonnet | n | |
+| E3b Enterprise copy | Sonnet | Sonnet | n | |
 | F1 marketing | Sonnet | Sonnet | n | |
 | F2 in-product + emails | Sonnet | Sonnet | n | |
 | F3 /admin | Sonnet | Sonnet | n | |
 | F4 help and blog | Sonnet | Sonnet | n | |
 | F5 typed-figure sweep | Sonnet | Sonnet | n | |
-| Batch gates (whole-batch review) | — | Sonnet | n | |
+| F6 e2e and smoke pins | Sonnet | Sonnet | n | |
+| G1 contract migration (PR 2) | Sonnet | Sonnet | n — **Opus proposed:** it drops the money columns the old app read | |
+| G2 contract code (PR 2) | Sonnet | Sonnet | n | |
 | Final whole-branch review | — | **Opus** (`reviewer`) | **Opus (owner-approved)** | whole-branch review |
 
-**Seats (same-shape work on one implementer seat, run in order):** doors seat B1 → B2; organiser-prompt UI seat B3 → B4; copy-and-locale seat E3 → F1 → F2 (all dictionary-heavy, sequential so the four locale files never conflict); help seat F4 → F5. Every money task (A2, C2, C3, C5, D1, D4, D5, E2) gets a fresh seat. One reviewer seat per task; minors fold into the next task's review.
+**Seats** (same-shape work on one implementer seat, run in order):
+- doors: B1 → B2
+- organiser-prompt UI: B3 → B4
+- copy and locale: E3b → F1 → F2 (sequential, so the four locale files never conflict)
+- tests: E3a → F6
+- help: F4 → F5
+- Every Opus task gets a fresh seat.
+- One reviewer seat per task; minors fold into the next review.
 
 ---
 
 ## File map
 
-New (by task):
-- `db/migration/deltas/V577__plan_limits_and_streaming_credits.sql` — A1 opens it; A2 §3, C1 §4a, C2 §4b, C3 §5, D1 §6, E2 §8 append (one migration, amended in-branch).
-- `lib/fee-rate.ts` (A2) · `config/on-sale.json` + `lib/on-sale.ts` (A3) · `server/usecases/entrant-plan-cap.ts` (B1) · `lib/plan-cap-notice.ts`, `server/usecases/plan-cap-notice.ts`, `components/plan-cap-notice.tsx`, `lib/player-plan-copy.ts` (B4) · `lib/pass-clock.ts`, `server/usecases/event-pass/{index,clock,credits}.ts` (C2, C3) · `lib/ai-pass-credits.ts` (C3) · `server/relay/domain/stream-cost.ts` (D1) · `server/usecases/stream-sessions/courts.ts` (D2) · `lib/plan-keys.ts` (E1).
-- Smoke: `scripts/smoke/suites/planLimits.ts` (B1). e2e: `e2e/plan-limits.spec.ts` (B1), `e2e/player-no-plan-copy.spec.ts` (B4).
+**New:**
+- `db/migration/deltas/V577__plan_limits_and_streaming_credits.sql` (PR 1), with sections §1–§8:
+  - §1 figures (A1)
+  - §2 new keys (A1)
+  - §3 fee bps (A2a)
+  - §4a L passes repointed (C1)
+  - §4b clock (C2)
+  - §5 pass buckets (C3)
+  - §6 `credit_cost` (D1)
+  - §7 chess package rate (D4)
+  - §8 Enterprise repoint (E2)
+- Every V577 section has one owning task; there is no unassigned section (m4).
+- The PR 2 contract migration (G1; next free number at build).
+- By task:
+  - A2a: `lib/fee-rate.ts`, `server/__tests__/_v577-harness.ts`
+  - A3: `config/on-sale.json`, `lib/on-sale.ts`
+  - A4: `lib/pass-price-drift.ts`
+  - B1: `server/usecases/entrant-plan-cap.ts`, the `registration-submit/` split folder
+  - B4: `lib/plan-cap-notice.ts`, `server/usecases/plan-cap-notice.ts`, `components/plan-cap-notice.tsx`, `lib/player-plan-copy.ts`
+  - C2, C3: `server/usecases/event-pass/{index,clock,credits}.ts`
+  - D1: `server/relay/domain/stream-cost.ts`
+  - D2: `server/usecases/stream-sessions/courts.ts`
+  - E1a: `lib/plan-keys.ts`
+- Smoke `scripts/smoke/suites/planLimits.ts` (B1); e2e `e2e/plan-limits.spec.ts` (B1) and `e2e/player-no-plan-copy.spec.ts` (B4).
 
-Modified hot spots (size rule in Global Constraints): `lib/entitlements.ts` (A2, C2, E1) · `server/external-play/online-entrant-cap.ts` (B1) · `server/usecases/entrants.ts` (B1, net zero) · `server/usecases/imports.ts` (B1) · `server/engine-db/append-event.ts` (C2, one call) · `server/usecases/entitlement-freeze.ts` (C2) · `server/usecases/stream-credits.ts` (C3) · `server/relay/domain/session.ts` (D1, D2) · `server/usecases/stream-sessions/{start,apply}.ts` (D1, D2) · `server/usecases/online-package/*` (C3, D4) · `lib/stream-credit-packs.ts` (D5) · `config/stripe-plans.json` (C1) · `lib/currency.ts` (C1, E3) · `server/api-v1/auth.ts` (E1) · `lib/viewer-plan.ts`, `lib/feature-copy.ts`, `lib/types.ts` (E1) · `server/help-tokens.ts` (A2, D4, F4) · dictionaries ×4 (B2–B4, D2, D3, E3, F1, F2).
+**Modified hot spots:**
+- `.github/workflows/{prod,stg}.yml` (A4)
+- `lib/entitlements.ts` (A2a, C2, E1a)
+- `server/external-play/online-entrant-cap.ts` (B1)
+- `server/usecases/entrants.ts` (B1, net zero)
+- `server/usecases/imports.ts` (B1)
+- `server/engine-db/append-event.ts` (C2, one statement)
+- `server/usecases/entitlement-freeze.ts` (C2)
+- `server/usecases/stream-credits.ts` (C3)
+- `server/relay/domain/session.ts` (D1, D2)
+- `stream-sessions/{start,apply}.ts` (D1, D2)
+- `server/usecases/online-package/*` (C3, D4)
+- `lib/stream-credit-packs.ts` (D5)
+- `config/stripe-plans.json` (C1 structure, D5 amounts)
+- `lib/currency.ts` (C1, E3b)
+- `server/api-v1/auth.ts` (E1a)
+- `server/help-tokens.ts` (A2b, D4, F4)
+- dictionaries ×4
 
-Deleted: `scripts/smoke/suites/passRungL.ts`, the size-pack checkout and admin routes and usecase (C1); `server/usecases/pass-credit.ts` and its admin pages (C5, Q1).
+**Deleted in PR 1:**
+- `scripts/smoke/suites/passRungL.ts`
+- the size-pack checkout and admin routes and their usecase (C1)
+- the pass→Pro redemption half of `server/usecases/pass-credit.ts` (C5; the reversal half stays if C10 > 0)
+
+**Deleted in PR 2 (G):** the percent fee columns and rows, `pass_applies`, the `enterprise` and `event_pass_l` rows, the dual-write, the legacy-metadata reader, and the size-pack fulfilment limb.
 
 ---
 
@@ -183,49 +377,66 @@ $S up --label plc                              # fresh pg + db:apply + sync:spor
 # V(paths): scoped vitest, raw counts from the JSON file
 cd $WT/apps/web && npx vitest run <paths> --reporter=json --outputFile=$OUT/<task>.json; echo EXIT=$?
 jq '{total:.numTotalTests,passed:.numPassedTests,failed:.numFailedTests,pending:.numPendingTests,files:[.testResults[].name]}' $OUT/<task>.json
-# T: scoped tsc = a scratch tsconfig extending apps/web/tsconfig.json that includes the changed files AND their importers
+# T: scoped tsc = a scratch tsconfig extending apps/web/tsconfig.json with the changed files AND their importers
 cd $WT/apps/web && rtk proxy npx tsc --noEmit -p $OUT/tsconfig.changed.json; echo EXIT=$?
 cd $WT/apps/web && rtk proxy npx eslint --max-warnings 0 <changed files>; echo EXIT=$?
 # SM(suite): smoke, one suite, against a seazn-env prod server
 $S up --label plc --server && cd $WT && SMOKE_ONLY=<suite> SMOKE_BASE=http://localhost:<port> npm run test:smoke; echo EXIT=$?
 ```
 
-A DB-backed red against a schema without the current V577 is a false red: re-apply (`$S up --label plc` is a fresh schema) before judging. Confirm `.testResults[].name` resolves under `$WT`.
+A DB-backed red against a schema without the current V577 is a false red: re-apply first. Confirm that `.testResults[].name` resolves under `$WT`.
 
 ---
 
-## Task A0 (orchestrator, before A1 commits; read-only): census
+## Task A0: census (orchestrator, before A1 commits; read-only)
 
 **Agents:** orchestrator only (read-only SELECTs; no implementer or reviewer seat)
 
-Prod and stg, SELECT only (standing OK). Record each count in V577's header comment.
+Run on prod and stg, SELECT only. Record the counts in V577's header comment. Keep the org ids in the orchestrator's ledger (main checkout), never in the repo.
 
-- [ ] C1 Community-resolved orgs holding > 2 competitions in `draft/published/live`, split by any `live`.
-- [ ] C2 Community divisions not started (`status not in ('active','completed')`) with > 32 entrants not withdrawn/disqualified.
-- [ ] C3 Community `registration_settings.capacity > 32`.
-- [ ] C4 Pro competitions with > 15 divisions.
-- [ ] C5 `subscriptions.plan_key = 'enterprise'` (with org ids) and every `org_entitlement_overrides` row on `api.write` or `dashboard.branding`.
-- [ ] C6 `competition_passes` by `pass_key`, and whether each competition has play; `event_pass_l` count.
-- [ ] C7 `org_addons` rows for `size_pack_32`; `org_entitlement_overrides` on `registration.fee_percent`.
-- [ ] C8 (information) per org, the most stream sessions open at once in the last 90 days against the new 1 / 4 / 8.
-- [ ] **Output (owner ruling Q6):** no owner gate. C1–C4 rows feed A1 Step 0 (the staff override list); C5 feeds E2 (repoint); C6 feeds C1 §4a; C7 feeds A2 §3 and the size-pack honouring in C1. Save the raw counts and org ids in the orchestrator's ledger (main checkout), never in the repo.
+- [ ] **C1** Community-resolved orgs holding > 2 competitions in `draft/published/live`, split by any `live`.
+- [ ] **C2** Community divisions not started (`status not in ('active','completed')`, `entrants.ts:452`) with > 32 entrants not withdrawn or disqualified, **plus** sign-ups holding a place.
+- [ ] **C3** Community `registration_settings.capacity > 32`.
+- [ ] **C4** Pro competitions with > 15 divisions.
+- [ ] **C5** `subscriptions.plan_key = 'enterprise'`:
+  - split by `stripe_subscription_id is null` (comped, with `comped_until`) versus paying (I7)
+  - plus every `org_entitlement_overrides` row on `api.write` or `dashboard.branding`
+- [ ] **C6** `competition_passes` by `pass_key`; the `event_pass_l` count.
+- [ ] **C7** `org_addons` rows for `size_pack_32`; every `org_entitlement_overrides` row on `registration.fee_percent`, with its value (a 0 is a finding for A2a).
+- [ ] **C8** (information) per org, the most stream sessions open at once in the last 90 days, against the new 1 / 4 / 8.
+- [ ] **C9** (I1) passes that `pass_applies` today. Of those, the ones with no qualifying event yet whose competition starts more than 30 days from now: under grandfathering they end before their event.
+- [ ] **C10** (I5) `pass_credit_redemptions` rows (`V335:22`): count, and the latest one still inside its refund window.
+- [ ] **C11** (I6) `division_online_packages` with `credits_paid > 0` whose division is not completed, by size and cameras.
+- [ ] **C12** (m13) the count of Pro organisations paying by subscription (`stripe_subscription_id is not null`): the email list for the deploy step.
+- [ ] **Output:** no owner gate.
+  - C1–C4 → A1 Step 0 (staff override list)
+  - C5 → E2
+  - C6 → C1
+  - C7 → A2a
+  - C9 → C2 and the PR body
+  - C10 → C5
+  - C11 → D4
+  - C12 → **Deploy**
 
 ---
 
-## Batch A — one source for figures, fee rates, on-sale switches
+## PR 1 — Batches A–F
+
+## Batch A — one source for figures, fee rates, on-sale switches, safe price sync
 
 ### Task A1: V577 opens with the plan figures and the new streaming keys
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `db/migration/deltas/V577__plan_limits_and_streaming_credits.sql` (sections §1–§2 here; later tasks append §3–§9)
-- Test: `apps/web/src/server/usecases/__tests__/plan-catalogue-v577.test.ts` (DB)
+- Create: `db/migration/deltas/V577__plan_limits_and_streaming_credits.sql` (§1–§2; later tasks append §3–§8).
+- Test: `apps/web/src/server/usecases/__tests__/plan-catalogue-v577.test.ts` (DB).
 
-**Interfaces:**
-- Produces: rows read by later tasks — `streaming.own_channel_free` (bool), `streaming.courts_at_once.max` (int), `online_chess.credits_per_16` (int) on `community`, `pro`, `event_pass`; `ai.credits.monthly` on `event_pass` (read ONCE at purchase, like `streaming.credits.monthly` is for a pass key, `stream-credits.ts:1071-1077`).
+**Interfaces (Produces):**
+- Rows on `community`, `pro` and `event_pass`: `streaming.own_channel_free` (bool), `streaming.courts_at_once.max` (int), `online_chess.credits_per_16` (int).
+- `ai.credits.monthly` on `event_pass`, read once at purchase (as `streaming.credits.monthly` is for a pass key, `stream-credits.ts:1071-1077`).
 
-**V577 §1–§2 (data; mechanics are the implementer's):** each write goes through a `pg_temp` helper that raises unless exactly one row is written (a missing row resolves to 0 = deny).
+**V577 §1–§2 (data, expand-only):** each write goes through a `pg_temp` helper that raises unless exactly one row is written.
 
 | plan | key | value |
 |---|---|---|
@@ -236,61 +447,123 @@ Prod and stg, SELECT only (standing OK). Record each count in V577's header comm
 | community, pro, event_pass | `streaming.courts_at_once.max` (insert, int) | 1 / 4 / 8 |
 | community, pro, event_pass | `online_chess.credits_per_16` (insert, int) | 2 / 2 / 2 |
 
-- [ ] **Step 0: staff override list from the A0 census** (owner ruling Q6). For each organisation in C1–C4, one row: org id, slug, `feature_key`, `int_value`, `expires_at`, reason `"plan limits 2026-12: existing events kept"`.
-  - Keys: C1 → `competitions.max_active` = its current active count; C2/C3 → `entrants.per_division.max` = the largest active roster or stored capacity it holds; C4 → `divisions.per_competition.max` = its largest division count. The value is the org's current usage (never above the old figure), so nothing it already runs is refused.
-  - `expires_at` (V266 column) = the latest `ends_on` among the affected competitions + 7 days (the `PASS_END_GRACE_DAYS` figure being retired); a competition with no end date is listed for staff to choose a date. After expiry the new limits apply. Overrides are per organisation, not per competition: a new competition created before `expires_at` also gets the override value (accepted trade; stated in the PR body).
-  - Staff apply each row through `/admin/orgs/[id]` (route `app/api/admin/orgs/[id]/entitlement-override/route.ts:52` writes the `staff_audit_log` row via `logStaffAction`) on stg first, then on prod **before** V577 deploys (deploy-day step below). No override is written by the migration. The list goes in the PR body as a table with counts; zero rows is a valid outcome and is stated as such.
+- [ ] **Step 0: staff override list from A0** (Q6). One row per organisation in C1–C4: org id, slug, `feature_key`, `int_value`, `expires_at`, and reason `"plan limits 2026-12: existing events kept"`.
+  - Keys and values, each set to the org's current usage (never above the old figure):
+    - C1 → `competitions.max_active` = its active count.
+    - C2/C3 → `entrants.per_division.max` = its largest held count (entrants + sign-ups) or stored capacity.
+    - C4 → `divisions.per_competition.max` = its largest division count.
+  - `expires_at` (V266 column) = the latest `ends_on` among the affected competitions + 7 days. A competition with no end date is listed for staff to choose a date.
+  - Overrides are per organisation: a competition created before `expires_at` also gets the value. This is an accepted trade, stated in the PR body.
+  - Staff apply each row through `/admin/orgs/[id]`. The route (`app/api/admin/orgs/[id]/entitlement-override/route.ts:52`) writes `staff_audit_log` via `logStaffAction`. Apply on stg first, then on prod **before** the deploy.
+  - No override is written by a migration. Zero rows is a valid outcome and is stated in the PR body.
 - [ ] **Step 1: failing tests.**
-  - `an org over the new limits with a staff override at its current usage keeps its existing event: no competition frozen, a pre-start division at 40 entrants takes its 41st only up to the override` (Q6; values from the override row and `getLimit`, second call after the override expires refuses at the plan figure)
-  - `streaming credits: an org granted the old monthly rate this period is topped up to the new rate on its next read` — seed a Community org's `monthly` grant at the pre-V577 value, read `streamMonthlyRate(org)` (expected from `plan_entitlements`), call `ensureMonthlyStreamGrant(org)`, assert the monthly bucket equals the new rate and a second call writes nothing (`streamMonthlyDeltaKey`).
-  - `new keys resolve on every plan an org can hold` — for a fresh Community org, a Pro org and a passed competition, `getLimit`/`hasFeature` for the three new keys return a value (never the no-row 0); prints `checked=9`, and fewer is a failure.
-- [ ] **Step 2: run, expect FAIL** (keys absent; top-up asserts the old rate). `V(that file)`.
-- [ ] **Step 3: write V577 §1–§2.** Header carries the A0 census and "one migration, amended in-branch".
-- [ ] **Step 4: run, expect PASS.** Re-apply on a fresh schema first. Then run the scoped "old truth" list: `git grep -l -a -E 'teams\.max|competitions\.max_active|streaming\.credits\.monthly' -- 'apps/web/src/**/__tests__/**'`; fix only reds this task causes, by deriving from `getLimit`/`loadPricingMatrix` (never retyping).
-- [ ] **Step 5: smoke.** None new here (B1 adds `planLimits`); PR smoke CI covers `walkoverCredit`/`streamCreditsAdmin`.
-- [ ] **Step 6: e2e.** None new; listed at the Batch A gate.
-- [ ] **Step 7: mutation.** Drop the `streaming.courts_at_once.max` insert for `pro`: the `checked=9` test must red. Restore from `cp` backup.
+  - `an org over the new limits with a staff override at its current usage keeps its existing event`
+    - no competition frozen; a pre-start division at 40 takes entrants only up to the override
+    - after the override's `expires_at`, the second call refuses at the plan figure
+  - `streaming credits: an org granted the old monthly rate this period is topped up to the new rate on its next read`
+    - The expected rate is a **direct SQL read** of the `community` row, not `streamMonthlyRate` (m7).
+    - A second `ensureMonthlyStreamGrant` writes nothing.
+  - `new keys resolve on every plan an org can hold`
+    - Community org, Pro org, passed competition × the three keys; never the no-row 0.
+    - Prints `checked=9`; fewer fails.
+- [ ] **Step 2: run, expect FAIL.**
+- [ ] **Step 3: write V577 §1–§2.** The header carries the A0 counts and "expand-only; amended in-branch".
+- [ ] **Step 4: run, expect PASS.** Then fix only the reds this task causes in the "old truth" test list (`git grep -l -a -E 'teams\.max|competitions\.max_active|streaming\.credits\.monthly' -- 'apps/web/src/**/__tests__/**'`), deriving from the sources.
+- [ ] **Step 5: smoke.** None new (B1 adds `planLimits`).
+- [ ] **Step 6: e2e.** None new; dispatched at the Batch A gate.
+- [ ] **Step 7: mutation.** Drop the `pro` `streaming.courts_at_once.max` insert: the `checked=9` test reds.
 - [ ] **Step 8: commit** `feat(plans): 2026-12-06 plan figures and the streaming keys (V577)`.
 
-**Do NOT touch:** any door code; fee rows (A2); `event_pass_l` or `enterprise` rows (C1, E2).
+**Do NOT touch:** door code; fee rows (A2a); `event_pass_l` or `enterprise` rows.
 
 ---
 
-### Task A2: card fee rates in basis points
+### Task A2a: card fee rates in basis points — schema, resolver, checkout and lock
 
 **Agents:** implementer `implementer` (Opus, owner-approved: the application fee on every card entry is computed here) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/lib/fee-rate.ts`; test `apps/web/src/lib/__tests__/fee-rate.test.ts`
-- Modify: V577 §3; `server/usecases/registrations/helpers.ts:22-80` (`feePercentFor`/`planFeePercent`/`effectiveFeePercentFor`/`applicationFeeCents`), `registrations/checkout.ts:307,347,352,391`, `registrations/checkout-completion.ts:461`, `lib/pass-vs-plan.ts:39`, `server/help-tokens.ts` (renderer per key), every reader listed by `git grep -l -a -E 'fee_percent|feePercent|FeePercent' -- apps/web/src scripts` (35 files at the pin), help tokens `{{plan:registration.fee_percent:*}}` in 5 help files
-- Test: `apps/web/src/server/usecases/__tests__/registration-fee-bps.test.ts` (DB)
+- Create:
+  - `lib/fee-rate.ts` and `lib/__tests__/fee-rate.test.ts`
+  - `server/__tests__/_v577-harness.ts` (the shared migration harness)
+  - `server/__tests__/v577-fee-bps-migration.test.ts`
+- Modify:
+  - V577 §3
+  - `server/usecases/registrations/helpers.ts:22-80`
+  - `registrations/checkout.ts:321-352` (session metadata carries `fee_bps` AND `fee_percent`)
+  - `registrations/checkout-completion.ts:160-170, 454-466` (read `fee_bps`, else legacy `fee_percent × 100`; dual-write both lock columns)
+  - `lib/pass-vs-plan.ts:39-50` (`LOWER_IS_BETTER` holds **both** fee keys while the percent rows exist; m2)
+  - `app/api/admin/orgs/[id]/entitlement-override/route.ts:8-14` (range guard; I4d)
+- Test: `server/usecases/__tests__/registration-fee-bps.test.ts` (DB).
 
 **Interfaces (Produces):**
 ```ts
 // lib/fee-rate.ts — pure, client-safe
-export function applicationFeeMinor(feeMinor: number, bps: number): number;   // min(fee, round(fee*bps/10_000))
-export function feeNumber(bps: number): string;                               // 250 → "2.5", 300 → "3"
-export function formatFeePercent(bps: number, locale: string): string;        // Intl percent, ≤ 2 fraction digits
-export function percentToBps(percent: number): number;                        // platform default only
-// registrations/helpers.ts (renamed, same order of resolution)
-export async function feeBpsFor(orgId: string, competitionId?: string): Promise<number>;
-export async function planFeeBps(planKey: PlanKey): Promise<number>;
+export function applicationFeeMinor(feeMinor: number, bps: number): number;   // min(fee, Math.round(fee*bps/10_000)) — today's rounding, helpers.ts:77-79
+export function feeNumber(bps: number): string;                               // 250 → "2.5"
+export function formatFeePercent(bps: number, locale: string): string;
+export function percentToBps(percent: number): number;
+export function bpsToLegacyPercent(bps: number): number;                      // Math.floor(bps/100) — the dual-write value
+// registrations/helpers.ts
+export async function feeBpsFor(orgId: string, competitionId?: string): Promise<number>;   // null | missing | <= 0 → throws FeeRateUnreadError (500 "fee_rate_unread")
 export async function effectiveFeeBpsFor(competitionId: string, orgId: string): Promise<number>;
 ```
-V577 §3: insert `registration.fee_bps` = community 500, pro 300, event_pass 250; convert any `org_entitlement_overrides` fee row ×100 into the new key (census C7); delete the `registration.fee_percent` rows; rename `competitions.fee_percent` → `fee_bps` and `registration_groups.fee_percent` → `fee_bps`, multiplying stored values by 100. The admin platform default stays an integer percent and converts once through `percentToBps`. `LOWER_IS_BETTER = new Set(["registration.fee_bps"])`.
+
+**V577 §3 (expand-only):**
+- Insert `registration.fee_bps` = community 500, pro 300, event_pass 250.
+- Insert a `registration.fee_bps` override beside each `registration.fee_percent` override (×100).
+- Add `competitions.fee_bps integer` and `registration_groups.fee_bps integer`, backfilled = `fee_percent × 100`.
+- Keep every `fee_percent` row and column for the old app. G1 drops them.
+
+**Writes and reads:**
+- The new app writes both lock columns. `fee_percent = bpsToLegacyPercent(bps)` rounds down, so a rollback never overcharges a customer.
+- It reads `fee_bps` only.
+- The admin platform default is no longer a silent fallback (FP16).
 
 - [ ] **Step 1: failing tests.**
-  - Pure: `applicationFeeMinor(1250, 250) === 31` and `(1250, 300) === 38` (hand-computed: amount × rate, rounded half-up as today's `applicationFeeCents`, `helpers.ts:77-79`, and capped at the fee); a case where integer-percent truncation would differ (`(1999, 250)` vs `(1999, 200)`); `feeNumber(250) === "2.5"`; `formatFeePercent(250, "fr")` uses the locale's decimal comma.
-  - DB: `a card entry on a passed competition charges round(fee × bps / 10 000) with bps read from the event_pass row`; `a Pro org with a pass resolves the pass's lower rate, not Pro's`; `the first paid entry locks fee_bps; a later plan change does not move it` (second call).
-- [ ] **Step 2: run, expect FAIL** (no module; 2.5 unstorable).
-- [ ] **Step 3: implement** (tsc drives the rename; Stripe metadata key becomes `fee_bps`; any metadata reader is updated in the same commit).
-- [ ] **Step 4: run, expect PASS** plus the registration checkout, completion, pricing-cards and help-token suites (`V(...)`), then `T`.
-- [ ] **Step 5: smoke.** PR smoke CI runs `registrationPaidLoop` and `registrationRefundReversal` (they read the fee); both must pass unchanged in shape.
+  1. Pure (hand-computed):
+     - `applicationFeeMinor(1250, 250) === 31` and `(1250, 300) === 38`
+     - `(1999, 250) === 50` against the integer-percent 2% value 40
+     - `feeNumber(250) === "2.5"`
+     - `formatFeePercent(250, "fr")` has a decimal comma
+  2. `a card entry on a passed competition charges round(fee × bps / 10 000), with bps read from the event_pass row`.
+  3. `a Pro org with a pass resolves 250, not 300`.
+  4. `the first paid entry locks fee_bps and writes fee_percent = floor(bps/100); a later plan change does not move it` (second call).
+  5. `a missing or 0 fee row refuses paid checkout fee_rate_unread and creates no session` (I4c).
+  6. `a session minted by the old app (metadata fee_percent "2", no fee_bps) completes under the new app and locks 200 bps` (I4a).
+  7. Through `_v577-harness.ts`: `pre-migration locked competitions and registration groups at 2 and 5 read 200 and 500 bps after V577; null stays null` (I4b).
+  8. `the override route refuses fee_bps 0 and 10 001, accepts 250, and the admin label renders "2.5%"` (I4d).
+- [ ] **Step 2: run, expect FAIL.**
+- [ ] **Step 3: implement.**
+- [ ] **Step 4: run, expect PASS**, plus the registration checkout, completion and refund suites; then `T`.
+- [ ] **Step 5: smoke.** PR smoke CI runs `registrationPaidLoop` and `registrationRefundReversal`.
 - [ ] **Step 6: e2e** (orchestrator): `payments-hardening.spec.ts`, `billing.spec.ts`, `walkthrough/registration-pay-page-card.spec.ts`.
-- [ ] **Step 7: mutation.** Remove `registration.fee_bps` from `LOWER_IS_BETTER`: the Pro-with-pass test must red (300).
-- [ ] **Step 8: commit** `feat(fees)!: card fee rates in basis points; the Event Pass charges 2.5%`.
+- [ ] **Step 7: mutation.** Remove the legacy ×100 branch: test 6 reds (it locks 2 bps).
+- [ ] **Step 8: commit** `feat(fees): card fee rates in basis points beside the percent columns; the Event Pass charges 2.5%`.
 
-**Do NOT touch:** the lock rule itself; copy beyond replacing the formatter (F2 owns wording).
+**Do NOT touch:** the lock rule; wording (F2).
+
+---
+
+### Task A2b: every other fee reader moves to basis points
+
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
+
+**Files:**
+- Every remaining reader listed by `git grep -l -a -E 'fee_percent|feePercent|FeePercent' -- apps/web/src scripts`, minus A2a's. The review counted 77 files with tests; re-measure.
+- Plus `server/help-tokens.ts`: the `registration.fee_bps` cell renders through `feeNumber`.
+- Plus the `{{plan:registration.fee_percent:*}}` help tokens, renamed in place.
+- Plus the admin override UI, which labels `fee_bps` as a percent.
+
+- [ ] **Step 0: find the work** (once).
+- [ ] **Step 1: failing tests.**
+  - `the pricing card and the past-due dialog quote 2.5% for the pass and 3% for Pro, from the fee_bps rows`.
+  - `the help token for the pass fee renders "2.5"`.
+- [ ] **Step 2–4:** fail, swap each reader to `fee_bps` + `fee-rate.ts`, pass. Then `T` over the readers and their importers.
+- [ ] **Step 5: smoke.** `registrationPayPage` (selectable).
+- [ ] **Step 6: e2e:** `walkthrough/registration-pay-page-card.spec.ts`, `pricing-v3.spec.ts`.
+- [ ] **Step 7: mutation.** Render `feeNumber` with `toFixed(0)`: the help-token test reds.
+- [ ] **Step 8: commit** `refactor(fees): every fee reader uses basis points`.
 
 ---
 
@@ -299,74 +572,146 @@ V577 §3: insert `registration.fee_bps` = community 500, pro 300, event_pass 250
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/config/on-sale.json`, `apps/web/src/lib/on-sale.ts`; tests `apps/web/src/lib/__tests__/on-sale.test.ts`, `apps/web/src/app/api/billing/__tests__/on-sale-doors.test.ts`
-- Modify (doors): `app/api/billing/pass-checkout/route.ts` (after the schema parse, `:37`), `app/api/billing/relay-checkout/` route, `app/api/billing/credit-pack-checkout/` route, `lib/stream-destinations`/`stream-targets.ts:76` (`seaznClosed` also requires `onSale("seazn_hosted")`), `stream-targets.ts:96` (turning Seazn ON refused when off sale; OFF always allowed)
-- Modify (offers): pricing page pass hero and add-on lines, competition layout buy chip (`app/o/[orgSlug]/c/[compSlug]/layout.tsx`), `/upgrade` page, billing page pass offer, `components/buy-stream-credits.tsx`, AI pack list, Streaming page Seazn card
+- Create: `config/on-sale.json`, `lib/on-sale.ts`; tests `lib/__tests__/on-sale.test.ts` and `app/api/billing/__tests__/on-sale-doors.test.ts`.
+- Modify (doors):
+  - `pass-checkout/route.ts` (after the parse)
+  - the `relay-checkout` and `credit-pack-checkout` routes
+  - `stream-targets.ts:76` (`seaznClosed` also requires `onSale("seazn_hosted")`)
+  - `stream-targets.ts:96` (turning Seazn on is refused when off sale)
+- Modify (offers): the pricing hero and add-on lines; the competition buy chip; `/upgrade`; the billing pass offer; `buy-stream-credits.tsx`; the AI pack list; the Streaming page card.
 
 **Interfaces (Produces):**
 ```ts
-// config/on-sale.json: { "event_pass": true, "stream_pack_1": true, "stream_pack_5": true, "stream_pack_20": true,
-//   "credits_10": true, "credits_25": true, "credits_50": true, "credits_100": true, "seazn_hosted": true }
+// config/on-sale.json: event_pass, stream_pack_1/5/20, credits_10/25/50/100, seazn_hosted — all true
 export type SellableId = keyof typeof onSaleJson;
 export const SELLABLE_IDS: readonly SellableId[];
 export function onSale(id: SellableId, registry?: Readonly<Record<SellableId, boolean>>): boolean;
-export class NotOnSaleError extends HttpError {}   // 409, code "not_on_sale"
+export class NotOnSaleError extends HttpError {}   // 409 "not_on_sale"
 ```
 
 - [ ] **Step 1: failing tests.**
-  - `every sellable in stripe-plans.json (passes, packs) and STREAM_CREDIT_PACKS has a registry entry, and no entry is orphaned` — counts printed, zero fails.
-  - Door sweep: for each `SellableId` with its switch off (registry injected), the server door refuses 409 `not_on_sale` and creates no Stripe session / no session row; with it on, the door proceeds to its next check. `checked=N` with N = `SELLABLE_IDS.length`.
-  - `already bought keeps working`: with `event_pass` off, an existing pass still lifts its competition (`getLimit` divisions); with `stream_pack_5` off, bought pack credits still spend; with `seazn_hosted` off, a live Seazn session still stops and its replay still plays.
+  - `every sellable in stripe-plans.json and STREAM_CREDIT_PACKS has a registry entry, and none is orphaned` (counts printed).
+  - Door sweep, `checked = SELLABLE_IDS.length`:
+    - off ⇒ 409 `not_on_sale`, with no Stripe session and no session row
+    - on ⇒ the door proceeds to its next check
+  - `already bought keeps working`:
+    - an existing pass still lifts its competition
+    - bought pack credits still spend
+    - a live Seazn session still stops, and its replay plays
+  - **I10:** `a checkout session opened while on sale and completed after the switch turns off is fulfilled once`.
+    - Covers the pass, a stream pack and an AI pack.
+    - A replay of the webhook writes nothing.
 - [ ] **Step 2: run, expect FAIL.**
-- [ ] **Step 3: implement.** Offers call the same `onSale`; no surface keeps its own list (`HIDDEN_PASS_KEY_LIST` goes in C1).
+- [ ] **Step 3: implement.** Offers call the same `onSale`. Help hides off-sale blocks in F4 (I11).
 - [ ] **Step 4: run, expect PASS.**
-- [ ] **Step 5: smoke.** None: the registry is build-time config, so a smoke server cannot flip a switch; the door sweep injects the registry at unit level. PR smoke CI's checkout rows prove the doors still sell with every switch on.
-- [ ] **Step 6: e2e** (orchestrator): `billing.spec.ts`, `walkthrough/stream-credits.spec.ts`, `walkthrough/seazn-hosted.spec.ts`.
-- [ ] **Step 7: mutation.** Remove the `onSale` call from the pass-checkout door: the door sweep must red on `event_pass`.
+- [ ] **Step 5: smoke.** None: the registry is build-time config. PR smoke CI's checkout rows prove the doors sell with every switch on.
+- [ ] **Step 6: e2e:** `billing.spec.ts`, `walkthrough/stream-credits.spec.ts`, `walkthrough/seazn-hosted.spec.ts`.
+- [ ] **Step 7: mutation.** Remove `onSale` from the pass door: the sweep reds on `event_pass`.
 - [ ] **Step 8: commit** `feat(billing): one on-sale switch per sellable, checked at every sale door`.
 
-**Batch A gate:** scoped counts for A1–A3 pasted; `T` clean; reviewer-sonnet whole-batch pass answering the four questions; orchestrator dispatches the A specs.
+---
+
+### Task A4: Stripe syncs after the new app deploys; the pass checkout refuses a drifted price
+
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
+
+**Files:**
+- Modify `.github/workflows/prod.yml`:
+  - Move the "Sync Stripe products/prices" step and its "skipped" sibling (`:119-133`) to after "flyctl deploy" (`:205`).
+  - Rewrite their comment (today it says sync "must land before the app" because an unsynced checkout 503s): syncing after deploy means the old app never sees a new price. Between deploy and sync (minutes), the new app refuses any drifted checkout (502 `checkout_unavailable`), and a brand-new sellable with no price id yet 503s. Neither charges an unquoted amount. That trade is stated in the comment.
+- Modify `.github/workflows/stg.yml`: the same move (`:109-123` → after `:206`).
+- Create `lib/pass-price-drift.ts`: a pure comparator mirroring `streamPackPriceDrift` (`lib/stream-credit-packs.ts:152`).
+- Modify `app/api/billing/pass-checkout/route.ts:197-211`:
+  - Retrieve the live price (`stripe_price_id_onetime`) with `currency_options` before creating the session.
+  - Refuse on drift with the relay-checkout guard's error, log and once-a-day alert (`lib/relay-checkout.ts:85-120`).
+- Test: `lib/__tests__/pass-price-drift.test.ts` and `lib/__tests__/deploy-workflow-order.test.ts`.
+
+- [ ] **Step 1: failing tests.**
+  - `pass checkout refuses 502 checkout_unavailable and creates no session when the live amount in any currency differs from passPrice`.
+    - Sweep the four currencies (count printed). The expectation comes from `stripePlans`.
+  - `an equal price proceeds`.
+  - `a second drifted checkout the same day alerts once`.
+  - `in prod.yml and stg.yml the Stripe sync step comes after flyctl deploy` (parse both files; `checked=2`).
+- [ ] **Step 2: run, expect FAIL.**
+- [ ] **Step 3: implement.**
+- [ ] **Step 4: run, expect PASS.**
+- [ ] **Step 5: smoke.** PR smoke CI's pass checkout row (with sandbox prices in sync) still opens a session.
+- [ ] **Step 6: e2e:** `walkthrough/event-pass.spec.ts`.
+- [ ] **Step 7: mutation.** Skip the drift call: the refusal test reds.
+- [ ] **Step 8: commit** `fix(billing): sync Stripe after deploy; the pass checkout refuses a price the table does not quote`.
+
+**Batch A gate:**
+- scoped counts for A1–A4 pasted
+- `T` clean
+- a reviewer-sonnet whole-batch pass answering the four questions
+- the orchestrator dispatches the A specs
 
 ---
 
 ## Batch B — limits at every entrant door, organiser prompts
 
-### Task B1: entrant cap on the active roster at every entrant door; running divisions exempt
+### Task B1: entrant cap on held places at every entrant door; running divisions exempt
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/server/usecases/entrant-plan-cap.ts`; `scripts/smoke/suites/planLimits.ts` (register in `scripts/smoke/index.ts:65` `SELECTABLE_SUITES`); `apps/web/e2e/plan-limits.spec.ts` (desktop; a fresh Community org, never `AUTH_STATE`)
-- Modify: `server/external-play/online-entrant-cap.ts:224-266` (`assertOnlineHeldRoom`, `assertEntrantRoom`, `assertEntrantRoomIn`), `server/usecases/entrants.ts:428` (lock condition; net zero lines), `server/usecases/imports.ts:390` and `:744` (`entrant.create` arm)
-- Test: `apps/web/src/server/usecases/__tests__/entrant-plan-cap.test.ts` (DB)
+- **Step 0 first:** a verbatim split of `server/usecases/registration-submit.ts` (1,726 lines) per MODULARIZATION, behind an identical barrel, in its own commit with no behaviour change.
+- Create:
+  - `server/usecases/entrant-plan-cap.ts`
+  - `scripts/smoke/suites/planLimits.ts`, registered in `SELECTABLE_SUITES` (`scripts/smoke/index.ts:65`)
+  - `e2e/plan-limits.spec.ts`, which uses a fresh Community org, never `AUTH_STATE`
+- Modify:
+  - `online-entrant-cap.ts:224-266`
+  - `entrants.ts:428` (lock condition; net zero)
+  - `imports.ts:390, :744`
+  - the split module holding `registration-submit.ts:901-936`: the plan arm judges `countOnlineHeld` (`online-entrant-cap.ts:180`, entrants + sign-ups let in) for every division (FP15)
+- Test: `server/usecases/__tests__/entrant-plan-cap.test.ts` (DB).
 
 **Interfaces (Produces):**
 ```ts
-export async function activeEntrantCount(tx: Tx, divisionId: string): Promise<number>;  // not in DEPARTED_STATUS_KEYS
-export function isRunningDivision(status: string): boolean;                              // 'active' | 'completed'
-// online-entrant-cap.ts: counts.rows becomes counts.active; new arg `running: boolean` — the PLAN arm is skipped when running;
-// the online 256 cap and the paid size still apply when running.
+export async function heldPlaces(tx: Tx, divisionId: string): Promise<number>;   // = countOnlineHeld; one count for every door
+export function isRunningDivision(status: string): boolean;                      // 'active' | 'completed' (entrants.ts:452)
 ```
-Rules: create, import and registration promotion judge active roster + adding ≤ cap before Start; a running division takes late entry and Reinstate past the plan cap; Start never refuses on the plan cap (FP6). `createEntrants` takes `lockDivisionForCap` when the sport can play online **or** the plan cap is non-null and the division is not running (`division:` first, the global order).
 
-- [ ] **Step 1: failing tests.** `cap = await getLimit(org, "entrants.per_division.max")`; everything derives from `cap`. Chess (individual) and football (team) divisions both, for "another sport".
-  1. `create: cap accepted, cap+1 refused 402 entrants.per_division.max; a batch of 2 at cap-1 inserts nothing`
-  2. `withdraw then add: cap active + 1 withdrawn refuses; withdrawing one of the cap lets 1 in`
-  3. `late entry into a started root league past the cap is accepted; past formatMaxEntrants it is refused FORMAT_TOO_MANY_ENTRANTS`
-  4. `Reinstate past the cap on a started division is accepted, online chess included`
-  5. `import: a commit taking a pre-start division to cap+1 is refused 402 and inserts nothing; into a started division it is accepted`
-  6. `Start: a pre-start division holding cap+5 (lifted by an override, then the override dropped) starts` (FP6)
-  7. `Pro: a league at formatMaxEntrants starts; +1 is refused 422 FORMAT_TOO_MANY_ENTRANTS with extra.max === formatMaxEntrants(league)`
-  8. `race: two concurrent createEntrants at cap-1 seat at most cap` (`Promise.allSettled`, exactly one fulfilled)
-- [ ] **Step 2: run, expect FAIL** (1 on value, 2/3/4/5/8 on behaviour). Record which and why.
-- [ ] **Step 3: implement** the module and wire the three doors.
-- [ ] **Step 4: run, expect PASS** plus `registration-format-max`, `registration-promote-capacity`, `registration-approval`, `imports`, `competition-schedule-publish`, `online-entrant-cap*` suites.
-- [ ] **Step 5: smoke.** `SM(planLimits)`: create 32 ok / 33 → 402; late add into a started league past 32 ok; Reinstate past 32 ok; each row prints its count, zero fails.
-- [ ] **Step 6: e2e** (orchestrator): new `plan-limits.spec.ts` (the 33rd entrant shows `[data-feature="entrants.per_division.max"]` whose link ends `/settings/billing`; a started league takes the 33rd); existing `walkthrough/directory-clubs-import-limits.spec.ts`, `walkthrough/frozen-competition.spec.ts`, `walkthrough/settings-competition-gates.spec.ts`, every `e2e/mobile/*.spec.ts`.
-- [ ] **Step 7: mutations, one at a time:** `isRunningDivision` → `false` (test 3 reds); `activeEntrantCount` counts all rows (test 2 reds); drop the plan-cap lock condition (test 8 reds at least once in 5 runs; record the rate).
-- [ ] **Step 8: commit** `feat(plans): entrant cap on the active roster at create, import and promotion; running divisions exempt`.
+**Rules:**
+- Create, import, registration submit and promotion judge held places + adding ≤ cap before Start.
+- A running division takes late entry and Reinstate past the plan cap.
+- Start never refuses on the plan cap.
 
-**Do NOT touch:** `registration-submit.ts` (its `hardCap` already takes min(capacity, plan, format)); `lib/format-max-entrants.ts`; `places-left.ts` arithmetic.
+- [ ] **Step 0: split commit.** `refactor(registrations): split registration-submit.ts verbatim (MODULARIZATION)`. The scoped registration suites must stay green with unchanged counts.
+- [ ] **Step 1: failing tests.** The cap comes from `getLimit`. Run chess and football both.
+  1. `create: cap accepted, cap+1 refused 402; a batch of 2 at cap−1 inserts nothing`.
+  2. `withdraw then add`.
+  3. `late entry into a started league past the cap is accepted; past the format max it is refused`.
+  4. `Reinstate past the cap on a started division is accepted, online chess included`.
+  5. `import past the cap pre-start refused; into a started division accepted`.
+  6. `Start: a pre-start division above the cap starts`.
+  7. `Pro at the format max`.
+  8. `race at cap−1 seats at most cap`.
+  9. **FP15:** `a mixed roster — direct entrants plus sign-ups — never holds more than the cap`.
+     - 20 direct + 12 sign-ups at cap 32 ⇒ the 33rd sign-up waits (football team and chess individual).
+     - Reproduce the 62-seat case red first.
+- [ ] **Step 2: run, expect FAIL.**
+- [ ] **Step 3: implement.**
+- [ ] **Step 4: run, expect PASS**, plus these suites: `registration-format-max`, `registration-promote-capacity`, `registration-approval`, `imports`, `competition-schedule-publish`, `online-entrant-cap*`, and the registration submit suites.
+- [ ] **Step 5: smoke.** `SM(planLimits)`:
+  - create 32 ok, 33 → 402
+  - late add past 32 ok
+  - Reinstate past 32 ok
+  - 20 direct + 13 sign-ups ⇒ the last one waitlisted
+  - counts printed
+- [ ] **Step 6: e2e:**
+  - `plan-limits.spec.ts`
+  - `walkthrough/directory-clubs-import-limits.spec.ts`
+  - `walkthrough/frozen-competition.spec.ts`
+  - `walkthrough/settings-competition-gates.spec.ts`
+  - `walkthrough/rs007-registration-journey.spec.ts`
+  - every `e2e/mobile/*.spec.ts`, listed
+- [ ] **Step 7: mutations, one at a time:**
+  - `isRunningDivision` → false: test 3 reds.
+  - Count registrations only: test 9 reds.
+  - Drop the lock condition: test 8 reds at least once in 5 runs.
+- [ ] **Step 8: commit** `feat(plans): entrant cap on held places at create, import, sign-up and promotion; running divisions exempt`.
 
 ---
 
@@ -375,20 +720,24 @@ Rules: create, import and registration promotion judge active roster + adding �
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — same seat as B1.
 
 **Files:**
-- Modify: `server/usecases/registrations/settings.ts:198-212` (compare against the stored capacity; English 422 → a refusal code with copy in 4 locales); the FP12 chess test files (derive from `getLimit`)
-- Test: `apps/web/src/server/usecases/__tests__/plan-limits-doors.test.ts` (DB), `registration-settings-capacity.test.ts` (DB)
-- Extend: `scripts/smoke/suites/planLimits.ts`, `apps/web/e2e/plan-limits.spec.ts`
+- `registrations/settings.ts:198-212`
+- the FP12 chess test files
+- `plan-limits-doors.test.ts`, `registration-settings-capacity.test.ts` (DB)
+- `planLimits` smoke
+- `plan-limits.spec.ts`
 
 - [ ] **Step 1: failing tests** (caps from `getLimit`):
-  - `teams: the cap-th saved team is accepted, cap+1 refused 402 teams.max; a division's 20 team entrants leave the teams count unchanged`
-  - `competitions: the (cap+1)-th active competition is refused; archiving one lets it through; reopening the archived one at cap is refused`
-  - `divisions: Pro's (cap+1)-th division is refused; on a passed competition the pass's cap applies (betterInt)`; `a Pro competition already above the cap keeps every division and plays` (census C4)
-  - `capacity: a NEW capacity of cap+1 is refused 422 CAPACITY_OVER_PLAN; re-saving an unchanged stored capacity above the cap with a new closes_at is accepted; public places-left reads min(capacity, cap) − active`
-- [ ] **Step 2: run, expect FAIL** (values; the unchanged-capacity save).
-- [ ] **Step 3: implement** the stored-capacity comparison and the refusal code; `npm run i18n:gen-keys`.
-- [ ] **Step 4: run, expect PASS**, then the FP12 files (`V(...)`).
-- [ ] **Step 5: smoke.** `planLimits` rows: 17th team → 402; 3rd competition → 402, archive, ok; capacity 33 → 422, stored 64 + new `closes_at` → 200.
-- [ ] **Step 6: e2e** (orchestrator): `plan-limits.spec.ts` (3rd competition shows the gate; a hub save of an unrelated field shows no error toast), `walkthrough/settings-registration-bounds.spec.ts`, `walkthrough/online-chess-credits.spec.ts`.
+  - teams cap ± 1
+  - the competitions cap; archive, then reopen
+  - Pro divisions cap; the pass's 25 via `betterInt`; a Pro competition already above 15 keeps playing
+  - capacity: a NEW value of cap+1 is refused 422 `CAPACITY_OVER_PLAN` (plural copy keys); re-saving an unchanged stored value above the cap is accepted
+- [ ] **Step 2–4:** fail, implement, pass; then the FP12 files.
+- [ ] **Step 5: smoke.** `planLimits`:
+  - 17th team → 402
+  - 3rd competition → 402
+  - capacity 33 → 422
+  - stored 64 + a new `closes_at` → 200
+- [ ] **Step 6: e2e:** `plan-limits.spec.ts`, `walkthrough/settings-registration-bounds.spec.ts`, `walkthrough/online-chess-credits.spec.ts`.
 - [ ] **Step 7: mutation.** Drop the "unchanged" comparison: the re-save test reds.
 - [ ] **Step 8: commit** `feat(plans): teams, competitions and divisions at the new figures; stored capacity never walls an unrelated save`.
 
@@ -398,24 +747,34 @@ Rules: create, import and registration promotion judge active roster + adding �
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
-**Required reading:** `frontend-design` skill. **Design direction:** house theme; the line sits where `divBuilder.card.maxEntrants` renders today (`format-picker.tsx:257`), same type size and muted tone; no badge, no colour, no upgrade button in the builder (the wall's `UpgradeGate` stays the only CTA). Mobile-first: one line that wraps, never truncates.
+**Required reading:** `frontend-design`.
+
+**Design direction:**
+- House theme. The line sits where `divBuilder.card.maxEntrants` renders today (`format-picker.tsx:257`), in the same type size and muted tone.
+- No badge, no colour, no button.
+- Mobile-first: one line that wraps.
 
 **Files:**
-- Modify: `lib/division-builder/format-choice.ts:201-247` (`planCap` input, `capLine` on the view), `components/v2/format-picker.tsx:257`, `components/v2/division-builder.tsx` (thread one prop only; 1,647 lines), `app/o/[orgSlug]/c/[compSlug]/d/new/page.tsx:76` (already resolves the cap)
-- Copy (4 locales): `divBuilder.card.capCommunity` = "Community: up to {cap} entrants · Pro: up to {max}"; `divBuilder.card.capCommunityNoMax` = "Community: up to {cap} entrants"
-- Test: extend `components/v2/__tests__/division-builder-format-max.test.tsx`
+- `lib/division-builder/format-choice.ts:201-247`
+- `format-picker.tsx:257`
+- `division-builder.tsx` (one prop)
+- `d/new/page.tsx:76`
+- Copy (4 locales): `divBuilder.card.capCommunity` "Community: up to {cap} entrants · Pro: up to {max}"; `.capCommunityNoMax` "Community: up to {cap} entrants · Pro: up to the format's maximum".
+- Test: `division-builder-format-max.test.tsx`.
 
-**Interfaces (Produces):**
-```ts
-export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kind: "plan"; cap: number; max: number | null };
-export function capLine(planCap: number | null, pickedMax: number | null): CapLine;   // "plan" only when max === null || max > planCap
-```
+**Interfaces:** `capLine(planCap, pickedMax): CapLine`. The `"plan"` variant applies only when `max === null || max > planCap`.
 
-- [ ] **Step 1: failing tests.** Sweep every offered template × fields {2, 16, 64}: `capLine(cap, formatMaxEntrants(first))` obeys the rule (count printed); Community markup interpolates `cap` from the prop and `max` from `formatMaxEntrants`; a Pro viewer never sees the word "Community"; empty case (no stages) → `none`; differential `capLine(32, 20)` → `format`.
-- [ ] **Step 2: run, expect FAIL.** **Step 3: implement**, `i18n:gen-keys`. **Step 4: run, expect PASS.**
-- [ ] **Step 5: smoke.** `planLimits`: `/o/<org>/c/<comp>/d/new` HTML as a Community organiser carries the line (anchor on `="`); count ≥ 1.
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/division-builder.spec.ts`, `e2e/mobile/setup-fixture.spec.ts`.
-- [ ] **Step 7: UI.** Two placements on `:8765` first (inline under the card title / footer line); recommend one; owner picks. Then 320 / 768 / 1280 shots, no horizontal scroll.
+- [ ] **Step 1: failing tests.**
+  - Sweep every template × fields {2, 16, 64} (count printed). The expected kind comes from the template's `formatMaxEntrants` against the `community` row read directly (m7), not from `capLine`.
+  - A Pro viewer never sees "Community".
+  - Empty case → `none`.
+  - Differential `capLine(32, 20)` → `format`.
+- [ ] **Step 2–4:** fail, implement, `i18n:gen-keys`, pass.
+- [ ] **Step 5: smoke.** The builder HTML carries the line (anchored on `="`).
+- [ ] **Step 6: e2e:** `walkthrough/division-builder.spec.ts`, `e2e/mobile/setup-fixture.spec.ts`.
+- [ ] **Step 7: UI.**
+  - Two placements on `:8765`; recommend one; the owner picks.
+  - Shots at 320 / 768 / 1280.
 - [ ] **Step 8: mutation.** `max > planCap` → `max >= 0`: the differential reds.
 - [ ] **Step 9: commit** `feat(builder): state the plan and format entrant limits before the wall`.
 
@@ -425,109 +784,184 @@ export function capLine(planCap: number | null, pickedMax: number | null): CapLi
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — same seat as B3.
 
-**Required reading:** `frontend-design`. **Design direction:** a quiet inline line under the roster count (sentence case, slate text, the saving in money as the one emphasised token); at cap, the existing compact `UpgradeGate` beneath it. No banner colour, no icon row. Organiser surfaces only.
+**Required reading:** `frontend-design`.
+
+**Design direction:**
+- A quiet inline line under the roster count. The saving in money is the one emphasised token.
+- At the cap, the existing compact `UpgradeGate` sits beneath it.
+- Organiser surfaces only.
 
 **Files:**
-- Create: `apps/web/src/lib/plan-cap-notice.ts` (pure), `apps/web/src/server/usecases/plan-cap-notice.ts` (one read pass, all `getLimit` before any tx), `apps/web/src/components/plan-cap-notice.tsx`, `apps/web/src/lib/player-plan-copy.ts` (scanner), `apps/web/e2e/player-no-plan-copy.spec.ts`
-- Modify: `components/v2/entrants-panel.tsx` (mount only; 2,603 lines), `components/registration-hub-division-row.tsx`, `app/o/[orgSlug]/c/[compSlug]/registration/data.ts`, the division page
-- Copy (4 locales): `planCap.near` = "{n} of {cap} places. Pro raises this to {max}."; `planCap.nearSaving` = "{n} of {cap} places. Pro raises this to {max}, and your card fee drops from {from} to {to}, saving about {saving} on this division."; `planCap.at` = "This division is at your plan's {cap}-entrant limit."
-- Test: `lib/__tests__/plan-cap-notice.test.ts`, `lib/__tests__/player-plan-copy.test.ts`, one DB test for the data function
+- Create: `lib/plan-cap-notice.ts`, `server/usecases/plan-cap-notice.ts`, `components/plan-cap-notice.tsx`, `lib/player-plan-copy.ts`, `e2e/player-no-plan-copy.spec.ts`.
+- Modify: `entrants-panel.tsx` (mount only), `registration-hub-division-row.tsx`, `registration/data.ts`, the division page.
+- Copy (4 locales, plural keys on `{n}`; m5):
 
-**Interfaces (Produces):**
+| Key | English |
+|---|---|
+| `planCap.near` | "{n} of {cap} places. Pro raises this to {max}." |
+| `planCap.nearNoMax` | "{n} of {cap} places. Pro raises this to the format's maximum." |
+| `planCap.nearSaving` | "… and your card fee drops from {from} to {to}, about {saving} less on the places still to be paid." |
+| `planCap.nearSavingNoMax` | as `nearSaving`, with "the format's maximum" |
+| `planCap.at` | "This division is at your plan's {cap}-entrant limit." |
+
+**Interfaces:**
 ```ts
-export interface PlanCapNoticeInput { planCap: number | null; formatMax: number | null; active: number;
+export interface PlanCapNoticeInput { planCap: number | null; formatMax: number | null; held: number; paid: number;
   feeMinor: number | null; takesCard: boolean; feeLocked: boolean; fromBps: number; toBps: number; currency: string }
-export type PlanCapNotice = { kind: "none" } | { kind: "near"; n: number; cap: number; max: number | null; savingMinor: number | null }
-  | { kind: "at"; cap: number; max: number | null };
 export function planCapNotice(i: PlanCapNoticeInput): PlanCapNotice;   // empty case first: planCap null → none
-export function findPlanCopy(text: string, vocabulary: readonly string[]): string[];
 ```
-Rules: `formatMax !== null && formatMax <= planCap` → none; near when `active*5 >= planCap*4 && active < planCap`; at when `active >= planCap`; `savingMinor = round(feeMinor × active × (fromBps − toBps) / 10 000)` only when `takesCard && feeMinor > 0 && !feeLocked` (FP2, Q3), with from/to from the community/pro `registration.fee_bps` rows via `loadPricingMatrix`; money through `formatMinor`; percents through `formatFeePercent`. Scanner vocabulary is read from the dictionaries (`upgrade.*`, `planCap.*`, plan names), never typed.
 
-- [ ] **Step 1: failing tests.** Boundaries with cap from the matrix (cap−7 none, cap−6 near when `5n ≥ 4·cap`, cap and cap+1 at); Pro none; format max ≤ cap none; saving present unlocked, null locked, null with no fee, null offline; one value no default produces (fee 1,250 × 26 entrants × (500 − 300) bps / 10 000 = 650 minor units, hand-computed). Scanner flags each locale's "Upgrade to Pro" and passes "Full · join the waiting list"; empty text → `[]` and still counted.
-- [ ] **Step 2: run, expect FAIL.** **Step 3: implement.** **Step 4: run, expect PASS.**
-- [ ] **Step 5: smoke.** `planLimits`: organiser desk HTML at near and at cap shows the line (anchor `="`); the player sweep over `/live/<org>`, `/live/<org>/<comp>`, `/live/<org>/<comp>/<div>`, `/register`, `/register/status`, `/register/join`, `/players/<id>`, `/embed/divisions/<id>/<widget>` prints `pagesChecked=N findings=0` with N ≥ 8, and the register page DOES show `register.capacity.fullWaitlist` (positive pair).
-- [ ] **Step 6: e2e** (orchestrator): `player-no-plan-copy.spec.ts` (desktop + one phone project), `plan-limits.spec.ts`, `e2e/mobile/registration.spec.ts`, `e2e/mobile/organiser-console.spec.ts`.
-- [ ] **Step 7: UI.** Two options on `:8765` (inline line / slim strip with CTA); recommend; owner picks; 320 / 768 / 1280 shots.
-- [ ] **Step 8: mutations, one at a time:** remove `!feeLocked` (locked test reds); `>=` → `>` on the 80% rule (boundary reds); mount `<PlanCapNotice>` on the public register panel (smoke sweep and spec red).
-- [ ] **Step 9: commit** `feat(desk): organisers see the plan cap at 80% and at the limit, with the fee saving while the rate is unlocked`.
+**Rules:**
+- `formatMax ≤ planCap` → none.
+- Near: `held*5 >= planCap*4 && held < planCap`.
+- At: `held >= planCap`.
+- **I9 (pending):**
+  - `remainingUnpaid = max(0, planCap − paid)`.
+  - `savingMinor = round(feeMinor × remainingUnpaid × (fromBps − toBps) / 10 000)`.
+  - The saving exists only when `takesCard && feeMinor > 0 && !feeLocked && remainingUnpaid > 0`; otherwise no figure.
+- `fromBps` and `toBps` come from the `registration.fee_bps` rows via `loadPricingMatrix`.
 
-**Batch B gate:** counts for B1–B4; `SM(planLimits)`; orchestrator dispatches the B specs plus every `e2e/mobile/*.spec.ts` (never a `-g` slice); whole-batch reviewer-sonnet; owner per-screen sign-off for B3 and B4.
+- [ ] **Step 1: failing tests.**
+  - Boundaries at 25 / 26 / 32 / 33 for cap 32.
+  - Hand-computed saving: fee 1,250, cap 32, paid 26 → 1,250 × 6 × 200 / 10 000 = **150**. The I9 differential: the old "held × fee" formula gives 650.
+  - paid 32 → no figure; `feeLocked` → no figure; offline → no figure.
+  - `max === null` → the `NoMax` copy.
+  - The scanner flags "Upgrade to Pro" in each locale and passes "Full · join the waiting list". An empty text is counted.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.**
+  - The desk HTML shows the line at near and at cap.
+  - The player sweep over 8 public routes prints `pagesChecked=N findings=0` (N ≥ 8).
+  - The register page shows `register.capacity.fullWaitlist`.
+- [ ] **Step 6: e2e:** `player-no-plan-copy.spec.ts`, `plan-limits.spec.ts`, `e2e/mobile/registration.spec.ts`, `e2e/mobile/organiser-console.spec.ts`.
+- [ ] **Step 7: UI.** Two options on `:8765`; recommend; the owner picks; shots at 320 / 768 / 1280.
+- [ ] **Step 8: mutations, one at a time:**
+  - Remove `!feeLocked`.
+  - Use `held` instead of `remainingUnpaid`: the 150 test reds.
+  - Mount the notice on the public register panel.
+- [ ] **Step 9: commit** `feat(desk): organisers see the plan cap at 80% and at the limit, with the saving on places still to be paid`.
+
+**Batch B gate:**
+- counts
+- `SM(planLimits)`
+- the B specs plus all 19 `e2e/mobile/*.spec.ts`, listed
+- reviewer-sonnet
+- owner per-screen sign-off for B3 and B4
 
 ---
 
 ## Batch C — Event Pass: one rung, first-match clock, credits that expire
 
-### Task C1: one rung at the new price; size packs off sale; `passGrants` a named suite
+### Task C1: one rung; size packs off sale; `passGrants` a named suite
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Modify: `config/stripe-plans.json:56-80` (one `event_pass` entry: `unit_amount` 2999, `eur` 2799, `gbp` 2499, `inr` 149900; figure-free product description; delete `event_pass_l`, `size_packs`, `$comment_size_packs`, the stale `$comment_passes`), `lib/currency.ts:132-225` (`PASS_KEYS = ["event_pass"]`; `HIDDEN_PASS_*` and `SELLABLE_PASS_KEYS` replaced by `onSale`), `app/api/billing/pass-checkout/route.ts:22`, V577 §4a, `scripts/smoke/main.ts:19-20,933,940`, `scripts/smoke/index.ts:65`
-- Delete: `scripts/smoke/suites/passRungL.ts`; `app/api/billing/size-pack-checkout/`, `server/usecases/size-pack-checkout.ts`, `app/api/admin/size-packs/`, the purchase half of `lib/size-packs.ts` and its add-ons-page UI, the `/pricing` size-pack line; every L-only and size-pack-only test (re-list with `git grep -l -a -E 'event_pass_l|size_pack|sizePack'`)
-- Keep: `org_addons` rows and `addonBonus` (bought packs keep lifting their competition)
+- Modify:
+  - `config/stripe-plans.json:56-80`: remove the `event_pass_l` entry, `size_packs` and the stale comments; give `event_pass` a figure-free description. **Amounts are unchanged here: D5 owns them.**
+  - `lib/currency.ts:132-225`: `PASS_KEYS = ["event_pass"]`; the hidden lists are replaced by `onSale`.
+  - `pass-checkout/route.ts:22`
+  - V577 §4a
+  - `scripts/smoke/main.ts:19-20,933,940`
+  - `scripts/smoke/index.ts:65`
+- Delete:
+  - `scripts/smoke/suites/passRungL.ts`
+  - the size-pack checkout route, admin routes, usecase, add-ons UI and `/pricing` line
+  - the L-only and size-pack-only tests
+- Keep:
+  - `org_addons`, `addonBonus`, and the size-pack **fulfilment limb** `billing-events/checkout.ts:50` (until G2; I10)
+  - every `event_pass_l` DB row (until G1)
 
-V577 §4a: repoint `competition_passes.pass_key = 'event_pass_l'` → `'event_pass'` (the new rung beats L on every axis: divisions 25 > 20, entrants NULL > 512, fee 250 < 300 bps); delete the `event_pass_l` entitlement rows, then its `plans` row. Count in a `raise notice` (census C6).
+**V577 §4a (expand-only):**
+- Repoint `competition_passes.pass_key = 'event_pass_l'` → `'event_pass'`, with a count notice (census C6).
+- The `event_pass_l` `plans` and entitlement rows stay for the old app.
 
 - [ ] **Step 1: failing tests.**
-  - `pass checkout charges passPrice(currency, "event_pass") in each of usd/eur/gbp/inr` (from `stripePlans`, never typed; `checked=4`).
-  - `a Pro org can buy the pass` (the `route.ts:91` gate passes because `passExceedsPlan` finds the pass's divisions row above Pro's; design §4) and `a Community org can buy it` (empty case of the gate).
-  - `an L pass, repointed, lifts its competition at least as far as before on every key` (sweep the old L row set read before §4a; count printed).
-  - `a bought size pack still lifts its competition's entrant cap after the sale is gone`.
-- [ ] **Step 2: run, expect FAIL.** **Step 3: implement.** Sandbox: `npm run stripe:sync` (mints the replacement `seazn_event_pass` price, archives the old one); archive the L price and the size-pack price in the sandbox by hand (sync never archives a removed spec). Record the ids.
-- [ ] **Step 4: run, expect PASS.**
-- [ ] **Step 5: smoke.** Move `passGrants` into `SELECTABLE_SUITES` (it takes no context, `passGrants.ts:48`); rewrite its L checks to the one rung; `SM(passGrants)` prints its counts.
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/event-pass.spec.ts`, `price-kit.ts` users (`pricing-v18.spec.ts`, `pricing-v3.spec.ts`), `billing.spec.ts`, `payments-hardening.spec.ts`.
-- [ ] **Step 7: mutation.** Point the checkout line at `event_pass`'s old amount in the JSON: the currency test reds.
-- [ ] **Step 8: commit** `feat(event-pass)!: one rung at the new price; size packs off sale; passGrants runs alone`.
+  - `a Pro org can buy the pass` and `a Community org can buy it`.
+  - `an L pass, repointed, lifts its competition at least as far on every key` (sweep the L rows; count printed).
+  - `a bought size pack still lifts its competition`.
+  - **I10:** `a size-pack session opened before the deploy and completed after it is fulfilled once`.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.**
+  - Move `passGrants` into `SELECTABLE_SUITES` (`passGrants.ts:48` takes no context) and rewrite its L checks.
+  - Fold `passLockEnforcement` into it as clock rows (C2).
+  - Run `SM(passGrants)`.
+- [ ] **Step 6: e2e:** `walkthrough/event-pass.spec.ts`, `pricing-v18.spec.ts`, `pricing-v3.spec.ts`, `billing.spec.ts`, `payments-hardening.spec.ts`.
+- [ ] **Step 7: mutation.** Skip the §4a repoint: the L sweep reds.
+- [ ] **Step 8: commit** `feat(event-pass): one rung; size packs off sale; passGrants runs alone`.
 
 ---
 
-### Task C2: the pass clock starts at the first match and stops 30 days later (90-day safety stop)
+### Task C2: the pass clock starts at the first qualifying event and stops 30 days later (90-day safety stop)
 
 **Agents:** implementer `implementer` (Opus, owner-approved: Event Pass clock/expiry decides which paid entitlements apply) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/lib/pass-clock.ts` (pure: which events start the clock), `apps/web/src/server/usecases/event-pass/index.ts` + `clock.ts` (barrel maps each module)
-- Modify: V577 §4b; `server/engine-db/append-event.ts:555-775` (one call in the first-event branch); `lib/billing.ts:965` (the insert stamps the clock when play already started; net ≤ 0 lines); `lib/entitlements.ts:123-215, 378-412` (pass arm reads `pass_ends_at`; `PASS_END_GRACE_DAYS` and the terminal/past_ends_on reasons go; `PassLockReason = "expired"`); `server/usecases/entitlement-freeze.ts:138-146` (exclusion = a pass row exists); `app/o/[orgSlug]/settings/billing/page.tsx:250`; the six lock-reason consumers (`git grep -l -a -E 'passLockReason|isPassLocked|PassLockReason'`)
-- Test: `apps/web/src/server/usecases/__tests__/event-pass-clock.test.ts` (DB), `lib/__tests__/pass-clock.test.ts`; update `entitlements-sql-parity.test.ts`, `resolvers-plpgsql.test.ts` (point at V577)
+- Create: `server/usecases/event-pass/index.ts` + `clock.ts`.
+- Modify:
+  - V577 §4b
+  - `server/engine-db/append-event.ts`: one stamp statement in the append transaction, run on **every** append rather than only `lastSeq === 0` (`:555`)
+  - re-pin any "start match" write that is not a score event: if one exists, it runs the same statement
+  - `lib/billing.ts:965` (the insert sets `safety_stop_at`, and the clock when play already started; net ≤ 0)
+  - `lib/entitlements.ts:123-215, 378-412` (the pass arm reads `pass_ends_at`)
+  - `entitlement-freeze.ts:115-146` (I2 bound; rewrite the #347 comment)
+  - `competitions.ts:126-133` (the #347 comment; the `:929` money guard stays bare existence)
+  - `settings/billing/page.tsx:250`
+  - the lock-reason consumers
+- Test:
+  - `server/usecases/__tests__/event-pass-clock.test.ts` (DB)
+  - `server/__tests__/v577-pass-clock-migration.test.ts` (harness)
+  - rewrite `lib/__tests__/pass-quota-freeze-lock.test.ts` (the #347 tests) to the bounded rule
+  - update `entitlements-sql-parity.test.ts`, `resolvers-plpgsql.test.ts` (suffix lookup)
 
-V577 §4b:
+**V577 §4b (expand-only; `pass_applies` stays until G1):**
 ```sql
-alter table competition_passes add column clock_started_at timestamptz;
-create function competition_has_play(p_competition_id uuid) returns boolean stable ...;   -- a fixture with a non-expunge score event
-create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at timestamptz) returns timestamptz immutable
-  -- least(coalesce(p_clock_started_at, 'infinity') + interval '30 days', p_purchased_at + interval '90 days')
--- backfill: clock_started_at = greatest(purchased_at, first non-expunge score event in the competition), null if none
--- re-issue org_has_feature (V537 body verbatim; the pass arm reads pass_ends_at(cp.purchased_at, cp.clock_started_at) > now());
--- re-issue every other live caller of pass_applies (list them on a fresh schema: select proname from pg_proc where prosrc like '%pass_applies%';
--- print the count, ≥ 1), then drop function pass_applies(text, date, date).
+alter table competition_passes add column clock_started_at timestamptz, add column safety_stop_at timestamptz;
+create function starts_pass_clock(p_type text, p_payload jsonb) returns boolean immutable ...
+  -- false: core.forfeit whose reason is cascade-only (CASCADE_ONLY_FORFEIT_REASONS, lib/forfeit-phase-refusal.ts:19 — today 'withdrew'),
+  --        core.abandon with expunge = true (append-event.ts:268-270), and the engine's declared non-play types (re-pin the names);
+  -- true otherwise
+create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at timestamptz, p_safety_stop_at timestamptz)
+  returns timestamptz stable ...   -- least(coalesce(p_clock_started_at + interval '720 hours', 'infinity'),
+                                   --       coalesce(p_safety_stop_at, p_purchased_at + interval '2160 hours'))
+  -- hour intervals: no DST drift (m1); a NULL safety stop (an old-app insert in the build window) = purchase + 90 days
+-- backfill (I1 grandfather, pending): where pass_applies(...) today → clock_started_at = now(),
+--   safety_stop_at = greatest(purchased_at + 2160 h, now() + 720 h); otherwise clock null, safety_stop_at = least(purchased_at + 2160 h, now())
+-- re-issue org_has_feature (V537 body, same signature; the pass arm reads pass_ends_at(...) > now())
 ```
+- **Stamp statement:** `update competition_passes … set clock_started_at = coalesce(clock_started_at, now()) where competition_id = <fixture's> and clock_started_at is null and starts_pass_clock($type, $payload)`. It is one primary-key read per append and a no-op once stamped.
+- **I2 bound (pending):** a competition is excluded from the active count while `pass_ends_at(...) > now()`, OR while it has a division with `status = 'active'` (`entrants.ts:452`).
 
-**Interfaces (Produces):**
-```ts
-export function startsPassClock(e: { type: string; payload: unknown }): boolean;   // lib/pass-clock.ts — false for a withdrawal expunge and every non-play type
-export async function startPassClock(tx: Tx, fixtureId: string): Promise<void>;    // event-pass/clock.ts — coalesce, never overwrites
-export async function passStatus(competitionId: string): Promise<
-  { kind: "none" } | { kind: "waiting"; stopsAt: Date } | { kind: "running"; endsAt: Date } | { kind: "ended"; endedAt: Date }>;
-```
+**Interfaces:** `passStatus(competitionId)` → `none | waiting{stopsAt} | running{endsAt} | ended{endedAt}`, read from `pass_ends_at`.
 
-- [ ] **Step 1: failing tests** (instants forged by moving `purchased_at`/`clock_started_at` into the past; values from `pass_ends_at`):
-  1. `no match ever: applies until purchase + 90 days, not after` (Review Focus 3)
-  2. `first match on day 5: applies on day 34, not on day 36`
-  3. `first match on day 75: applies on day 89, not on day 91 — 15 days of play` (owner ruling Q2; `pass_ends_at` = purchase + 90 days)
-  4. `a withdrawal's core.abandon{expunge} as the first event does not start the clock` (Review Focus 3)
-  5. `a void or Correct of the first event neither clears nor restarts the clock; a second event is a no-op`
-  6. `a pass bought after play started starts its clock at purchase`
-  7. `the first match in division B starts the clock for the whole competition`
-  8. `TS hasFeature and SQL org_has_feature agree at day {0, 29, 31, 89, 91} × {no match, match on day 5}` (`checked=10`)
-  9. `expiry freezes nothing: a Community org holding 2 other active competitions and the passed one, after expiry, frozenCompetitionIds is empty` (FP5)
-  - Pure: `startsPassClock` sweeps every core event type the engine declares (`@seazn/engine` core declarations; count printed, zero fails).
-- [ ] **Step 2: run, expect FAIL.** **Step 3: implement.** **Step 4: run, expect PASS**, plus parity, plpgsql, `public-dashboard-usage-meter` and frozen-competition suites.
-- [ ] **Step 5: smoke.** `passGrants` adds: a pass with no play applies; the same pass forged past 90 days does not (`/api/orgs/<id>/entitlements` reads); `SM(passGrants)`.
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/event-pass.spec.ts`, `walkthrough/frozen-competition.spec.ts`, `public-dashboards.spec.ts`, `pass-scope-w2.spec.ts`, `pass-scope-officials.spec.ts`.
-- [ ] **Step 7: mutations, one at a time:** `least(` → `greatest(` (test 3 reds); drop the expunge exclusion (test 4 reds); exclusion back to `pass_ends_at > now()` (test 9 reds).
-- [ ] **Step 8: commit** `feat(event-pass): the clock starts at the first match; 30 days with a 90-day stop (V577)`.
+- [ ] **Step 1: failing tests.** Instants are forged; values come from `pass_ends_at`.
+  1. `no qualifying event ever: applies until purchase + 90 days, not after`.
+  2. `first match on day 5: applies on day 34, not day 36`.
+  3. `first match on day 75: applies on day 89, not day 91 — 15 days` (Q2).
+  4. `a withdrawal's cascade forfeit (core.forfeit reason withdrew) as the first event does not start the clock` (I3).
+  5. `a non-play event first, then a play event: the clock starts at the play event` (I3, note-then-play; red under the `lastSeq === 0` gate).
+  6. `an expunge first does not start the clock; a void or Correct neither clears nor restarts it; a second event is a no-op`.
+  7. `a pass bought after play started: clock at purchase`.
+  8. `TS hasFeature and SQL org_has_feature agree at day {0, 29, 31, 89, 91} × {no match, match on day 5}` (`checked=10`).
+  9. **I2:** `a passed competition with a started, unfinished division stays out of the active count after expiry (nothing freezes mid-event); one whose pass ended with no started division counts again` (#347: the slot is not permanent).
+  10. **I1:** `a pass applying at migration: clock = migration time, ends 30 days later even if bought 80 days before`; `a pass not applying at migration stays ended` (harness).
+  11. **m1:** `pass_ends_at` is the same instant under `set timezone 'Europe/London'` across a DST change and under `'UTC'`.
+  12. Parity:
+      - every reason in `CASCADE_ONLY_FORFEIT_REASONS` → SQL false (count printed)
+      - `forEachSport` sweeps every declared event type through `starts_pass_clock`: everything except the named exclusions is true (count printed; zero fails)
+- [ ] **Step 2–4:** fail, implement, pass; plus the parity, plpgsql, `public-dashboard-usage-meter` and frozen-competition suites.
+- [ ] **Step 5: smoke.** `passGrants` rows:
+  - no play ⇒ applies
+  - forged past 90 days ⇒ does not
+  - after one point is scored ⇒ `passStatus` running
+- [ ] **Step 6: e2e (I13 browser proof):**
+  - `walkthrough/event-pass.spec.ts` shows "Starts at your first match" before play and "Ends {date}" after the first point.
+  - Also `walkthrough/frozen-competition.spec.ts`, `public-dashboards.spec.ts`, `pass-scope-w2.spec.ts`, `pass-scope-officials.spec.ts`.
+- [ ] **Step 7: mutations, one at a time:**
+  - `least(` → `greatest(`: test 3 reds.
+  - Drop the cascade-forfeit exclusion: test 4 reds.
+  - Reinstate the `lastSeq === 0` gate: test 5 reds.
+  - Bare existence instead of the I2 bound: test 9 reds.
+- [ ] **Step 8: commit** `feat(event-pass): the clock starts at the first qualifying event; 30 days with a 90-day stop (V577)`.
 
 ---
 
@@ -536,28 +970,46 @@ export async function passStatus(competitionId: string): Promise<
 **Agents:** implementer `implementer` (Opus, owner-approved: expiry writes ledger rows on two money ledgers) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/server/usecases/event-pass/credits.ts`, `apps/web/src/lib/ai-pass-credits.ts`
-- Modify: V577 §5; `server/usecases/stream-credits.ts:80` (`creditBreakdown` gains `pass`), `:196-248` (spend order), `:1071-1110` (grant into `pass`); `server/usecases/online-package/ledger.ts:66` (`planDebit` order); `lib/credits.ts:783` (`recordPassGrant` into `pass`; ≤ +15 net); `lib/billing.ts:954-955`; `lib/pricing-cards.ts:161` (delete `PASS_CREDIT_GRANT`) and `lib/pricing-matrix.ts:7,260-268` (read the `event_pass` row)
-- Test: `apps/web/src/server/usecases/__tests__/event-pass-credits.test.ts` (DB)
+- Create: `server/usecases/event-pass/credits.ts`.
+- Modify:
+  - V577 §5
+  - `stream-credits.ts:80, :196-248, :1071-1110`
+  - `online-package/ledger.ts:66` (`planDebit`)
+  - `lib/credits.ts:783` (≤ +15 net)
+  - `lib/billing.ts:954-955`
+  - `lib/pricing-cards.ts:161` (delete `PASS_CREDIT_GRANT`)
+  - `lib/pricing-matrix.ts:260-268`
+  - the refund and lost-dispute handlers (`lib/billing.ts:1069`, `billing-events/disputes.ts:86`): expire the pass's leftovers in the same transaction as the delete
+- Test: `server/usecases/__tests__/event-pass-credits.test.ts` (DB).
 
-V577 §5: both `org_stream_credits` and `ai_credit_ledger` — re-issue the bucket CHECK (`('monthly','pass','pack')` / `('grant','pass','pack')`; confirm the auto-generated names with `pg_constraint` first), add `pass_competition_id uuid references competition_passes(competition_id)`, and `check ((bucket = 'pass') = (pass_competition_id is not null))`.
+**V577 §5 (expand-only):**
+- On `org_stream_credits` and `ai_credit_ledger`, re-issue the bucket CHECK, widened with `'pass'`. Confirm the auto-generated names via `pg_constraint` first.
+- Add `pass_competition_id uuid` with **no foreign key** (FP14).
+- Add `check ((bucket = 'pass') = (pass_competition_id is not null))`.
 
-**Interfaces (Produces):**
-```ts
-export async function grantPassCredits(a: { orgId: string; competitionId: string; anchor: string }): Promise<{ seazn: number; ai: number }>;
-  // amounts = the event_pass rows of streaming.credits.monthly and ai.credits.monthly; existing keys stream-pass:{anchor}, pass_grant:{anchor}
-export async function expirePassCredits(tx: Tx, orgId: string, now: Date): Promise<number>;        // Seazn ledger, under lockOrg
-export async function expirePassAiCredits(tx: Tx, walletId: string, now: Date): Promise<number>;   // AI ledger, under its wallet lock
-// spend order: Seazn monthly → pass (soonest pass_ends_at first) → pack; AI grant → pass → pack
-```
-Expiry is lazy, at the existing rollover points (`ensureMonthlyStreamGrant`, the chess debit, the AI reserve/grant), writing one `expire` row per pass bucket whose pass has ended, of exactly its leftover.
+**Rules:**
+- A pass row missing (refunded or lost dispute) reads as ended.
+- **Spend order (m6):** soonest-expiring first between the monthly/grant bucket (period end) and pass buckets (`pass_ends_at`); ties go to monthly; then pack.
+- The same order applies to `planDebit`.
 
-- [ ] **Step 1: failing tests.** Grants equal the `event_pass` rows; a webhook replay grants once (second call); spend order with monthly 1 / pass 10 / pack 3 (first go-live draws monthly, the next draws pass, a chess debit draws pass); after expiry the leftover is expired and the pack untouched; a refund of a pass-drawn consume after expiry is swept on the next read; empty case: a pass never used expires all of it; AI side the same; `a Community org holding a pass gets Community's monthly grant from ensureMonthlyStreamGrant, never the pass's 10` (the `event_pass` row is a one-time grant, not a monthly rate).
-- [ ] **Step 2: run, expect FAIL.** **Step 3: implement.** **Step 4: run, expect PASS**, plus `stream-credits*`, `online-package*`, `credits*` suites.
-- [ ] **Step 5: smoke.** `passGrants`: buying the pass shows `pass` credits on the Credits tab read; a forged-expired pass shows them gone.
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/stream-credits.spec.ts`, `walkthrough/online-chess-credits.spec.ts`, `walkthrough/event-pass.spec.ts`.
+**Interfaces:** `grantPassCredits`, `expirePassCredits(tx, orgId, now)`, `expirePassAiCredits(tx, walletId, now)`. Expiry is lazy, at the existing rollover points, plus the refund and dispute handlers.
+
+- [ ] **Step 1: failing tests.**
+  - Grants equal the `event_pass` rows; a webhook replay grants once.
+  - Spend order with monthly 1 / pass 10 / pack 3, where the pass ends before the month: pass first. With the month ending first: monthly first.
+  - After expiry: the leftover is expired; the pack is untouched.
+  - Empty case: a pass never used expires all of it.
+  - AI side the same.
+  - `a Community org holding a pass gets Community's monthly grant`.
+  - **C3 review:** `refund webhook: 2xx, pass leftovers expired once, replay writes nothing`.
+  - **C3 review:** `lost dispute: the same`.
+  - **C3 review:** `re-purchasing a pass for the same competition after a refund grants again` (new anchor).
+  - `a pass row deleted out of band reads as ended at the next rollover`.
+- [ ] **Step 2–4:** fail, implement, pass; plus `stream-credits*`, `online-package*`, `credits*`, `billing-events*`.
+- [ ] **Step 5: smoke.** `passGrants`: buying shows `pass` credits; a forged-expired pass shows them gone.
+- [ ] **Step 6: e2e:** `walkthrough/stream-credits.spec.ts`, `walkthrough/online-chess-credits.spec.ts`, `walkthrough/event-pass.spec.ts`.
 - [ ] **Step 7: mutation.** Spend pack before pass: the spend-order test reds.
-- [ ] **Step 8: commit** `feat(event-pass): pass credits from the catalogue; unused ones expire with the pass (V577)`.
+- [ ] **Step 8: commit** `feat(event-pass): pass credits from the catalogue; unused ones expire with the pass or its refund (V577)`.
 
 ---
 
@@ -565,339 +1017,637 @@ Expiry is lazy, at the existing rollover points (`ensureMonthlyStreamGrant`, the
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
-**Files:** Test `apps/web/src/server/usecases/__tests__/event-pass-expiry-sequence.test.ts` (DB); fixes only where it reds, in the module that owns the rule.
+**Files:** `server/usecases/__tests__/event-pass-expiry-sequence.test.ts` (DB). Fixes go only in the owning module.
 
-- [ ] **Step 1: write the sequence.** A Community org; a passed competition with division A pre-start at 40 entrants and division B started; one competition locked during the pass, one unlocked; 10 pass credits, 4 spent. Cross the expiry, then assert: A's 40 stay and A starts; a 41st pre-start add to A is refused 402; a late add to B is accepted; the unlocked competition charges the community `fee_bps`, the locked one keeps 250 (owner ruling Q3); 6 credits expired, pack untouched; no competition frozen; the next own-channel go-live costs 1 (D1 lands later: mark that line `todo` and enable it in D1). Withdraw one of A's entrants after expiry: adding one back is still refused (40 − 1 > 32).
-- [ ] **Step 2: run.** Each red is a finding: fix it in its owner module, never in the test.
-- [ ] **Step 3: smoke/e2e.** Covered by C2/C3 rows and `walkthrough/event-pass.spec.ts`.
-- [ ] **Step 4: mutation.** Re-point the quota exclusion at `pass_ends_at > now()`: the "no competition frozen" line reds.
+- [ ] **Step 1: the sequence.**
+  - **Setup:**
+    - A Community org with a passed competition: division A pre-start at 40, division B started.
+    - One competition locked during the pass, one unlocked.
+    - 10 pass credits, 4 spent.
+  - **Cross the expiry, then assert:**
+    - A's 40 stay, and A starts.
+    - A 41st pre-start add to A is refused.
+    - A late add to B is accepted.
+    - The unlocked competition charges the community `fee_bps`; the locked one keeps 250 (Q3).
+    - 6 credits are expired; the pack is untouched.
+    - **No freeze while B runs (I2).**
+    - The next own-channel go-live costs 1 (`todo` until D1).
+  - **Then:**
+    - Complete B while A is still running: the competition stays out of the active count (A is a started, unfinished division).
+    - Complete A as well: the competition counts toward the active count again, as the bounded #347 rule says. It may now be frozen; nothing is running.
+    - Withdraw one of A's entrants: adding one back is still refused.
+- [ ] **Step 2: run.** Each red is a finding for its owner module.
+- [ ] **Step 3: smoke/e2e.** Covered by C2 and C3.
+- [ ] **Step 4: mutation.** Exclusion = `pass_ends_at > now()` only: "no freeze while B runs" reds.
 - [ ] **Step 5: commit** `test(event-pass): the expiry sequence stops nothing mid-event`.
 
 ---
 
-### Task C5: the pass price no longer counts toward Pro (owner ruling Q1)
+### Task C5: the pass price no longer counts toward Pro (Q1)
 
 **Agents:** implementer `implementer` (Opus, owner-approved: a Stripe credit path on subscription checkout) · reviewer `reviewer-sonnet` (Sonnet)
 
-Owner ruling Q1: the pass price does not count toward Pro. This task removes the whole credit-toward-Pro path; no other task builds or keeps any part of it.
+**Files:** `server/usecases/pass-credit.ts` (1,065 lines) and its importers: `api/billing/checkout/route.ts`, `lib/billing.ts`, `admin-adjustments-log.ts`, `billing-events/refunds.ts`, `billing-events/subscriptions.ts`, the upgrade page.
 
-**Files:** Delete `server/usecases/pass-credit.ts` (1,065 lines), `app/admin/pass-credit-reversals/`, `app/api/admin/pass-credit-reversals/`, pass-credit-only tests. Modify its importers: `app/api/billing/checkout/route.ts`, `lib/billing.ts`, `server/usecases/admin-adjustments-log.ts`, `billing-events/refunds.ts`, `billing-events/subscriptions.ts`, the upgrade page.
+- **I5:** census C10 decides how much goes.
+  - **Zero redemptions:** delete the whole module, its admin pages and pass-credit-only tests.
+  - **Any redemption:** delete only the redemption (offer) half. Keep the refund-reversal half and `/admin/pass-credit-reversals` until the last redemption's refund window closes. Record that date in the PR body for G2.
 
-- [ ] **Step 1: failing regression test** `Pro checkout after a pass purchase charges the full Pro price and applies no coupon` (sandbox-shaped fake; red while the credit applies).
-- [ ] **Step 2: run, expect FAIL. Step 3: delete and modify (tsc-driven). Step 4: run, expect PASS** plus billing-events suites.
-- [ ] **Step 5: smoke.** PR smoke CI `billingGroupRoundTrip` and the Pro checkout rows. **Step 6: e2e:** `billing.spec.ts`, `payments-hardening.spec.ts`.
-- [ ] **Step 7: mutation.** Re-add the coupon line: the regression reds.
-- [ ] **Step 8: commit** `refactor(billing)!: the Event Pass price no longer counts toward Pro`.
+- [ ] **Step 1: failing tests.**
+  - `Pro checkout after a pass purchase charges the full Pro price with no coupon`.
+  - If C10 > 0: `refunding a pass whose credit was redeemed still reverses the credit` (existing behaviour, kept).
+- [ ] **Step 2–4:** fail, delete or modify, pass; plus the `billing-events` suites.
+- [ ] **Step 5: smoke.** PR smoke CI `billingGroupRoundTrip`.
+- [ ] **Step 6: e2e:** `billing.spec.ts`, `payments-hardening.spec.ts`.
+- [ ] **Step 7: mutation.** Re-add the coupon line: the first test reds.
+- [ ] **Step 8: commit** `refactor(billing): the Event Pass price no longer counts toward Pro`.
 
-**Batch C gate:** counts for C1–C5; `SM(passGrants)`; reviewer-sonnet on the money path with sandbox evidence (Stripe ids recorded); orchestrator dispatch of the C specs.
+**Batch C gate:**
+- counts
+- `SM(passGrants)`
+- an **Opus review** (`reviewer`) of the batch's money path (I15), answering the four questions
+- the C specs dispatched
 
 ---
 
-## Batch D — streaming: cost per path, courts at once, the choice, chess, packs
+## Batch D — streaming: cost per path, courts at once, the choice, chess
 
 ### Task D1: a stream's cost is decided at start from one table and charged at go-live
 
 **Agents:** implementer `implementer` (Opus, owner-approved: credit charge per path) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/server/relay/domain/stream-cost.ts`; tests `server/relay/domain/__tests__/stream-cost.test.ts`, `server/usecases/__tests__/stream-credit-charge.test.ts` (DB)
-- Modify: V577 §6; `server/relay/domain/session.ts:91-145` (`AdmitInput.cost`; `balance < cost && !restartWithinReuseWindow` → `no_credits`); `server/usecases/stream-sessions/start.ts:357-401` (read `hasFeature(orgId, "streaming.own_channel_free", competitionId)` with overlay/relay; insert writes `credit_cost`), `stream-sessions/apply.ts:112-140` (consume only when `creditCost === 1`; else record event `credit_waived` with its reason), `session-row.ts`/`persist.ts` (map the column)
+- Create: `server/relay/domain/stream-cost.ts`; tests `stream-cost.test.ts` and `stream-credit-charge.test.ts` (DB).
+- Modify:
+  - V577 §6
+  - `session.ts:91-145`
+  - `start.ts:357-401` (reads `hasFeature(orgId, "streaming.own_channel_free", competitionId)`)
+  - `apply.ts:112-140` (consumes only when `creditCost === 1`; otherwise records a `credit_waived` event)
+  - `session-row.ts`/`persist.ts`
 
-V577 §6: `alter table fixture_stream_sessions add column credit_cost smallint not null default 1 check (credit_cost in (0, 1));`
+**V577 §6:** `alter table fixture_stream_sessions add column credit_cost smallint not null default 1 check (credit_cost in (0, 1));`. An old-app insert gets 1, which is what it charges.
 
-**Interfaces (Produces):**
+**Interfaces:**
 ```ts
 export type StreamPath = "obs" | "own_channel" | "seazn" | "composed";
-export type StreamCostReason = "obs_free" | "event_pass" | "per_match";
-export interface StreamCost { credits: 0 | 1; reason: StreamCostReason }
 export function streamPathOf(a: { mode: "passthrough" | "composed"; targetKind: TargetKind | "obs" }): StreamPath;
-export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): StreamCost;
-const COST_TABLE: Readonly<Record<StreamPath, { credits: 0 | 1; waivedBy: "streaming.own_channel_free" | null }>>;
-  // obs 0/null · own_channel 1/own_channel_free (youtube, facebook, twitch, kick, custom_rtmp) · seazn 1/null · composed 1/null
-  // composed = the overlay drawn on Seazn servers (API only), not a destination: it keeps its credit on every plan;
-  // the owner's Q4 ruling is about destinations. Reviewer: confirm with the owner if composed is still sold.
+export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { credits: 0 | 1; reason: "obs_free" | "event_pass" | "per_match" };
+// obs 0 · own_channel 1, waived by own_channel_free (youtube, facebook, twitch, kick, custom_rtmp) · seazn 1 · composed 1
+// composed = overlay drawn on Seazn servers (API only), not a destination; Q4 is about destinations. Reviewer: confirm with the owner.
 ```
 
-- [ ] **Step 1: failing tests.** Pure: every `StreamPath` × `ownChannelFree` against the design §6 table as amended by Q4 (the rulebook), `checked=8`; `streamPathOf` sweeps every `org_stream_targets` kind (V541: youtube, facebook, twitch, kick, custom_rtmp, seazn) and maps all but `seazn` to `own_channel` (`checked=6`). DB:
-  - `a go-live to each own-channel kind on a passed competition with balance 0 is admitted, writes no consume row, stores credit_cost 0 and a credit_waived event` (sweep the five kinds, count printed)
-  - `the same org on a competition without a pass is refused no_credits`
-  - `a Seazn-hosted go-live on the passed competition consumes 1`
-  - `the pass ending between start and go-live does not change what is charged` (decided at start)
-  - `a restart of a free session inside the window stays free; composed via the API consumes 1`
-  - `OBS starts no session and writes no ledger row` (regression)
-- [ ] **Step 2: run, expect FAIL. Step 3: implement. Step 4: run, expect PASS** plus `stream-sessions*`, `relay/domain*`, `stream-credits*`. Enable C4's `todo` line.
-- [ ] **Step 5: smoke.** A relay-less smoke server refuses every start `ingest_unavailable` before admission (`start.ts` drivers check), so the charge is not smoke-reachable; the row asserts the Phone tab HTML carries the per-destination cost (D3). Stated, not skipped.
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/stream-credits.spec.ts`, `walkthrough/capture-panel-pr2.spec.ts`, `walkthrough/seazn-hosted.spec.ts`, `walkthrough/stream-relay.spec.ts`.
-- [ ] **Step 7: mutation.** Drop the `creditCost === 1` guard in `apply.ts`: the waived test reds (a consume row appears).
+- [ ] **Step 1: failing tests.**
+  - Pure, against the design §6 table as amended by Q4:
+    - every path × `ownChannelFree` (`checked=8`)
+    - `streamPathOf` over the six V541 kinds (`checked=6`)
+  - DB:
+    - `a go-live to each own-channel kind on a passed competition with balance 0 is admitted, writes no consume row, stores 0 and a credit_waived event` (five kinds, count printed)
+    - `without a pass: refused no_credits`
+    - `Seazn-hosted on the pass consumes 1`
+    - `the pass ending between start and go-live does not change what is charged`
+    - `OBS writes nothing`
+  - **I13 sequences:**
+    - `start → end → start again on the next match charges per its own destination`
+    - `a restart inside the window stays free`
+    - `switching the destination between matches from own channel to Seazn charges 1 on the second match only`
+- [ ] **Step 2–4:** fail, implement, pass; plus `stream-sessions*`, `relay/domain*`, `stream-credits*`. Enable C4's `todo`.
+- [ ] **Step 5: smoke.** The charge is unreachable on a relay-less server (start refuses `ingest_unavailable`). The Phone tab HTML carries the per-destination cost (D3).
+- [ ] **Step 6: e2e (I13 browser proof):**
+  - Extend `walkthrough/stream-credits.spec.ts`: a passed competition's own-channel go-live leaves the balance unchanged and shows "Free with your Event Pass".
+  - Also `walkthrough/capture-panel-pr2.spec.ts`, `walkthrough/seazn-hosted.spec.ts`, `walkthrough/stream-relay.spec.ts`.
+- [ ] **Step 7: mutation.** Drop the `creditCost === 1` guard: the waived test reds.
 - [ ] **Step 8: commit** `feat(streaming): OBS free, own-channel streams free on a live pass, Seazn-hosted one credit; cost decided at start (V577)`.
 
 ---
 
 ### Task D2: courts streaming at once
 
-**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
+**Agents:** implementer `implementer` (Opus, owner-approved: moved from D5 by the review — lock order on the one start path) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/server/usecases/stream-sessions/courts.ts`; test `server/usecases/__tests__/stream-courts-at-once.test.ts` (DB)
-- Modify: `server/relay/domain/session.ts:21,91,129` (`COURT_HOLDING_STATES`, `"courts_at_once"` rung, `AdmitInput.courts`), `stream-sessions/start.ts:401,444` (limit pre-tx; inside the insert tx `lockOrg` FIRST, count, re-admit), `stream-sessions/refusals.ts` (402, feature `streaming.courts_at_once.max`), the Phone tab refusal copy (4 locales: `stream.refusal.courtsAtOnce` = "{n} courts are streaming, the most your plan allows at once. End one to start this match.")
+- Create: `stream-sessions/courts.ts`; test `stream-courts-at-once.test.ts` (DB).
+- Modify:
+  - `session.ts:21,91,129`
+  - `start.ts:401,444` (limit pre-tx; in the insert tx, `lockOrg` first, then count, then re-admit)
+  - `refusals.ts`
+- Copy (plural, m5): `stream.refusal.courtsAtOnce.one` / `.other`, "{n} court is streaming…" / "{n} courts are streaming, the most your plan allows at once. End one to start this match."
 
-**Interfaces (Produces):**
-```ts
-export const COURT_HOLDING_STATES: readonly SessionState[];   // ACTIVE_STATES minus "ending"
-export async function countCourtSessions(tx: Tx, orgId: string, exceptCourtLinkId: string | null): Promise<number>;
-// AdmitInput.courts: { open: number; limit: number | null } — rung after the phone gates, before no_credits
-```
-Before adding `lockOrg` at the head of the insert transaction, confirm no path takes the target lock and then the org lock (`apply.ts:101` takes org then row); record the check.
+**Interfaces:** `COURT_HOLDING_STATES` (`ACTIVE_STATES` minus `ending`); `countCourtSessions(tx, orgId, exceptCourtLinkId)`; `AdmitInput.courts`.
 
-- [ ] **Step 1: failing tests** (limit from `getLimit(org, "streaming.courts_at_once.max", competition)`):
-  1. `Community: the limit-th start is admitted; the next, on another fixture, is refused 402 courts_at_once`
-  2. `an ending session does not hold a court`
-  3. `a passed competition takes the pass's limit, free streams included`
-  4. `two orgs on one Pro bill each run their limit; the next start in org A is refused while org B is full too` (Review Focus 4)
-  5. `a court link moving to its next match is admitted at the limit` (its outgoing session excluded; Review Focus 4)
-  6. `race: two starts at limit−1 admit exactly one` (allSettled)
-  7. `NULL limit (switch off) admits any number` and `OBS is never counted`
-- [ ] **Step 2: run, expect FAIL. Step 3: implement**, `i18n:gen-keys`. **Step 4: run, expect PASS.**
-- [ ] **Step 5: smoke.** Not reachable on a relay-less server (as D1); stated.
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/court-stream.spec.ts`, `walkthrough/stream-credits.spec.ts`, `walkthrough/capture-auto.spec.ts`.
-- [ ] **Step 7: mutations, one at a time:** count `ACTIVE_STATES` (test 2 reds); drop `lockOrg` (test 6 reds at least once in 5; record); drop the court-link exclusion (test 5 reds).
+- [ ] **Step 0: lock-order audit (m5).** Write a table into the task report: every path that takes the `org:` lock or a stream-target/session lock, with file:line and order. This includes `apply.ts:101` (org, then row), `consumeForSession`, chess `planDebit` and `start.ts:444`. No path may take a target or row lock before the org lock.
+- [ ] **Step 1: failing tests.**
+  1. Community at the limit: the next start is refused 402.
+  2. `ending` holds no court.
+  3. The pass's 8 applies, free streams included.
+  4. Two orgs on one Pro bill each run 4.
+  5. A court link moving to its next match is admitted.
+  6. A race at limit−1 admits exactly one.
+  7. A NULL limit admits any number; OBS is never counted.
+  8. **I13 sequence:** `end one, then start: admitted`.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.** Unreachable (as D1); stated.
+- [ ] **Step 6: e2e (I13):**
+  - Extend `walkthrough/court-stream.spec.ts`: a Community second court start shows the refusal copy.
+  - Also `walkthrough/stream-credits.spec.ts`, `walkthrough/capture-auto.spec.ts`.
+- [ ] **Step 7: mutations, one at a time:**
+  - Count `ACTIVE_STATES`: test 2 reds.
+  - Drop `lockOrg`: test 6 reds at least once in 5 runs.
+  - Drop the court-link exclusion: test 5 reds.
 - [ ] **Step 8: commit** `feat(streaming): courts streaming at once, per organisation, 1 / 4 / 8`.
 
 ---
 
-### Task D3: the streaming choice shows its cost; Seazn-hosted says when it is the better choice
+### Task D3: the streaming choice shows its cost — per match and on the court switch
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
-**Required reading:** `frontend-design`. **Design direction:** existing picker rows and the Seazn destination card; the cost is a quiet second line on each row ("Free with your Event Pass" in the existing emerald, "1 Seazn credit" in slate); the "Uses 1 Seazn credit" line follows the picked row; the Seazn card's reasons are a short plain list under its title, no icons, sentence case; no per-match suggestion and no detection (design §6).
+**Required reading:** `frontend-design`.
+
+**Design direction:**
+- Existing picker rows and cards. The cost is a quiet second line per destination: "Free with your Event Pass" in the existing emerald, "1 Seazn credit" in slate.
+- The court-stream sheet's destination radios carry the same line (m9).
+- No per-match suggestion and no detection.
 
 **Files:**
-- Modify: `server/stream-panel-context.ts` (per-destination `StreamCost` for this fixture), `components/v2/fixture-stream-panel/phone-tab-body.tsx:252-275`, `components/v2/seazn-destination-card.tsx:181`, `app/o/[orgSlug]/streaming/page.tsx:32`
-- Copy (4 locales): `stream.cost.freeEventPass` "Free with your Event Pass"; `stream.cost.oneCredit` "1 Seazn credit"; `streaming.seazn.cost` → "Uses one Seazn credit per match."; `streaming.seazn.why.title` "When Seazn-hosted is the better choice"; `.short` "Short matches"; `.newChannel` "A YouTube channel newly approved for live streaming, or a newly opened account"; `.under18` "Matches with players under 18"; `.reason` "It keeps YouTube from blocking or restricting your channel."
-- Test: extend `components/v2/__tests__/fixture-stream-panel.test.tsx`, `seazn-destination-card.test.tsx`
+- `server/stream-panel-context.ts`
+- `phone-tab-body.tsx:252-275`
+- `seazn-destination-card.tsx:181`
+- `app/o/[orgSlug]/streaming/page.tsx:32`
+- **m9:** `components/v2/match-day/court-stream-sheet.tsx:40,75`. Its destination radios show the cost when the org's default destination for auto starts would spend a credit.
+- Copy (4 locales):
+  - `stream.cost.freeEventPass`, `stream.cost.oneCredit`
+  - `streaming.seazn.cost`
+  - `streaming.seazn.why.*`
+  - `matchDay.courtStream.costPerMatch`: "Uses 1 Seazn credit per match."
+- Tests: `fixture-stream-panel.test.tsx`, `seazn-destination-card.test.tsx`, `court-stream-sheet.test.tsx`.
 
-- [ ] **Step 1: failing tests.** Static render: each picker row shows the cost from `streamCost` for that row's kind (free on a passed fixture for every own-channel kind, 1 Seazn credit for Seazn-hosted; 1 for every row without a pass); the credits line follows the picked row; the card renders the four reason keys in every locale; with `onSale("seazn_hosted")` false the card is absent.
-- [ ] **Step 2: run, expect FAIL. Step 3: implement**, `i18n:gen-keys`. **Step 4: run, expect PASS.**
-- [ ] **Step 5: smoke.** The fixture page HTML for a passed competition carries `stream.cost.freeEventPass` text on each own-channel row and `stream.cost.oneCredit` on the Seazn row (anchor `="`).
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/capture-panel-pr2.spec.ts`, `walkthrough/streaming-destinations.spec.ts`, `walkthrough/seazn-hosted.spec.ts`, every `e2e/mobile/*.spec.ts`.
-- [ ] **Step 7: UI.** Two options on `:8765` for the cost line (inline right / second line); recommend; owner picks; 320 / 768 / 1280.
-- [ ] **Step 8: mutation.** Render a fixed "1 Seazn credit": the passed-fixture row test reds.
-- [ ] **Step 9: commit** `feat(streaming): each destination shows its cost (own channels free on a pass); Seazn-hosted says when it is the better choice`.
-
-**Do NOT touch:** the phone's own start in the capture app (another repo); it streams the saved pick, whose cost the panel shows.
+- [ ] **Step 1: failing tests.**
+  - Each picker row shows `streamCost` for its kind: free on a passed fixture for own channels, 1 for Seazn, 1 everywhere without a pass.
+  - The court sheet shows the cost line on a costed default and none on a free one.
+  - The card's reasons render in every locale.
+  - Off sale ⇒ the card is absent.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.** The fixture page HTML carries the costs (anchored on `="`).
+- [ ] **Step 6: e2e:** `walkthrough/capture-panel-pr2.spec.ts`, `walkthrough/streaming-destinations.spec.ts`, `walkthrough/seazn-hosted.spec.ts`, `walkthrough/court-stream.spec.ts`, and all 19 mobile specs, listed.
+- [ ] **Step 7: UI.** Two options; recommend; the owner picks; shots at 320 / 768 / 1280.
+- [ ] **Step 8: mutation.** Hard-code "1 Seazn credit": the passed-fixture test reds.
+- [ ] **Step 9: commit** `feat(streaming): every destination and the court switch show their cost; Seazn-hosted says when it is the better choice`.
 
 ---
 
-### Task D4: online chess at 2 credits per 16 (4 with cameras), priced from the catalogue
+### Task D4: online chess at 2 credits per 16 (4 with cameras); a package keeps the rate it was priced at
 
-**Agents:** implementer `implementer` (Opus, owner-approved: a re-sized package after the re-price would under- or over-charge (FP8)) · reviewer `reviewer-sonnet` (Sonnet)
+**Agents:** implementer `implementer` (Opus, owner-approved: a re-sized or untouched old-rate package must be neither overcharged, refunded unpaid credits, nor refused (FP8)) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Modify: `lib/online-chess-package.ts:13-33` (rate as a parameter; camera ×2 stays the rule), `server/usecases/online-package/{quote,pay,format,view}.ts` (read the rate once via `getLimit(org, "online_chess.credits_per_16", competition)` before the tx; fail closed), `quote.ts:179,189` (held = the row's `credits_paid − credits_refunded − credits_forfeited`), `lib/online-receipt.ts:198`, `lib/online-size-options.ts:43-97`, the three client callers (`division-builder.tsx:580`, `online-chess/package-host.tsx:154`, `rules/division-rules-strip.tsx:722`: one prop each), `server/api-v1/schemas/online-package.ts:17,36-37` (drop the price-derived `.max`; examples from a declared rate), `server/help-tokens.ts:95-96` (reads the community row)
-- Test: `server/usecases/__tests__/online-package-reprice.test.ts` (DB); update `lib/__tests__/online-chess-package.test.ts`, `quote.test.ts`, `pay.test.ts`
+- `lib/online-chess-package.ts:13-33`
+- the six valuation sites (FP8): `pay.ts:111-128` (`assertBooks`), `quote.ts:179`, `quote.ts:189`, `online-receipt.ts:198`, `online-size-options.ts:43`, `online-size-options.ts:97`
+- `quote.ts:175` and `format.ts:128` (new quotes at the catalogue rate)
+- the three client callers
+- `api-v1/schemas/online-package.ts:17,36-37`
+- `help-tokens.ts:95-96`
+- V577 §7
 
-**Interfaces (Produces):**
-```ts
-export function packagePrice(size: OnlineSize, cameras: boolean, creditsPer16: number): number;
-export async function chessCreditsPer16(orgId: string, competitionId: string): Promise<number>;  // missing/0/NULL → 500 online_price_unread
-```
+**V577 §7 (expand-only):** `alter table division_online_packages add column credits_per_16 smallint not null default 1;`. Existing rows and old-app inserts are rate 1, which is what they were charged.
 
-- [ ] **Step 1: failing tests.** `a 16-player package bought at the old rate (credits_paid 1), resized to 32, owes the new 32 price minus 1` (bug: minus the new 16 price) and `a 32-player package bought at the old rate (credits_paid 2), moved down to 16, refunds nothing` (bug: refunds credits never paid) — FP8, held amount from the row; `a fresh quote for 16 with cameras costs 2 × the catalogue rate` (from `getLimit`); `an unread rate refuses online_price_unread and debits nothing`; sweep `ONLINE_SIZES` × cameras (`checked=10`, from `ONLINE_SIZES.length × 2`).
-- [ ] **Step 2: run, expect FAIL. Step 3: implement. Step 4: run, expect PASS** plus `online-package*`, `online-receipt`, `online-size-options`, help-token suites; `npm run openapi:gen`.
-- [ ] **Step 5: smoke.** PR smoke CI runs the online chess rows; the help page `/help/sports/chess` renders the table from the catalogue (row count = `ONLINE_SIZES.length`).
-- [ ] **Step 6: e2e** (orchestrator): `walkthrough/online-chess-credits.spec.ts`, `online-chess-desk.spec.ts`, `online-chess-credits-tab-shots.spec.ts`.
-- [ ] **Step 7: mutation.** Restore `packagePrice(paid.size, …)` in `quote.ts:179`: the resize test reds.
-- [ ] **Step 8: commit** `feat(chess): 2 credits per 16 players from the catalogue; a paid package keeps what it paid`.
+**Rules:**
+- A new purchase stores the catalogue rate (`getLimit(org, "online_chess.credits_per_16", competition)`, read before the transaction; missing → `online_price_unread`).
+- Held value = `credits_paid − credits_refunded − credits_forfeited`.
+- `assertBooks` values the row at **its own** `credits_per_16`.
+- Any paid change re-prices at the catalogue rate and writes it to the row.
+
+- [ ] **Step 1: failing tests.**
+  - **I6:** `an untouched old-rate package passes assertBooks, its receipt holds what it paid, and its size options show its own price`.
+  - `16 at rate 1 resized to 32 owes the new 32 price − 1`.
+  - `32 at rate 1 moved down to 16 refunds nothing`.
+  - `a fresh quote for 16 with cameras costs 2 × the catalogue rate`.
+  - `an unread rate refuses and debits nothing`.
+  - Sweep `ONLINE_SIZES` × cameras (`checked=10`).
+  - Harness: `rows before V577 read rate 1`.
+- [ ] **Step 2–4:** fail, implement, pass; `openapi:gen`.
+- [ ] **Step 5: smoke.** PR smoke CI chess rows. `/help/sports/chess` renders `ONLINE_SIZES.length` rows.
+- [ ] **Step 6: e2e:** `walkthrough/online-chess-credits.spec.ts`, `online-chess-desk.spec.ts`, `online-chess-credits-tab-shots.spec.ts`.
+- [ ] **Step 7: mutation.** `assertBooks` at the catalogue rate: the untouched-package test reds.
+- [ ] **Step 8: commit** `feat(chess): 2 credits per 16 players; a package keeps the rate it was priced at (V577)`.
 
 ---
 
-### Task D5: Seazn-credit packs at the new prices
+### Task D5: the prices commit — Seazn-credit packs and the Event Pass (last commit before merge)
 
-**Agents:** implementer `implementer` (Opus, owner-approved: pack re-price) · reviewer `reviewer-sonnet` (Sonnet)
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
-**Files:** Modify `lib/stream-credit-packs.ts:86-88` (gbp 179 / 749 / 2499; eur 199 / 849 / 2799; usd 199 / 899 / 2999; inr 9900 / 44900 / 149900); `lib/__tests__/stream-pack-prices-final.test.ts` (asserts the table against the design §6 pack table as the rulebook, once). Sandbox `npm run stripe:sync` (replacement prices carry the lookup keys; old ones archived, `scripts/stripe-sync.ts:333-361`).
+**When:** this runs after every other PR 1 task and after F6, as the **last commit before merge** (I12). No task runs `stripe:sync` from the branch. After merge, `stg.yml` syncs the sandbox; `prod.yml` syncs live after the tag deploy (A4).
 
-- [ ] **Step 1: failing tests.** `the checkout line for each pack × currency charges streamPackAmountMinor(pack, currency)` against a sandbox-shaped price; `credits bought at the old price stay spendable after the re-price` (seed a pack purchase row at the old amount; consume it); `resolveStreamPackPriceId refuses a live price that drifts from the table` (existing guard, new values).
-- [ ] **Step 2: run, expect FAIL. Step 3: implement**, sandbox sync, record the new price ids. **Step 4: run, expect PASS.**
-- [ ] **Step 5: smoke.** `streamCreditsAdmin` (PR smoke CI). **Step 6: e2e:** `walkthrough/stream-credits.spec.ts`, `walkthrough/stream-credits-admin.spec.ts`.
-- [ ] **Step 7: mutation.** Change one `options.inr`: the drift guard test reds.
-- [ ] **Step 8: commit** `feat(streaming): Seazn-credit packs re-priced; bought credits keep their value`.
+**Files:**
+- `lib/stream-credit-packs.ts:86-88`:
+  - gbp 179 / 749 / 2499
+  - eur 199 / 849 / 2799
+  - usd 199 / 899 / 2999
+  - inr 9900 / 44900 / 149900
+- `config/stripe-plans.json` `event_pass`: `unit_amount` 2999, `eur` 2799, `gbp` 2499, `inr` 149900
+- `lib/__tests__/stream-pack-prices-final.test.ts`
 
-**Batch D gate:** counts for D1–D5; reviewer-sonnet; orchestrator dispatch of the D specs and every `e2e/mobile/*.spec.ts`; owner per-screen sign-off for D3; sandbox price ids in the gate note.
+- [ ] **Step 1: failing tests.**
+  - The pack table and pass amounts match the design §6/§2 tables, as the rulebook, once.
+  - `credits bought at the old price stay spendable`.
+  - The pack drift guard and the A4 pass drift guard refuse a fake live price at the old amount.
+- [ ] **Step 2–4:** fail, edit, pass; plus F5's sweep, which now finds the new amounts typed nowhere.
+- [ ] **Step 5: smoke.** `streamCreditsAdmin` (PR smoke CI; sandbox is synced after merge).
+- [ ] **Step 6: e2e:** `walkthrough/stream-credits.spec.ts`, `walkthrough/event-pass.spec.ts`, after the merge-time sandbox sync.
+- [ ] **Step 7: mutation.** Change one `inr` amount: the rulebook test reds.
+- [ ] **Step 8: commit** `feat(prices): Seazn-credit packs and the Event Pass at the 2026-12-06 prices`.
+
+**Batch D gate:**
+- counts
+- reviewer-sonnet
+- the D specs and all 19 mobile specs
+- owner sign-off for D3
 
 ---
 
 ## Batch E — Enterprise removed
 
-### Task E1: unknown plan keys resolve to Community; the API rate reads the resolved plan; `api.write` and badge removal are staff-granted; the Seazn badge stays everywhere
+### Task E1a: unknown plan keys and unknown prices resolve to Community; the API rate reads the resolved plan
+
+**Agents:** implementer `implementer` (Opus, owner-approved via the I15 split: access and billing resolution for every org) · reviewer `reviewer-sonnet` (Sonnet)
+
+**Files:**
+- Create: `lib/plan-keys.ts`; tests `plan-keys.test.ts`, `api-key-rate-plan.test.ts` (DB).
+- Modify:
+  - `lib/types.ts:246`
+  - `lib/entitlements.ts:102,248-315`
+  - `lib/billing.ts:716-722` (`planKeyForPrice`: unknown price → community)
+  - `lib/viewer-plan.ts:36-58,82`
+  - `server/api-v1/auth.ts:96-101`
+
+**Interfaces:** `knownPlanKey(raw): PlanKey`; `isPaidPlan = knownPlanKey(k) === "pro"`; `ViewerPlan = "community" | "pro" | "unknown"`.
+
+- [ ] **Step 1: failing tests.**
+  - `knownPlanKey` sweep (count printed).
+  - `a cancelled Pro org's API key gets the free rate; a Pro org gets the Pro rate` (from `KEY_RATE`).
+  - `an unknown plan key resolves Community everywhere`.
+  - `a subscription webhook naming an unknown price resolves Community and throws nothing`.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.** `v1`: a cancelled-Pro read key reports the free limit.
+- [ ] **Step 6: e2e:** `walkthrough/settings-entitlement-gates.spec.ts`.
+- [ ] **Step 7: mutation.** `auth.ts` back to the raw key: the cancelled-Pro test reds.
+- [ ] **Step 8: commit** `fix(plans): unknown plan keys and prices are Community; the API rate reads the resolved plan`.
+
+---
+
+### Task E1b: `api.write` and badge removal are staff-granted; the Seazn badge stays everywhere
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
 **Files:**
-- Create: `apps/web/src/lib/plan-keys.ts`; test `lib/__tests__/plan-keys.test.ts`, `server/api-v1/__tests__/api-key-rate-plan.test.ts` (DB), `server/__tests__/seazn-mark-surfaces.test.ts` (DB; the badge regression below)
-- Modify: `lib/types.ts:246` (`PLAN_KEYS = ["community", "pro"]`), `lib/entitlements.ts:102,248-315`, `lib/billing.ts:716-722`, `lib/viewer-plan.ts:36-58,82`, `server/api-v1/auth.ts:96-101`, `lib/feature-copy.ts:168,180,327-408` (`STAFF_GRANTED_FEATURES`, `featurePlan(): "pro" | "staff"`), `components/upgrade-gate.tsx:135,176-188` (contact state without a plan name)
+- `lib/feature-copy.ts:168,180,327-408` (`STAFF_GRANTED_FEATURES`; `featurePlan(): "pro" | "staff"`)
+- `components/upgrade-gate.tsx:135,176-188`
+- test `server/__tests__/seazn-mark-surfaces.test.ts` (DB)
 
-**Interfaces (Produces):**
-```ts
-export function knownPlanKey(raw: string | null | undefined): PlanKey;    // PLAN_KEYS member, else "community"
-export function isPaidPlan(planKey: string): boolean;                     // knownPlanKey(planKey) === "pro"
-export type ViewerPlan = "community" | "pro" | "unknown";
-export function featurePlan(featureKey: string): "pro" | "staff";
-```
-
-- [ ] **Step 0: list every surface that shows the Seazn badge or watermark today** (owner requirement, Q5). Re-pin each line at build; grep `-a -i -E 'branded|showBadge|poweredBy|AttributionLink|OverlayWatermark|seazn\.club|Seazn Club|SEAZN_QR_LOGO'` over `app/`, `components/`, `server/`, `lib/` and add any surface this list missed. Found at `d2fd0c489b`:
+- [ ] **Step 0: surfaces that show the Seazn badge or watermark today** (Q5). Re-pin each at build. Grep `-a -i -E 'branded|showBadge|poweredBy|AttributionLink|OverlayWatermark|seazn\.club|Seazn Club|SEAZN_QR_LOGO'` and add any surface missed.
 
   | # | Surface | Renders the mark | Gate today |
   |---|---|---|---|
-  | 1 | Public site footer ("Powered by Seazn Club" + attribution link), every `/live/<org>/…` page | `app/(public)/live/[orgSlug]/layout.tsx:127-132` | hidden when `org.branded` |
-  | 2 | `org.branded` itself (feeds 1, 3, 4) | `server/public-site/data.ts:568` (`org_has_feature(o.id, 'dashboard.branding')`) | the gate |
-  | 3 | News post OG image and story PNG badge | `server/og/post-card.tsx:73,250`; callers `news/[postSlug]/opengraph-image.tsx:42`, `news/[postSlug]/story.png/route.tsx:45` | `showBadge: !branded` |
-  | 4 | Competition hub payload `branded` | `server/public-site/competition-hub.ts:1194` (consumer re-pinned at build) | `org.branded` |
-  | 5 | Embed widgets attribution | `app/embed/divisions/[id]/[widget]/page.tsx:296` | always |
-  | 6 | Stream overlay watermark (every design, every scene) | `components/overlay/core/overlay-core.tsx:497` → `core/watermark.tsx:26` | always |
-  | 7 | Match poster PNG ("Powered by") | `server/og/match-poster.tsx:826`; copy from `server/og/match-poster-data.ts:116` | always |
-  | 8 | Competition poster PDF footer (`seazn.club`) | `app/(public)/live/[orgSlug]/[competitionSlug]/poster.pdf/route.ts:223` | always |
-  | 9 | Every email (header wordmark, footer link, © line) | `lib/email-templates/html/base.html:56,102,105` | always |
-  | 10 | YouTube broadcast description footer | `server/youtube/title.ts:90`; copy from `server/youtube/prepare.ts:336` | always |
-  | 11 | Every QR code (Seazn logo in the centre) | `lib/seazn-qr.ts:19,69,113` | always |
+  | 1 | Public site footer, every `/live/<org>/…` page | `app/(public)/live/[orgSlug]/layout.tsx:127-132` | hidden when `org.branded` |
+  | 2 | `org.branded` (feeds 1, 3, 4) | `server/public-site/data.ts:568` | the gate |
+  | 3 | News post OG image and story PNG | `server/og/post-card.tsx:73,250`; callers `news/[postSlug]/opengraph-image.tsx:42`, `story.png/route.tsx:45` | `showBadge: !branded` |
+  | 4 | Competition hub payload | `server/public-site/competition-hub.ts:1194` | `org.branded` |
+  | 5 | Embed widgets | `app/embed/divisions/[id]/[widget]/page.tsx:296` | always |
+  | 6 | Stream overlay watermark | `components/overlay/core/overlay-core.tsx:497` → `core/watermark.tsx:26` | always |
+  | 7 | Match poster PNG | `server/og/match-poster.tsx:826`; `match-poster-data.ts:116` | always |
+  | 8 | Competition poster PDF | `poster.pdf/route.ts:223` | always |
+  | 9 | Every email | `lib/email-templates/html/base.html:56,102,105` | always |
+  | 10 | YouTube broadcast description | `server/youtube/title.ts:90`; `prepare.ts:336` | always |
+  | 11 | Every QR code | `lib/seazn-qr.ts:19,69,113` | always |
   | 12 | Seazn Games pages | `app/games/page.tsx:94`, `app/games/[slug]/page.tsx:80,107` | always; not organisation-scoped |
 
-- [ ] **Step 0b: badge regression test** `seazn-mark-surfaces.test.ts`. One table row per surface above (id, file:line, a driver that produces the surface's real output — HTML for 1 and 5, the model or rendered bytes for 3, 6, 7, 8 and 10, the composed email for 9, the SVG for 11 — and a matcher for the mark). For each organisation-scoped row × {a Community org, a Pro org, a Community org with an Event Pass on the competition}, assert the mark renders. Row 12 is not organisation-scoped: asserted once, with that reason in the test body. Prints `surfaces=N cases=M`; `N` below the table's row count or `M = 0` fails. Positive pair (Q5): an org with a staff `dashboard.branding` override hides rows 1 and 3 and still shows 5–11 (today's behaviour of the removable badge). Smoke: `planLimits` adds `/live/<org>` HTML for a Community, a Pro and a passed competition, each containing the `layout.poweredBy` text (anchor `="` where an attribute; count printed).
-- [ ] **Step 1: failing tests.** `knownPlanKey` sweep over `PLAN_KEYS` plus `enterprise`, `event_pass`, `""`, `null` (count printed); DB: `a key of an org whose row says pro but resolves community (cancelled) gets the free rate`, `a Pro org gets the Pro rate` (values from `KEY_RATE`), `an org on an unknown plan key resolves Community everywhere: getLimit, viewer plan, API rate` (Review Focus 5); `a manage-scoped key is 402 without an api.write override and created with one`; `badge removal follows the same override`.
-- [ ] **Step 2: run, expect FAIL. Step 3: implement. Step 4: run, expect PASS** plus `api-keys`, `upgrade-gate`, `feature-copy`, `viewer-plan` suites.
-- [ ] **Step 5: smoke.** `v1` suite (selectable): a read key on a cancelled-Pro org reports the free limit in its rate headers.
-- [ ] **Step 6: e2e** (orchestrator): `enterprise-gate.spec.ts` (rewritten as the staff-granted gate), `walkthrough/settings-entitlement-gates.spec.ts`, `e2e/mobile/public-pages.spec.ts` (footer badge visible), `public-dashboards.spec.ts`.
-- [ ] **Step 7: mutations, one at a time.** `auth.ts` back to the raw `plan_key`: the cancelled-Pro test reds. Then make `featurePlan("dashboard.branding")` resolve as granted on Pro (or set the Pro `dashboard.branding` row true in a scratch schema): the badge regression reds on rows 1 and 3 for Pro.
-- [ ] **Step 8: commit** `fix(plans): unknown plan keys are Community; the API rate reads the resolved plan; staff grant api.write and badge removal; the Seazn badge stays on every surface`.
+- [ ] **Step 1: failing tests.**
+  - `a manage-scoped key is 402 without an api.write override and created with one`.
+  - `badge removal follows the dashboard.branding override`.
+  - **The badge regression:** one row per surface, with a driver that produces its real output and a matcher.
+    - For each org-scoped row × {Community, Pro, Community + Event Pass}, the mark renders.
+    - Row 12 is asserted once, with its reason.
+    - Prints `surfaces=N cases=M`; N below the table count, or M = 0, fails.
+    - Positive pair: a staff `dashboard.branding` override hides rows 1 and 3 and still shows rows 5–11.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.** `planLimits`: `/live/<org>` HTML for Community, Pro and a passed competition contains the `layout.poweredBy` text (count printed).
+- [ ] **Step 6: e2e:** `enterprise-gate.spec.ts` (rewritten as the staff gate), `e2e/mobile/public-pages.spec.ts`, `public-dashboards.spec.ts`.
+- [ ] **Step 7: mutation.** Grant `dashboard.branding` on Pro in a scratch schema: the regression reds on rows 1 and 3.
+- [ ] **Step 8: commit** `feat(plans): staff grant api.write and badge removal; the Seazn badge stays on every surface`.
 
 ---
 
-### Task E2: repoint, then delete the Enterprise rows
+### Task E2: Enterprise subscriptions repointed to Pro, with an override for everything Enterprise did better
 
-**Agents:** implementer `implementer` (Opus, owner-approved: the Enterprise repoint-then-delete migration) · reviewer `reviewer-sonnet` (Sonnet)
+**Agents:** implementer `implementer` (Opus, owner-approved: the Enterprise repoint migration) · reviewer `reviewer-sonnet` (Sonnet)
 
-**Files:** V577 §8; test `apps/web/src/server/__tests__/v577-enterprise-migration.test.ts` (DB; model: `server/__tests__/cron-gate-migration.test.ts` — apply up to V576 on a scratch schema, seed, apply V577).
+**Files:** V577 §8; `server/__tests__/v577-enterprise-migration.test.ts` (harness).
 
-V577 §8 (order is load-bearing; FKs without cascade at `V101:30,47`): per census C5 and Q6 — repoint `subscriptions.plan_key = 'enterprise'` to `'pro'` and insert `org_entitlement_overrides` for `api.write` and `dashboard.branding` (reason `'enterprise retired 2026-12'`) for each such org, raising a notice with the count; delete `plan_entitlements where plan_key = 'enterprise'`; delete `plans where key = 'enterprise'`. Sandbox: list Stripe products/prices named Enterprise; archive any (inventory found none in config; record the result).
+**V577 §8 (expand-only; the `enterprise` rows stay until G1):**
+- For each `subscriptions.plan_key = 'enterprise'` (census C5): repoint to `'pro'`.
+- **I7:** compute the full `enterprise`-vs-`pro` row diff inside the migration, from `plan_entitlements`. Insert an `org_entitlement_overrides` row with Enterprise's value for EVERY key where Enterprise is better:
+  - bool: true beats false or missing
+  - caps: NULL beats an int, then the larger wins
+  - fee keys: the lower wins
+  - `api.write` and `dashboard.branding` are among them.
+- Exception: keys the owner lists as an accepted loss. The default list is empty; the PR body prints each key and value written.
+- **`expires_at` = the subscription's `comped_until`** (null for paying subscriptions). Reason: `'enterprise retired 2026-12'`.
 
-- [ ] **Step 1: failing test.** `an Enterprise org before V577 is a Pro org with api.write and badge removal after it` (Review Focus 5); `a Community org and a Pro org are untouched by §8` (empty case).
-- [ ] **Step 2: run, expect FAIL. Step 3: append §8. Step 4: run, expect PASS** plus parity and plpgsql suites.
-- [ ] **Step 5: smoke.** Delete `setPlan(…,'enterprise')` usages (`scripts/smoke/main.ts`, `suites/aboveProRung.ts`), rewriting the above-Pro rung as a staff override; PR smoke CI.
-- [ ] **Step 6: e2e** (orchestrator): `enterprise-gate.spec.ts`, `walkthrough/settings-add-ons-drive.spec.ts`.
-- [ ] **Step 7: mutation.** Swap the repoint and the delete: the migration test reds (FK).
-- [ ] **Step 8: commit** `refactor(plans)!: Enterprise rows repointed, then deleted (V577)`.
+- [ ] **Step 1: failing tests.**
+  - `an Enterprise org before V577 is a Pro org after it, resolving every key at least as well as before` (sweep the enterprise rows; count printed).
+  - `a comped Enterprise org's overrides expire with its comp`.
+  - `Community and Pro orgs are untouched`.
+- [ ] **Step 2–4:** fail, append §8, pass; plus parity and plpgsql.
+- [ ] **Step 5: smoke.** Rewrite the `setPlan(…,'enterprise')` usages (`scripts/smoke/main.ts`, `suites/aboveProRung.ts`) as staff overrides.
+- [ ] **Step 6: e2e:** `enterprise-gate.spec.ts`, `walkthrough/settings-add-ons-drive.spec.ts`.
+- [ ] **Step 7: mutation.** Skip the `pro` comparison and write only `api.write`: the "at least as well" sweep reds.
+- [ ] **Step 8: commit** `feat(plans): Enterprise subscriptions move to Pro with overrides for everything Enterprise did better (V577)`.
 
 ---
 
-### Task E3: no customer or staff surface names Enterprise
+### Task E3a: tests stop reading Enterprise
 
-**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy-and-locale seat, first.
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — tests seat.
 
-**Files:** `components/plan-badge.tsx:6-16`, `lib/currency.ts:243-248`, `lib/entitlement-admin.ts:45-57`, `lib/pricing-matrix-server.ts:32`, `lib/pricing-matrix.ts` (`isEnterpriseOnlyFeature` → staff-granted rows with `pricing.matrix.staffGranted.note`), `app/[lang]/(marketing)/pricing/page.tsx:531-546` (a "Contact us" strip without the word), `lib/copy-truth.ts:896-1020,3235,3646-3651`, dictionaries (4 locales), help `{{plan:*:enterprise}}` tokens and the `billing/plans.md` and `api/keys.md` paragraphs, tests and `_approved*` pins that name it.
+- [ ] **Step 1: find the work** (once): `git grep -I -i -l enterprise -- 'apps/web/src/**/__tests__/**' apps/web/e2e scripts/smoke`.
+- [ ] **Step 2: edit or delete** each test that reads Enterprise. Add no absence test.
+- [ ] **Step 3: run** each touched file; counts are pasted.
+- [ ] **Step 4: commit** `test: no test reads the Enterprise plan`.
 
-- [ ] **Step 1: find the work** (run once, before editing; never re-run as a check — owner 11-30): `git grep -I -i -n enterprise -- apps/web/src apps/web/content apps/web/e2e scripts` (repin: 641 lines / 153 files in src+content+scripts, plus 44 in e2e). Work the list file by file.
-- [ ] **Step 2: failing test** (the replacement behaviour): `the pricing page's staff-granted rows (api.write, dashboard.branding) render pricing.matrix.staffGranted.note "Contact us" in every locale` (render with the loaded matrix; `checked=8`).
-- [ ] **Step 3: edit** in 4 locales; `i18n:gen-keys`; help sweeps with a DB (docs-follow-product B.4). Edit or delete existing tests that read Enterprise; add no test proving it is gone.
-- [ ] **Step 4: run** scoped vitest over every touched test file and the new test, expect PASS.
-- [ ] **Step 5: smoke.** `pricingV3` / `marketing` rows (PR smoke CI). **Step 6: e2e:** `pricing-v18.spec.ts`, `pricing-v3.spec.ts`, `e2e/mobile/public-pages.spec.ts`.
-- [ ] **Step 7: mutation.** Render the staff-granted rows through the plan-cell path (a tick under Pro): the new test reds.
-- [ ] **Step 8: commit** `docs(copy)!: Enterprise removed from every surface`.
+---
 
-**Batch E gate:** counts (including `seazn-mark-surfaces` `surfaces=N cases=M`); reviewer-sonnet; orchestrator dispatch.
+### Task E3b: no customer or staff surface names Enterprise
+
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy seat, first.
+
+**Files:**
+- `plan-badge.tsx:6-16`
+- `lib/currency.ts:243-248`
+- `entitlement-admin.ts:45-57`
+- `pricing-matrix-server.ts:32`
+- `pricing-matrix.ts` (staff-granted rows)
+- `pricing/page.tsx:531-546`
+- `copy-truth.ts:896-1020,3235,3646-3651`
+- dictionaries
+- help tokens and pages
+
+- [ ] **Step 1: find the work** (once): the non-test half of the Enterprise grep.
+- [ ] **Step 2: failing test.** `the pricing page's staff-granted rows render "Contact us" in every locale` (`checked=8`).
+- [ ] **Step 3–4:** edit in 4 locales, then pass.
+- [ ] **Step 5: smoke.** PR smoke CI.
+- [ ] **Step 6: e2e:** `pricing-v18.spec.ts`, `pricing-v3.spec.ts`, `e2e/mobile/public-pages.spec.ts`.
+- [ ] **Step 7: mutation.** Render the staff rows as a Pro tick: the test reds.
+- [ ] **Step 8: commit** `docs(copy): Enterprise removed from every surface`.
+
+**Batch E gate:**
+- counts, including `surfaces=N cases=M`
+- reviewer-sonnet
+- dispatch
 
 ---
 
 ## Batch F — every surface reads the data
 
-All four UI tasks: required reading `frontend-design`; house theme; mobile-first; 320 / 768 / 1280 (F3 at 1280 only); copy rules from the skill's writing section (plain verbs, say what happens and what it costs, no all-caps labels, no "→"). Owner per-screen sign-off on `:8765`.
+All UI tasks:
+- Required reading: `frontend-design`. House theme; mobile-first.
+- Shots at 320 / 768 / 1280 (F3 at 1280).
+- Owner per-screen sign-off on `:8765`.
 
 ### Task F1: marketing reads the figures
 
-**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy-and-locale seat.
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy seat.
 
-**Design direction:** the Event Pass hero ticket keeps its place and is the page's one bold element; its price comes from `passPrice`, its bullets from the `event_pass` rows; the comparison matrix gains rows "Courts streaming at once" and "Streams to your own channel free" (`streaming.own_channel_free`) read from the catalogue; Pro's entrant cell reads `pricing.matrix.formatMax` ("Format maximum"), never "∞" or a number.
+**Design direction:**
+- The pass hero ticket's price comes from `passPrice`.
+- The matrix gains rows "Courts streaming at once" and "Streams to your own channel free".
+- Pro's entrant cell reads "Format maximum".
 
-**Files:** `app/[lang]/(marketing)/pricing/page.tsx`, `lib/pricing-cards.ts`, `lib/pricing-matrix.ts`, `components/marketing/ticket-stubs.tsx`, `app/[lang]/(marketing)/product/streaming/page.tsx:79` (pack sizes from `STREAM_CREDIT_PACKS`), the product chess and formats pages, `dictionaries/*/marketing.json` keys at `:479,480,532,559,564,572,580,641,721,1408,1409,1422,1483,1484` (en lines; interpolate or make figure-free), marketing demos and screenshots that draw a changed figure (docs-follow-product E.3–E.4).
+**Files:**
+- `pricing/page.tsx`, `pricing-cards.ts`, `pricing-matrix.ts`, `ticket-stubs.tsx`
+- `product/streaming/page.tsx:79`
+- `marketing.json` keys `:479,480,532,559,564,572,580,641,721,1408,1409,1422,1483,1484` (en lines). The "3 hours" lines `:480,564,580` interpolate from `MAX_DURATION_MINUTES / 60` (m10).
+- demos and screenshots
 
-- [ ] **Step 0: find the work** (once, before editing): grep the 4 `marketing.json` files and `app/[lang]/(marketing)/**` for the old pack and pass prices (from `git show origin/main:` of the two price sources), the old plan figures and `1 · 5 · 20`; the 13-file list in the repin note is the starting set, not the whole set.
-- [ ] **Step 1: failing tests.** `pricing page: every plan-card figure equals its catalogue cell` (sweep, count printed); `the pass hero price equals passPrice(currency) for each currency`; `the streaming product page's pack line lists STREAM_CREDIT_PACKS sizes`; `Pro's entrants cell is the format-max prose`.
-- [ ] **Step 2–4:** fail, implement (4 locales, `i18n:gen-keys`), pass (`pricing-page`, `pricing-cards`, `pricing-matrix`, `pricing-card-i18n`, `parts.test.tsx:135` re-derived).
-- [ ] **Step 5: smoke.** `pricingV3`, `marketing` (PR smoke CI). **Step 6: e2e:** `marketing-home.spec.ts`, `marketing-product.spec.ts`, `pricing-v18.spec.ts`, `pricing-v3.spec.ts`, `i18n-pseudo.spec.ts`, `e2e/mobile/public-pages.spec.ts`.
-- [ ] **Step 7: UI** shots 320 / 768 / 1280. **Step 8: mutation.** Type "$29.99" into the hero: F5's sweep and the hero test red.
-- [ ] **Step 9: commit** `feat(marketing): pricing and product pages read every figure from the catalogue`.
+- [ ] **Step 0: find the work** (once).
+- [ ] **Step 1: failing tests.**
+  - Every plan-card figure equals its catalogue cell (count printed).
+  - The hero price equals `passPrice` per currency.
+  - The pack line comes from `STREAM_CREDIT_PACKS`.
+  - The match length comes from `MAX_DURATION_MINUTES`.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.** `marketing`.
+- [ ] **Step 6: e2e:** `marketing-home.spec.ts`, `marketing-product.spec.ts`, `pricing-v18.spec.ts`, `pricing-v3.spec.ts`, `i18n-pseudo.spec.ts`, `e2e/mobile/public-pages.spec.ts`.
+- [ ] **Step 7: shots.**
+- [ ] **Step 8: mutation.** Type the pass price into the hero: F5 and the hero test red.
+- [ ] **Step 9: commit** `feat(marketing): pricing and product pages read every figure`.
 
 ### Task F2: in-product surfaces and emails read the figures
 
-**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy-and-locale seat.
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy seat.
 
-**Design direction:** existing billing cards and Credits tab layout; the pass status reads "Starts at your first match" / "Ends {date}" / "Ended {date}" from `passStatus` (C2), in the existing pass row, no new chrome.
+**Design direction:** pass status "Starts at your first match" / "Ends {date}" / "Ended {date}" from `passStatus`, in the existing pass row.
 
-**Files:** `app/o/[orgSlug]/settings/billing/page.tsx`, `components/billing-pass-purchases.tsx`, `components/competition-pass-entry.tsx`, `components/upgrade-gate.tsx` copy, `components/billing-stream-credits.tsx:197`, `components/buy-stream-credits.tsx:115-119`, `components/v2/fixture-stream-panel/credits.tsx:273-277`, `components/v2/online-chess/package-host.tsx:182`, `open-pay-receipt.tsx:63`, `dictionaries/*/ui.json` keys at `:1875,7505,7506,7509-7512` (en lines), `dictionaries/*/emails.json` pass and plan mails (15 en lines mention the pass), `lib/feature-copy.ts` sentences.
+**Files:**
+- billing page, `billing-pass-purchases.tsx`, `competition-pass-entry.tsx`, `upgrade-gate.tsx` copy
+- `billing-stream-credits.tsx:197`, `buy-stream-credits.tsx:115-119`, `fixture-stream-panel/credits.tsx:273-277`
+- `package-host.tsx:182`, `open-pay-receipt.tsx:63`
+- `ui.json` keys `:1875,7505,7506,7509-7512`; the "3 hours" at `:7505` and `:7548` come from `MAX_DURATION_MINUTES` (m10)
+- `emails.json` pass and plan mails
+- `feature-copy.ts`
 
-- [ ] **Step 0: find the work** (once, before editing): grep the 4 `ui.json` and `emails.json` files and `components/**` for the old figures, as F1 Step 0.
-- [ ] **Step 1: failing tests.** Credits tab monthly note uses the plural key with `n` from the plan's rate (Community renders the `.other` form, not a literal "1"); pass status renders each `passStatus` kind; the pass purchase email lists figures from the `event_pass` rows.
-- [ ] **Step 2–4:** fail, implement (4 locales), pass (`fixture-stream-panel`, billing page, email template suites).
-- [ ] **Step 5: smoke.** PR smoke CI `streamCreditsAdmin`, `passGrants`. **Step 6: e2e:** `billing.spec.ts`, `walkthrough/stream-credits.spec.ts`, `e2e/mobile/billing-panel.spec.ts`, `walkthrough/event-pass.spec.ts`.
-- [ ] **Step 7: UI** shots. **Step 8: mutation.** Restore `stream.credits.monthlyNote.one` with a literal "1" for Community: the plural test reds.
+- [ ] **Step 0: find the work.**
+- [ ] **Step 1: failing tests.**
+  - Plural monthly note with `n` from the plan's rate.
+  - Each `passStatus` kind renders.
+  - The pass email lists the `event_pass` rows.
+  - The match length comes from the constant.
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: smoke.** PR CI.
+- [ ] **Step 6: e2e:** `billing.spec.ts`, `walkthrough/stream-credits.spec.ts`, `e2e/mobile/billing-panel.spec.ts`, `walkthrough/event-pass.spec.ts`.
+- [ ] **Step 7: shots.**
+- [ ] **Step 8: mutation.** A literal "1" in the monthly note: the plural test reds.
 - [ ] **Step 9: commit** `feat(billing): in-product plan, pass and credit copy reads the catalogue`.
 
 ### Task F3: /admin shows the new catalogue (1280 only)
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
 
-**Files:** `app/admin/entitlements/page.tsx`, `app/admin/orgs/[id]/page.tsx` and its adjustment labels, `server/usecases/admin-plan.ts`, `server/usecases/admin-adjustments-log.ts` (labels for `pass` bucket, `expire`, `credit_waived`), the overrides UI (staff-granted keys labelled "Staff-granted"). Light tests only (owner 12-06: /admin, no mutation sweep).
+**Files:**
+- `app/admin/entitlements/page.tsx`
+- `app/admin/orgs/[id]/page.tsx`
+- `admin-plan.ts`
+- `admin-adjustments-log.ts` (labels for `pass`, `expire`, `credit_waived`)
+- the overrides UI (staff-granted keys labelled; `fee_bps` shown as a percent, from A2a)
 
-- [ ] **Step 1: failing test** `the entitlements page renders one column per PLAN_KEYS plus event_pass and a row for each new key` (count printed).
-- [ ] **Step 2–4:** fail, implement, pass (`entitlements-page.test.tsx`).
-- [ ] No mutation (owner 12-06: /admin gets light tests only).
-- [ ] **Step 5: e2e:** `walkthrough/settings-admin.spec.ts`, `walkthrough/stream-credits-admin.spec.ts`, `walkthrough/admin-extra-org-places.spec.ts`. **Step 6: UI** 1280 shot only.
+- [ ] **Step 1: failing test.** One column per plan, plus `event_pass`, and a row per new key (count printed).
+- [ ] **Step 2–4:** fail, implement, pass. No mutation (owner 12-06, /admin).
+- [ ] **Step 5: e2e:** `walkthrough/settings-admin.spec.ts`, `walkthrough/stream-credits-admin.spec.ts`, `walkthrough/admin-extra-org-places.spec.ts`.
+- [ ] **Step 6: shot** at 1280.
 - [ ] **Step 7: commit** `feat(admin): the plan matrix, org page and ledger labels show the new catalogue`.
 
-### Task F4: help and blog follow the product
+### Task F4: help and blog follow the product; off-sale and switched-off offers hide in help
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — help seat.
 
-**Files:** `server/help-tokens.ts:38-49` (a per-feature NULL phrase table: `entrants.per_division.max` → "the format's maximum"; any other NULL still throws), help pages with `{{plan:entrants.per_division.max:pro}}` (6, re-list), `{{plan:*:event_pass}}`, `{{plan:registration.fee_bps:*}}` (A2 renamed), `billing/event-pass.md`, `event-pass-ends.md`, `buy-an-event-pass.md` (clock with the 90-day stop, one rung, credits that expire, own-channel streams free, courts at once, the pass price does not count toward Pro), `billing/match-credits.md:10`, `scheduling/match-day-stream.md:32`, `blog/what-you-need-to-stream-a-match.md:67`, `sports/chess.md:55` (still true: verify), `server/help-content.ts`.
+**Files:**
+- `server/help-tokens.ts:15-49`
+- the help pages listed in revision 2 (Pro entrants token ×6, the pass pages, `match-credits.md:10`, `match-day-stream.md:32`)
+- `blog/what-you-need-to-stream-a-match.md:67` (made figure-free, linking `/pricing`: the blog runs no help tokens)
+- `server/help-content.ts`
 
-Prices in help: `help-tokens.ts:15-17` says "a price stays typed until a task decides that". This task decides: a `{{price:<SellableId>}}` token renders every currency of that sellable, joined as the design writes it (`$29.99 / €27.99 / £24.99 / ₹1,499`), from `stripePlans` / `STREAM_CREDIT_PACKS` through `formatMinor` (one-off charges, so no interval; help is English). An off-sale id (A3) throws, like a NULL cell. The blog does not run help tokens (only `help-content.ts` and `help-search-index.ts` import them), so the blog sentence becomes figure-free and links to `/pricing`.
+**Tokens:**
+- `{{price:<SellableId>}}` renders every currency of that sellable from `stripePlans` / `STREAM_CREDIT_PACKS`.
+- **I11 (off sale):** `{{#onsale <SellableId>}}…{{/onsale}}` renders its body only while the id is on sale. A bare `{{price:id}}` for an off-sale id outside such a block throws, naming the page.
+- **I11 (booleans):** `{{#feature <key> <plan>}}…{{/feature}}` renders its body only while the cell is true, e.g. `streaming.own_channel_free`. No boolean is typed in prose.
+- NULL phrase table: `entrants.per_division.max` → "the format's maximum". Any other NULL throws.
 
-- [ ] **Step 0: find the work** (once, before editing): grep `content/help` and `content/blog` for the old pack and pass prices (from `git show origin/main:` of the two price sources) and for the old plan figures.
-- [ ] **Step 1: failing tests.** `help: {{price:event_pass}} renders the four currencies from stripePlans` and `{{price:stream_pack_5}} from STREAM_CREDIT_PACKS` (expected built from the same sources through `formatMinor`); `help: Pro's entrant token renders "the format's maximum"`; `a NULL cell on a feature outside the phrase table still throws`; `every help page renders against the live matrix` (count of pages > 0, existing sweep).
-- [ ] **Step 2–4:** fail, implement, pass; docs-follow-product B.4 and C.4 sweeps with a DB (pending 0).
-- [ ] **Step 5: smoke.** `/help/billing/event-pass` and `/help/billing/plans` render 200 with no raw token. **Step 6: e2e:** `e2e/mobile/help.spec.ts`, `blog.spec.ts`.
-- [ ] **Step 7: mutation.** Remove the phrase-table entry: the Pro-token test reds.
-- [ ] **Step 8: commit** `docs(help): plan figures as tokens; Pro entrants read as the format's maximum; the pass clock explained`.
+- [ ] **Step 0: find the work** (once).
+- [ ] **Step 1: failing tests.**
+  - `{{price:event_pass}}` renders the four currencies from `stripePlans`.
+  - `{{#onsale event_pass}}` hides its body with the switch off, and shows it on.
+  - `{{#feature streaming.own_channel_free event_pass}}` hides when the cell is false.
+  - Pro entrants render "the format's maximum".
+  - An unlisted NULL throws.
+  - Every help page renders (count > 0).
+- [ ] **Step 2–4:** fail, implement, pass; docs-follow-product B.4 and C.4 sweeps.
+- [ ] **Step 5: smoke.** `/help/billing/event-pass` and `/help/billing/plans`: 200, with no raw token.
+- [ ] **Step 6: e2e:** `e2e/mobile/help.spec.ts`, `blog.spec.ts`.
+- [ ] **Step 7: mutation.** Ignore the switch in `{{#onsale}}`: the hide test reds.
+- [ ] **Step 8: commit** `docs(help): figures, prices and switches as tokens; the pass clock explained`.
 
-### Task F5: no typed figure survives; residue greps reach zero
+### Task F5: no money figure is typed anywhere a person reads
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — help seat, second.
 
-**Files:** Create `apps/web/src/lib/__tests__/no-typed-figures.test.ts`.
+**Files:** `lib/__tests__/no-typed-figures.test.ts`. This is a positive single-source rule, not a removal guard.
 
-This is a positive single-source rule (design §1b), not a removal guard. Needles are built from the sources at test time: every Seazn-credit pack amount × currency and the pass price × currency, each formatted the way surfaces format money (`formatMinor` per locale), plus the pack-size line built from `STREAM_CREDIT_PACKS` (today's typed `1 · 5 · 20`). Integer plan figures are not scanned (too common as prose numbers); they are covered by the per-surface tests in F1–F4. It scans the 4 locales' dictionaries, `content/help`, `content/blog`, `app/[lang]/(marketing)/**`, the email templates and the Stripe product descriptions in `stripe-plans.json`, and prints `needles=N files=M hits=0`; `N=0` or `M=0` fails.
+**The sweep:**
+- **Needles:** every pack and pass amount × currency, formatted as surfaces format money; plus the pack-size line from `STREAM_CREDIT_PACKS`; plus `MAX_DURATION_MINUTES / 60` + " hours".
+- **Scanned:** dictionaries ×4, `content/help`, `content/blog`, `app/[lang]/(marketing)/**`, email templates and the Stripe descriptions.
+- **Report:** prints `needles=N files=M hits=0`; N = 0 or M = 0 fails.
 
-- [ ] **Step 1: write it; run, expect FAIL** where F1–F4 interpolated a price but a typed one survived (or PASS if they caught all; then rely on Step 2's mutation for the red). Each hit is fixed in its owning file — Review Focus 1.
+- [ ] **Step 1: write and run.** Each hit is fixed in its owning file.
 - [ ] **Step 2: mutation.** Type the 5-credit GBP price into `en/marketing.json`: the sweep reds.
-- [ ] **Step 3: commit** `test(copy): no money figure is typed into copy, help, blog, emails or Stripe descriptions`.
+- [ ] **Step 3: commit** `test(copy): no money figure or match length is typed into copy, help, blog, emails or Stripe descriptions`.
 
-Old figures (the pre-change pack and pass prices) are found by a one-off grep in F1/F2/F4 Step 1 before editing, from `git show origin/main:apps/web/src/lib/stream-credit-packs.ts` and `config/stripe-plans.json`; that grep is a work-finder, never re-run as a check.
+### Task F6: e2e and smoke pins move with the catalogue
 
-**Batch F gate:** counts; owner per-screen sign-off; orchestrator dispatches F specs plus every `e2e/mobile/*.spec.ts`.
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — tests seat, after E3a.
+
+**Files:** the e2e specs and smoke suites that pin an old figure. The review counted 27 e2e files and 13 smoke files; re-measure in Step 0.
+
+- [ ] **Step 0: find the work** (once): grep `apps/web/e2e` and `scripts/smoke` for the old caps (64, 8 teams, 3 competitions, 20 divisions), the old fee percents, the old pack and pass amounts, `event_pass_l` and size packs. List the files with counts in the task report.
+- [ ] **Step 1: re-derive each pin** from the catalogue: the entitlements API, the config import, or `MAX_DURATION_MINUTES`. Never retype a figure. Delete a pin whose subject is removed; add no absence test.
+- [ ] **Step 2: verify.**
+  - Smoke: `SM(<suite>)` for each selectable suite touched; PR smoke CI for the rest.
+  - e2e: the orchestrator dispatches every touched spec, listed.
+- [ ] **Step 3: mutation.** Re-type one cap as a literal: its spec reds on the next dispatch, which proves the pin reads the catalogue. Record the run id.
+- [ ] **Step 4: commit** `test(e2e,smoke): figure pins read the catalogue`.
+
+**Batch F gate:**
+- counts
+- owner per-screen sign-off
+- the F specs plus all 19 mobile specs, listed
 
 ---
 
-## Final gate (orchestrator)
+## PR 1 final gate (orchestrator)
 
-- [ ] Re-run every batch's scoped counts; `T` over the whole branch diff vs `origin/main` (plus importers); eslint `--max-warnings 0`; `npm run openapi:gen` clean.
-- [ ] Re-check the migration number against every origin branch; renumber if taken.
-- [ ] ONE full CI e2e dispatch on the branch; read every job.
+- [ ] Re-run every batch's scoped counts.
+- [ ] `T` over the whole branch diff vs `origin/main`, plus importers; eslint `--max-warnings 0`; `openapi:gen` clean.
+- [ ] Re-check V577's number against every origin branch.
+- [ ] **D5's prices commit is the last commit.**
+- [ ] ONE full CI e2e dispatch; read every job, and check that the mobile file count is 19.
 - [ ] Final whole-branch review: `reviewer` (Opus, owner-approved), answering the four questions per batch.
-- [ ] PR body: docs-follow-product checklist, pages touched, sweeps with counts, Found-not-fixed, sandbox price ids.
+- [ ] PR body:
+  - docs-follow-product checklist
+  - the A1 override list
+  - the E2 override table
+  - census C9 / C10 / C11 outcomes
+  - Found, not fixed
+  - "PR 2 (batch G) follows after prod has run this ≥ 24 h"
 
-**Deploy-day owner-go steps (never tasks), in order:** (1) re-run the A0 census on prod and refresh A1's override list; (2) staff apply the overrides through `/admin` (each writes its `staff_audit_log` row) BEFORE V577 deploys; (3) deploy; (4) live `stripe:sync` (pass and pack prices); archive the live `seazn_event_pass_l` price, the size-pack price and any Enterprise prices; (5) prod SELECTs: `registration.fee_bps` rows present; every former Enterprise org on Pro with its `api.write` / `dashboard.branding` overrides; every override from step 2 still present.
+---
+
+## PR 2 — Batch G: the contract (after prod has run PR 1's app for at least 24 hours)
+
+**Precondition (orchestrator):**
+- The PR 1 tag is deployed to prod, at least 24 hours ago. That is longer than any Stripe Checkout session minted by the old app can stay open.
+- If C5 kept the pass-credit reversal half, its last refund window has also closed.
+- A new branch from `origin/main`, in a new worktree.
+
+### Task G1: the contract migration
+
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) · Opus proposed: it drops the money columns the previous app version read (owner decides)
+
+**Files:** `db/migration/deltas/V<next>__plan_limits_contract.sql` (next free number at build); its harness test (suffix lookup).
+
+**What it drops:**
+- `competitions.fee_percent`, `registration_groups.fee_percent`
+- the `registration.fee_percent` plan and override rows
+- `pass_applies(text, date, date)`. List live callers first with `select proname from pg_proc where prosrc like '%pass_applies%'` and print the count; `org_has_feature` must already be off it after V577.
+- the `event_pass_l` and `enterprise` entitlement rows, then their `plans` rows. The FKs at `V101:30,47` and `V271:9` refuse if any subscription or pass still points at them; that refusal is the guard.
+
+- [ ] **Step 1: test.**
+  - `the contract applies on a PR-1 schema seeded with every repointed row`.
+  - `the PR-1 app's suites for fees, pass clock and plans stay green on the contracted schema` (the scoped list from A2a, C2 and E2).
+  - No absence test.
+- [ ] **Step 2–4:** fail, write, pass.
+- [ ] **Step 5: commit** `refactor(db): drop the percent fee columns, pass_applies and the retired plan rows`.
+
+### Task G2: the contract code
+
+**Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet)
+
+**Remove:**
+- the `fee_percent` dual-write (A2a)
+- the legacy-metadata ×100 reader (`checkout-completion.ts:160-170`)
+- `registration.fee_percent` from `LOWER_IS_BETTER`
+- the size-pack fulfilment limb (`billing-events/checkout.ts:50`) and `lib/size-packs.ts`'s remainder
+- the pass-credit reversal half, if C5 kept it and its window has closed
+
+`addonBonus` keeps honouring bought `org_addons` rows.
+
+- [ ] **Step 1:** edit or delete the tests that read the removed code. The replacements' positive tests from PR 1 stay.
+- [ ] **Step 2:** scoped vitest plus `T`; `openapi:gen` clean.
+- [ ] **Step 3: commit** `refactor(billing): remove the expand-phase dual-writes and legacy readers`.
+
+**PR 2 gate:**
+- counts
+- reviewer-sonnet
+- the specs covering fees and the pass (`payments-hardening.spec.ts`, `walkthrough/event-pass.spec.ts`, `walkthrough/registration-pay-page-card.spec.ts`) dispatched
+- PR smoke CI
+
+---
+
+## Deploy (owner go = the tag push; only the hand archives are manual)
+
+**PR 1:**
+1. The orchestrator re-runs the A0 census on prod (SELECT) and refreshes A1's override list.
+2. Staff apply the overrides through `/admin` (each writes its `staff_audit_log` row), **before** the tag.
+3. (m13, pending) Staff email the Pro payers (census C12) that the card fee moves from 2% to 3%, before the tag.
+4. **The owner pushes the tag. This is the go.** `prod.yml` then runs on its own: Flyway migrate (V577, expand-only, so the running app is unaffected), build, `flyctl deploy`, then `stripe:sync` (live prices, after deploy; A4).
+5. (m12) Post-deploy prod SELECTs, all positive:
+   - every row with a `fee_percent` has `fee_bps = fee_percent × 100` (the counts match)
+   - the number of passes applying equals the pre-deploy C9 count
+   - every former Enterprise org is on `pro` with its §8 overrides
+   - every step-2 override is present
+   - `plans.stripe_price_id_onetime` for `event_pass` is the newly synced id
+6. Hand archives, the only manual Stripe work:
+   - after merge, in the **sandbox**: the L price, the size-pack price, and any Enterprise price
+   - after the prod deploy, the same in **live**
+
+**PR 2:** after the 24-hour precondition, the owner pushes its tag. There are no manual steps.
 
 ---
 
 ## Open questions
 
-None. Q1–Q6 were answered by the owner on 2026-12-06; see **Owner rulings** near the top.
+These rulings are pending the owner's confirmation; the coordinator is confirming them. They are applied in this plan as recommended:
+- C1 (two PRs)
+- I1 (grandfather; see census C9 for passes that would end before their event)
+- I2 (bounded exclusion)
+- I9 (saving on remaining unpaid places)
+- m13 (Pro fee email)
+
+D1 carries one reviewer note: the server-composed path (API only) keeps its credit on the pass, read as outside Q4's "destinations".
