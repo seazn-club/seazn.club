@@ -613,8 +613,18 @@ export function carromBoardKey(game: number, board: number): number | null {
   if (Number.isInteger(game) && Number.isInteger(board) && game >= 1 && board >= 1 && board < CARROM_BOARD_KEY_STRIDE) {
     return game * CARROM_BOARD_KEY_STRIDE + board;
   }
-  console.warn(`carromBoardKey: no key for game ${game} board ${board} (a board must be 1..${CARROM_BOARD_KEY_STRIDE - 1}); the BOARD slab is not staged`);
+  warnUnkeyableOnce(game, board);
   return null;
+}
+
+/** `momentsFor` runs on every poll for every recent event, so a stuck unkeyable board would log on each one (and the browser SDK forwards
+ *  `console.warn` as a structured log). One line per (game, board) per page load: the same finding is not news twice. */
+const UNKEYABLE_LOGGED = new Set<string>();
+function warnUnkeyableOnce(game: number, board: number): void {
+  const at = `${game}:${board}`;
+  if (UNKEYABLE_LOGGED.has(at)) return;
+  UNKEYABLE_LOGGED.add(at);
+  console.warn(`carromBoardKey: no key for game ${game} board ${board} (a board must be 1..${CARROM_BOARD_KEY_STRIDE - 1}); the BOARD slab is not staged`);
 }
 
 /** `derived.carromBoard` (C4): the board THIS event banked, when it left its game open — a board that closed its game stages GAME n WON
