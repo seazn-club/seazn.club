@@ -28,7 +28,7 @@ import en from "@/dictionaries/en/ui.json";
 import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
-import { foldClient } from "../../module-client";
+import { foldClientFacts } from "../../module-client";
 import type { PadTransport } from "../../transport";
 import { answerStep, currentStep, initialSheetState, type GuidedSheetState } from "../guided-sheet";
 import { PadHostV3, endingPlanOf, endingPromptOf, screenScanSkin } from "../pad-host";
@@ -253,7 +253,7 @@ describe("a screen's scan: a pending ending is shown, never with 'Record the end
         const input = {
           module: m,
           rows: events.map((e) => ({ id: e.id, seq: e.seq, type: e.type, payload: e.payload, voids: null })),
-          state: foldClient(m, cfg, lineups, events),
+          facts: foldClientFacts(m, cfg, lineups, events),
           canOrganise: false,
           ownEventIds: new Set([events.at(-1)!.id]),
           deviceLinkId: "dl-1",

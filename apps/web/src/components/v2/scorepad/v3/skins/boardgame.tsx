@@ -95,6 +95,7 @@ import {
   type TiebreakRung,
 } from "@seazn/engine/sports/boardgame";
 import type { FidelityBand } from "@seazn/engine/sport";
+import { foldedFactsOf } from "@/lib/folded-facts";
 import type { MessageKey } from "@/lib/messages";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import {
@@ -259,7 +260,11 @@ export function settlementOf(view: Pick<PadHostView, "state" | "events">): Settl
 /** THE gate for the tie-break panel (addendum 1): the kernel's `deciderPending`, fed the module's own hook and the
  *  ledger's settle — never the module phase alone, which still says "tiebreak" after a settle. */
 export function tiebreakPending(view: Pick<PadHostView, "state" | "events">): boolean {
-  return deciderPending(boardgame, { state: view.state as BoardgameState, settlement: settlementOf(view) });
+  // W7a (engine 12.0.0): boardgame declares no americano points entry, so its fold refuses every `core.time_called`
+  // (`time_called_unsupported`, on every fold) and no boardgame ledger holds an active Time: its `timeCall` is none.
+  // A guard, not a comment: a boardgame that gains a points entry must thread the fold's Time here.
+  if (boardgame.americano !== undefined) throw new Error("boardgame pad: boardgame now declares an americano points entry - read the fold's timeCall");
+  return deciderPending(boardgame, foldedFactsOf({ state: view.state as BoardgameState, settlement: settlementOf(view), timeCall: null }));
 }
 
 function entrantOf(state: BoardgameStateShape, side: Side): string {

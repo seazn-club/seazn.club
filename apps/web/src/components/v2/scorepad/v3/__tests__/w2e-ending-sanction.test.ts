@@ -45,7 +45,8 @@ import en from "@/dictionaries/en/ui.json";
 import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
-import { foldClient } from "../../module-client";
+import { foldClient, foldClientFacts } from "../../module-client";
+import { foldedFactsOf } from "@/lib/folded-facts";
 import { enqueue, enqueueHeld, dropHeld } from "../../queue";
 import { memoryQueueStore, type QueueStore } from "../../queue-store";
 import type { PadTransport } from "../../transport";
@@ -136,7 +137,7 @@ function promptFor(
   return endingPromptOf({
     module: rig.module,
     rows: rowsOf(events),
-    state: foldClient(rig.module, rig.cfg, rig.lineups, events),
+    facts: foldClientFacts(rig.module, rig.cfg, rig.lineups, events),
     canOrganise: o.canOrganise ?? false,
     ownEventIds: o.own ?? SESSION.ownEventIds,
     deviceLinkId: o.deviceLinkId === undefined ? SESSION.deviceLinkId : o.deviceLinkId,
@@ -470,7 +471,7 @@ describe("W2e T30 — the ending prompt model", () => {
         for (const flow of FLOWS(m, side)) {
           const events = ledger(flow.rows as never);
           const state = foldClient(rig.module, rig.cfg, rig.lineups, events);
-          const engine = pendingEndingSanction(m, events, matchEndFacts(m, { state, settlement: null }, events));
+          const engine = pendingEndingSanction(m, events, matchEndFacts(m, foldedFactsOf({ state, settlement: null, timeCall: null }), events));
           const model = promptFor(rig, events, { canOrganise: true });
           expect(model === null ? null : { by: model.by, level: model.level }, `${m.key}/${flow.name}`).toEqual(engine);
           checked++;
@@ -567,7 +568,7 @@ describe("W2e T30 fix round 1 (M-2, M-3) — the prompt's two assumptions are gu
       const state = foldClient(rig.module, rig.cfg, rig.lineups, ledger([START]));
       expect(
         () =>
-          endingPromptOf({ module: rig.module, rows: rowsOf(events), state, canOrganise: true, ownEventIds: new Set(), deviceLinkId: null, lineups: rig.lineups }),
+          endingPromptOf({ module: rig.module, rows: rowsOf(events), facts: foldedFactsOf({ state, settlement: null, timeCall: null }), canOrganise: true, ownEventIds: new Set(), deviceLinkId: null, lineups: rig.lineups }),
         m.key,
       ).toThrow(/neither lineup/);
       // The positive pair: the same ledger shape against each real side names that side.

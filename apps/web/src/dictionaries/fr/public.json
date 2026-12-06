@@ -245,6 +245,7 @@
   "timeline.core.suspend": "Jeu suspendu",
   "timeline.core.resume": "Reprise du jeu",
   "timeline.core.settle": "Tranché — {side} se qualifie",
+  "timeline.core.time_called": "Fin du temps",
   "timeline.core.settle.lot": "Tranché par tirage au sort — {side} se qualifie",
   "timeline.core.settle.higher_seed": "Tranché au classement de tête de série — {side} se qualifie",
   "timeline.core.settle.organiser": "Tranché par décision de l'organisateur — {side} se qualifie",

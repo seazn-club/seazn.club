@@ -33,6 +33,7 @@ import { isCascadeOnlyForfeitReason } from "@/lib/forfeit-phase-refusal";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
 import { HttpError } from "@/lib/errors";
+import { TIME_CALLED_EVENT, timeCalledNotOffered, timeCalledRefusal, timeCallRefusalReason } from "@/lib/time-called-policy";
 import { getDictionary } from "@/lib/i18n";
 import { RULE_ERROR_STATUS, ruleErrorMessage } from "@/lib/rule-errors";
 import { formatLineOf } from "./rules-version";
@@ -611,6 +612,13 @@ export async function appendEventInTx(
   const stageKind = stage?.kind ?? null;
   // W2b — the append guards that need what only the server knows: who is writing, the stored status, the feed graph.
   assertW2bWriteGuards(fixture, stageKind, candidate, input.writer);
+  // App PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T5): the app's own Time guard, BEFORE the fold - the engine admits a Time on any timed
+  // match of a sport with an americano points entry, and the app offers one only on an in-play fixture of a timed americano/mexicano
+  // session (`timeCallRefusalReason`; every fixture is refused until app PR B Task 9 opens timed rounds).
+  if (candidate.type === TIME_CALLED_EVENT) {
+    const reason = timeCallRefusalReason({ stageKind, stageConfig: stage?.config ?? null, fixtureStatus: fixture.status });
+    if (reason !== null) throw timeCalledNotOffered(fixtureId, reason);
+  }
   // W2a (spec §5.4.3). The settle and finalize guards read the ledger BEFORE the candidate, so they run ahead of
   // the fold: a sport module refuses a finalize of an undecided fixture itself (WRONG_PHASE) inside the fold, which
   // would otherwise answer first for an abandon with no outcome and for a pending chess tie-break.
@@ -725,6 +733,9 @@ export async function appendEventInTx(
           { fixtureId, eventType: input.type, code: error.code },
           "scoring event refused",
         );
+        // App PR B Task 2 (RB7-T5, R4): a refusal of a Time, or of anything after one, in the app's words (`timeCalledRefusal`).
+        const translated = timeCalledRefusal(error, fixtureId, candidate.type);
+        if (translated !== null) throw translated;
       } else {
         // F10 (R3.5 review) — this catch only instrumented the EngineError
         // (422) case above. A TypeError/RangeError thrown from inside a

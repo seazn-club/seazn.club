@@ -36,6 +36,8 @@ import type { MessageKey } from "@/lib/messages";
 import { engineErrorLabel, type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import type { RejectionInfo } from "./use-pad-pipeline";
 import { NEXT_MATCH_STARTED_CODE, nextMatchLabel } from "@/lib/next-match-started";
+import { americanoErrorText } from "@/lib/americano-error";
+import { TIME_CALLED_NOT_OFFERED } from "@/lib/time-called-policy";
 
 /**
  * Wire code -> the pad's words. Every entry is a PERMANENT refusal the pad can
@@ -98,6 +100,11 @@ export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: 
   if (!rejection) return null;
   const engine = engineErrorLabel(rejection.code, m, rejection.reason, surface);
   if (engine !== null) return engine;
+  // App PR B Task 2 (RB7-T5, R4): a Time this fixture does not offer, said by its reason - never the server's English.
+  if (rejection.code === TIME_CALLED_NOT_OFFERED) {
+    const said = americanoErrorText({ code: rejection.code, extra: rejection.reason === undefined ? {} : { reason: rejection.reason } }, m);
+    if (said !== null) return said;
+  }
   // Owner ruling 2026-09-23: the refusal NAMES the match to void first — by
   // the label the schedule board shows it by (fix round 2 ruling): "F·1" for a
   // knockout final, "R2·1" where the board prints no code

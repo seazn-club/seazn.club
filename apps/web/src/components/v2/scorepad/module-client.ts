@@ -12,7 +12,9 @@
 // incidental — a division pinned to an older module version must render
 // THAT version's contract, never whatever shipped most recently.
 import { EngineError, foldMatch, foldMatchWithStoppage } from "@seazn/engine/core";
-import type { EventEnvelope, FoldableModule, FoldOptions, LevelWithdrawal, LineupPair } from "@seazn/engine/core";
+import type { EventEnvelope, FoldableModule, FoldedOutcomeFacts, FoldOptions, LineupPair } from "@seazn/engine/core";
+// Relative, not `@/`: tools/bench imports this module outside the app's alias (scorer-driver.test.ts).
+import { foldedFactsOf } from "../../../lib/folded-facts";
 import { registry, type AnySportModule } from "@seazn/engine/sport";
 import { registerBuiltins } from "@seazn/engine/sports";
 
@@ -60,10 +62,12 @@ export function foldClient<Cfg, State>(
 }
 
 /**
- * The same fold as `foldClient`, plus the one kernel fact the pad's HEADLINE needs beside the state: W2b PF-1's
- * `levelWithdrawal` (a withdrawal the kernel admitted over a held level result). The module never sees that event,
- * so its state still reads the draw; `summaryOf` overlays the award so the pad's headline agrees with the server's
- * stored one (append-event.ts) and the table. `state` is byte-for-byte `foldClient`'s.
+ * The same fold as `foldClient`, plus the kernel facts the pad's HEADLINE and outcome read beside the state
+ * (`foldedFactsOf`): W2b PF-1's `levelWithdrawal` (a withdrawal the kernel admitted over a held level result), an
+ * organiser's settle, an expunging abandon, and W7a's `timeCall` (engine 12.0.0, RB7-T2: an active `core.time_called`
+ * and the score played when it was called). The module never sees those events, so its state still reads the draw or
+ * the match in play; `summaryOf` / `outcomeOf` overlay them so the pad's headline agrees with the server's stored one
+ * (append-event.ts) and the table. `state` is byte-for-byte `foldClient`'s.
  */
 export function foldClientFacts<Cfg, State>(
   module: FoldableModule<Cfg, State>,
@@ -71,7 +75,6 @@ export function foldClientFacts<Cfg, State>(
   lineups: LineupPair,
   events: readonly EventEnvelope[],
   opts?: FoldOptions,
-): { state: State; levelWithdrawal: LevelWithdrawal | null } {
-  const folded = foldMatchWithStoppage(module, cfg, lineups, events, opts);
-  return { state: folded.state, levelWithdrawal: folded.levelWithdrawal };
+): FoldedOutcomeFacts<State> {
+  return foldedFactsOf(foldMatchWithStoppage(module, cfg, lineups, events, opts));
 }

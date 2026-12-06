@@ -4,7 +4,7 @@ import "server-only";
 //
 // W7a app PR A Task 9 (RB7-L3 both halves, O1, O3, O13 reader, E11): the table is THE one standings function (`americanoStandings`,
 // lib/americano-standings.ts) over one read (`loadAmericanoStandings`, below). Its rows feed the panel's view (`americanoView`), the
-// carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoSeatedDrawInput`, read by
+// carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoDrawInput`, read by
 // stages/generators.ts) — so the table, the next stage and the next round can never count different results.
 import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-settings";
 import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
@@ -14,6 +14,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { log } from "@/server/logger";
 import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competition";
+import type { AmericanoRow } from "@seazn/engine/scheduling";
 import { standingAbsencesSql } from "./americano-off-script";
 
 export interface AmericanoMatch {
@@ -287,37 +288,49 @@ export async function americanoStoredTable(tx: Tx, stageId: string): Promise<(En
 }
 
 /**
- * Task 9 fix round 1 (Q5; spec 326/B1) - INTERIM: PR B deletes this for engine 12's rotation. Engine ^11.2.0's `pairMexicanoRound` seats
- * the first 4·courts of its input and benches the tail, so a player at 0 (whose average, and so bye credit, stays 0) sat every round.
- * The app picks who sits: the fewest sit-outs (byes + credits, the table's own count); among equal sit-outs the LOWEST placed (table
- * order: place, then name). So nobody sits twice before everyone has sat once. Returns the draw's input for exactly the seated players, each with the table's `total`, so the
- * engine seats everyone it is given. The seats are 4 x the courts the field fills (min(courts, floor(n/4))); a field that fits them
- * exactly is returned whole.
+ * App PR B Task 2 (engine 12.0.0, X-MX-1 ... X-MX-5; RB7-M1 to M4, B1, B6, L6): the mexicano draw's input (`drawMexicanoRound`) for the
+ * present players, from the ONE table (`loadAmericanoStandings`), so the draw and the table count the same results (L3):
+ *  - each present player's row as the engine's `AmericanoRow`: points won and conceded (`points - diff`), matches won, games played,
+ *    and `byes = rotation = byes + credits` (the table's sit-outs for the credit, B10); the engine picks the sitters itself (the fewest
+ *    sit-outs, ties the lowest placed) - PR A's interim app-side pick (`mexicanoSeatedDrawInput`) is gone;
+ *  - `partnerHistory`: the History rule (A12, M4, O1, E15): every drawn fixture of earlier rounds that is neither expunged nor
+ *    cancelled, whatever its status, gives its two partnerships (a no-show pair is history, a cancelled court's pair never is).
+ * A present player missing from the table is a defect (the table reads every person on the stage and in the field): refused loudly.
+ * Task 6 completes the arm (presence rows, `sit_out_baseline`).
  */
-export async function mexicanoSeatedDrawInput(
+export async function mexicanoDrawInput(
   tx: Tx,
   stageId: string,
   players: readonly string[],
-  courtCount: number,
-): Promise<{ playerId: string; points: number }[]> {
+): Promise<{ rows: AmericanoRow[]; partnerHistory: [string, string][] }> {
   const table = await loadAmericanoStandings(tx, stageId);
-  const at = new Map(table.map((r, i) => [r.person_id, { row: r, order: i }]));
-  // Fix round 2: the seats are the courts the field can FILL - floor(n/4) of them, at most the stage's courts (the engine seats
-  // min(floor(n/4), courts) and benches the rest of what it is given, so a 7-player field on two courts seats four, not eight).
-  const seats = 4 * Math.min(courtCount, Math.floor(players.length / 4));
-  const field = players.map((p) => {
-    const hit = at.get(p);
-    if (hit === undefined) throw new Error(`mexicanoSeatedDrawInput: player ${p} is not on stage ${stageId}'s table`);
-    return { p, sitOuts: hit.row.byes + hit.row.credits, order: hit.order, total: hit.row.total };
+  const at = new Map(table.map((r) => [r.person_id, r]));
+  const rows = players.map((p): AmericanoRow => {
+    const row = at.get(p);
+    if (row === undefined) throw new Error(`mexicanoDrawInput: player ${p} is not on stage ${stageId}'s table`);
+    const sitOuts = row.byes + row.credits;
+    return {
+      playerId: p,
+      pointsWon: row.points,
+      pointsConceded: row.points - row.diff,
+      matchesWon: row.won,
+      gamesPlayed: row.games,
+      byes: sitOuts,
+      rotation: sitOuts,
+    };
   });
-  const seated =
-    field.length <= seats
-      ? field
-      : // Who SITS: the fewest sit-outs so far, and among those the lowest placed. So the seats go to the most sit-outs first, then the
-        // better placed.
-        [...field].sort((a, b) => b.sitOuts - a.sitOuts || a.order - b.order).slice(0, seats);
-  const keep = new Set(seated.map((x) => x.p));
-  return field.filter((x) => keep.has(x.p)).map((x) => ({ playerId: x.p, points: x.total }));
+  const sides = await tx<{ persons: string[] }[]>`
+    select array(select em.person_id from entrant_members em where em.entrant_id = s.entrant_id order by em.person_id) as persons
+      from fixtures f
+      cross join lateral (values (f.home_entrant_id), (f.away_entrant_id)) as s(entrant_id)
+     where f.stage_id = ${stageId}
+       and f.status <> 'cancelled'
+       and s.entrant_id is not null
+       and not (${hasActiveAbandonSql(tx, "f", { expunge: true })})`;
+  const partnerHistory = sides
+    .filter((side) => side.persons.length === 2)
+    .map((side): [string, string] => [side.persons[0]!, side.persons[1]!]);
+  return { rows, partnerHistory };
 }
 
 interface FxRow {

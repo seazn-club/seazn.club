@@ -245,6 +245,7 @@
   "timeline.core.suspend": "Play suspended",
   "timeline.core.resume": "Play resumed",
   "timeline.core.settle": "Settled — {side} advances",
+  "timeline.core.time_called": "Time called",
   "timeline.core.settle.lot": "Settled by lot — {side} advances",
   "timeline.core.settle.higher_seed": "Settled on higher seed — {side} advances",
   "timeline.core.settle.organiser": "Settled by organiser's decision — {side} advances",

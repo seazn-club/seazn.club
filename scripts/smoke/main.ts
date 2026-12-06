@@ -45,6 +45,7 @@ import { w4KnockoutASuite } from "./suites/w4KnockoutA.ts";
 import { w6DoubleElimASuite } from "./suites/w6DoubleElimA.ts";
 import { w6DoubleElimBSuite } from "./suites/w6DoubleElimB.ts";
 import { w7AmericanoASuite } from "./suites/w7AmericanoA.ts";
+import { w7AmericanoBSuite } from "./suites/w7AmericanoB.ts";
 import { finalPlacesSuite } from "./suites/finalPlaces.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
 import { w3SwissBSuite } from "./suites/w3SwissB.ts";
@@ -1149,6 +1150,9 @@ export async function main() {
   // Format matrix W7 americano and mexicano app PR A: counted checks for the tasks that owe one (T3 the pair-format refusals before the plan gate);
   // the suite's own header lists each. After w6DoubleElimB. Own fresh Community owner; keyless; every read and write a v1 route.
   await suite("w7AmericanoA", () => w7AmericanoASuite());
+  // Format matrix W7 americano and mexicano app PR B: counted checks for the tasks that owe one (T2 the ^12.0.0 bump's raised fold epoch: a phone one
+  // below badminton's floor is 426); the suite's own header lists each. After w7AmericanoA. Own fresh owner; keyless; every read and write a v1 route.
+  await suite("w7AmericanoB", () => w7AmericanoBSuite());
   // Final places (Option A, owner 2026-12-02): the card above a finished or half-played bracket - the public page's chips and names, the console's staff
   // line, a vacant title; the suite's own header lists each check. After w6DoubleElimB. Own fresh Pro owner; keyless; every read and write a v1 route
   // or a page fetch.

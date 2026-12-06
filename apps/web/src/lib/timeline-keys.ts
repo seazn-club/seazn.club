@@ -134,6 +134,8 @@ export const TIMELINE_KEY_FOR: Readonly<Record<string, string>> = {
   "core.resume": "timeline.core.resume",
   // W2a (X-ST-1): the organiser's settle; KEY_OVERRIDE picks the method's sentence.
   "core.settle": "timeline.core.settle",
+  // Engine 12.0.0 (X-AM-11; RB7-T2): the scorer's Time; the score it was called at reads on the line's derived score.
+  "core.time_called": "timeline.core.time_called",
   "core.lineup.substitution": "timeline.core.lineup",
   "core.lineup.replacement": "timeline.core.lineup",
   "core.lineup.position": "timeline.core.lineup",

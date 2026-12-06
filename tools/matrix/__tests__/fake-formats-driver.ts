@@ -35,7 +35,7 @@
 //    409 "entrant is already withdrawn", codeless on the wire.
 import { EngineError, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import { expandSources, placeDescriptors, resolveProgression, type PoolTable, type ProgressionSpec, type StandingsRow } from "@seazn/engine/competition";
-import { generateAmericano, generatePagePlayoff, generateRoundRobin, generateSingleElim, generateStepladder, pairMexicanoRound, type AmericanoRound, type GeneratedBracket } from "@seazn/engine/scheduling";
+import { drawMexicanoRound, generateAmericano, generatePagePlayoff, generateRoundRobin, generateSingleElim, generateStepladder, type AmericanoRound, type AmericanoRow, type GeneratedBracket } from "@seazn/engine/scheduling";
 import type { StagePostBody } from "../lib/catalogue.ts";
 import { engineHttpStatus } from "../lib/driver/engine-http.ts";
 import { declaredPoints, foldStream, lineupsFor } from "../lib/fold.ts";
@@ -953,7 +953,7 @@ export class FakeLadderDriver extends FakeLeagueDriver {
 //    round (generateAmericano). A later one plans again over the players of
 //    that moment and inserts only the fixtures whose ext_key is new (:2436).
 //  - mexicano: open-ended (RB7-M5, generate.ts drawNextMexicanoRound). Start or Generate draws round 1; each later round is ONE round
-//    (pairMexicanoRound, points then person id, americano.ts:93-95) drawn once the highest round is TERMINAL (a forfeited walkover, a
+//    (drawMexicanoRound over the table's rows, engine 12.0.0) drawn once the highest round is TERMINAL (a forfeited walkover, a
 //    recorded abandon and a finalized game all are). While a court of it is open Generate answers nothing created and the DOOR
 //    (`nextRound`, POST /stages/{id}/next-round) is refused 409 MEXICANO_ROUND_OPEN; a fixture a WITHDRAWAL voided - an expunged abandon -
 //    is settled (`legacyWithdrawal: true` restores the old wait on it). There is no round cap. A person's points: the
@@ -986,6 +986,24 @@ export class FakeLadderDriver extends FakeLeagueDriver {
  *  before the fix (a deliberately WRONG product, the harness must still red
  *  it), and the default is derived from this constant. */
 export const FAKE_COUNTS_PAIR_ENTRANTS_AS_PLAYERS_BY_DEFAULT = false;
+/** The fake stage's americano draw seed (the product's is `americanoDrawSeed`, the stage's stored seed): a fixed integer, so a run replays. */
+const FAKE_AMERICANO_DRAW_SEED = 1;
+
+/** The LEGACY product's mexicano draw (`individualsOnly: false`): the product before its 2026-11-18 fixes ran on engine <= 11's
+ *  `pairMexicanoRound`, which engine 12.0.0 removed - copied verbatim from the 11.2.0 dist (scheduling/americano.js:13-28, :42-53).
+ *  Engine 12.0.0's `drawMexicanoRound` refuses a player listed twice (`duplicate_player`), so the wrong product could no longer seat
+ *  the repeat (false premise 17) the harness's detectors (I10, the pair-entrant signature, the self-pair 500) exist to red; the legacy
+ *  model keeps the draw it ran on, so those detectors keep a witness. The product as it is (the default) draws on engine 12.0.0. */
+function legacyPairMexicanoRound(standings: readonly { playerId: string; points: number }[], courtCount: number, roundNo: number): AmericanoRound {
+  const order = [...standings].sort((a, b) => b.points - a.points || a.playerId.localeCompare(b.playerId)).map((s) => s.playerId);
+  const playable = Math.min(Math.floor(order.length / 4), courtCount);
+  const matches: AmericanoRound["matches"][number][] = [];
+  for (let c = 0; c < playable; c++) {
+    const q = order.slice(c * 4, c * 4 + 4);
+    matches.push({ id: `am-r${roundNo}-c${c + 1}`, roundNo, court: c + 1, team1: [q[0], q[3]], team2: [q[1], q[2]] });
+  }
+  return { roundNo, matches, byes: order.slice(playable * 4), warnings: order.length % 4 === 0 ? [] : [`${order.length} players — byes this round`] };
+}
 /** usecases/stages/ — the statuses the active read keeps. */
 const AMERICANO_ACTIVE = new Set(["registered", "confirmed"]);
 
@@ -1099,6 +1117,29 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
     const v = this.stage!.config[key];
     return typeof v === "number" ? v : fallback;
   }
+  /** Engine 12.0.0's mexicano rows (usecases/americano.ts mexicanoDrawInput, over the fake's own table): points won (`personalPoints`),
+   *  games played (the DECIDED fixtures seating the person), and the rounds drawn (1..played) that did not seat them as the sit-outs. */
+  mexicanoRows(players: readonly string[], played: number): AmericanoRow[] {
+    const pts = this.personalPoints();
+    const seatedIn = new Map<string, Set<number>>();
+    const games = new Map<string, number>();
+    for (const f of this.fixtures) {
+      for (const side of [f.home_entrant_id, f.away_entrant_id]) {
+        if (side === null) continue;
+        for (const p of this.#rows(side)) {
+          if (!seatedIn.has(p)) seatedIn.set(p, new Set());
+          seatedIn.get(p)!.add(f.round_no ?? 0);
+          if (f.status === "decided") games.set(p, (games.get(p) ?? 0) + 1);
+        }
+      }
+    }
+    return players.map((p) => {
+      let sat = 0;
+      for (let r = 1; r <= played; r++) if (!(seatedIn.get(p)?.has(r) ?? false)) sat++;
+      const won = pts.get(p) ?? 0;
+      return { playerId: p, pointsWon: won, pointsConceded: 0, matchesWon: 0, gamesPlayed: games.get(p) ?? 0, byes: sat, rotation: sat };
+    });
+  }
   /** usecases/stages/swiss-gen.ts: a person's points over the stage's DECIDED fixtures —
    *  each member row of a side takes that side's score (the home score when
    *  the row's entrant is the home side), a missing score counting nothing. */
@@ -1122,8 +1163,20 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
     const courtCount = this.#cfgNumber("courtCount", Math.max(1, Math.floor(players.length / 4)));
     const rounds = this.#cfgNumber("rounds", Math.max(3, players.length - 1));
     let planned: AmericanoRound[];
+    // Engine 12.0.0: the draw refuses a player listed twice (`duplicate_player`); the product maps it to a 500 refused whole
+    // (lib/americano-engine-refusal.ts), and so does the fake.
+    const drawn = <T>(draw: () => T): T => {
+      try {
+        return draw();
+      } catch (err) {
+        if (EngineError.is(err, "CONFIG_INVALID") && (err.data as { reason?: unknown } | undefined)?.reason === "duplicate_player") {
+          throw new RefusedCall("POST", path, 500, wireCodeFor(500), "americano draw refused its own input (duplicate_player): the app built an invalid draw input");
+        }
+        throw err;
+      }
+    };
     if (this.mode === "americano") {
-      planned = generateAmericano(players, { mode: "americano", courtCount, rounds });
+      planned = drawn(() => generateAmericano(players, { courtCount, rounds, drawSeed: FAKE_AMERICANO_DRAW_SEED }));
     } else {
       const played = this.fixtures.length > 0 ? Math.max(...this.fixtures.map((f) => f.round_no ?? 0)) : 0;
       // generate.ts mexicanoDoorVerdict (RB7-M6): the highest round
@@ -1137,8 +1190,19 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
         if (door) throw new RefusedCall("POST", path, 409, "MEXICANO_ROUND_OPEN", `round ${played} is still being played`, null, { round: played });
         return 0;
       }
-      const pts = this.personalPoints();
-      planned = [pairMexicanoRound(players.map((p) => ({ playerId: p, points: pts.get(p) ?? 0 })), { courtCount }, played + 1)];
+      // Engine 12.0.0 (generators.ts americanoGen -> drawMexicanoRound): the table's rows - points won, games played and the rounds
+      // sat (the engine picks the sitters, the fewest sit-outs first) - with the History rule's partnerships and the stage's seed.
+      if (!this.individualsOnly) {
+        // The legacy product (pairs counted as players): engine <= 11's points-order draw, which seats a pair's person twice.
+        const pts = this.personalPoints();
+        planned = [legacyPairMexicanoRound(players.map((p) => ({ playerId: p, points: pts.get(p) ?? 0 })), courtCount, played + 1)];
+      } else {
+      const rows = this.mexicanoRows(players, played);
+      const partnerHistory = this.fixtures.filter((f) => f.status !== "cancelled" && f.home_entrant_id !== null && f.away_entrant_id !== null)
+        .flatMap((f) => [f.home_entrant_id!, f.away_entrant_id!].map((id) => this.#rows(id)))
+        .filter((ps): ps is [string, string] => ps.length === 2);
+      planned = [drawn(() => drawMexicanoRound({ roundNo: played + 1, courtCount, rows, credit: "average", partnerHistory, drawSeed: FAKE_AMERICANO_DRAW_SEED }))];
+      }
     }
     let selfPairs = 0;
     for (const r of planned) {

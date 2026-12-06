@@ -140,6 +140,9 @@ export function describeEvent(
       return isExpungeAbandon(p)
         ? { label: badge, text: m("eventCopy.abandoned.expunge"), tone: "admin" }
         : { label: badge, text: m("eventCopy.abandoned") + because(p, m), tone: "admin" };
+    case "core.time_called":
+      // Engine 12.0.0 (X-AM-11): the badge says it ("Time called"); the score it was called at is the row's own score.
+      return { label: badge, text: "", tone: "admin" };
     case "core.settle": {
       // W2a (X-ST-1): who advances and how; the organiser's optional note is
       // free text, echoed like core.note's.

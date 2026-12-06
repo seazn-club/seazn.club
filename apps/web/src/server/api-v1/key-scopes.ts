@@ -703,6 +703,9 @@ export const SCORE_KEY_CORE_EVENT_TYPES: ReadonlySet<string> = new Set([
   "core.lineup.position",
   "core.lineup.retirement",
   "core.lineup.entry",
+  // Engine 12.0.0 (X-AM-11; RB7-T2): the scorer taps Time at the end of a timed americano round, so a score key may send it. The app's
+  // Time guard (engine-db/append-event.ts) refuses it on every fixture until timed americano opens (app PR B Task 9).
+  "core.time_called",
 ]);
 /** The engine's core namespace: every type in CORE_EVENT_SCHEMAS, and no sport event (pinned in key-event-scope.test.ts). */
 const CORE_NAMESPACE = "core.";

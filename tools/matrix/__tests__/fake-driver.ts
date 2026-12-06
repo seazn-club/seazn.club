@@ -504,7 +504,8 @@ export class FakeLeagueDriver implements OrganiserDriver {
     if (f.status !== "in_play" || f.home_entrant_id === null || f.away_entrant_id === null) return false;
     const m = sportModule(this.sport);
     const folded = foldStream(m, this.foldCfgOf(f), f.home_entrant_id, f.away_entrant_id, this.tableEvents(f));
-    return deciderPending(m as never, { state: folded.state as never, settlement: null });
+    // Engine 12.0.0: the fold's own Time rides with its state (`foldStream`'s `timeCall`), as withdrawal.ts reads the stored fold's.
+    return deciderPending(m as never, { state: folded.state as never, settlement: null, timeCall: folded.timeCall });
   }
   /** The fixture's ledger holds an abandon nothing voided (withdrawal.ts activeAbandons). */
   abandonActive(f: FakeFixture): boolean { return activeAbandonIds(this.tableEvents(f)).length > 0; }

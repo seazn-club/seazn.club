@@ -118,6 +118,9 @@ export const CORE_RIBBON_KEY: Readonly<Record<string, MessageKey>> = {
   "core.resume": "pad.ribbon.core.resume",
   // W2a (X-ST-1). Like core.forfeit's line, no name: this path takes no params.
   "core.settle": "pad.ribbon.core.settle",
+  // Engine 12.0.0 (X-AM-11; RB7-T2). Like core.settle's line, no score: this path takes no params, and the payload is empty (the kernel
+  // derives the score from the state); the board beside it shows the score Time was called at.
+  "core.time_called": "pad.ribbon.core.time_called",
   "core.lineup.substitution": "pad.ribbon.core.lineup.substitution",
   "core.lineup.replacement": "pad.ribbon.core.lineup.replacement",
   "core.lineup.position": "pad.ribbon.core.lineup.position",

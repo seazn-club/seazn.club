@@ -320,7 +320,9 @@
 // the new id in the same commit that retires the target from
 // `pendingEnvelopes` — see `runDrain`'s ack branch.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EngineError, summaryOf, type EventEnvelope, type LevelWithdrawal, type LineupPair } from "@seazn/engine/core";
+import { EngineError, summaryOf, type EventEnvelope, type FoldedOutcomeFacts, type LineupPair } from "@seazn/engine/core";
+// Relative, not `@/`: tools/bench imports this module outside the app's alias (scorer-driver.test.ts).
+import { foldedFactsOf } from "../../../lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
@@ -491,6 +493,9 @@ export interface UsePadPipelineResult {
   /** The module's own fold over every known event (confirmed + still-queued
    *  local ones), reconciled against the server's fold on every ack. */
   state: unknown;
+  /** W7a (engine 12.0.0): `state`'s fold with the kernel facts it keeps beside it (`foldedFactsOf`): an active Time, a withdrawal's
+   *  award. A server override carries none (a bare state). */
+  facts: FoldedOutcomeFacts<unknown>;
   /** `module.summary(state)` — display-ready, recomputed alongside `state`. */
   summary: unknown;
   /** How many events are still queued (not yet acked/dropped). */
@@ -1409,15 +1414,20 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // into render. `undefined` only until the very first fold ever succeeds
   // (or forever, if even THAT throws — see the `??` fallback below).
   const lastGoodStateRef = useRef<unknown>(undefined);
+  // W7a (engine 12.0.0, RB7-T2): the last good fold's kernel FACTS beside its state, so a degraded guess keeps an active Time (and a
+  // withdrawal's award) instead of reading a time-called match as live again.
+  const lastGoodFactsRef = useRef<FoldedOutcomeFacts<unknown> | undefined>(undefined);
 
-  // W2b PF-1: the fold's `levelWithdrawal` rides beside the state, for the headline only (`summary` below). A server
-  // override is a bare state (no kernel facts), and a degraded fold is the last good STATE — both read none.
-  const folded = useMemo((): { state: unknown; levelWithdrawal: LevelWithdrawal | null } => {
-    if (serverOverride !== undefined) return { state: serverOverride, levelWithdrawal: null };
+  // W2b PF-1, W7a (engine 12.0.0): the fold's kernel facts ride beside the state (`foldedFactsOf`: the withdrawal's award, an active
+  // Time), for the headline (`summary` below). A server override is a bare state: the server sends no kernel fact beside it, so it reads
+  // none. A degraded fold is the last good fold's facts (`lastGoodFactsRef`).
+  const folded = useMemo((): FoldedOutcomeFacts<unknown> => {
+    if (serverOverride !== undefined) return foldedFactsOf({ state: serverOverride, settlement: null, timeCall: null });
     const events = [...ledgerEvents, ...pendingEnvelopes.values()];
     try {
       const facts = foldClientFacts(sportModule, cfg, lineups, events);
       lastGoodStateRef.current = facts.state;
+      lastGoodFactsRef.current = facts;
       return facts;
     } catch (err) {
       // A violating OPTIMISTIC guess — e.g. this hook's own local knowledge
@@ -1441,17 +1451,21 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // equal-content object every render forever and never converge.
       const code = err instanceof EngineError ? err.code : "UNKNOWN";
       const message = err instanceof Error ? err.message : "optimistic fold failed";
-      if (lastRejection === null || lastRejection.code !== code || lastRejection.message !== message) {
-        setLastRejection({ code, message });
+      // W7a (RB7-R4): the reason the engine named picks the copy (`refusalText` -> `engineErrorLabel`): ALREADY_DECIDED
+      // `time_called_final` is the pad's own fold refusing a tap after a Time, before any request is sent.
+      const reasonOf = err instanceof EngineError ? (err.data as { reason?: unknown } | undefined)?.reason : undefined;
+      const reason = typeof reasonOf === "string" ? reasonOf : undefined;
+      if (lastRejection === null || lastRejection.code !== code || lastRejection.message !== message || lastRejection.reason !== reason) {
+        setLastRejection({ code, message, ...(reason === undefined ? {} : { reason }) });
       }
-      return { state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), levelWithdrawal: null };
+      return lastGoodFactsRef.current ?? foldedFactsOf({ state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), settlement: null, timeCall: null });
     }
   }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, lastRejection]);
   const foldedState = folded.state;
 
   // `summaryOf`, never `module.summary`: on PF-1's path the headline shows the withdrawal's award (X-WO-1).
   const summary = useMemo(
-    () => summaryOf(sportModule, { state: folded.state, settlement: null, levelWithdrawal: folded.levelWithdrawal }),
+    () => summaryOf(sportModule, folded),
     [sportModule, folded],
   );
 
@@ -2554,6 +2568,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
 
   return {
     state: foldedState,
+    facts: folded,
     summary,
     queueDepth,
     offline,

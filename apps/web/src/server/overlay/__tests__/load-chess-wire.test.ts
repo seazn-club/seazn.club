@@ -58,7 +58,7 @@ async function engineHeadline(r: Rig): Promise<string> {
   const inputs = await sql.begin((tx) => loadFoldInputs(tx, r.fixtureId));
   if (inputs === null) throw new Error("premise: the fixture folds");
   const state = foldMatch(inputs.module, inputs.cfg, inputs.lineups, inputs.envelopes);
-  return summaryOf(inputs.module, { state: state as never, settlement: null, levelWithdrawal: null }).headline;
+  return summaryOf(inputs.module, { state: state as never, settlement: null, levelWithdrawal: null, timeCall: null }).headline;
 }
 
 describe.skipIf(!HAS_DB)("`chess` through the real loader", () => {

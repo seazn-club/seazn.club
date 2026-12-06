@@ -8,7 +8,7 @@
 // read off the SAME rig — never a table typed into a test.
 //
 // Entrants are the testkit's pair `H` / `A` (`defaultLineupPair`), each with its lineup persons `H-p1..`, `A-p1..`.
-import { foldMatch, foldMatchWithStoppage, summaryOf, type LineupPair, type ScoreSummary } from "@seazn/engine/core";
+import { foldMatchWithStoppage, summaryOf, type LineupPair, type ScoreSummary } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { defaultLineupPair, makeEnvelope, SIM_CONFIGS } from "@seazn/engine/testkit";
@@ -82,7 +82,8 @@ export function newLedger(key: string, opts: { variant?: string; cfg?: unknown }
     voidOf: (target) => add("core.void", { event_id: target.id }, { voids: target.id }),
     inputs: () => ({ sportKey: key, module: sportModule, cfg, lineups, envelopes: [...events], stageKind: null }),
     fold: () => foldFrom("fx-ledger", rig.inputs()),
-    summary: () => summaryOf(sportModule, { state: foldMatch(sportModule as never, cfg as never, lineups, events) as never, settlement: null, levelWithdrawal: null }),
+    // Engine 12.0.0: the summary over the WHOLE fold (its kernel facts, an active Time included), never a hand-built facts object.
+    summary: () => summaryOf(sportModule, foldMatchWithStoppage(sportModule as never, cfg as never, lineups, events)),
   };
   return rig;
 }

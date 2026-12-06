@@ -37,8 +37,10 @@ import {
   type ScoreSummary,
   type Settlement,
   type SquadState,
+  type TimeCall,
 } from "@seazn/engine/core";
 import { admittedLevelWithdrawal } from "@/lib/level-withdrawal";
+import { foldedFactsOf, kernelFactsOf, timeCallOf } from "@/lib/folded-facts";
 import { breakSizeOf, type AnySportModule } from "@seazn/engine/sport";
 import type { BreakOpened } from "@/lib/sponsor-plan";
 import { foldMatch } from "@seazn/engine/core";
@@ -497,17 +499,19 @@ function probePointState(args: {
   squads: SquadState;
   sides: readonly [string, string];
   after: EventEnvelope;
+  /** W7a (engine 12.0.0): the replay's active Time. A time-called match is decided, so it is at no point state either. */
+  timeCall: TimeCall | null;
 }): PointState | undefined {
-  const { sportKey, module, state, squads, sides, after } = args;
+  const { sportKey, module, state, squads, sides, after, timeCall } = args;
   const make = PROBE_POINT[sportKey];
   if (!make) return undefined;
   // A decided match is at no point state: the slab must not announce a match
-  // point after the handshake.
-  if (module.outcome(state) !== null) return undefined;
+  // point after the handshake (W7a: nor after a Time, which the module never sees).
+  if (timeCall !== null || module.outcome(state) !== null) return undefined;
 
   // `summaryOf` like every summary reader: no outcome above means no level result for a withdrawal to be admitted
   // over (PF-1), and a probe is a module-level hypothetical the kernel never folded — both carry no withdrawal.
-  const now = summaryOf(module, { state, settlement: null, levelWithdrawal: null });
+  const now = summaryOf(module, foldedFactsOf({ state, settlement: null, levelWithdrawal: null, timeCall }));
   const closedNow = closedCount(now, sportKey);
   const serving = servingSide(now);
   const gamesNow = gamesOf(now);
@@ -537,7 +541,7 @@ function probePointState(args: {
       // game-award state, an expedite rule). Not a failure — just no answer.
       continue;
     }
-    const then = summaryOf(module, { state: next as never, settlement: null, levelWithdrawal: null });
+    const then = summaryOf(module, foldedFactsOf({ state: next as never, settlement: null, levelWithdrawal: null, timeCall }));
     let kind: PointState["kind"] | undefined;
     if (module.outcome(next as never)?.kind === "win") kind = "match";
     else if (closedCount(then, sportKey) > closedNow) kind = "set";
@@ -697,13 +701,16 @@ export function replayDerived(args: {
     let settlement: Settlement | null = null;
     let expunged = false;
     let levelWithdrawal: LevelWithdrawal | null = null;
-    const summarise = (): ScoreSummary => summaryOf(module, { state: state as never, settlement: null, levelWithdrawal });
+    // W7a (engine 12.0.0, RB7-T2): an active Time, tracked the way the fold tracks it (`timeCallOf`, the score played when it was
+    // called). It decides the match: the summary after it reads that score, and the `core.finalize` after it is the kernel's.
+    let timeCall: TimeCall | null = null;
+    const summarise = (): ScoreSummary => summaryOf(module, foldedFactsOf({ state: state as never, settlement: null, levelWithdrawal, timeCall }));
     let previous: ScoreSummary = summarise();
     // Groups 1-2 G2 (R18, review I-1): the deciding event is the one after which the FOLD's outcome (`outcomeOf` — a settle
     // and a withdrawal included, never the bare module outcome) first became non-null in the void-resolved replay. A Correct
     // of it answers the ROOT's seq (R56). Asked after every event, so a decision the module later withdraws is none.
     const noteDecision = (event: EventEnvelope): void => {
-      if (outcomeOf(module, { state: state as never, settlement, expunged, levelWithdrawal }) !== null) {
+      if (outcomeOf(module, foldedFactsOf({ state: state as never, settlement, expunged, levelWithdrawal, timeCall })) !== null) {
         if (decidedSeq === null) {
           decidedSeq = rootOf(event.seq);
           decidedType = event.type;
@@ -721,8 +728,14 @@ export function replayDerived(args: {
       // engine's own predicate (W2a I-1), never a list restated here: suspend,
       // resume, settle, the lineup family, and a settled fixture's finalize.
       // Of those only a lineup change moves anything this replay reads.
-      if (kernelOwnsEvent(module, event, { state, settled: settlement !== null })) {
+      if (kernelOwnsEvent(module, event, kernelFactsOf({ state, settled: settlement !== null, timeCall }))) {
         if (event.type === "core.settle") settlement = settlementOf(event, lineups);
+        // W7a: the Time's score is the module's state BEFORE it (the module never sees the event).
+        if (event.type === "core.time_called") {
+          timeCall = timeCallOf(module, event, state, lineups);
+          previous = summarise();
+          prevPoint = undefined;
+        }
         if (isLineupEventType(event.type)) {
           // Judged the way the fold judges it (W2e T32 fix round 2): on the module's own squads, a replay refusal there
           // falling back to these. One authority (`reduceLineupEventFor`), never the reducer restated on these squads.
@@ -742,7 +755,7 @@ export function replayDerived(args: {
         }
         // The kernel's own decisions are the fold's outcome too (review I-1): a settle decides an abandoned match, and a
         // decided match is not between halves.
-        if (event.type === "core.settle" || admitted !== null) {
+        if (event.type === "core.settle" || event.type === "core.time_called" || admitted !== null) {
           noteDecision(event);
           if (group1 && decidedSeq !== null) intermission = null;
         }
@@ -810,7 +823,7 @@ export function replayDerived(args: {
 
       const point =
         i >= probeFrom
-          ? probePointState({ sportKey, module, state, squads, sides, after: event })
+          ? probePointState({ sportKey, module, state, squads, sides, after: event, timeCall })
           : undefined;
 
       if (inWindow.has(event.seq)) {

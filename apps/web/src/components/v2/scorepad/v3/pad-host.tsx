@@ -38,7 +38,8 @@
 // header). The React shell is covered by e2e in a later task; this file's
 // own suite proves every DECISION, not the DOM.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EventEnvelope, LineupPair, PendingEndingSanction, SanctionEndingDecl, SquadState } from "@seazn/engine/core";
+import type { EventEnvelope, FoldedOutcomeFacts, LineupPair, PendingEndingSanction, SanctionEndingDecl, SquadState } from "@seazn/engine/core";
+import { foldedFactsOf } from "@/lib/folded-facts";
 import {
   CORE_EVENT_SCHEMAS,
   initSquads,
@@ -1871,8 +1872,8 @@ export interface EndingPromptInput {
   readonly screenScan?: boolean;
   /** The ledger the viewer sees: the server's rows plus this pad's queued writes. */
   readonly rows: readonly ActivityEvent[];
-  /** The fold of those rows (`pipeline.state`). */
-  readonly state: unknown;
+  /** The fold of those rows with its kernel facts (`pipeline.facts`; W7a: its active Time, so a time-called match is decided). */
+  readonly facts: FoldedOutcomeFacts<unknown>;
   readonly canOrganise: boolean;
   readonly ownEventIds: ReadonlySet<string>;
   readonly deviceLinkId: string | null;
@@ -1884,9 +1885,8 @@ export interface EndingPromptInput {
  * (`pendingEndingSanction` over `matchEndFacts`): the same reading the write path refuses scoring on, so the pad is open on
  * the prompt exactly when the server would refuse a tap with `ENDING_SANCTION_PENDING`.
  *
- * `settlement` is read as null, as `summaryOf` does on this surface. A settle is a ledger event (`core.settle`) and the
- * engine's fold derives a `settlement` from it, but the pad pipeline keeps only the fold's `state` and `levelWithdrawal`
- * and does not expose it. A match whose ONLY decision is a settle therefore still reads as pending here; the server's own
+ * `settlement` is read as null, as before engine 12.0.0 (the pipeline's facts now carry it, but this reading is unchanged by the
+ * bump): a match whose ONLY decision is a settle therefore still reads as pending here; the server's own
  * reading counts the settle as the decision, so it takes the next write, and the organiser resolves the prompt from the
  * console.
  *
@@ -1899,7 +1899,8 @@ export function endingPromptOf(input: EndingPromptInput): EndingPromptModel | nu
   // A sport that declares no ending never has one: not an assumption, the declaration's own absence.
   const decl = module.sanctionEnding;
   if (decl === undefined) return null;
-  const facts = matchEndFacts(module, { state: input.state as never, settlement: null }, rows);
+  // W7a (engine 12.0.0): the fold's `timeCall` rides through, so a time-called match is decided and owes no ending.
+  const facts = matchEndFacts(module, foldedFactsOf({ ...input.facts, state: input.facts.state as never, settlement: null }), rows);
   const pending = pendingEndingSanction(module, rows, facts);
   if (pending === null) return null;
   // Two assumptions the engine's reading hands us, each a GUARD (W2e T30 fix round 1, M-2 and M-3): a pending ending is
@@ -2586,7 +2587,7 @@ export function PadHostV3(props: PadHostV3Props) {
       endingPromptOf({
         module: props.module,
         rows: activityEvents,
-        state: pipeline.state,
+        facts: pipeline.facts,
         canOrganise: props.canOrganise,
         screenScan: props.screenScan === true,
         ownEventIds: voidableIds,
@@ -2596,7 +2597,7 @@ export function PadHostV3(props: PadHostV3Props) {
     [
       props.module,
       activityEvents,
-      pipeline.state,
+      pipeline.facts,
       props.canOrganise,
       props.screenScan,
       voidableIds,

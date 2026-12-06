@@ -53,6 +53,7 @@ import "server-only";
 import type postgres from "postgres";
 import { unstable_cache } from "next/cache";
 import { isLevelOutcome, summaryOf, type LevelWithdrawal } from "@seazn/engine/core";
+import { foldedFactsOf, storedTimeCall } from "@/lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { CricketScorecard } from "@seazn/engine/sports/cricket";
 import type { Dict, Locale } from "@/lib/i18n-constants";
@@ -183,13 +184,16 @@ export function scoreLineFor(
   stored: { summary: MatchRow["summary"]; state: unknown; outcome?: unknown },
   myEntrantId: string,
   homeEntrantId: string | null,
-  module: Pick<AnySportModule, "summary" | "outcome">,
+  module: Pick<AnySportModule, "summary" | "outcome" | "americano" | "key">,
 ): string | null {
   const headline = typeof stored.summary?.headline === "string" ? stored.summary.headline : null;
   if (myEntrantId === homeEntrantId) return headline;
   if (stored.state === null || stored.state === undefined) return null;
   const exchanged = sidesExchanged(stored.state);
-  return (summaryOf(module, { state: exchanged as never, settlement: null, levelWithdrawal: storedLevelWithdrawal(module, exchanged, stored.outcome) }) as {
+  // W7a (engine 12.0.0, RB7-T2): a time-called match's away line overlays the same Time the home headline does - from the
+  // exchanged state, whose home side is this person's (an unseated home side never played, so it holds no Time).
+  const timeCall = homeEntrantId === null ? null : storedTimeCall(module, exchanged, stored.outcome, { home: myEntrantId, away: homeEntrantId });
+  return (summaryOf(module, foldedFactsOf({ state: exchanged as never, settlement: null, levelWithdrawal: storedLevelWithdrawal(module, exchanged, stored.outcome), timeCall })) as {
     headline: string;
   }).headline;
 }

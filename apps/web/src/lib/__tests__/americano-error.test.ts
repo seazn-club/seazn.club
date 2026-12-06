@@ -43,6 +43,11 @@ const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   CHESS_INDIVIDUAL_ONLY: { code: "CHESS_INDIVIDUAL_ONLY", extra: {}, key: "divset.err.chessIndividualOnly" },
   AMERICANO_TEAM_ENTRANT: { code: "AMERICANO_TEAM_ENTRANT", extra: { entrant_ids: ["e"] }, key: "americano.err.AMERICANO_TEAM_ENTRANT" },
   MERGE_SEATED_TOGETHER: { code: "MERGE_SEATED_TOGETHER", extra: { stage_id: "s", round: 2 }, key: "americano.err.MERGE_SEATED_TOGETHER.named", vars: { round: 2 } },
+  // App PR B Task 2 (engine 12.0.0): the draw's own refusals (lib/americano-engine-refusal.ts) and a Time not offered (lib/time-called-policy.ts).
+  AMERICANO_FIELD_CAP: { code: "AMERICANO_FIELD_CAP", extra: { players: 33, max: 32 }, key: "americano.err.AMERICANO_FIELD_CAP", vars: { max: 32 } },
+  AMERICANO_NEEDS_COURT: { code: "AMERICANO_NEEDS_COURT", extra: {}, key: "americano.err.AMERICANO_NEEDS_COURT" },
+  AMERICANO_ROUNDS_INVALID: { code: "AMERICANO_ROUNDS_INVALID", extra: {}, key: "americano.err.AMERICANO_ROUNDS_INVALID" },
+  TIME_CALLED_NOT_OFFERED: { code: "TIME_CALLED_NOT_OFFERED", extra: { fixtureId: "f", reason: "game_out" }, key: "americano.err.TIME_CALLED_NOT_OFFERED.game_out" },
 };
 
 /** The other shapes each sentence takes: the STAGE_NOT_READY reasons, the facts the copy branches on, and a payload with nothing to name. */
@@ -61,6 +66,8 @@ const SHAPES: readonly Case[] = [
   { code: "AMERICANO_ADHOC_REFUSED", extra: { mode: "americano" }, key: "americano.err.AMERICANO_ADHOC_REFUSED.americano" },
   { code: "MERGE_SEATED_TOGETHER", extra: {}, key: "americano.err.MERGE_SEATED_TOGETHER.unnamed" },
   { code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", extra: { takes: "pairs" }, key: "divset.err.pairFormatNeedsIndividuals.pairs" },
+  // App PR B Task 2: a Time refused with a reason the reader does not know names nothing it cannot say.
+  { code: "TIME_CALLED_NOT_OFFERED", extra: { fixtureId: "f", reason: "a_future_reason" }, key: "americano.err.TIME_CALLED_NOT_OFFERED.unnamed" },
 ];
 
 /** A refusal as the client holds it (`ApiV1Error`'s shape: an Error carrying `code` and `extra`). */
@@ -85,9 +92,9 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
         checked++;
       }
     }
-    // 16 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING) + 12 shapes, × 4 locales.
+    // 20 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED) + 13 shapes, × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(112);
+    expect(checked).toBe(132);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {

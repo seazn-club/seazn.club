@@ -339,6 +339,12 @@ async function v1Inner<T>(
         const reason = (err.data as { reason?: unknown } | undefined)?.reason;
         if (isSettleRefusalReason(reason)) extra = { reason };
       }
+      // App PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T3, R4): anything after a Time is ALREADY_DECIDED `time_called_final` - its own
+      // sentence (lib/scoring-vocab.ts ENGINE_ERROR_REASON_KEY). The scoring funnel translates it (TIME_CALLED_NOT_OFFERED); any other
+      // door that folds a ledger still names the reason, so no surface reads "already decided, void the last entry" for a Time.
+      if (err.code === "ALREADY_DECIDED" && (err.data as { reason?: unknown } | undefined)?.reason === "time_called_final") {
+        extra = { reason: "time_called_final" };
+      }
       // W2b D11 (PF-9): STAGE_SEAT_DEPARTED names the departed entrant and the match to record — her display name
       // and the board's own ref, never an id in the copy (lib/scoring-vocab.ts renders it in the reader's language).
       if (err.code === "STAGE_SEAT_DEPARTED") {

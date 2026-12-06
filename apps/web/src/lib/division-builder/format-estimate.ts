@@ -100,11 +100,15 @@ function stageEstimate(d: StageDraft, k: number): StageEstimate {
       return { ...base, matches: Math.floor(k / 2) * rounds, rounds, minGames: rounds - (k % 2) };
     }
     case "americano": {
-      // Four players to a court; the engine's own fallbacks when the stage carries neither knob.
+      // Four players to a court; the engine's own fallbacks when the stage carries neither knob. Engine 12.0.0 (RB7-B1, B2; X-AM-5): each
+      // round seats 4·min(courts, ⌊k/4⌋) players and sits the rest by the lowest rotation, so no player is ever more than one round behind
+      // another: the fewest games anyone plays is ⌊seats ÷ k⌋ exactly (before 12.0.0 one pivot never sat and this was only a bound).
+      // Below four players Generate draws nothing (RB7-E1: refused by name), so the stage holds no match and no round.
+      if (k < 4) return { ...base, matches: 0, rounds: 0, minGames: 0 };
       const courts = numberOr(cfg.courtCount, Math.max(1, Math.floor(k / 4)));
       const rounds = numberOr(cfg.rounds, Math.max(3, k - 1));
       const perRound = Math.min(courts, Math.floor(k / 4));
-      return { ...base, matches: rounds * perRound, rounds, minGames: k > 0 ? Math.floor((rounds * perRound * 4) / k) : 0 };
+      return { ...base, matches: rounds * perRound, rounds, minGames: Math.floor((rounds * perRound * 4) / k) };
     }
     default:
       // ladder (open challenges) and any kind this estimate does not model: no fixed draw.

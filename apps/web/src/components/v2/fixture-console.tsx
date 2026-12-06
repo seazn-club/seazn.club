@@ -90,7 +90,7 @@ import { JointWinnersDeclared, JointWinnersOffer } from "@/components/v2/joint-w
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { jointWinnersOffered } from "@/lib/joint-winners";
 import { HeldNote, NeedsDecisionBlock, finalizeVisible, heldCause, inTableStage, needsDecision, type SettleResult } from "@/components/v2/needs-decision";
-import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorded, type ForfeitDialogModel, type ForfeitResult } from "@/components/v2/forfeit-dialog";
+import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorded, forfeitTimeCalled, type ForfeitDialogModel, type ForfeitResult } from "@/components/v2/forfeit-dialog";
 import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
@@ -1117,16 +1117,18 @@ export function FixtureConsole({
   // full ledger this console holds (`listEvents` since 0, re-read on every resync beside the state), for this
   // fixture's module (ruling 118: chess's Start is play). No module, no dialog (below), so nothing to read.
   const playRecorded = useMemo(() => (sportModule === null ? false : forfeitPlayRecorded(events, sportModule)), [events, sportModule]);
+  // Engine 12.0.0 (X-AM-11): Time is final - with one active, the guard admits no forfeit (`forfeitTimeCalled`, the same ledger).
+  const timeCalled = useMemo(() => forfeitTimeCalled(events), [events]);
   const forfeitModel = useMemo((): ForfeitDialogModel | null => {
     if (sportModule === null || home === null || away === null) return null;
     try {
       const state = forfeitBaseState(sportModule, forfeitCfg, live.state, lineupPairFrom(home, away));
-      return forfeitDialogModel(sportModule, forfeitCfg, state, { noNextMatch, playRecorded, ...(forfeitAward === undefined ? {} : { forfeitAward }) });
+      return forfeitDialogModel(sportModule, forfeitCfg, state, { noNextMatch, playRecorded, timeCalled, ...(forfeitAward === undefined ? {} : { forfeitAward }) });
     } catch {
       // A state the module cannot read here is not a dialog to guess at; the console stays up without the Forfeit.
       return null;
     }
-  }, [sportModule, forfeitCfg, live.state, home, away, noNextMatch, playRecorded, forfeitAward]);
+  }, [sportModule, forfeitCfg, live.state, home, away, noNextMatch, playRecorded, timeCalled, forfeitAward]);
   // The match-actions band's two halves, each decided ONCE and read both by the band's own gate and by the control it
   // renders (two gates for one fact would each cover for the other, and neither would be tested).
   //  - Finding 27: a held fixture's Finalize is refused (LEVEL_RESULT_IN_BRACKET), so it is not offered.

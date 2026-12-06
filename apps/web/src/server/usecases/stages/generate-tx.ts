@@ -46,6 +46,7 @@ import {
 import { appendFixturesGenerated, divisionHasStarted, recordFixturesCleared } from "./helpers";
 import {
   americanoGen,
+  americanoDrawSeed,
   BRACKET_WALKOVER_KINDS,
   drawDeadSeatsOfGen,
   EMPTY_ID_SET,
@@ -527,6 +528,8 @@ export async function generateStageFixturesTx(
   let gen: GenFixture[];
   // FX-G21 (RB5-G3): the byes the engine's schedule names, kept beside the lines it drew them for (written below).
   let roundByes: RoundBye[] | null = null;
+  // App PR B Task 2 (RB7-A8): an americano/mexicano pass's draw seed, recorded on its ledger row.
+  let americanoSeed: number | null = null;
   if (stage.kind === "swiss") {
     const swiss = await swissGen(tx, stageId, stage.division_id, stage.config, entrants, existing, opts.pairing);
     gen = swiss.gen;
@@ -557,7 +560,9 @@ export async function generateStageFixturesTx(
         : undefined;
   } else if (stage.kind === "americano") {
     // W7a Task 10: the mexicano door's option rides through to the generator, which reads the round under the `division:` lock taken above.
-    gen = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants, opts.requireNextRound ? { requireNextRound: true } : {});
+    // App PR B Task 2 (RB7-A8): the stage's draw seed, recorded on this pass's `fixtures_generated` row below.
+    americanoSeed = await americanoDrawSeed(tx, stageId);
+    gen = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants, americanoSeed, opts.requireNextRound ? { requireNextRound: true } : {});
   } else if (stage.kind === "ladder") {
     gen = []; // Jul3/08 §6: ladder fixtures come from challenges, on demand
   } else if (stage.kind === "league" || stage.kind === "group") {
@@ -955,6 +960,7 @@ export async function generateStageFixturesTx(
       fixture_ids: createdIds,
       ...(swissAudit ?? {}),
       ...(knockoutDrawSeed !== null ? { draw_seed: knockoutDrawSeed } : {}),
+      ...(americanoSeed !== null ? { draw_seed: americanoSeed } : {}),
     });
   }
   const [division] = await tx<{ competition_id: string }[]>`

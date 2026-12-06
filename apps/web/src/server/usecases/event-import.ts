@@ -15,7 +15,8 @@ import { randomUUID } from "node:crypto";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
 import { requireFeature } from "@/lib/entitlements";
-import { EngineError, foldMatchWithStoppage, outcomeOf, type EventEnvelope, type Settlement } from "@seazn/engine/core";
+import { EngineError, foldMatchWithStoppage, outcomeOf, type EventEnvelope, type FoldedOutcomeFacts } from "@seazn/engine/core";
+import { foldedFactsOf } from "@/lib/folded-facts";
 import { resolveModule, resolveFixtureCfg } from "@/server/engine-db";
 import { loadLineupPair } from "@/server/engine-db/lineups";
 import { appendEventInTx, type AppendResult, type FirstResult } from "@/server/engine-db/append-event";
@@ -297,7 +298,7 @@ async function runStream(
     recordedBy: auth.userId,
   }));
 
-  let folded: { readonly state: unknown; readonly settlement: Settlement | null };
+  let folded: FoldedOutcomeFacts<unknown>;
   try {
     folded = await withTenant(auth.orgId, async (tx) => {
       const lineups = await loadLineupPair(
@@ -308,7 +309,8 @@ async function runStream(
       );
       // W2c Task 16b: this dry run reads only whether the stream folds and whether it decides (`outcomeOf`) - neither depends
       // on the stage rule's walkover award (a score), so it is the one fold of a ledger that does not offer it.
-      return foldMatchWithStoppage(sportModule, cfg, lineups, envelopes, { strictFromSeq: 1 });
+      // W7a (engine 12.0.0): the fold's facts (`foldedFactsOf`), its Time included: a time-called stream is decided.
+      return foldedFactsOf(foldMatchWithStoppage(sportModule, cfg, lineups, envelopes, { strictFromSeq: 1 }));
     });
   } catch (err) {
     if (err instanceof EngineError) {

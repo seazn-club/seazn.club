@@ -5072,11 +5072,11 @@ describe("W2e T30 — the sanction-and-ending pair over the real pipeline", () =
     const start = makeEnvelope(1, { type: "core.start", payload: {} } as never);
     const decl = mod.sanctionEnding!;
     const plan = endingPlanOf(mod, decl.eventType, { by: lineups.home.entrantId, level: decl.endLevels[0] })!;
-    const promptOf = (pad: { events: readonly EventEnvelope[]; state: unknown }) =>
+    const promptOf = (pad: { events: readonly EventEnvelope[]; facts: UsePadPipelineResult["facts"] }) =>
       endingPromptOf({
         module: mod,
         rows: pad.events.map((e) => ({ id: e.id, seq: e.seq, type: e.type, payload: e.payload, voids: e.voids ?? null })),
-        state: pad.state,
+        facts: pad.facts,
         canOrganise: true,
         ownEventIds: new Set(),
         deviceLinkId: null,

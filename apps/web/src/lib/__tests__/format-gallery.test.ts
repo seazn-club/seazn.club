@@ -202,9 +202,12 @@ const LOCALES = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as Record<string, Rec
 describe("format copy does not promise what the engine does not do", () => {
   it("americano: the rotation does NOT pair everyone with everyone, so no locale says it does", () => {
     let checked = 0;
-    for (const players of [8, 12, 16]) {
+    // Engine 12.0.0 (X-AM-1): at a whist size (4, 5, 8, 9, 12, ...) n-1 rounds DO partner every pair once, so "everyone partners
+    // everyone" is true there and false elsewhere - copy that says it of every field is still false. The premise is read at three
+    // fields OUTSIDE the whist sizes (X-AM-2: the fewest repeats, n-1 rounds seating too few partnerships to cover every pair).
+    for (const players of [6, 10, 14]) {
       const ids = Array.from({ length: players }, (_, i) => `P${i + 1}`);
-      const rounds = generateAmericano(ids, { mode: "americano", rounds: players - 1, courtCount: players / 4 });
+      const rounds = generateAmericano(ids, { rounds: players - 1, courtCount: Math.floor(players / 4), drawSeed: 1 });
       const partners = new Set<string>();
       for (const r of rounds) for (const m of r.matches) for (const t of [m.team1, m.team2]) partners.add([...t].sort().join("-"));
       expect(partners.size, `${players} players: the premise (not every pair partners)`).toBeLessThan((players * (players - 1)) / 2);

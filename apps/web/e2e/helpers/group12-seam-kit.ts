@@ -16,7 +16,7 @@
 //      naming `replaces_event_id`).
 import { readFileSync } from "node:fs";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
-import { foldMatch, summaryOf, type EventEnvelope, type LineupPair, type ScoreSummary } from "@seazn/engine/core";
+import { foldMatchWithStoppage, summaryOf, type EventEnvelope, type LineupPair, type ScoreSummary } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import { apiJson, fixturePath, withDb } from "../helpers";
 import { seedUndoOverlayFixture, sendEvent, type OverlayRig } from "../overlay-kit";
@@ -60,8 +60,8 @@ export async function foldSummary(fixtureId: string): Promise<ScoreSummary> {
     ...(r.voids_event_id ? { voids: r.voids_event_id } : {}),
     ...(r.replaces_event_id ? { replaces: r.replaces_event_id } : {}),
   })) as EventEnvelope[];
-  const state = foldMatch(sportModule as never, cfg as never, lineups, events);
-  return summaryOf(sportModule as never, { state: state as never, settlement: null, levelWithdrawal: null });
+  // Engine 12.0.0: the summary over the WHOLE fold (its kernel facts, an active Time included).
+  return summaryOf(sportModule as never, foldMatchWithStoppage(sportModule as never, cfg as never, lineups, events));
 }
 
 /** Kicks per side before sudden death, as the ENGINE's cfg rule says it for this fixture (the snapshot the fixture was scored under), never

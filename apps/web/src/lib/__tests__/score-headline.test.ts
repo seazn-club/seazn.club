@@ -9,7 +9,7 @@
 // they are the headline exactly, no run carries a group separator, a group that fits is never split, and a longer one
 // splits only at its " — " side dash.
 import { describe, expect, it } from "vitest";
-import { foldMatch, summaryOf, type LineupPair } from "@seazn/engine/core";
+import { foldMatchWithStoppage, summaryOf, type LineupPair } from "@seazn/engine/core";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { builtinModules } from "@seazn/engine/sports";
 import { PREFERRED_VARIANT } from "@/lib/preferred-variant";
@@ -23,8 +23,8 @@ function headlineOf(sport: string, events: { type: string; payload: Record<strin
   expect(mod, `premise: ${sport} is a built-in module`).toBeDefined();
   const variants = mod.variants as Record<string, unknown>;
   const cfg = mod.configSchema.parse(variants[PREFERRED_VARIANT[sport] ?? Object.keys(variants)[0]!] ?? {});
-  const state = foldMatch(mod as never, cfg as never, LINEUPS, events.map((e, seq) => makeEnvelope(seq, e as never)));
-  return summaryOf(mod as never, { state, settlement: null } as never).headline;
+  // Engine 12.0.0: the summary over the WHOLE fold (its kernel facts, an active Time included), never a hand-built facts object.
+  return summaryOf(mod as never, foldMatchWithStoppage(mod as never, cfg as never, LINEUPS, events.map((e, seq) => makeEnvelope(seq, e as never)))).headline;
 }
 
 /** Put the runs back the way the page draws them: runs joined by a space, groups by " · ". */

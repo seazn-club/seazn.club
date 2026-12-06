@@ -59,7 +59,7 @@ export const stateThrough = (rig: LedgerRig, seq: number): CarromState =>
 
 /** The engine's own `summary()` after the void-resolved ledger through `seq`: what the wire's `summary` carries (entrant ids). */
 export const summaryThrough = (rig: LedgerRig, seq: number) =>
-  summaryOf(rig.module, { state: stateThrough(rig, seq) as never, settlement: null, levelWithdrawal: null });
+  summaryOf(rig.module, { state: stateThrough(rig, seq) as never, settlement: null, levelWithdrawal: null, timeCall: null });
 
 export interface DetailGame {
   score: { home: number; away: number };

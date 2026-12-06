@@ -16,6 +16,8 @@
 import type { MessageKey } from "@/lib/messages";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import { AMERICANO_NO_COURTS, AMERICANO_TOO_FEW_PLAYERS, MEXICANO_NOT_DRAWN } from "@/lib/americano-door";
+import { TIME_CALLED_NOT_OFFERED_REASONS } from "@/lib/time-called-policy";
+import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
@@ -44,6 +46,12 @@ export const AMERICANO_ERROR_CODES = [
   // Task 9: a team entrant at Generate, and a merge of two persons seated in one round.
   "AMERICANO_TEAM_ENTRANT",
   "MERGE_SEATED_TOGETHER",
+  // App PR B Task 2 (engine 12.0.0; RB7-E14, R4): the draw's own refusals (`lib/americano-engine-refusal.ts`), and the Time a fixture
+  // does not offer (`lib/time-called-policy.ts`).
+  "AMERICANO_FIELD_CAP",
+  "AMERICANO_NEEDS_COURT",
+  "AMERICANO_ROUNDS_INVALID",
+  "TIME_CALLED_NOT_OFFERED",
 ] as const;
 export type AmericanoErrorCode = (typeof AMERICANO_ERROR_CODES)[number];
 
@@ -69,6 +77,18 @@ const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
   NO_SHOW_PERSON_NOT_SEATED: "americano.err.NO_SHOW_PERSON_NOT_SEATED",
   NO_SHOW_WITHDRAWAL_RUNNING: "americano.err.NO_SHOW_WITHDRAWAL_RUNNING",
   AMERICANO_TEAM_ENTRANT: "americano.err.AMERICANO_TEAM_ENTRANT",
+  AMERICANO_NEEDS_COURT: "americano.err.AMERICANO_NEEDS_COURT",
+  AMERICANO_ROUNDS_INVALID: "americano.err.AMERICANO_ROUNDS_INVALID",
+};
+
+/** TIME_CALLED_NOT_OFFERED's sentence per reason (`TIME_CALLED_NOT_OFFERED_REASONS`, exhaustive: a reason added there is a tsc red here). */
+const TIME_CALLED_KEY: Readonly<Record<(typeof TIME_CALLED_NOT_OFFERED_REASONS)[number], MessageKey>> = {
+  not_americano: "americano.err.TIME_CALLED_NOT_OFFERED.not_americano",
+  game_out: "americano.err.TIME_CALLED_NOT_OFFERED.game_out",
+  not_timed: "americano.err.TIME_CALLED_NOT_OFFERED.not_timed",
+  not_in_play: "americano.err.TIME_CALLED_NOT_OFFERED.not_in_play",
+  already_decided: "americano.err.TIME_CALLED_NOT_OFFERED.already_decided",
+  time_called: "americano.err.TIME_CALLED_NOT_OFFERED.time_called",
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -107,6 +127,15 @@ export function americanoErrorText(err: unknown, msg: Msg): string | null {
     }
     case "AMERICANO_ADHOC_REFUSED":
       return msg(extra.mode === "mexicano" ? "americano.err.AMERICANO_ADHOC_REFUSED.mexicano" : "americano.err.AMERICANO_ADHOC_REFUSED.americano");
+    case "AMERICANO_FIELD_CAP":
+      // The cap is the engine's (`AMERICANO_MAX_PLAYERS`); the wire's `max` is read first, so the sentence and the refusal agree.
+      return msg("americano.err.AMERICANO_FIELD_CAP", { max: isCount(extra.max) && extra.max > 0 ? extra.max : AMERICANO_MAX_PLAYERS });
+    case "TIME_CALLED_NOT_OFFERED": {
+      const reason = extra.reason;
+      return typeof reason === "string" && Object.hasOwn(TIME_CALLED_KEY, reason)
+        ? msg(TIME_CALLED_KEY[reason as keyof typeof TIME_CALLED_KEY])
+        : msg("americano.err.TIME_CALLED_NOT_OFFERED.unnamed");
+    }
     case "MERGE_SEATED_TOGETHER":
       return isCount(extra.round)
         ? msg("americano.err.MERGE_SEATED_TOGETHER.named", { round: extra.round })

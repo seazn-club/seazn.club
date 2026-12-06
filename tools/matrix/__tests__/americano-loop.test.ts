@@ -1045,10 +1045,10 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     await expect(ensureLineups(ctx, new Recorder(), setupOn("americano"), fx("s7"))).rejects.toThrow("scenario: fixture f1 seats x9, which is not a division entrant, on stage s7, which the setup never built");
   });
 
-  it("F1 on americano (T7-R1): the round size is the ENGINE's (americano.ts:50, min(floor(n/4), courtCount)) — never floor(n/2)", async () => {
-    // The rule, stated from the engine's own line (text-pinned) and computed
+  it("F1 on americano (T7-R1): the round size is the ENGINE's (americano.ts seededIndexSeatings, min(courtCount, floor(n/4))) — never floor(n/2)", async () => {
+    // The rule, stated from the engine's own line (text-pinned; engine 12.0.0's seated courts `cStar`) and computed
     // here — never read from f1-odd-field.ts.
-    expect(readFileSync(ENGINE_AMERICANO_JS, "utf8")).toContain("const playable = Math.min(Math.floor(order.length / 4), courtCount);");
+    expect(readFileSync(ENGINE_AMERICANO_JS, "utf8")).toContain("const cStar = Math.min(input.courtCount, Math.floor(n / 4));");
     for (const sport of ["generic", "badminton"]) {   // the scoring path differs (generic folds a score); the round size must not
       const driver = new FakeAmericanoDriver({ mode: "americano" });
       const { out, checks } = await runOn(driver, "F1", { row: "americano", sport });
@@ -1083,30 +1083,29 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect([size.verdict, size.reason]).toEqual(["abstain", "americano: the stage declares no courtCount, so the engine's round size hangs on the live player count (stages.ts:757-758)"]);
   });
 
-  it("F1 on mexicano (corrected player set): the round size holds, and exactly the 3 entrants round 1 sits out are the ones never seated in any of the 7 rounds — f1-everyone-drawn reds on exactly them (a product finding)", async () => {
-    // pairMexicanoRound sorts by points then person id and sits out the
-    // bottom (americano.ts quartets: byes = order.slice(playable * 4)); a
-    // person who sat out round 1 has 0 points and stays at the bottom. The
-    // oracle is the fake's own rows: the persons round 1 left out.
+  it("F1 on mexicano (corrected player set, engine 12.0.0): the round size holds and the sit-outs rotate - 7 players on one court for 7 rounds each sit out exactly 3 times, so everyone is drawn (RB7-B1, B6; ruling 326)", async () => {
+    // Engine 11's pairMexicanoRound sat the bottom of a points order every round, so whoever sat round 1 (0 points) sat every round and
+    // f1-everyone-drawn red on exactly them. Engine 12.0.0's drawMexicanoRound sits the fewest sit-outs (X-AM-5: the spread of sit-outs
+    // never widens past 1), so the rulebook's count is exact: 7 rounds x 3 sitters / 7 players = 3 each. Who sat is the fake's own rows.
+    const ROUNDS = 7;
+    let checked = 0;
     for (const sport of ["generic", "badminton"]) {   // with points (generic) and without (every other sport)
       const driver = new FakeAmericanoDriver({ mode: "mexicano", individualsOnly: true });
       const { out, checks } = await runOn(driver, "F1", { row: "mexicano", sport });
       const field = out.observed.stages[0]!.field;
+      expect(field.length, `${sport}: 7 players, one court of 4`).toBe(7);
       const inRound = (r: number) => new Set(driver.fixturesOfRound(r).flatMap((f) => [f.home_entrant_id!, f.away_entrant_id!]).flatMap((e) => driver.membersOf(e)));
-      const outOfRound1 = field.filter((e) => !inRound(1).has(driver.membersOf(e)[0]!));
-      expect(outOfRound1.length, `${sport}: 7 players, one court of 4`).toBe(3);
-      expect(driver.roundsGenerated(), `${sport}: all 7 rounds were played`).toEqual([1, 2, 3, 4, 5, 6, 7]);
-      const never = field.filter((e) => [1, 2, 3, 4, 5, 6, 7].every((r) => !inRound(r).has(driver.membersOf(e)[0]!)));
-      expect([...never].sort(), `${sport}: whoever sits out round 1 sits out every round`).toEqual([...outOfRound1].sort());
+      const rounds = Array.from({ length: ROUNDS }, (_, i) => i + 1);
+      expect(driver.roundsGenerated(), `${sport}: all 7 rounds were played`).toEqual(rounds);
+      const sat = field.map((e) => rounds.filter((r) => !inRound(r).has(driver.membersOf(e)[0]!)).length);
+      expect(sat, `${sport}: each sits out (7 x 3) / 7 = 3 times`).toEqual(field.map(() => (ROUNDS * (7 - 4)) / 7));
       expect(check(checks, "f1-round-size").verdict).toBe("pass");
-      const drawn = check(checks, "f1-everyone-drawn");
-      expect(drawn.verdict).toBe("fail");
-      expect(drawn.evidence.map((x) => x.split(" ")[0]).sort()).toEqual([...never].sort());
-      // I10 (Task 9) names the same three, by their persons (PF-8: seated in 0 fixtures).
+      expect(check(checks, "f1-everyone-drawn").verdict, sport).toBe("pass");
       const i10 = check(checks, "I10-americano-seats-each-person-once");
-      expect(i10.verdict, sport).toBe("fail");
-      expect(i10.evidence.filter((x) => / never played$/.test(x)).sort(), sport).toEqual(never.map((e) => `${driver.membersOf(e)[0]} never played`).sort());
+      expect(i10.evidence.filter((x) => / never played$/.test(x)), sport).toEqual([]);
+      checked++;
     }
+    expect(checked).toBe(2);
   });
 
   it("seatsEntrant: direct seats always count; a person only through the stage's persons map; an empty stage seats nobody", () => {

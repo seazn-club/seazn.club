@@ -155,7 +155,7 @@ describe.skipIf(!HAS_DB)("F8: the create door refuses a format the division's fi
 describe.skipIf(!HAS_DB)("F8: a draw no field bounds is held to the budget by its exact count", () => {
   // Eight players on two courts: the engine's own americano rotation for `rounds`, counted, never courts x rounds typed here.
   const PLAYERS = Array.from({ length: 8 }, (_, i) => `p${i}`);
-  const engineLines = (rounds: number) => generateAmericano(PLAYERS, { mode: "americano", courtCount: 2, rounds }).reduce((sum, r) => sum + r.matches.length, 0);
+  const engineLines = (rounds: number) => generateAmericano(PLAYERS, { courtCount: 2, rounds, drawSeed: 1 }).reduce((sum, r) => sum + r.matches.length, 0);
   /** The most rounds whose rotation fits the budget ("at"), or one more ("past"): doubled, then halved, on the engine's count. */
   const roundsTo = (target: "at" | "past") => {
     let lo = 1;

@@ -33,6 +33,7 @@ import "server-only";
 // reported. A league or group settled here leaves one `table_withdrawal` row in the division ledger (the footnote's count,
 // RB5-W7), and Reinstate reverses the cascade's own events there (`reinstateTableEntrant`, RB5-W6).
 import { EngineError, deciderPending, playRecorded } from "@seazn/engine/core";
+import { foldedFactsOf, storedTimeCall } from "@/lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import {
   withdrawBracketEntrant,
@@ -180,9 +181,17 @@ const REVERSE = CASCADE;
 /** Was this line HELD when its entrant withdrew — `walked_over_held` counts what used to wait for a settle: a held
  *  level result, a tie-break still owed (the engine's own `deciderPending` over the stored fold; an `in_play` row
  *  carries no active settle, which folds to `decided`), or a scorer's abandon. */
-async function deciderOwed(auth: AuthCtx, sportModule: AnySportModule, fixtureId: string): Promise<boolean> {
-  const { state } = await getFixtureState(auth, fixtureId);
-  return deciderPending(sportModule as never, { state: state as never, settlement: null });
+async function deciderOwed(
+  auth: AuthCtx,
+  sportModule: AnySportModule,
+  fixture: { id: string; home_entrant_id: string | null; away_entrant_id: string | null },
+): Promise<boolean> {
+  const { state, outcome } = await getFixtureState(auth, fixture.id);
+  // W7a (engine 12.0.0): the stored fold's Time, if one decided it (`storedTimeCall`) - an active Time owes no decider. A line with an
+  // unseated side never played, so it holds no Time.
+  const { home_entrant_id: home, away_entrant_id: away } = fixture;
+  const timeCall = home === null || away === null ? null : storedTimeCall(sportModule, state, outcome, { home, away });
+  return deciderPending(sportModule as never, foldedFactsOf({ state: state as never, settlement: null, timeCall }));
 }
 
 /** Loop R M-5 — a both-gone line's ledger, read twice over:
@@ -738,7 +747,7 @@ async function runWithdrawEntrantCascade(
         const held = new Set<string>();
         for (const f of mine) {
           const abandoned = f.status === "abandoned" && activeAbandons(await listEvents(auth, f.id, 0)).length > 0;
-          const owed = f.status === "in_play" && (await deciderOwed(auth, sportModule, f.id));
+          const owed = f.status === "in_play" && (await deciderOwed(auth, sportModule, f));
           if (f.status === "needs_decision" || owed || abandoned) held.add(f.id);
           bracketFixtures.push({
             id: f.id,

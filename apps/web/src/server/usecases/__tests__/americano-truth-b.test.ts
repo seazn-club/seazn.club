@@ -1,6 +1,7 @@
 // W7a app PR B, Task 1: the truth run BEFORE the engine 12.0.0 bump. Every `OBSERVED <n>` test drives the real usecases against
 // today's code (engine ^11.2.0) and asserts what it DOES today - including today's defects (a defect asserted here is the
-// "before" the Task that fixes it flips; Task 14 re-reads these rows). Nothing here is an expected-behaviour claim.
+// "before" the Task that fixes it flips; Task 14 re-reads these rows). Nothing here is an expected-behaviour claim - except rows 3, 4
+// and 5, which app PR B Task 2's bump (engine 12.0.0) flipped to the rulebook's counts (X-AM-1, X-AM-5, RB7-L6).
 //
 // Expected values: a count taken from the field's own arithmetic (n players -> n*(n-1)/2 partner pairs, 4*courts seats a round),
 // never from the code under test. The rest are OBSERVATIONS, said so in each title and comment.
@@ -10,7 +11,8 @@
 // The last test asserts exactly TEN observations ran (anti-vacuity).
 import { writeFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
-import { sql } from "@/lib/db";
+import { drawMexicanoRound, type AmericanoRow } from "@seazn/engine/scheduling";
+import { sql, withTenant } from "@/lib/db";
 import { rulesFor } from "@/lib/match-rules";
 import { ENGINE_HTTP } from "@/server/api-v1/http";
 import { americanoView } from "../americano";
@@ -18,7 +20,7 @@ import { createEntrants } from "../entrants";
 import { createFromTemplate } from "../templates";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
-import { generateStageFixtures } from "../stages";
+import { americanoDrawSeed, generateStageFixtures } from "../stages";
 import { putStageRules } from "../stage-rules";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
@@ -150,7 +152,7 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
     expect([m.team1.score, m.team2.score], "OBSERVED: the panel shows no score either").toEqual([null, null]);
   });
 
-  it.skipIf(!HAS_DB)("OBSERVED 3 (FX-G8): distinct partner pairs of a generic 8/2/7 and 12/3/11", async () => {
+  it.skipIf(!HAS_DB)("OBSERVED 3 (FX-G8): distinct partner pairs of a generic 8/2/7 and 12/3/11 - engine 12.0.0: every pair once (X-AM-1)", async () => {
     const out: Record<string, unknown> = {};
     for (const [players, courts, rounds] of [[8, 2, 7], [12, 3, 11]] as const) {
       const r = await truthRig({ mode: "americano", players, rounds, stageConfig: { courtCount: courts }, start: false });
@@ -159,13 +161,15 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
       const everyone = (players * (players - 1)) / 2; // the field's own arithmetic: every pair of players once
       out[`${players}/${courts}/${rounds}`] = { fixtures: fx.length, distinctPairs: distinct, everyone };
       expect(fx.length, `premise: ${rounds} rounds of ${courts} courts drawn`).toBe(rounds * courts);
-      expect(distinct, `OBSERVED ${players}/${courts}/${rounds}: not every pair partners`).toBeLessThan(everyone);
+      // App PR B Task 2 (engine 12.0.0): the "before" (not every pair partnered) is gone. 8 and 12 are whist sizes and n-1 rounds on
+      // n/4 courts is the whist (X-AM-1, RB7-A1): every pair partners exactly once - the rulebook's count, not an observation.
+      expect(distinct, `X-AM-1 ${players}/${courts}/${rounds}: every pair partners once`).toBe(everyone);
     }
     OBS["3"] = out;
     ran++;
   });
 
-  it.skipIf(!HAS_DB)("OBSERVED 4 (FX-G9): games per player of a generic 5/1/5 and 6/1/6", async () => {
+  it.skipIf(!HAS_DB)("OBSERVED 4 (FX-G9): games per player of a generic 5/1/5 and 6/1/6 - engine 12.0.0: level (X-AM-5)", async () => {
     const out: Record<string, unknown> = {};
     for (const [players, rounds] of [[5, 5], [6, 6]] as const) {
       const r = await truthRig({ mode: "americano", players, rounds, stageConfig: { courtCount: 1 }, start: false });
@@ -175,19 +179,22 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
       expect(fx.length, `premise: ${rounds} single-court rounds`).toBe(rounds);
       expect(games.reduce((a, b) => a + b, 0), "each match seats four").toBe(4 * rounds);
       // One court seats four a round: the seats a player is owed over `rounds` rounds is 4*rounds/players, whole only if players | 4*rounds.
-      expect(Math.max(...games) - Math.min(...games), `OBSERVED ${players}/1/${rounds}: games are not level`).toBeGreaterThan(0);
+      // App PR B Task 2 (engine 12.0.0): the "before" (games not level, the pivot never sat) is gone. Sitters are the lowest rotation and
+      // the spread never passes 1 (X-AM-5, RB7-B1/B2), and here players | 4*rounds (20/5, 24/6), so every player plays exactly that.
+      expect(games, `X-AM-5 ${players}/1/${rounds}: every player plays 4*rounds/players`).toEqual(r.persons.map(() => (4 * rounds) / players));
     }
     OBS["4"] = out;
     ran++;
   });
 
-  it.skipIf(!HAS_DB)("OBSERVED 5: a mexicano of 8, four players level across the court line after round 1: does the person id decide who takes court 1?", async () => {
+  it.skipIf(!HAS_DB)("OBSERVED 5: a mexicano of 8, four players level across the court line after round 1: does the person id decide who takes court 1? - engine 12.0.0: the draw seed does (RB7-L6)", async () => {
     const trials: unknown[] = [];
     let byIdAsc = 0;
     let byIdDesc = 0;
     let bySeedAsc = 0;
     let bySeedDesc = 0;
     const N = 6;
+    let engineSplit = 0;
     for (let t = 0; t < N; t++) {
       const r = await truthRig({ mode: "mexicano", players: 8, rounds: 3 });
       const fx1 = (await sidedOf(r.stageId)).filter((f) => f.round_no === 1);
@@ -215,14 +222,34 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
       if (eq(inCourt1, desc)) byIdDesc++;
       if (eq(inCourt1, sAsc)) bySeedAsc++;
       if (eq(inCourt1, sDesc)) bySeedDesc++;
+      // The engine's own round 2 for the hand-worked rows (one game each: the score typed above, the home pair winning) and round 1's
+      // partnerships, at the seed the stage's Generate recorded.
+      const handRow = (p: string): AmericanoRow => {
+        const f = fx1.find((x) => [...x.home, ...x.away].includes(p))!;
+        const [h, a] = scores[f.court - 1]!;
+        const home = f.home.includes(p);
+        return { playerId: p, pointsWon: home ? h : a, pointsConceded: home ? a : h, matchesWon: home ? 1 : 0, gamesPlayed: 1, byes: 0, rotation: 0 };
+      };
+      const drawSeed = await withTenant(r.auth.orgId, (tx) => americanoDrawSeed(tx, r.stageId));
+      const want = drawMexicanoRound({
+        roundNo: 2,
+        courtCount: 2,
+        rows: r.persons.map(handRow),
+        credit: "average",
+        partnerHistory: fx1.flatMap((f) => [f.home, f.away]).map((ps) => [ps[0]!, ps[1]!] as [string, string]),
+        drawSeed,
+      });
+      const engineCourt1 = [...want.matches[0]!.team1, ...want.matches[0]!.team2];
+      if (eq(inCourt1, level.filter((p) => engineCourt1.includes(p)).sort())) engineSplit++;
       trials.push({ levelCount: level.length, inCourt1: inCourt1.length, matchesLowestIds: eq(inCourt1, asc), matchesSeedOrder: eq(inCourt1, sAsc) });
       expect(level.length, "premise: four players are level").toBe(4);
     }
-    OBS["5"] = { trials: N, byIdAsc, byIdDesc, bySeedAsc, bySeedDesc, detail: trials };
+    OBS["5"] = { trials: N, byIdAsc, byIdDesc, bySeedAsc, bySeedDesc, engineSplit, detail: trials };
     ran++;
-    // OBSERVED today: the tie falls to the person id, not the seed or the name, so the id alone fills court 1 in every trial.
-    expect(byIdAsc, "OBSERVED: the lowest ids take court 1 in every trial").toBe(N);
-    expect(bySeedAsc, "and the seed order does not decide it in every trial").toBeLessThan(N);
+    // App PR B Task 2 (engine 12.0.0): the "before" (the person id alone filled court 1, in every trial) is gone. A shared place is split
+    // by the stage's draw seed (RB7-L6, X-MX-2): court 1 holds exactly the level players the ENGINE's draw puts there for the hand-worked
+    // rows and the stage's stored seed, in every trial.
+    expect(engineSplit, "RB7-L6: the draw seed splits the level players, in every trial").toBe(N);
   });
 
   it.skipIf(!HAS_DB)("OBSERVED 6 (FX-G12): a 9th player added after round 1, then Generate: is the 9th seated? (americano, mexicano)", async () => {
