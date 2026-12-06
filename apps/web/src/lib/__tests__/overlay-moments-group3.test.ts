@@ -486,7 +486,16 @@ describe("carrom identity: BOARD n is position-keyed by its game and its number 
       derived: { carromBoard: { game: 1, board, side: 0, points: 3, queenScored: false } },
     });
     expect(momentsFor("carrom", [at(CARROM_BOARD_KEY_STRIDE)], 0, msg, SIDES), "no id for an unkeyable board").toEqual([]);
+    // `momentsFor` runs on EVERY poll for every recent event: the same stuck board must not log on every one of them (one line per
+    // (game, board) per page load), and a DIFFERENT unkeyable board is a new finding that logs once.
+    for (let poll = 0; poll < 5; poll++) expect(momentsFor("carrom", [at(CARROM_BOARD_KEY_STRIDE)], 0, msg, SIDES)).toEqual([]);
+    expect(warn, "the same stuck board polled six times logged once in all (the stride miss above)").toHaveBeenCalledTimes(1);
+    expect(carromBoardKey(2, CARROM_BOARD_KEY_STRIDE + 7), "a different unkeyable pair").toBeNull();
+    expect(warn, "a new (game, board) pair logs once").toHaveBeenCalledTimes(2);
+    expect(carromBoardKey(2, CARROM_BOARD_KEY_STRIDE + 7)).toBeNull();
     expect(warn).toHaveBeenCalledTimes(2);
+    expect(carromBoardKey(2, CARROM_BOARD_KEY_STRIDE + 8), "the SAME game, another board: also a new pair").toBeNull();
+    expect(warn).toHaveBeenCalledTimes(3);
     expect(momentsFor("carrom", [at(CARROM_BOARD_KEY_STRIDE - 1)], 0, msg, SIDES).map(momentIdOf), "stride - 1 airs").toEqual([
       `${CARROM_BOARD_KEY_STRIDE + CARROM_BOARD_KEY_STRIDE - 1}:board`,
     ]);
