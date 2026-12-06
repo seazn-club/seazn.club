@@ -156,7 +156,7 @@ async function sportOrderFromRecord(compId: string): Promise<{ order: string[]; 
 async function gridSweep(
   page: Page,
   testInfo: TestInfo,
-  o: { label: string; section: string; grid: string; more: string; cols: (width: number) => number; rowMatch: boolean },
+  o: { label: string; section: string; grid: string; more: string; cols: (width: number) => number; rowMatch: boolean; pairRefused?: number },
 ): Promise<void> {
   let checked = 0;
   let wordsMeasured = 0;
@@ -174,13 +174,17 @@ async function gridSweep(
           .filter((c) => c.getClientRects().length > 0)
           .map((c) => {
             const r = c.getBoundingClientRect();
-            return { tile: c.tagName === "BUTTON", x: Math.round(r.x), y: Math.round(r.y), h: r.height, dashed: getComputedStyle(c).borderTopStyle === "dashed" };
+            return { tile: c.tagName === "BUTTON", pair: c.hasAttribute("data-pair-refused"), x: Math.round(r.x), y: Math.round(r.y), h: r.height, dashed: getComputedStyle(c).borderTopStyle === "dashed" };
           }),
       );
       expect(cells.filter((c) => c.tile), `${at}: one Show more tile`).toHaveLength(1);
       expect(cells.at(-1)?.tile, `${at}: the tile is the grid's last cell`).toBe(true);
       expect(cells.at(-1)?.dashed, `${at}: the tile's edge is dashed`).toBe(true);
-      if (!open) expect(cells.length, `${at}: five, then the tile`).toBe(6);
+      // W7a owner pick 5 "A" (R24, ruling 330): a card the division cannot play (Americano, Mexicano) is never folded - it stays on show, greyed.
+      // So collapsed is the five suggested, those disabled pair cards (`o.pairRefused`, the caller's oracle), then the tile.
+      const pairShown = cells.filter((c) => c.pair).length;
+      expect(pairShown, `${at}: the disabled pair cards on show`).toBe(o.pairRefused ?? 0);
+      if (!open) expect(cells.length, `${at}: five, the disabled pair cards, then the tile`).toBe(6 + (o.pairRefused ?? 0));
       for (const c of cells) expect(c.h, `${at}: a 44px target`).toBeGreaterThanOrEqual(44);
       expect(cells.filter((c) => c.y === cells[0]!.y).length, `${at}: ${o.cols(width)} to a row`).toBe(o.cols(width));
       if (o.rowMatch && o.cols(width) > 1) {
@@ -458,14 +462,22 @@ test("an organiser makes a division in four steps, edits it from Review, and the
     more: "division-builder-show-all",
     cols: (w) => (w < 768 ? 1 : 2),
     rowMatch: true,
+    pairRefused: MINTING.length, // a Teams division: Americano and Mexicano shown disabled (pick 5)
   });
   {
     const order = await page.locator("label[data-template]").evaluateAll((els) => els.map((el) => el.getAttribute("data-template") ?? ""));
-    // N1: a Teams division is offered no partner-rotation format, folded or not (the third test walks the order of a
-    // division that IS offered them: badminton at Individuals).
-    expect(order.filter((k) => MINTING.includes(k)), `a Teams division: no Americano or Mexicano in ${order.join(",")}`).toEqual([]);
+    // N1 + owner pick 5 "A": a Teams division is never SELECTABLE into a partner-rotation format - Americano and Mexicano stay on the
+    // grid, last, disabled with the reason (the third test walks a division that IS offered them: badminton at Individuals).
+    expect(order.filter((k) => MINTING.includes(k)).sort(), `a Teams division: Americano and Mexicano shown, disabled: ${order.join(",")}`).toEqual([...MINTING].sort());
+    expect(order.slice(-MINTING.length).sort(), `Americano and Mexicano last: ${order.join(",")}`).toEqual([...MINTING].sort());
+    for (const k of MINTING) {
+      const c = await card(page, k);
+      await expect(c, `${k}: aria-disabled`).toHaveAttribute("aria-disabled", "true");
+      await expect(c.locator("input"), `${k}: unpickable`).toBeDisabled();
+      await expect(page.getByTestId(`division-builder-pair-reason-${k}`), `${k}: says why`).toBeVisible();
+    }
     expect(order.length, "the cards it is offered").toBeGreaterThan(5);
-    expect(await shownTemplates(page), "five shown").toHaveLength(5);
+    expect(await shownTemplates(page), "five suggested shown, plus the disabled pair cards").toHaveLength(5 + MINTING.length);
   }
   await page.getByTestId("division-builder-plan-entrants").fill("12");
   await showAllFormats(page);
@@ -880,8 +892,14 @@ test("the entrant kind: Format offers a Pairs division no Americano (N1), and a 
   await onStep(page, "format");
   await showAllFormats(page);
   const asPairs = await allCards();
-  expect(asPairs.filter((k) => MINTING.includes(k)), `N1: a Pairs division is offered no Americano or Mexicano: ${asPairs.join(",")}`).toEqual([]);
-  expect(asPairs, "only the partner-rotation cards left").toEqual(asIndividuals.filter((k) => !MINTING.includes(k)));
+  // Owner pick 5 "A" (R24, ruling 330): the cards STAY, greyed with the reason and never selectable - N1 is now "never pickable", not "absent".
+  expect(asPairs, "the same cards as Individuals: the pair formats stay, last").toEqual(asIndividuals);
+  for (const k of MINTING) {
+    const c = await card(page, k);
+    await expect(c, `N1: a Pairs division: ${k} is disabled`).toHaveAttribute("aria-disabled", "true");
+    await expect(c.locator("input"), `N1: ${k} cannot be picked`).toBeDisabled();
+    await expect(page.getByTestId(`division-builder-pair-reason-${k}`), `${k}: says why`).toBeVisible();
+  }
   // One card checked, and a shown one (n1: the opening) - never a checked radio behind a missing card.
   const picked = await checkedCards();
   expect(picked, "one card checked").toHaveLength(1);
