@@ -1794,12 +1794,15 @@ test.describe("the staff overlay gallery (R2007)", () => {
       const short = await sweep(locale, keys[0]!, ui[keys[0]!]!, { read: ["gs"], names: SHORT_NAMES });
       addGs(gsShort, short.gs!, `${locale} (short names)`);
     }
-    // The legacy bug's Result cards per load, from the MATRIX the page is built from, never a number typed here: a plain `ended` cell of every
-    // legacy-bug sport in every scene (the sports no per-sport design claims, and no state, variant or sponsor sample is declared for any of them).
+    // The legacy slate's Result cards per load, from the MATRIX the page is built from, never a number typed here: a plain `ended` cell of every sport that draws the
+    // slate card in every scene - the legacy-bug sports (no per-sport design claims them) AND, until H11 draws the other design's own match screens (`designs/other/scenes.tsx`),
+    // the "other" design's sports, whose interim Result card IS the slate's (the bug reader below reads `ovl-slate-*`). No state, variant or sponsor sample is declared for any of them.
     const plainCell = (c: GalleryCell) =>
       c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && c.sponsorCard === null && !c.carousel && c.cardSampleId === null && !c.lockup &&
       c.stateSampleId === null && c.sideVariant === null && c.sponsorTier === null && c.sponsorBreakKind === null;
-    const owedBugResultCells = galleryCells(designFor, []).filter((c) => plainCell(c) && c.snapshot === "ended" && BUG_SPORTS.includes(c.sportKey)).length;
+    const SLATE_RESULT_SPORTS = [...BUG_SPORTS, ...OTHER_SPORTS];
+    expect(OTHER_SPORTS.length, "anti-vacuity: the registry maps sports to the other design (their interim Result card is the slate's)").toBeGreaterThan(0);
+    const owedBugResultCells = galleryCells(designFor, []).filter((c) => plainCell(c) && c.snapshot === "ended" && SLATE_RESULT_SPORTS.includes(c.sportKey)).length;
     for (const design of ["bug", "cricket"] as const) {
       const total = totals[design];
       console.log(
