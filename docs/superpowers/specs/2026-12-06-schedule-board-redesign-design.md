@@ -238,8 +238,8 @@ New:    (1) Ask   -> (2) Response -> (3) Apply
 - Help follows: `content/help/scheduling/ai-officials.md`, `ai-scheduling.md`,
   `ai-review.md` and `ai-credits.md` stop describing an officials step; the
   copy tests that pin those pages are updated with them.
-- Not checked: whether the competition-wide AI console has its own officials
-  step (two mentions in the file; the builder reads them).
+- The competition-wide AI console has no officials step (read 2026-12-06), so
+  it does not change.
 
 ## Delivery
 

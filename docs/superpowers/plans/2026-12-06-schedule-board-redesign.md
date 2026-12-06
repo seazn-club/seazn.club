@@ -162,9 +162,11 @@ it("counts hand-timed matches of the stage that are scheduled and not locked", (
 
 Owner, 2026-12-06: no officials step in AI scheduling "for now". Switch it off; do not delete `ai-officials-review.tsx`, `officials-ai.ts` or their tests.
 
-- [ ] **Step 1: Failing tests.** `aiSteps()` is exactly `["brief", "schedule", "apply"]`. Reducer: with a schedule plan, `GOTO_STEP` to `"officials"` leaves the state unchanged; to `"apply"` moves there. Sequence: brief, run, response, apply, then back to brief and run again reaches apply again.
-- [ ] **Step 2: Run, see fail. Step 3: implement.** The response step keeps ONE forward button, primary, labelled with the existing `board.ai.next.apply`. Open `ai-competition-console.tsx` and read its two officials mentions; if it has its own officials step, switch it off the same way and report it.
-- [ ] **Step 4: e2e.** `e2e/ai-architect.spec.ts`: the stepper has three steps (counted), and the flow goes brief to response to apply without an officials screen. Steps that drove the officials screen are removed with it; no test asserts its absence beyond the step count.
+- [ ] **Step 1: Failing tests.** `aiSteps()` is exactly `["brief", "schedule", "apply"]`. Stepper markup (`renderToStaticMarkup`): three step buttons, counted. Response step markup: one forward button, and it dispatches to `"apply"`. Sequence in the reducer: brief, run, response, apply, then back to brief and run again reaches apply again.
+
+The reducer itself is NOT changed: it still accepts the `"officials"` step, so `__tests__/ai-console-officials-autorun.test.tsx` and the other officials tests stay green and untouched. Only what the organiser can reach changes: the stepper list and the forward button.
+- [ ] **Step 2: Run, see fail. Step 3: implement.** The response step keeps ONE forward button, primary, labelled with the existing `board.ai.next.apply`. `ai-competition-console.tsx` has no officials step (read 2026-12-06: its two mentions are a header comment), so it is not touched.
+- [ ] **Step 4: e2e.** `e2e/ai-architect.spec.ts`: the test "pro: brief → run → CLEAN → officials → apply → undo" (~229) becomes brief, run, apply, undo, with the stepper's three steps counted. Its officials roster setup (~168) goes with the officials leg. No test asserts the officials screen is absent beyond the step count.
 - [ ] **Step 5:** Help pages and their copy tests; `ai-officials.md` says the feature is paused, per the docs-follow-product skill.
 - [ ] **Step 6: Mutate** (constant to `true`: the step-count test dies), restore. **Commit** `feat(ai-schedule): three steps, officials step switched off`.
 
