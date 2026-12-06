@@ -13,8 +13,10 @@ import { OTHER_CARROM } from "../other-design";
 import { carromRowsOf } from "../carrom/rows";
 import { carromHeadOf } from "../carrom/header";
 import { carromSlabOf } from "../carrom/moments";
-import { tossOf } from "../toss";
+import { OtherToss, tossOf } from "../toss";
 import { outcomeSlabOf, winnerOf } from "../slab";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { adjust, bankBoard, carromRig, detailThrough, summaryThrough, type CarromSide } from "@/server/overlay/__tests__/_carrom-rig";
 import { newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
@@ -280,6 +282,21 @@ describe("carrom toss card: {side} BREAKS FIRST, the coin on the breaker", () =>
       expect(textOf(html, "ot-toss-kicker")).toBe(en("overlay.toss.kicker"));
       expect(html).toContain('data-testid="ovl-toss-card"');
       expect(html).toContain(`data-side="${side}"`);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a design that declares no toss draws none even with a toss on air (the card's own `drawsToss` guard, not only the core's filter); the same frame with it on draws the card", () => {
+    let checked = 0;
+    for (const side of [0, 1] as const) {
+      const { frame } = carromTossFrame(side);
+      expect(frame.onAir?.kind, "premise: a toss is on air").toBe("toss");
+      expect(tossOf(frame), "premise: the frame holds a drawable toss").not.toBeNull();
+      const off = renderToStaticMarkup(createElement(OtherToss, { frame, drawsToss: false }));
+      expect(off, `side ${side}: drawsToss=false draws nothing`).toBe("");
+      const on = renderToStaticMarkup(createElement(OtherToss, { frame, drawsToss: true }));
+      expect(on, `side ${side}: the pair draws the card`).toContain('data-testid="ovl-toss-card"');
       checked++;
     }
     expect(checked).toBe(2);
