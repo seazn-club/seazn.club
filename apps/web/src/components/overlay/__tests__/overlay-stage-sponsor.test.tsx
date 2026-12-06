@@ -38,7 +38,7 @@ import { GALLERY_CAROUSEL_SPORTS } from "../gallery-matrix";
 import { manualChannel, type ManualChannel } from "./_live-harness";
 
 /** Per-sport overlay T1: the sweeps that ran per TEMPLATE (bar, bug) run per SPORT — the gallery's carousel pair, one
- *  design each through `designFor` (since T6b's switch: cricket's own design; G5b: badminton's and volleyball's set design; carrom's legacy bug). */
+ *  design each through `designFor` (since T6b's switch: cricket's own design; G5b: badminton's and volleyball's set design; H6: carrom's other design). */
 const CAROUSEL_SPORTS: readonly string[] = GALLERY_CAROUSEL_SPORTS;
 
 const live = vi.hoisted(() => ({ calls: [] as unknown[][], snapshot: null as unknown }));
@@ -227,12 +227,13 @@ const cardView = (tree: ReactElement[]) => {
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;");
 const carousel = (tree: ReactElement[]) => tree.find((el) => el.type === SponsorCarousel);
 
-/** `placedBy`: how the design places the card — the legacy bug writes its declared box onto the slot as custom properties;
- *  cricket (since T6b's switch) draws its look's own slot class, the minor break's silver card the lower third. */
+/** `placedBy`: how the design places the card — a card in a break slot has its declared box written onto the slot as custom properties (`vars`);
+ *  cricket (since T6b's switch) draws its look's own slot class, the minor break's silver card the lower third; a title sponsor at a major break
+ *  is the content-sized title banner of the design's own prefix (`st-tb` the set design, `ot-tb` the other design). */
 const SPORTS: readonly { sportKey: string; d: BreakDecl; placedBy: "vars" | { look: string } | { banner: string } }[] = [
   { sportKey: "cricket", d: { kind: "over_end", size: "minor" }, placedBy: { look: "silver" } }, // engine 1.1.0 cricket.ts:4697
-  // The legacy bug (a sport still on it) writes its declared box onto the slot: S4's major-break row, carried to carrom at G5b's switch.
-  { sportKey: "carrom", d: { kind: "game_end", size: "major" }, placedBy: "vars" },
+  // Group 3 H9: the other design (carrom) draws a title sponsor at its MAJOR break (the game end) as the title banner (`ot-tb`), the same shape as the set design's.
+  { sportKey: "carrom", d: { kind: "game_end", size: "major" }, placedBy: { banner: "ot-tb" } },
   // Groups 1-2 G5b: the set design draws a title sponsor at its MAJOR break as the title banner (`st-tb`), and any other card in the break slot
   // with the declared box written on it (`sponsorSlotVars`) - volleyball's timeout is a MINOR break, silver, the lower third.
   { sportKey: "badminton", d: { kind: "game_end", size: "major" }, placedBy: { banner: "st-tb" } },
