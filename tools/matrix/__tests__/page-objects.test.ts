@@ -527,6 +527,10 @@ describe("the shared steps", () => {
     expect(m.test("Matrix Player 10▸")).toBe(false);
     expect(m.test("Matrix Player 1b▸")).toBe(false);
     expect(m.test("A Matrix Player 1▸")).toBe(false);
+    // W7a: an americano division lists the minted pair beside the individual; the individual's matcher refuses the pair's row, the pair's own name finds it.
+    expect(entrantNameMatcher("Matrix Player 3").test("Matrix Player 3 / Matrix Player 6▸")).toBe(false);
+    expect(entrantNameMatcher("Matrix Player 3").test("Matrix Player 3▸")).toBe(true);
+    expect(entrantNameMatcher("Matrix Player 3 / Matrix Player 6").test("Matrix Player 3 / Matrix Player 6▸")).toBe(true);
     // Regex characters in a name are literal.
     expect(entrantNameMatcher("A & B (x)").test("A & B (x)▸")).toBe(true);
     expect(entrantNameMatcher("A.B").test("AxB▸")).toBe(false);

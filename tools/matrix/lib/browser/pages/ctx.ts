@@ -222,9 +222,10 @@ export function exactPath(path: string): RegExp {
 /** An entrant's row by its WHOLE display name. entrants-panel.tsx renders the
  *  name and then a ▸/▾ span inside `entrant-row-disclosure`, so the name is
  *  the text's start; the lookahead refuses a longer name that begins with it
- *  ("Matrix Player 1" must never match "Matrix Player 10"). */
+ *  ("Matrix Player 1" must never match "Matrix Player 10"), and so does a "/" after it (W7a: an americano division lists the minted
+ *  pair "Matrix Player 3 / Matrix Player 6" beside the individual "Matrix Player 3", CI run 47592123026 R4a@390). */
 export function entrantNameMatcher(displayName: string): RegExp {
-  return new RegExp(`^\\s*${escapeRegExp(displayName)}(?![\\p{L}\\p{N}])`, "u");
+  return new RegExp(`^\\s*${escapeRegExp(displayName)}(?![\\p{L}\\p{N}])(?!\\s*/)`, "u");
 }
 
 /** Labels a case has used, per Evidence: the first shot under a label keeps
