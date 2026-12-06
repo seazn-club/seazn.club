@@ -464,3 +464,90 @@ describe("R40, unit half — through the REAL queue reducer, on the reads `stage
     expect(reduce(state, { type: "flush" }), "an idle flush is the same state").toBe(state);
   });
 });
+
+// The outcome FAMILY's flip-back (H1 follow-up, recommended by the controller from the known limit this task reported): the queue forgets
+// the OTHER outcome ids of a decision seq when it accepts a new one, so a Correct chain that returns to a kind the page already aired
+// (win -> draw -> win, draw -> win -> draw) airs the standing verdict instead of leaving the viewer's last card on the wrong one. Driven
+// through the REAL producers (`stagedEnd` = `stageIncoming`) on a REAL chess ledger Corrected through `replaces`, and the real reducer.
+describe("the outcome family flips back through the real reducer: win -> draw -> win, and draw -> win -> draw", () => {
+  const F = OVERLAY_MOMENT_FOLD_MS;
+  const H = OVERLAY_MOMENT_HOLD_MS;
+  const T = { foldMs: F, holdMs: H };
+  const both = { ...designFor("boardgame"), outcomeMoments: ["matchWon", "matchDrawn"] as const };
+
+  /** Chess with its pairing recorded; the mount's tip is the pairing's seq, so the result is decided AFTER the mount. */
+  const chessLedger = () => {
+    const rig = newLedger("boardgame", { variant: "classical" });
+    rig.add("core.start", {});
+    const pairing = rig.add("boardgame.pairing", { white: "H", homePerson: "H-p1", awayPerson: "A-p1", board: 1 });
+    return { rig, tip: pairing.seq };
+  };
+  const winPayload = { winner: "H", method: "checkmate", moves: 31 };
+  const drawPayload = { method: "agreement", moves: 31 };
+  /** The Correct: void the standing result and record its replacement, linked by `replaces`. */
+  const correct = (rig: LedgerRig, standing: { id: string; seq: number }, payload: Record<string, unknown>) => {
+    rig.voidOf(standing as never);
+    return rig.add("boardgame.result", payload, { replaces: standing.id });
+  };
+  /** One read, the way the hook dispatches it: a `sync` of the list with its read, then an `enqueue` of the list. */
+  function read(d: QueueDrive, wire: OverlayLiveData, tip: number): string[] {
+    const live = stagedEnd("boardgame", both, wire, tip);
+    d.step({ type: "sync", live, read: stageRead(wire, "boardgame"), now: d.now + 100, ...T });
+    d.step({ type: "enqueue", moments: live, now: d.now, ...T, breakOrder: both.breakOrder });
+    return live.map(momentIdOf);
+  }
+
+  it("win -> draw -> win: each verdict airs, and the flip BACK to the first airs again (it was the id `seen` held)", () => {
+    const { rig, tip } = chessLedger();
+    const first = rig.add("boardgame.result", winPayload);
+    const d = new QueueDrive(INITIAL, 0);
+    const root = first.seq;
+    expect(read(d, wireOf(rig), tip), "premise: the win is staged").toEqual([`${root}:matchWon:H`]);
+    d.fire(F, H); // on air, holding
+    const draw = correct(rig, first, drawPayload);
+    expect(read(d, wireOf(rig), tip), "the Correct to a draw: DRAW, on the ROOT's seq").toEqual([`${root}:matchDrawn`]);
+    expect(draw.seq, "premise: the replacement is a later seq").toBeGreaterThan(root);
+    d.runOut(F, H);
+    const back = correct(rig, draw, winPayload);
+    expect(back.seq).toBeGreaterThan(draw.seq);
+    expect(read(d, wireOf(rig), tip), "back to the win: the same MATCH WON id as the first").toEqual([`${root}:matchWon:H`]);
+    d.runOut(F, H);
+    expect(d.holds, "the win aired, the draw aired, and the win aired AGAIN: the viewer's last card names the standing verdict").toEqual([
+      `${root}:matchWon:H`,
+      `${root}:matchDrawn`,
+      `${root}:matchWon:H`,
+    ]);
+    // A re-sent window changes nothing: no verdict replays.
+    read(d, wireOf(rig), tip);
+    d.runOut(F, H);
+    expect(d.holds.length, "nothing replays").toBe(3);
+  });
+
+  it("draw -> win -> draw: the DRAW airs again when the verdict returns to it", () => {
+    const { rig, tip } = chessLedger();
+    const first = rig.add("boardgame.result", drawPayload);
+    const d = new QueueDrive(INITIAL, 0);
+    const root = first.seq;
+    expect(read(d, wireOf(rig), tip), "premise: the draw is staged").toEqual([`${root}:matchDrawn`]);
+    d.runOut(F, H);
+    const win = correct(rig, first, winPayload);
+    expect(read(d, wireOf(rig), tip)).toEqual([`${root}:matchWon:H`]);
+    d.runOut(F, H);
+    correct(rig, win, drawPayload);
+    expect(read(d, wireOf(rig), tip)).toEqual([`${root}:matchDrawn`]);
+    d.runOut(F, H);
+    expect(d.holds).toEqual([`${root}:matchDrawn`, `${root}:matchWon:H`, `${root}:matchDrawn`]);
+  });
+
+  it("only THAT decision's outcome ids are forgotten: another decision seq's ids stay seen (the scope of the rule)", () => {
+    const d = new QueueDrive(INITIAL, 0);
+    const card = (seq: number, kind: "matchWon" | "matchDrawn") =>
+      kind === "matchWon"
+        ? matchWonMoment({ live: { outcome: { kind: "win", winner: "H" }, decidedSeq: seq, decidedType: "football.period" }, baselineSeq: 0, departed: false, msg })!
+        : matchDrawnMoment({ live: { outcome: { kind: "draw" }, decidedSeq: seq, decidedType: "football.period" }, baselineSeq: 0, departed: false, msg })!;
+    d.step({ type: "discard", moments: [card(9, "matchWon")] });
+    d.step({ type: "discard", moments: [card(3, "matchWon")] });
+    d.step({ type: "discard", moments: [card(3, "matchDrawn")] });
+    expect(d.state.seen, "seq 3's win id was forgotten when its draw was accepted; seq 9's stays; the draw is seen").toEqual(["9:matchWon:H", "3:matchDrawn"]);
+  });
+});
