@@ -485,9 +485,16 @@ describe("anti-vacuity — every matrix row was driven on both page paths, every
       const [sport, rule] = k.split("|");
       expect(Object.hasOwn(MOMENT_RULES[sport!] ?? {}, rule!), `${k} is in the registry`).toBe(true);
     }
-    // a sport with rules that this suite does not list (cricket's are its own task's)
-    const withRules = Object.entries(MOMENT_RULES).filter(([sport, r]) => sport !== "cricket" && Object.keys(r).length > 0).map(([sport]) => sport).sort();
+    // a sport with rules that this suite does not list (cricket's are its own task's; group 3's - boardgame, carrom, generic, which
+    // gained rules in group 3 H5 - are named here BY NAME and held by their own sibling, `overlay-stage-undo-group3.test.tsx`, whose
+    // registry guard is the same shape over `GROUP3_SPORTS`)
+    const GROUP3_SPORTS = ["boardgame", "carrom", "generic"];
+    const withRules = Object.entries(MOMENT_RULES)
+      .filter(([sport, r]) => sport !== "cricket" && !GROUP3_SPORTS.includes(sport) && Object.keys(r).length > 0)
+      .map(([sport]) => sport)
+      .sort();
     expect(withRules, "the registry's rule-bearing sports are exactly the group 1/2 lists").toEqual([...GROUP1_SPORTS, ...GROUP2_SPORTS].sort());
+    for (const sport of GROUP3_SPORTS) expect(Object.keys(MOMENT_RULES[sport] ?? {}).length, `${sport} (group 3) bears rules, held by the group 3 suite`).toBeGreaterThan(0);
   });
 
   it("every OWED entry names its reason and owner, and each 'unreachable' one is proven by a test that exists", () => {

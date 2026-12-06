@@ -30,7 +30,7 @@
 //     drawn from, never from the read that fell back.
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
 import type { OnAirItem, OutcomeMoment } from "@/components/overlay/designs/types";
-import { momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "@/lib/overlay-moments";
+import { CARROM_BOARD_KEY_STRIDE, momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "@/lib/overlay-moments";
 import {
   closedOverBaselineOf,
   endOfOverMoment,
@@ -116,9 +116,38 @@ export const POSITION_OF: { readonly [P in PositionProducer]: PositionArm } = {
     sourceOf: (_d, sportKey) => tossSourceOf(sportKey),
     of: (d, sportKey) => tossPositionOf(sportKey, overlayTossOf(d)),
   },
+  // Group 3 (H5, R52, C14): carrom's BOARD n. The slab is staged from the window (`recent`), so the arm's source is `window` — the
+  // moment stamps this very source (R3), and a window or fold fallback leaves the position unknown (rule 4).
+  carromBoard: {
+    sourceOf: () => "window",
+    of: (d, sportKey) => carromBoardPositionOf(sportKey, d.summary),
+  },
 };
 
 const POSITION_PRODUCERS = Object.keys(POSITION_OF) as PositionProducer[];
+
+/**
+ * Group 3 (H5, R52, C14): where the carrom BOARD n producer stands — `carromBoardKey`'s form over the engine's own count: the LAST game
+ * (`detail.games.length`, the open one, or the deciding one) times the stride, plus the boards it holds. `bankGame` opens the next game
+ * the moment one closes with the match undecided, so right after a game-closing board the position is `(g + 1) × stride` — above every
+ * key in game g, below game g+1's first (`stride + 1`). A take back lowers it; a Correct (same game, same board) does not.
+ *
+ * NULL — no evidence, which never proves an undo — for any other sport, a null summary, a `detail` that is no object, a `games` list that
+ * is empty or whose last game carries no readable `boards` list, and a game at or past the stride (no key exists for its boards). NEVER 0:
+ * a 0 would sit below every id and forget every BOARD slab. Reads the ROW's summary (`d.summary`), which `match_states` writes in the one
+ * transaction that writes `last_seq`, so it agrees with the fold the window is bounded at.
+ */
+export function carromBoardPositionOf(sportKey: string, summary: OverlayLiveData["summary"]): number | null {
+  if (sportKey !== "carrom") return null;
+  const detail: unknown = summary?.detail;
+  if (typeof detail !== "object" || detail === null) return null;
+  const games: unknown = (detail as { games?: unknown }).games;
+  if (!Array.isArray(games) || games.length === 0) return null;
+  const last: unknown = games[games.length - 1];
+  const boards: unknown = typeof last === "object" && last !== null ? (last as { boards?: unknown }).boards : undefined;
+  if (!Array.isArray(boards) || boards.length >= CARROM_BOARD_KEY_STRIDE) return null;
+  return games.length * CARROM_BOARD_KEY_STRIDE + boards.length;
+}
 
 /** Which loader sources a snapshot could see (rule 4). */
 function knownOf(d: OverlayLiveData): Record<OverlaySource, boolean> {
@@ -302,6 +331,9 @@ export interface StageIncomingInput {
   read: MomentRead;
   msg: Parameters<typeof momentsFor>[3];
   sideShorts: Parameters<typeof momentsFor>[4];
+  /** Group 3 (H5, C7 / R44): each side's name, entrant kind and masking decision, so a slab names a side the way every design does. Absent
+   *  → a side reads as its short code. The core passes `model.sides`; no other caller needs it. */
+  sideLabels?: Parameters<typeof momentsFor>[5];
   sideNames: TossArgs["sideNames"];
   /** A match card is up (a scene's or the slate's): no toss. */
   showMatchCard: boolean;
@@ -313,7 +345,7 @@ const EMPTY_MOMENTS: readonly OverlayMoment[] = [];
 
 export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
   if (i.awaitingDelay) return EMPTY_MOMENTS;
-  const moments = momentsFor(i.sportKey, i.recent ?? [], i.momentBaseline, i.msg, i.sideShorts);
+  const moments = momentsFor(i.sportKey, i.recent ?? [], i.momentBaseline, i.msg, i.sideShorts, i.sideLabels);
   // Groups 1-2 (G3): the two producers read the mount's tip, `StageBaselines.moment` (the row's `last_seq`, which no fold,
   // window or cricket fallback touches — guard v3 rule 7), and carry no baseline of their own. MATCH WON is gated by the
   // design here (C14), so a design that does not list it never reaches the producer.

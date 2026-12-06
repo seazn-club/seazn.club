@@ -742,7 +742,10 @@ function expectCutShort(o: Overlay, id: string, holdMs: number, why: string) {
  *  rules' moments first and the card last (the queue's own order). */
 const MSG = (key: string): string => key;
 function owedAt(sportKey: string, data: OverlayLiveData, seq: number): OverlayMoment[] {
-  const rules = momentsFor(sportKey, data.recent ?? [], 0, MSG, ["HOM", "AWY"]).filter((m) => m.seq === seq);
+  // Group 3 (H5): scoped by the EVENT (its ROOT seq, R56), never by the moment's own `seq` - a position-keyed id (carrom's BOARD n,
+  // `carromBoardKey`) carries its key, not the ledger seq of the write that raised it. For every ledger-keyed rule the two agree.
+  const own = (data.recent ?? []).filter((e) => (e.rootSeq ?? e.seq) === seq);
+  const rules = momentsFor(sportKey, own, 0, MSG, ["HOM", "AWY"]);
   const cards = breakCardMoment({ recent: data.recent, baselineSeq: 0, breakCards: designFor(sportKey).breakCards, msg: MSG }).filter((m) => m.seq === seq);
   return [...rules, ...cards];
 }
@@ -991,6 +994,44 @@ function cricketKit(): Kit {
   };
 }
 
+/** carrom (group 3 H5): a board raises BOARD n (position-keyed: its id is `carromBoardKey`, not the write's seq); an umpire's `other`
+ *  adjustment raises nothing (R45). Each board is ONE coin and each filler one point, so the game (`gameTo`) never closes inside a row. */
+function carromKit(): Kit {
+  const sportKey = "carrom";
+  return {
+    sportKey,
+    variantKey: firstVariant(sportKey),
+    persons: 0,
+    play: (r) => {
+      const board = () => score(r, "carrom.board.summary", { winner: r.home, opponentCoinsLeft: 1 });
+      return {
+        start: async () => void (await score(r, "core.start")),
+        first: board,
+        filler: () => score(r, "carrom.game.adjust", { entrantId: r.away, delta: 1, reason: "other" }),
+        next: board,
+      };
+    },
+  };
+}
+
+/** generic (group 3 H5): a press that ADDS raises SCORE; a take-back (a negative press) raises nothing. The tally cannot go below zero, so
+ *  the first press is large enough to carry every filler a row writes (`OVERLAY_RECENT_WINDOW - 1`, then two more). */
+function genericKit(): Kit {
+  const sportKey = "generic";
+  const OPENING = OVERLAY_RECENT_WINDOW + 2;
+  return {
+    sportKey,
+    variantKey: "score",
+    persons: 0,
+    play: (r) => ({
+      start: async () => void (await score(r, "core.start")),
+      first: () => score(r, "generic.score", { by: r.home, points: OPENING }),
+      filler: () => score(r, "generic.score", { by: r.home, points: -1 }),
+      next: () => score(r, "generic.score", { by: r.home, points: 1 }),
+    }),
+  };
+}
+
 const KITS: Record<string, Kit> = {
   cricket: cricketKit(),
   football: goalKit("football"),
@@ -1000,15 +1041,22 @@ const KITS: Record<string, Kit> = {
   badminton: setKit("badminton"),
   tabletennis: setKit("tabletennis"),
   volleyball: setKit("volleyball"),
+  carrom: carromKit(),
+  generic: genericKit(),
 };
 
-/** The sweep's sports: every `MOMENT_RULES` entry with a non-empty rule set, read off the registry. */
+/** Group 3 (H5, review-2 m3): the sport the sweep skips BY NAME, with the reason held by a refusal the tests assert (not a comment): chess's one
+ *  raising event, `boardgame.result`, ends or suspends the game, so `OVERLAY_RECENT_WINDOW` later module events cannot follow it and P17 (a)
+ *  (a moment leaving the window while the match goes on) has no ledger to run on. `overlay-moments-group3.test.ts` drives the engine to its
+ *  refusal over a decisive result, a drawn result and a drawn result sent to the tie-break. */
+const SKIPPED_BY_NAME: readonly string[] = ["boardgame"];
+/** The sweep's sports: every `MOMENT_RULES` entry with a non-empty rule set, read off the registry, less the sport skipped by name. */
 const SWEEP = Object.entries(MOMENT_RULES)
-  .filter(([, rules]) => Object.keys(rules).length > 0)
+  .filter(([sportKey, rules]) => Object.keys(rules).length > 0 && !SKIPPED_BY_NAME.includes(sportKey))
   .map(([sportKey]) => sportKey);
-/** …and the empty sets, counted as skipped by name. */
+/** …and the sports left out, counted as skipped by name (an empty rule set, or the named skip). */
 const SKIPPED = Object.entries(MOMENT_RULES)
-  .filter(([, rules]) => Object.keys(rules).length === 0)
+  .filter(([sportKey, rules]) => Object.keys(rules).length === 0 || SKIPPED_BY_NAME.includes(sportKey))
   .map(([sportKey]) => sportKey);
 
 /** One row's number each, counted (anti-vacuity): a row ran on a host exactly once. */
@@ -1128,7 +1176,9 @@ async function p17a(host: Host, sportKey: string) {
   await o.idle();
   // M1's OWN moments: `play.first()` walks a set sport to its set point, and the writes on the way may raise breaks of their own (badminton's
   // interval card at half the target, since G5b), so "everything that aired" is more than M1's.
-  const ofM1 = (e: Entry): boolean => seqOf(e.id) === m1.seq;
+  // By the ids the write owes (group 3 H5: carrom's BOARD n id carries its position key, never the write's seq).
+  const m1Ids = new Set(slabIdsAt(sportKey, lastData(), m1.seq));
+  const ofM1 = (e: Entry): boolean => m1Ids.has(e.id);
   expect(holdsOf(o, ofM1), `${sportKey}: M1 held, once per beat it raises`).toHaveLength(n1);
   const m1Holds = holdsOf(o, ofM1).length;
 
@@ -1145,6 +1195,7 @@ async function p17a(host: Host, sportKey: string) {
   expect(recentSeqs(d2), `${sportKey}: the window is full`).toHaveLength(OVERLAY_RECENT_WINDOW);
   const n2 = raisedAt(sportKey, d2, m2.seq);
   expect(n2, `${sportKey}: premise: M2's write raises a moment`).toBeGreaterThan(0);
+  const m2Ids = new Set(slabIdsAt(sportKey, d2, m2.seq));
   const [m2first] = slabIdsAt(sportKey, d2, m2.seq);
   await o.until(`${sportKey}: M2 holds`, () => isOnAir(o, m2first!, "hold"));
   await undo(r, m2.event_id);
@@ -1153,20 +1204,27 @@ async function p17a(host: Host, sportKey: string) {
   // The window is now what it was one write ago: M1 is back in it (asserted), and a page that forgot ledger ids would air it.
   expect(recentSeqs(lastData()), `${sportKey}: M1 is back in the window`).toContain(m1.seq);
   await o.idle();
-  expect(holdsOf(o, (e) => seqOf(e.id) === m1.seq), `${sportKey}: M1 never holds again`).toHaveLength(m1Holds);
-  expect(holdsAt(o, "slab", m2.seq), `${sportKey}: M2's first beat held, then was pulled; nothing of it after`).toBe(1);
+  expect(holdsOf(o, ofM1), `${sportKey}: M1 never holds again`).toHaveLength(m1Holds);
+  expect(holdsOf(o, (e) => m2Ids.has(e.id)), `${sportKey}: M2's first beat held, then was pulled; nothing of it after`).toHaveLength(1);
   expectCutShort(o, m2first!, OVERLAY_MOMENT_HOLD_MS, `${sportKey}: the undo`);
   await o.watch(QUIET_MS);
-  expect(holdsOf(o, (e) => seqOf(e.id) === m1.seq), `${sportKey}: still once, a run later`).toHaveLength(m1Holds);
+  expect(holdsOf(o, ofM1), `${sportKey}: still once, a run later`).toHaveLength(m1Holds);
 
-  // Pair: a NEW moment of the same kind holds, once per beat — the page is not simply dead after an undo.
+  // Pair: a NEW moment of the same kind holds, once per beat — the page is not simply dead after an undo. Counted from here on: a
+  // POSITION-keyed id (carrom's BOARD n) is the SAME id as the undone M2's (its position fell, so it was forgotten), and M2's pulled
+  // first beat is in the log already.
+  const before3 = o.log.length;
   const m3 = await play.next();
   await o.settled();
   const n3 = raisedAt(sportKey, lastData(), m3.seq);
   expect(n3, `${sportKey}: premise: the new write raises a moment`).toBeGreaterThan(0);
   await o.idle();
-  expect(holdsOf(o, (e) => seqOf(e.id) === m3.seq), `${sportKey}: a new moment holds once per beat`).toHaveLength(n3);
-  expect(holdsOf(o, (e) => seqOf(e.id) === m1.seq), `${sportKey}: and M1 still did not`).toHaveLength(m1Holds);
+  const m3Ids = new Set(slabIdsAt(sportKey, lastData(), m3.seq));
+  expect(
+    o.log.slice(before3).filter((e) => e.phase === "hold" && m3Ids.has(e.id)),
+    `${sportKey}: a new moment holds once per beat`,
+  ).toHaveLength(n3);
+  expect(holdsOf(o, ofM1), `${sportKey}: and M1 still did not`).toHaveLength(m1Holds);
   o.island.unmount();
   sweepStats.p17a++;
 }
@@ -1810,8 +1868,9 @@ async function rp16(host: Host) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // RP17 — carrom's breaks under a Correct (T3 review m2, R60a). Engine 11.2.0 gives carrom two natural breaks; their kinds
-// and sizes are read off the module's declaration, never typed. Carrom raises no score moment (its `MOMENT_RULES` set is
-// empty, so the sweep skips it by name), but its breaks carry sponsor cards on every host.
+// and sizes are read off the module's declaration, never typed. Since group 3 (H5) carrom raises BOARD n / GAME n WON slabs of its own, so
+// the row reads them too: a Correct of a board at the same (game, board) is the SAME BOARD id and re-airs nothing (R52); a Correct that
+// CLOSES the game turns the board into GAME 1 WON, a different moment (a game closing is new news; BN11), which airs once.
 // ---------------------------------------------------------------------------------------------------------------------
 const CARROM = builtinModules.find((m) => m.key === "carrom");
 /** The carrom kind of one size, off the declaration (exactly one each, or the row's premise is gone). */
@@ -1920,7 +1979,11 @@ async function rp17(host: Host) {
   await o.until(`${majorId} holds`, () => isOnAir(o, majorId, "hold"));
   await o.idle();
   await o.watch(QUIET_MS);
-  expect(heldIds(o, mark), "the major's card once; the minor's never again").toEqual([majorId]);
+  // The replacement closes game 1, so its root now raises GAME 1 WON (a score moment, queued ahead of the sponsor card) - and the BOARD
+  // slab the original raised is gated off by `carromGame` (C4), its id already aired once.
+  const gameWonIds = slabIdsAt("carrom", lastData(), small.seq);
+  expect(gameWonIds, "premise: the closed game raises exactly one slab, GAME 1 WON, at the original board's seq").toEqual([`${small.seq}:gameWon`]);
+  expect(heldIds(o, mark), "GAME 1 WON once, the major's card once; the minor's never again").toEqual([...gameWonIds, majorId]);
   expectFullHold(o, majorId, SPONSOR_HOLD_MS_BY_SIZE.major, "a major break's card");
   const rows = await rowsOf();
   expect(rows.map((x) => [x.seq, x.moment_id, x.break_kind]), "two rows at the original's seq: the aired minor KEPT, the major its own").toEqual(
@@ -1968,8 +2031,10 @@ async function windowFallback(host: Host, sportKey: string) {
   await o.settled();
   expect(lastData().fellBack, `${sportKey}: the recovered read names no fallback`).toBeUndefined();
   await o.idle();
-  expect(holdsOf(o, (e) => seqOf(e.id) === a.seq), `${sportKey}: the first moment held once per beat`).toHaveLength(nA);
-  expect(holdsOf(o, (e) => seqOf(e.id) === b.seq), `${sportKey}: the second held once per beat`).toHaveLength(nB);
+  const aIds = new Set(slabIdsAt(sportKey, lastData(), a.seq));
+  const bIds = new Set(slabIdsAt(sportKey, lastData(), b.seq));
+  expect(holdsOf(o, (e) => aIds.has(e.id)), `${sportKey}: the first moment held once per beat`).toHaveLength(nA);
+  expect(holdsOf(o, (e) => bIds.has(e.id)), `${sportKey}: the second held once per beat`).toHaveLength(nB);
   expect(new Set(heldIds(o)).size, `${sportKey}: no id twice`).toBe(heldIds(o).length);
   // G10 F1: the second event waited behind the first, so the first's hold is the queue's compressed one for ONE waiting event.
   expectFullHold(o, aFirst!, compressedHoldMs(OVERLAY_MOMENT_HOLD_MS, 1), `${sportKey}: the window fallback`);
@@ -1980,18 +2045,25 @@ async function windowFallback(host: Host, sportKey: string) {
   const nC = raisedAt(sportKey, lastData(), c.seq);
   expect(nC, `${sportKey}: premise: the pair's write raises`).toBeGreaterThan(0);
   const [cFirst] = slabIdsAt(sportKey, lastData(), c.seq);
+  const cIds = new Set(slabIdsAt(sportKey, lastData(), c.seq));
   await o.until(`${sportKey}: pair: the moment holds`, () => isOnAir(o, cFirst!, "hold"));
   await undo(r, c.event_id);
   await o.settled();
   expect(lastData().fellBack, `${sportKey}: pair: a known read`).toBeUndefined();
   expect(o.last, `${sportKey}: pair: the undo pulls it`).toEqual({ id: cFirst, phase: "out" });
   await o.idle();
+  expect(holdsOf(o, (e) => cIds.has(e.id)), `${sportKey}: pair: the pulled one held its first beat only`).toHaveLength(1);
+  // The re-raise, counted from here: a POSITION-keyed id (carrom's BOARD n) is the SAME id again once its position fell and rose.
+  const beforeD = o.log.length;
   const d = await play.next();
   await o.settled();
   const nD = raisedAt(sportKey, lastData(), d.seq);
   await o.idle();
-  expect(holdsOf(o, (e) => seqOf(e.id) === d.seq), `${sportKey}: pair: the re-raise holds once per beat`).toHaveLength(nD);
-  expect(holdsAt(o, "slab", c.seq), `${sportKey}: pair: the pulled one held its first beat only`).toBe(1);
+  const dIds = new Set(slabIdsAt(sportKey, lastData(), d.seq));
+  expect(
+    o.log.slice(beforeD).filter((e) => e.phase === "hold" && dIds.has(e.id)),
+    `${sportKey}: pair: the re-raise holds once per beat`,
+  ).toHaveLength(nD);
   o.island.unmount();
   sweepStats.windowFallback++;
 }
@@ -2931,14 +3003,17 @@ const ROWS: { name: string; run: (host: Host) => Promise<void> }[] = [
   { name: "RP14 the over's closing ball corrected: neither the card nor the sponsor holds again, one assignment row (pair: undo + re-bowl → the card once more, then the sponsor)", run: rp14 },
   { name: "RP15 mounted between a wide and its Correct to a legal ball (T3 review I1, R60): the over card, then its sponsor, once each, one row (pair: a Correct opening nothing → nothing)", run: rp15 },
   { name: "RP16 a Correct, then an Undo of its replacement (T3 review m3): the OUT is pulled and never holds again; the re-recorded OUT once (pair: its replacement left alone → full hold)", run: rp16 },
-  { name: "RP17 carrom (T3 review m2, R60a): a banked board corrected at the same size holds nothing again; corrected again to close the game, the game_end card holds once and the aired board_end row is kept", run: rp17 },
+  { name: "RP17 carrom (T3 review m2, R60a): a banked board corrected at the same size holds nothing again; corrected again to close the game, GAME 1 WON and the game_end card hold once and the aired board_end row is kept", run: rp17 },
 ];
 
 describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R40, R56)", () => {
   it("the sweep is read off the registry and every swept sport has a kit; the empty sets are skipped by name", () => {
     expect(SWEEP.length, "the sweep has sports (zero is a failure)").toBeGreaterThan(0);
     expect([...SWEEP].sort(), "every sport the moment rules cover has a kit — a new one fails here until it has").toEqual(Object.keys(KITS).sort());
-    expect([...SKIPPED].sort(), "the sports with no moment rules, skipped by name").toEqual(["boardgame", "carrom", "generic"]);
+    expect([...SKIPPED].sort(), "the sports left out of the sweep, skipped by name (group 3 H5: carrom and generic now run; chess is skipped for its asserted refusal)").toEqual(["boardgame"]);
+    expect(Object.keys(MOMENT_RULES.boardgame ?? {}), "the one raising event of the skipped sport: the one that ends or suspends the game").toEqual(["boardgame.result"]);
+    expect(SWEEP, "group 3 H5: carrom and generic run in the sweep, chess does not").toEqual(expect.arrayContaining(["carrom", "generic"]));
+    expect(SWEEP).not.toContain("boardgame");
     expect(MOMENT_RULES.cricket, "cricket raises").toBeTruthy();
   });
 

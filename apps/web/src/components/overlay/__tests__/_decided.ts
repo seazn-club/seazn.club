@@ -17,8 +17,9 @@ const msg = (key: string) => key;
 /** The kinds an outcome producer raises. Group 3 widens the producers; the oracle's cells are about THESE kinds only. */
 export const END_KINDS: readonly string[] = ["matchWon", "matchDrawn"];
 
-/** The outcome moments (by kind) `stageIncoming` stages for a design on one wire and mount tip. */
-export function stagedEnd(sportKey: string, design: Pick<SportDesign, "overCard" | "draws" | "breakCards" | "outcomeMoments">, wire: OverlayLiveData, baseline: number, over: Partial<StageIncomingInput> = {}) {
+/** Everything `stageIncoming` stages for a design on one wire and mount tip (group 3 H5: the interim end-moment counts read the rule
+ *  slabs a decision raises too, which `END_KINDS` leaves out). */
+export function stagedAll(sportKey: string, design: Pick<SportDesign, "overCard" | "draws" | "breakCards" | "outcomeMoments">, wire: OverlayLiveData, baseline: number, over: Partial<StageIncomingInput> = {}) {
   const input: StageIncomingInput = {
     sportKey,
     recent: wire.recent,
@@ -47,7 +48,12 @@ export function stagedEnd(sportKey: string, design: Pick<SportDesign, "overCard"
     awaitingDelay: false,
     ...over,
   };
-  return stageIncoming(input).filter((m) => END_KINDS.includes(m.kind));
+  return stageIncoming(input);
+}
+
+/** The outcome moments (by kind) `stageIncoming` stages for a design on one wire and mount tip. */
+export function stagedEnd(sportKey: string, design: Pick<SportDesign, "overCard" | "draws" | "breakCards" | "outcomeMoments">, wire: OverlayLiveData, baseline: number, over: Partial<StageIncomingInput> = {}) {
+  return stagedAll(sportKey, design, wire, baseline, over).filter((m) => END_KINDS.includes(m.kind));
 }
 
 /** Every variant of a sport the engine declares, plus its default config. */

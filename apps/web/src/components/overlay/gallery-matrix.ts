@@ -92,7 +92,8 @@ export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAP
 export interface MomentSample {
   id: string;
   sportKey: string;
-  /** The `MOMENT_RULES` key this sample exercises — an engine event type, `derived.setWon` or `derived.pointState`. */
+  /** The `MOMENT_RULES` key this sample exercises — an engine event type, or a `derived.*` key (`derived.setWon`, `derived.pointState`,
+   *  group 3's `derived.carromBoard` and `derived.carromGame`). */
   ruleKey: string;
   event: RecentEvent;
 }
@@ -111,7 +112,8 @@ const person = (name: string) => ({ name, masked: false });
 /**
  * Decision 7: at least one sample per `(sport, rule key)` in `MOMENT_RULES`, and three for cricket's `cricket.ball`
  * (six, four, wicket — spec §4.8 names all three): 19 at pin, and groups 1-2 G3 added one for each of its six new rules (the
- * football penalty and shoot-out kick, the hockey and ice hockey shoot-out attempt and set piece) — 25. Each is a `RecentEvent` carrying exactly the fields its
+ * football penalty and shoot-out kick, the hockey and ice hockey shoot-out attempt and set piece) — 25, and group 3 H5 one for each of
+ * its five (chess's result, carrom's board, game and adjustment, generic's press) — 30. Each is a `RecentEvent` carrying exactly the fields its
  * rule reads (`server/overlay/recent.ts` is the shape's producer); the gallery derives the slab from it through the real
  * `momentsFor`, never a typed headline. `gallery-matrix.test.ts` holds the coverage exact and proves each one fires
  * through its own rule.
@@ -266,6 +268,37 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     sportKey: "volleyball",
     ruleKey: "derived.pointState",
     event: ev("volleyball.rally", { side: 1 }, { pointState: { kind: "set", side: 1, fresh: true } }),
+  },
+  // Group 3 (H5): one sample per new rule — chess's result, carrom's board, game and adjustment, generic's press.
+  {
+    id: "chess-checkmate",
+    sportKey: "boardgame",
+    ruleKey: "boardgame.result",
+    event: ev("boardgame.result", { side: 0, method: "checkmate", outcome: "win" }, { resultHeadline: "1 \u2014 0" }),
+  },
+  {
+    id: "carrom-board",
+    sportKey: "carrom",
+    ruleKey: "derived.carromBoard",
+    event: ev("carrom.board.summary", { side: 0 }, { carromBoard: { game: 1, board: 2, side: 0, points: 5, queenScored: true } }),
+  },
+  {
+    id: "carrom-game",
+    sportKey: "carrom",
+    ruleKey: "derived.carromGame",
+    event: ev("carrom.board.summary", { side: 1 }, { carromGame: { game: 1, result: 1, score: [14, 25], games: [0, 1], matchOver: false } }),
+  },
+  {
+    id: "carrom-foul",
+    sportKey: "carrom",
+    ruleKey: "carrom.game.adjust",
+    event: ev("carrom.game.adjust", { side: 0, delta: 2, reason: "foul", offender: 1, person: person("Dev Raghunathan") }),
+  },
+  {
+    id: "generic-score",
+    sportKey: "generic",
+    ruleKey: "generic.score",
+    event: ev("generic.score", { side: 1, points: 2, person: person("Ngozi Adeyemi") }),
   },
 ];
 
