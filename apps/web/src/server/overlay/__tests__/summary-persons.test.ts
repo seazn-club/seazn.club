@@ -14,13 +14,13 @@ import { log } from "@/server/logger";
 import { foldOverlay } from "../load";
 import { projectOverlayLiveData } from "../project";
 import { SUMMARY_PERSON_PATHS, stripDetailPaths, stripSummaryPersonIds, type PersonPath } from "../summary-persons";
-import { PERSON_LEDGERS, newLedger, type PersonLedger } from "./_ledgers";
+import { AWAY, HOME, PERSON_LEDGERS, newLedger, type PersonLedger } from "./_ledgers";
+import { adjust, bankBoard, carromRig, generatorRigs } from "./_carrom-rig";
 
 const text = (v: unknown) => JSON.stringify(v);
 /** The sports whose `detail` the engine fills with person ids, and the ones that name no id at all. */
-const STRIPPED = ["hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball", "boardgame"] as const;
+const STRIPPED = ["hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball", "boardgame", "carrom"] as const;
 const CLEAN = ["football", "cricket", "generic"] as const;
-const OWED = { carrom: "group-3 H3" } as const;
 
 const personLedger = (key: string): PersonLedger => {
   const build = PERSON_LEDGERS[key];
@@ -72,11 +72,11 @@ describe("R38 table — complete over the registry", () => {
       expect(PERSON_LEDGERS[c.key], `no person ledger for "${c.key}"`).toBeDefined();
       counted++;
     });
-    expect(counted).toBe(STRIPPED.length + CLEAN.length + Object.keys(OWED).length);
+    expect(counted).toBe(STRIPPED.length + CLEAN.length);
   });
 });
 
-describe("R38 strip — the seven sports whose engine detail names persons", () => {
+describe("R38 strip — the eight sports whose engine detail names persons", () => {
   let checked = 0;
   for (const key of STRIPPED) {
     it(`${key}: every seeded person id is in the engine's summary and gone after the strip`, () => {
@@ -192,19 +192,103 @@ describe("R38 strip — the `[]` rows carry no person id in the engine's own det
   it("counted", () => expect(checked).toBeGreaterThanOrEqual(CLEAN.length));
 });
 
-describe("R38 strip — the owed rows are red-pinned (group 3 flips each when it replaces the row; H2 flipped chess)", () => {
-  for (const [key, owedTo] of Object.entries(OWED)) {
-    it(`${key} (owed to ${owedTo}): the ids ARE still on the wire, passed through unchanged`, () => {
-      const row = SUMMARY_PERSON_PATHS[key];
-      expect(row, `premise: ${key} has an owed row`).toEqual({ owedTo });
-      const { rig, personIds } = personLedger(key);
-      const summary = rig.summary();
-      const stripped = stripSummaryPersonIds(key, summary);
-      expect(stripped).toBe(summary);
-      const present = personIds.filter((id) => text(stripped).includes(id));
-      expect(present.length, `owed to ${owedTo}: today's pass-through leaks ids until group 3 adds the paths`).toBeGreaterThan(0);
-    });
+describe("R38 strip — carrom, group 3 H3: the board players and the penalised person go, every board entry and every other detail key stays", () => {
+  interface CarromDetail {
+    games: { score: unknown; winner: unknown; boards: Record<string, unknown>[] }[];
+    firstBreak: string;
+    breaker?: string;
+    penalties?: { person?: string; side: string; delta: number }[];
+    [key: string]: unknown;
   }
+  const PERSON_KEYS = ["breakerPerson", "queenPerson"] as const;
+
+  /** The engine's detail minus EXACTLY the person keys: the oracle the stripped detail must deep-equal. */
+  function minusPersons(detail: CarromDetail): CarromDetail {
+    return {
+      ...detail,
+      games: detail.games.map((g) => ({ ...g, boards: g.boards.map((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !(PERSON_KEYS as readonly string[]).includes(k)))) })),
+      ...(detail.penalties === undefined ? {} : { penalties: detail.penalties.map((p) => ({ side: p.side, delta: p.delta })) }),
+    };
+  }
+
+  it("EMPTY CASE first: a carrom summary before any board or adjustment names no person, so nothing is removed and no key is invented", () => {
+    const rig = carromRig();
+    const summary = rig.summary();
+    const detail = summary.detail as CarromDetail;
+    expect(detail.games.every((g) => g.boards.length === 0), "premise: no board banked").toBe(true);
+    expect("penalties" in detail, "premise: no penalty recorded").toBe(false);
+    expect(stripSummaryPersonIds("carrom", summary)).toEqual(summary);
+    const bare = { headline: "0 — 0", perSide: [] };
+    expect(stripSummaryPersonIds("carrom", bare)).toBe(bare);
+  });
+
+  it("the seeded ledger: breakerPerson, queenPerson and the penalty's person are in the engine's detail and gone after the strip; the board entries all survive", () => {
+    const { rig, personIds } = personLedger("carrom");
+    const summary = rig.summary();
+    const detail = summary.detail as CarromDetail;
+    // Premises: the ledger drove every key the table names (so the absence below is not vacuous).
+    expect(detail.games[0]!.boards[0], "premise: the board names its breaker and its queen coverer").toHaveProperty("breakerPerson");
+    expect(detail.games[0]!.boards[0]).toHaveProperty("queenPerson");
+    expect(detail.penalties?.[0], "premise: the penalty names its person").toHaveProperty("person");
+    const out = stripSummaryPersonIds("carrom", summary) as typeof summary;
+    expect(out.detail).toStrictEqual(minusPersons(detail));
+    expect(personIds.length, "premise: the ledger seeds ids").toBeGreaterThan(0);
+    for (const id of personIds) {
+      expect(text(summary), `premise: ${id} is in the unstripped summary`).toContain(id);
+      expect(text(out), `${id} on the wire`).not.toContain(id);
+    }
+    // The board entry the overlay reads (H5's `carromBoardPositionOf` counts them) is still there, with its engine facts.
+    const board = (out.detail as CarromDetail).games[0]!.boards[0]!;
+    expect(Object.keys(board).sort()).toEqual(["breaker", "points", "queenScored", "queenTo", "winner"]);
+    expect((out.detail as CarromDetail).penalties).toEqual([{ side: "away", delta: 1 }]);
+    expect(out.headline).toBe(summary.headline);
+    expect(out.perSide).toEqual(summary.perSide);
+  });
+
+  it("over the engine's generator ledgers: no person key survives on either board or penalty, every other key is deep-equal and every board is kept (counted)", () => {
+    let ledgers = 0;
+    let boards = 0;
+    let penalties = 0;
+    let ids = 0;
+    for (const rig of generatorRigs(24)) {
+      const summary = rig.summary();
+      const detail = summary.detail as CarromDetail;
+      const out = stripSummaryPersonIds("carrom", summary) as typeof summary;
+      const outDetail = out.detail as CarromDetail;
+      expect(outDetail).toStrictEqual(minusPersons(detail));
+      expect(outDetail.games.map((g) => g.boards.length), "every board entry survives").toEqual(detail.games.map((g) => g.boards.length));
+      for (const g of outDetail.games) for (const b of g.boards) for (const key of PERSON_KEYS) expect(key in b, key).toBe(false);
+      for (const pen of outDetail.penalties ?? []) expect("person" in pen).toBe(false);
+      // Present before, absent after: the premises that make the absence a proof.
+      for (const g of detail.games) for (const b of g.boards) for (const key of PERSON_KEYS) if (key in b) ids++;
+      for (const pen of detail.penalties ?? []) if (pen.person !== undefined) ids++;
+      boards += detail.games.reduce((n, g) => n + g.boards.length, 0);
+      penalties += detail.penalties?.length ?? 0;
+      ledgers++;
+    }
+    expect(ledgers, "anti-vacuity: ledgers").toBeGreaterThan(0);
+    expect(boards, "anti-vacuity: boards").toBeGreaterThan(0);
+    expect(penalties, "anti-vacuity: penalties").toBeGreaterThan(0);
+    expect(ids, "anti-vacuity: person keys present before the strip").toBeGreaterThan(0);
+  });
+
+  it("a hostile shape fails closed inside the path: `games` that is not a list, `boards` that is not a list and `penalties` that is not a list go whole", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 3, { queenTo: HOME, breaker: "H-p1", queenBy: "H-p2" });
+    adjust(rig, AWAY, 1, { person: "A-p1" });
+    const summary = rig.summary();
+    const detail = summary.detail as CarromDetail;
+    let checked = 0;
+    for (const [key, hostile] of [["games", { breakerPerson: "H-p1" }], ["penalties", { person: "A-p1" }]] as const) {
+      const out = stripSummaryPersonIds("carrom", { ...summary, detail: { ...detail, [key]: hostile } })?.detail as Record<string, unknown>;
+      expect(key in out, `${key}: unprovable, dropped whole`).toBe(false);
+      checked++;
+    }
+    const noBoards = stripSummaryPersonIds("carrom", { ...summary, detail: { ...detail, games: [{ score: {}, winner: null, boards: { breakerPerson: "H-p1" } }] } })?.detail as unknown as CarromDetail;
+    expect("boards" in noBoards.games[0]!, "boards that is not a list goes whole").toBe(false);
+    checked++;
+    expect(checked).toBe(3);
+  });
 });
 
 describe("R38 strip — the walker", () => {

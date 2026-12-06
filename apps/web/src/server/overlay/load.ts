@@ -155,7 +155,8 @@ const UNFOLDED: CachedOverlay = {
  *  `unstable_cache` tests do.
  *
  *  The key is `overlay-fold-v8` (group 3 H2, over groups 1-2 G2's `-v7`): every window event's `derived` gained `resultHeadline` (chess's
- *  score text after that event), so a `-v7` entry served against this reader would answer none of them. G2's `-v7`: the VALUE's shape changed again — `group1`, `intermission`,
+ *  score text after that event), so a `-v7` entry served against this reader would answer none of them. Group 3 H3 (carrom's
+ *  `derived.carromBoard` / `carromGame`) joins the SAME `-v8` — the two ship in one PR, so no `-v8` entry was ever written without them. G2's `-v7`: the VALUE's shape changed again — `group1`, `intermission`,
  *  `scorerIds` (person IDS, named per read), `decidedSeq`, `decidedType`, and every window event's `derived` gained `minute`,
  *  `periodTime`, `suspensionMinutes` and `breaksOpened` (each entry also names the `closedPhase` / `nextPhase` its opener
  *  closed and opened, batch A review I-1) — so a `-v6` entry served against this reader would answer none of them. T3's own note, kept: the VALUE's shape changed (`fellBack`, `roots`, `breakKinds`)

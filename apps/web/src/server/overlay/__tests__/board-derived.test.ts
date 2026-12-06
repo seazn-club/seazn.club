@@ -84,8 +84,14 @@ describe("DERIVED_BY_SPORT — the table, and the empty case first", () => {
     }
     expect(checked).toBe(5);
     expect(derivedHookOf("boardgame"), "the positive pair: chess has its hook").toBe(chessDerivedAt);
-    // Every sport of the registry that is not chess has none (the table holds exactly one sport at H2).
-    for (const m of builtinModules.filter((mod) => mod.key !== "boardgame")) expect(derivedHookOf(m.key), m.key).toBeUndefined();
+    // Every sport of the registry that is neither chess nor carrom (H3's) has none: the table holds exactly those two.
+    let others = 0;
+    for (const m of builtinModules.filter((mod) => mod.key !== "boardgame" && mod.key !== "carrom")) {
+      expect(derivedHookOf(m.key), m.key).toBeUndefined();
+      others++;
+    }
+    expect(others, "anti-vacuity: the other sports were checked").toBe(builtinModules.length - 2);
+    expect(Object.keys(DERIVED_BY_SPORT).sort(), "the table's own sports").toEqual(["boardgame", "carrom"]);
   });
 });
 

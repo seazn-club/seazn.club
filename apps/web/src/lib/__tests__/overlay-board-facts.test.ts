@@ -1,5 +1,6 @@
-// Per-sport overlay group 3 H2 (R18) — the chess facts the engine holds and the wire already carried, read through the ONE
-// pure helper (`chessFactsOf`), and the time-control label's text (`timeControlText`, R47).
+// Per-sport overlay group 3 H2 + H3 (R18) — the chess facts the engine holds and the wire already carried, read through the ONE
+// pure helper (`chessFactsOf`), and the time-control label's text (`timeControlText`, R47); and (H3, the last describes) the carrom
+// facts (`carromFactsOf`) read the same way.
 //
 // Every expected value is the ENGINE's: the colour, board, method and tie-break are read off the folded `BoardgameState`
 // (`foldMatch` over the same ledger), the method lists are the engine's exported `DRAWN_METHODS` / `DECISIVE_METHODS`, the
@@ -19,11 +20,13 @@ import {
 } from "@seazn/engine/sports/boardgame";
 import en from "@/dictionaries/en/public.json";
 import { t } from "@/lib/i18n-runtime";
-import { chessFactsOf, timeControlText } from "@/lib/overlay-board-facts";
+import { carromFactsOf, chessFactsOf, timeControlText } from "@/lib/overlay-board-facts";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 import { AWAY, HOME, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
+import { adjust, bankBoard, carromRig, generatorRigs, stateThrough, summaryThrough } from "@/server/overlay/__tests__/_carrom-rig";
+import type { CarromState } from "@seazn/engine/sports/carrom";
 
 // The mini-match scores a scorer records on a rung (BG-TS-1). The engine's offer (`TIEBREAK_SCORES`) is not on the barrel, and its
 // schema takes any CHESS_SCORE, so these are the INPUT the scorer writes; every test that uses one first asserts the engine's own
@@ -281,5 +284,190 @@ describe("timeControlText — the label's text (R47, C8)", () => {
   it("garbage in the wire's control (a non-finite base) answers null", () => {
     expect(timeControlText({ variant: "classical", control: { base: Number.NaN }, controlKey: null }, msg)).toBeNull();
     expect(timeControlText({ variant: "classical", control: { base: -60 }, controlKey: null }, msg)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Group 3 H3 — `carromFactsOf`. Every expected value is read off the engine's FOLDED STATE (`stateThrough`: sides as "home" / "away",
+// phase, outcome, each game's boards) while the helper reads the engine's SUMMARY (`detail`: entrant ids) — two routes to one fact.
+// ---------------------------------------------------------------------------------------------------------------------------
+describe("carromFactsOf — the empty case, and a detail that is not the engine's", () => {
+  const NONE = { games: [], live: null, game: 1, board: 1, extraBoard: false, breaker: null, queens: [0, 0] } as const;
+  const wire = { carrom: { gameTo: 25, maxBoards: 8, bestOf: 3 }, outcome: null } as const;
+
+  it("no summary, a summary with no detail and garbage in detail all answer the empty facts, never a throw", () => {
+    const garbage: unknown[] = [
+      undefined,
+      "not an object",
+      42,
+      [],
+      {},
+      { games: "no" },
+      { games: [null, 3, "x"] },
+      { games: [{ boards: "x", score: 1, winner: 7 }] },
+      { games: [{ boards: [null], score: { home: "1", away: 2 }, winner: null }], breaker: 5, penalties: "x" },
+    ];
+    let checked = 0;
+    for (const detail of garbage) {
+      const facts = carromFactsOf({ perSide: [{ entrantId: "H", line: "0" }, { entrantId: "A", line: "0" }], detail }, wire);
+      expect(facts.games, JSON.stringify(detail)).toEqual([]);
+      expect(facts.queens, JSON.stringify(detail)).toEqual([0, 0]);
+      expect(facts.breaker, JSON.stringify(detail)).toBeNull();
+      expect(facts.extraBoard, JSON.stringify(detail)).toBe(false);
+      checked++;
+    }
+    expect(carromFactsOf(null, wire)).toEqual(NONE);
+    expect(carromFactsOf({ headline: "vs" }, wire)).toEqual(NONE);
+    expect(checked).toBe(garbage.length);
+  });
+
+  it("a fresh carrom match (started, no board) reads game 1, board 1, an open 0-0 game, no queens and the toss winner as breaker", () => {
+    const rig = carromRig({}, "A");
+    const state = stateThrough(rig, rig.events.length);
+    expect(state.firstBreak, "premise: the toss gave away the first break").toBe("away");
+    const facts = carromFactsOf(rig.summary() as never, { carrom: { gameTo: 25, maxBoards: 8, bestOf: 3 }, outcome: null });
+    expect(facts).toEqual({ games: [], live: { home: 0, away: 0 }, game: 1, board: 1, extraBoard: false, breaker: 1, queens: [0, 0] });
+  });
+
+  it("without the wire's `carrom` block the extra-board flag cannot be known and reads false (the rest still reads)", () => {
+    const rig = carromRig({ maxBoards: 2, tieBoard: "extra" });
+    bankBoard(rig, HOME, 3);
+    bankBoard(rig, AWAY, 3);
+    expect(stateThrough(rig, rig.events.length).games[0]!.winner, "premise: level after maxBoards, the game stays open").toBeNull();
+    const noBlock = carromFactsOf(rig.summary() as never, { carrom: undefined, outcome: null });
+    expect(noBlock.extraBoard).toBe(false);
+    expect(noBlock.board, "the board still reads").toBe(3);
+    expect(carromFactsOf(rig.summary() as never, { carrom: { gameTo: 25, maxBoards: 2, bestOf: 3 }, outcome: null }).extraBoard, "the positive pair").toBe(true);
+  });
+});
+
+describe("carromFactsOf — games, the open game, header counters and queens, against the engine's fold at every step", () => {
+  const rigs = [...generatorRigs(30), ...generatorRigs(30, { tieBoard: "draw", maxBoards: 3 }), ...generatorRigs(12, { bestOf: 5, maxBoards: 4 })];
+
+  /** The fact set the engine's folded state implies (its own `home`/`away` words, phase and outcome), the oracle for every prefix. */
+  function expectedFrom(state: CarromState) {
+    const side = (w: "home" | "away") => (w === "home" ? 0 : 1);
+    const closed = state.games.filter((g) => g.winner !== null);
+    const open = state.outcome === null && state.phase === "live" ? state.games.find((g) => g.winner === null) : undefined;
+    const lastGame = state.games[state.games.length - 1]!;
+    const shown = open ?? lastGame;
+    const queens: [number, number] = [0, 0];
+    for (const g of state.games) for (const b of g.boards) if (b.queenScored && b.queenTo !== null) queens[side(b.queenTo)]++;
+    // Law 49 (carrom.md): the breaker alternates each board, and each game's first break alternates between the players.
+    const gameIndex = state.games.length - 1;
+    const breakerSide = (gameIndex + lastGame.boards.length) % 2 === 0 ? state.firstBreak : state.firstBreak === "home" ? "away" : "home";
+    return {
+      games: closed.map((g) => ({ home: g.score.home, away: g.score.away, winner: g.winner === "draw" ? ("draw" as const) : side(g.winner as "home" | "away") })),
+      live: open === undefined ? null : { home: open.score.home, away: open.score.away },
+      game: state.games.indexOf(shown) + 1,
+      board: open === undefined ? shown.boards.length : shown.boards.length + 1,
+      breaker: open === undefined ? null : side(breakerSide),
+      queens,
+    };
+  }
+
+  it("at every prefix of every generator ledger: games, live, game, board, breaker and queens equal the engine's state (counted; a drawn game and a later game among them)", () => {
+    let prefixes = 0;
+    let drawnSeen = 0;
+    let laterGame = 0;
+    let decided = 0;
+    let queensSeen = 0;
+    for (const rig of rigs) {
+      for (let seq = 1; seq <= rig.events.length; seq++) {
+        const state = stateThrough(rig, seq);
+        if (state.phase === "pre") continue; // a toss before the start: nothing in the engine's own summary is a game yet
+        const summary = summaryThrough(rig, seq);
+        const facts = carromFactsOf(summary as never, { carrom: { gameTo: 25, maxBoards: 8, bestOf: 3 }, outcome: state.outcome as never });
+        const want = expectedFrom(state);
+        expect({ games: facts.games, live: facts.live, game: facts.game, board: facts.board, breaker: facts.breaker, queens: facts.queens }, `seq ${seq}`).toEqual(want);
+        prefixes++;
+        if (want.games.some((g) => g.winner === "draw")) drawnSeen++;
+        if (want.game > 1) laterGame++;
+        if (state.outcome !== null) decided++;
+        if (want.queens[0] + want.queens[1] > 0) queensSeen++;
+      }
+    }
+    expect(prefixes, "anti-vacuity: prefixes checked").toBeGreaterThan(0);
+    expect(drawnSeen, "a drawn game was reached").toBeGreaterThan(0);
+    expect(laterGame, "a later game was reached").toBeGreaterThan(0);
+    expect(decided, "a decided match was reached").toBeGreaterThan(0);
+    expect(queensSeen, "a queen that counted was reached").toBeGreaterThan(0);
+  });
+
+  it("the open game's points are the live row, and a decided match has no live game (the header reads FINAL)", () => {
+    const rig = carromRig();
+    adjust(rig, HOME, 25, { reason: "other" }); // game 1 to home outright
+    const state = stateThrough(rig, rig.events.length);
+    expect(state.games.length, "premise: game 2 is open").toBe(2);
+    const facts = carromFactsOf(rig.summary() as never, { carrom: { gameTo: 25, maxBoards: 8, bestOf: 3 }, outcome: null });
+    expect(facts.games).toEqual([{ home: 25, away: 0, winner: 0 }]);
+    expect(facts.live).toEqual({ home: 0, away: 0 });
+    expect([facts.game, facts.board]).toEqual([2, 1]);
+    adjust(rig, HOME, 25, { reason: "other" });
+    const done = carromFactsOf(rig.summary() as never, { carrom: { gameTo: 25, maxBoards: 8, bestOf: 3 }, outcome: rig.fold().outcome as never });
+    expect(stateThrough(rig, rig.events.length).outcome?.kind, "premise: the match is decided").toBe("win");
+    expect(done.live).toBeNull();
+    expect(done.games.map((g) => g.winner)).toEqual([0, 0]);
+    expect(done.breaker, "a decided match has no breaker").toBeNull();
+  });
+
+  it("an abandoned match (no outcome, `detail.abandoned`) and a forfeited one have no live game either", () => {
+    const abandoned = carromRig();
+    bankBoard(abandoned, HOME, 3);
+    abandoned.add("core.abandon", { reason: "rain" });
+    expect(stateThrough(abandoned, abandoned.events.length).phase, "premise").toBe("abandoned");
+    expect(carromFactsOf(abandoned.summary() as never, { carrom: undefined, outcome: abandoned.fold().outcome as never }).live).toBeNull();
+    const forfeited = carromRig();
+    bankBoard(forfeited, HOME, 3);
+    forfeited.add("core.forfeit", { by: AWAY, reason: "retired" });
+    expect(stateThrough(forfeited, forfeited.events.length).outcome, "premise: an award").not.toBeNull();
+    expect(carromFactsOf(forfeited.summary() as never, { carrom: undefined, outcome: forfeited.fold().outcome as never }).live).toBeNull();
+  });
+
+  it("the extra board: past `maxBoards` under tieBoard 'extra' a level game goes on and the header's board is the extra one; at the cap it is not", () => {
+    const rig = carromRig({ maxBoards: 2, tieBoard: "extra" });
+    const wireBlock = { gameTo: 25, maxBoards: 2, bestOf: 3 };
+    const at = () => carromFactsOf(rig.summary() as never, { carrom: wireBlock, outcome: null });
+    expect([at().board, at().extraBoard], "before any board: board 1 of 2").toEqual([1, false]);
+    bankBoard(rig, HOME, 3);
+    expect([at().board, at().extraBoard], "board 2 of 2 is the last regular board").toEqual([2, false]);
+    bankBoard(rig, AWAY, 3);
+    const state = stateThrough(rig, rig.events.length);
+    expect(state.games[0]!.winner, "premise: level after maxBoards under the extra rule, the game stays open").toBeNull();
+    expect(state.games[0]!.boards.length).toBe(wireBlock.maxBoards);
+    expect([at().game, at().board, at().extraBoard], "the sudden-death board").toEqual([1, 3, true]);
+    bankBoard(rig, HOME, 1); // the extra board decides it
+    expect(stateThrough(rig, rig.events.length).games[0]!.winner).toBe("home");
+    expect(at().extraBoard, "game 2's first board is not extra").toBe(false);
+  });
+
+  it("under tieBoard 'draw' the board never passes the cap, so no frame reads an extra board (counted over the draw ledgers)", () => {
+    let checked = 0;
+    for (const rig of generatorRigs(30, { tieBoard: "draw", maxBoards: 3 })) {
+      for (let seq = 1; seq <= rig.events.length; seq++) {
+        const state = stateThrough(rig, seq);
+        if (state.phase === "pre") continue;
+        const facts = carromFactsOf(summaryThrough(rig, seq) as never, { carrom: { gameTo: 25, maxBoards: 3, bestOf: 3 }, outcome: state.outcome as never });
+        expect(facts.extraBoard, `seq ${seq}`).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("queens are per side and count only a queen the engine CREDITED: a covered queen under the cap rule scores nobody", () => {
+    const rig = carromRig({ queenCapAt: 3 });
+    // Home covers and wins a board: 1 coin + the queen (score 0 < cap 3) = credited. Away covers and wins at 0: credited. Home again at
+    // 4 >= cap: covered and won but NOT credited.
+    bankBoard(rig, HOME, 1, { queenTo: HOME });
+    bankBoard(rig, AWAY, 1, { queenTo: AWAY });
+    bankBoard(rig, AWAY, 1, { queenTo: AWAY });
+    bankBoard(rig, HOME, 1, { queenTo: HOME });
+    const state = stateThrough(rig, rig.events.length);
+    const credited = state.games[0]!.boards.map((b) => b.queenScored);
+    expect(credited, "premise: the engine denied some covered queens and credited others").toEqual([true, true, false, false]);
+    const facts = carromFactsOf(rig.summary() as never, { carrom: undefined, outcome: null });
+    expect(facts.queens).toEqual([1, 1]);
+    expect(facts.queens[0] + facts.queens[1], "fewer than the queens covered").toBeLessThan(state.games[0]!.boards.filter((b) => b.queenTo !== null).length);
   });
 });

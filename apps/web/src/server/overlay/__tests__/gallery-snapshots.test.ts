@@ -32,6 +32,7 @@ import { matchWonMoment } from "@/lib/overlay-match-won";
 import { scoreLevels } from "@/lib/score/levels";
 import { tennisPadRules } from "@seazn/engine/pad";
 import { builtinModules } from "@seazn/engine/sports";
+import { CarromCfg } from "@seazn/engine/sports/carrom";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -226,6 +227,34 @@ describe("gallerySnapshots — the chess frame carries a time control (group 3 H
         controlKey: control.key,
       });
     }
+  });
+});
+
+describe("gallerySnapshots — the carrom frame carries its match numbers and its board facts (group 3 H3, R18)", () => {
+  type Frame = Record<string, unknown>;
+  const snapshots = gallerySnapshots() as unknown as Record<string, Record<string, Frame>>;
+
+  it("only the carrom sport carries `carrom`, on every folded frame, and the warming frame (no events folded) none (counted)", () => {
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        const has = "carrom" in snapshots[sport]![kind]!;
+        expect(has, `${sport}/${kind}`).toBe(sport === "carrom" && kind !== "warming");
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every sport x kind").toBe(OVERLAY_SPORT_KEYS.length * GALLERY_SNAPSHOT_KINDS.length);
+  });
+
+  it("the live and ended carrom samples carry the module's own default numbers, and their board events carry the derived pair (the same replay the loader runs)", () => {
+    const cfg = CarromCfg.parse({});
+    for (const kind of ["live", "ended"] as const) {
+      const frame = snapshots.carrom![kind]! as unknown as OverlayLiveData;
+      expect(frame.carrom, kind).toEqual({ gameTo: cfg.gameTo, maxBoards: cfg.maxBoards, bestOf: cfg.bestOf });
+    }
+    const ended = snapshots.carrom!.ended! as unknown as OverlayLiveData;
+    const boards = (ended.recent ?? []).filter((e) => e.derived?.carromBoard !== undefined);
+    expect(boards.length, "anti-vacuity: the sample window holds banked boards").toBeGreaterThan(0);
   });
 });
 
