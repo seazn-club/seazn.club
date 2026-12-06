@@ -26,9 +26,9 @@ export interface Session {
  *  (generic `score` records points, so its panel boxes score; badminton's panel boxes are refused until app PR B - Task 4's D1). */
 export async function startedSession(
   request: APIRequestContext,
-  opts: { mode: "americano" | "mexicano"; name: string; tag: string; sport?: string; variant?: string; players?: number; start?: boolean },
+  opts: { mode: "americano" | "mexicano"; name: string; tag: string; sport?: string; variant?: string; players?: number; start?: boolean; courtCount?: number; rounds?: number },
 ): Promise<Session> {
-  const { mode, name, tag, sport = "generic", variant = "score", players = 8, start = true } = opts;
+  const { mode, name, tag, sport = "generic", variant = "score", players = 8, start = true, courtCount = 2, rounds = 3 } = opts;
   const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${name} ${TAG} ${tag}`, visibility: "private" });
   expect(comp.status, JSON.stringify(comp.error)).toBe(201);
   const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
@@ -48,7 +48,7 @@ export async function startedSession(
     entrants.push({ kind: "individual", display_name: names[i], seed: i + 1, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
   }
   expect((await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", entrants)).status).toBe(201);
-  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "americano", name: "Rotation", config: { mode, courtCount: 2, rounds: 3 } });
+  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "americano", name: "Rotation", config: { mode, courtCount, rounds } });
   expect(stage.status, JSON.stringify(stage.error)).toBe(201);
   const gen = await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");
   expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);

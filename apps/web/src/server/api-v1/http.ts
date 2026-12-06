@@ -22,6 +22,7 @@ import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
 import { featureReason } from "@/lib/feature-copy";
 import { SWISS_REFUSALS, SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "@/lib/swiss-refusals";
 import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE, KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
+import { AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN } from "@/lib/americano-setup-refusals";
 import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { runRequestContext } from "@/server/request-context";
@@ -219,6 +220,12 @@ async function v1Inner<T>(
       if (country !== null) {
         const row = KNOCKOUT_REFUSALS.COUNTRY_SEPARATION_NOT_OFFERED;
         return errorResponse(requestId, row.status, "COUNTRY_SEPARATION_NOT_OFFERED", row.en, { field: country.field, issues: err.issues });
+      }
+      // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count or rounds under one is refused by NAME at create - the 422 the
+      // draw answers for the same input (lib/americano-engine-refusal.ts), so the organiser reads one sentence in their language.
+      const americano = americanoSetupOf(err.issues);
+      if (americano !== null) {
+        return errorResponse(requestId, 422, americano.code, americano.message, { field: americano.field, issues: err.issues });
       }
       return errorResponse(requestId, 400, "VALIDATION", "Invalid input", {
         issues: err.issues,
@@ -449,6 +456,20 @@ export function swissRequestedByesOf(issues: readonly IssueLike[]): { field: str
 export function countrySeparationOf(issues: readonly IssueLike[]): { field: string } | null {
   const path = pathOfIssueMessage(issues, COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE, []);
   return path === null ? null : { field: pathText(path) };
+}
+
+/** W7a app PR B Task 7 (RB7-E3, E8): the first americano setup refusal in a refusal - no court (`config.courtCount` under one) before no
+ *  round (`config.rounds` under one on an americano stage) - by the schema's own sentences (lib/americano-setup-refusals.ts), walked
+ *  through union arms as the readers above are. Null for any other refusal. */
+export function americanoSetupOf(issues: readonly IssueLike[]): { code: string; message: string; field: string } | null {
+  for (const [code, message] of [
+    [AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN],
+    [AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN],
+  ] as const) {
+    const path = pathOfIssueMessage(issues, message, []);
+    if (path !== null) return { code, message, field: pathText(path) };
+  }
+  return null;
 }
 
 /** The full body path of the first issue (union arms walked) whose message is exactly `message`; null when none is. A

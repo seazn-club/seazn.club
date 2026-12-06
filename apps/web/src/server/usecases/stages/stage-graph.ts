@@ -16,6 +16,7 @@ import { refuseNewStageTable } from "../table-rule-guards";
 import { knockoutRefusal } from "../knockout-refusal";
 import { doubleElimRefusal } from "../double-elim-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
+import { americanoFieldSize } from "../americano";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { POOL_COUNT_MAX } from "@/lib/format-bounds";
 import { standaloneStageRefusal } from "@/lib/stage-standalone";
@@ -484,8 +485,12 @@ async function insertStageBatch(
     select seq, kind, config from stages where division_id = ${divisionId} order by seq limit 1`;
   const max = first !== undefined && rows.some((r) => r.seq === first.seq) ? formatMaxEntrants(first) : null;
   if (max !== null) {
-    const [{ field }] = await tx<{ field: number }[]>`
-      select count(*)::int as field from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`;
+    // App PR B Task 7 (RB7-E14): an americano's field is its players, never the pairs an earlier draw minted (`americanoFieldSize`).
+    const field =
+      first!.kind === "americano"
+        ? await americanoFieldSize(tx, divisionId)
+        : (await tx<{ field: number }[]>`
+            select count(*)::int as field from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`)[0]!.field;
     if (field > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field });
   }
   // Adding a stage to a completed division (e.g. finals after the league

@@ -1,0 +1,60 @@
+-- V578, W7a app PR B Task 7 (RB7-B7, B9, O5, A9; X-AM-1..5; design 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md
+-- §5.7): who is in an americano or mexicano session's field, BY ROUND. Renumbered from the plan's V575 (taken on origin/main by
+-- V575__contact_requests_and_extra_org_places.sql; V576 is PR A's fixture_absences; Flyway runs without outOfOrder).
+--
+-- americano_presence: one row per (stage, person) in the session's field.
+--   joined_before_round  the first round the person is in the field for. A round before it was MISSED (RB7-B7): neither a bye nor a
+--                        credit, it earns 0. Round 1's field is written at Generate (`writeRoundOneField`) with 1.
+--   sit_out_baseline     the sit-outs a late joiner starts with (RB7-B9, `joinerSitOutBaseline`): added to the player's rotation, never
+--                        to the byes the credit is paid on. 0 for round 1's field.
+--   left_after_round     the last round the person was in the field for (an early leaver, RB7-O5..O9); null while present.
+-- THE reader is `readPresence` / the table's one read (apps/web/src/server/usecases/americano-presence.ts, americano.ts): a person
+-- with no row reads joined_before_round 1, baseline 0, never left - so a stage with no rows reads {1, 0, null} for everyone.
+--
+-- Writers: Generate (Task 7: round 1's field, written whole when round 1 is drawn on a stage holding no round); the late
+-- join and the early leave (Task 8). A re-join replaces the person's row (an upsert on the key), so `updated_at` is the last write.
+--
+-- Cleanup: on delete cascade from the stage (a stage delete, a Format re-apply), the person and the org.
+--
+-- Tenancy: the writers run on the TENANT pool (`withTenant`, role app_user), so app_user gets select, insert, update and delete, each
+-- under its own org-scoped policy (`current_org_id()`, V560's and V576's idiom). The insert and update checks also ask that the stage and
+-- the person are visible to the caller (both tables are org-scoped under RLS), so a row can never name another org's stage or person
+-- under the caller's own org id. Unlike fixture_absences, a row is edited in place (a leave sets left_after_round; a re-join moves
+-- joined_before_round and the baseline), hence the update grant and its policy.
+--
+-- Data changes: V578, a new, empty table; no backfill.
+
+create table americano_presence (
+  stage_id            uuid not null references stages(id) on delete cascade,
+  person_id           uuid not null references persons(id) on delete cascade,
+  org_id              uuid not null references organizations(id) on delete cascade,
+  joined_before_round int  not null check (joined_before_round >= 1),
+  sit_out_baseline    int  not null default 0 check (sit_out_baseline >= 0),
+  left_after_round    int  null check (left_after_round >= 0),
+  updated_at          timestamptz not null default now(),
+  primary key (stage_id, person_id)
+);
+-- The foreign keys' own lookups: a person delete and an org delete cascade by these columns (the key's prefix serves the stage).
+create index americano_presence_person_idx on americano_presence (person_id);
+create index americano_presence_org_idx on americano_presence (org_id);
+
+alter table americano_presence enable row level security;
+alter table americano_presence force  row level security;
+create policy americano_presence_read on americano_presence for select to app_user
+  using (org_id = current_org_id());
+create policy americano_presence_write on americano_presence for insert to app_user
+  with check (
+    org_id = current_org_id()
+    and exists (select 1 from stages s where s.id = americano_presence.stage_id)
+    and exists (select 1 from persons p where p.id = americano_presence.person_id)
+  );
+create policy americano_presence_update on americano_presence for update to app_user
+  using (org_id = current_org_id())
+  with check (
+    org_id = current_org_id()
+    and exists (select 1 from stages s where s.id = americano_presence.stage_id)
+    and exists (select 1 from persons p where p.id = americano_presence.person_id)
+  );
+create policy americano_presence_delete on americano_presence for delete to app_user
+  using (org_id = current_org_id());
+grant select, insert, update, delete on americano_presence to app_user;

@@ -20,12 +20,15 @@ import { builtinModules } from "@seazn/engine/sports";
  * places 3-6, across the court boundary. Draw next round splits that shared place by the stage's draw seed: `GET /stages/{id}/americano`
  * shows those four rows `split: true` at the one shared place 3.
  *
+ * T7 (X-AM-1; RB7-A4, A9): Generate a generic americano of 8 on 2 courts for 7 rounds: `GET /stages/{id}/americano` shows 14 matches
+ * (min(courts, players / 4) x rounds), 28 distinct partnerships (C(8, 2)) and nobody sitting out.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoB runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoBSuite(): Promise<void> {
-  // T2: 4. T4: 1. T6: 1.
-  const EXPECTED_CHECKS = 6;
+  // T2: 4. T4: 1. T6: 1. T7: 1.
+  const EXPECTED_CHECKS = 7;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -183,6 +186,50 @@ export async function w7AmericanoBSuite(): Promise<void> {
     w7Check(
       "W7a-B T6 X-MX-4 RB7-L6: a generic mexicano's four level players share place 3 across the court boundary; after Draw next round their rows read split: true" +
         (ok ? "" : ` — entrants ${entrants?.status}, generate ${generated?.status}, start ${started?.status}, played ${played}, next ${next?.status}, rows ${JSON.stringify(levelRows)}`),
+      ok,
+    );
+  }
+
+  // T7 / X-AM-1 RB7-A4 (A9): Generate an americano of 8 on 2 courts for 7 rounds draws the engine-12 session: c* = min(2, 8 / 4) = 2 courts
+  // a round, so 2 × 7 = 14 matches; 8 seats a round over 8 players, so nobody sits; 28 partnerships = C(8, 2), each pair once.
+  {
+    const compId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7 Americano B T7 ${tag}`, visibility: "private" }),
+    )?.id;
+    const divId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${compId}/divisions`, "POST", {
+        name: "W7 B draw", sport_key: "generic", variant_key: "score",
+        config: { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false },
+      }),
+    )?.id;
+    const PLAYERS = 8;
+    const COURTS = 2;
+    const ROUNDS = 7;
+    const players: unknown[] = [];
+    for (let i = 0; i < PLAYERS; i++) {
+      const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7b T7 ${i + 1} ${tag}`, consent: {} }))?.id;
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+    }
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const stageId = divId
+      ? v1data<{ id: string } | undefined>(
+          await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "americano", name: "Americano", config: { mode: "americano", courtCount: COURTS, rounds: ROUNDS } }),
+        )?.id
+      : undefined;
+    const generated = stageId ? await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST") : undefined;
+    type Side = { players: { person_id: string }[] };
+    type View = { rounds?: { round_no: number; matches?: { team1: Side; team2: Side }[] }[] };
+    const rounds = (stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${stageId}/americano`)) : undefined)?.rounds ?? [];
+    const matches = rounds.flatMap((r) => r.matches ?? []);
+    const pairs = matches.flatMap((m) => [m.team1, m.team2].map((s) => s.players.map((p) => p.person_id).sort().join("+")));
+    const sits = rounds.map((r) => PLAYERS - new Set((r.matches ?? []).flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id))).size);
+    const want = Math.min(COURTS, Math.floor(PLAYERS / 4)) * ROUNDS;
+    const ok =
+      entrants?.status === 201 && (generated?.status ?? 500) < 300 && rounds.length === ROUNDS && matches.length === want && want === 14 &&
+      pairs.length === 28 && new Set(pairs).size === 28 && sits.every((n) => n === 0);
+    w7Check(
+      `W7a-B T7 X-AM-1 RB7-A4: Generate an americano of ${PLAYERS} on ${COURTS} courts for ${ROUNDS} rounds draws ${want} matches, 28 distinct partnerships, no sit-out` +
+        (ok ? "" : ` — entrants ${entrants?.status}, generate ${generated?.status}, rounds ${rounds.length}, matches ${matches.length}, pairs ${pairs.length}/${new Set(pairs).size}, sits ${JSON.stringify(sits)}`),
       ok,
     );
   }

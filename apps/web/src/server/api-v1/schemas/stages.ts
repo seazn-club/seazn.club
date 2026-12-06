@@ -19,6 +19,8 @@ import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE } from "../../../lib/knockout-re
 import { FORMAT_BOUNDS, POOL_COUNT_MAX } from "../../../lib/format-bounds.ts";
 import { ADJUST_DELTA_MAX } from "../../../lib/points-adjustment-offer.ts";
 import { DEPARTED_STATUS_KEYS } from "../../../lib/departed-status-keys.ts";
+// W7a app PR B Task 7 (RB7-E3, E8): an americano's court count and rounds refused by name at create - import-free, so it loads bare.
+import { AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
 // W2c Task 13b finish-up (R-13b-1) — the deciders a stage config refuses at its top level, the engine's own set (shared
 // with the create door). RELATIVE with `.ts`; the module's only imports are the bare engine packages, which load under
 // strip-types as the engine imports above do.
@@ -273,7 +275,13 @@ export const StageConfig = z
     countrySeparation: z.never({ error: COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE }).optional(),
     // Americano / Mexicano.
     mode: z.enum(["americano", "mexicano"]).optional(),
-    courtCount: z.number().int().min(1).optional(),
+    // W7a app PR B Task 7 (RB7-E3): fewer than one court is refused by NAME (`http.ts` reads this sentence as 422 AMERICANO_NEEDS_COURT).
+    courtCount: z
+      .number()
+      .int()
+      .min(1, { error: AMERICANO_NEEDS_COURT_EN })
+      .optional()
+      .meta({ description: "Americano / mexicano: the courts in play, a whole number of at least 1. Fewer is refused 422 AMERICANO_NEEDS_COURT." }),
     // W7a Task 6 (RB7-B4, RB7-T1): the session settings. A new americano or mexicano stage created with none is stored `byeCredit: "average"`,
     // `matchLength: "game_out"` (`usecases/stage-defaults.ts`); a stage stored before that reads the same defaults (`lib/americano-settings.ts`).
     // `timed` is refused by name at every door until app PR B (422 AMERICANO_TIMED_NOT_YET). Changed later with `PATCH /stages/{id}`.
@@ -281,8 +289,14 @@ export const StageConfig = z
     matchLength: z.enum(["game_out", "timed"]).optional().meta({ description: "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts." }),
     roundMinutes: z.number().int().min(5).max(120).optional().meta({ description: "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`." }),
     // Swiss (also `rounds`). Floor from FORMAT_BOUNDS (Match Day D1); no ceiling here, because Americano's `rounds`
-    // is this same key and is not bounded by the Swiss rounds field.
-    rounds: z.number().int().min(FORMAT_BOUNDS.swissRounds.min).optional(),
+    // is this same key and is not bounded by the Swiss rounds field. W7a app PR B Task 7 (RB7-E8): on an americano stage a count under one
+    // is refused by NAME too (`CreateStage`'s check below, 422 AMERICANO_ROUNDS_INVALID); a Swiss keeps the plain floor.
+    rounds: z
+      .number()
+      .int()
+      .min(FORMAT_BOUNDS.swissRounds.min)
+      .optional()
+      .meta({ description: "Swiss: the rounds (at least 1). Americano: the rotation's rounds, a whole number of at least 1 - fewer is refused 422 AMERICANO_ROUNDS_INVALID." }),
     chess: z.boolean().optional(),
     // W3 T18 (RB3-7(c), signed 252; X-SW-18): a requested half-point or zero-point bye is DEFERRED — no path, and the one
     // key a client would reach for refuses by name (`http.ts` answers 400 SWISS_REQUESTED_BYES_DEFERRED with the guidance).
@@ -351,7 +365,15 @@ export const CreateStage = z
     config: StageConfig,
     progression: ProgressionSchema.nullish(),
   })
-  .strict();
+  .strict()
+  // W7a app PR B Task 7 (RB7-E8): an americano's rounds under one, refused by name (`http.ts`: 422 AMERICANO_ROUNDS_INVALID) - asked even when
+  // the config's own floor already failed (`when`), so the named issue sits beside zod's and the reader finds it. `rounds` is the Swiss's key
+  // too, so only the stage's kind can say which sentence is owed.
+  .refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && v.config.rounds < 1), {
+    error: AMERICANO_ROUNDS_INVALID_EN,
+    path: ["config", "rounds"],
+    when: () => true,
+  });
 
 /** POST /divisions/{id}/stages — the stage graph, one or many (doc 08 §3). */
 export const CreateStages = z.union([CreateStage, z.array(CreateStage).min(1).max(20)]);

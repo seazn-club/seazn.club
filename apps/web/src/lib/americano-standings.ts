@@ -10,9 +10,9 @@
 //  - off-script, per seated person (O1, O3, B10, E15): a walkover — the persons its absence rows name, or with none the forfeiting pair
 //    (all four for "both"), get nothing, the rest one credit; an ordinary abandon (game-out) — all four one credit; cancelled — nobody;
 //    expunged — nobody, not counted.
-//  - bye (B7, F13): a terminal round the person was in the field for and not seated in. In the field = joined by the round's draw, and
-//    not yet left (`left_at`, and `left_before_round` when the leave is known by round); a withdrawn player keeps the byes sat
-//    before leaving.
+//  - bye (B7, F13): a terminal round the person was in the field for and not seated in. In the field = from `joined_before_round` on
+//    (app PR B Task 7: by round, off V577 `americano_presence`), not after a recorded `left_after_round`, and not yet left (`left_at`,
+//    and `left_before_round` when the leave is known by round); a withdrawn player keeps the byes sat before leaving.
 //  - credit (B5, L4a): sit-outs (byes + credits) × own average (counted points ÷ counted games; 0 with no game), half-up to one
 //    decimal — the shown value is the ranked value. `byeCredit: "none"` credits 0.
 //  - order (L1, L2, L4, L5): total, then diff, then won; a full tie SHARES the place (1 + rows strictly better), shown by name.
@@ -53,8 +53,9 @@ export interface StandingsPerson {
   name: string;
   /** The person's individual entrant is registered or confirmed. */
   active: boolean;
-  /** The individual entrant's `created_at`. */
-  joined_at: string;
+  /** App PR B Task 7 (RB7-B7, V577 `americano_presence`): the first round the person is in the field for. A round before it was MISSED -
+   *  neither a bye nor a credit. The loader reads the person's presence row; with none, `joinedBeforeRoundByTime` (PR A's reading). */
+  joined_before_round: number;
   /** F13: the individual entrant's withdrawal time; null while it has not left. */
   left_at: string | null;
   /** Task 9 fix round 1 (I1): the first round the person was NO LONGER in the field for, when the leave is known by round rather
@@ -62,6 +63,9 @@ export interface StandingsPerson {
    *  every round in one insert, so all its rounds share one draw time and `left_at` alone cannot tell a round before the leave
    *  from one after it. Absent or null: the leave is read by time alone. Only a person who has left carries one. */
   left_before_round?: number | null;
+  /** App PR B Task 7 (V577): the last round the person was in the field for, when their presence row records the leave (Task 8's writer);
+   *  absent or null while it records none. A round after it was not theirs to sit. */
+  left_after_round?: number | null;
 }
 
 export interface StandingsRow {
@@ -116,6 +120,24 @@ const ABSENCE_READ: ReadonlySet<string> = new Set(ABSENCE_READ_STATUSES);
 export function roundIsTerminal(fixtures: readonly Pick<StandingsFixture, "round_no" | "status">[], round: number): boolean {
   const inRound = fixtures.filter((f) => f.round_no === round);
   return inRound.length > 0 && inRound.every((f) => TERMINAL.has(f.status));
+}
+
+/**
+ * App PR B Task 7 (RB7-B7): the round a person with NO presence row joined the field before - PR A's reading by time, kept for them only
+ * (a stage drawn before V577, or a person added since Generate whose join no writer recorded yet: the late join is Task 8's). In the
+ * field for round r iff their entrant existed at r's draw (its earliest court; joined AT that instant = one transaction = in the field):
+ * the first round, by number, drawn at or after `joinedAt`; past every drawn round, one beyond the last; with no round, 1.
+ */
+export function joinedBeforeRoundByTime(joinedAt: string, fixtures: readonly Pick<StandingsFixture, "round_no" | "created_at">[]): number {
+  const joined = timeOf(joinedAt, "joined_at");
+  const drawnAt = new Map<number, number>();
+  for (const f of fixtures) {
+    const at = timeOf(f.created_at, `a round ${f.round_no} court's created_at`);
+    drawnAt.set(f.round_no, Math.min(drawnAt.get(f.round_no) ?? at, at));
+  }
+  const rounds = [...drawnAt.keys()].sort((a, b) => a - b);
+  for (const r of rounds) if (joined <= drawnAt.get(r)!) return r;
+  return rounds.length === 0 ? 1 : rounds[rounds.length - 1]! + 1;
 }
 
 /** What a fixture gives the four seated: its counted result, a credit for each named person, or nothing. */
@@ -303,10 +325,16 @@ export function americanoStandings(
   }
 
   // Byes (B7, F13): per terminal round, the persons in the field at its draw and seated on none of its courts.
-  const joined = new Map(persons.map((p) => [p.person_id, timeOf(p.joined_at, `person ${p.person_id}'s joined_at`)]));
   const left = new Map(persons.map((p) => [p.person_id, p.left_at === null ? null : timeOf(p.left_at, `person ${p.person_id}'s left_at`)]));
   const leftBefore = new Map<string, number | null>();
   for (const p of persons) {
+    // App PR B Task 7 (V577): the field by round - a whole round from 1, and a recorded leave a whole round from 0 not before the join.
+    const j = p.joined_before_round;
+    if (!Number.isInteger(j) || j < 1) throw new Error(`americanoStandings: person ${p.person_id}'s joined_before_round ${j} is not a round`);
+    const l = p.left_after_round ?? null;
+    if (l !== null && (!Number.isInteger(l) || l < 0 || l < j - 1)) {
+      throw new Error(`americanoStandings: person ${p.person_id}'s left_after_round ${l} is not a round at or after joining (round ${j})`);
+    }
     const r = p.left_before_round ?? null;
     // I1: a leave by round is a positive whole round, and only a person who has left (a leave time, not active) carries one.
     if (r !== null && (!Number.isInteger(r) || r < 1)) throw new Error(`americanoStandings: person ${p.person_id}'s left_before_round ${r} is not a round`);
@@ -318,9 +346,12 @@ export function americanoStandings(
     for (const t of tally.values()) {
       const id = t.person.person_id;
       if (r.seated.has(id)) continue;
-      // B7: a round drawn before the person joined was missed, not sat. Joined AT the draw instant (one transaction) = in the field
-      // the draw saw: the plan's "created_at ≤ the earliest fixtures.created_at of r".
-      if (joined.get(id)! > r.drawnAt) continue;
+      // B7 (app PR B Task 7, V577): a round before the person joined the field was missed, not sat - read by ROUND off their presence
+      // (`joined_before_round`), never off a time: a redraw updates rows in place, so a draw time no longer says when the field was fixed.
+      if (roundNo < t.person.joined_before_round) continue;
+      // A recorded leave (V577): a round after the last one in the field was not theirs to sit.
+      const leftAfter = t.person.left_after_round ?? null;
+      if (leftAfter !== null && roundNo > leftAfter) continue;
       const leftAt = left.get(id)!;
       // F13: once left, no further byes — the byes sat before leaving stand. Left AT the draw instant = gone before the draw read the
       // field (in the field ⇔ joined ≤ draw < left), so no bye. With no leave time, an inactive entrant was never in the field.

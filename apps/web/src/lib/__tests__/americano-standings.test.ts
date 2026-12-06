@@ -13,6 +13,7 @@ import type { AmericanoSettings } from "@/lib/americano-settings";
 import {
   TIE_LINE_KEY,
   americanoStandings,
+  joinedBeforeRoundByTime,
   roundIsTerminal,
   type StandingsFixture,
   type StandingsPerson,
@@ -22,18 +23,19 @@ import {
 const AVERAGE: AmericanoSettings = { byeCredit: "average", matchLength: "game_out", roundMinutes: null };
 const NONE: AmericanoSettings = { byeCredit: "none", matchLength: "game_out", roundMinutes: null };
 
-/** Round r is drawn at 10:00 + 5r minutes; every player below joined at 09:00 unless the case says otherwise. */
+/** Round r is drawn at 10:00 + 5r minutes; every player below is in the field from round 1 unless the case says otherwise (app PR B Task 7:
+ *  by round, `joined_before_round`, off V577 `americano_presence`). */
 const drawnAt = (round: number, plusMinutes = 0) => new Date(Date.UTC(2026, 11, 1, 10, round * 5 + plusMinutes)).toISOString();
 const EARLY = new Date(Date.UTC(2026, 11, 1, 9, 0)).toISOString();
 
 type Seat = readonly [string, string];
 type Tuple = [string, number, boolean, number, number, number, number, number, number, number, number];
 
-/** persons from `id:Name` pairs, all active, joined before round 1, never left. */
+/** persons from `id:Name` pairs, all active, in the field from round 1, never left. */
 function roster(...spec: string[]): StandingsPerson[] {
   return spec.map((s) => {
     const [person_id, name] = s.split(":") as [string, string];
-    return { person_id, name, active: true, joined_at: EARLY, left_at: null };
+    return { person_id, name, active: true, joined_before_round: 1, left_at: null };
   });
 }
 
@@ -361,7 +363,7 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
   });
 
   it("RB7-L4a the rounded credit is the ranked one: two exact totals inside one tenth share it, and the diff orders them", () => {
-    // OWNER 328: shown AND ranked to one decimal. Eve joined one minute after round 1 was drawn (round 1 missed, B7).
+    // OWNER 328: shown AND ranked to one decimal. Eve joined after round 1 was drawn: in the field from round 2 (round 1 missed, B7).
     // r1 (Eve not yet in): Ann, Bob 4–1 Cat, Dan;  r2 (Dan sits): Ann, Cat 4–6 Bob, Eve;  r3 (Cat sits): Ann, Eve 5–3 Bob, Dan;
     // r4 (Ann sits): Bob, Cat 6–5 Dan, Eve;  r5 (Eve sits): Ann, Dan 4–1 Bob, Cat.
     // Ann: 4+4+5+4 = 17 / 1+6+3+1 = 11, +6, won 3 (r1, r3, r5), 4 games, 1 bye ⇒ 17/4 = 4.25 ⇒ 4.3 ⇒ 21.3 (exact 21.25).
@@ -370,7 +372,7 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
     // Bob: 4+6+3+6+1 = 20 / 1+4+5+5+4 = 19, +1, won 3 (r1, r2, r4), 5 games, no bye ⇒ 20.
     // Dan: 1+3+5+4 = 13 / 4+5+6+1 = 16, −3, won 1 (r5), 4 games, 1 bye (r2) ⇒ 13/4 = 3.25 ⇒ 3.3 ⇒ 16.3.
     // Cat: 1+4+6+1 = 12 / 4+6+5+4 = 19, −7, won 1 (r4), 4 games, 1 bye (r3) ⇒ 12/4 = 3 ⇒ 15.
-    const persons = five().map((p) => (p.person_id === "e" ? { ...p, joined_at: drawnAt(1, 1) } : p));
+    const persons = five().map((p) => (p.person_id === "e" ? { ...p, joined_before_round: 2 } : p));
     const fixtures = [
       court(1, ["a", "b"], ["c", "d"], [4, 1]),
       court(2, ["a", "c"], ["b", "e"], [4, 6]),
@@ -388,11 +390,11 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
   });
 
   it("RB7-B7 a person who joined after round 2 was drawn has no bye in rounds 1–2", () => {
-    // Fay's entrant was created one minute after round 2 was drawn. r1: Ann, Bob 21–15 Cat, Dan (Eve sits); r2: Ann, Cat 21–15 Bob, Eve
+    // Fay joined after round 2 was drawn: in the field from round 3. r1: Ann, Bob 21–15 Cat, Dan (Eve sits); r2: Ann, Cat 21–15 Bob, Eve
     // (Dan sits); r3 (six now, one court, Ann and Bob sit): Cat, Fay 21–15 Dan, Eve.
     // Fay: 21 / 15, +6, won 1, 1 game, NO bye (rounds 1–2 were missed, not sat) ⇒ credit 0, total 21.
     // Eve, on time, for contrast: sat r1 (a bye), 15+15=30 / 21+21=42, −12, 1 bye × 30/2 = 15 ⇒ total 45.
-    const persons = [...five(), { person_id: "f", name: "Fay", active: true, joined_at: drawnAt(2, 1), left_at: null }];
+    const persons = [...five(), { person_id: "f", name: "Fay", active: true, joined_before_round: 3, left_at: null }];
     const fixtures = [
       court(1, ["a", "b"], ["c", "d"], [21, 15]),
       court(2, ["a", "c"], ["b", "e"], [21, 15]),
@@ -449,18 +451,24 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
 
   it("RB7-B7 boundaries: a round is drawn at its earliest court; joined at the draw instant is in the field, left at it is not (F13)", () => {
     // Round 1 seats eight on two courts created three minutes apart (10:05 and 10:08); the round was drawn at 10:05, its earliest.
-    // Ivy joined at 10:06 — after the draw, before the second court: missed, not sat (B7) ⇒ 0 byes.
-    // Jo joined at 10:05 exactly — the same instant (one transaction) as the draw: the plan's created_at ≤ draw ⇒ in the field ⇒ 1 bye.
+    // A person with no presence row is read by time (`joinedBeforeRoundByTime`, PR A's reading, the loader's fallback):
+    // Ivy joined at 10:06 — after the draw, before the second court: missed, not sat (B7) ⇒ in the field from round 2 ⇒ 0 byes.
+    // Jo joined at 10:05 exactly — the same instant (one transaction) as the draw: the plan's created_at ≤ draw ⇒ round 1 ⇒ 1 bye.
     // Kit left at 10:05 exactly — gone when the draw read the field (in the field ⇔ joined ≤ draw < left) ⇒ 0 byes.
-    const persons = [
-      ...roster("a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eda", "f:Fox", "g:Gil", "h:Hap"),
-      { person_id: "i", name: "Ivy", active: true, joined_at: drawnAt(1, 1), left_at: null },
-      { person_id: "j", name: "Jo", active: true, joined_at: drawnAt(1), left_at: null },
-      { person_id: "k", name: "Kit", active: false, joined_at: EARLY, left_at: drawnAt(1) },
-    ];
     const fixtures = [
       court(1, ["a", "b"], ["c", "d"], [21, 15]),
       { ...court(1, ["e", "f"], ["g", "h"], [21, 15]), created_at: drawnAt(1, 3) },
+    ];
+    expect(joinedBeforeRoundByTime(drawnAt(1, 1), fixtures), "Ivy").toBe(2);
+    expect(joinedBeforeRoundByTime(drawnAt(1), fixtures), "Jo").toBe(1);
+    expect(joinedBeforeRoundByTime(EARLY, fixtures), "before every draw").toBe(1);
+    expect(joinedBeforeRoundByTime(drawnAt(1, 4), fixtures), "after the second court too: still round 1's draw that was missed").toBe(2);
+    expect(joinedBeforeRoundByTime(EARLY, []), "the empty case: no round drawn, round 1").toBe(1);
+    const persons = [
+      ...roster("a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eda", "f:Fox", "g:Gil", "h:Hap"),
+      { person_id: "i", name: "Ivy", active: true, joined_before_round: joinedBeforeRoundByTime(drawnAt(1, 1), fixtures), left_at: null },
+      { person_id: "j", name: "Jo", active: true, joined_before_round: joinedBeforeRoundByTime(drawnAt(1), fixtures), left_at: null },
+      { person_id: "k", name: "Kit", active: false, joined_before_round: 1, left_at: drawnAt(1) },
     ];
     const rows = byName(americanoStandings(persons, fixtures, AVERAGE));
     expect(["Ivy", "Jo", "Kit"].map((n) => [n, rows.get(n)!.byes])).toEqual([
@@ -468,6 +476,43 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
       ["Jo", 1],
       ["Kit", 0],
     ]);
+  });
+
+  it("RB7-B7 the round, never the draw time: an americano drawn upfront (every round one instant) still knows who joined in round 3", () => {
+    // app PR B Task 7 (V577): every round of an americano is inserted at one instant, so no time can say a person joined before round 3.
+    // Fay (joined_before_round 3) missed rounds 1–2 and sat round 4. Gus joined before round 1 and sat rounds 1, 2 and 4.
+    // r1: Ann, Bob 21–15 Cat, Dan (Eve, Gus sit); r2: Ann, Cat 21–15 Bob, Eve (Dan, Gus sit); r3: Cat, Fay 21–15 Dan, Gus (Ann, Bob, Eve
+    // sit); r4: Ann, Bob 21–15 Cat, Eve (Dan, Fay, Gus sit).
+    // Fay: 1 bye (r4) — by time alone (drawn ≥ joined) rounds 1 and 2 would read as sat too ⇒ 3.  // differential: by time 3, by round 1
+    // Gus: 3 byes (r1, r2, r4).
+    const one = drawnAt(1);
+    const persons = [...five(), { person_id: "f", name: "Fay", active: true, joined_before_round: 3, left_at: null }, { person_id: "g", name: "Gus", active: true, joined_before_round: 1, left_at: null }];
+    const fixtures = [
+      court(1, ["a", "b"], ["c", "d"], [21, 15]),
+      court(2, ["a", "c"], ["b", "e"], [21, 15]),
+      court(3, ["c", "f"], ["d", "g"], [21, 15]),
+      court(4, ["a", "b"], ["c", "e"], [21, 15]),
+    ].map((f) => ({ ...f, created_at: one }));
+    const rows = byName(americanoStandings(persons, fixtures, AVERAGE));
+    expect([rows.get("Fay")!.byes, rows.get("Gus")!.byes]).toEqual([1, 3]);
+    // Fay's credit: 1 bye × 21/1 = 21 ⇒ total 42.
+    expect([rows.get("Fay")!.credit, rows.get("Fay")!.total]).toEqual([21, 42]);
+  });
+
+  it("RB7-O5 a recorded leave by round (left_after_round): no bye after the last round in the field, the byes before it kept", () => {
+    // Eve's presence row says she was in the field to round 2 (left_after_round 2); her entrant is still active (the leave is recorded by
+    // round only). r1: Ann, Bob 21–15 Cat, Dan (Eve sits: a bye); r2: Ann, Cat 21–15 Bob, Eve; r3: Ann, Bob 21–15 Cat, Dan (Eve gone: none).
+    // Eve: 15 / 21, 1 game, 1 bye ⇒ 15 credit ⇒ 30. Without the leave: 2 byes ⇒ 30 credit ⇒ 45.
+    const persons = five().map((p) => (p.person_id === "e" ? { ...p, left_after_round: 2 } : p));
+    const fixtures = [
+      court(1, ["a", "b"], ["c", "d"], [21, 15]),
+      court(2, ["a", "c"], ["b", "e"], [21, 15]),
+      court(3, ["a", "b"], ["c", "d"], [21, 15]),
+    ];
+    const eve = byName(americanoStandings(persons, fixtures, AVERAGE)).get("Eve")!;
+    expect([eve.byes, eve.credit, eve.total]).toEqual([1, 15, 30]);
+    const stayed = byName(americanoStandings(five(), fixtures, AVERAGE)).get("Eve")!;
+    expect([stayed.byes, stayed.total], "premise: without the leave she sits round 3 too").toEqual([2, 45]);
   });
 
   it("RB7-B10 a credit is not a game in the average", () => {
@@ -609,10 +654,16 @@ describe("americanoStandings — assumptions are guards", () => {
     },
     { name: "a fixture time that is not a time", fixtures: () => [{ ...base(), created_at: "yesterday" }], message: /created_at "yesterday" is not a time/ },
     {
-      name: "a join time that is not a time",
-      persons: four().map((p) => (p.person_id === "a" ? { ...p, joined_at: "soon" } : p)),
+      name: "a join round that is not a round",
+      persons: four().map((p) => (p.person_id === "a" ? { ...p, joined_before_round: 0 } : p)),
       fixtures: () => [base()],
-      message: /joined_at "soon" is not a time/,
+      message: /joined_before_round 0 is not a round/,
+    },
+    {
+      name: "a recorded leave before the person joined",
+      persons: four().map((p) => (p.person_id === "a" ? { ...p, joined_before_round: 3, left_after_round: 1 } : p)),
+      fixtures: () => [base()],
+      message: /left_after_round 1 is not a round at or after joining \(round 3\)/,
     },
     {
       name: "a leave time that is not a time",
@@ -648,7 +699,7 @@ describe("americanoStandings — assumptions are guards", () => {
       expect(() => americanoStandings(c.persons ?? four(), c.fixtures(), c.settings ?? AVERAGE), c.name).toThrow(c.message);
       checked++;
     }
-    expect(checked).toBe(19);
+    expect(checked).toBe(20);
   });
 
   it("RB7-L3 interim (PR B flips): a decided match with no recorded score is 0–0 on points, and its decided winner still wins", () => {
@@ -714,7 +765,7 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
           person_id: `p${String(i).padStart(2, "0")}`,
           name: `N${(i * 7) % n}-${i}`,
           active: true,
-          joined_at: EARLY,
+          joined_before_round: 1,
           left_at: null,
         }));
         const fixtures: StandingsFixture[] = [];
@@ -797,15 +848,16 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
           person_id: `p${String(i).padStart(2, "0")}`,
           name: `N${(i * 5) % n}`,
           active: !leaves,
-          joined_at: late ? drawnAt(1 + int(rounds - 1), 1) : EARLY,
+          // Joined after round k was drawn: in the field from round k + 1.
+          joined_before_round: late ? 2 + int(rounds - 1) : 1,
           left_at: leaves ? drawnAt(1 + int(rounds), 2) : null,
         };
       });
-      const inField = (p: StandingsPerson, at: string) =>
-        Date.parse(p.joined_at) <= Date.parse(at) && (p.left_at === null ? p.active : Date.parse(at) < Date.parse(p.left_at));
+      const inField = (p: StandingsPerson, rd: number) =>
+        rd >= p.joined_before_round && (p.left_at === null ? p.active : Date.parse(drawnAt(rd)) < Date.parse(p.left_at));
       const fixtures: StandingsFixture[] = [];
       for (let rd = 1; rd <= rounds; rd++) {
-        const present = persons.filter((p) => inField(p, drawnAt(rd))).map((p) => p.person_id);
+        const present = persons.filter((p) => inField(p, rd)).map((p) => p.person_id);
         for (let i = present.length - 1; i > 0; i--) {
           const j = int(i + 1);
           [present[i], present[j]] = [present[j]!, present[i]!];
@@ -850,7 +902,7 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
           byes += persons.filter(
             (p) =>
               !seated.has(p.person_id) &&
-              Date.parse(p.joined_at) <= draw &&
+              rd >= p.joined_before_round &&
               (p.left_at === null ? p.active : draw < Date.parse(p.left_at)),
           ).length;
         }
@@ -898,7 +950,7 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
         if (credits > 0) reached.credits++;
         if (rows.some((x) => x.credit > 0)) reached.creditValue++;
         if (rows.some((x) => x.shared)) reached.shared++;
-        if (persons.some((p) => p.joined_at !== EARLY || p.left_at !== null)) reached.joinOrLeave++;
+        if (persons.some((p) => p.joined_before_round !== 1 || p.left_at !== null)) reached.joinOrLeave++;
       }),
       { numRuns: 150, seed: 20261204 },
     );

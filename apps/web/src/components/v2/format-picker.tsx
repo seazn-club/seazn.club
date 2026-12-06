@@ -23,7 +23,7 @@ import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { STAGE_TEMPLATES, type StageDraft, type StandingsCarry } from "@/lib/format-templates";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import type { PairRotationGate } from "@/lib/division-builder/model";
-import { capLineText, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
+import { capLineText, formatMaxGateText, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
 import { crossPoolDrawCanRefuse } from "@/lib/cross-pool-draw-risk";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
 import type { ThirdPlaceMode } from "@/lib/third-place";
@@ -199,7 +199,9 @@ export function formatPickerFields({
             const sizeGate = view.sizeGate(t.key);
             const onlineRefused = onlineChess && sizeGate === null && templateRefusedOnline(t.key);
             const pairRefused = sizeGate === null && !onlineRefused ? (pairGate?.(t.key) ?? null) : null;
-            const gated = sizeGate !== null || onlineRefused || pairRefused !== null;
+            // App PR B Task 7 (RB7-A11, E14): a field past the format's max (Americano and Mexicano: 32 players) - greyed, saying so.
+            const maxGate = sizeGate === null && !onlineRefused && pairRefused === null ? view.maxGate(t.key) : null;
+            const gated = sizeGate !== null || onlineRefused || pairRefused !== null || maxGate !== null;
             const surface = picked
               ? "border-purple-500 bg-purple-50 text-purple-900"
               : gated
@@ -213,6 +215,7 @@ export function formatPickerFields({
                 data-size-gated={sizeGate?.code}
                 data-online-refused={onlineRefused ? "" : undefined}
                 data-pair-refused={pairRefused?.code}
+                data-max-gated={maxGate !== null ? "" : undefined}
                 aria-disabled={gated ? "true" : undefined}
                 className={`${folded(t.key) ? "hidden" : "flex"} group min-h-11 min-w-0 ${gated ? "cursor-not-allowed" : "cursor-pointer"} gap-3 rounded-lg border p-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${surface}`}
               >
@@ -239,6 +242,10 @@ export function formatPickerFields({
                       <a href="/help/formats/americano" target="_blank" rel="noreferrer" className="font-medium text-purple-700 underline underline-offset-2" data-testid={`division-builder-pair-help-${t.key}`}>
                         {msg("divBuilder.card.pairHelp")}
                       </a>
+                    </span>
+                  ) : maxGate !== null ? (
+                    <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-max-reason-${t.key}`}>
+                      {formatMaxGateText(t.build({ qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 })[0]?.kind, maxGate, msg, locale)}
                     </span>
                   ) : onlineRefused ? (
                     <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-online-reason-${t.key}`}>

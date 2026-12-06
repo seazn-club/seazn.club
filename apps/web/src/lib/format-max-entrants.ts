@@ -9,13 +9,17 @@
 // pools dealt as Start deals them (`seededSnake`: sizes differ by at most one); the engine's single- and double-elimination and
 // stepladder generators, byes included (every line they emit is a fixture row); and the Swiss shells Start mints
 // (`planSwissShells`, every round at once). A kind whose Start draw does not grow with its field has no max here (null):
-// americano draws its config's courts x rounds, a ladder draws nothing until a challenge, a page playoff seats exactly four.
-// Their draws are held to the budget by the server's exact count instead (DRAW_TOO_LARGE, usecases/stages/generate-tx.ts).
+// a ladder draws nothing until a challenge, a page playoff seats exactly four. Their draws are held to the budget by the server's
+// exact count instead (DRAW_TOO_LARGE, usecases/stages/generate-tx.ts).
+// W7a app PR B Task 7 (RB7-A11, E14; I7): americano and mexicano (kind `americano`, either mode) answer the engine's supported field,
+// `AMERICANO_MAX_PLAYERS` (32) - not a line budget (their draw is courts x rounds, still held to the budget by DRAW_TOO_LARGE) but the
+// largest field the engine draws, so every setup door refuses a 33rd player by this one name (FORMAT_TOO_MANY_ENTRANTS) before the
+// draw is reached; the engine's own cap (AMERICANO_FIELD_CAP) stays the backstop of a started session's draws.
 //
 // Who asks: the builder (the picked card's max; format-choice.ts), the division page's Start (launch-actions.tsx, disabled over
 // it), registration (submit's cap, places-left.ts), and the server's create and draw doors (stage-graph.ts, swiss-gen.ts).
 // Client-safe: the engine's scheduling barrel is already in client bundles (`lib/cross-pool-separable.ts`).
-import { generateDoubleElim, generateSingleElim, generateStepladder, roundRobinFixtureCount } from "@seazn/engine/scheduling";
+import { AMERICANO_MAX_PLAYERS, generateDoubleElim, generateSingleElim, generateStepladder, roundRobinFixtureCount } from "@seazn/engine/scheduling";
 import { planSwissShells } from "./swiss-shell.ts";
 import { swissRoundsDefault } from "./swiss-rounds.ts";
 
@@ -119,6 +123,8 @@ export function __formatMaxMemoSizeForTests(): number {
  *  doubles from PROBE_FLOOR until the draw passes the budget, then halves the gap: it reads a draw that never shrinks as its
  *  field grows (lib/__tests__/format-max-entrants.test.ts walks every field up to each max, and the one past it). */
 export function formatMaxEntrants(stage: FormatStage): number | null {
+  // RB7-A11, E14: the engine's supported field, whatever the stage's courts and rounds (both modes are kind `americano`).
+  if (stage.kind === "americano") return AMERICANO_MAX_PLAYERS;
   const shape = startShape(stage);
   const memoKey = JSON.stringify(shape);
   const memo = maxMemo.get(memoKey);
@@ -152,6 +158,13 @@ export function formatMaxEntrants(stage: FormatStage): number | null {
   }
   maxMemo.set(memoKey, max);
   return max;
+}
+
+/** App PR B Task 7 (RB7-E14): the field a division's format max is judged on, from its active entrants' kinds - every one, less, when the
+ *  first stage is an americano or mexicano, the `pair` entrants its rounds minted (a seat, not a player). The division page's Start reads
+ *  it; the server counts the same set (`americanoFieldSize`, server/usecases/americano.ts). */
+export function formatMaxField(firstKind: string | undefined, activeKinds: readonly string[]): number {
+  return firstKind === "americano" ? activeKinds.filter((k) => k !== "pair").length : activeKinds.length;
 }
 
 /** A field over its format's max: what the refusal and the disabled Start say. */

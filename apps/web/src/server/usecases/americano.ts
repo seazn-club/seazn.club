@@ -7,7 +7,7 @@ import "server-only";
 // carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoDrawInput`, read by
 // stages/generators.ts) — so the table, the next stage and the next round can never count different results.
 import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-settings";
-import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoRowsOf, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
+import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoRowsOf, americanoStandings, joinedBeforeRoundByTime, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { engineFixtureStatus } from "@/lib/fixture-engine-status";
@@ -19,6 +19,7 @@ import { log } from "@/server/logger";
 import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competition";
 import type { MexicanoDrawInput } from "@seazn/engine/scheduling";
 import { standingAbsencesSql } from "./americano-off-script";
+import { presenceOf, type Presence, type PresenceRow } from "./americano-presence";
 
 export interface AmericanoMatch {
   fixture_id: string;
@@ -71,6 +72,17 @@ export function americanoFieldEntrantSql(tx: Tx, on = "e") {
   return tx`(${e}.kind <> 'pair' and (select count(*) from entrant_members fm where fm.entrant_id = ${e}.id) = 1)`;
 }
 
+/** App PR B Task 7 (RB7-A11, E14): the field an americano's or mexicano's format max (`AMERICANO_MAX_PLAYERS`, lib/format-max-entrants.ts)
+ *  is judged on - the division's active entrants less the `pair` entrants its rounds minted (a seat, not a player: counted, a 20-player
+ *  session drawn before Start held 20 + its pairs and could never start). One count for the create door's, Generate's and Start's gate
+ *  (stages/stage-graph.ts, stages/generate-tx.ts); the division page counts the same set for its Start button. */
+export async function americanoFieldSize(tx: Tx, divisionId: string): Promise<number> {
+  const [{ n }] = await tx<{ n: number }[]>`
+    select count(*)::int as n from entrants
+     where division_id = ${divisionId} and status in ('registered', 'confirmed') and kind <> 'pair'`;
+  return n;
+}
+
 /** m1: an active entrant of more than one person (a real team) in an americano/mexicano division is refused at Generate, by name - its
  *  members are not one player, and seating one of them (the old generator read) or all of them (the old table) were both wrong.
  *  422 AMERICANO_TEAM_ENTRANT, the entrants named. The generator reads them in its member statement (`americanoGen`). */
@@ -112,6 +124,8 @@ interface StandingsRead {
   /** App PR B Task 6 (RB7-L6): the newest mexicano draw's seed-split runs (`fixtures_generated.payload.split_by_draw_seed`); null when
    *  no draw recorded one (an americano, or nothing drawn yet). */
   split: unknown;
+  /** App PR B Task 7 (V577): the stage's `americano_presence` rows, read in the same statement (one snapshot with the fixtures). */
+  presence: PresenceRow[];
 }
 
 /** The stored runs, read defensively: a ledger row is JSON, so anything but an array of arrays of ids is a broken write, refused by name. */
@@ -159,7 +173,7 @@ function winnerOf(f: FxJson): "home" | "away" | null {
  * DERIVED, as a lower bound: a person no longer active left at the draw of the first round drawn after the last round that seats them on a
  * court that was NOT expunged (an expunged court is the withdrawal's own, not a round they stayed for). They keep every bye of a round drawn
  * up to that seat — they were provably in the field — and lose the ones after it, which they may or may not have sat (a bye then an exit
- * reads as an exit). With no later draw, after every draw. App PR B's join/leave record (americano_presence, V575) gives the exact time.
+ * reads as an exit). With no later draw, after every draw. App PR B's join/leave record (americano_presence, V577) gives the exact time: a recorded `left_after_round` (Task 8's writer) is read as is.
  * Fix round 1 (I1): the same leave BY ROUND too (`left_before_round` = that last seat's round + 1, or 1 with none) - an americano draws
  * every round in one insert, so its rounds share one draw time and the time alone kept every bye after the leave.
  */
@@ -171,7 +185,10 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
  *  court on the panel and its four rows on the table are one read (RB7-S8). App PR B Task 4 (X-AM-9; RB7-S2, S4): a counted fixture's
  *  points are the engine's per-sport points table over its folded state (`pairPointsOf`, the division's pinned module) - never
  *  `state.score`, which only generic's score mode carries. */
-async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: StandingsRow[]; fixtures: StandingsFixture[]; settings: AmericanoSettings }> {
+async function readAmericanoTable(
+  tx: Tx,
+  stageId: string,
+): Promise<{ rows: StandingsRow[]; fixtures: StandingsFixture[]; settings: AmericanoSettings; presence: ReadonlyMap<string, Presence> }> {
   const [read] = await tx<StandingsRead[]>`
     with st as (
       select s.id, s.division_id, s.kind, s.config, d.sport_key, d.module_version
@@ -210,7 +227,10 @@ async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: Stan
            (select e.payload -> 'split_by_draw_seed' from division_events e
              where e.division_id = (select division_id from st) and e.type = 'fixtures_generated'
                and e.payload ->> 'stage_id' = ${stageId} and e.payload ? 'split_by_draw_seed'
-             order by e.seq desc limit 1) as split`;
+             order by e.seq desc limit 1) as split,
+           coalesce((select json_agg(json_build_object('person_id', ap.person_id, 'joined_before_round', ap.joined_before_round,
+                                                       'sit_out_baseline', ap.sit_out_baseline, 'left_after_round', ap.left_after_round))
+                       from americano_presence ap where ap.stage_id = ${stageId}), '[]'::json) as presence`;
   if (!read?.stage) throw new Error(`loadAmericanoStandings: stage ${stageId} not found`);
   if (read.stage.kind !== "americano") throw new Error(`loadAmericanoStandings: stage ${stageId} is ${read.stage.kind}, not americano`);
   const settings = americanoSettingsOf(read.stage.config);
@@ -281,13 +301,26 @@ async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: Stan
   // Every seated person is on the roster; one seated without an entrant in the field joined at their first seat's draw and is not active.
   for (const [p, first] of firstSeat) if (!byPerson.has(p)) byPerson.set(p, { active: false, joinedMs: first.ms, joined: first.at });
 
+  // App PR B Task 7 (RB7-B7, V577): the field by ROUND - each person's presence row (Generate writes round 1's field; Task 8 the late join
+  // and the leave). A person with no row (a stage drawn before V577, or one added since Generate whose join no writer recorded yet) is
+  // read by time, PR A's reading (`joinedBeforeRoundByTime`). A recorded leave is the exact one; with none, the derived bound below.
+  const presence = presenceOf(stageId, read.presence);
   const persons: StandingsPerson[] = [...byPerson.entries()].map(([person_id, s]) => {
     const name = nameOf.get(person_id);
     if (name === undefined) throw new Error(`loadAmericanoStandings: person ${person_id} has no name row`);
     const left_at = s.active ? null : derivedLeave(person_id);
-    return { person_id, name, active: s.active, joined_at: s.joined, left_at, left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1 };
+    const row = presence.get(person_id);
+    return {
+      person_id,
+      name,
+      active: s.active,
+      joined_before_round: row?.joined_before_round ?? joinedBeforeRoundByTime(s.joined, fixtures),
+      left_after_round: row?.left_after_round ?? null,
+      left_at,
+      left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1,
+    };
   });
-  return { rows: americanoStandings(persons, fixtures, settings, splitRunsOf(stageId, read.split)), fixtures, settings };
+  return { rows: americanoStandings(persons, fixtures, settings, splitRunsOf(stageId, read.split)), fixtures, settings, presence };
 }
 
 /**
@@ -367,16 +400,15 @@ export interface MexicanoDraw {
   seeds: ReadonlyMap<string, number>;
 }
 export async function mexicanoDrawInput(tx: Tx, stageId: string, draw: MexicanoDraw): Promise<MexicanoDrawInput> {
-  const { rows: table, settings } = await readAmericanoTable(tx, stageId);
+  const { rows: table, settings, presence } = await readAmericanoTable(tx, stageId);
   const at = new Map(table.map((r) => [r.person_id, r]));
   const present = draw.players.map((p): StandingsRow => {
     const row = at.get(p);
     if (row === undefined) throw new Error(`mexicanoDrawInput: player ${p} is not on stage ${stageId}'s table`);
     return row;
   });
-  // B9: the joiner's stored sit-out baseline. No presence is stored yet (V575 is app PR B Task 7, which reads it here); with no row every
-  // player's baseline is 0, as `americanoRowsOf` reads an absent row.
-  const presence: ReadonlyMap<string, { sit_out_baseline: number }> = new Map();
+  // B9 (app PR B Task 7, V577): the joiner's stored sit-out baseline, off the table's own read of the stage's presence rows (`presence`
+  // above): rotation = sit-outs + baseline. A player with no row has baseline 0 (`americanoRowsOf`, the {1, 0, null} reading).
   const sides = await tx<{ persons: string[] }[]>`
     select array(select em.person_id from entrant_members em where em.entrant_id = s.entrant_id order by em.person_id) as persons
       from fixtures f

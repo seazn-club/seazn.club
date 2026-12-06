@@ -10,7 +10,7 @@
 // active roster, before any sport work), so badminton, as the W5 suites use.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { generateAmericano, roundRobinFixtureCount } from "@seazn/engine/scheduling";
+import { AMERICANO_MAX_PLAYERS, generateAmericano, roundRobinFixtureCount } from "@seazn/engine/scheduling";
 import { sql } from "@/lib/db";
 import { formatMaxEntrants, START_LINE_BUDGET } from "@/lib/format-max-entrants";
 import { v1 } from "@/server/api-v1/http";
@@ -170,7 +170,10 @@ describe.skipIf(!HAS_DB)("F8: a draw no field bounds is held to the budget by it
   };
 
   it("past the budget: 422 DRAW_TOO_LARGE with the lines and the budget, nothing written; at it: drawn", async () => {
-    expect(formatMaxEntrants({ kind: "americano", config: {} }), "premise: no field max bounds an americano").toBeNull();
+    // App PR B Task 7 (RB7-A11, E14): an americano's max is the engine's supported FIELD (32 players), never its lines - its rounds are
+    // unbounded, so 8 players can still draw past the budget, which this exact count holds.
+    expect(formatMaxEntrants({ kind: "americano", config: {} }), "premise: the americano's max bounds its players, not its lines").toBe(AMERICANO_MAX_PLAYERS);
+    expect(8, "premise: the field here is inside that max").toBeLessThanOrEqual(AMERICANO_MAX_PLAYERS);
     const past = roundsTo("past");
     const over = await rig(8, { kind: "americano", config: { mode: "americano", courtCount: 2, rounds: past } }, true);
     const out = await routed(() => generateStageFixtures(over.auth, over.stageId!));

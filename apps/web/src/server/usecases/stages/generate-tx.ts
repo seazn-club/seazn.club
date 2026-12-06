@@ -25,6 +25,7 @@ import { fixtureCalledSql, stageHasStarted } from "../fixture-started-sql";
 import { insertFixtureRows } from "../fixture-insert";
 import { formatMaxEntrants, formatMaxGate, START_LINE_BUDGET } from "@/lib/format-max-entrants";
 import { roundRobinRefusal } from "../roundrobin-refusal";
+import { americanoFieldSize } from "../americano";
 // W4 T8 (FX-G2): a root knockout's Generate over existing lines reconciles them (bracket-reconcile.ts).
 import { reconcileRootBracket } from "../bracket-reconcile";
 import { carriedSlotCounts, carrySlots, carrySlotsByPair } from "@/lib/rebuild-slots";
@@ -321,8 +322,12 @@ async function reconcileRoundRobinGenerate(
 export async function refuseFormatTooManyAtStart(tx: Tx, divisionId: string): Promise<void> {
   const stages = await tx<{ kind: string; config: Record<string, unknown> }[]>`
     select kind, config from stages where division_id = ${divisionId} order by seq`;
-  const [{ n }] = await tx<{ n: number }[]>`
-    select count(*)::int as n from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`;
+  // App PR B Task 7 (RB7-E14): an americano's field is its players, never the pairs its rounds minted (`americanoFieldSize`).
+  const n =
+    stages[0]?.kind === "americano"
+      ? await americanoFieldSize(tx, divisionId)
+      : (await tx<{ n: number }[]>`
+          select count(*)::int as n from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`)[0]!.n;
   const gate = formatMaxGate(stages, n);
   if (gate !== null) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max: gate.max, entrants: gate.entrants });
 }
@@ -483,7 +488,10 @@ export async function generateStageFixturesTx(
   // division's passes are exempt (division status, under the `division:` lock taken above).
   if (existing.length === 0 || !(await divisionHasStarted(tx, stage.division_id))) {
     const max = formatMaxEntrants(stage);
-    if (max !== null && entrants.length > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: entrants.length, stageId });
+    // App PR B Task 7 (RB7-E14): an americano's or mexicano's max is the engine's 32 players, judged on its players - never the pairs its
+    // rounds minted (`americanoFieldSize`) - so a 33rd is refused here by name, before the draw reaches the engine.
+    const field = max !== null && stage.kind === "americano" ? await americanoFieldSize(tx, stage.division_id) : entrants.length;
+    if (max !== null && field > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field, stageId });
   }
 
   // W4 T8 (FX-G2, MB-004/005; spec §6.5): a ROOT knockout that already has its lines is reconciled, never inserted into

@@ -6,7 +6,7 @@
 // Pure: the picker's state lives in the screen (`useFormatKnobs`), the derivations here.
 import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/format-bounds";
 import { stageGraphSizeGate, type SizeRefusal } from "@/lib/format-size-gates";
-import { formatMaxEntrants } from "@/lib/format-max-entrants";
+import { formatMaxEntrants, formatMaxGate, type FormatMaxGate } from "@/lib/format-max-entrants";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { cutIssue, type CutReason } from "@/lib/field-cut-gate";
@@ -291,6 +291,23 @@ export interface FormatPickerView {
   /** B3: what the picked card says about the entrants the division can hold, from the plan's limit and `pickedMax` (`capLine`). `none`
    *  when no format is picked. */
   capLine: CapLine;
+  /** App PR B Task 7 (RB7-A11, E14): the plan's field past a card's format max (`formatMaxGate` over its first stage), or null. Only
+   *  Americano and Mexicano can be today (32 players, the engine's `AMERICANO_MAX_PLAYERS`, under the plan box's 64; every other format's
+   *  max is past it - division-builder-format-max.test.tsx). The card is shown disabled saying so (`formatMaxGateText`), and Next and
+   *  Create refuse on it, as the server's create and Start doors refuse the same field (FORMAT_TOO_MANY_ENTRANTS). */
+  maxGate: (key: string) => FormatMaxGate | null;
+}
+
+type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+/** App PR B Task 7 (RB7-E14): what a card past its format's max says, in the reader's language - for an americano or mexicano the field
+ *  cap's guidance (split the field into two sessions, `americano.err.AMERICANO_FIELD_CAP`), for any other format the server's own
+ *  FORMAT_TOO_MANY_ENTRANTS sentence, its numbers grouped the reader's way. */
+export function formatMaxGateText(firstKind: string | undefined, gate: FormatMaxGate, msg: Msg, locale: string): string {
+  const n = new Intl.NumberFormat(locale);
+  return firstKind === "americano"
+    ? msg("americano.err.AMERICANO_FIELD_CAP", { max: gate.max })
+    : msg("roundrobin.refusal.FORMAT_TOO_MANY_ENTRANTS", { max: n.format(gate.max), entrants: n.format(gate.entrants) });
 }
 
 export function formatPickerView(input: {
@@ -344,6 +361,9 @@ export function formatPickerView(input: {
             // The very test that draws the card's Pro badge (`templateLocks[key] !== undefined`), asked of the picked card.
             input.templateLocks[input.template] !== undefined,
           ),
+    // The picked card at its knobs as they stand, every other at its opening knobs (as `sizeGate` reads them).
+    maxGate: (key) =>
+      formatMaxGate(key === input.template ? input.stages : buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants),
   };
 }
 

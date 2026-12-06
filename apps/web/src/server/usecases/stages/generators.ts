@@ -27,6 +27,7 @@ import {
   type DoorFixture,
 } from "@/lib/americano-door";
 import { americanoFieldEntrantSql, americanoTeamEntrantError, mexicanoDrawInput } from "../americano";
+import { writeRoundOneField } from "../americano-presence";
 import { americanoEngineRefusal } from "@/lib/americano-engine-refusal";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import { withdrawalCascadeRunning } from "../withdrawal-cascade-lock";
@@ -175,6 +176,10 @@ export async function americanoGen(
     // Engine 12.0.0: every refusal of the draw (a field past the cap, no court, no round) is said in the app's words, never the
     // engine's CONFIG_INVALID English (`americanoEngineRefusal`).
     planned = drawOrRefuse(() => generateAmericano(players, { courtCount, rounds, drawSeed }));
+    // App PR B Task 7 (RB7-B7, V577): this draw seats round 1 when the stage holds no round yet (the first Generate; Rebuild refuses an
+    // americano): its field is written as round 1's. A Generate over rounds already stored draws nothing new and keeps their field.
+    const [{ drawn }] = await tx<{ drawn: boolean }[]>`select exists (select 1 from fixtures where stage_id = ${stageId}) as drawn`;
+    if (!drawn) await writeRoundOneField(tx, stageId, players);
   } else {
     // W7a Task 9 (RB7-O4, E7, E15, M5; FX-G11): the next round is drawn once every court of the HIGHEST round is terminal - the one set
     // (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`: decided, finalized, forfeited, abandoned, cancelled), the same the open count
@@ -208,6 +213,8 @@ export async function americanoGen(
     const input = await mexicanoDrawInput(tx, stageId, { players, roundNo: highest + 1, courtCount, drawSeed, seeds });
     const round = drawOrRefuse(() => drawMexicanoRound(input));
     planned = [round];
+    // App PR B Task 7 (RB7-B7, V577): round 1's draw writes its field as round 1's (the Generate over a stage holding no round).
+    if (highest === 0) await writeRoundOneField(tx, stageId, players);
     // RB7-L6: the runs the seed split, recorded on this Generate's ledger row (generate-tx.ts) for the table's label.
     splitByDrawSeed = round.splitByDrawSeed.map((run) => [...run]);
   }

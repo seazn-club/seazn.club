@@ -152,6 +152,7 @@ import { withdrawalNotesFor } from "@/lib/table-withdrawal-note";
 import { adjustmentNotesFor } from "@/lib/points-adjustment-note";
 import { loadPointsAdjustments } from "@/server/public-site/points-adjustments";
 import { formatPublicInstant } from "@/lib/public-date-locale";
+import { formatMaxField } from "@/lib/format-max-entrants";
 import { reconcileStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
 
 const TABS = ["entrants", "fixtures", "standings", "stats"] as const;
@@ -1034,7 +1035,11 @@ export default async function DivisionPage({
               competitionVisibility={competition.visibility}
               viewerPlan={viewerPlan}
               // W5 B4 (F8): the field, so Start can say before the click that the format cannot start it. Already derived above.
-              activeEntrants={activeEntrantIds.length}
+              // App PR B Task 7 (RB7-E14): an americano's field is its players, never the pairs its rounds minted (`formatMaxField`).
+              activeEntrants={formatMaxField(
+                [...stages].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0]?.kind,
+                entrants.filter((e) => !DEPARTED_STATUSES.has(e.status)).map((e) => e.kind),
+              )}
             />
           </div>
         </div>

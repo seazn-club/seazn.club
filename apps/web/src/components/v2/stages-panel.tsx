@@ -3174,6 +3174,10 @@ export function addStageErrorText(err: unknown, msg: Msg, locale: Locale): strin
   // W5 B4 review I-1: a division's first stage on a field past its max entrants (FORMAT_TOO_MANY_ENTRANTS, the create door), and the
   // Generate that follows the add (FORMAT_TOO_MANY_ENTRANTS / DRAW_TOO_LARGE at the first draw), in the reader's language.
   if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) return undoRefusalText(err.code, err.extra, msg, locale);
+  // W7a app PR B Task 7 (RB7-E3, E8): an americano or mexicano added with no court or no round (AMERICANO_NEEDS_COURT,
+  // AMERICANO_ROUNDS_INVALID, the create door's), in the reader's language off its code - never the server's English.
+  const americano = err instanceof ApiV1Error ? americanoErrorText(err, msg) : null;
+  if (americano !== null) return americano;
   // W5 follow-ups A2: a Top N take after a stage of several groups is refused at the create (SEEDING_TOP_N_ACROSS_GROUPS), in the
   // reader's language - never the "Stage added" notice for a stage that would never fill. Any other SEEDING_* code reads its copy too.
   // Online Chess credits: Add stage on an online division refuses a kind Online Chess does not run (ONLINE_FORMAT_NOT_SUPPORTED), and the

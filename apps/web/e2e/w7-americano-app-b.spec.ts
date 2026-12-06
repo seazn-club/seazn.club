@@ -229,3 +229,43 @@ test.describe("W7a-B T6 order", () => {
     expect(await places.allTextContents()).toEqual(["1", "2=", "2=", "4"]);
   });
 });
+
+// T7 (X-AM-1 ... X-AM-5; RB7-A3, A4, A6, A9, B1, B2): Generate draws the engine-12 americano. EXPECTED VALUES from the rulebook, never the
+// product: a round seats c* = min(courts, floor(players / 4)) courts, so the session is c* x R matches; players - 4c* sit each round; a
+// partnership is one pair on one side of one match. The wire carries the shape; the organiser's screen shows one scorer link per match.
+test.describe("W7a-B T7 generate", () => {
+  // `distinct`: the partnerships the rulebook case pins as never repeated; null where it pins only the sits (6/1/6, RB7-B1).
+  const CASES: { players: number; courts: number; rounds: number; partnerships: number; distinct: number | null; sitsEach: number }[] = [
+    { players: 8, courts: 2, rounds: 7, partnerships: 28, distinct: 28, sitsEach: 0 }, // X-AM-1 RB7-A4: C(8,2) = 28, each pair once, nobody sits
+    { players: 9, courts: 2, rounds: 9, partnerships: 36, distinct: 36, sitsEach: 1 }, // RB7-A3: C(9,2) = 36, one sits a round, each once
+    { players: 5, courts: 1, rounds: 5, partnerships: 10, distinct: 10, sitsEach: 1 }, // X-AM-5 RB7-B2: one sits a round, each once, so each plays 4; C(5,2) = 10
+    { players: 6, courts: 1, rounds: 6, partnerships: 12, distinct: null, sitsEach: 2 }, // X-AM-5 RB7-B1: two sit a round, each twice
+  ];
+  for (const c of CASES) {
+    test(`${c.players}/${c.courts}/${c.rounds}: ${Math.min(c.courts, Math.floor(c.players / 4)) * c.rounds} matches, ${c.partnerships} partnerships, each player sits ${c.sitsEach}`, async ({ page, request }) => {
+      test.setTimeout(120_000);
+      const session = await startedSession(request, { mode: "americano", name: "W7B T7", tag: `${TAG}-${c.players}`, players: c.players, courtCount: c.courts, rounds: c.rounds });
+      type Side = { players: { person_id: string }[] };
+      type View = { rounds: { round_no: number; matches: { fixture_id: string; team1: Side; team2: Side }[] }[] };
+      const view = (await apiJson<View>(request, `/api/v1/stages/${session.stageId}/americano`)).data!;
+      const want = Math.min(c.courts, Math.floor(c.players / 4)) * c.rounds;
+      const matches = view.rounds.flatMap((r) => r.matches);
+      expect(matches.length, "c* x R (RB7-A9)").toBe(want);
+      const pairs = matches.flatMap((m) => [m.team1, m.team2].map((s) => s.players.map((p) => p.person_id).sort().join("+")));
+      expect(pairs.length, "partnerships: two a match").toBe(c.partnerships);
+      if (c.distinct !== null) expect(new Set(pairs).size, "none repeated").toBe(c.distinct);
+      const everyone = [...new Set(pairs.flatMap((p) => p.split("+")))];
+      expect(everyone.length, "every player is seated somewhere").toBe(c.players);
+      const sits = new Map(everyone.map((p) => [p, 0]));
+      for (const r of view.rounds) {
+        const seated = new Set(r.matches.flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id)));
+        for (const p of everyone) if (!seated.has(p)) sits.set(p, sits.get(p)! + 1);
+      }
+      expect([...new Set(sits.values())], "each player sits the same number of rounds").toEqual([c.sitsEach]);
+      // The screen: the organiser's rotation shows every match of every round, each with its scorer link.
+      await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+      await dismissCookieBanner(page);
+      await expect(page.locator('[data-testid^="americano-score-"]')).toHaveCount(want, { timeout: 20_000 });
+    });
+  }
+});

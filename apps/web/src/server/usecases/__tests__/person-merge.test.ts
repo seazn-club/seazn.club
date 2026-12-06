@@ -482,6 +482,8 @@ describe.skipIf(!HAS_DB)("#404 mergePersons", () => {
     // guess whether "absent" means "no rows" or "not captured".
     expect(Object.keys(row!.snapshot).sort()).toEqual(
       [
+        // W7a app PR B T7 (V577): an americano session's field by round.
+        "americano_presence",
         "entrant_members",
         // Not a table: the derived entrant names the merge moved, for the undo
         // to put back (review item 13). Always present, empty when none moved.

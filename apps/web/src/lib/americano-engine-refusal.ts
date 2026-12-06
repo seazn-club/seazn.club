@@ -11,22 +11,25 @@ import { EngineError } from "@seazn/engine/core";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 import { HttpError } from "@/lib/errors";
 import { AMERICANO_TOO_FEW_PLAYERS } from "@/lib/americano-door";
+import { AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN } from "@/lib/americano-setup-refusals";
 
-/** The organiser-facing codes this module answers (they join `AMERICANO_ERROR_CODES`). */
+/** The organiser-facing codes this module answers (they join `AMERICANO_ERROR_CODES`). App PR B Task 7: the court and round codes are the
+ *  create door's too (`lib/americano-setup-refusals.ts`, import-free for the stage schema), re-exported so the codes stay one. */
 export const AMERICANO_FIELD_CAP = "AMERICANO_FIELD_CAP";
-export const AMERICANO_NEEDS_COURT = "AMERICANO_NEEDS_COURT";
-export const AMERICANO_ROUNDS_INVALID = "AMERICANO_ROUNDS_INVALID";
+export { AMERICANO_NEEDS_COURT, AMERICANO_ROUNDS_INVALID };
 
 /** The server's English for each (the envelope carries no locale; the client says it from the code). */
 export const AMERICANO_ENGINE_REFUSAL_EN = {
   [AMERICANO_FIELD_CAP]: `Americano and Mexicano take at most ${AMERICANO_MAX_PLAYERS} players; split the field into two sessions.`,
-  [AMERICANO_NEEDS_COURT]: "Choose at least one court.",
-  [AMERICANO_ROUNDS_INVALID]: "Choose at least one round.",
+  [AMERICANO_NEEDS_COURT]: AMERICANO_NEEDS_COURT_EN,
+  [AMERICANO_ROUNDS_INVALID]: AMERICANO_ROUNDS_INVALID_EN,
 } as const;
 
-/** The engine reasons that only the app's own input can cause: the sit-out map and the player list are built by the app (from the
- *  presence rows and the roster), never typed by anyone, so either refusal is a defect here, answered 500. */
-const INTERNAL_REASONS: ReadonlySet<string> = new Set(["sit_outs_invalid", "duplicate_player"]);
+/** The engine reasons that only the app's own input can cause: the sit-out map, the player list, the table's rows and the stored draw
+ *  seed are built by the app (from the presence rows, the roster, the one table and `americanoDrawSeed`), never typed by anyone, so each
+ *  refusal is a defect here, answered 500 - never the engine's English shown to an organiser as guidance. App PR B Task 7 (controller
+ *  ruling on Task 2 m-2): `row_invalid` and `draw_seed_invalid` join `sit_outs_invalid` and `duplicate_player`. */
+const INTERNAL_REASONS: ReadonlySet<string> = new Set(["sit_outs_invalid", "duplicate_player", "row_invalid", "draw_seed_invalid"]);
 
 const countOf = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
 
@@ -39,7 +42,8 @@ const countOf = (v: unknown): number | null => (typeof v === "number" && Number.
  * | `americano_field_cap`                          | 422 AMERICANO_FIELD_CAP `{ players, max }`                              |
  * | `americano_needs_court`                        | 422 AMERICANO_NEEDS_COURT                                               |
  * | `round_range_invalid`                          | 422 AMERICANO_ROUNDS_INVALID                                            |
- * | `sit_outs_invalid`, `duplicate_player`         | 500 (internal)                                                          |
+ * | `sit_outs_invalid`, `duplicate_player`,        | 500 (internal)                                                          |
+ * | `row_invalid`, `draw_seed_invalid`             |                                                                         |
  */
 export function americanoEngineRefusal(err: unknown): HttpError | null {
   if (!(err instanceof EngineError) || err.code !== "CONFIG_INVALID") return null;

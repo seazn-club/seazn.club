@@ -77,6 +77,8 @@ const DEPENDENT_TABLES = [
   "fixture_availability",
   // W7a T7 (V576): an americano no-show's absent persons.
   "fixture_absences",
+  // W7a app PR B T7 (V577): who is in an americano or mexicano session's field, by round.
+  "americano_presence",
   "person_claims",
   "suspensions",
   "officials",
@@ -364,6 +366,7 @@ export async function mergePersons(
     await repointTeamMembers(tx, survivorId, absorbedId);
     await repointFixtureAvailability(tx, survivorId, absorbedId);
     await repointFixtureAbsences(tx, survivorId, absorbedId);
+    await repointAmericanoPresence(tx, survivorId, absorbedId);
     await repointPersonClaims(tx, survivorId, absorbedId);
     await repointSuspensions(tx, survivorId, absorbedId);
     // The lanes are proven equal by the refusal above, so this is unconditional:
@@ -706,6 +709,8 @@ export async function reverseMerge(
     // An absence rides a fixture and the forfeit event that recorded it (both CASCADE away with a deleted stage): the snapshot's rows for a
     // match or an event that no longer exists are not put back - they would break the foreign keys and refuse an undo that has no expiry.
     await restoreSlots(tx, "fixture_absences", ids, await absencesStillPlaced(tx, rowsOf("fixture_absences")), "fixture_id");
+    // A presence row rides its stage (CASCADE away with a deleted stage): one whose stage is gone is not put back, as an absence is not.
+    await restoreSlots(tx, "americano_presence", ids, await presenceStillPlaced(tx, rowsOf("americano_presence")), "stage_id");
     await restoreSlots(tx, "suspensions", ids, rowsOf("suspensions"), "id");
     // lineups is the one two-column slot: (fixture_id, entrant_id). The keys are
     // compared as one concatenated text value rather than a row constructor —
@@ -876,6 +881,14 @@ async function absencesStillPlaced(tx: Tx, rows: Record<string, unknown>[]): Pro
   return rows.filter((r) => stands.has(`${r.fixture_id as string}:${r.forfeit_event_id as string}`));
 }
 
+/** W7a app PR B T7: the snapshot's `americano_presence` rows whose stage still stands. */
+async function presenceStillPlaced(tx: Tx, rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+  if (rows.length === 0) return rows;
+  const live = await tx<{ id: string }[]>`select id from stages where id in ${tx([...new Set(rows.map((r) => r.stage_id as string))])}`;
+  const stands = new Set(live.map((l) => l.id));
+  return rows.filter((r) => stands.has(r.stage_id as string));
+}
+
 /** Snapshot rows go back through `jsonb_populate_recordset`, which rebuilds them
  *  by the table's OWN column types — jsonb columns stay structural, `uuid[]`
  *  stays an array and a timestamptz parses back out of its ISO text. Hand-listing
@@ -964,6 +977,27 @@ async function repointFixtureAbsences(tx: Tx, survivorId: string, absorbedId: st
     insert into fixture_absences (fixture_id, person_id, org_id, forfeit_event_id, recorded_by, created_at)
     select fixture_id, ${survivorId}, org_id, forfeit_event_id, recorded_by, created_at from moved
     on conflict (fixture_id, person_id) do nothing`;
+}
+
+/** W7a app PR B T7 (V577): one human is in a session's field once. Where both records hold a row in one stage, the survivor's row takes
+ *  the wider field - the earlier join, the smaller baseline, and no leave unless both left (then the later) - and the absorbed row goes;
+ *  the absorbed one lives on in the snapshot. Both seated in one round of that stage is refused first (MERGE_SEATED_TOGETHER), so this is
+ *  the case of two records in one field never seated together. The rest move to the survivor in place. */
+async function repointAmericanoPresence(tx: Tx, survivorId: string, absorbedId: string): Promise<void> {
+  await tx`
+    update americano_presence s
+       set joined_before_round = least(s.joined_before_round, a.joined_before_round),
+           sit_out_baseline = least(s.sit_out_baseline, a.sit_out_baseline),
+           left_after_round = case when s.left_after_round is null or a.left_after_round is null then null
+                                   else greatest(s.left_after_round, a.left_after_round) end,
+           updated_at = now()
+      from americano_presence a
+     where s.person_id = ${survivorId} and a.person_id = ${absorbedId} and a.stage_id = s.stage_id`;
+  await tx`
+    delete from americano_presence a
+     using americano_presence s
+     where a.person_id = ${absorbedId} and s.person_id = ${survivorId} and s.stage_id = a.stage_id`;
+  await tx`update americano_presence set person_id = ${survivorId}, updated_at = now() where person_id = ${absorbedId}`;
 }
 
 /** The survivor's open claim is kept and the absorbed one yields to it. Claims

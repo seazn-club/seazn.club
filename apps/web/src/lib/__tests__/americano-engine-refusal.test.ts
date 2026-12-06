@@ -6,7 +6,7 @@
 // the engine's declared `AMERICANO_MAX_PLAYERS`.
 import { describe, expect, it } from "vitest";
 import { EngineError, foldMatchWithStoppage, type LineupPair } from "@seazn/engine/core";
-import { AMERICANO_MAX_PLAYERS, drawMexicanoRound, generateAmericano, type AmericanoRow } from "@seazn/engine/scheduling";
+import { AMERICANO_MAX_PLAYERS, drawMexicanoRound, generateAmericano, redrawAmericano, type AmericanoRow } from "@seazn/engine/scheduling";
 import { builtinModules } from "@seazn/engine/sports";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { HttpError } from "@/lib/errors";
@@ -141,6 +141,27 @@ describe("RB7-R4 RB7-E1 RB7-E14 every engine refusal of an americano or mexicano
         err: refusalOf(() => generateAmericano(["p1", "p1", "p2", "p3", "p4"], { courtCount: 1, rounds: 3, drawSeed: SEED })),
         status: 500, code: "INTERNAL", extra: { reason: "duplicate_player" },
       },
+      // App PR B Task 7 (controller ruling, Task 2 m-2): the inputs below are the app's own too - the sit-out map (presence rows), the
+      // stored draw seed (`americanoDrawSeed`) and the table's rows (`americanoRowsOf`) - so the engine's English never reaches an organiser.
+      {
+        name: "a sit-out count the app built wrong",
+        err: refusalOf(() =>
+          redrawAmericano({ players: players(8), courtCount: 2, fromRound: 1, toRound: 3, history: [], sitOuts: new Map([["p1", -1]]), drawSeed: SEED }),
+        ),
+        status: 500, code: "INTERNAL", extra: { reason: "sit_outs_invalid" },
+      },
+      {
+        name: "a draw seed that is not an integer",
+        err: refusalOf(() => generateAmericano(players(8), { courtCount: 2, rounds: 3, drawSeed: 1.5 })),
+        status: 500, code: "INTERNAL", extra: { reason: "draw_seed_invalid" },
+      },
+      {
+        name: "a table row with a negative count",
+        err: refusalOf(() =>
+          drawMexicanoRound({ roundNo: 2, courtCount: 1, rows: players(4).map((p, i) => (i === 0 ? { ...row(p), pointsWon: -1 } : row(p))), credit: "average", partnerHistory: [], drawSeed: SEED }),
+        ),
+        status: 500, code: "INTERNAL", extra: { reason: "row_invalid" },
+      },
     ];
     expect(cases.map((c) => (c.err.data as { reason?: unknown }).reason), "premise: the engine's reasons").toEqual([
       "americano_needs_four",
@@ -149,6 +170,9 @@ describe("RB7-R4 RB7-E1 RB7-E14 every engine refusal of an americano or mexicano
       "americano_needs_court",
       "round_range_invalid",
       "duplicate_player",
+      "sit_outs_invalid",
+      "draw_seed_invalid",
+      "row_invalid",
     ]);
     let checked = 0;
     for (const c of cases) {
@@ -158,12 +182,10 @@ describe("RB7-R4 RB7-E1 RB7-E14 every engine refusal of an americano or mexicano
       expect(out!.message, `${c.name}: never the engine's English`).not.toBe(c.err.message);
       checked++;
     }
-    expect(checked).toBe(6);
+    expect(checked).toBe(9);
 
     // An unrelated CONFIG_INVALID is not this module's: null, and the caller's error stands.
-    const unrelated = refusalOf(() => generateAmericano(players(8), { courtCount: 2, rounds: 3, drawSeed: 1.5 }));
-    expect([unrelated.code, (unrelated.data as { reason?: unknown }).reason], "premise").toEqual(["CONFIG_INVALID", "draw_seed_invalid"]);
-    expect(americanoEngineRefusal(unrelated)).toBeNull();
+    expect(americanoEngineRefusal(new EngineError("CONFIG_INVALID", "another reason", { reason: "not_a_draw_reason" }))).toBeNull();
     expect(americanoEngineRefusal(new EngineError("CONFIG_INVALID", "no reason at all"))).toBeNull();
   });
 });

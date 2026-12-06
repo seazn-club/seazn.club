@@ -1,6 +1,7 @@
 // W7a app PR B Task 2 (engine 12.0.0; RB7-E1, E14, A8): Generate on the engine-12 americano draw, through the real door.
 //  - E14: a field past the engine's cap (`AMERICANO_MAX_PLAYERS`) is refused AMERICANO_FIELD_CAP with the guidance's facts, and
-//    nothing is written (no fixture, no pair entrant, no ledger row).
+//    nothing is written (no fixture, no pair entrant, no ledger row). App PR B Task 7: before Start the setup gate refuses a 33rd player
+//    first (FORMAT_TOO_MANY_ENTRANTS, americano-generate-w7b.test.ts), so the engine's cap is the backstop of a STARTED session's draw.
 //  - E1: no player at all answers PR A's STAGE_NOT_READY `americano_too_few_players` - never the engine's CONFIG_INVALID.
 //  - A8: Generate records the stage's draw seed on its `fixtures_generated` row; the seed is minted from the stage id (`swissDrawSeed`,
 //    as the knockout's stored seed is), the draw IS the engine's draw at that seed, and a second read answers the same seed.
@@ -12,6 +13,7 @@ import { HttpError } from "@/lib/errors";
 import { EngineError } from "@seazn/engine/core";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import { americanoDrawSeed, generateStageFixtures } from "../stages";
+import { createEntrants } from "../entrants";
 import { fixturesOf, truthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -45,17 +47,22 @@ async function written(stageId: string, divisionId: string) {
 }
 
 describe.skipIf(!HAS_DB)("W7a app PR B Task 2: Generate on the engine-12 americano draw", () => {
-  it("RB7-E14 Generate with 33 players is refused AMERICANO_FIELD_CAP with guidance, nothing written", async () => {
+  it("RB7-E14 a started session's Generate with 33 players is refused AMERICANO_FIELD_CAP with guidance, nothing written", async () => {
     const over = AMERICANO_MAX_PLAYERS + 1;
     expect(over, "premise: the engine's cap is 32").toBe(33);
-    const r = await truthRig({ players: over, generate: false, start: false, stageConfig: { courtCount: 8, rounds: 3 } });
+    // App PR B Task 7: 32 players start; a 33rd joins the running session (the open-window add), and the next Generate reaches the
+    // engine's own cap - the setup gate (FORMAT_TOO_MANY_ENTRANTS) stands only before Start.
+    const r = await truthRig({ players: AMERICANO_MAX_PLAYERS, stageConfig: { courtCount: 8, rounds: 3 } });
+    const [late] = await sql<{ id: string }[]>`
+      insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, 'Pad 33', ${sql.json({})}) returning id`;
+    await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Player 33", seed: 33, members: [{ person_id: late!.id, is_captain: false, roles: [] }] }] as never);
     const before = await written(r.stageId, r.divisionId);
     const err = await refusal(generateStageFixtures(r.auth, r.stageId));
     expect(err).toBeInstanceOf(HttpError);
     expect([(err as HttpError).status, codeOf(err), extraOf(err)]).toEqual([422, "AMERICANO_FIELD_CAP", { players: over, max: AMERICANO_MAX_PLAYERS }]);
     expect(err.message, "the guidance: split the field").toMatch(/split/i);
     expect(await written(r.stageId, r.divisionId), "nothing written").toEqual(before);
-    expect(before.fixtures + before.pairs).toBe(0);
+    expect(before.fixtures, "premise: the started session's draw stands").toBe(8 * 3);
   });
 
   it("RB7-E1 Generate on 0 players answers STAGE_NOT_READY, never CONFIG_INVALID", async () => {

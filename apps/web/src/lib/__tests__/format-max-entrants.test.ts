@@ -4,10 +4,10 @@
 // count (W3 §4: every round at once, ceil(n/2) lines a round - the boards and, on an odd field, the bye shell). Never the
 // module's own count.
 import { describe, expect, it } from "vitest";
-import { generateDoubleElim } from "@seazn/engine/scheduling";
+import { AMERICANO_MAX_PLAYERS, generateDoubleElim } from "@seazn/engine/scheduling";
 import { generate } from "@/server/usecases/stages/generators";
 import type { ActiveEntrant } from "@/server/usecases/stages/types";
-import { __formatMaxMemoSizeForTests, formatMaxEntrants, formatMaxGate, startLines, START_LINE_BUDGET, type FormatStage } from "@/lib/format-max-entrants";
+import { __formatMaxMemoSizeForTests, formatMaxEntrants, formatMaxField, formatMaxGate, startLines, START_LINE_BUDGET, type FormatStage } from "@/lib/format-max-entrants";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
 import { buildTemplateStages, STAGE_TEMPLATES } from "@/lib/format-templates";
 import { openingKnobs } from "@/lib/division-builder/model";
@@ -89,18 +89,46 @@ describe("formatMaxEntrants: the largest field each format starts inside the lin
     expect(formatMaxEntrants({ kind: "swiss", config: { rounds: 5_001 } }), "a count no field of one or more fits").toBe(0);
   });
 
-  it("a kind whose Start draw does not grow with its field has no max: americano, a ladder, a page playoff", () => {
-    expect(formatMaxEntrants({ kind: "americano", config: { mode: "americano", courtCount: 2, rounds: 7 } })).toBeNull();
-    expect(formatMaxEntrants({ kind: "americano", config: { mode: "mexicano", courtCount: 2, rounds: 7 } })).toBeNull();
+  it("a kind whose Start draw does not grow with its field has no max: a ladder, a page playoff", () => {
     expect(formatMaxEntrants({ kind: "ladder", config: { challengeRange: 3 } })).toBeNull();
     expect(formatMaxEntrants({ kind: "page_playoff", config: {} })).toBeNull();
   });
 });
 
+describe("RB7-A11 RB7-E14 americano and mexicano: the engine's supported field, whatever the courts and rounds", () => {
+  it("RB7-E14 formatMaxEntrants is AMERICANO_MAX_PLAYERS for both modes, at every court and round count, and the gate refuses the 33rd", () => {
+    expect(AMERICANO_MAX_PLAYERS, "premise: the engine's cap (RB7-A11)").toBe(32);
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"]) {
+      for (const courtCount of [1, 2, 8]) {
+        for (const rounds of [1, 7, 31]) {
+          expect(formatMaxEntrants({ kind: "americano", config: { mode, courtCount, rounds } }), `${mode} ${courtCount}/${rounds}`).toBe(AMERICANO_MAX_PLAYERS);
+          checked++;
+        }
+      }
+      expect(formatMaxEntrants({ kind: "americano", config: { mode } }), `${mode} with no courts or rounds stored`).toBe(AMERICANO_MAX_PLAYERS);
+      const stage = { kind: "americano", config: { mode, courtCount: 2, rounds: 7 } };
+      expect(formatMaxGate([stage], AMERICANO_MAX_PLAYERS), `${mode} at 32`).toBeNull();
+      expect(formatMaxGate([stage], AMERICANO_MAX_PLAYERS + 1), `${mode} at 33`).toEqual({ max: AMERICANO_MAX_PLAYERS, entrants: AMERICANO_MAX_PLAYERS + 1 });
+    }
+    expect(checked).toBe(18);
+  });
+
+  it("RB7-E14 the field the max is judged on: an americano's minted pairs are seats, not players; any other format counts every entrant", () => {
+    const kinds = [...Array.from({ length: 32 }, () => "individual"), ...Array.from({ length: 16 }, () => "pair")];
+    expect(formatMaxField("americano", kinds), "32 players and the 16 pairs a round minted").toBe(32);
+    expect(formatMaxGate([{ kind: "americano", config: {} }], formatMaxField("americano", kinds)), "so a drawn session of 32 still starts").toBeNull();
+    expect(formatMaxField("league", kinds), "a doubles league's pairs ARE its entrants").toBe(48);
+    expect(formatMaxField(undefined, []), "the empty case").toBe(0);
+  });
+});
+
 describe("every template's first stage, at the builder's opening knobs", () => {
-  // americano and mexicano draw their config's courts x rounds, a ladder draws nothing at Start: their draws are held to the
-  // budget by the server's exact count (DRAW_TOO_LARGE, usecases/stages/generate-tx.ts), not by a field.
-  const NO_FIELD_MAX = ["americano", "mexicano", "ladder"];
+  // a ladder draws nothing at Start: its draw is held to the budget by the server's exact count (DRAW_TOO_LARGE,
+  // usecases/stages/generate-tx.ts), not by a field. App PR B Task 7: americano and mexicano answer the engine's supported field instead
+  // of a line budget (their courts x rounds draw is still held by DRAW_TOO_LARGE) - pinned in the describe above.
+  const NO_FIELD_MAX = ["ladder"];
+  const ENGINE_FIELD_MAX = ["americano", "mexicano"];
 
   it("has a max wherever its draw grows with the field, and that max is the real draw's", () => {
     let checked = 0;
@@ -111,6 +139,10 @@ describe("every template's first stage, at the builder's opening knobs", () => {
         expect(max, t.key).toBeNull();
         continue;
       }
+      if (ENGINE_FIELD_MAX.includes(t.key)) {
+        expect(max, t.key).toBe(AMERICANO_MAX_PLAYERS);
+        continue;
+      }
       expect(max, t.key).not.toBeNull();
       expect(drawn(first, max!), `${t.key} at ${max}`).toBeLessThanOrEqual(START_LINE_BUDGET);
       expect(drawn(first, max! + 1), `${t.key} at ${max! + 1}`).toBeGreaterThan(START_LINE_BUDGET);
@@ -118,7 +150,8 @@ describe("every template's first stage, at the builder's opening knobs", () => {
     }
     // The exclusion is pinned by size, so a new template cannot slip into it unseen.
     expect(STAGE_TEMPLATES.filter((t) => NO_FIELD_MAX.includes(t.key))).toHaveLength(NO_FIELD_MAX.length);
-    expect(checked).toBe(STAGE_TEMPLATES.length - NO_FIELD_MAX.length);
+    expect(STAGE_TEMPLATES.filter((t) => ENGINE_FIELD_MAX.includes(t.key))).toHaveLength(ENGINE_FIELD_MAX.length);
+    expect(checked).toBe(STAGE_TEMPLATES.length - NO_FIELD_MAX.length - ENGINE_FIELD_MAX.length);
   });
 });
 

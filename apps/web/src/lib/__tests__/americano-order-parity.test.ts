@@ -104,7 +104,7 @@ describe("X-AM-8 the table's order is the engine's one order (RB7-L1)", () => {
     // RUNG 3 of americano-standings.test.ts: Hal 36 +6 won 2; Al, Bo 36 +6 won 1 (2=); Eve, Gus 33 0 (4=); Cy, Dee, Fay 30 −6 (6=).
     const roster: StandingsPerson[] = ["p1:Bo", "p2:Al", "p3:Dee", "p4:Cy", "p5:Eve", "p6:Fay", "p7:Gus", "p8:Hal"].map((s) => {
       const [person_id, name] = s.split(":") as [string, string];
-      return { person_id, name, active: true, joined_at: "2026-12-01T09:00:00.000Z", left_at: null };
+      return { person_id, name, active: true, joined_before_round: 1, left_at: null };
     });
     let n = 0;
     const court = (round: number, home: [string, string], away: [string, string], h: number, a: number) => ({
@@ -173,7 +173,7 @@ describe("the draw's rows (RB7-B9, B10; americanoRowsOf)", () => {
 describe("RB7-L6 a seed-split run is labelled while it is still a shared place", () => {
   const roster: StandingsPerson[] = ["a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eve"].map((s) => {
     const [person_id, name] = s.split(":") as [string, string];
-    return { person_id, name, active: true, joined_at: "2026-12-01T09:00:00.000Z", left_at: null };
+    return { person_id, name, active: true, joined_before_round: 1, left_at: null };
   });
   // r1 (Eve sits): Ann, Bob 21–15 Cat, Dan. Ann = Bob (21, +6, 1) share place 1; Cat = Dan (15, −6) share 3; Eve 0 alone at 5.
   const r1 = [{
