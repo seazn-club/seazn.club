@@ -5,7 +5,8 @@
 // outcome moments `stageIncoming` stages on four cases:
 //   win     — a decided win reaching the page AFTER it mounted;
 //   atMount — the same decision, the page mounted on it (the mount tip is the deciding seq);
-//   draw    — a draw decided after mount, where the sport can draw by play (`null` where it cannot);
+//   draw    — a draw decided after mount, where the engine's own WALK reaches one (`null` = NOT MEASURED by the walk: either the engine
+//             declares the sport cannot draw under any config it offers, or it can and a named real-producer row below measures it);
 //   voided  — the deciding event taken back.
 // `TODAY` is what the unmodified code produced, read off a run and committed; H1 must leave every cell as it is (its own
 // producer only stages for a design that LISTS it, and no registered design lists it yet — group 3's H6-H8 do).
@@ -15,18 +16,44 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import type { OutcomeMoment, SportDesign, SportKey } from "../designs/types";
 import { momentIdOf } from "../moment-queue";
 import { END_KINDS, decidedLedger, stagedAll, stagedEnd } from "./_decided";
-import { AWAY, HOME, newLedger } from "@/server/overlay/__tests__/_ledgers";
+import { AWAY, HOME, moduleOf, newLedger } from "@/server/overlay/__tests__/_ledgers";
+import { bankBoard, carromRig } from "@/server/overlay/__tests__/_carrom-rig";
+import { SIM_CONFIGS } from "@seazn/engine/testkit";
 
 type Cell = readonly string[];
 interface Row {
   win: Cell;
   atMount: Cell;
-  /** `null` = the sport cannot draw by play (guarded below against the engine's own walk). */
+  /** `null` = the walk never reaches a draw on a shipped variant: NOT "cannot draw" (carrom draws under `tieBoard: "draw"`, measured by
+   *  its own row below). Guarded against the module's own declaration (`drawingCfgsOf`), never against the walk alone. */
   draw: Cell | null;
   voided: Cell;
 }
 const NONE: Cell = [];
 const WON: Cell = ["matchWon"];
+
+/** The configs under which the ENGINE's own declaration says a match of this sport can end level (`supportsDraws` on a table stage):
+ *  the module's default config, each variant it ships, and the default with ONE string-enum field of its config schema set to each
+ *  of that field's options (carrom's `tieBoard: "draw"` is such a flip). Read off the module and its schema, never off a walk. */
+export function drawingCfgsOf(sportKey: string): Record<string, unknown>[] {
+  const sportModule = moduleOf(sportKey);
+  const base = (SIM_CONFIGS[sportKey] ?? {}) as Record<string, unknown>;
+  const candidates: Record<string, unknown>[] = [base, ...Object.values((sportModule.variants ?? {}) as Record<string, Record<string, unknown>>)];
+  const shape = (sportModule.configSchema as unknown as { shape?: Record<string, unknown> }).shape ?? {};
+  for (const [field, schema] of Object.entries(shape)) {
+    let inner = schema as { options?: unknown; unwrap?: () => unknown } | undefined;
+    for (let depth = 0; depth < 4 && inner !== undefined && inner.options === undefined; depth++) inner = inner.unwrap?.() as typeof inner;
+    const options = inner?.options;
+    if (!Array.isArray(options) || !options.every((o) => typeof o === "string")) continue;
+    for (const option of options) candidates.push({ ...base, [field]: option });
+  }
+  return candidates.filter((raw) => {
+    const parsed = sportModule.configSchema.safeParse(raw);
+    return parsed.success && (sportModule.supportsDraws as (cfg: unknown, stage: string) => boolean)(parsed.data, "league");
+  });
+}
+/** Sports whose walk never draws but whose engine can (so the `null` is "not measured", and a REAL row below measures it). */
+const UNMEASURED_BY_WALK: readonly string[] = ["carrom"];
 
 /** What the unmodified staging produced (4abc73bfd9), committed. The clock-and-goal and set designs list `matchWon` (groups C14);
  *  cricket and the legacy bug list none. No design lists a draw, so no cell of the `draw` column holds anything. */
@@ -64,16 +91,28 @@ function casesOf(sportKey: string, design: SportDesign): { win: string[]; atMoun
 describe("the characterisation oracle — what staging stages for each registered design TODAY (counted)", () => {
   const SPORTS = Object.keys(DESIGN_BY_SPORT);
 
-  it("the oracle covers exactly the registry's sports, and its `null` draws are the sports the engine's own walk never draws", () => {
+  it("the oracle covers exactly the registry's sports; a `null` draw is the walk's silence, and every one is accounted for against the engine's own declaration", () => {
     expect(SPORTS.length, "anti-vacuity: the registry has sports").toBeGreaterThan(0);
     expect(Object.keys(TODAY).sort(), "one row per registered design").toEqual([...SPORTS].sort());
     let guarded = 0;
+    let cannot = 0;
+    let unmeasured = 0;
     for (const sportKey of SPORTS) {
-      const drawable = decidedLedger(sportKey, "draw") !== null;
-      expect(TODAY[sportKey]!.draw !== null, `${sportKey}: the oracle's draw column agrees with whether the engine's walk reaches a draw`).toBe(drawable);
+      const walked = decidedLedger(sportKey, "draw") !== null;
+      expect(TODAY[sportKey]!.draw !== null, `${sportKey}: the oracle's draw column agrees with whether the engine's walk reaches a draw`).toBe(walked);
+      if (!walked) {
+        // The walk is silent. Either the engine declares no config under which the sport draws (so `null` is exact), or it does, and the
+        // sport is NAMED as unmeasured-by-the-walk, with its own real row measuring it (the carrom DRAW describe below).
+        const engineDraws = drawingCfgsOf(sportKey).length > 0;
+        expect(engineDraws, `${sportKey}: a walk-silent sport the engine CAN draw must be named UNMEASURED_BY_WALK`).toBe(UNMEASURED_BY_WALK.includes(sportKey));
+        if (engineDraws) unmeasured++;
+        else cannot++;
+      }
       guarded++;
     }
     expect(guarded).toBe(SPORTS.length);
+    expect(unmeasured, "every sport named unmeasured was reached (a stale name is a finding)").toBe(UNMEASURED_BY_WALK.length);
+    expect(cannot, "anti-vacuity: some sports the engine declares can never draw").toBeGreaterThan(0);
     expect(
       SPORTS.filter((k) => TODAY[k]!.draw !== null).length,
       "anti-vacuity: some sports draw (so the draw column proves something)",
@@ -290,5 +329,77 @@ describe("H5: the interim end-moment counts, by name (legacy bug, group 3 sports
       }
     }
     expect(checked, "anti-vacuity: both sports' wins were staged").toBeGreaterThanOrEqual(2);
+  });
+});
+
+// ── I3: carrom CAN draw by play (the oracle's `null` is the walk's silence, not the engine's) ──────────────────────────────────────
+// Carrom closes a match level when a game is drawn under the `tieBoard: "draw"` house rule and the games are level once `bestOf` have
+// been played (`carrom.js` bankGame). That decision is a `carrom.board.summary` — a SPORT's own deciding type, so the DRAW slab must air
+// for a design that lists it — and the organiser's shared abandon (`core.abandon`) is the other way to a draw, which must NOT air one.
+// The ledgers are written through the module's schemas and the write path's gate, the outcome and the deciding seq read off the ENGINE's
+// fold; the board scores are chosen so the engine's own rules produce the level result (the figures below are inputs, not expectations).
+describe("I3: a carrom draw by play stages the DRAW slab once; a shared abandon stages none (real producer, counted)", () => {
+  const DRAW_RULE = { tieBoard: "draw", maxBoards: 2 } as const;
+  const level = (rig: ReturnType<typeof carromRig>): void => {
+    bankBoard(rig, HOME, 4);
+    bankBoard(rig, AWAY, 4); // 4-4 after the two boards the game is played to → the game is drawn
+  };
+  /** bestOf 1: the one game is drawn → the match is level. */
+  const oneGame = () => {
+    const rig = carromRig({ ...DRAW_RULE, bestOf: 1 });
+    level(rig);
+    return rig;
+  };
+  /** bestOf 3: games one and two go one each (HOME leads after two boards, then AWAY), the third is drawn → the match is level. */
+  const threeGames = () => {
+    const rig = carromRig({ ...DRAW_RULE, bestOf: 3 });
+    bankBoard(rig, HOME, 4);
+    bankBoard(rig, HOME, 4);
+    bankBoard(rig, AWAY, 4);
+    bankBoard(rig, AWAY, 4);
+    level(rig);
+    return rig;
+  };
+  const LEDGERS = { "bestOf 1, the one game drawn": oneGame, "bestOf 3, one game each then a drawn decider": threeGames } as const;
+
+  it("the engine itself declares carrom drawable under this rule, and not under the ICF default (the premise the oracle's null hides)", () => {
+    const sportModule = moduleOf("carrom");
+    const supports = (cfg: unknown) => (sportModule.supportsDraws as (c: unknown, stage: string) => boolean)(sportModule.configSchema.parse(cfg), "league");
+    expect(supports({ ...DRAW_RULE, bestOf: 1 }), "tieBoard draw").toBe(true);
+    expect(supports({ bestOf: 1 }), "the ICF default (tieBoard extra)").toBe(false);
+    expect(drawingCfgsOf("carrom").length, "the schema-derived search finds the flip").toBeGreaterThan(0);
+  });
+
+  it("the DRAW slab airs exactly once for a design listing it, with the deciding seq in its id, and for no other design", () => {
+    let checked = 0;
+    for (const [name, build] of Object.entries(LEDGERS)) {
+      const rig = build();
+      const deciding = rig.events.at(-1)!;
+      expect((rig.fold().outcome as { kind?: string } | null)?.kind, `${name}: premise, the engine decided a draw`).toBe("draw");
+      expect(deciding.type, `${name}: premise, a SPORT's deciding event (not core.*)`).toBe("carrom.board.summary");
+      const wire = wireOf(rig);
+      expect(wire.decidedSeq, `${name}: the loader read the engine's deciding seq`).toBe(deciding.seq);
+
+      const listing = withMoments(designFor("carrom"), ["matchDrawn"]);
+      expect(stagedEnd("carrom", listing, wire, deciding.seq - 1).map(momentIdOf), `${name}: exactly one DRAW, keyed on the deciding seq`).toEqual([`${deciding.seq}:matchDrawn`]);
+      expect(stagedEnd("carrom", listing, wire, deciding.seq), `${name}: mounted on the decision, nothing airs`).toEqual([]);
+      expect(stagedEnd("carrom", withMoments(designFor("carrom"), []), wire, deciding.seq - 1), `${name}: a design not listing it stages none`).toEqual([]);
+      expect(stagedEnd("carrom", withMoments(designFor("carrom"), ["matchWon"]), wire, deciding.seq - 1), `${name}: matchWon alone stages none for a draw`).toEqual([]);
+      expect(stagedEnd("carrom", LEGACY_BUG_DESIGN, wire, deciding.seq - 1), `${name}: the legacy bug stages none`).toEqual([]);
+
+      rig.voidOf(deciding);
+      expect(stagedEnd("carrom", listing, wireOf(rig), deciding.seq - 1), `${name}: the deciding board taken back stages none`).toEqual([]);
+      checked++;
+    }
+    expect(checked, "both ledgers were driven").toBe(Object.keys(LEDGERS).length);
+  });
+
+  it("the shared abandon under the same rule reads a draw from the engine and stages NO DRAW (a core.* decision is no sport's)", () => {
+    const rig = carromRig({ ...DRAW_RULE, bestOf: 1, abandonPolicy: "share" });
+    const abandon = rig.add("core.abandon", { reason: "rain" });
+    expect((rig.fold().outcome as { kind?: string } | null)?.kind, "premise: the engine shares the points as a draw").toBe("draw");
+    const wire = wireOf(rig);
+    expect(wire.decidedType, "premise: the deciding event is the abandon").toBe("core.abandon");
+    expect(stagedEnd("carrom", withMoments(designFor("carrom"), ["matchDrawn"]), wire, abandon.seq - 1)).toEqual([]);
   });
 });
