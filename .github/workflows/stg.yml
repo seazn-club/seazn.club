@@ -106,21 +106,6 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
 
-      # Idempotent by design: prices matched by lookup_key, currency_options
-      # re-asserted, resulting ids written into `plans` (checkout 503s when
-      # unsynced, so this must land before the app). Skips with a notice
-      # until the STAGING_STRIPE_SECRET_KEY secret (test-mode key) exists —
-      # a missing secret must not brick every main deploy.
-      - name: Sync Stripe products/prices
-        if: env.STAGING_STRIPE_SECRET_KEY != ''
-        run: npm run stripe:sync
-        env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-          STRIPE_SECRET_KEY: ${{ secrets.STAGING_STRIPE_SECRET_KEY }}
-      - name: Stripe sync skipped
-        if: env.STAGING_STRIPE_SECRET_KEY == ''
-        run: echo "::warning::STAGING_STRIPE_SECRET_KEY not set — Stripe prices not synced; checkout will 503 until 'npm run stripe:sync' runs against staging."
-
       # The image is built HERE, on the runner, and pushed to fly's registry —
       # `flyctl deploy` then only ships a digest it already has.
       #
@@ -206,6 +191,24 @@ jobs:
         run: flyctl deploy -c fly.stg.toml --image registry.fly.io/${{ steps.flycfg.outputs.app }}:${{ github.sha }}
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_TOKEN }}
+
+      # The Stripe sync runs AFTER the deploy, not before the build. Idempotent by design: prices matched by lookup_key,
+      # currency_options re-asserted, resulting ids written into `plans`. Run first, it changed the price ids under the OLD app
+      # for the whole build and deploy; run here, the old app never meets a new price. The trade, stated: between the new app
+      # going live and this step (minutes) the Event Pass and Seazn-credit pack checkouts refuse a live price that differs
+      # from the table (502 `checkout_unavailable`: lib/pass-price-guard.ts, lib/relay-checkout.ts), and a sellable that has no
+      # price id yet answers 503. Neither charges an amount nobody quoted.
+      # Skips with a notice until the STAGING_STRIPE_SECRET_KEY secret (test-mode key) exists — a missing secret must not brick every
+      # main deploy.
+      - name: Sync Stripe products/prices
+        if: env.STAGING_STRIPE_SECRET_KEY != ''
+        run: npm run stripe:sync
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STRIPE_SECRET_KEY: ${{ secrets.STAGING_STRIPE_SECRET_KEY }}
+      - name: Stripe sync skipped
+        if: env.STAGING_STRIPE_SECRET_KEY == ''
+        run: echo "::warning::STAGING_STRIPE_SECRET_KEY not set — Stripe prices not synced; a checkout whose live price differs from the table is refused until 'npm run stripe:sync' runs against staging."
 
   deploy-cron-worker-stg:
     name: Deploy cron Worker (staging)

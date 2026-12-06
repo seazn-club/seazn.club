@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   create: vi.fn(),
   retrieve: vi.fn(),
   pricesList: vi.fn(),
+  priceRetrieve: vi.fn(),
   listLineItems: vi.fn(),
 }));
 
@@ -41,7 +42,8 @@ vi.mock("@/lib/stripe", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/stripe")>()),
   getStripe: () => ({
     checkout: { sessions: { create: h.create, listLineItems: h.listLineItems, retrieve: h.retrieve } },
-    prices: { list: h.pricesList },
+    // `retrieve` is the pass checkout's drift guard (lib/pass-price-guard.ts): the live price it is about to charge.
+    prices: { list: h.pricesList, retrieve: h.priceRetrieve },
     paymentMethods: { list: vi.fn().mockResolvedValue({ data: [] }) },
     refunds: { create: vi.fn().mockResolvedValue({ id: "re_test" }) },
   }),
@@ -72,6 +74,7 @@ import { consumeForSession, creditBalance, creditBreakdown } from "@/server/usec
 import { reconcileStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
 import { setSeaznOffered, seaznOfferOf } from "@/server/usecases/stream-targets";
 import { streamRig } from "@/server/relay/__tests__/_session-rig";
+import { retrieveInSyncPassPrice } from "@/lib/__tests__/_pass-price-fixture";
 import { POST as passCheckout } from "../pass-checkout/route";
 import { POST as relayCheckout } from "../relay-checkout/route";
 import { POST as creditPackCheckout } from "../credit-pack-checkout/route";
@@ -151,6 +154,7 @@ beforeEach(async () => {
     }
     return { data: [{ id: `price_${key}` }] };
   });
+  h.priceRetrieve.mockReset().mockImplementation(retrieveInSyncPassPrice);
   h.listLineItems.mockReset().mockResolvedValue({ data: [{ price: { id: "price_test_pass" } }] });
   h.retrieve.mockReset();
 });
@@ -255,6 +259,7 @@ describe.skipIf(!HAS_DB)("every sale door reads its own switch", () => {
     expect(checked).toBe(ids.length);
     expect(h.create, "no Stripe session").not.toHaveBeenCalled();
     expect(h.pricesList, "refused before the price lookup").not.toHaveBeenCalled();
+    expect(h.priceRetrieve, "the pass door never asked Stripe for its live price").not.toHaveBeenCalled();
     expect(await balance(walletId)).toBe(before.ai);
     expect(await creditBalance(sql, relayOrgId)).toBe(before.stream);
     expect((await sql<{ n: number }[]>`select count(*)::int as n from competition_passes where org_id = ${passOrg.orgId}`)[0]!.n).toBe(before.passes);

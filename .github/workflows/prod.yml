@@ -116,21 +116,6 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
 
-      # Idempotent by design: prices matched by lookup_key, currency_options
-      # re-asserted, resulting ids written into `plans` (checkout 503s when
-      # unsynced, so this must land before the app). Skips with a notice
-      # until the PROD_STRIPE_SECRET_KEY secret (live key) exists — a
-      # missing secret must not brick every release.
-      - name: Sync Stripe products/prices
-        if: env.PROD_STRIPE_SECRET_KEY != ''
-        run: npm run stripe:sync
-        env:
-          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
-          STRIPE_SECRET_KEY: ${{ secrets.PROD_STRIPE_SECRET_KEY }}
-      - name: Stripe sync skipped
-        if: env.PROD_STRIPE_SECRET_KEY == ''
-        run: echo "::warning::PROD_STRIPE_SECRET_KEY not set — Stripe prices not synced; checkout will 503 until 'npm run stripe:sync' runs against production."
-
       # The image is built HERE, on the runner, and pushed to fly's registry —
       # `flyctl deploy` then only ships a digest it already has. See stg.yml's
       # identical step for why --remote-only's Depot builder can't hold this
@@ -205,6 +190,26 @@ jobs:
         run: flyctl deploy -c fly.toml --image registry.fly.io/${{ steps.flycfg.outputs.app }}:${{ github.sha }}
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_TOKEN }}
+
+      # The Stripe sync runs AFTER the deploy, not before the build. Idempotent by design: prices matched by lookup_key,
+      # currency_options re-asserted, resulting ids written into `plans`. Run first, it changed the price ids under the OLD app
+      # for the whole build and deploy; run here, the old app never meets a new price. The trade, stated: between the new app
+      # going live and this step (minutes) the Event Pass and Seazn-credit pack checkouts refuse a live price that differs
+      # from the table (502 `checkout_unavailable`: lib/pass-price-guard.ts, lib/relay-checkout.ts), and a sellable that has no
+      # price id yet answers 503. Neither charges an amount nobody quoted.
+      # It sits before the Cloudflare purge below: the purge fails the job on purpose when its secret is missing, and a failed
+      # step skips every step after it.
+      # Skips with a notice until the PROD_STRIPE_SECRET_KEY secret (live key) exists — a missing secret must not brick every
+      # production deploy.
+      - name: Sync Stripe products/prices
+        if: env.PROD_STRIPE_SECRET_KEY != ''
+        run: npm run stripe:sync
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          STRIPE_SECRET_KEY: ${{ secrets.PROD_STRIPE_SECRET_KEY }}
+      - name: Stripe sync skipped
+        if: env.PROD_STRIPE_SECRET_KEY == ''
+        run: echo "::warning::PROD_STRIPE_SECRET_KEY not set — Stripe prices not synced; a checkout whose live price differs from the table is refused until 'npm run stripe:sync' runs against production."
 
       # /help and /blog are cached at Cloudflare's edge (s-maxage 300 or 3600, the pages' `revalidate`). A cached page
       # can name JavaScript chunks this deploy no longer serves, so once the new machines are up the zone is purged. In

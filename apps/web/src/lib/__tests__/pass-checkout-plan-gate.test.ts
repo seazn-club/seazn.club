@@ -21,14 +21,18 @@ const stripeMock = vi.hoisted(() => {
   // below spells out — one capture/restore of the global `plans` price ids.
   const listLineItems = vi.fn();
   const retrieve = vi.fn();
+  // The pass checkout retrieves the LIVE price before it opens a session (lib/pass-price-guard.ts): an in-sync fake answers by default.
+  const priceRetrieve = vi.fn();
   const refundCreate = vi.fn().mockResolvedValue({ id: "re_test" });
   return {
     checkoutCreate,
     listLineItems,
     retrieve,
+    priceRetrieve,
     refundCreate,
     stripe: {
       checkout: { sessions: { create: checkoutCreate, listLineItems, retrieve } },
+      prices: { retrieve: priceRetrieve },
       refunds: { create: refundCreate },
       paymentMethods: { list: vi.fn().mockResolvedValue({ data: [] }) },
     },
@@ -95,6 +99,7 @@ import { passCheckoutErrorKey } from "@/lib/pass-ladder";
 import { orgPlanKey, PASS_END_GRACE_DAYS } from "@/lib/entitlements";
 import { passBeatsPlan, passExceedsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 import { planFiniteInt } from "./_plan-catalogue";
+import { retrieveInSyncPassPrice } from "./_pass-price-fixture";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { balance, walletIdFor } from "@/lib/credits";
 import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
@@ -177,6 +182,7 @@ beforeEach(() => {
   stripeMock.checkoutCreate.mockClear();
   stripeMock.listLineItems.mockClear();
   stripeMock.retrieve.mockClear();
+  stripeMock.priceRetrieve.mockReset().mockImplementation(retrieveInSyncPassPrice);
   stripeMock.refundCreate.mockClear();
   alertMock.mockClear();
   vi.mocked(captureError).mockClear();

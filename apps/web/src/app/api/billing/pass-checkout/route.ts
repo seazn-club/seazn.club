@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgId, requireOrgRole } from "@/lib/auth";
 import { handler } from "@/lib/http";
@@ -13,6 +14,7 @@ import { routes } from "@/lib/routes";
 import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { passExceedsPlan } from "@/lib/pass-vs-plan";
 import { requireOnSale } from "@/lib/on-sale";
+import { PassPriceDriftError, requirePassPriceInSync } from "@/lib/pass-price-guard";
 
 const schema = z
   .object({
@@ -203,6 +205,22 @@ export async function POST(req: Request) {
       select stripe_price_id_onetime as price_id from plans where key = ${pass_key}`;
     if (!price?.price_id) {
       throw new HttpError(503, "Billing is not yet configured. Please contact support.");
+    }
+
+    // The price the pages quote is the table's (`config/stripe-plans.json`); the price this checkout charges is whatever Stripe holds
+    // under that id. `stripe:sync` runs AFTER a deploy, so for the minutes between the new app and the sync (or after a hand edit in
+    // the Stripe dashboard) they can differ. A price that differs in any currency is never charged: refused before any Session exists.
+    // LAST of the refusals, just before the session, so a sale that was refused for another reason never reaches Stripe. A price
+    // Stripe cannot return throws its own error here and opens no Session either.
+    try {
+      await requirePassPriceInSync(pass_key, price.price_id);
+    } catch (err) {
+      // Already logged and reported once (lib/pass-price-guard.ts). Answered here with its 502 `checkout_unavailable` and returned, not
+      // re-thrown: `handler` captures every HttpError >= 500 itself, which would report the same drift again on every tap.
+      if (err instanceof PassPriceDriftError) {
+        return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status });
+      }
+      throw err;
     }
 
     const [org] = await sql<{ slug: string }[]>`

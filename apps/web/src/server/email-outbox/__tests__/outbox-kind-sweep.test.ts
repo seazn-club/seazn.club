@@ -161,7 +161,9 @@
 //     set, so a sweep run here would race it under CI's parallel files.
 //   - staff_stream_pack_price_drift: the real `alertStreamPackPriceDrift` (its one site, the drift guard in
 //     `resolveStreamPackPriceId`, awaits it before refusing the checkout; relay-checkout-drift-alert.test.ts drives the real
-//     `createRelayCheckout` to a row), for a drifted Stripe price, the same way.
+//     `createRelayCheckout` to a row), for a drifted Stripe price, the same way. A second site queues the same kind with its own
+//     builder: `alertPassPriceDrift` (the Event Pass checkout's price guard, lib/pass-price-guard.ts; pass-checkout-price-guard.test.ts
+//     drives the real route to its row).
 //   - staff_ai_run_cost: the real `maybeAlertExpensiveRun` (its three deferred callers, the schedule, joint-schedule and officials
 //     runs, call it after the run's ledger row; ai-run-cost-alert.test.ts drives it to a row), for an officials run costing far over a
 //     seeded trailing median (25 runs of this run's own organisation, which the clean-up removes), the same way. Its ref is a UUID
