@@ -92,7 +92,7 @@ const firstId = (sport: string, wire: OverlayLiveData, seq: number): string => {
   return ids[0]!;
 };
 /** H9: carrom's break cards ride their opener's seq (`<seq>:breakCard`). The H5u / H8u carrom rows below are about the SLAB ids (BOARD n, GAME n WON), so their counts read the slabs;
- *  the cards' own rows (ids, timing, the sponsor behind them) are H9u's, section 5, and assert the card ids explicitly. */
+ *  the cards' own rows (ids, timing, the sponsor behind them) are H9u's (`overlay-stage-undo-carrom-cards.test.tsx`; the assignments `server/sponsors/__tests__/undo-proof-of-play-carrom.test.ts`) and assert the card ids explicitly. */
 const isCardId = (id: string): boolean => id.endsWith(":breakCard");
 const slabHeld = (page: Page): string[] => page.heldIds().filter((id) => !isCardId(id));
 const slabHoldsOfSeq = (page: Page, seq: number): number => page.log.filter((e) => e.phase === "hold" && seqOfId(e.id) === seq && !isCardId(e.id)).length;
@@ -2234,7 +2234,6 @@ const OWED3: readonly Owed3[] = [
   { id: "the forget ledger (`retractBy`) for an outcome slab", why: "an outcome id is a LEDGER id (`<decidedSeq>:matchWon:<winner>`): a voided decision never returns and a re-decision is a new seq, so `seen` never forgets one - proven by the re-served decided answer not re-holding", owner: "unreachable", check: "O1: undone ON AIR" },
   { id: "the carrom toss QUEUED behind another moment", why: "before the first board no rule raises a slab for a toss, and the sponsor plan is the DB's: there is no item to queue it behind", owner: "unreachable", check: "K2: the positive pair" },
   { id: "a finished DRAW / MATCH WON re-air after a Correct that CHANGES THE KIND (R58, a finished verdict)", why: "the owner has not ruled whether the winner-flip re-air (2026-12-02) extends to DRAW; these rows pin only what holds under either reading and RECORD the shipped sequence", owner: "H13" },
-  { id: "the break card and its assignment in (b)/(c)", why: "no group 3 design draws a break card yet", owner: "H9u" },
 ];
 
 describe("anti-vacuity — every row driven on both hosts; every owed row named; the registry's group 3 rules all covered", () => {
