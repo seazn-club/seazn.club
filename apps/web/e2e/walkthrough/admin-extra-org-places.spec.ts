@@ -207,7 +207,7 @@ test("staff set one extra organisation place on a live monthly bill; Stripe's we
     .poll(
       () => withDb(async (sql) => {
         const [r] = await sql<{ n: number }[]>`
-          select coalesce(sum(quantity), 0)::int as n from org_addons where wallet_id = ${rig.groupId} and status = 'active'`;
+          select coalesce(sum(qty), 0)::int as n from org_addons where wallet_id = ${rig.groupId} and status = 'active'`;
         return r!.n;
       }),
       { timeout: 90_000, message: "the Stripe webhook records the staff place on org_addons" },
