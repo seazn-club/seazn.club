@@ -7,7 +7,7 @@ import "server-only";
 // carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoDrawInput`, read by
 // stages/generators.ts) — so the table, the next stage and the next round can never count different results.
 import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-settings";
-import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
+import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoRowsOf, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { engineFixtureStatus } from "@/lib/fixture-engine-status";
@@ -17,7 +17,7 @@ import { pairPointsOf } from "@/server/engine-db/americano-points";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { log } from "@/server/logger";
 import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competition";
-import type { AmericanoRow } from "@seazn/engine/scheduling";
+import type { MexicanoDrawInput } from "@seazn/engine/scheduling";
 import { standingAbsencesSql } from "./americano-off-script";
 
 export interface AmericanoMatch {
@@ -109,6 +109,18 @@ interface StandingsRead {
   fixtures: FxJson[];
   field: FieldJson[];
   names: { id: string; name: string }[];
+  /** App PR B Task 6 (RB7-L6): the newest mexicano draw's seed-split runs (`fixtures_generated.payload.split_by_draw_seed`); null when
+   *  no draw recorded one (an americano, or nothing drawn yet). */
+  split: unknown;
+}
+
+/** The stored runs, read defensively: a ledger row is JSON, so anything but an array of arrays of ids is a broken write, refused by name. */
+function splitRunsOf(stageId: string, raw: unknown): string[][] {
+  if (raw === null || raw === undefined) return [];
+  if (!Array.isArray(raw) || !raw.every((run) => Array.isArray(run) && run.every((id) => typeof id === "string"))) {
+    throw new Error(`loadAmericanoStandings: stage ${stageId}'s split_by_draw_seed is not a list of runs of player ids`);
+  }
+  return raw as string[][];
 }
 
 /** RB7-L3: a fixture whose points count - decided or finalized (`engineFixtureStatus` "decided", the one DB -> engine mapping), with no
@@ -159,7 +171,7 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
  *  court on the panel and its four rows on the table are one read (RB7-S8). App PR B Task 4 (X-AM-9; RB7-S2, S4): a counted fixture's
  *  points are the engine's per-sport points table over its folded state (`pairPointsOf`, the division's pinned module) - never
  *  `state.score`, which only generic's score mode carries. */
-async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: StandingsRow[]; fixtures: StandingsFixture[] }> {
+async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: StandingsRow[]; fixtures: StandingsFixture[]; settings: AmericanoSettings }> {
   const [read] = await tx<StandingsRead[]>`
     with st as (
       select s.id, s.division_id, s.kind, s.config, d.sport_key, d.module_version
@@ -194,7 +206,11 @@ async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: Stan
            coalesce((select json_agg(fx order by fx.round_no, fx.created_at, fx.id) from fx), '[]'::json) as fixtures,
            coalesce((select json_agg(field) from field), '[]'::json) as field,
            coalesce((select json_agg(json_build_object('id', p.id, 'name', p.full_name)) from persons p
-                      where p.id in (select person_id from people)), '[]'::json) as names`;
+                      where p.id in (select person_id from people)), '[]'::json) as names,
+           (select e.payload -> 'split_by_draw_seed' from division_events e
+             where e.division_id = (select division_id from st) and e.type = 'fixtures_generated'
+               and e.payload ->> 'stage_id' = ${stageId} and e.payload ? 'split_by_draw_seed'
+             order by e.seq desc limit 1) as split`;
   if (!read?.stage) throw new Error(`loadAmericanoStandings: stage ${stageId} not found`);
   if (read.stage.kind !== "americano") throw new Error(`loadAmericanoStandings: stage ${stageId} is ${read.stage.kind}, not americano`);
   const settings = americanoSettingsOf(read.stage.config);
@@ -271,7 +287,7 @@ async function readAmericanoTable(tx: Tx, stageId: string): Promise<{ rows: Stan
     const left_at = s.active ? null : derivedLeave(person_id);
     return { person_id, name, active: s.active, joined_at: s.joined, left_at, left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1 };
   });
-  return { rows: americanoStandings(persons, fixtures, settings), fixtures };
+  return { rows: americanoStandings(persons, fixtures, settings, splitRunsOf(stageId, read.split)), fixtures, settings };
 }
 
 /**
@@ -325,46 +341,63 @@ export async function americanoStoredTable(tx: Tx, stageId: string): Promise<(En
  * App PR B Task 2 (engine 12.0.0, X-MX-1 ... X-MX-5; RB7-M1 to M4, B1, B6, L6): the mexicano draw's input (`drawMexicanoRound`) for the
  * present players, from the ONE table (`loadAmericanoStandings`), so the draw and the table count the same results (L3):
  *  - each present player's row as the engine's `AmericanoRow`: points won and conceded (`points - diff`), matches won, games played,
- *    and `byes = rotation = byes + credits` (the table's sit-outs for the credit, B10); the engine picks the sitters itself (the fewest
+ *    and the sit-outs (B10; Task 6 adds the baseline to `rotation`, below); the engine picks the sitters itself (the fewest
  *    sit-outs, ties the lowest placed) - PR A's interim app-side pick (`mexicanoSeatedDrawInput`) is gone;
  *  - `partnerHistory`: the History rule (A12, M4, O1, E15): every drawn fixture of earlier rounds that is neither expunged nor
  *    cancelled, whatever its status, gives its two partnerships (a no-show pair is history, a cancelled court's pair never is).
  * A present player missing from the table is a defect (the table reads every person on the stage and in the field): refused loudly.
- * Task 6 completes the arm (presence rows, `sit_out_baseline`).
+ *
+ * App PR B Task 6 (X-MX-1 ... X-MX-5; RB7-M1, M4, B6, B9, B10, L6, O1, O7, E15; rulings 326, 327): the WHOLE input of one round's draw, so
+ * the generator only hands it to the engine:
+ *  - `rows`: the present players only (the caller's active field; a withdrawn player is not drawn, R27), through THE one mapping the table
+ *    orders by (`americanoRowsOf`): byes = seats withheld + credited sit-outs, rotation = byes + the joiner baseline (B9). A late joiner is
+ *    on the table at 0 and is placed by those 0 points (O7);
+ *  - `credit`: the stage's bye credit (B4), the one the table reads;
+ *  - `partnerHistory`: the History rule over the rounds BEFORE `roundNo`;
+ *  - `seeds`: round 1 only (M1: "round 1 is by seed when seeds are set"; later rounds have a table), and only when any is set.
  */
-export async function mexicanoDrawInput(
-  tx: Tx,
-  stageId: string,
-  players: readonly string[],
-): Promise<{ rows: AmericanoRow[]; partnerHistory: [string, string][] }> {
-  const table = await loadAmericanoStandings(tx, stageId);
+export interface MexicanoDraw {
+  /** The present players' person ids. */
+  players: readonly string[];
+  roundNo: number;
+  courtCount: number;
+  /** The stage's stored draw seed (`americanoDrawSeed`). */
+  drawSeed: number;
+  /** The entrants' seeds by person (M1); empty when none is set. */
+  seeds: ReadonlyMap<string, number>;
+}
+export async function mexicanoDrawInput(tx: Tx, stageId: string, draw: MexicanoDraw): Promise<MexicanoDrawInput> {
+  const { rows: table, settings } = await readAmericanoTable(tx, stageId);
   const at = new Map(table.map((r) => [r.person_id, r]));
-  const rows = players.map((p): AmericanoRow => {
+  const present = draw.players.map((p): StandingsRow => {
     const row = at.get(p);
     if (row === undefined) throw new Error(`mexicanoDrawInput: player ${p} is not on stage ${stageId}'s table`);
-    const sitOuts = row.byes + row.credits;
-    return {
-      playerId: p,
-      pointsWon: row.points,
-      pointsConceded: row.points - row.diff,
-      matchesWon: row.won,
-      gamesPlayed: row.games,
-      byes: sitOuts,
-      rotation: sitOuts,
-    };
+    return row;
   });
+  // B9: the joiner's stored sit-out baseline. No presence is stored yet (V575 is app PR B Task 7, which reads it here); with no row every
+  // player's baseline is 0, as `americanoRowsOf` reads an absent row.
+  const presence: ReadonlyMap<string, { sit_out_baseline: number }> = new Map();
   const sides = await tx<{ persons: string[] }[]>`
     select array(select em.person_id from entrant_members em where em.entrant_id = s.entrant_id order by em.person_id) as persons
       from fixtures f
       cross join lateral (values (f.home_entrant_id), (f.away_entrant_id)) as s(entrant_id)
      where f.stage_id = ${stageId}
+       and f.round_no < ${draw.roundNo}
        and f.status <> 'cancelled'
        and s.entrant_id is not null
        and not (${hasActiveAbandonSql(tx, "f", { expunge: true })})`;
   const partnerHistory = sides
     .filter((side) => side.persons.length === 2)
     .map((side): [string, string] => [side.persons[0]!, side.persons[1]!]);
-  return { rows, partnerHistory };
+  return {
+    roundNo: draw.roundNo,
+    courtCount: draw.courtCount,
+    rows: americanoRowsOf(present, presence),
+    credit: settings.byeCredit,
+    partnerHistory,
+    drawSeed: draw.drawSeed,
+    ...(draw.roundNo === 1 && draw.seeds.size > 0 ? { seeds: draw.seeds } : {}),
+  };
 }
 
 interface FxRow {

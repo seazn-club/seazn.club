@@ -190,3 +190,42 @@ test.describe("W7a-B T5 panel and stage rules", () => {
     await expect(totals.filter({ hasText: /^15$/ }), "the away pair's two players bank 15").toHaveCount(2);
   });
 });
+
+// T6 (X-AM-8; RB7-L1, L4, 328): the table's order is the engine's ONE order (points incl. credit, then diff, then matches won; a full tie
+// shares the place). Four players on one court, rounds 1 and 2 both won 21-15 by the home pair: americano rotates partners, so exactly one
+// player wins twice (42, +12, 2 won), exactly one loses twice (30, −12, 0 won), and the other two each win one and lose one (36, 0, 1 won):
+// level on every key, so they share place 2 - "1", "2=", "2=", "4" whichever partnerships the draw made.
+test.describe("W7a-B T6 order", () => {
+  test("a generic americano of 4: two players level on points, difference and wins share place 2 and the table reads 1, 2=, 2=, 4", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const STEP_MS = 20_000;
+    const session = await startedSession(request, { mode: "americano", name: "W7B T6", tag: TAG, players: 4 });
+    type View = { rounds: { round_no: number; matches: { fixture_id: string }[] }[]; leaderboard: { person_id: string; place: number; shared: boolean; total: number; pointsTenths: number; diff: number; won: number; split: boolean }[] };
+    const view = async () => (await apiJson<View>(request, `/api/v1/stages/${session.stageId}/americano`)).data!;
+    let scored = 0;
+    for (const roundNo of [1, 2]) {
+      const matches = (await view()).rounds.find((r) => r.round_no === roundNo)?.matches ?? [];
+      expect(matches.length, `round ${roundNo}: four players fill one court`).toBe(1);
+      const id = matches[0]!.fixture_id;
+      expect((await apiJson(request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} })).status).toBeLessThan(300);
+      const res = await apiJson(request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: 1, type: "generic.result", payload: { p1Score: 21, p2Score: 15 } });
+      expect(res.status, JSON.stringify(res.error)).toBeLessThan(300);
+      scored++;
+    }
+    expect(scored).toBe(2);
+    // The wire: places and the tenths the order ranks by (hand-worked above), and no split - an americano draws no seats by the table.
+    const board = (await view()).leaderboard;
+    expect(board.map((r) => [r.place, r.shared, r.pointsTenths, r.diff, r.won, r.split])).toEqual([
+      [1, false, 420, 12, 2, false],
+      [2, true, 360, 0, 1, false],
+      [2, true, 360, 0, 1, false],
+      [4, false, 300, -12, 0, false],
+    ]);
+    // The screen: the organiser's table reads the shared place as "2=".
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const places = page.getByTestId("americano-standings").locator('[data-testid^="americano-place-"]');
+    await expect(places).toHaveCount(4, { timeout: STEP_MS });
+    expect(await places.allTextContents()).toEqual(["1", "2=", "2=", "4"]);
+  });
+});

@@ -530,6 +530,7 @@ export async function generateStageFixturesTx(
   let roundByes: RoundBye[] | null = null;
   // App PR B Task 2 (RB7-A8): an americano/mexicano pass's draw seed, recorded on its ledger row.
   let americanoSeed: number | null = null;
+  let americanoSplit: string[][] | null = null;
   if (stage.kind === "swiss") {
     const swiss = await swissGen(tx, stageId, stage.division_id, stage.config, entrants, existing, opts.pairing);
     gen = swiss.gen;
@@ -562,7 +563,10 @@ export async function generateStageFixturesTx(
     // W7a Task 10: the mexicano door's option rides through to the generator, which reads the round under the `division:` lock taken above.
     // App PR B Task 2 (RB7-A8): the stage's draw seed, recorded on this pass's `fixtures_generated` row below.
     americanoSeed = await americanoDrawSeed(tx, stageId);
-    gen = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants, americanoSeed, opts.requireNextRound ? { requireNextRound: true } : {});
+    const drawn = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants, americanoSeed, opts.requireNextRound ? { requireNextRound: true } : {});
+    gen = drawn.gen;
+    // App PR B Task 6 (RB7-L6): a mexicano round's seed-split runs, recorded on this pass's ledger row below for the table's label.
+    americanoSplit = drawn.splitByDrawSeed;
   } else if (stage.kind === "ladder") {
     gen = []; // Jul3/08 §6: ladder fixtures come from challenges, on demand
   } else if (stage.kind === "league" || stage.kind === "group") {
@@ -961,6 +965,7 @@ export async function generateStageFixturesTx(
       ...(swissAudit ?? {}),
       ...(knockoutDrawSeed !== null ? { draw_seed: knockoutDrawSeed } : {}),
       ...(americanoSeed !== null ? { draw_seed: americanoSeed } : {}),
+      ...(americanoSplit !== null ? { split_by_draw_seed: americanoSplit } : {}),
     });
   }
   const [division] = await tx<{ competition_id: string }[]>`

@@ -348,7 +348,7 @@ describe("W7a PR B Task 4: each sport banks its own points, summed over every ga
       for (const p of c.awayP) hand.set(p, [a, h]);
     }
     const table = await withTenant(r.auth.orgId, (tx) => loadAmericanoStandings(tx, r.stageId));
-    const input = await withTenant(r.auth.orgId, (tx) => mexicanoDrawInput(tx, r.stageId, r.persons));
+    const input = await withTenant(r.auth.orgId, (tx) => mexicanoDrawInput(tx, r.stageId, { players: r.persons, roundNo: 2, courtCount: 2, drawSeed: 1, seeds: new Map() }));
     let checked = 0;
     for (const p of r.persons) {
       const row = table.find((x) => x.person_id === p)!;

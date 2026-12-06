@@ -28,7 +28,7 @@ import { AmericanoPanel, MatchRow, NoShowControl, SettingsCard, Standings } from
 
 const UI = en as Record<string, string>;
 const row = (over: Partial<StandingsRow> & Pick<StandingsRow, "person_id" | "name">): StandingsRow => ({
-  place: 1, shared: false, points: 0, credit: 0, total: 0, diff: 0, won: 0, drawn: 0, games: 0, byes: 0, credits: 0, ...over,
+  place: 1, shared: false, points: 0, credit: 0, total: 0, pointsTenths: 0, creditTenths: 0, split: false, diff: 0, won: 0, drawn: 0, games: 0, byes: 0, credits: 0, ...over,
 });
 const html = (rows: StandingsRow[]) => renderToStaticMarkup(<Standings rows={rows} />);
 const flush = () => new Promise((r) => setTimeout(r, 5));

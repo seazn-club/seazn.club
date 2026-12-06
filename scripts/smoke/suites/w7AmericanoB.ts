@@ -16,12 +16,16 @@ import { builtinModules } from "@seazn/engine/sports";
  * rules shorten the match to one game through `PUT /stages/{id}/rules`, ruling 329) banks its rally points: `GET /stages/{id}/americano`
  * prints the court at the game's target (the variant's `finalSetTo`, read off the engine) to 15, and both players of each pair hold it.
  *
+ * T6 (X-MX-4; RB7-L6, M2): a generic mexicano of eight, round 1 by seed - court 1 21-15, court 2 15-15 - leaves four players level at
+ * places 3-6, across the court boundary. Draw next round splits that shared place by the stage's draw seed: `GET /stages/{id}/americano`
+ * shows those four rows `split: true` at the one shared place 3.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoB runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoBSuite(): Promise<void> {
-  // T2: 4. T4: 1.
-  const EXPECTED_CHECKS = 5;
+  // T2: 4. T4: 1. T6: 1.
+  const EXPECTED_CHECKS = 6;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -128,6 +132,57 @@ export async function w7AmericanoBSuite(): Promise<void> {
     w7Check(
       `W7a-B T4 X-AM-9 RB7-S2: a ${SPORT} americano court decided by ${target + LOSER} rallies prints ${target}-${LOSER} on GET /stages/{id}/americano and each player banks the pair's rally points` +
         (ok ? "" : ` — target ${target}, entrants ${entrants?.status}, rules ${rules?.status}, generate ${generated?.status}, start ${started?.status}, writes ${writes}, court ${JSON.stringify([scored?.team1.score, scored?.team2.score])}, points ${JSON.stringify(points)}`),
+      ok,
+    );
+  }
+
+  // T6 / X-MX-4 RB7-L6: a forced boundary tie is split by the draw seed and labelled on the table.
+  {
+    const compId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7 Americano B T6 ${tag}`, visibility: "private" }),
+    )?.id;
+    // Generic in its score mode records a level 15-15 (allowDraws), which is what makes four players share one place.
+    const divId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${compId}/divisions`, "POST", {
+        name: "W7 B order", sport_key: "generic", variant_key: "score",
+        config: { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false },
+      }),
+    )?.id;
+    const players: unknown[] = [];
+    for (let i = 0; i < 8; i++) {
+      const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7b T6 ${i + 1} ${tag}`, consent: {} }))?.id;
+      players.push({ kind: "individual", display_name: `Player ${i + 1}`, seed: i + 1, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+    }
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const stageId = divId
+      ? v1data<{ id: string } | undefined>(
+          await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "americano", name: "Mexicano", config: { mode: "mexicano", courtCount: 2, rounds: 7 } }),
+        )?.id
+      : undefined;
+    const generated = stageId ? await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST") : undefined;
+    const started = divId ? await v1(owner, `/api/v1/divisions/${divId}/start`, "POST") : undefined;
+    type Side = { entrant_id: string; players: { person_id: string }[] };
+    type View = { rounds?: { round_no: number; matches?: { fixture_id: string; court: number; team1: Side; team2: Side }[] }[]; leaderboard?: { person_id: string; place: number; shared: boolean; split: boolean }[] };
+    const view = async () => (stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${stageId}/americano`)) : undefined);
+    const round1 = ((await view())?.rounds ?? []).find((r) => r.round_no === 1)?.matches ?? [];
+    let played = 0;
+    for (const [court, [home, away]] of [[1, [21, 15]], [2, [15, 15]]] as const) {
+      const m = round1.find((x) => x.court === court);
+      if (!m) continue;
+      const s = await v1(owner, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+      const r = await v1(owner, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 1, type: "generic.result", payload: { p1Score: home, p2Score: away } });
+      if (s.status === 201 && r.status === 201) played++;
+    }
+    const level = (round1.find((x) => x.court === 2)?.team1.players ?? []).concat(round1.find((x) => x.court === 2)?.team2.players ?? []).map((p) => p.person_id);
+    const next = stageId ? await v1(owner, `/api/v1/stages/${stageId}/next-round`, "POST") : undefined;
+    const rows = (await view())?.leaderboard ?? [];
+    const levelRows = rows.filter((r) => level.includes(r.person_id));
+    const ok =
+      entrants?.status === 201 && (generated?.status ?? 500) < 300 && (started?.status ?? 500) < 300 && played === 2 && (next?.status ?? 500) < 300 &&
+      level.length === 4 && levelRows.length === 4 && levelRows.every((r) => r.split === true && r.shared === true && r.place === 3);
+    w7Check(
+      "W7a-B T6 X-MX-4 RB7-L6: a generic mexicano's four level players share place 3 across the court boundary; after Draw next round their rows read split: true" +
+        (ok ? "" : ` — entrants ${entrants?.status}, generate ${generated?.status}, start ${started?.status}, played ${played}, next ${next?.status}, rows ${JSON.stringify(levelRows)}`),
       ok,
     );
   }

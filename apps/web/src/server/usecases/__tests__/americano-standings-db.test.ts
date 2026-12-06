@@ -86,9 +86,11 @@ async function loaded(r: TruthRig) {
   return withTenant(r.auth.orgId, (tx) => loadAmericanoStandings(tx, r.stageId));
 }
 /** The draw's input as production builds it (stages/generators.ts americanoGen -> `mexicanoDrawInput`, engine 12.0.0: the table's rows
- *  of the present players, in field order, and the History rule's partnerships). */
+ *  of the present players, in field order, and the History rule's partnerships) - for the round after the highest drawn (app PR B Task 6:
+ *  the input is the whole round's; only its rows are read here). */
 async function drawInput(r: TruthRig, players: readonly string[]) {
-  return withTenant(r.auth.orgId, (tx) => mexicanoDrawInput(tx, r.stageId, players));
+  const roundNo = Math.max(0, ...(await fixturesOf(r.stageId)).map((f) => f.round_no)) + 1;
+  return withTenant(r.auth.orgId, (tx) => mexicanoDrawInput(tx, r.stageId, { players, roundNo, courtCount: 2, drawSeed: 1, seeds: new Map() }));
 }
 /** A row's credited total as the ENGINE counts it (`creditedPoints`, the one rounding, ruling 328), in tenths. */
 const tenthsOf = (row: AmericanoRow) => creditedPoints(row, "average").pointsTenths;

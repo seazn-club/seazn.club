@@ -16,7 +16,9 @@
 //  - credit (B5, L4a): sit-outs (byes + credits) × own average (counted points ÷ counted games; 0 with no game), half-up to one
 //    decimal — the shown value is the ranked value. `byeCredit: "none"` credits 0.
 //  - order (L1, L2, L4, L5): total, then diff, then won; a full tie SHARES the place (1 + rows strictly better), shown by name.
-//    No head-to-head.
+//    No head-to-head. App PR B Task 6 (X-AM-8): the credit, the total and the order are the ENGINE's (`americanoPlaces` over
+//    `rankAmericano`) - the comparator the mexicano draw ranks by - and PR A's own comparator is gone.
+import { rankAmericano, type AmericanoRow } from "@seazn/engine/scheduling";
 import type { AmericanoSettings } from "./americano-settings";
 import { engineFixtureStatus } from "./fixture-engine-status";
 import { PAIR_ROUND_TERMINAL_STATUSES, type FixtureStatusValue } from "./fixture-status";
@@ -69,9 +71,17 @@ export interface StandingsRow {
   shared: boolean;
   /** Counted points. */
   points: number;
-  /** The bye credit, one decimal (L4a). */
+  /** The bye credit, one decimal (L4a): `creditTenths / 10`. */
   credit: number;
+  /** The ranked total, one decimal: `pointsTenths / 10`. */
   total: number;
+  /** App PR B Task 6 (RB7-L4a, ruling 328): the ranked total and the credit in whole tenths, AS THE ENGINE GIVES THEM (`rankAmericano`) -
+   *  the app shows these and never re-rounds or re-ranks by an exact fraction. */
+  pointsTenths: number;
+  creditTenths: number;
+  /** App PR B Task 6 (RB7-L6): the newest mexicano draw split this player's still-shared place by the stage's draw seed
+   *  (`fixtures_generated.payload.split_by_draw_seed`); false on an americano and on every place that is no longer shared. */
+  split: boolean;
   diff: number;
   won: number;
   /** T15 fix wave (I1): counted matches with no winner (a level result, T3) - neither won nor lost. The stored table's D column. */
@@ -181,11 +191,67 @@ interface Tally {
   credits: number;
 }
 
-/** The table in display order: place (shared places by name, then id) — see the module comment for every rule. */
+/**
+ * App PR B Task 6 (RB7-B9, B10; X-MX-2): the engine's row of each tallied player - THE one mapping the table's order and the mexicano draw
+ * both read. `byes` = seats withheld + credited sit-outs (B10: a credit is a sit-out, never a game; the credit's multiplier), `rotation` =
+ * byes + the player's stored joiner baseline (B9; who sits next). A player with no presence row has baseline 0 (a stage with no row reads
+ * `{1, 0, null}`). A negative or fractional baseline is the engine's `row_invalid`, an internal fault (americano-engine-refusal.ts).
+ */
+export function americanoRowsOf(rows: readonly StandingsRow[], presence: ReadonlyMap<string, { sit_out_baseline: number }>): AmericanoRow[] {
+  return rows.map((r) => {
+    const sitOuts = r.byes + r.credits;
+    return {
+      playerId: r.person_id,
+      pointsWon: r.points,
+      pointsConceded: r.points - r.diff,
+      matchesWon: r.won,
+      gamesPlayed: r.games,
+      byes: sitOuts,
+      rotation: sitOuts + (presence.get(r.person_id)?.sit_out_baseline ?? 0),
+    };
+  });
+}
+
+const byPersonId = (a: StandingsRow, b: StandingsRow) => (a.person_id < b.person_id ? -1 : a.person_id > b.person_id ? 1 : 0);
+
+/**
+ * App PR B Task 6 (X-AM-8; RB7-L1, L2, L4, L4a, L5; rulings 311, 328): the table's places from the ENGINE's one order (`rankAmericano`, the
+ * comparator the mexicano draw ranks by), so the table and the draw cannot order players apart. Each row takes the engine's rank, its
+ * tenths as given (the credit half-up to one decimal, ranked as shown: 26.25 and 26.2857… are both 26.3 and share a place), and `shared`
+ * when another row holds the same rank. Display: by place, a shared place by name, then id (L4: never by playerId alone). A player listed
+ * twice is refused by name - the engine's ranking would place them twice.
+ */
+export function americanoPlaces(rows: readonly StandingsRow[], settings: AmericanoSettings): StandingsRow[] {
+  const byId = new Map<string, StandingsRow>();
+  for (const r of rows) {
+    if (byId.has(r.person_id)) throw new Error(`americanoPlaces: person ${r.person_id} is listed twice`);
+    byId.set(r.person_id, r);
+  }
+  const places = rankAmericano(americanoRowsOf(rows, new Map()), settings.byeCredit);
+  const holders = new Map<number, number>();
+  for (const p of places) holders.set(p.rank, (holders.get(p.rank) ?? 0) + 1);
+  return places
+    .map((p): StandingsRow => ({
+      ...byId.get(p.playerId)!,
+      place: p.rank,
+      shared: holders.get(p.rank)! > 1,
+      pointsTenths: p.pointsTenths,
+      creditTenths: p.creditTenths,
+      total: p.pointsTenths / 10,
+      credit: p.creditTenths / 10,
+    }))
+    .sort((a, b) => a.place - b.place || a.name.localeCompare(b.name, "en") || byPersonId(a, b));
+}
+
+/** The table in display order: place (shared places by name, then id) — see the module comment for every rule. `splitByDrawSeed` is the
+ *  newest mexicano draw's seed-split runs (RB7-L6, `MexicanoRound.splitByDrawSeed` as stored): a player is `split` while their place is
+ *  still shared with another player of the same run - a run the table no longer ties (the round was played since), or one naming a person
+ *  off the roster (a merged-away id), labels nobody. */
 export function americanoStandings(
   persons: readonly StandingsPerson[],
   fixtures: readonly StandingsFixture[],
   settings: AmericanoSettings,
+  splitByDrawSeed: readonly (readonly string[])[] = [],
 ): StandingsRow[] {
   const tally = new Map<string, Tally>();
   for (const person of persons) {
@@ -265,40 +331,37 @@ export function americanoStandings(
     }
   }
 
-  const rows = [...tally.values()].map((t) => {
-    const sitOuts = t.byes + t.credits;
-    // B5, B10, L4a: sit-outs × points ÷ games (a credit is no game), half-up to one decimal, in whole tenths so the shown value is the
-    // ranked value: round(10·s·p / g) = ⌊(20·s·p + g) / 2g⌋.
-    const creditTenths = settings.byeCredit === "none" || t.games === 0 ? 0 : Math.floor((20 * sitOuts * t.points + t.games) / (2 * t.games));
-    const totalTenths = t.points * 10 + creditTenths;
-    const row: StandingsRow = {
+  // The tallied counts; the credit, the total, the place and `shared` are the engine's (`americanoPlaces`, B5, B10, L1, L4, L4a).
+  const tallied = [...tally.values()].map(
+    (t): StandingsRow => ({
       person_id: t.person.person_id,
       name: t.person.name,
       place: 0,
       shared: false,
       points: t.points,
-      credit: creditTenths / 10,
-      total: totalTenths / 10,
+      credit: 0,
+      total: 0,
+      pointsTenths: 0,
+      creditTenths: 0,
+      split: false,
       diff: t.points - t.conceded, // L2: a credit adds 0
       won: t.won,
       drawn: t.drawn,
       games: t.games,
       byes: t.byes,
       credits: t.credits,
-    };
-    return { totalTenths, row };
-  });
+    }),
+  );
+  const placed = americanoPlaces(tallied, settings);
 
-  // L1: total, then diff, then won — and nothing else ranks (L5: no head-to-head).
-  type Ranked = (typeof rows)[number];
-  const better = (a: Ranked, b: Ranked) => b.totalTenths - a.totalTenths || b.row.diff - a.row.diff || b.row.won - a.row.won;
-  for (const x of rows) {
-    // L4: the place is 1 + the rows strictly better; a place another row holds too is shared.
-    x.row.place = 1 + rows.filter((y) => better(y, x) < 0).length;
-    x.row.shared = rows.some((y) => y !== x && better(x, y) === 0);
+  // L6: a seed-split run labels the players of it who still share one place with another player of the same run.
+  const placeOf = new Map(placed.map((r) => [r.person_id, r.place]));
+  const split = new Set<string>();
+  for (const run of splitByDrawSeed) {
+    for (const p of run) {
+      const at = placeOf.get(p);
+      if (at !== undefined && run.some((q) => q !== p && placeOf.get(q) === at)) split.add(p);
+    }
   }
-  // Display: by place, and within a shared place by name (then id, so the order never depends on the input's).
-  return rows
-    .sort((a, b) => better(a, b) || a.row.name.localeCompare(b.row.name, "en") || (a.row.person_id < b.row.person_id ? -1 : a.row.person_id > b.row.person_id ? 1 : 0))
-    .map((x) => x.row);
+  return split.size === 0 ? placed : placed.map((r) => (split.has(r.person_id) ? { ...r, split: true } : r));
 }
