@@ -1,5 +1,5 @@
-// Per-sport overlay group 3 H2 (R18) — the chess (`boardgame`) facts the engine states and the overlay wire already carries,
-// read through ONE pure helper, and the static time-control label's text (R47, C8).
+// Per-sport overlay group 3 H2 + H3 (R18) — the chess (`boardgame`) facts and the carrom facts the engine states and the overlay wire
+// already carries, each read through ONE pure helper, and the static time-control label's text (R47, C8).
 //
 // A design never reads `summary.detail` itself: `detail` is typed `unknown` on the wire, so every design would re-test its shape
 // (and each would test it differently). Everything here is DEFENSIVE — an unknown shape reads as null, never a throw, because
@@ -83,4 +83,92 @@ export function timeControlText(chess: OverlayLiveData["chess"], msg: OverlayMsg
     return msg("overlay.chess.delay", { control: inc > 0 ? `${minutesText(base)}+${inc}` : minutesText(base), delay });
   }
   return `${minutesText(base)}+${inc}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Carrom (group 3 H3, R18, C11, K10). The engine's `summary().detail` — entrant ids, person ids already stripped (R38) — read once
+// instead of in every design.
+// ---------------------------------------------------------------------------------------------------------------------------
+
+export interface CarromFacts {
+  /** The FINISHED games, ledger order: each game's points (home, away) and who won it (0 home, 1 away, "draw" for a drawn game under
+   *  `tieBoard: "draw"`; null only for a winner the detail names that is neither side). */
+  games: { home: number; away: number; winner: 0 | 1 | "draw" | null }[];
+  /** The open game's points; null once the match is decided or abandoned (and when there is no open game to read). */
+  live: { home: number; away: number } | null;
+  /** The game the header names: the open game, else the last one played. 1-based; 1 when the detail names none. */
+  game: number;
+  /** The board the header names: the open game's boards banked + 1 while a game is open (the board being played), else the boards
+   *  the last game banked. */
+  board: number;
+  /** True when the open game's board number is past the cap (`carrom.maxBoards`): the Law 56b sudden-death board. Needs the wire's
+   *  `carrom` block; false without it. */
+  extraBoard: boolean;
+  /** Who breaks the board being played (`detail.breaker`, live only); null otherwise. */
+  breaker: 0 | 1 | null;
+  /** Boards whose queen COUNTED (`queenScored`, which the cap and Law 53 decide), per side, over the whole match. */
+  queens: [number, number];
+}
+
+const EMPTY_CARROM: CarromFacts = { games: [], live: null, game: 1, board: 1, extraBoard: false, breaker: null, queens: [0, 0] };
+
+const finiteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/**
+ * The carrom facts of a wire frame: `summary.detail` (the engine's own, R38-stripped), `summary.perSide` (the two entrant ids, home
+ * first — how a winner in the detail becomes a side), the wire's outcome and its `carrom` block (the board cap). Total, like
+ * `chessFactsOf`: a null summary, a detail that is not an object, a game or board of the wrong shape each read as nothing — never a
+ * throw, because this runs on air.
+ */
+export function carromFactsOf(
+  summary: OverlayLiveData["summary"],
+  live: Pick<OverlayLiveData, "carrom" | "outcome">,
+): CarromFacts {
+  const detail = summary?.detail;
+  if (!isRecord(detail) || !Array.isArray(detail.games)) return EMPTY_CARROM;
+  const perSide = summary?.perSide;
+  const sideIds: [string | null, string | null] = [
+    Array.isArray(perSide) && typeof perSide[0]?.entrantId === "string" ? perSide[0].entrantId : null,
+    Array.isArray(perSide) && typeof perSide[1]?.entrantId === "string" ? perSide[1].entrantId : null,
+  ];
+  const sideOf = (id: unknown): 0 | 1 | null => (id !== null && id === sideIds[0] ? 0 : id !== null && id === sideIds[1] ? 1 : null);
+
+  const games: { score: { home: number; away: number }; winner: unknown; boards: unknown[] }[] = [];
+  for (const g of detail.games) {
+    if (!isRecord(g) || !Array.isArray(g.boards) || !isRecord(g.score)) return EMPTY_CARROM;
+    const { home, away } = g.score;
+    if (!finiteNumber(home) || !finiteNumber(away)) return EMPTY_CARROM;
+    games.push({ score: { home, away }, winner: g.winner, boards: g.boards });
+  }
+
+  const finished = games
+    .filter((g) => g.winner !== null && g.winner !== undefined)
+    .map((g) => ({ home: g.score.home, away: g.score.away, winner: g.winner === "draw" ? ("draw" as const) : sideOf(g.winner) }));
+
+  // "Decided" is the wire's own outcome row, or an abandonment the engine's detail states (an abandoned match records no outcome).
+  const over = live.outcome !== null && live.outcome !== undefined ? true : detail.abandoned === true;
+  const open = over ? undefined : games.find((g) => g.winner === null || g.winner === undefined);
+  const shown = open ?? games[games.length - 1];
+  const liveScore = open === undefined ? null : { home: open.score.home, away: open.score.away };
+  const board = shown === undefined ? 1 : open === undefined ? shown.boards.length : shown.boards.length + 1;
+  const maxBoards = live.carrom?.maxBoards;
+
+  const queens: [number, number] = [0, 0];
+  for (const g of games) {
+    for (const b of g.boards) {
+      if (!isRecord(b) || b.queenScored !== true) continue;
+      const side = sideOf(b.queenTo);
+      if (side !== null) queens[side]++;
+    }
+  }
+
+  return {
+    games: finished,
+    live: liveScore,
+    game: shown === undefined ? 1 : games.indexOf(shown) + 1,
+    board,
+    extraBoard: open !== undefined && finiteNumber(maxBoards) && board > maxBoards,
+    breaker: open === undefined ? null : sideOf(detail.breaker),
+    queens,
+  };
 }

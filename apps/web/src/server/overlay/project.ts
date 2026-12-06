@@ -15,6 +15,7 @@ import type {
 } from "@/lib/overlay-cricket";
 import { carromTossOf, tennisTossOf } from "@/lib/overlay-toss";
 import { BoardgameCfg } from "@seazn/engine/sports/boardgame";
+import { CarromCfg } from "@seazn/engine/sports/carrom";
 import { findTimeControl } from "@/server/external-play/time-controls";
 import { stripSummaryPersonIds } from "./summary-persons";
 import type { Group1Wire } from "./clock-sport";
@@ -275,6 +276,33 @@ function chessOf(sportKey: string | null, state: unknown): OverlayLiveData["ches
   return { variant: family.data, control, controlKey: control === null ? null : (findTimeControl(control)?.key ?? null) };
 }
 
+/** The engine's own validators for the three cfg numbers the carrom block reads (`CarromCfg`'s declarations: positive integers), so a
+ *  value the engine's schema would refuse is refused here by the same declaration, never by a rule typed in this file. */
+const CARROM_NUMBER = {
+  gameTo: CarromCfg.shape.gameTo.unwrap(),
+  maxBoards: CarromCfg.shape.maxBoards.unwrap(),
+  bestOf: CarromCfg.shape.bestOf.unwrap(),
+} as const;
+
+/**
+ * Group 3 H3 (R18, C11) — carrom's match numbers off the folded state's cfg at PROJECT time (the cached fold's shape is unchanged,
+ * the way `chessOf` reads its cfg): the target a game is played to, the board cap after which a level game is decided by the tie
+ * rule (the header's "BOARD {b} OF {max}"), and the best-of the match is. `carrom` only, by the loader's sport key — never guessed
+ * from the state's shape. Absent for another sport, before the first event is folded, and for a cfg the engine's schema would refuse
+ * (nothing true to say).
+ */
+function carromOf(sportKey: string | null, state: unknown): OverlayLiveData["carrom"] {
+  if (sportKey !== "carrom") return undefined;
+  const cfg = typeof state === "object" && state !== null ? (state as { cfg?: unknown }).cfg : undefined;
+  if (typeof cfg !== "object" || cfg === null) return undefined;
+  const raw = cfg as Record<string, unknown>;
+  const gameTo = CARROM_NUMBER.gameTo.safeParse(raw.gameTo);
+  const maxBoards = CARROM_NUMBER.maxBoards.safeParse(raw.maxBoards);
+  const bestOf = CARROM_NUMBER.bestOf.safeParse(raw.bestOf);
+  if (!gameTo.success || !maxBoards.success || !bestOf.success) return undefined;
+  return { gameTo: gameTo.data, maxBoards: maxBoards.data, bestOf: bestOf.data };
+}
+
 /**
  * W2 — `recent` is passed IN rather than derived here, because naming a person
  * needs the line-up and this projection is pure. It is always set, even to `[]`:
@@ -338,6 +366,8 @@ export function projectOverlayLiveData(input: {
   if (cricket) out.cricket = cricket;
   const chess = chessOf(input.sportKey, folded.state);
   if (chess) out.chess = chess;
+  const carrom = carromOf(input.sportKey, folded.state);
+  if (carrom) out.carrom = carrom;
   // R2005 change 11: carrom's toss, off its own folded state (the engine's `tossTaken` / `firstBreak`), beside
   // cricket's. Absent until a toss is taken — and again once one is voided, because the fold no longer holds it.
   const carromToss = carromTossOf(folded.state);

@@ -1,4 +1,4 @@
-// Per-sport overlay group 3 H2 (R18) — the chess half of the `recent` projector: what a `boardgame.result` carries on the
+// Per-sport overlay group 3 H2 + H3 (R18) — the chess half (H2) and the carrom half (H3, below) of the `recent` projector: what a `boardgame.result` carries on the
 // overlay wire (`side`, `method`, `outcome`), and the privacy floor (`winnerPerson` is never read, so its id never asks the
 // consent resolver and never reaches the payload).
 //
@@ -11,8 +11,11 @@
 import { describe, expect, it } from "vitest";
 import { foldMatch } from "@seazn/engine/core";
 import { BoardgameMethod, DECISIVE_METHODS, DRAWN_METHODS, type BoardgameState } from "@seazn/engine/sports/boardgame";
-import { buildOverlayRecent, personIdsIn, recentWindow } from "../recent";
+import { carrom } from "@seazn/engine/sports/carrom";
+import type { RecentPerson } from "@/lib/overlay-recent-types";
+import { RECENT_PROJECT, buildOverlayRecent, personIdsIn, recentWindow } from "../recent";
 import { AWAY, HOME, newLedger, type LedgerRig } from "./_ledgers";
+import { adjust, bankBoard, carromRig, generatorRigs } from "./_carrom-rig";
 import { namedPersonOf } from "./_wire";
 
 const stateOf = (rig: LedgerRig): BoardgameState =>
@@ -153,5 +156,213 @@ describe("`boardgame.result` — the privacy floor: `winnerPerson` is never read
     // The REAL projectors, run with a resolver that records what it is asked for (`personIdsIn`).
     expect(personIdsIn(window, [HOME, AWAY])).toEqual([]);
     for (const e of recentOf(rig)) expect(JSON.stringify(e), `${e.type} carries no person id`).not.toMatch(/H-p1|A-p1/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Group 3 H3 — carrom. A board names its winner's side and the queen coverer; an umpire adjustment names the side whose score
+// moved, the signed delta, the reason, the OFFENDER's side and the person it concerns. The breaker is never asked of the consent
+// resolver (`personIdsIn` runs these very projectors), so its id never reaches the wire.
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/** Every carrom event of the ledger's window as the loader builds it: a wide window, every id named `Player <id>`. */
+const carromRecent = (rig: LedgerRig, personOf: (id: unknown) => RecentPerson | undefined = namedPersonOf) =>
+  buildOverlayRecent({ active: rig.fold().active, sides: [rig.home, rig.away], personOf, window: 10_000 });
+const adjustsOf = (rig: LedgerRig, personOf?: (id: unknown) => RecentPerson | undefined) => carromRecent(rig, personOf).filter((e) => e.type === "carrom.game.adjust");
+const boardsOf = (rig: LedgerRig, personOf?: (id: unknown) => RecentPerson | undefined) => carromRecent(rig, personOf).filter((e) => e.type === "carrom.board.summary");
+const nobody = (): undefined => undefined;
+
+describe("`carrom.board.summary` projector — the empty cases and the side", () => {
+  it("EMPTY CASE: the toss is carried with an empty payload (no projector: its side is the toss moment's, G1's), and no strike is carried at all", () => {
+    const rig = carromRig();
+    const toss = carromRecent(rig).find((e) => e.type === "carrom.toss")!;
+    expect(toss.payload, "the toss rides empty").toEqual({});
+    expect(Object.hasOwn(RECENT_PROJECT, "carrom.toss")).toBe(false);
+    expect(Object.hasOwn(RECENT_PROJECT, "carrom.strike"), "the reserved strike has no projector either").toBe(false);
+    expect(carromRecent(rig).map((e) => e.type), "premise: the window holds the toss alone (core.* is never carried)").toEqual(["carrom.toss"]);
+  });
+
+  it("a board names its winner's side (home and away differ) and nothing else when no player is named", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 4);
+    bankBoard(rig, AWAY, 2);
+    expect(boardsOf(rig).map((e) => e.payload)).toEqual([{ side: 0 }, { side: 1 }]);
+  });
+
+  it("the queen coverer is the board's `person`, consent-resolved; the BREAKER is in the ledger and the engine's state but never on the payload", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 4, { queenTo: HOME, breaker: "H-p1", queenBy: "H-p2" });
+    const written = rig.events.find((e) => e.type === "carrom.board.summary")!.payload as { breaker?: string; queenBy?: string };
+    expect(written, "premise: the ledger names both players").toMatchObject({ breaker: "H-p1", queenBy: "H-p2" });
+    const [board] = boardsOf(rig);
+    expect(board!.payload).toEqual({ side: 0, person: { name: "Player H-p2", masked: false } });
+    expect(JSON.stringify(board), "the breaker's id is nowhere on the event").not.toContain("H-p1");
+  });
+
+  it("a queen coverer the consent resolver withholds (or the line-up never named) is ABSENT, not an empty person", () => {
+    const rig = carromRig();
+    bankBoard(rig, AWAY, 3, { queenTo: AWAY, queenBy: "A-p1" });
+    const [board] = boardsOf(rig, nobody);
+    expect(board!.payload).toEqual({ side: 1 });
+    expect("person" in board!.payload).toBe(false);
+  });
+
+  it("a board with no queen coverer asks the resolver for nobody", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 1, { breaker: "H-p1" });
+    const asked: string[] = [];
+    buildOverlayRecent({ active: rig.fold().active, sides: [rig.home, rig.away], personOf: (id) => (typeof id === "string" ? (asked.push(id), undefined) : undefined) });
+    expect(asked, "no queenBy recorded: only an ABSENT id is asked").toEqual([]);
+  });
+});
+
+describe("`carrom.game.adjust` projector — side, delta, reason, person, and the offender", () => {
+  it("the side is the one whose score moved; delta and reason are as recorded; a deduction's OFFENDER is the docked side", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 5);
+    adjust(rig, HOME, -2, { reason: "foul" });
+    const [ev] = adjustsOf(rig);
+    expect(ev!.payload).toEqual({ side: 0, delta: -2, reason: "foul", offender: 0 });
+  });
+
+  it("a CREDIT to a side with no offender named is the OPPONENT's offence — from the fixture's two sides, whichever side it is", () => {
+    const rig = carromRig();
+    adjust(rig, HOME, 1, { reason: "due_coins" });
+    adjust(rig, AWAY, 2, { reason: "foul" });
+    expect(adjustsOf(rig).map((e) => [e.payload.side, e.payload.offender])).toEqual([[0, 1], [1, 0]]);
+  });
+
+  it("an offender the scorer NAMES wins over the sign rule (branch 1), including the side that moved", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 5);
+    bankBoard(rig, AWAY, 5);
+    adjust(rig, HOME, 2, { reason: "foul", offendingEntrantId: AWAY });
+    adjust(rig, HOME, -1, { reason: "foul", offendingEntrantId: HOME });
+    adjust(rig, AWAY, -1, { reason: "foul", offendingEntrantId: HOME });
+    expect(adjustsOf(rig).map((e) => [e.payload.side, e.payload.delta, e.payload.offender])).toEqual([[0, 2, 1], [0, -1, 0], [1, -1, 0]]);
+  });
+
+  it("an offender that is not either side of the fixture falls back to the sign rule (never a wrong side)", () => {
+    // The engine's schema takes any entrant id here; the overlay names only a side it can resolve.
+    const events = [{ ...(carromRig().events[0]!), seq: 1, type: "carrom.game.adjust", payload: { entrantId: HOME, delta: 3, reason: "foul", offendingEntrantId: "someone-else" } }];
+    const out = buildOverlayRecent({ active: events as never, sides: [HOME, AWAY], personOf: namedPersonOf });
+    expect(out[0]!.payload).toEqual({ side: 0, delta: 3, reason: "foul", offender: 1 });
+  });
+
+  it("a delta that is zero, not finite or not a number carries NO delta and no offender-by-sign (the engine's schema refuses these; the wire is defensive)", () => {
+    const base = { ...(carromRig().events[0]!), seq: 1, type: "carrom.game.adjust" };
+    let checked = 0;
+    for (const delta of [0, Number.NaN, Number.POSITIVE_INFINITY, "2", null, undefined]) {
+      const out = buildOverlayRecent({ active: [{ ...base, payload: { entrantId: HOME, delta, reason: "foul" } }] as never, sides: [HOME, AWAY], personOf: namedPersonOf });
+      expect(out[0]!.payload, `delta ${String(delta)}`).toEqual({ side: 0, reason: "foul" });
+      checked++;
+    }
+    expect(checked).toBe(6);
+    const named = buildOverlayRecent({ active: [{ ...base, payload: { entrantId: HOME, delta: 0, reason: "foul", offendingEntrantId: AWAY } }] as never, sides: [HOME, AWAY], personOf: namedPersonOf });
+    expect(named[0]!.payload, "a NAMED offender still stands without a delta").toEqual({ side: 0, reason: "foul", offender: 1 });
+  });
+
+  it("`person` is present iff the recorded person resolves under consent", () => {
+    const rig = carromRig();
+    adjust(rig, AWAY, 1, { reason: "foul", person: "H-p1", offendingEntrantId: HOME });
+    adjust(rig, AWAY, 1, { reason: "foul", offendingEntrantId: HOME });
+    const named = adjustsOf(rig).map((e) => e.payload.person);
+    expect(named).toEqual([{ name: "Player H-p1", masked: false }, undefined]);
+    expect(adjustsOf(rig, nobody).map((e) => "person" in e.payload), "withheld").toEqual([false, false]);
+  });
+
+  it("a recorded reason of any text is carried as written (the schema takes any non-empty string; the pad offers three)", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 5);
+    for (const reason of ["due_coins", "foul", "other", "striker on the line"]) adjust(rig, HOME, -1, { reason });
+    const reasons = adjustsOf(rig).map((e) => e.payload.reason);
+    expect(reasons).toEqual(["due_coins", "foul", "other", "striker on the line"]);
+  });
+});
+
+describe("`carrom.game.adjust` offender — against the ENGINE's own `discipline.extractCards`, wherever the engine can resolve it", () => {
+  /** Mirror of the engine's private `entrantIdsIn` (not exported): the entrant ids a void-resolved ledger names, by the same four
+   *  payload fields. Used ONLY to pick which ledgers the equality applies to; the premises below check it against the engine's
+   *  own cards (a ledger it calls "both named" is one where the engine resolved a credit's opponent). */
+  function namedEntrants(rig: LedgerRig): Set<string> {
+    const named = new Set<string>();
+    const add = (v: unknown) => {
+      if (typeof v === "string" && v.length > 0) named.add(v);
+    };
+    for (const e of rig.fold().active) {
+      const p = (e.payload ?? {}) as Record<string, unknown>;
+      const fields: unknown[] =
+        e.type === "carrom.toss" ? [p.firstBreak]
+        : e.type === "carrom.board.summary" ? [p.winner, p.queenTo]
+        : e.type === "carrom.game.adjust" ? [p.entrantId, p.offendingEntrantId]
+        : e.type === "core.forfeit" ? [p.by]
+        : [];
+      for (const field of fields) add(field);
+    }
+    return named;
+  }
+  const branchOf = (p: { delta: number; offendingEntrantId?: string }) => (p.offendingEntrantId !== undefined ? 1 : p.delta < 0 ? 2 : 3);
+
+  it("on generator ledgers that name both entrants, `offender` equals the engine's `entrantSide` for the same event — all three branches reached and counted", () => {
+    const rigs = [...generatorRigs(40), ...generatorRigs(24, { tieBoard: "draw", maxBoards: 3 })];
+    const reached = { 1: 0, 2: 0, 3: 0 };
+    let ledgers = 0;
+    for (const rig of rigs) {
+      if (namedEntrants(rig).size < 2) continue;
+      ledgers++;
+      const cards = carrom.discipline!.extractCards(rig.events as never);
+      const projected = adjustsOf(rig);
+      const writes = rig.fold().active.filter((e) => e.type === "carrom.game.adjust");
+      expect(projected.length, "one projection per adjustment").toBe(writes.length);
+      for (const [i, write] of writes.entries()) {
+        const card = cards.find((c) => c.eventId === write.id)!;
+        const side = card.entrantSide === rig.home ? 0 : 1;
+        expect(projected[i]!.payload.offender, `seq ${write.seq}`).toBe(side);
+        reached[branchOf(write.payload as { delta: number; offendingEntrantId?: string })]++;
+      }
+    }
+    expect(ledgers, "anti-vacuity: ledgers that name both entrants").toBeGreaterThan(0);
+    expect(reached[1], "branch 1 (the named offender) reached").toBeGreaterThan(0);
+    expect(reached[2], "branch 2 (the docked side) reached").toBeGreaterThan(0);
+    expect(reached[3], "branch 3 (the credit's opponent) reached").toBeGreaterThan(0);
+  });
+
+  it("a ledger that names ONE entrant is EXCLUDED from the equality (counted): the engine reports the side that moved; the overlay reports the other fixture side", () => {
+    // Hand ledger: a lone credit, no offender named. The engine's step 4 reports `entrantId` (the side that moved) and drops the
+    // person; the overlay knows both sides of its fixture and must not copy that.
+    const rig = carromRig({}, null);
+    adjust(rig, HOME, 2, { reason: "foul", person: "A-p1" });
+    expect(namedEntrants(rig).size, "premise: the ledger names one entrant").toBe(1);
+    const card = carrom.discipline!.extractCards(rig.events as never)[0]!;
+    expect(card.entrantSide, "premise: the engine's step 4 reports the side that moved").toBe(HOME);
+    expect(adjustsOf(rig)[0]!.payload.offender, "the overlay's own rule: the side that is not entrantId").toBe(1);
+    expect(adjustsOf(rig)[0]!.payload.offender).not.toBe(card.entrantSide === rig.home ? 0 : 1);
+    // The same fixture once the ledger names both: the engine now agrees (the exclusion was about its information, not a rule clash).
+    bankBoard(rig, AWAY, 2);
+    expect(namedEntrants(rig).size).toBe(2);
+    const resolved = carrom.discipline!.extractCards(rig.events as never)[0]!;
+    expect(resolved.entrantSide, "with both named, the engine resolves the credit's opponent").toBe(AWAY);
+    expect(adjustsOf(rig)[0]!.payload.offender).toBe(1);
+  });
+});
+
+describe("carrom person ids — `personIdsIn` asks for the queen coverer and the adjusted person, never the breaker", () => {
+  it("over a window holding boards and adjustments: every `queenBy` and adjust `person` is asked; no `breaker` id is", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 4, { queenTo: HOME, breaker: "H-p1", queenBy: "H-p2" });
+    bankBoard(rig, AWAY, 2, { queenTo: AWAY, breaker: "A-p1", queenBy: "A-p2" });
+    bankBoard(rig, HOME, 1, { breaker: "H-p3" });
+    adjust(rig, HOME, 1, { reason: "foul", person: "A-p3", offendingEntrantId: AWAY });
+    const window = recentWindow(rig.fold().active);
+    const asked = personIdsIn(window, [rig.home, rig.away]);
+    expect([...asked].sort()).toEqual(["A-p2", "A-p3", "H-p2"]);
+    for (const breaker of ["H-p1", "A-p1", "H-p3"]) expect(asked, `breaker ${breaker}`).not.toContain(breaker);
+  });
+
+  it("EMPTY CASE: a window of boards that name no player asks for nobody", () => {
+    const rig = carromRig();
+    bankBoard(rig, HOME, 4);
+    adjust(rig, AWAY, 1, { reason: "foul" });
+    expect(personIdsIn(recentWindow(rig.fold().active), [rig.home, rig.away])).toEqual([]);
   });
 });

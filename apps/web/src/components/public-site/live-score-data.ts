@@ -158,6 +158,11 @@ export interface OverlayLiveData extends LiveFixtureData {
     control: { base: number; increment?: number; delay?: number } | null;
     controlKey: string | null;
   } | null;
+  /** Group 3 H3 (R18, C11) — carrom's match numbers, off the folded state's cfg at project time (`server/overlay/project.ts`
+   *  `carromOf`), `carrom` only, ABSENT for every other sport and before the first event is folded: `gameTo` the points a game is
+   *  played to, `maxBoards` the boards after which a level game is settled (the header's "BOARD {b} OF {max}"; a board past it is
+   *  the extra board), `bestOf` the games the match is. Read through `carromFactsOf` (`lib/overlay-board-facts.ts`). */
+  carrom?: { gameTo: number; maxBoards: number; bestOf: number } | null;
   /** The overlay's match timer (owner, 2026-11-17; the bug header's since R25): the server wall time (ms) of the
    *  surviving `core.start`. Every sport. ABSENT before the match starts, or when the fold is unavailable — the timer
    *  then shows nothing. */
