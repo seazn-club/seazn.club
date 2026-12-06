@@ -400,11 +400,12 @@ describe("stageQualMeta / divisionPointsBounds", () => {
   it("X-PO-4 (RB5-P7): the public flag reports an organiser's pins only on a stage that has a table - a bracket or ladder stays false", () => {
     const row = (kind: string) => ({ kind, qualify_count: null, qualify_per_group: null, next_stage_name: null, swiss_rounds: null, points_rule: null, has_rank_overrides: true });
     let checked = 0;
-    for (const kind of ["league", "group", "swiss", "americano"]) {
+    for (const kind of ["league", "group", "swiss"]) {
       expect(stageQualMeta(row(kind)).hasRankOverrides, `${kind} is a table`).toBe(true);
       checked++;
     }
-    for (const kind of ["knockout", "double_elim", "stepladder", "page_playoff", "ladder"]) {
+    for (const kind of ["knockout", "double_elim", "stepladder", "page_playoff", "ladder", "americano"]) {
+      // americano/mexicano: ranked by the ONE americano table (total order, a full tie shares the place) - no pin (W7a T15 review I1)
       expect(stageQualMeta(row(kind)).hasRankOverrides, `${kind} has no table`).toBe(false);
       checked++;
     }
