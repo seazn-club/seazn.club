@@ -28,6 +28,8 @@ whole competition day, from one page.
    competition board and the division board.
 6. On the division page header, Start tournament and Schedule are the same size
    as Open and Registration and sit beside them on the right.
+7. A finished match is grey on the board, so the eye goes to what is still
+   to play (owner, 2026-12-06: "gray out the decided matches").
 
 ## Non-goals
 
@@ -241,12 +243,33 @@ New:    (1) Ask   -> (2) Response -> (3) Apply
 - The competition-wide AI console has no officials step (read 2026-12-06), so
   it does not change.
 
+### 7. Finished matches are grey
+
+Today (read 2026-12-06): a card that cannot be moved gets `opacity-80` in the
+day grid (`board/fixture-block.tsx` ~101) and `opacity-70` in the week list
+(`schedule-board.tsx` ~2272), plus a small blue status word. A live match, a
+finished match and a held match all look the same.
+
+- Finished = status `decided`, `finalized`, `forfeited`, `abandoned` or
+  `cancelled`. The card is grey: slate background, grey text, grey left
+  stripe in place of the division colour. No drag cursor (already the case).
+- The status word stays. When the stored result names a winner
+  (`outcome.kind === "win"`), the winner's name is the darker one. The board
+  row carries no score (checked on staging: `outcome` holds kind, method,
+  winner and loser only), so no score is shown.
+- Live (`in_play`) keeps the division colour at full strength with a live
+  mark. `needs_decision` keeps its colour: it still needs the organiser.
+- Held and bye cards are unchanged.
+- Day grid and week list, competition board and division board. Always on;
+  no "hide finished" switch (owner accepted the recommendation).
+
 ## Delivery
 
 Three pull requests, in this order, each shippable alone:
 
 1. Toolbar disclosure and warnings, the scorer sheet filters (UI and one
-   request field), the division header buttons, and the three-step AI flow.
+   request field), the division header buttons, the three-step AI flow, and
+   grey finished matches.
 2. Row size and exact times.
 3. Match length per stage (the widest change; touches server scheduling).
 
@@ -257,7 +280,8 @@ Three pull requests, in this order, each shippable alone:
 - PR 1: disclosure closed by default on both boards; shift absent on the
   competition board; confirmation counts taken from the board, not from
   the code under test; sheet export filtered by court, by division, by both,
-  and an empty result.
+  and an empty result. Card look: every value of `FIXTURE_STATUSES` is
+  classified (grey, live or plain), counted against the list itself.
 - PR 2: a match stored at 9:20 is drawn at 9:20 at every row size (measured in
   a browser, not by class scan); drag snaps to the row size; typed minute
   round-trips on the venue clock; a locked hand-timed match survives Re-flow

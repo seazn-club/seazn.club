@@ -170,6 +170,23 @@ The reducer itself is NOT changed: it still accepts the `"officials"` step, so `
 - [ ] **Step 5:** Help pages and their copy tests; `ai-officials.md` says the feature is paused, per the docs-follow-product skill.
 - [ ] **Step 6: Mutate** (constant to `true`: the step-count test dies), restore. **Commit** `feat(ai-schedule): three steps, officials step switched off`.
 
+### Task 3c: Finished matches are grey
+
+**Files:**
+- Create: `components/v2/board/card-look.ts`, `components/v2/board/__tests__/card-look.test.ts`
+- Modify: `components/v2/board/fixture-block.tsx` (root `className` and `style` ~98 to 106, status word ~188), `components/v2/schedule-board.tsx` (week list `<li>` ~2267 to 2299; file is over 1500 lines, read `server/MODULARIZATION.md` first and change only those lines)
+- Test: the e2e spec that already opens a board holding a decided match (grep `data-fixture-id` together with a result being recorded); one `e2e/mobile/` area file
+
+**Interfaces:**
+- Produces: `cardLook(status: string): "finished" | "live" | "plain"` and `winnerSide(f: Pick<BoardFixture, "outcome" | "home_entrant_id" | "away_entrant_id">): "home" | "away" | null` in `card-look.ts`. `FINISHED_CARD_STATUSES = new Set(["decided", "finalized", "forfeited", "abandoned", "cancelled"])`; `"in_play"` is live; everything else plain. If `BoardFixture` has no entrant id fields under those names, use the names it has and report it.
+
+Owner, 2026-12-06: grey out decided matches; no hide switch.
+
+- [ ] **Step 1: Failing tests.** `cardLook` over every member of `FIXTURE_STATUSES` (`lib/fixture-status.ts`), with the count of statuses checked asserted equal to the list's length: the five above are `"finished"`, `in_play` is `"live"`, `scheduled` and `needs_decision` are `"plain"`. An unknown string is `"plain"`. `winnerSide`: a win naming the home entrant, a win naming the away entrant, a win naming neither, an outcome that is not a win, `null`. Card markup (`renderToStaticMarkup` of `FixtureBlock`): a decided card carries `data-look="finished"` and no division tint in its `style`; an `in_play` card carries `data-look="live"` and keeps the tint.
+- [ ] **Step 2: Run, see fail. Step 3: implement.** A finished card: `bg-slate-100 text-slate-500 border-slate-300`, left stripe `border-l-slate-300`, no `divisionTint`/`divisionAccent` inline style, and no extra opacity (grey replaces the fade). The winner's name gets `font-semibold text-slate-600`. A live card keeps its colours and gains the existing live mark used elsewhere in the app (find it; do not draw a new one). Same rule on the week list `<li>`. Add `data-look` on both. Check grey text on `bg-slate-100` clears 4.5:1.
+- [ ] **Step 4: e2e and screenshots.** In a browser: a decided card's computed background differs from a scheduled card's in the same division, and it is not draggable. Screenshots at 1280, 768 and 320 of a day holding a decided, a live and a scheduled match.
+- [ ] **Step 5: Mutate** (drop `"decided"` from the set: the status test dies), restore. Help pages that describe card colours follow. **Commit** `feat(schedule-board): finished matches are grey`.
+
 ### Task 4: Division header buttons, docs, PR 1
 
 **Files:**
