@@ -17,6 +17,10 @@
 //   ?elapsed=<seconds>                EVERY sample's match started that long before the request (R25, per-sport
 //                                     overlay T1 Step 9a): the bug header's match timer reads it, so gallery's fit
 //                                     check can hold an `h:mm:ss` reading beside the longest period label
+//   ?sport=<key>[,<key>...]           only those sports' cells are drawn (the header chips link ONE; a sweep that reads
+//                                     four sports' cards asks for the four): a load of the whole page hydrates every
+//                                     cell (CI, run 47705654742: ~9.5 s) and a one-sport load ~1 s, so gallery check 4c,
+//                                     which loads the page ~70 times, loads only the sports it reads
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { DecidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -34,6 +38,15 @@ export interface GalleryStress {
   /** The away side's name. */
   away: string | null;
   code: string | null;
+}
+
+/** `?sport=` as a list: the known sports named, in the order asked, each once; an unknown key is dropped. Nothing known named
+ *  (absent, empty, only unknown keys) is `null` — no filter, every sport — never an empty page, so a typo costs the staff nothing but
+ *  the filter. `known` is the sport registry (`OVERLAY_SPORT_KEYS`), passed in so the parse holds no list of its own. */
+export function parseGallerySports(raw: string | undefined, known: readonly string[]): string[] | null {
+  const named = (raw ?? "").split(",").map((k) => k.trim());
+  const keep = [...new Set(named.filter((k) => known.includes(k)))];
+  return keep.length === 0 ? null : keep;
 }
 
 const bounded = (v: string | undefined, max: number): string | null => {

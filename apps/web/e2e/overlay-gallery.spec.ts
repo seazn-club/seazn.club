@@ -1486,6 +1486,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
     // Every page this test loads is counted HERE, so the budget's own load count (`resultLadderLoads`) is held to what the test really did.
     let pagesLoaded = 0;
     type Reader = "other" | "cricket" | "gs";
+    // The sports each reader reads, off the registry (never listed here). A load of the WHOLE gallery hydrates every cell (557 of them: ~9.5 s on CI, run 47705654742's
+    // heavy leg, and 69 loads of it took 694 s to a first verdict); a sport-filtered load (`?sport=a,b`) hydrates only those sports' cells (~1 s for one). A pass asks for
+    // exactly the sports its readers read: the long-name sentences' other + cricket (the cards the forced sentence reaches), the gs designs' only once per locale.
+    const SPORTS_READ_BY: Record<Reader, readonly string[]> = { other: OTHER_SPORTS, cricket: CRICKET_SPORTS, gs: [...CLOCK_GOAL_SPORTS, ...SET_SPORTS] };
+    /** Cells the page held, per pass: what the filter bought, reported and held below. */
+    const cellsPerPage: number[] = [];
     const sweep = async (
       locale: string,
       key: string,
@@ -1495,8 +1501,13 @@ test.describe("the staff overlay gallery (R2007)", () => {
       pagesLoaded++;
       const names = opts.names ?? ([WINNER, AWAY] as const);
       await page.context().addCookies([{ name: "seazn_locale", value: locale, url: baseURL! }]);
-      const q = new URLSearchParams({ decided: key, name: names[0], away: names[1], ...opts.extra });
-      await openGallery(page, `?${q.toString()}`);
+      const sports = [...new Set(opts.read.flatMap((r) => SPORTS_READ_BY[r]))];
+      expect(sports.length, `anti-vacuity: ${locale} ${key}: the readers of this pass read at least one sport`).toBeGreaterThan(0);
+      const q = new URLSearchParams({ sport: sports.join(","), decided: key, name: names[0], away: names[1], ...opts.extra });
+      cellsPerPage.push(await openGallery(page, `?${q.toString()}`));
+      // The filter is real: the page holds the sports this pass reads and no other (a filter the page ignored would hold all eleven, and every pass would pay the whole page).
+      const present = await page.evaluate(() => [...new Set([...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].map((c) => c.dataset.sport ?? ""))].sort());
+      expect(present, `${locale} ${key}: the page holds exactly the sports this pass reads`).toEqual([...sports].sort());
       await page.evaluate(() => document.fonts.ready);
       await expect
         .poll(
@@ -1750,9 +1761,11 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(keys.length, `anti-vacuity: ${locale}'s decided sentences`).toBeGreaterThanOrEqual(10);
       for (const [i, key] of keys.entries()) {
         // The first sentence's load also carries the gs designs' long-name read (their cards do not depend on the key: one read per locale).
-        const read = await sweep(locale, key, ui[key]!, { read: i === 0 ? ["other", "cricket", "gs"] : ["other", "cricket"] });
+        // The "other" design is a happy-path SAMPLE (owner 2026-12-06: /admin, no sweeps): its Result cards are read on each locale's first sentence's load (with the gs designs')
+        // and on the short-name and widest-code loads below, not on all 16 sentences; cricket, the design whose ladder the sentence reaches, is read on every one.
+        const read = await sweep(locale, key, ui[key]!, { read: i === 0 ? ["other", "cricket", "gs"] : ["cricket"] });
         if (read.gs !== null) addGs(gsLong, read.gs, `${locale} ${key}`);
-        addGs(otherLong, read.other!, `${locale} ${key}`);
+        if (read.other !== null) addGs(otherLong, read.other, `${locale} ${key}`);
         for (const design of ["cricket"] as const) {
           const t = totals[design];
           const r = read[design]!;
@@ -1797,9 +1810,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(total.forced, `${design}: the forced sentence reached every card that names a winner`).toBe(total.winnerBearing);
       for (const r of ["full", "short", "compact"]) expect(total.rungs[r] ?? 0, `anti-vacuity: ${design}: rung ${r} reached`).toBeGreaterThan(0);
     }
-    for (const [label, other, passes] of [["43-character names", otherLong, keysPerLocale.reduce((n, k) => n + k, 0)], ["short names", otherShort, locales.length]] as const) {
+    for (const [label, other, passes] of [["43-character names", otherLong, locales.length], ["short names", otherShort, locales.length]] as const) {
       console.log(`[4c] other (chess, carrom, generic), ${label}: loads ${other.loads}, Result cards checked ${other.cases}, naming a winner ${other.winnerBearing}, rungs ${JSON.stringify(other.rungs)}, hidden ${other.hidden.length}`);
-      expect(other.loads, `other (${label}): one read per load (every decided sentence of every locale, or one pass per locale)`).toBe(passes);
+      expect(other.loads, `other (${label}): one read per load (one sampled pass per locale, with 43-character names and with short names)`).toBe(passes);
       expect([...other.perLoad], `other (${label}): every load draws the same Result cells`).toHaveLength(1);
       expect([...other.perLoad][0], `anti-vacuity: other (${label}): the design draws Result cards in every load`).toBeGreaterThan(0);
       expect([...other.perLoad][0], `other (${label}): at least the plain ended cells the matrix owes`).toBeGreaterThanOrEqual(owedOtherResultCells);
@@ -1865,6 +1878,13 @@ test.describe("the staff overlay gallery (R2007)", () => {
     }
     // The budget the timeout was derived from is the work the test did: the sentences of every locale, each locale's gs short pass, the reach load.
     console.log(`[4c] pages loaded ${pagesLoaded}, budgeted ${resultLadderLoads(keysPerLocale)}`);
+    // What the sport filter bought, reported: the cells hydrated over every pass against the whole page's, and the passes that loaded fewer. A pass that reads fewer sports than the
+    // widest (the per-sentence loads against each locale's first, which also reads the gs designs) must have loaded fewer cells, or the filter is inert.
+    const widest = Math.max(...cellsPerPage);
+    const narrower = cellsPerPage.filter((n) => n < widest).length;
+    console.log(`[4c] cells hydrated: ${cellsPerPage.reduce((n, c) => n + c, 0)} over ${cellsPerPage.length} pages (the widest page ${widest}, ${narrower} pages narrower, the narrowest ${Math.min(...cellsPerPage)})`);
+    expect(cellsPerPage.length, "every page this test loaded reported its cells").toBe(pagesLoaded);
+    expect(narrower, "anti-vacuity: the sport filter narrowed the per-sentence passes below the widest page").toBeGreaterThan(0);
     expect(pagesLoaded, "the pages check 4c loaded are the ones its timeout was derived for (helpers/overlay-gallery-budget.ts)").toBe(resultLadderLoads(keysPerLocale));
   });
 

@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { interpolate } from "@/lib/i18n-runtime";
 import { decidedOutcomeTemplates, renderDecidedOutcome } from "@/lib/scoring-vocab";
 import {
+  parseGallerySports,
   parseGalleryStress,
   parseStressClock,
   parseStressElapsed,
@@ -24,6 +25,7 @@ import {
 import { clockLabelAt } from "@/components/overlay/use-overlay-clock";
 import { MATCH_ELAPSED_CAP_MS, matchElapsedLabel } from "@/components/overlay/use-match-elapsed";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 
 const DICT = join(dirname(fileURLToPath(import.meta.url)), "../../../../dictionaries");
 const en = JSON.parse(readFileSync(join(DICT, "en", "ui.json"), "utf8")) as Record<string, string>;
@@ -207,5 +209,30 @@ describe("?elapsed= — every sample's match started that many seconds before th
 
   it("no ?elapsed= is the snapshots as they were", () => {
     expect(stressMatchStart(SNAPSHOTS, null, NOW)).toBe(SNAPSHOTS);
+  });
+});
+
+describe("?sport= — one sport or a comma list of them, so a sweep hydrates only the cells it reads", () => {
+  it("anti-vacuity: the registry declares the sports the parse is held against", () => {
+    expect(OVERLAY_SPORT_KEYS.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it("the empty case: nothing, an empty value or only unknown keys is NO filter (every sport), never an empty page", () => {
+    for (const raw of [undefined, "", " ", ",", "nope", "nope,also-nope", "__proto__", "toString"]) {
+      expect(parseGallerySports(raw, OVERLAY_SPORT_KEYS), `${JSON.stringify(raw)}`).toBeNull();
+    }
+  });
+
+  it("every known sport on its own parses to itself, and a list keeps the order asked, once each", () => {
+    for (const key of OVERLAY_SPORT_KEYS) expect(parseGallerySports(key, OVERLAY_SPORT_KEYS), key).toEqual([key]);
+    expect(parseGallerySports("cricket,boardgame,carrom,generic", OVERLAY_SPORT_KEYS)).toEqual(["cricket", "boardgame", "carrom", "generic"]);
+    expect(parseGallerySports("generic,cricket,generic", OVERLAY_SPORT_KEYS), "a repeat is one").toEqual(["generic", "cricket"]);
+    expect(parseGallerySports(` cricket , boardgame `, OVERLAY_SPORT_KEYS), "spaces around a key").toEqual(["cricket", "boardgame"]);
+    expect(parseGallerySports(OVERLAY_SPORT_KEYS.join(","), OVERLAY_SPORT_KEYS), "every sport asked for is every sport").toEqual([...OVERLAY_SPORT_KEYS]);
+  });
+
+  it("an unknown key beside a known one is dropped, the known one kept (never guessed at)", () => {
+    expect(parseGallerySports("cricket,nope", OVERLAY_SPORT_KEYS)).toEqual(["cricket"]);
+    expect(parseGallerySports("nope,carrom,", OVERLAY_SPORT_KEYS)).toEqual(["carrom"]);
   });
 });
