@@ -357,30 +357,23 @@ describe("the sample against the real baseline (review C3c)", () => {
     expect(lackedByW4.length, "the sample cases the W4 baseline lacked").toBe(8); // 7 before W7a Task 4 (RB7-R8: the regenerated cover re-seated one more)
     expect(lackedByW4.every((id) => /^[a-z_]+\|cricket\|test\|LIFECYCLE\|/.test(id))).toBe(true);
     const reseated = ids(planPrSample("all", offlineBuilderDefault)).filter((id) => !have.has(id));
-    // W7a Task 4 (RB7-R8): the ten team-sport americano/mexicano cells left the catalogue, so the regenerated pairwise cover seats 7 cricket
-    // `test` cases on a row the committed baseline (W5 T25's run) does not have them on. THIS SET IS OWED A TRUTH-RUN RE-BASELINE before
-    // app PR A merges (only a CI run records it); after that run it MUST BE EMPTY and RESEATED_AWAITING_REBASELINE below goes to [] -
-    // the test then also reds if the set is not empty, so "awaiting" cannot become permanent. Two independent derivations must agree
-    // with the 7 names pinned here: the plan's ids absent from the baseline, and variants.json's cricket `test` cases (on an offered row)
-    // whose id is absent from the baseline.
-    const RESEATED_AWAITING_REBASELINE = [
-      "ladder|cricket|test|LIFECYCLE|cricket#056", "group_group_ko|cricket|test|LIFECYCLE|cricket#060", "knockout_third_place|cricket|test|LIFECYCLE|cricket#064",
-      "group_only|cricket|test|LIFECYCLE|cricket#073", "league|cricket|test|LIFECYCLE|cricket#091", "league_ko|cricket|test|LIFECYCLE|cricket#092",
-      "league|cricket|test|LIFECYCLE|cricket#098",
-    ];
+    // W7a Task 4 (RB7-R8): the ten team-sport americano/mexicano cells left the catalogue, so the regenerated pairwise cover seated 7 cricket
+    // `test` cases on a row W5 T25's baseline did not have them on. W7a's truth run (CI 47594197488, truth-runs/w7a-app-a) re-baselined: it holds
+    // all 7 (ladder#056, group_group_ko#060, knockout_third_place#064, group_only#073, league#091, league_ko#092, league#098), each `works`, so the
+    // set is EMPTY and must stay empty - a plan case the baseline lacks protects nothing. Two independent derivations must agree on that: the plan's
+    // ids absent from the baseline, and variants.json's cricket `test` cases (on an offered row) whose id is absent from the baseline.
+    const RESEATED_AWAITING_REBASELINE: string[] = [];
     const fromVariants = readVariantsFile().sports.find((x) => x.sport === "cricket")!.cases
       .filter((c) => c.preset === "test" && !isRefusedCell(`${c.row}|cricket`))
-      .map((c) => `${c.row}|cricket|test|LIFECYCLE|${c.id}`)
-      .filter((id) => !have.has(id));
-    expect([...fromVariants].sort(), "variants.json's test cases the baseline lacks").toEqual([...RESEATED_AWAITING_REBASELINE].sort());
-    expect([...reseated].sort(), "the plan's ids the baseline lacks").toEqual([...RESEATED_AWAITING_REBASELINE].sort());
-    expect(reseated.length).toBe(7);
-    expect(reseated.every((id) => /^[a-z_]+\|cricket\|test\|LIFECYCLE\|/.test(id))).toBe(true);
+      .map((c) => `${c.row}|cricket|test|LIFECYCLE|${c.id}`);
+    expect(fromVariants.length, "anti-vacuity: variants.json holds cricket test cases on offered rows").toBeGreaterThan(0);
+    expect(fromVariants.filter((id) => !have.has(id)).sort(), "variants.json's test cases the baseline lacks").toEqual(RESEATED_AWAITING_REBASELINE);
+    expect(reseated.length, "the plan's ids the baseline lacks").toBe(0);
+    expect(ids(planPrSample("all", offlineBuilderDefault)).length, "anti-vacuity: the plan holds cases").toBeGreaterThan(0);
     let checked = 0;
     for (const rows of ["all", ...ROW_KEYS.map((r) => [r])] as const) {
       const missing = ids(planPrSample(rows, offlineBuilderDefault)).filter((id) => !have.has(id));
-      const mine = rows === "all" ? reseated : reseated.filter((id) => id.startsWith(`${rows[0]}|`));
-      expect(missing, formatRows(rows)).toEqual(mine);
+      expect(missing, formatRows(rows)).toEqual([]);
       checked++;
     }
     expect(checked).toBe(ROW_KEYS.length + 1);
@@ -402,7 +395,7 @@ describe("baselineL3Path (catalogue/baseline.json names the committed L3 baselin
 
   it("the real one names the committed baseline's L3 run (PR-B, Task 21; re-baselined to the W2e truth run's CI L3 by Task 35, then to the W3 truth run's by W3 Task 12, then to the W4 truth run's by W4 Task 17, then to the W5 app A truth run's by W5 Task 25), resolved against the repo root, and that file exists", () => {
     const p = baselineL3Path();
-    expect(p).toBe(resolve(REPO, "docs/superpowers/specs/2026-09-27-format-matrix-prompts/truth-runs/w5-app-a/ci/L3/results.json"));
+    expect(p).toBe(resolve(REPO, "docs/superpowers/specs/2026-09-27-format-matrix-prompts/truth-runs/w7a-app-a/ci/L3/results.json"));
     expect(readFileSync(p, "utf8").length).toBeGreaterThan(1000);
   });
 

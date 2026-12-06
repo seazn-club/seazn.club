@@ -37,8 +37,8 @@ const RULING_70 = [
   "swiss_knockout|carrom|club-29|R4",
   "swiss_knockout|generic|score|R4",
 ] as const;
-/** The committed baseline's run directory (L1, L2, L3): the W5 app A truth run's CI artifact (W5 Task 25; W4 App B Task 17 and W3 Task 12 before it). */
-const BASELINE_DIR = `${TRUTH_RUNS}/w5-app-a/ci`;
+/** The committed baseline's run directory (L1, L2, L3): the W7a app A truth run's CI artifact (W7a re-baseline, run 47594197488; W5 Task 25, W4 App B Task 17 and W3 Task 12 before it). */
+const BASELINE_DIR = `${TRUTH_RUNS}/w7a-app-a/ci`;
 /** The W1d record the ruling was made on: three dispatches, kept as history (the ruling's justification). */
 const W1D_DIR = `${TRUTH_RUNS}/w1d-baseline`;
 /** The W1d record's own third dispatch (run 37346206686, tag matrix-truth/w1d-baseline): the run the ruling's evidence reads from. */
@@ -117,9 +117,9 @@ describe("ruling 70 is retired (W3, SW-H1): the live baseline carries no block, 
 
 // --- the committed baseline -------------------------------------------------------------------------------------------
 
-describe("the committed baseline (W5 app A truth run, CI 44420793924; W4 run 42992170592 and W3 run 41818942253 before it) shows no SW-H1", () => {
+describe("the committed baseline (W7a app A truth run, CI 47594197488; W5 run 44420793924, W4 run 42992170592 and W3 run 41818942253 before it) shows no SW-H1", () => {
   it("the committed baseline holds none of the three cells red on \"paired nobody\"", () => {
-    expect(baseline.runId).toBe("ci-44420793924-1-l3");
+    expect(baseline.runId).toBe("ci-47594197488-1-l3");
     let checked = 0;
     for (const id of RULING_70) {
       const c = baseline.cases.find((x) => x.caseId === id);
@@ -132,7 +132,7 @@ describe("the committed baseline (W5 app A truth run, CI 44420793924; W4 run 429
     expect(stateOf("swiss_knockout|hockey|fih-outdoor|R4")).not.toBe("red");
     const said = baseline.cases.filter((c) => PAIRED_NOBODY.test(c.reason ?? ""));
     expect(said.map((c) => c.caseId)).toEqual([]);
-    expect(baseline.cases.length, "the sweep read the whole layer").toBe(806);
+    expect(baseline.cases.length, "the sweep read the whole layer").toBe(764);
   });
 
   it("the committed triage keys no L3 red to SW-H1, while the SW-H1 rules stay and still key an empty success should one come back", () => {
@@ -148,7 +148,8 @@ describe("the committed baseline (W5 app A truth run, CI 44420793924; W4 run 429
     const swH1 = cat.rules.rules.filter((x) => x.gap === "SW-H1");
     expect(swH1.map((x) => x.id).sort(), "the SW-H1 rules are kept").toEqual(["swiss-round-paired-nobody-swiss-knockout", "swiss-round-paired-nobody-swiss-playoff"]);
     const result = triage([{ layer: "L3", runId: r.runId, plan: r.plan, cases: r.cases }], cat.rules, cat.routing, ledger, cat.newGaps);
-    expect(result.rows.length, "the layer's reds were triaged").toBeGreaterThan(0);
+    // The W7a run's L3 holds no red at all (753 works, 11 refused), so nothing is triaged; the count is the run's own, and the injected SW-H1 red below keeps the test from being vacuous.
+    expect(result.rows.length, "every red of the layer was triaged").toBe(r.cases.filter((c) => c.state === "red").length);
     expect(result.rows.filter((x) => x.gap === "SW-H1").map((x) => x.caseId)).toEqual([]);
     // The rules still classify the shape they were written for: the REAL SW-H1 red of the previous baseline (W2e CI, carrom R4),
     // put back in place of this run's case, keys to SW-H1 at W3.

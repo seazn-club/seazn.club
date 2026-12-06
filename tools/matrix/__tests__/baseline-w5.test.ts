@@ -22,8 +22,9 @@ const NOW = new Map(W5.cases.map((c) => [c.caseId, c]));
 const HELD = new Set(["works", "refused"]);
 
 describe("W5 T25: the committed L3 baseline is the W5 app A truth run", () => {
-  it("baseline.json names truth-runs/w5-app-a/ci/L3, and the run it holds is the W5 run, not W4's", () => {
-    expect(baselineL3Path()).toBe(resolve(REPO, TRUTH_RUNS, "w5-app-a", "ci", "L3", "results.json"));
+  it("the W5 run is read by its own directory (history; baseline.json now names the W7a re-baseline), and it is the W5 run, not W4's", () => {
+    // W7a re-baselined the committed L3 on run 47594197488 (truth-runs/w7a-app-a); this file keeps counting the W5 run against W4 by directory.
+    expect(baselineL3Path()).toBe(resolve(REPO, TRUTH_RUNS, "w7a-app-a", "ci", "L3", "results.json"));
     expect(W5.runId).toBe("ci-44420793924-1-l3");
     expect(W5.cases.length, "anti-vacuity: the baseline holds cases").toBeGreaterThan(800);
   });

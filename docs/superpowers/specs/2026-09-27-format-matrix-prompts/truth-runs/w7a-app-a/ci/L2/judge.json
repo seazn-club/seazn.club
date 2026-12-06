@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "mode": "faults",
+  "exit": 0,
+  "layer": "L2",
+  "runs": [
+    "ci-47594197488-1-l2"
+  ],
+  "plannedNotRun": "allow",
+  "compared": 1514,
+  "skipped": 0,
+  "skippedIds": [],
+  "unexpectedSkips": [],
+  "faults": [],
+  "differing": [],
+  "missing": [],
+  "regressed": [],
+  "absent": []
+}
