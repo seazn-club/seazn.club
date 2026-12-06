@@ -14,6 +14,7 @@
 // boards of a game-closing row are baseline (they never air and are not under test); a row reads the assignments of ITS break by id.
 //
 // `ran` pins the rows EXACTLY (anti-vacuity: zero checked is a failure).
+import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/cache", () => ({
@@ -51,6 +52,11 @@ const sessions: string[] = [];
 beforeAll(() => {
   vi.stubEnv("REALTIME_PUBLISH", "off");
   vi.stubEnv("AUTH_SECRET", "undo-proof-of-play-carrom-test-secret");
+  // The file OWNS its stream-code key. `ensureStreamCode` seals the code's tok with RELAY_KEK (503 KEK_MISSING without a valid one);
+  // a developer's `.env.local` supplies it, CI smoke does not (PR #1367: 11 red). A bare `unset` locally does NOT reproduce CI,
+  // because vitest.config reloads `.env.local` for any key not already in the environment: export `RELAY_KEK=` (empty) instead.
+  // `afterAll`'s `vi.unstubAllEnvs()` restores the caller's value.
+  vi.stubEnv("RELAY_KEK", randomBytes(32).toString("hex"));
 });
 beforeEach(() => {
   // Redis at the limiter's seam: every bucket counts, none is spent past its limit (the phone's report is rate-limited).
