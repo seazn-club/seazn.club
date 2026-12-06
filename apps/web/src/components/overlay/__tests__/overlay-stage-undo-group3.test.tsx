@@ -4,9 +4,10 @@
 // `stageRead` / `nextBaselines` / `stageIncoming` → `useMomentQueue` → the core's `data-onair`. Every row runs on BOTH page paths,
 // `host=phone` FIRST (R53), counted rows x 2.
 //
-// SCOPE (review-2 I3). Until H6-H8, chess, carrom and generic map to the LEGACY BUG, which stages its `draws` and no outcome moment
-// (`outcomeMoments: []`). So each row first asserts its premise - the sport's mapped design DRAWS a moment slab - and a row that needs a
-// group 3 design (the outcome and DRAW slabs, chess's P18, the carrom toss, the real-path share-abandon mutant) is H8u's.
+// SCOPE. Sections 1-3 (H5u) are DESIGN-FREE: each row first asserts its premise - the sport's mapped design DRAWS a moment slab. The
+// rows that need a group 3 design are section 4 (H8u, after the switches H6 carrom, H7 generic, H8 chess): the outcome slabs (MATCH WON /
+// DRAW) of carrom and generic, a deciding event's Correct (R55, R56, R58), chess's ONE end slab (P18), the real-path share-abandon
+// and forfeit rows (P20) and the carrom toss. Each opens by asserting its sport's mapped design lists the producer it exercises.
 //
 // A Correct is the atomic pair the console writes (R55): the void of the replaced event, then its replacement carrying
 // `replaces_event_id` (`rig.voidOf` + `rig.add(..., { replaces })`), served in ONE read. Each Correct row first asserts the pad OFFERS
@@ -34,12 +35,15 @@ import { resolvePad } from "@/components/v2/scorepad/v3/registry";
 import { foldClient } from "@/components/v2/scorepad/module-client";
 import type { PadHostView } from "@/components/v2/scorepad/v3/types";
 import { designFor } from "../designs";
+import { TOSS_ABSENT, tossPositionOf, tossSourceOf } from "@/lib/overlay-toss";
+import { wireOf } from "@/server/overlay/__tests__/_wire";
+import { STALE_AFTER_MS } from "../live/overlay-health";
 import { momentIdOf } from "../moment-queue";
 import { OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
-import { frameOf } from "./_design-tree";
+import { designMarkupOf, frameOf, sceneIs } from "./_design-tree";
 import { fellBackSnapshot } from "./_reads";
 import { FOLD_MS, HOSTS, QUIET_MS, TOLERANCE_MS, SIDE_SHORTS, canon, idsAt, momentsAt, mountPage, neverAnswering, route, type Host, type LiveBag, type Page } from "./undo-path";
-import { COINS_MAX, rows3 } from "./undo-rows-group3";
+import { COINS_MAX, ONE_BOARD_GAMES, rows3 } from "./undo-rows-group3";
 
 const live = vi.hoisted(() => ({ snapshot: null as unknown as OverlayLiveData | null }));
 vi.mock("@/components/public-site/live-score-data", async () => {
@@ -1492,6 +1496,718 @@ describe.each(HOSTS)("a Correct of a ledger-keyed slab H5u (R55, R56, R58) — h
   }
 });
 
+
+// ── 4. H8u (R40, P18, P20, R55, R56, R58): the outcome slabs, chess's ONE end slab and the carrom toss, on the group 3 designs ─────
+// The switches are on the branch (H6 carrom, H7 generic, H8 chess), so these rows are no longer the legacy bug's vacuum: each opens by
+// asserting its sport's mapped design lists the producer it exercises (`outcomeMoments`) and DRAWS the graphic - counted.
+const OUTCOME_HOLDS = (page: Page): string[] => page.heldIds().filter((id) => id.includes(":matchWon") || id.includes(":matchDrawn"));
+interface OutcomeCase {
+  id: string;
+  sport: "carrom" | "generic";
+  kind: "win" | "draw";
+  /** The ledger the page mounts over: one event short of the decision. */
+  make: () => LedgerRig;
+  /** The deciding event (a SPORT's own: a board, a result card). */
+  decide: (rig: LedgerRig) => FoldEnvelope;
+  /** The QUEUED timing's setup: the ledger BEFORE the lead moment, and the lead event (a rule slab raised after the mount, so it is on air when the deciding event
+   *  arrives and the outcome slab queues behind it). Absent for generic: a result card raises no rule slab, so nothing can be on air ahead of the outcome. */
+  early?: () => LedgerRig;
+  lead?: (rig: LedgerRig) => FoldEnvelope;
+}
+/** A carrom house rule under which level boards DRAW the match, and an organiser's abandon SHARES the points (a draw): each cfg valid under its schema. */
+const CARROM_DRAWS = { tieBoard: "draw", maxBoards: 2, bestOf: 1, abandonPolicy: "share" } as const;
+const genericRig = (): LedgerRig => {
+  const rig = newLedger("generic", { cfg: { resultMode: "score", allowDraws: true, abandonPolicy: "share" } });
+  rig.add("core.start", {});
+  return rig;
+};
+const OUTCOMES: readonly OutcomeCase[] = [
+  { id: "carrom win", sport: "carrom", kind: "win", make: () => { const rig = carromRig(ONE_BOARD_GAMES); bankBoard(rig, HOME, COINS_MAX); return rig; }, decide: (rig) => bankBoard(rig, HOME, COINS_MAX), early: () => carromRig(ONE_BOARD_GAMES), lead: (rig) => bankBoard(rig, HOME, COINS_MAX) },
+  { id: "carrom draw", sport: "carrom", kind: "draw", make: () => { const rig = carromRig(CARROM_DRAWS); bankBoard(rig, HOME, 4); return rig; }, decide: (rig) => bankBoard(rig, AWAY, 4), early: () => carromRig(CARROM_DRAWS), lead: (rig) => bankBoard(rig, HOME, 4) },
+  { id: "generic win", sport: "generic", kind: "win", make: genericRig, decide: (rig) => rig.add("generic.result", { p1Score: 3, p2Score: 1 }) },
+  { id: "generic draw", sport: "generic", kind: "draw", make: genericRig, decide: (rig) => rig.add("generic.result", { p1Score: 2, p2Score: 2 }) },
+];
+/** The outcome moment's id, built from the ENGINE's own outcome and the loader's own `decidedSeq` (never a seq typed here). */
+function outcomeId(wire: OverlayLiveData, rig: LedgerRig, kind: "win" | "draw"): string {
+  const out = rig.fold().outcome as { kind: string; winner?: string } | null;
+  expect(out?.kind, "premise: the engine decides the match").toBe(kind === "draw" ? "draw" : "win");
+  expect(wire.decidedSeq, "premise: the loader read the deciding seq").toBeGreaterThan(0);
+  return kind === "draw" ? `${wire.decidedSeq}:matchDrawn` : `${wire.decidedSeq}:matchWon:${out!.winner}`;
+}
+const GRAPHIC = { win: "matchWon", draw: "matchDrawn" } as const;
+/** The premise of every H8u row: the sport's mapped design lists the producer and draws the moment slab. */
+function listsOutcome(c: OutcomeCase): void {
+  const d = designFor(c.sport);
+  expect(d.outcomeMoments, `${c.id}: the mapped design lists the producer`).toContain(GRAPHIC[c.kind]);
+  expect(d.draws, `${c.id}: and draws a moment slab`).toContain("moment");
+  PREMISES.set(`${c.sport}|outcome`, (PREMISES.get(`${c.sport}|outcome`) ?? 0) + 1);
+}
+
+/** The queued timing's setup: mount over the EARLY ledger, raise the lead moment after the mount and wait for its slab to hold. Null when the case has no lead (generic). */
+async function mountQueued(
+  c: { early?: () => LedgerRig; lead?: (rig: LedgerRig) => FoldEnvelope },
+  host: Host,
+): Promise<{ rig: LedgerRig; page: Page; lead: FoldEnvelope; leadId: string } | null> {
+  if (c.early === undefined || c.lead === undefined) return null;
+  const rig = c.early();
+  const page = await mount(rig, host);
+  const lead = c.lead(rig);
+  await page.read(route(rig));
+  await page.until("the lead slab is on hold", () => page.onAir() !== null && page.onAir()!.phase === "hold");
+  const leadId = page.onAir()!.id;
+  expect(OUTCOME_HOLDS(page), "premise: what is on air is a rule slab, not an outcome slab").toEqual([]);
+  expect(page.holds(leadId), "premise: the lead slab is on hold").toBe(1);
+  return { rig, page, lead, leadId };
+}
+
+describe.each(HOSTS)("H8u outcome slabs (MATCH WON / DRAW) of carrom and generic through the real chain — host=%s", (host) => {
+  describe.each(OUTCOMES)("$id", (c) => {
+    const row = `H8u | ${c.id}`;
+    const known = async (rig: LedgerRig) => {
+      const sub = c.decide(rig);
+      const wire = route(rig);
+      return { sub, wire, id: outcomeId(wire, rig, c.kind) };
+    };
+
+    it("O1: undone ON AIR → pulled within a fold and kept in `seen` (a re-served decided answer never re-holds); re-decided → once, under the NEW decidedSeq", async () => {
+      listsOutcome(c);
+      const rig = c.make();
+      const page = await mount(rig, host);
+      const { sub, wire, id } = await known(rig);
+      await page.read(wire);
+      await page.until("the outcome slab is on hold", () => onHold(page, id));
+      expect(designMarkupOf(page.tree()), "the design draws its graphic").toContain(`data-kind="${GRAPHIC[c.kind]}"`);
+      rig.voidOf(sub);
+      const voided = route(rig);
+      expect(voided.decidedSeq ?? null, "premise: the read no longer carries a decision").toBeNull();
+      await page.read(voided);
+      await page.watch(FOLD_MS + TOLERANCE_MS);
+      expect(page.onAir()?.id, "pulled within a fold").not.toBe(id);
+      await page.idle();
+      expect(OUTCOME_HOLDS(page), "it held once").toEqual([id]);
+      await page.read(wire);
+      await page.watch(QUIET_MS);
+      expect(OUTCOME_HOLDS(page), "a ledger id is never forgotten: the re-served decided answer does not re-air it").toEqual([id]);
+      const sub2 = c.decide(rig);
+      const wire2 = route(rig);
+      const id2 = outcomeId(wire2, rig, c.kind);
+      expect(sub2.seq, "a redo is a NEW seq").toBeGreaterThan(sub.seq);
+      expect(id2, "and a new id").not.toBe(id);
+      await page.read(wire2);
+      await page.idle();
+      await page.read(wire2);
+      await page.watch(QUIET_MS);
+      expect(OUTCOME_HOLDS(page), "the re-decided match airs once, and still once when the window is re-sent").toEqual([id, id2]);
+      drove(host, row, "O1 on air + seen + redo");
+    });
+
+    it("O2: undone while QUEUED behind an earlier slab (carrom) → dropped, the slab ahead still finishes; undone AFTER it rode out → never replayed", async () => {
+      listsOutcome(c);
+      const q = await mountQueued(c, host);
+      if (q === null) {
+        // generic: a result card raises no rule slab, so there is nothing to queue behind - named in OWED3 as unreachable, and asserted here so a producer that
+        // DOES air ahead of it turns this into a row.
+        const probe = c.make();
+        const sub = c.decide(probe);
+        expect(momentsAt(c.sport, route(probe), sub.seq), `${c.id}: premise: the deciding event raises no rule slab of its own`).toEqual([]);
+        expect(c.sport, "only generic has no lead").toBe("generic");
+      } else {
+        const { rig, page, leadId } = q;
+        const sub = c.decide(rig);
+        const wire = route(rig);
+        const id = outcomeId(wire, rig, c.kind);
+        await page.read(wire);
+        expect(page.holds(id), "premise: the outcome slab waits behind the lead slab").toBe(0);
+        expect(page.onAir()?.id, "premise: the lead slab is still on air").not.toBe(id);
+        rig.voidOf(sub);
+        await page.read(route(rig));
+        await page.idle();
+        expect(OUTCOME_HOLDS(page), "undone while queued: dropped, it never airs").toEqual([]);
+        expect(page.holds(leadId), "and the slab ahead of it held once and finished").toBe(1);
+        pages.pop()!.unmount();
+      }
+      const rig = c.make();
+      const page = await mount(rig, host);
+      const sub = c.decide(rig);
+      const wire = route(rig);
+      const id = outcomeId(wire, rig, c.kind);
+      await page.read(wire);
+      await page.idle();
+      expect(OUTCOME_HOLDS(page), "premise: it aired once").toEqual([id]);
+      rig.voidOf(sub);
+      await page.read(route(rig));
+      await page.watch(QUIET_MS);
+      expect(OUTCOME_HOLDS(page), "undone after it finished: a finished outcome slab stays finished").toEqual([id]);
+      drove(host, row, "O2 queued + after");
+    });
+
+    it("O3: a `core.*` append AFTER the decision (a note) → the same id, no second hold (C1), on air and finished", async () => {
+      listsOutcome(c);
+      for (const timing of ["on air", "finished"] as const) {
+        const rig = c.make();
+        const page = await mount(rig, host);
+        const { wire, id } = await known(rig);
+        await page.read(wire);
+        if (timing === "on air") await page.until("the outcome slab is on hold", () => onHold(page, id));
+        else await page.idle();
+        rig.add("core.note", { text: "after the whistle" });
+        const noted = route(rig);
+        expect(outcomeId(noted, rig, c.kind), `${timing}: the same decision, the same id`).toBe(id);
+        await page.read(noted);
+        await page.watch(timing === "on air" ? 2 * 100 : QUIET_MS);
+        if (timing === "on air") expect(onHold(page, id), "still holding: no out then in").toBe(true);
+        await page.idle();
+        expect(OUTCOME_HOLDS(page), `${timing}: held once, never again`).toEqual([id]);
+        pages.pop()!.unmount();
+      }
+      drove(host, row, "O3 core append");
+    });
+
+    it("O4: the fallbacks (m1) — a WINDOW fallback while it is on air keeps its hold (rule 3); a fallback between taking the decision back and re-deciding re-holds nothing, and the new decision airs once", async () => {
+      listsOutcome(c);
+      const rig = c.make();
+      const page = await mount(rig, host);
+      const { sub, wire, id } = await known(rig);
+      await page.read(wire);
+      await page.until("the outcome slab is on hold", () => onHold(page, id));
+      const fell: OverlayLiveData = { ...fellBackSnapshot(wire, ["window"]), decidedSeq: null };
+      expect(fell.fellBack, "the answer names the window").toEqual(["window"]);
+      await page.read(fell);
+      await page.watch(500);
+      expect(onHold(page, id), "a window fallback proves nothing: it keeps its hold").toBe(true);
+      await page.read(wire);
+      await page.idle();
+      expect(OUTCOME_HOLDS(page), "and recovery does not hold it again").toEqual([id]);
+      rig.voidOf(sub);
+      const voided = route(rig);
+      await page.read({ ...fellBackSnapshot(voided, ["window"]), decidedSeq: null });
+      await page.watch(QUIET_MS);
+      expect(OUTCOME_HOLDS(page), "a fallback between the take back and the re-decision re-holds nothing").toEqual([id]);
+      c.decide(rig);
+      const wire2 = route(rig);
+      const id2 = outcomeId(wire2, rig, c.kind);
+      await page.read(wire2);
+      await page.idle();
+      expect(OUTCOME_HOLDS(page), "the re-decision (a new decidedSeq) airs once").toEqual([id, id2]);
+      drove(host, row, "O4 fallbacks");
+    });
+  });
+
+  // The two outcomes a sport's own decision does NOT air: a forfeit (an award) and an organiser's shared abandon (P20), each with its pair.
+  describe.each(OUTCOMES)("$id", (c) => {
+    const row = `H8u | ${c.id}`;
+    if (c.kind === "win") {
+      it("O5: a `core.forfeit` mid-match → no outcome slab (an award, never MATCH WON); the same ledger decided by play → MATCH WON once (the pair)", async () => {
+        listsOutcome(c);
+        const forfeited = c.make();
+        const page = await mount(forfeited, host);
+        forfeited.add("core.forfeit", { by: AWAY, reason: "disqualified" });
+        const wire = route(forfeited);
+        expect(wire.decidedType, "premise: the deciding event is the forfeit").toBe("core.forfeit");
+        expect((forfeited.fold().outcome as { kind: string } | null)?.kind, "premise: the engine reads an award, not a win").toBe("award");
+        await page.read(wire);
+        await page.watch(QUIET_MS);
+        expect(OUTCOME_HOLDS(page), "no outcome slab for a forfeit").toEqual([]);
+        pages.pop()!.unmount();
+        const played = c.make();
+        const page2 = await mount(played, host);
+        c.decide(played);
+        const w2 = route(played);
+        await page2.read(w2);
+        await page2.idle();
+        expect(OUTCOME_HOLDS(page2), "the pair: decided by play, MATCH WON airs once").toEqual([outcomeId(w2, played, "win")]);
+        drove(host, row, "O5 forfeit + pair");
+      });
+      it("O5b: a STORED shape that reads a win beside a `core.forfeit` airs nothing (C9: the type refusal guards alone, the engine's `award` kind being the other guard); the same wire with the sport's own deciding type airs MATCH WON", async () => {
+        listsOutcome(c);
+        const stored = async (decidedType: string): Promise<string[]> => {
+          const rig = c.make();
+          const page = await mount(rig, host);
+          c.decide(rig);
+          const wire = route(rig);
+          expect(wire.outcome?.kind, "premise: the wire reads a win").toBe("win");
+          await page.read({ ...wire, decidedType });
+          await page.watch(QUIET_MS);
+          await page.idle();
+          const held = OUTCOME_HOLDS(page);
+          pages.pop()!.unmount();
+          return held;
+        };
+        expect(await stored("core.forfeit"), "a win beside a forfeit: nothing").toEqual([]);
+        expect((await stored(c.sport === "carrom" ? "carrom.board.summary" : "generic.result")).length, "the pair: the sport's own deciding type airs it").toBe(1);
+        drove(host, row, "O5b stored forfeit shape");
+      });
+    } else {
+      it("O5: an organiser's SHARED abandon (the engine reads a draw) → DRAW never holds (P20); the same ledger drawn by play → DRAW once (the pair)", async () => {
+        listsOutcome(c);
+        const abandoned = c.make();
+        const page = await mount(abandoned, host);
+        abandoned.add("core.abandon", { reason: "rain" });
+        const wire = route(abandoned);
+        expect(wire.decidedType, "premise: the deciding event is the abandon").toBe("core.abandon");
+        expect((abandoned.fold().outcome as { kind: string } | null)?.kind, "premise: the engine shares the points as a draw").toBe("draw");
+        await page.read(wire);
+        await page.watch(QUIET_MS);
+        expect(OUTCOME_HOLDS(page), "no DRAW for a shared abandon").toEqual([]);
+        pages.pop()!.unmount();
+        const played = c.make();
+        const page2 = await mount(played, host);
+        c.decide(played);
+        const w2 = route(played);
+        await page2.read(w2);
+        await page2.idle();
+        expect(OUTCOME_HOLDS(page2), "the pair: drawn by play, DRAW airs once").toEqual([outcomeId(w2, played, "draw")]);
+        drove(host, row, "O5 share abandon + pair");
+      });
+    }
+  });
+});
+
+
+// ── 4b. H8u: a Correct of the DECIDING event (R55, R56, R58) ───────────────────────────────────────────────────────────────────
+// A Correct is the atomic pair the console writes (`correct`), served in ONE read. The same-winner Correct keeps the decision's id (R56: the
+// root's seq), so a finished slab never re-enters `hold`, an on-air one keeps its full hold and a queued one airs once. A Correct that CHANGES
+// THE KIND (a win into a draw, or the reverse) is two different ids on the one root: SHIPPED (`overlay-match-drawn.ts` header), the old card is
+// pulled and the corrected verdict airs, as the owner's 2026-12-02 winner-flip ruling does; EXTENDING that ruling to DRAW is the orchestrator's
+// recommendation and pending the owner's word (the plan's R58 text, "finished: nothing airs", says the opposite) - so these rows pin only what
+// holds under either reading (never both verdicts, the stale one never airs after its Correct, the corrected one airs at most once) and RECORD the
+// shipped sequence in `KIND_SEQUENCES`.
+const KIND_SEQUENCES = new Map<string, string>();
+interface KindChange {
+  id: string;
+  sport: "carrom" | "generic";
+  from: "win" | "draw";
+  make: () => LedgerRig;
+  decide: (rig: LedgerRig) => FoldEnvelope;
+  replace: Record<string, unknown>;
+  early?: () => LedgerRig;
+  lead?: (rig: LedgerRig) => FoldEnvelope;
+}
+const KIND_CHANGES: readonly KindChange[] = [
+  { id: "generic win → draw", sport: "generic", from: "win", make: genericRig, decide: (rig) => rig.add("generic.result", { p1Score: 3, p2Score: 1 }), replace: { p1Score: 2, p2Score: 2 } },
+  { id: "generic draw → win", sport: "generic", from: "draw", make: genericRig, decide: (rig) => rig.add("generic.result", { p1Score: 2, p2Score: 2 }), replace: { p1Score: 3, p2Score: 1 } },
+  // carrom: the level boards DRAW the match under `tieBoard: "draw"`; the deciding board's coins decide whether the last board levels it
+  { id: "carrom win → draw", sport: "carrom", from: "win", make: () => { const rig = carromRig(CARROM_DRAWS); bankBoard(rig, HOME, 4); return rig; }, decide: (rig) => bankBoard(rig, AWAY, 5), replace: { winner: AWAY, opponentCoinsLeft: 4, queenTo: null }, early: () => carromRig(CARROM_DRAWS), lead: (rig) => bankBoard(rig, HOME, 4) },
+  { id: "carrom draw → win", sport: "carrom", from: "draw", make: () => { const rig = carromRig(CARROM_DRAWS); bankBoard(rig, HOME, 4); return rig; }, decide: (rig) => bankBoard(rig, AWAY, 4), replace: { winner: AWAY, opponentCoinsLeft: 5, queenTo: null }, early: () => carromRig(CARROM_DRAWS), lead: (rig) => bankBoard(rig, HOME, 4) },
+];
+const kindOf = (rig: LedgerRig): "win" | "draw" => ((rig.fold().outcome as { kind: string } | null)?.kind === "draw" ? "draw" : "win");
+
+describe.each(HOSTS)("H8u a Correct of the deciding event (R55, R56, R58) — host=%s", (host) => {
+  // R55 / R56: the SAME winner (or the same draw) re-recorded with a detail added keeps the moment. Carrom's deciding board through the pad's own
+  // offer (a breaker chip); generic's result card through the ledger, the pad's answer recorded (a complete result is no partial dock answer).
+  it("R: carrom's match-deciding board Corrected (the pad offers a breaker) → MATCH WON keeps its id: finished never re-enters hold, on air holds its full hold, queued once; the tally never doubles", async () => {
+    const c = OUTCOMES[0]!;
+    listsOutcome(c);
+    let ran = 0;
+    for (const timing of ["finished", "on air", "queued"] as const) {
+      let rig: LedgerRig;
+      let page: Page;
+      if (timing === "queued") {
+        const q = await mountQueued(c, host);
+        expect(q, "carrom has a lead slab").not.toBeNull();
+        ({ rig, page } = q!);
+      } else {
+        rig = c.make();
+        page = await mount(rig, host);
+      }
+      const sub = c.decide(rig);
+      const wireA = route(rig);
+      const id = outcomeId(wireA, rig, "win");
+      const offer = padOffer(rig, sub, "breaker");
+      if (offer === null) {
+        SKIPPED.set(`carrom | the deciding board Correct (${timing})`, "the carrom dock offers no breaker chip on the deciding board");
+        pages.pop()!.unmount();
+        continue;
+      }
+      await page.read(wireA);
+      if (timing === "finished") await page.idle();
+      else if (timing === "on air") await page.until("MATCH WON is on hold", () => onHold(page, id));
+      else expect(page.holds(id), "premise: it waits behind the lead slab").toBe(0);
+      const repl = correct(rig, sub, offer.payload);
+      const wireB = route(rig);
+      expect(wireB.decidedSeq, `${timing}: the decision stays the ROOT's seq (R56)`).toBe(sub.seq);
+      expect(outcomeId(wireB, rig, "win"), `${timing}: the same moment id`).toBe(id);
+      await page.read(wireB);
+      if (timing === "on air") {
+        await page.watch(2 * 100);
+        expect(onHold(page, id), "on air: never pulled, still holding (no out then in)").toBe(true);
+      }
+      await page.idle();
+      expect(OUTCOME_HOLDS(page), `${timing}: ONE MATCH WON under the same id`).toEqual([id]);
+      if (timing === "on air") expect(heldFor(page, id), "on air: its FULL hold").toBeGreaterThanOrEqual(OVERLAY_MOMENT_HOLD_MS - TOLERANCE_MS);
+      expect(page.holdsOfSeq(repl.seq), `${timing}: the replacement's own seq never airs`).toBe(0);
+      const twin = timing === "queued" ? c.early!() : c.make();
+      if (timing === "queued") c.lead!(twin);
+      twin.add(sub.type, offer.payload);
+      expect(canon(wireB), `${timing}: the served answer is the replacement-only twin's (R55: the match is never decided twice)`).toEqual(canon(route(twin)));
+      pages.pop()!.unmount();
+      ran++;
+    }
+    expect(ran, "every timing ran (the pad offers the breaker on the deciding board; a skip is named in SKIPPED and fails the pin)").toBe(3);
+    drove(host, "H8u | carrom win", "R carrom deciding board Correct");
+  });
+
+  it("R: generic's result card Corrected to the SAME winner (driven through the ledger: every field of the result is already set, so no dock chip adds one) → MATCH WON keeps its id on air and finished", async () => {
+    const c = OUTCOMES[2]!;
+    listsOutcome(c);
+    for (const timing of ["finished", "on air"] as const) {
+      const rig = c.make();
+      const page = await mount(rig, host);
+      const sub = c.decide(rig);
+      const wireA = route(rig);
+      const id = outcomeId(wireA, rig, "win");
+      await page.read(wireA);
+      if (timing === "finished") await page.idle();
+      else await page.until("MATCH WON is on hold", () => onHold(page, id));
+      const repl = correct(rig, sub, { p1Score: 4, p2Score: 1 });
+      const wireB = route(rig);
+      expect(wireB.decidedSeq, `${timing}: the decision stays the ROOT's seq (R56)`).toBe(sub.seq);
+      expect(outcomeId(wireB, rig, "win"), `${timing}: the same moment id`).toBe(id);
+      await page.read(wireB);
+      if (timing === "on air") {
+        await page.watch(2 * 100);
+        expect(onHold(page, id), "on air: never pulled").toBe(true);
+      }
+      await page.idle();
+      expect(OUTCOME_HOLDS(page), `${timing}: ONE MATCH WON`).toEqual([id]);
+      expect(page.holdsOfSeq(repl.seq), `${timing}: the replacement's own seq never airs`).toBe(0);
+      pages.pop()!.unmount();
+    }
+    drove(host, "H8u | generic win", "R generic result Correct");
+  });
+
+  describe.each(KIND_CHANGES)("R58 $id (the shipped sequence, recorded)", (k) => {
+    it("on air, finished and queued: the old verdict is not left on air after its Correct, each verdict holds at most once, the replacement's own seq never airs; the shipped sequence is recorded", async () => {
+      expect(designFor(k.sport).outcomeMoments, `${k.id}: the design lists both producers`).toEqual(expect.arrayContaining(["matchWon", "matchDrawn"]));
+      PREMISES.set(`${k.sport}|outcome`, (PREMISES.get(`${k.sport}|outcome`) ?? 0) + 1);
+      const to = k.from === "win" ? "draw" : "win";
+      for (const timing of ["on air", "finished", "queued"] as const) {
+        let rig: LedgerRig;
+        let page: Page;
+        if (timing === "queued") {
+          const q = await mountQueued(k, host);
+          if (q === null) {
+            KIND_SEQUENCES.set(`${host} | ${k.id} | queued`, "unreachable: a result card raises no rule slab, so nothing queues ahead of the outcome slab");
+            continue;
+          }
+          ({ rig, page } = q);
+        } else {
+          rig = k.make();
+          page = await mount(rig, host);
+        }
+        const sub = k.decide(rig);
+        const wireA = route(rig);
+        const oldId = outcomeId(wireA, rig, k.from);
+        await page.read(wireA);
+        if (timing === "on air") await page.until("the old verdict is on hold", () => onHold(page, oldId));
+        else if (timing === "finished") await page.idle();
+        else expect(page.holds(oldId), "premise: the old verdict waits behind the lead slab").toBe(0);
+        const repl = correct(rig, sub, { ...(sub.payload as Record<string, unknown>), ...k.replace });
+        const wireB = route(rig);
+        expect(kindOf(rig), `${timing}: premise: the engine now reads a ${to}`).toBe(to);
+        const newId = outcomeId(wireB, rig, to);
+        expect(wireB.decidedSeq, `${timing}: rooted at the original decision`).toBe(sub.seq);
+        expect(newId, `${timing}: a different id (the kind is part of it)`).not.toBe(oldId);
+        await page.read(wireB);
+        await page.watch(FOLD_MS + TOLERANCE_MS);
+        expect(page.onAir()?.id, `${timing}: the old verdict is not left on air after its Correct`).not.toBe(oldId);
+        await page.idle();
+        const held = OUTCOME_HOLDS(page);
+        expect(held.filter((id) => id === newId).length, `${timing}: the corrected verdict airs at most once`).toBeLessThanOrEqual(1);
+        expect(held.filter((id) => id === oldId).length, `${timing}: the old verdict aired at most once`).toBeLessThanOrEqual(1);
+        expect(page.holdsOfSeq(repl.seq), `${timing}: the replacement's own seq never airs`).toBe(0);
+        KIND_SEQUENCES.set(`${host} | ${k.id} | ${timing}`, held.join(" , ") || "(nothing)");
+        pages.pop()!.unmount();
+      }
+      drove(host, `H8u | ${k.id}`, "R58 kind change");
+    });
+  });
+});
+
+// ── 4c. H8u chess (P18): ONE end slab - the result's - and never MATCH WON; the tie-break decision and a forfeit air none ──────────
+const CHESS_ROWS = { checked: 0 };
+describe.each(HOSTS)("H8u chess P18 through the real chain — host=%s", (host) => {
+  const tiebreakRig = (): LedgerRig => {
+    const rig = newLedger("boardgame", { cfg: { variant: "rapid", tiebreak: true } });
+    rig.add("core.start", {});
+    return rig;
+  };
+  const ENDS = [
+    { name: "a win", decided: true, make: chessRig, play: (rig: LedgerRig) => rig.add("boardgame.result", { winner: HOME, method: DECISIVE_METHODS[0] }) },
+    { name: "a draw", decided: true, make: chessRig, play: (rig: LedgerRig) => rig.add("boardgame.result", { winner: null, method: DRAWN_METHODS[0] }) },
+    { name: "a draw sent to the tie-break", decided: false, make: tiebreakRig, play: (rig: LedgerRig) => rig.add("boardgame.result", { winner: null, method: DRAWN_METHODS[0] }) },
+  ] as const;
+
+  it("P18: across a win, a draw and a draw sent to the tie-break the page holds ONE slab - the result's - and MATCH WON / DRAW never enter hold (counted over the rows)", async () => {
+    expect(designFor("boardgame").outcomeMoments, "the chess design lists no outcome producer").toEqual([]);
+    for (const e of ENDS) {
+      drawsMoment("boardgame");
+      const rig = e.make();
+      const page = await mount(rig, host);
+      const sub = e.play(rig);
+      const wire = route(rig);
+      // Decided: the loader reads the deciding seq. A draw sent to the tie-break is NOT decided yet (the engine's outcome is still pending).
+      if (e.decided) expect(wire.decidedSeq, `${e.name}: the loader read the decision`).toBe(sub.seq);
+      else expect(wire.decidedSeq ?? null, `${e.name}: nothing is decided yet - the tie-break decides it`).toBeNull();
+      await page.read(wire);
+      await page.idle();
+      expect(OUTCOME_HOLDS(page), `${e.name}: MATCH WON / DRAW never enter hold`).toEqual([]);
+      expect(page.heldIds(), `${e.name}: the one end slab is the result's`).toEqual(idsAt("boardgame", wire, sub.seq));
+      expect(page.heldIds().length, `${e.name}: and there is exactly one`).toBe(1);
+      CHESS_ROWS.checked++;
+      pages.pop()!.unmount();
+    }
+    drove(host, "H8u | chess", "P18 one end slab");
+  });
+
+  it("P18: a draw sent to the tie-break and DECIDED there airs no second slab; taking the tie-break back re-airs nothing; re-recording it airs nothing", async () => {
+    drawsMoment("boardgame");
+    const rig = tiebreakRig();
+    const page = await mount(rig, host);
+    const draw = rig.add("boardgame.result", { winner: null, method: DRAWN_METHODS[0] });
+    await page.read(route(rig));
+    await page.idle();
+    const held = page.heldIds();
+    expect(held, "premise: the draw's own slab aired").toEqual(idsAt("boardgame", route(rig), draw.seq));
+    const tb = rig.add("boardgame.tiebreak", { rung: "rapid", winner: HOME });
+    await page.read(route(rig));
+    await page.watch(QUIET_MS);
+    expect(page.heldIds(), "the tie-break's decision airs no slab").toEqual(held);
+    rig.voidOf(tb);
+    await page.read(route(rig));
+    await page.watch(QUIET_MS);
+    expect(page.heldIds(), "taking the tie-break back re-airs nothing").toEqual(held);
+    rig.add("boardgame.tiebreak", { rung: "rapid", winner: AWAY });
+    await page.read(route(rig));
+    await page.watch(QUIET_MS);
+    expect(page.heldIds(), "re-recording it airs nothing").toEqual(held);
+    expect(OUTCOME_HOLDS(page)).toEqual([]);
+    CHESS_ROWS.checked++;
+    drove(host, "H8u | chess", "P18 tie-break");
+  });
+
+  it("P18: a `core.forfeit` is an award - no chess slab - and the same ledger decided by play airs the result slab once (the pair)", async () => {
+    drawsMoment("boardgame");
+    const forfeited = chessRig();
+    const page = await mount(forfeited, host);
+    forfeited.add("core.forfeit", { by: AWAY, reason: "disqualified" });
+    const wire = route(forfeited);
+    expect(wire.decidedType, "premise: the deciding event is the forfeit").toBe("core.forfeit");
+    await page.read(wire);
+    await page.watch(QUIET_MS);
+    expect(page.heldIds(), "no chess slab for an award").toEqual([]);
+    pages.pop()!.unmount();
+    const played = chessRig();
+    const page2 = await mount(played, host);
+    const sub = played.add("boardgame.result", { winner: HOME, method: DECISIVE_METHODS[0] });
+    const w2 = route(played);
+    await page2.read(w2);
+    await page2.idle();
+    expect(page2.heldIds(), "the pair: decided by play, the result slab airs once").toEqual(idsAt("boardgame", w2, sub.seq));
+    CHESS_ROWS.checked++;
+    drove(host, "H8u | chess", "P18 forfeit + pair");
+  });
+});
+
+// ── 4d. H8u the carrom toss (I1, P24; cricket rule 8, generic since G1): the OTHER position id, `0:toss`, source = the FOLD ──────────
+// Carrom's toss must PRECEDE core.start (the engine refuses it after), so the toss rows run over an UN-STARTED ledger: one pre-match note makes the
+// page's first read a folded, known one; the toss is recorded, taken back and re-recorded before the start, and `core.start` + a board come last.
+const carromUntossed = (): LedgerRig => {
+  const rig = newLedger("carrom");
+  rig.add("core.note", { text: "pre-match" });
+  return rig;
+};
+const startAndBank = (rig: LedgerRig, coins: number): FoldEnvelope => {
+  rig.add("core.start", {});
+  return bankBoard(rig, HOME, coins);
+};
+const CARROM_TOSS_ID = "0:toss";
+describe.each(HOSTS)("H8u the carrom toss through the real chain — host=%s", (host) => {
+  const hold = (page: Page) => page.until("the toss is on hold", () => onHold(page, CARROM_TOSS_ID));
+  const first = (rig: LedgerRig) => rig.add("carrom.toss", { firstBreak: AWAY });
+  const premise = () => {
+    const d = designFor("carrom");
+    expect(d.draws, "carrom's mapped design draws the toss").toContain("toss");
+    expect(tossPositionOf("carrom", { sport: "carrom", toss: { firstBreakSide: 1 } }), "carrom declares a toss: position 0 while it stands").toBe(0);
+    expect(tossSourceOf("carrom"), "its source is the FOLD").toBe("fold");
+    PREMISES.set("carrom|toss", (PREMISES.get("carrom|toss") ?? 0) + 1);
+  };
+
+  it("K1: a toss before the first board airs once (the card is drawn); taken back ON AIR → pulled and forgotten; a re-record airs once more", async () => {
+    premise();
+    const rig = carromUntossed();
+    const page = await mount(rig, host);
+    const toss = first(rig);
+    const w = route(rig);
+    expect(w.carromToss, "the wire carries the toss: the side that breaks first").toEqual({ firstBreakSide: 1 });
+    expect(w.scoringStarted, "play has not begun").toBe(false);
+    await page.read(w);
+    await hold(page);
+    expect(designMarkupOf(page.tree()), "the design draws the toss card").toContain('data-testid="ovl-toss-card"');
+    rig.voidOf(toss);
+    const voided = route(rig);
+    expect(voided.carromToss ?? null, "a voided toss leaves the wire").toBeNull();
+    await page.read(voided);
+    await page.watch(FOLD_MS + TOLERANCE_MS);
+    expect(page.onAir()?.id, "pulled within a fold").not.toBe(CARROM_TOSS_ID);
+    await page.idle();
+    expect(page.holds(CARROM_TOSS_ID), "it held once, then went").toBe(1);
+    rig.add("carrom.toss", { firstBreak: HOME });
+    await page.read(route(rig));
+    await page.idle();
+    expect(page.holds(CARROM_TOSS_ID), "forgotten on the known fold, so the re-record airs once more").toBe(2);
+    drove(host, "H8u | carrom toss", "K1 on air + redo");
+  });
+
+  it("K2: the positive pair — no take back: the card holds its hold and goes; and QUEUED is unreachable (nothing airs ahead of a pre-match toss: named)", async () => {
+    premise();
+    const rig = carromUntossed();
+    const page = await mount(rig, host);
+    first(rig);
+    const w = route(rig);
+    expect(w.recent!.filter((e) => !e.type.startsWith("core.") && e.type !== "carrom.toss"), "premise: no sport event stands in the window").toEqual([]);
+    expect(momentsAt("carrom", w, 0), "no rule raises a moment for a toss").toEqual([]);
+    await page.read(w);
+    await hold(page);
+    await page.idle();
+    expect(page.holds(CARROM_TOSS_ID), "it held once").toBe(1);
+    drove(host, "H8u | carrom toss", "K2 positive pair + queued unreachable");
+  });
+
+  it("K3: the first board → the toss leaves (pulled while up) and is never re-aired; that board TAKEN BACK → still not re-aired (the toss event survives, its position stays 0); a mount after play airs nothing", async () => {
+    premise();
+    const rig = carromUntossed();
+    const page = await mount(rig, host);
+    first(rig);
+    await page.read(route(rig));
+    await hold(page);
+    const board = startAndBank(rig, 3);
+    const w = route(rig);
+    expect(w.scoringStarted, "play has begun").toBe(true);
+    await page.read(w);
+    await page.watch(FOLD_MS + TOLERANCE_MS);
+    expect(page.onAir()?.id, "the first board pulls the toss").not.toBe(CARROM_TOSS_ID);
+    await page.watch(QUIET_MS);
+    expect(page.holds(CARROM_TOSS_ID), "held once").toBe(1);
+    rig.voidOf(board);
+    const back = route(rig);
+    expect(back.carromToss, "premise: the toss event survives the board's take back").toEqual({ firstBreakSide: 1 });
+    expect(back.scoringStarted, "premise: play has not begun again").toBe(false);
+    await page.read(back);
+    await page.watch(QUIET_MS);
+    expect(page.holds(CARROM_TOSS_ID), "the toss was never undone: not re-aired when play un-starts").toBe(1);
+    const late = await mount(rig, host, w);
+    await late.watch(QUIET_MS);
+    expect(late.holds(CARROM_TOSS_ID), "a page mounted after the first board never airs it").toBe(0);
+    drove(host, "H8u | carrom toss", "K3 first board + take back");
+  });
+
+  it("K4: a match card up (Starting soon) then down, and a Reconnecting scene up then down → position 0 throughout: never re-aired", async () => {
+    premise();
+    const rig = carromUntossed();
+    const page = await mount(rig, host);
+    first(rig);
+    const live1 = route(rig);
+    await page.read(live1);
+    await page.idle();
+    expect(page.holds(CARROM_TOSS_ID), "premise: it aired").toBe(1);
+    await page.read(wireOf(rig, { status: "scheduled" }));
+    await page.watch(QUIET_MS);
+    await page.read(live1);
+    await page.watch(QUIET_MS);
+    expect(page.holds(CARROM_TOSS_ID), "the match card hid it, the position never fell: not re-aired").toBe(1);
+    page.channel.mute();
+    await page.watch(STALE_AFTER_MS + 5_000);
+    expect(page.channel.titles, "premise: the page went stale (the phone's contract word)").toContain("seazn-overlay:stale");
+    expect(sceneIs(page.tree(), "reconnecting"), "premise: the Reconnecting scene is up").toBe(true);
+    await page.read(live1); // a read WHILE stale draws but does not lift it
+    page.channel.unmute();
+    await page.read(live1); // a change message: proof of life
+    await page.watch(QUIET_MS);
+    expect(page.channel.titles, "premise: the page recovered").toContain("seazn-overlay:fresh");
+    expect(sceneIs(page.tree(), "reconnecting"), "premise: the scene is down").toBe(false);
+    expect(page.holds(CARROM_TOSS_ID), "the scene hid it but never undid it: not re-aired").toBe(1);
+    drove(host, "H8u | carrom toss", "K4 match card + reconnecting");
+  });
+
+  it("K5: the source rows — taken back on a read whose WINDOW fell back → dropped (the fold is known); on a FOLD fallback → stays and is NOT forgotten, the next known read drops and forgets it; a fold fallback after it finished forgets nothing", async () => {
+    premise();
+    // (a) window fallback: the fold is intact, so the absence is proven
+    {
+      const rig = carromUntossed();
+      const page = await mount(rig, host);
+      const toss = first(rig);
+      await page.read(route(rig));
+      await hold(page);
+      rig.voidOf(toss);
+      const fell = fellBackSnapshot(route(rig), ["window"]);
+      expect(fell.carromToss ?? null, "premise: the intact fold carries no toss").toBeNull();
+      await page.read(fell);
+      await page.watch(FOLD_MS + TOLERANCE_MS);
+      expect(page.onAir()?.id, "the toss's source is the fold, so a window fallback cannot keep it").not.toBe(CARROM_TOSS_ID);
+      pages.pop()!.unmount();
+    }
+    // (b) fold fallback: nothing proven; then the known read proves it
+    {
+      const rig = carromUntossed();
+      const page = await mount(rig, host);
+      const toss = first(rig);
+      await page.read(route(rig));
+      await hold(page);
+      rig.voidOf(toss);
+      const known = route(rig);
+      await page.read(fellBackSnapshot(known, ["fold"]));
+      await page.watch(FOLD_MS + TOLERANCE_MS);
+      expect(page.onAir()?.id, "no evidence on a fold fallback: it stays up (`fallBack(\"fold\")` while on air: it holds, nothing forgotten)").toBe(CARROM_TOSS_ID);
+      await page.read(known);
+      await page.watch(FOLD_MS + TOLERANCE_MS);
+      expect(page.onAir()?.id, "the next known read drops it").not.toBe(CARROM_TOSS_ID);
+      rig.add("carrom.toss", { firstBreak: HOME });
+      await page.read(route(rig));
+      await page.idle();
+      expect(page.holds(CARROM_TOSS_ID), "and forgets it: the re-record airs again").toBe(2);
+      pages.pop()!.unmount();
+    }
+    // (c) a fold fallback AFTER it finished: its position reads null, so nothing is forgotten
+    {
+      const rig = carromUntossed();
+      const page = await mount(rig, host);
+      first(rig);
+      const known = route(rig);
+      await page.read(known);
+      await page.idle();
+      expect(page.holds(CARROM_TOSS_ID), "premise: it aired and finished").toBe(1);
+      const fell = fellBackSnapshot(known, ["fold"]);
+      expect(fell.carromToss ?? null, "premise: the fallback fold carries no toss").toBeNull();
+      await page.read(fell);
+      await page.watch(QUIET_MS);
+      await page.read(known);
+      await page.watch(QUIET_MS);
+      expect(page.holds(CARROM_TOSS_ID), "never undone, so never re-aired").toBe(1);
+    }
+    drove(host, "H8u | carrom toss", "K5 source rows");
+  });
+
+  it("K6: undo and redo of the toss in ONE read → position 0 throughout, not re-aired; and the positions (`TOSS_ABSENT` for an absent toss, the guard the re-toss rows rest on)", async () => {
+    premise();
+    const rig = carromUntossed();
+    const page = await mount(rig, host);
+    const toss = first(rig);
+    await page.read(route(rig));
+    await hold(page);
+    rig.voidOf(toss);
+    rig.add("carrom.toss", { firstBreak: HOME });
+    const w = route(rig);
+    expect(w.carromToss, "the redo stands").toEqual({ firstBreakSide: 0 });
+    await page.read(w);
+    await page.watch(QUIET_MS);
+    expect(page.holds(CARROM_TOSS_ID), "the id never left the list: held once, never re-aired").toBe(1);
+    expect(tossPositionOf("carrom", null), "an absent toss on a known source is TOSS_ABSENT").toBe(TOSS_ABSENT);
+    expect(TOSS_ABSENT, "below the toss card's own seq (0)").toBeLessThan(0);
+    drove(host, "H8u | carrom toss", "K6 undo+redo one read + positions");
+  });
+});
+
 // ── 5. the registry, the counts, and what is named rather than driven ──────────────────────────────────────────────────────────
 const GROUP3_SPORTS = ["boardgame", "carrom", "generic"] as const;
 /** What drives a rule that is NOT a `Row3`: the `DRIVEN` row name its tests record under (derived at the guard, so a row that stops running fails). */
@@ -1508,10 +2224,10 @@ interface Owed3 {
 }
 const OWED3: readonly Owed3[] = [
   { id: "chess result QUEUED", why: "the result is the registry's only chess rule and it decides the match, so nothing can queue ahead of it or behind it", owner: "unreachable", check: "CH6: QUEUED is unreachable for chess" },
-  { id: "the outcome slab and the DRAW slab of a decided carrom / generic / chess match", why: "until H6-H8 the legacy bug stages no outcome moment (`outcomeMoments: []`); the matchOver rules raise no rule slab by design (C4)", owner: "H8u" },
-  { id: "chess P18 (a result Corrected into a draw on the group 3 design)", why: "a Correct that changes the winner is not a partial dock answer, so the pad does not offer it (CH8); the design-side face swap is the design's", owner: "H8u" },
-  { id: "the carrom toss (the other position id)", why: "an H8 design draws it; the legacy bug draws it through the shared toss card, proven by toss-wiring", owner: "H8u" },
-  { id: "the share-abandon real-path mutant", why: "needs a group 3 design to air an abandoned-match card", owner: "H8u" },
+  { id: "generic outcome slab QUEUED behind a rule slab", why: "a generic result card raises no rule slab (the matchOver rules raise none by design, C4), so there is no lead slab to queue behind; carrom IS driven queued (a lead slab raised after the mount, counted per host in KIND_SEQUENCES)", owner: "unreachable", check: "O2: undone while QUEUED" },
+  { id: "the forget ledger (`retractBy`) for an outcome slab", why: "an outcome id is a LEDGER id (`<decidedSeq>:matchWon:<winner>`): a voided decision never returns and a re-decision is a new seq, so `seen` never forgets one - proven by the re-served decided answer not re-holding", owner: "unreachable", check: "O1: undone ON AIR" },
+  { id: "the carrom toss QUEUED behind another moment", why: "before the first board no rule raises a slab for a toss, and the sponsor plan is the DB's: there is no item to queue it behind", owner: "unreachable", check: "K2: the positive pair" },
+  { id: "a finished DRAW / MATCH WON re-air after a Correct that CHANGES THE KIND (R58, a finished verdict)", why: "the owner has not ruled whether the winner-flip re-air (2026-12-02) extends to DRAW; these rows pin only what holds under either reading and RECORD the shipped sequence", owner: "H13" },
   { id: "the break card and its assignment in (b)/(c)", why: "no group 3 design draws a break card yet", owner: "H9u" },
 ];
 
@@ -1581,12 +2297,48 @@ describe("anti-vacuity — every row driven on both hosts; every owed row named;
       expect(ids.has(o.id), `${o.id}: unique`).toBe(false);
       ids.add(o.id);
       expect(o.why.length, `${o.id}: a reason`).toBeGreaterThan(20);
-      expect(["H8u", "H9u", "unreachable"], `${o.id}: a known owner`).toContain(o.owner);
+      expect(["H9u", "H13", "unreachable"], `${o.id}: a known owner`).toContain(o.owner);
       if (o.owner === "unreachable") {
         expect(o.check, `${o.id}: names its proof`).toBeDefined();
         expect(own.split(`"${o.check}`).length, `${o.id}: the test "${o.check}" exists`).toBeGreaterThan(2);
       }
     }
+  });
+
+  it("H8u: every outcome case, kind change, chess row and toss row ran on BOTH hosts (counted), every design premise was asserted, and the shipped kind-change sequences are recorded", () => {
+    const OUTCOME_ROWS = ["O1 on air + seen + redo", "O2 queued + after", "O3 core append", "O4 fallbacks"] as const;
+    let outcomeRows = 0;
+    for (const host of HOSTS) {
+      for (const c of OUTCOMES) {
+        for (const n of [...OUTCOME_ROWS, c.kind === "win" ? "O5 forfeit + pair" : "O5 share abandon + pair"]) {
+          expect(DRIVEN.get(`${host} | H8u | ${c.id} | ${n}`), `${host}: ${c.id} ${n}`).toBe(1);
+          outcomeRows++;
+        }
+        if (c.kind === "win") expect(DRIVEN.get(`${host} | H8u | ${c.id} | O5b stored forfeit shape`), `${host}: ${c.id} O5b`).toBe(1);
+      }
+      for (const k of KIND_CHANGES) expect(DRIVEN.get(`${host} | H8u | ${k.id} | R58 kind change`), `${host}: ${k.id}`).toBe(1);
+      for (const n of ["R carrom deciding board Correct", "R generic result Correct"]) {
+        expect([...DRIVEN.keys()].filter((key) => key.startsWith(`${host} | H8u | `) && key.endsWith(` | ${n}`)).length, `${host}: ${n}`).toBe(1);
+      }
+      for (const n of ["P18 one end slab", "P18 tie-break", "P18 forfeit + pair"]) expect(DRIVEN.get(`${host} | H8u | chess | ${n}`), `${host}: chess ${n}`).toBe(1);
+      for (const n of ["K1 on air + redo", "K2 positive pair + queued unreachable", "K3 first board + take back", "K4 match card + reconnecting", "K5 source rows", "K6 undo+redo one read + positions"]) {
+        expect(DRIVEN.get(`${host} | H8u | carrom toss | ${n}`), `${host}: carrom toss ${n}`).toBe(1);
+      }
+    }
+    expect(outcomeRows, "outcome rows run = hosts x (4 cases x 5 rows)").toBe(HOSTS.length * OUTCOMES.length * 5);
+    // the design premises: each outcome sport asserted per outcome row (x2 hosts) plus the kind-change and Correct rows
+    expect(PREMISES.get("carrom|outcome") ?? 0, "carrom outcome premises").toBeGreaterThan(0);
+    expect(PREMISES.get("generic|outcome") ?? 0, "generic outcome premises").toBeGreaterThan(0);
+    expect(PREMISES.get("carrom|toss") ?? 0, "carrom toss premises").toBeGreaterThan(0);
+    expect(CHESS_ROWS.checked, "chess end rows: 3 + 1 + 1 per host").toBe(HOSTS.length * 5);
+    // the recorded kind-change sequences: a counted table, never empty; every case x timing x host is either a sequence or a named unreachable
+    expect(KIND_SEQUENCES.size, "the sequences recorded: hosts x cases x timings (generic's queued is named unreachable)").toBeGreaterThanOrEqual(HOSTS.length * KIND_CHANGES.length * 3);
+    for (const [key, seq] of KIND_SEQUENCES) expect(seq.length, `${key}: a recorded sequence or a named reason`).toBeGreaterThan(0);
+    for (const host of HOSTS) {
+      const reached = [...KIND_SEQUENCES].filter(([k, v]) => k.startsWith(`${host} | `) && k.endsWith(" | queued") && !v.startsWith("unreachable"));
+      expect(reached.length, `${host}: the queued timing was driven for the carrom kind changes (2 cases)`).toBe(2);
+    }
+    console.log(`H8u shipped sequences (R58, held ids after the kind-changing Correct):\n${[...KIND_SEQUENCES].map(([k, v]) => `  ${k} => ${v}`).join("\n")}`);
   });
 
   it("the BN keys cannot collide: a board number stays below the stride (the plan's key scheme, from the producer's own constant)", () => {
