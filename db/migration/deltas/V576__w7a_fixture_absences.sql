@@ -1,4 +1,4 @@
--- V574, W7a app PR A Task 7 (RB7-O13, O1; spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md §11): the per-player
+-- V576, W7a app PR A Task 7 (RB7-O13, O1; spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md §11): the per-player
 -- absent mark on a fixture. Renumbered from the plan's V570 (taken by origin/feat/cron-worker-db-gate, V570__stream_cron_gate.sql).
 --
 -- fixture_absences: one row per PERSON recorded absent from an americano or mexicano match ("no-show"). Written by ONE writer,

@@ -762,7 +762,7 @@ describe.skipIf(!HAS_DB)("FMT5 — every table that points at a fixture, a stage
     "device_links(fixture_id)->fixtures": { action: "c", handling: "cascade, the LIVE ones counted (preview.device_links; ruling I1: never refused)" },
     "entrants(swiss_first_round_stage_id)->stages": { action: "n", handling: "set null: the entrant stays" },
     "event_imports(fixture_id)->fixtures": { action: "c", handling: "cascade (an import that appended is evidence: FORMAT_LOCKED)" },
-    // W7a V574 (an americano no-show's per-player absent mark): it rides the walkover (`core.forfeit`) that recorded it, which is a result on the
+    // W7a V576 (an americano no-show's per-player absent mark): it rides the walkover (`core.forfeit`) that recorded it, which is a result on the
     // ledger - FORMAT_LOCKED while that event stands. A ledger voided whole cascades its fixtures, and the marks go with them.
     "fixture_absences(fixture_id)->fixtures": { action: "c", handling: "cascade; the walkover it rides is a result (FORMAT_LOCKED) unless its ledger was voided whole" },
     "fixture_availability(fixture_id)->fixtures": { action: "c", handling: "cascade" },

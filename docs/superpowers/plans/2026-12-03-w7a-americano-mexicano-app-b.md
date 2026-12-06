@@ -359,7 +359,7 @@ as live, and a loop without it forwards `core.finalize` after a Time to the modu
 **Files:** none in the repo; `$S/preflight.md`, quoted in the PR body.
 
 - [ ] **Step 1: Gates.** If any is missing, stop and hand back.
-  1. PR A's artifacts are on `origin/main`: its `V574__*fixture_absences*.sql` and `apps/web/src/lib/americano-settings.ts` (`git ls-tree`).
+  1. PR A's artifacts are on `origin/main`: its `V576__*fixture_absences*.sql` (V574 at planning; renumbered at merge) and `apps/web/src/lib/americano-settings.ts` (`git ls-tree`).
   2. Engine **12.0.0** is released (`gh release view v12.0.0 -R seazn-club/seazn.club.engine`). Its epoch report names exactly carrom, generic, badminton, tabletennis and tennis. Another number → use it as `$ENGINE`.
   3. `grep -a -c '^329\. ' …/_INDEX.md` = 1, and 324 reads "WITHDRAWN".
   4. The 328 probe is Step 6.

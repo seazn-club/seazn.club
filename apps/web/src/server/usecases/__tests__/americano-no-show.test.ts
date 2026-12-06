@@ -1,4 +1,4 @@
-// W7a app PR A Task 7 (RB7-O13, O1 writer half): the per-player absent mark on a fixture (`fixture_absences`, V574) and the americano
+// W7a app PR A Task 7 (RB7-O13, O1 writer half): the per-player absent mark on a fixture (`fixture_absences`, V576) and the americano
 // no-show writer (`recordAmericanoNoShow`, usecases/americano-off-script.ts).
 //
 // What the rulebook says (rulebook-W7-americano-mexicano-ladder.md, O1 / O13; global constraints "Off-script credit"):
@@ -66,7 +66,7 @@ async function absencesOf(fixtureId: string): Promise<string[]> {
   return rows.map((r) => r.person_id);
 }
 
-/** The forfeit event(s) a fixture's rows name (V574 `forfeit_event_id`). */
+/** The forfeit event(s) a fixture's rows name (V576 `forfeit_event_id`). */
 async function stampsOf(fixtureId: string): Promise<string[]> {
   const rows = await sql<{ e: string }[]>`select distinct forfeit_event_id as e from fixture_absences where fixture_id = ${fixtureId}`;
   return rows.map((r) => r.e);
@@ -547,7 +547,7 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
     expect(await absencesOf(fx.id)).toEqual([home[0]!]);
 
     // Inserts as the other org. Positive control first: their own fixture, person and event under their own org id is admitted, so each
-    // refusal below is the one conjunct it varies (V574's insert check: org id, fixture visible, person visible, event on that fixture).
+    // refusal below is the one conjunct it varies (V576's insert check: org id, fixture visible, person visible, event on that fixture).
     const insert = (fixtureId: string, personId: string, orgId: string, eventId: string) =>
       withTenant(other.orgId, (tx) => tx`
         insert into fixture_absences (fixture_id, person_id, org_id, forfeit_event_id) values (${fixtureId}, ${personId}, ${orgId}, ${eventId})`);
