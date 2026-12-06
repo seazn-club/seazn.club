@@ -2456,6 +2456,16 @@ Elsewhere the text is the controller's record.
      sites on 2026-12-04). Any other error in that step, or any other step of the job, stops the merge. App PR B fixes
      the 22 sites when it moves to 12.0.0, and owes deleting the line in the first engine PR after PR B merges.
 
+332. **W7a app PR B R24 picks: the recommended option on all six items** (2026-12-06, owner "apply rec"; options page
+     built on real stg markup, `~/seazn-artifacts/w7a-app-b/r24-stg/index.html`). (1) **Court row → scorer:** the court
+     row links straight to the sport's own scorer with a "Score" chip ("Open" on decided rows); no sheet. (2) **Calling
+     time:** a "Call time" row in the scorer's Match actions panel, above Forfeit/Abandon, with an inline confirm
+     "Call time at {home}–{away}?" / "{side} win. This ends the match." / [Keep playing] [Call time]. (3) **Round
+     minutes:** chips 10 · 12 · 15 · 20 · Other (5–120), opening at 12. (4) **Rounds:** a stepper with the plain-words
+     line ("11 rounds: everyone partners everyone once"). (5) **Table labels:** chips on the row — "split by draw
+     seed", "left after round N", "joined round N". (6) **Late join:** before saving, "Rounds X–Y will be redrawn to
+     seat {name}. Rounds 1–W stay as they are." with the button "Add and redraw".
+
 ## Recommendations (mine — not rulings)
 
 - A guard-only W0 before the real fixes — **declined** by ruling 3.
