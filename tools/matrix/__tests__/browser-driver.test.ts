@@ -35,6 +35,13 @@ import { builtAsPosted } from "../lib/scenarios/assertions.ts";
 import { Recorder, TEMPLATE_ENDS_ON, playStage, setUpDivision } from "../lib/scenarios/common.ts";
 import { resolveSportCfg, sportModule } from "../lib/sport-cfg.ts";
 import { storedStageRules } from "../../../apps/web/src/lib/stage-decider-off.ts";
+// The app module imports "@/lib/errors", which the harness's runner cannot resolve: the product's defaults are read off its own source.
+const AMERICANO_SETTINGS_DEFAULT = ((): { byeCredit: string; matchLength: string } => {
+  const src = readFileSync(resolve(import.meta.dirname, "../../../apps/web/src/lib/americano-settings.ts"), "utf8");
+  const m = /export const AMERICANO_SETTINGS_DEFAULT: AmericanoSettings = \{ byeCredit: "(\w+)", matchLength: "(\w+)"/.exec(src);
+  if (m === null) throw new Error("AMERICANO_SETTINGS_DEFAULT not found in americano-settings.ts");
+  return { byeCredit: m[1]!, matchLength: m[2]! };
+})();
 import { noPadReason } from "../lib/pad-sports.ts";
 import { CRICKET_FOLLOW_ON, CRICKET_MATCH_CLOSE, CRICKET_NO_CONTROL, CRICKET_SUMMARY, cricketPad } from "../lib/pads/cricket.ts";
 import { boardgamePad } from "../lib/pads/boardgame.ts";
@@ -450,7 +457,9 @@ describe("BrowserDriver — creation, from the product's answers (ruling B)", ()
     return stagesForRow(row).map((b) => {
       const stored = storedStageRules(sportModule(sport), b.kind as StageKind, variant, b.config.rules ?? null);
       const posted = Object.fromEntries(Object.entries(b.config).filter(([k]) => k !== "rules"));
-      const config = { ...posted, rngSeed: 1_234_567 + b.seq, ...(stored !== null && Object.keys(stored).length > 0 ? { rules: stored } : {}) };
+      // W7a Task 6 (RB7-B4): the door stores an americano stage's session settings at the product's own defaults (`withAmericanoSettingsDefault`), read here from AMERICANO_SETTINGS_DEFAULT, never typed.
+      const settings = b.kind === "americano" ? { byeCredit: AMERICANO_SETTINGS_DEFAULT.byeCredit, matchLength: AMERICANO_SETTINGS_DEFAULT.matchLength } : {};
+      const config = { ...settings, ...posted, rngSeed: 1_234_567 + b.seq, ...(stored !== null && Object.keys(stored).length > 0 ? { rules: stored } : {}) };
       return { id: `s${b.seq}`, division_id: "d1", seq: b.seq, kind: b.kind, name: b.name, config: edit(config, b.seq), progression: b.progression, status: "pending" };
     });
   }
