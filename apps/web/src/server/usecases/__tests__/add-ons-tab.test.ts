@@ -7,6 +7,12 @@
 // therefore discriminate on the states where the entitlement resolver and the
 // customer's receipt disagree: dunning, an admin comp, a canceled rider, and a
 // group standing above its base cap.
+//
+// READ-ONLY: extra organisation places are
+// arranged by our team, so the view carries no payer flag, no floor, no ceiling
+// and no price — the page states the count and links to the contact page. The
+// floor arithmetic it used to render (`ridersInUse`) is the staff path's 423
+// now, and is pinned there (extra-org-addon.test.ts) and in billing-group.test.ts.
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
@@ -15,13 +21,7 @@ import { groupOrgLimit } from "@/lib/billing-group";
 import { seedOrg } from "./_seed";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
-import { MAX_EXTRA_ORGS } from "../extra-orgs";
 import { getAddOnsTab } from "../add-ons-tab";
-import stripePlans from "@/config/stripe-plans.json";
-
-/** The org-addon rider catalog, straight from the seed the tab itself prices
- *  from — so a reprice moves this test instead of breaking it. */
-const orgAddonSeed = stripePlans.org_addons;
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -59,11 +59,10 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
     await sql.end({ timeout: 5 });
   });
 
-  it("a Pro payer sees the base cap, zero extra orgs, and the add-on offered", async () => {
+  it("a Pro group sees the base cap, zero extra orgs, and a plan that holds places", async () => {
     const { auth } = await seedOrg("pro");
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.planKey).toBe("pro");
-    expect(view.isPayer).toBe(true);
     expect(view.hasLiveSubscription).toBe(false); // smoke/tests never touch real Stripe
     expect(view.addonAvailable).toBe(true);
     expect(view.orgCap).toBe(5);
@@ -73,18 +72,39 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
     // absence assertion needs a positive discriminator somewhere, and this is
     // the other end of it.
     expect(view.capReduced).toBe(false);
-    expect(view.minExtraOrgs).toBe(0);
-    expect(view.maxExtraOrgs).toBe(MAX_EXTRA_ORGS);
   });
 
-  it("community cannot buy the add-on", async () => {
+  // The view SELLS nothing: exactly these fields,
+  // on a Pro group with places and on a Community one. A price, a floor, a
+  // ceiling or a payer flag coming back is the self-serve control's data
+  // returning without the control — the shape a future "just re-add the
+  // stepper" would need, and this reds first.
+  it("carries no price, floor, ceiling or payer flag — on Pro with places and on Community", async () => {
+    const READ_ONLY = [
+      "addonAvailable",
+      "capReduced",
+      "extraOrgCount",
+      "hasLiveSubscription",
+      "liveOrgCount",
+      "orgCap",
+      "planKey",
+    ];
+    const pro = await seedOrg("pro");
+    await buyRiders(await walletIdFor(pro.auth.orgId), 2);
+    const community = await seedOrg("community");
+    let checked = 0;
+    for (const auth of [pro.auth, community.auth]) {
+      expect(Object.keys(await getAddOnsTab(auth.orgId)).sort()).toEqual(READ_ONLY);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("community holds no extra organisation places", async () => {
     const { auth } = await seedOrg("community");
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.addonAvailable).toBe(false);
     expect(view.orgCap).toBe(1);
-    // Nothing to sell means nothing to quote — a price rendered next to
-    // "upgrade to buy this" is an offer we do not honour.
-    expect(view.priceMinor).toBeNull();
   });
 
   it("reflects a purchased extra-org row in both the cap and the count", async () => {
@@ -92,16 +112,15 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
     const walletId = await walletIdFor(auth.orgId);
     await buyRiders(walletId, 2);
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.orgCap).toBe(7);
     expect(view.extraOrgCount).toBe(2);
   });
 
-  it("a non-payer member sees the same numbers but isPayer=false", async () => {
-    const { auth } = await seedOrg("pro");
-    const view = await getAddOnsTab(auth.orgId, "not-" + auth.userId, "usd");
-    expect(view.isPayer).toBe(false);
-    expect(view.orgCap).toBe(5);
+  // A member who does not pay is told the same as the payer: the view takes no
+  // viewer at all, so there is nothing for it to vary on.
+  it("takes the organisation alone — no viewer, no currency", () => {
+    expect(getAddOnsTab.length).toBe(1);
   });
 
   // Was "pro_plus prices independently of pro", asserting a hardcoded cap of
@@ -126,43 +145,16 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
     expect(proCap).not.toBe(communityCap);
 
     const { auth } = await seedOrg("community");
-    expect((await getAddOnsTab(auth.orgId, auth.userId, "usd")).orgCap).toBe(communityCap);
+    expect((await getAddOnsTab(auth.orgId)).orgCap).toBe(communityCap);
 
     await setOrgPlan(auth.orgId, "pro");
     await invalidateOrgEntitlements(auth.orgId);
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.planKey).toBe("pro");
     expect(view.orgCap).toBe(proCap);
   });
 
   // ── the cases the healthy fixtures above cannot fail on ──────────────────
-
-  // The per-plan half of this case is gone with `pro_plus` — v18 leaves ONE
-  // priced rider tier, so "never quote one plan's rate on the other" has no
-  // second rate to confuse it with. The per-CURRENCY half is the half that was
-  // always the more dangerous one, and it survives intact.
-  //
-  // Amounts are READ from the seed, not retyped: they were 900/700 here and
-  // W2's reprice moved them to 600/400, so a literal is a guaranteed future
-  // red that says nothing about the tab. Reading the seed is not a tautology
-  // for the property under test — the risk is `amountFor`'s
-  // `currency_options?.[c] ?? unit_amount`, which SILENTLY serves the USD
-  // number under a foreign symbol when a currency is missing. That is a wrong
-  // price with no error, and the assertion that catches it is that the two
-  // differ, not what either one is.
-  it("quotes the rider's MONTHLY SKU price in the currency asked for", async () => {
-    const rider = orgAddonSeed.find((e) => e.plan_key === "pro");
-    expect(rider, "stripe-plans.json has no pro extra-org rider to price").toBeDefined();
-    const usdMinor = rider!.price.unit_amount;
-    const gbpMinor = rider!.price.currency_options?.gbp;
-    expect(gbpMinor, "the pro rider has no gbp set point — amountFor would serve the USD amount")
-      .toBeTypeOf("number");
-    expect(gbpMinor, "gbp must be its own set point, not a copy of usd").not.toBe(usdMinor);
-
-    const pro = await seedOrg("pro");
-    expect((await getAddOnsTab(pro.auth.orgId, pro.auth.userId, "usd")).priceMinor).toBe(usdMinor);
-    expect((await getAddOnsTab(pro.auth.orgId, pro.auth.userId, "gbp")).priceMinor).toBe(gbpMinor);
-  });
 
   it("shows what the group BOUGHT while dunning degrades what it may add", async () => {
     // The whole reason `orgCap` is not `groupOrgLimit`. A Pro group past its
@@ -182,7 +174,7 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
       select id from organizations where subscription_id = ${walletId}`;
     for (const o of orgIds) await invalidateOrgEntitlements(o.id);
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
 
     // Both numbers asserted IN THE SAME TEST, deliberately: it is their
     // DISAGREEMENT that is the requirement, so anyone who later "simplifies"
@@ -191,17 +183,13 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
     expect(view.orgCap).toBe(7);
     expect(view.capReduced).toBe(true);
 
-    // `hasLiveSubscription` admits past_due, so the control renders — and it
-    // must, because cancelling a rider is what this customer is here to do.
+    // `hasLiveSubscription` admits past_due, so the staff-only note renders with
+    // the places this bill still holds.
     expect(view.hasLiveSubscription).toBe(true);
     expect(view.extraOrgCount).toBe(2);
-    // 5 live orgs against a Pro base of 5: the riders carry nobody, so both may
-    // be cancelled. Off a degraded base of 1 this would be 4, clamped to 2 —
-    // i.e. "you cannot cancel anything", the refusal the customer cannot act on.
-    expect(view.minExtraOrgs).toBe(0);
   });
 
-  it("counts only ACTIVE riders in the stepper, while a comp still lifts the cap", async () => {
+  it("counts only ACTIVE riders as the bill's places, while a comp still lifts the cap", async () => {
     const { auth } = await seedOrg("pro");
     const walletId = await walletIdFor(auth.orgId);
     await buyRiders(walletId, 2);
@@ -218,40 +206,35 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
                               stripe_item_id, status)
       values (${walletId}, null, 'orgs.max_owned', 1, 4, ${"si_" + randomUUID()}, 'canceled')`;
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.extraOrgCount).toBe(2); // not 5 (comp), not 6 (canceled), not 9
     expect(view.orgCap).toBe(10); // 5 base + 2 bought + 3 comped, canceled excluded
   });
 
-  it("will not let the stepper drop below the organisations already standing on riders", async () => {
+  it("counts the live organisations standing on the places", async () => {
     const { auth } = await seedOrg("pro");
     const walletId = await walletIdFor(auth.orgId);
     await buyRiders(walletId, 2);
     await addOrgsToGroup(walletId, auth.userId, 6); // 7 live orgs on a base of 5
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.liveOrgCount).toBe(7);
     expect(view.orgCap).toBe(7);
-    // Both riders are carrying an organisation, so the floor equals the count:
-    // the control can raise but not lower. A hardcoded 0 fails here.
-    expect(view.minExtraOrgs).toBe(2);
     expect(view.extraOrgCount).toBe(2);
   });
 
-  it("never quotes a floor above what was purchased, even over cap", async () => {
+  it("states the receipt, not the overhang, when a group holds more organisations than it bought", async () => {
     // Caps are ADMISSION-ONLY, so a group holding more organisations than its
-    // capacity is an ordinary state (a downgrade, an expired comp). The raw
-    // arithmetic would blame the whole overhang on riders and refuse a
-    // cancellation with a number the customer never bought.
+    // capacity is an ordinary state (a downgrade, an expired comp).
     const { auth } = await seedOrg("pro");
     const walletId = await walletIdFor(auth.orgId);
     await buyRiders(walletId, 1);
     await addOrgsToGroup(walletId, auth.userId, 8); // 9 live orgs, capacity 6
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.liveOrgCount).toBe(9);
-    expect(view.minExtraOrgs).toBe(1); // clamped to the one rider bought, not 3
-    expect(view.minExtraOrgs).toBeLessThanOrEqual(view.extraOrgCount);
+    expect(view.orgCap).toBe(6);
+    expect(view.extraOrgCount).toBe(1);
   });
 
   // ── the `capReduced` ordering: an UNLIMITED purchased cap ────────────────
@@ -286,7 +269,7 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
        where id = ${walletId}`;
     await invalidateOrgEntitlements(auth.orgId);
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
 
     // FIRST, so the fixture cannot pass un-degraded: the purchased cap really
     // is unlimited, and admission really is finite and below it.
@@ -312,7 +295,7 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
        where id = ${walletId}`;
     await invalidateOrgEntitlements(auth.orgId);
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
 
     expect(view.orgCap).toBeNull();
     expect(await groupOrgLimit(walletId)).toBeNull();
@@ -322,8 +305,7 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
   it("reads a staff override as the base, not the plan row", async () => {
     // An override REPLACES the plan base, and the >= 25 population this feature
     // courts is exactly where staff write one. Reading `plan_entitlements`
-    // instead would tell a comped group it is standing on riders it does not
-    // need and refuse to let it cancel them.
+    // instead would state a comped group's capacity as 5 + its places.
     const { auth } = await seedOrg("pro");
     const walletId = await walletIdFor(auth.orgId);
     await buyRiders(walletId, 2);
@@ -333,8 +315,8 @@ describe.skipIf(!HAS_DB)("getAddOnsTab", () => {
       values (${auth.orgId}, 'orgs.max_owned', 30)`;
     await invalidateOrgEntitlements(auth.orgId);
 
-    const view = await getAddOnsTab(auth.orgId, auth.userId, "usd");
+    const view = await getAddOnsTab(auth.orgId);
     expect(view.orgCap).toBe(32); // 30 override + 2 riders, NOT 5 + 2
-    expect(view.minExtraOrgs).toBe(0); // the override carries all 10 orgs
+    expect(view.extraOrgCount).toBe(2);
   });
 });

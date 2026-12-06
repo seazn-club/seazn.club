@@ -46,14 +46,18 @@ import { registrationOpenFlowSuite } from "./suites/registrationOpenFlow.ts";
 import { youtubeConnectSuite } from "./suites/youtubeConnect.ts";
 import { registrationPayPageSuite } from "./suites/registrationPayPage.ts";
 import { quickMatchSuite } from "./suites/quickMatch.ts";
+import { contactSuite } from "./suites/contact.ts";
 import { funnelSuite } from "./suites/funnel.ts";
 import { marketingSuite } from "./suites/marketing.ts";
 import { revshareSaleSuite } from "./suites/revshareSale.ts";
 import { seaznHostedSuite } from "./suites/seaznHosted.ts";
 import { openInAppSuite } from "./suites/openInApp.ts";
+import { billingGroupsAttachSuite } from "./suites/billingGroupsAttach.ts";
+import { billingGroupRoundTripSuite } from "./suites/billingGroupRoundTrip.ts";
+import { extraOrgAddonSuite, extraOrgPlacesStaffSuite } from "./suites/extraOrgAddon.ts";
 
 // --- SMOKE_ONLY (review R1): run named suites alone, without a full smoke -----
-type SubsetCtx = { admin: Session; org2Id: string; org2Slug: string };
+type SubsetCtx = { admin: Session; orgId: string; org2Id: string; org2Slug: string };
 
 /** Suites that may run alone under SMOKE_ONLY (name = the function name without `Suite`). Add a suite here only if it
  *  needs nothing beyond SubsetCtx. */
@@ -99,6 +103,15 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   revshareSale: () => revshareSaleSuite(),
   seaznHosted: () => seaznHostedSuite(),
   openInApp: () => openInAppSuite(),
+  billingGroupsAttach: () => billingGroupsAttachSuite(),
+  // main()'s billing-group round trip, moved into a suite so it can run alone: admin's Pro org
+  // and org2 are exactly the two SubsetCtx carries.
+  billingGroupRoundTrip: (c) => billingGroupRoundTripSuite(c.admin, c.orgId, c.org2Id),
+  extraOrgAddon: () => extraOrgAddonSuite(),
+  // The contact page and POST /api/contact, signed out and as the admin.
+  contact: (c) => contactSuite(c.admin),
+  // Staff set the places at the wire; its Stripe arm refuses two customers on a real subscription.
+  extraOrgPlacesStaff: () => extraOrgPlacesStaffSuite(),
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan
@@ -114,7 +127,7 @@ async function subsetSetup(): Promise<SubsetCtx> {
   const renamed = (await call(admin, `/api/orgs/${org2.id}`, "PATCH", { name: `Renamed Org ${tag}` })) as { slug: string };
   check("subset setup: org2 created and renamed", !!org2.id && !!renamed.slug);
   await insertEntitlementOverride(admin, org2.id, "dashboard.public.max", 100);
-  return { admin, org2Id: org2.id, org2Slug: renamed.slug };
+  return { admin, orgId: ver.org_id, org2Id: org2.id, org2Slug: renamed.slug };
 }
 
 async function runSubset(names: readonly string[]): Promise<void> {

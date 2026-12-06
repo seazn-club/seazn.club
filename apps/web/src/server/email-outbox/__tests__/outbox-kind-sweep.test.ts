@@ -170,9 +170,6 @@
 //     earn-grant-volume-alert.test.ts drives it to a row), over today's earn grants with 20 seeded, the same way. Its key is today's
 //     UTC day itself (P-W5-15), so the scenario clears a row an earlier sweep left today, and its subject's count is the number the
 //     producer handed the builder (a call-through spy on `earnGrantVolumeAlertEmail`; the count moves with neighbouring suites).
-//   - staff_extra_org_allowance: the real `maybeAlertOrgAllowance` (its one site, `setExtraOrgs`, defers it after the Stripe mutation;
-//     extra-org-addon.test.ts drives a purchase to a row), for a `pro` group bought to 25 organisations, the same way. Its key is the
-//     group and the count (P-W5-16), and the plan's base is read from plan_entitlements, as the producer reads it.
 //   - quick_match_link (quick match plan 3 Task 1; spec 2026-11-03 §7.6): the route POST of app/api/quick-match/route.ts, the guest's
 //     setup form, by a French guest who typed an address: the real create, whose last transaction queues the link mail on the system
 //     org's tenant, and the real `dispatchNow` after it. A guest has no account, so the setup form's own language.
@@ -182,6 +179,18 @@
 //     on the system org, in the setup form's own language, and the worker makes the first attempt. The route has no scope by design,
 //     so the sweep module is wrapped to scope the real sweep to this scenario's match (`qmSweep`): a shared database's other quick
 //     matches are never swept from here.
+//   - contact_request, contact_request_ack: the route POST of app/api/contact/route.ts, the contact
+//     page's form, by a signed-out visitor on the French page: the real usecase stores the request, then queues both mails in one
+//     transaction, and the route's `dispatchNow` makes the first attempt. The inbox mail goes to the fixed `support@seazn.club` in
+//     English whatever the page's language, so its scenario names its own row by `refId` (the request's id): that address is every
+//     suite's, never run-unique. The acknowledgement goes to the visitor's typed address, in the page's language.
+//   - staff_contact_request_unqueued: the real `alertContactRequestUnqueued` (its one site,
+//     `submitContactRequest`'s catch; contact.test.ts drives a refused enqueue to a row), for a request id minted for the run.
+//   - extra_org_places_changed: the real `staffSetExtraOrgPlaces` raising a live Pro group's places from
+//     0 to 1 (Stripe's retrieve, price lookup and item creation stubbed below), to the payer (account `es`); the worker sends.
+//   - staff_billing_raise_unrecorded: the real `reportUnrecordedRaise` (its two sites, the attach's and
+//     the staff change's failure paths, are driven to a row by billing-group-charged-attach.test.ts and extra-org-addon.test.ts), for
+//     a group id minted for the run.
 //
 // Each kind task (T8-T12) added its scenario and deleted its entry from NOT_YET_MOVED (in _kind-senders.ts, with its `send*` in
 // SENDER_ALLOWLIST and its KIND_DIRECT_SENDER entry); T12 emptied the list. Wave 2's T1 registered its ten kinds before their producers
@@ -189,7 +198,7 @@
 // its eight kinds the same way, each kind task (wave 3, T2-T4) added the scenario and deleted the entry, and T4c closed the list again.
 // Wave 4's T1 registered its nine kinds the same way, each kind task (wave 4, T2-T4) added the scenario and deleted the entry, and the
 // last move closed the list again. Wave 5's T1 registered its seventeen the same way, its kind tasks (T3-T6) moved them, and T7 closed
-// the lists: all 51 kinds are swept. The sweep covers every kind the list does not name. A kind that is
+// the lists: all 51 kinds are swept (50 since the extra-organisation allowance alert was retired). The sweep covers every kind the list does not name. A kind that is
 // neither moved nor listed fails by name, and so does a kind that is listed while it has a scenario (a stale entry would skip the
 // sweep), and so do the three lists when they disagree.
 //
@@ -257,7 +266,9 @@ vi.mock("@/server/usecases/quick-match-sweep", async (importOriginal) => {
 const deliverMock = vi.hoisted(() => vi.fn());
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: deliverMock }));
 // The payment reminder's sweep mints a Checkout session and the refund receipt's refund is a Stripe refund: Stripe is the second network seam.
-// The billing-group transfer offer mints a SetupIntent before it queues its notice.
+// The billing-group transfer offer mints a SetupIntent before it queues its notice. A staff change of extra-organisation places reads the
+// live subscription (a monthly plan item, no rider), resolves the rider's price and creates the rider item before it queues its notice:
+// plain functions, so no mock reset can strip them.
 const stripeMock = vi.hoisted(() => {
   const checkoutCreate = vi.fn();
   const refundCreate = vi.fn();
@@ -266,7 +277,30 @@ const stripeMock = vi.hoisted(() => {
     checkoutCreate,
     refundCreate,
     setupIntentCreate,
-    stripe: { checkout: { sessions: { create: checkoutCreate } }, refunds: { create: refundCreate }, setupIntents: { create: setupIntentCreate } },
+    stripe: {
+      checkout: { sessions: { create: checkoutCreate } },
+      refunds: { create: refundCreate },
+      setupIntents: { create: setupIntentCreate },
+      subscriptions: {
+        retrieve: async (id: string) => ({
+          id,
+          currency: "usd",
+          items: {
+            data: [
+              {
+                id: "si_plan_sweep",
+                quantity: 1,
+                // Every live plan item carries its billing period; the staff change prices against it.
+                current_period_start: 1_798_761_600,
+                price: { id: "price_plan_sweep", lookup_key: "seazn_plan_monthly", recurring: { interval: "month", interval_count: 1 } },
+              },
+            ],
+          },
+        }),
+      },
+      prices: { list: async () => ({ data: [{ id: "price_rider_sweep" }] }) },
+      subscriptionItems: { create: async () => ({ id: `si_rider_sweep_${Math.random().toString(36).slice(2, 10)}` }) },
+    },
   };
 });
 vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
@@ -278,6 +312,8 @@ import { POST as funnelRemindPost } from "@/app/api/funnel/remind/route";
 import { createFunnelDraft } from "@/lib/funnel";
 import { NextRequest } from "next/server";
 import { POST as quickMatchPost } from "@/app/api/quick-match/route";
+import { POST as contactPost } from "@/app/api/contact/route";
+import { alertContactRequestUnqueued } from "@/server/usecases/contact";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { POST as quickMatchExpiryPost } from "@/app/api/cron/quick-match-expiry/route";
 import { createQuickMatch } from "@/server/usecases/quick-match-create";
@@ -322,7 +358,8 @@ import {
 import { alertStreamPackPriceDrift, StreamPackPriceDriftError } from "@/lib/relay-checkout";
 import { maybeAlertExpensiveRun } from "@/server/usecases/ai-runs-admin";
 import { checkEarnGrantVolumeAlert } from "@/lib/credits";
-import { maybeAlertOrgAllowance } from "@/server/usecases/extra-orgs";
+import { staffSetExtraOrgPlaces } from "@/server/usecases/extra-orgs";
+import { reportUnrecordedRaise } from "@/server/usecases/unrecorded-raise";
 import { earnGrantVolumeAlertEmail } from "@/lib/email";
 import { seedOnlineChessRound, seedOwner, seedPlayer } from "@/server/usecases/__tests__/_external-play-seed";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -405,7 +442,8 @@ const SPEC_KINDS = [
   "group_transfer_complete",
   "group_org_removed",
   "group_org_left",
-  // Wave 5, in the table's row order: the funnel reminder, then the sixteen staff alerts.
+  // Wave 5, in the table's row order: the funnel reminder, then its staff alerts — sixteen in the spec, fifteen here since
+  // the extra-organisation allowance alert was retired (its one producer was the self-serve purchase).
   "funnel_reminder",
   "staff_registration_refund_failed",
   "staff_credit_pack_grant_failed",
@@ -422,7 +460,6 @@ const SPEC_KINDS = [
   "staff_stream_pack_price_drift",
   "staff_ai_run_cost",
   "staff_earn_grant_volume",
-  "staff_extra_org_allowance",
   // Sponsor deals Task 23 (plan 2026-11-07-sponsor-deals, D13): born on the outbox after phase 3, so after every wave.
   "sponsor_deal_paid",
   "registration_paid",
@@ -447,6 +484,15 @@ const SPEC_KINDS = [
   "renewal_paid",
   "subscription_changed",
   "renewal_action_required",
+  // The contact page, then the staff alert
+  // added after it (a request saved whose two mails could not be queued).
+  "contact_request",
+  "contact_request_ack",
+  "staff_contact_request_unqueued",
+  // Staff-set extra-organisation places (V575): the payer's notice, then the staff alert for a Stripe
+  // raise whose result could not be recorded.
+  "extra_org_places_changed",
+  "staff_billing_raise_unrecorded",
 ] as const satisfies readonly OutboxKind[];
 
 /** The legend: [to, transactional]. A = an account, resolved at send; L = a literal address; S = the staff address. T = transactional. */
@@ -488,7 +534,8 @@ const SPEC_FACTS: KindFacts = {
   group_transfer_complete: ["account", false],
   group_org_removed: ["account", false],
   group_org_left: ["account", false],
-  // Wave 5: the funnel reminder is L, the sixteen staff alerts S; all seventeen are T (their senders pass `transactional: true`).
+  // Wave 5: the funnel reminder is L, its fifteen staff alerts S (sixteen less the one retired with the self-serve purchase); all sixteen are T (their
+  // senders pass `transactional: true`).
   funnel_reminder: ["literal", true],
   staff_registration_refund_failed: ["staff", true],
   staff_credit_pack_grant_failed: ["staff", true],
@@ -505,7 +552,6 @@ const SPEC_FACTS: KindFacts = {
   staff_stream_pack_price_drift: ["staff", true],
   staff_ai_run_cost: ["staff", true],
   staff_earn_grant_volume: ["staff", true],
-  staff_extra_org_allowance: ["staff", true],
   // Sponsor deals Task 23: to the org owner's account (`orgOwnerRecipient`), not transactional (a sponsor and money mail, N).
   sponsor_deal_paid: ["account", false],
   registration_approved: ["literal", false],
@@ -529,6 +575,14 @@ const SPEC_FACTS: KindFacts = {
   renewal_paid: ["account", true],
   subscription_changed: ["account", true],
   renewal_action_required: ["account", true],
+  // The contact page: the inbox is a literal address and T (never on the suppression list's say-so); the acknowledgement goes to the
+  // typed address, N (a bounced or complaining address is honoured, the quick match mails' rule); the staff alert is S, T.
+  contact_request: ["literal", true],
+  contact_request_ack: ["literal", false],
+  staff_contact_request_unqueued: ["staff", true],
+  // The payer's notice of a staff change of places is an account's and T (about their own bill, the billing lifecycle mails' flag); the alert is S, T.
+  extra_org_places_changed: ["account", true],
+  staff_billing_raise_unrecorded: ["staff", true],
 };
 
 /** What the real producers create beyond the rows the hand-made scenarios name: the seeded round's people and organisation. (The
@@ -545,6 +599,12 @@ async function cleanUp(): Promise<void> {
   const quickMatches = await sql<{ competition_id: string }[]>`
     select competition_id from quick_matches where name = ${QUICK_MATCH_SWEEP_NAME}`;
   for (const q of quickMatches) await hardDeleteQuickMatchCompetition(q.competition_id);
+  // The contact page's rows: the inbox mail goes to the fixed support@ address under the request's id, so it is found by the
+  // request's typed address (RUN), then the requests themselves.
+  await sql`
+    delete from email_outbox
+     where ref_type = 'contact_request' and ref_id in (select id::text from contact_requests where email like ${like})`;
+  await sql`delete from contact_requests where email like ${like}`;
   await sql`
     delete from email_outbox
      where ref_id like ${like} or lower(recipient) like ${like} or recipient_user_id = any(${made.userIds}::uuid[])
@@ -599,15 +659,16 @@ afterEach(() => {
 });
 
 describe("the spec's lists (no database)", () => {
-  it("the spec lists fifty-one kinds, sponsor deals adds one, the registrant lifecycle seven more (59), the quick match design two more (61), walk-fix F16 one (62), the billing lifecycle mails seven (69), and the code's registry is exactly them, in that order", () => {
+  it("the spec lists fifty-one kinds, sponsor deals adds one, the registrant lifecycle seven more (59), the quick match design two more (61), walk-fix F16 one (62), the billing lifecycle mails seven (69), the contact page three (72), staff-set places two (74), less the allowance alert retired with the self-serve purchase (73), and the code's registry is exactly them, in that order", () => {
     expect([...OUTBOX_KINDS]).toEqual([...SPEC_KINDS]);
     // The spec's Counts: "With `magic_link` and `chess_invite` that is 51." Sponsor deals Task 23 adds sponsor_deal_paid: 52; the seven
     // registrant lifecycle kinds (P2's five, P5's two): 59. Then the quick match design's two (§7.6, C2): 61; walk-fix F16's
-    // registration_promotion_skipped: 62; the seven billing lifecycle mails (2026-11-15): 69.
-    expect(SPEC_KINDS).toHaveLength(69);
+    // registration_promotion_skipped: 62; the seven billing lifecycle mails (2026-11-15): 69; the contact page's three: 72;
+    // staff-set extra-organisation places' two (V575): 74. The allowance alert was retired: 73.
+    expect(SPEC_KINDS).toHaveLength(73);
   });
 
-  it("the legend has 30 literal kinds, TWENTY-THREE account kinds (sponsor deals' sponsor_deal_paid the sixteenth, then the seven billing lifecycle mails) and SIXTEEN staff kinds; THIRTY-NINE are transactional", () => {
+  it("the legend has 32 literal kinds (the contact page's two the last), TWENTY-FOUR account kinds (sponsor deals' sponsor_deal_paid the sixteenth, then the seven billing lifecycle mails, then the staff-set places notice) and SEVENTEEN staff kinds; FORTY-TWO are transactional", () => {
     const by = (to: string): string[] => SPEC_KINDS.filter((k) => SPEC_FACTS[k][0] === to);
     expect(by("literal")).toEqual([
       "magic_link",
@@ -645,6 +706,9 @@ describe("the spec's lists (no database)", () => {
       "quick_match_reminder",
       // Walk-fix F16: to the passed-over entry's contact.
       "registration_promotion_skipped",
+      // The contact page: the inbox's fixed address, then the visitor's typed one.
+      "contact_request",
+      "contact_request_ack",
     ]);
     expect(by("account")).toEqual([
       "chess_invite",
@@ -673,8 +737,10 @@ describe("the spec's lists (no database)", () => {
       "renewal_paid",
       "subscription_changed",
       "renewal_action_required",
+      // The payer's notice of a staff change of their extra organisation places.
+      "extra_org_places_changed",
     ]);
-    expect(by("staff"), "the sixteen staff alerts are wave 5's, in the table's row order").toEqual([
+    expect(by("staff"), "wave 5's staff alerts (fifteen: one was retired), in the table's row order, then the contact page's one, then the staff-set places'").toEqual([
       "staff_registration_refund_failed",
       "staff_credit_pack_grant_failed",
       "staff_size_pack_grant_failed",
@@ -690,10 +756,11 @@ describe("the spec's lists (no database)", () => {
       "staff_stream_pack_price_drift",
       "staff_ai_run_cost",
       "staff_earn_grant_volume",
-      "staff_extra_org_allowance",
+      "staff_contact_request_unqueued",
+      "staff_billing_raise_unrecorded",
     ]);
     // Each kind keeps its sender's flag: the two phase-1 kinds, the trial-ending notice, seven of wave 3's eight, five of wave 4's
-    // nine and all seventeen of wave 5 are transactional; the registration, refund, dispute, sponsor and pass mails, the org invite,
+    // nine and all sixteen of wave 5 still in the code (one was retired) are transactional; the registration, refund, dispute, sponsor and pass mails, the org invite,
     // the four billing-group mails and the quick match's two are not.
     expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toEqual([
       "magic_link",
@@ -712,7 +779,7 @@ describe("the spec's lists (no database)", () => {
       "suspension_confirmed",
       "suspension_served",
       "match_report_submitted",
-      // Wave 5: all seventeen.
+      // Wave 5: all sixteen still in the code.
       "funnel_reminder",
       "staff_registration_refund_failed",
       "staff_credit_pack_grant_failed",
@@ -729,7 +796,6 @@ describe("the spec's lists (no database)", () => {
       "staff_stream_pack_price_drift",
       "staff_ai_run_cost",
       "staff_earn_grant_volume",
-      "staff_extra_org_allowance",
       // The billing lifecycle mails: all seven (the trial warning's flag).
       "trial_expired",
       "plan_activated",
@@ -738,12 +804,19 @@ describe("the spec's lists (no database)", () => {
       "renewal_paid",
       "subscription_changed",
       "renewal_action_required",
+      // The contact page: the inbox mail and the staff alert (the acknowledgement is N).
+      "contact_request",
+      "staff_contact_request_unqueued",
+      // Staff-set places: both.
+      "extra_org_places_changed",
+      "staff_billing_raise_unrecorded",
     ]);
     // The spec's legend: "The 19 N kinds are the senders that pass no `transactional: true` today", so 51 - 19 = 32 are T. Sponsor deals'
     // sponsor_deal_paid is N, and so is each of the 8 registration lifecycle kinds (P2's five, P5's two, F16's one): 19 + 1 + 8 = 28 N, so
     // 60 - 28 = 32 are T still; the quick match design's two are N too (controller ruling 2026-11-08): 62 - 30 = 32. The seven billing
-    // lifecycle mails are T: 69 - 30 = 39.
-    expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toHaveLength(39);
+    // lifecycle mails are T: 69 - 30 = 39. The contact page's inbox mail and staff alert are T, its acknowledgement N: 72 - 31 = 41. The staff-set places'
+    // two are T: 74 - 31 = 43. The allowance alert, a T, was retired: 73 - 31 = 42.
+    expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toHaveLength(42);
   });
 
   it("the not-yet-moved list names only spec kinds, once each, in the registry's order, none of waves 1 to 4, and leaves at least one kind to sweep", () => {
@@ -785,7 +858,8 @@ describe("the spec's lists (no database)", () => {
     expect(checked, "anti-vacuity: every kind was judged").toBe(SPEC_KINDS.length);
     // Which kinds are unmoved is NOT_YET_MOVED's alone (the test above holds its shape, and holds every kind of waves 1 to 4 out of it);
     // the loop holds it to the map and the allowlist kind by kind. Wave 5 moved the last of its kinds (T6) and its closing task (T7)
-    // closed the lists, as wave 3's T4c left them: every one of the spec's 51 kinds is on the outbox. The moved side is what the loop
+    // closed the lists, as wave 3's T4c left them: every one of the spec's 51 kinds is on the outbox (one of them was later
+    // retired, the extra-organisation allowance alert, with its producer). The moved side is what the loop
     // above judged for all of them; the unmoved side has no member to judge until a later phase registers a kind early.
     expect(NOT_YET_MOVED, "waves 1 to 5 are closed: every kind has moved to the outbox").toEqual([]);
     expect(Object.values(KIND_DIRECT_SENDER).filter((x) => x !== null), "and none still names a direct sender").toEqual([]);
@@ -1795,6 +1869,124 @@ function funnelReminderScenario(): KindScenario {
   };
 }
 
+/** The `emails` dictionary on disk (the copy's authority), for a subject variable that is itself a dictionary value. */
+const emailsDict = (locale: "en" | "es" | "fr" | "nl"): Record<string, string> =>
+  JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../dictionaries", locale, "emails.json"), "utf8")) as Record<string, string>;
+
+/** One real POST of the contact page's form (app/api/contact/route.ts) by a signed-out visitor; answers the request's id. */
+async function postContact(email: string, locale: "en" | "es" | "fr" | "nl", name: string): Promise<string> {
+  const res = await contactPost(
+    new Request("https://sweep.test/api/contact", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ topic: "billing", name, email, message: `Charged twice. ${RUN}`, locale }),
+    }),
+  );
+  expect(res.status, "premise: the real route answered 200").toBe(200);
+  const [row] = await sql<{ id: string }[]>`select id from contact_requests where email = ${email}`;
+  if (!row) throw new Error("premise: the contact route stored the request");
+  return row.id;
+}
+
+/** The inbox mail of a contact-page message sent from the FRENCH page: to the fixed support@seazn.club, in English all the same, the
+ *  request makes the first attempt. The address is every suite's, so the scenario names its own row by the request's id (`refId`). */
+function contactRequestScenario(): KindScenario {
+  const sender = address();
+  const name = `Sweep Sender ${RUN}`;
+  const scenario: KindScenario = {
+    locale: "en",
+    subjectKey: "contactRequest.subject",
+    subjectVars: { topic: emailsDict("en")["contactTopic.billing"]!, name },
+    recipient: "support@seazn.club",
+    firstAttempt: "request",
+    run: async () => {
+      scenario.refId = await postContact(sender, "fr", name);
+    },
+  };
+  return scenario;
+}
+
+/** The acknowledgement of a contact-page message from the French page: to the visitor's typed address, in French; the request makes
+ *  the first attempt. */
+function contactRequestAckScenario(): KindScenario {
+  const recipient = address();
+  return {
+    locale: "fr",
+    subjectKey: "contactRequestAck.subject",
+    subjectVars: {},
+    recipient,
+    firstAttempt: "request",
+    run: async () => {
+      await postContact(recipient, "fr", "Sweep Ack");
+    },
+  };
+}
+
+/** The real staff alert for a contact request whose mails could not be queued, to this run's STAFF_ALERT_EMAIL; the worker makes the
+ *  first attempt. The subject is typed from the builder's source (`contactRequestUnqueuedAlertEmail`). */
+function contactRequestUnqueuedScenario(): LiteralKindScenario {
+  const recipient = address();
+  const requestId = randomUUID();
+  return {
+    locale: "en",
+    subjectLiteral: `Contact request saved but not mailed: ${requestId}`,
+    recipient,
+    firstAttempt: "worker",
+    run: async () => {
+      vi.stubEnv("STAFF_ALERT_EMAIL", recipient);
+      const id = await alertContactRequestUnqueued({ requestId, topic: "billing", email: `${RUN}-sender@x.test`, reason: "sweep" });
+      expect(id, "premise: the real alert was queued").toEqual(expect.any(String));
+    },
+  };
+}
+
+/** The real staff change of a live Pro group's extra organisation places (`staffSetExtraOrgPlaces`, the /admin route's usecase), from
+ *  0 to 1 by a staff member at a RUN address (the clean-up deletes the audit row by its actor): the payer (account `es`) is told, in
+ *  their language, transactionally, and the worker sends. */
+async function extraOrgPlacesChangedScenario(): Promise<KindScenario> {
+  const g = await billingScenarioGroup({ status: "active", ownerLocale: "es" });
+  const [staff] = await sql<{ id: string }[]>`
+    insert into users (email, display_name, email_verified) values (${address()}, 'Sweep Staff', true) returning id`;
+  made.userIds.push(staff!.id);
+  return {
+    locale: "es",
+    subjectKey: "extraOrgPlacesChanged.subject",
+    subjectVars: {},
+    recipient: g.ownerEmail,
+    firstAttempt: "worker",
+    run: async () => {
+      const out = await staffSetExtraOrgPlaces({ staffUserId: staff!.id, orgId: g.orgId, count: 1, reason: "outbox kind sweep" });
+      expect(out, "premise: the real staff change raised the places").toMatchObject({ previous: 0, extraOrgs: 1, charged: true });
+    },
+  };
+}
+
+/** The real staff alert for a Stripe raise whose result could not be recorded (`reportUnrecordedRaise`), to this run's
+ *  STAFF_ALERT_EMAIL; the worker makes the first attempt. The subject is typed from the builder's source (`unrecordedRaiseAlertEmail`). */
+function billingRaiseUnrecordedScenario(): LiteralKindScenario {
+  const recipient = address();
+  const groupId = randomUUID();
+  return {
+    locale: "en",
+    subjectLiteral: `Unrecorded Stripe raise: a staff change of extra organisation places (group ${groupId})`,
+    recipient,
+    firstAttempt: "worker",
+    run: async () => {
+      vi.stubEnv("STAFF_ALERT_EMAIL", recipient);
+      await reportUnrecordedRaise({
+        source: "extra_org_places",
+        orgId: randomUUID(),
+        subscriptionId: groupId,
+        stripeSubscriptionId: `sub_${RUN}`,
+        outcome: "unknown",
+        restored: true,
+        prorationDate: Math.floor(Date.now() / 1000),
+        err: new Error("outbox kind sweep"),
+      });
+    },
+  };
+}
+
 /** The quick match the sweep creates: one name per run, so the clean-up finds it whatever happened to the scenario. */
 const QUICK_MATCH_SWEEP_NAME = `Sweep QM ${RUN}`;
 
@@ -2233,35 +2425,6 @@ function earnGrantVolumeScenario(): LiteralKindScenario {
     },
   };
   return s;
-}
-
-/** The real staff alert for a billing group a purchase took to the threshold of 25 organisations, to this run's STAFF_ALERT_EMAIL: no
- *  org on the row, no account, and the worker makes the first attempt. The group needs no row (the alert names it and reads only the
- *  plan's base). The subject is the builder's inline English, typed from its source; the purchase is the threshold less the plan's
- *  base, read from plan_entitlements as the producer reads it. */
-function extraOrgAllowanceScenario(): LiteralKindScenario {
-  const recipient = address();
-  const groupId = randomUUID();
-  return {
-    locale: "en",
-    subjectLiteral: `Large billing group: 25 organisations (group ${groupId})`,
-    recipient,
-    firstAttempt: "worker",
-    run: async () => {
-      const [plan] = await sql<{ int_value: number | null }[]>`
-        select int_value from plan_entitlements where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
-      expect(plan?.int_value, "premise: the pro plan has a finite base").toEqual(expect.any(Number));
-      vi.stubEnv("STAFF_ALERT_EMAIL", recipient);
-      const id = await maybeAlertOrgAllowance({
-        subscriptionId: groupId,
-        orgId: randomUUID(),
-        planKey: "pro",
-        extraOrgs: 25 - plan!.int_value!,
-        previousExtraOrgs: 0,
-      });
-      expect(id, "premise: the real alert was queued").toEqual(expect.any(String));
-    },
-  };
 }
 
 /** The real staff alert for a platform-charge dispute, to this run's STAFF_ALERT_EMAIL, for a `created` subscription dispute of an org
@@ -2820,6 +2983,10 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
       dictionarySubject("en", funnelReminder.subjectKey, funnelReminder.subjectVars),
     );
 
+    const contactRequest = contactRequestScenario();
+    const contactRequestAck = contactRequestAckScenario();
+    expect(dictionarySubject("fr", contactRequestAck.subjectKey, {})).not.toBe(dictionarySubject("en", contactRequestAck.subjectKey, {}));
+
     const quickMatchLink = await quickMatchLinkScenario();
     expect(dictionarySubject("fr", quickMatchLink.subjectKey, quickMatchLink.subjectVars)).not.toBe(
       dictionarySubject("en", quickMatchLink.subjectKey, quickMatchLink.subjectVars),
@@ -2889,6 +3056,8 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
     const renewalPaid = await renewalPaidScenario();
     const subscriptionChanged = await subscriptionChangedScenario();
     const renewalActionRequired = await renewalActionRequiredScenario();
+    const placesChanged = await extraOrgPlacesChangedScenario();
+    expect(dictionarySubject("es", placesChanged.subjectKey, {})).not.toBe(dictionarySubject("en", placesChanged.subjectKey, {}));
 
     const out = await forEachOutboxKind(
       {
@@ -2942,7 +3111,6 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
         staff_stream_pack_price_drift: streamPackPriceDriftScenario(),
         staff_ai_run_cost: aiRunCostScenario(),
         staff_earn_grant_volume: earnGrantVolumeScenario(),
-        staff_extra_org_allowance: extraOrgAllowanceScenario(),
         sponsor_deal_paid: dealPaid,
         registration_paid: registrationPaid,
         registration_approved: registrationApproved,
@@ -2961,6 +3129,11 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
         renewal_paid: renewalPaid,
         subscription_changed: subscriptionChanged,
         renewal_action_required: renewalActionRequired,
+        contact_request: contactRequest,
+        contact_request_ack: contactRequestAck,
+        staff_contact_request_unqueued: contactRequestUnqueuedScenario(),
+        extra_org_places_changed: placesChanged,
+        staff_billing_raise_unrecorded: billingRaiseUnrecordedScenario(),
       },
       { notYetMoved: NOT_YET_MOVED, specFacts: SPEC_FACTS },
     );
@@ -2968,8 +3141,9 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
     const moved = SPEC_KINDS.filter((k) => !NOT_YET_MOVED.includes(k));
     // The spec's count, typed: "With `magic_link` and `chess_invite` that is 51." Every kind has moved, so every one was swept; sponsor
     // deals Task 23's sponsor_deal_paid makes 52, the seven registrant lifecycle kinds 59, the quick match design's two (§7.6, C2) 61,
-    // walk-fix F16's registration_promotion_skipped 62, and the seven billing lifecycle mails 69.
-    expect(out.checked, "anti-vacuity: every kind the spec lists was swept").toBe(69);
+    // walk-fix F16's registration_promotion_skipped 62, the seven billing lifecycle mails 69, the contact page's three 72, and staff-set
+    // extra organisation places' two 74; less the allowance alert retired with the self-serve purchase: 73.
+    expect(out.checked, "anti-vacuity: every kind the spec lists was swept").toBe(73);
     expect(out.checked).toBeGreaterThan(0);
     expect(out.kinds, "and they are exactly the spec's moved kinds, in the spec's order").toEqual(moved);
   }, 60_000);
@@ -3063,6 +3237,22 @@ describe.skipIf(!HAS_DB)("the harness judges what it says it judges (DB)", () =>
     const a = address();
     const named = handMade({ recipient: a, run: sendsInRequest({ kind: "chess_invite", refType: "fixture_seat", recipientUserId: await accountAt(a) }) });
     await expect(swept({ chess_invite: named }, staff)).rejects.toThrow(/chess_invite[\s\S]*recipient_user_id/);
+  });
+
+  it("refId narrows the judged rows to the scenario's own reference (a shared inbox): a foreign row at the address is ignored with it, and judged without it", async () => {
+    // A foreign row at the address, left queued: another suite's mail to the same shared inbox.
+    const a = address();
+    await enqueueEmail(sql, row({ to: a }));
+    const own = `${RUN}-${randomUUID()}`;
+    const scoped: KindScenario = { ...handMade({ recipient: a, run: sendsInRequest({ refId: own }) }), refId: own };
+    await expect(swept({ magic_link: scoped })).resolves.toMatchObject({ checked: 1, kinds: ["magic_link"] });
+    // The same shape with no refId: the foreign queued row is one of "its" rows, and its first attempt never finishes.
+    const b = address();
+    await enqueueEmail(sql, row({ to: b }));
+    const unscoped = handMade({ recipient: b, run: sendsInRequest() });
+    await expect(
+      forEachOutboxKind({ magic_link: unscoped }, { notYetMoved: except("magic_link"), specFacts: SPEC_FACTS, requestWaitMs: 300 }),
+    ).rejects.toThrow(/magic_link[\s\S]*the request's own attempt did not finish/);
   });
 
   it("a scenario that writes no row fails (at least one row is required)", async () => {

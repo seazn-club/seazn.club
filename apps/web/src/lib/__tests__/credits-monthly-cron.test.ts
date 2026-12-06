@@ -282,6 +282,72 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
     expect(await balance(subId)).toBe(rate.pro! * 2);
   });
 
+  // An organisation on a PAID extra-organisation place is
+  // billed on the rider item and left out of quantity_paid, so the grant adds
+  // it back — one seat's worth per organisation, whichever item bills it.
+  // P is Pro's orgs.max_owned, READ from the matrix; every expected value is
+  // written per case from P and the case's own counts. The org_addons rows are
+  // fixtures standing in for the webhook (their single writer in production).
+  describe("organisations on extra-organisation places", () => {
+    let P = 0;
+    beforeAll(async () => {
+      const [row] = await sql<{ int_value: number | null }[]>`
+        select int_value from plan_entitlements
+         where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+      expect(row?.int_value, "no pro orgs.max_owned row").toBeTypeOf("number");
+      P = row!.int_value!;
+      expect(P).toBeGreaterThan(1);
+    });
+
+    /** A Pro group with `orgs` live organisations, one `orgs.max_owned`
+     *  add-on row of `places` in `status` (none when places is 0), and
+     *  quantity_paid set to what the plan item bills. */
+    async function riderGroup(
+      orgs: number,
+      places: number,
+      status: "active" | "granted",
+      quantityPaid: number,
+    ): Promise<string> {
+      const subId = await setOrgPlan(await seedOrg(), "pro");
+      for (let i = 1; i < orgs; i++) {
+        const suffix = randomUUID().slice(0, 8);
+        await sql`
+          insert into organizations (name, slug, subscription_id)
+          values (${"Place " + suffix}, ${"place-" + suffix}, ${subId})`;
+      }
+      if (places > 0) {
+        await sql`
+          insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+          values (${subId}, null, 'orgs.max_owned', 1, ${places}, ${status})`;
+      }
+      await sql`update subscriptions set quantity_paid = ${quantityPaid} where id = ${subId}`;
+      const [live] = await sql<{ n: number }[]>`
+        select count(*)::int as n from organizations
+         where subscription_id = ${subId} and deleted_at is null`;
+      expect(live?.n).toBe(orgs);
+      return subId;
+    }
+
+    it("P plan orgs + 1 org on a PAID place grants for P + 1", async () => {
+      const subId = await riderGroup(P + 1, 1, "active", P);
+      const res = await grantMonthlyForAllWallets({ walletIds: [subId] });
+      expect(res.failed).toBe(0);
+      expect(await balance(subId)).toBe(rate.pro! * (P + 1));
+    });
+
+    it("a PAID place bought and not used adds nothing: P orgs ⇒ P", async () => {
+      const subId = await riderGroup(P, 1, "active", P);
+      await grantMonthlyForAllWallets({ walletIds: [subId] });
+      expect(await balance(subId)).toBe(rate.pro! * P);
+    });
+
+    it("an org on a GRANTED place is already in quantity_paid and is not counted twice", async () => {
+      const subId = await riderGroup(P + 1, 1, "granted", P + 1);
+      await grantMonthlyForAllWallets({ walletIds: [subId] });
+      expect(await balance(subId)).toBe(rate.pro! * (P + 1));
+    });
+  });
+
   it("can be scoped to named wallets, so a parallel suite's wallets cannot move the answer (#351)", async () => {
     const orgId = await seedOrg();
     const subId = await setOrgPlan(orgId, "pro");

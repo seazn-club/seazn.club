@@ -18,7 +18,7 @@ export const TURNSTILE_ERROR_CODE = "TURNSTILE_FAILED";
  *  action is the one the route expects, so a token minted on the login form cannot be spent on a registration. Cloudflare
  *  allows `[A-Za-z0-9_-]`, 32 characters at most; this app uses lowercase letters only, because turnstile-gate.test.ts finds
  *  a gated route by `requireTurnstile(req, "<[a-z]+>")`. Append a new action; never reorder the list. */
-export const TURNSTILE_ACTIONS = ["login", "start", "register", "resend", "join", "withdraw", "quickmatch"] as const;
+export const TURNSTILE_ACTIONS = ["login", "start", "register", "resend", "join", "withdraw", "quickmatch", "contact"] as const;
 export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[number];
 
 /** Cloudflare's own bound on a token (siteverify docs: "Maximum length: 2048 characters"). */

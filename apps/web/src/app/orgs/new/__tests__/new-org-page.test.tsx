@@ -1,12 +1,10 @@
-// The /orgs/new page's one decision (v17 gap #293 review).
+// The /orgs/new page's decisions about what it hands `CreateOrgForm`.
 //
-// WHY THIS FILE EXISTS. The page hands `CreateOrgForm` the organisations the
-// visitor can actually OPEN, and the picker builds its "buy another slot" link
-// out of them. Nothing else in the stack witnesses that hand-off, so a
-// one-line edit used to leave every suite green and the feature dead:
-//
-//   memberOrgIds={orgs.filter(…).map(…)}  ->  {[]}   the link renders for
-//                                                    nobody, ever
+// The page used to hand the form the organisations the visitor could OPEN,
+// because a full bill's link went to an /o page (its Add-ons tab), and every /o
+// page is member-gated. A full bill now links to
+// the public contact page instead, so the form takes no membership at all — and
+// the destination the org-less bounce carried is the one thing it is handed.
 //
 // Rendered as a server component: an async function returning an element tree,
 // so it is awaited and walked (same shape as the Add-ons tab's page test).
@@ -52,15 +50,12 @@ async function formProps(
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("/orgs/new hands the form the organisations the visitor can open", () => {
-  it("passes the visitor's own organisation ids", async () => {
-    const props = await formProps([membership("org-a", "owner"), membership("org-b", "admin")]);
-    expect(props.memberOrgIds).toEqual(["org-a", "org-b"]);
-  });
-
-  it("passes an empty list rather than nothing when the visitor has no orgs", async () => {
-    const props = await formProps([]);
-    expect(props.memberOrgIds).toEqual([]);
+describe("/orgs/new hands the form the destination and nothing else", () => {
+  it("passes no membership list, whatever organisations the visitor has", async () => {
+    for (const memberships of [[], [membership("org-a", "owner"), membership("org-b", "admin")]]) {
+      const props = await formProps(memberships, { next: "/dashboard" });
+      expect(Object.keys(props).sort(), `${memberships.length} memberships`).toEqual(["next"]);
+    }
   });
 });
 

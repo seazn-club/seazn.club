@@ -74,6 +74,9 @@ export const ADJUSTMENT_ACTIONS = [
   // an org's streaming balance, so they belong in the panel an operator reads. Spread from
   // the writer so a new staff kind reaches the maps below as a missing key.
   ...STREAM_CREDIT_AUDIT_ACTIONS,
+  // Staff set the extra organisation places on the org's bill (extra-orgs.ts staffSetExtraOrgPlaces).
+  // It moves how many organisations the group may hold, and it can charge the payer, so it belongs where an operator reads them.
+  "extra_org_places_set",
 ] as const;
 
 export type AdjustmentAction = (typeof ADJUSTMENT_ACTIONS)[number];
@@ -119,6 +122,8 @@ export const ADJUSTMENT_CATEGORY: Record<AdjustmentAction, AdjustmentCategory> =
   stream_credit_grant: "credits",
   stream_credit_refund: "credits",
   stream_credit_revoke: "credits",
+  // A purchased capacity add-on, like the staff add-on grant above (the same orgs.max_owned feature, bought rather than given).
+  extra_org_places_set: "addon",
 };
 
 /** action → has a compensating action a staffer can apply to undo it. The
@@ -154,6 +159,10 @@ export const ADJUSTMENT_REVERSIBLE: Record<AdjustmentAction, boolean> = {
   stream_credit_grant: true,
   stream_credit_refund: true,
   stream_credit_revoke: false,
+  // Reversible by another staff set: the compensating action is the same control with the previous number (lowering
+  // takes effect at once and refunds nothing, so the undo does not give the money back — the row's `charged` says whether
+  // there was any).
+  extra_org_places_set: true,
 };
 
 export interface AdjustmentEntry {

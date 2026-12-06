@@ -28,11 +28,13 @@
 //      this; if that line were dropped an upgrading 5-rider group would be cut
 //      to 1 and the row sync would faithfully record the loss as a correct
 //      reconcile. Both halves are asserted: restated survives, omitted does not.
-//   3. A MONTHLY rider is legal on an ANNUAL subscription. Stripe only permits
-//      mixed item intervals under `billing_mode: flexible`, and the buyer copy
-//      now promises "billed monthly on top of your current bill".
+//   3. A YEARLY rider rides a YEARLY subscription. The rider bills on the
+//      cycle of the plan it rides, so the staff change
+//      of places on an annual bill puts the annual rider SKU on it — never a
+//      monthly rider beside an annual plan — and both items renew together.
 //
-// Skipped unless BILLING_LIVE=1 AND a TEST-mode Stripe key AND a TEST database.
+// Skipped unless BILLING_LIVE=1; then it needs a TEST-mode Stripe key and a TEST
+// database, or it refuses (billing-live-gate.ts).
 // Under BILLING_LIVE=1, apps/web/vitest.config.ts keeps STRIPE_SECRET_KEY from
 // the repo-root .env.local (it strips it otherwise). Everything created here is
 // cleaned up in reverse order of creation; no real money moves. Run:
@@ -41,72 +43,42 @@
 //     DATABASE_SSL=disable DB_SCHEMA=<yours> \
 //     npx vitest run --root apps/web extra-org-addon.live
 //
-// NOT self-contained on the catalog: tests 1, 2 and 5 resolve the REAL
+// NOT self-contained on the catalog: the rider tests resolve the REAL
 // `seazn_extra_org_*` prices through resolveOrgAddonPriceId, so an account
 // where `npm run stripe:sync` has not been run fails with its 503 rather than
 // passing against prices this file minted for itself. That is deliberate — a
 // live suite that mints its own catalog cannot tell you the live catalog is
-// wrong, and the two rider rates ($9 Pro / $19 Pro Plus) are exactly the thing
-// that must not drift.
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+// wrong. (Its two Pro Plus cases are gone with the plan; the catalog's rider
+// amounts are checked against stripe-plans.json by billing-groups.live.)
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import Stripe from "stripe";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { createOrgForUser } from "@/lib/auth";
 import { walletIdFor } from "@/lib/credits";
 import { getLimit } from "@/lib/entitlements";
-import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import {
   ORG_ADDONS,
   ORG_ADDON_DELTA_EACH,
   ORG_ADDON_FEATURE_KEY,
-  orgAddonPriceMinor,
+  orgAddonForPlan,
   resolveOrgAddonPriceId,
 } from "@/lib/org-addons";
-import { convergeOrgAddonPrices, syncOrgAddonsForSubscription } from "../billing-events";
-import { setExtraOrgs } from "../extra-orgs";
+import stripePlans from "@/config/stripe-plans.json";
+import { syncOrgAddonsForSubscription } from "../billing-events";
+import { staffSetExtraOrgPlaces } from "../extra-orgs";
+import { billingLiveGate } from "./billing-live-gate";
 
-// The ONLY thing faked in this file, and only because a session cookie cannot
-// exist outside a request. `requireBillingOwner` is the payer gate; everything
-// downstream of it in setExtraOrgs — the catalog resolve, the Stripe writes,
-// the metadata stamp — runs for real against the live account. `importOriginal`
-// keeps the rest of billing-manage intact rather than replacing the module.
-const requireBillingOwnerMock = vi.hoisted(() => vi.fn());
-vi.mock("@/server/usecases/billing-manage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/usecases/billing-manage")>()),
-  requireBillingOwner: requireBillingOwnerMock,
-}));
+// Nothing is faked: the rider is created by the staff change of places (`staffSetExtraOrgPlaces`, the one path that writes a rider
+// now that extra organisation places are staff-only), whose catalog resolve, Stripe writes and metadata
+// stamp all run for real against the live account.
 
-const KEY = process.env.STRIPE_SECRET_KEY ?? "";
-const TEST_KEY = KEY.startsWith("sk_test") || KEY.startsWith("rk_test");
-// A loud refusal, not a silent skip: this file CREATES products, prices,
-// customers and subscriptions. Asked to run live against a key that is not a
-// test key, the only safe answer is to stop the run.
-if (process.env.BILLING_LIVE === "1" && KEY && !TEST_KEY) {
-  throw new Error(
-    "extra-org-addon.live: BILLING_LIVE=1 with a NON-TEST STRIPE_SECRET_KEY — refusing to run. " +
-      "This suite creates real Stripe objects.",
-  );
-}
-
-// The DATABASE deserves the same refusal as the Stripe key, and this is the one
-// live suite that calls createOrgForUser — it INSERTS users, organizations and
-// subscriptions rows. `!!DATABASE_URL` is not a gate: vitest.config.ts loads the
-// repo-root .env.local, whose DATABASE_URL is the DEV database with DB_SCHEMA
-// unset, so this file's own documented invocation MINUS its DATABASE_URL line
-// would seed dev. Require a `*_test` database AND an explicit DB_SCHEMA, and
-// stop the run rather than skip when asked to go live against anything else.
-const DB = process.env.DATABASE_URL ?? "";
-const TEST_DB = /\/[A-Za-z0-9_]*_test(\?|$)/.test(DB) && !!process.env.DB_SCHEMA;
-if (process.env.BILLING_LIVE === "1" && DB && !TEST_DB) {
-  throw new Error(
-    "extra-org-addon.live: BILLING_LIVE=1 against a database that is not a *_test database with " +
-      "an explicit DB_SCHEMA — refusing to run. This suite inserts users, organizations and " +
-      "subscriptions rows.",
-  );
-}
-
-const LIVE = process.env.BILLING_LIVE === "1" && TEST_KEY && TEST_DB;
+// Under BILLING_LIVE=1 this runs or REFUSES (billing-live-gate.ts): it CREATES
+// products, prices, customers and subscriptions and, through createOrgForUser,
+// INSERTS users, organizations and subscriptions rows, so a non-test key or a
+// database that is not a throwaway one stops the run — and so does a missing
+// prerequisite, because a skipped live suite reads as a pass.
+const LIVE = billingLiveGate("extra-org-addon.live");
 
 /** LIFO — a price cannot be archived while its product still needs it, and a
  *  product cannot be archived while it has an active price. Registering in
@@ -240,8 +212,8 @@ describe.skipIf(!LIVE)("extra-org add-on (live Stripe, test mode)", () => {
   /** A real billing group in the scratch schema: user -> org -> subscriptions
    *  row, pinned to `planKey`/active. Returns the WALLET id, which is what
    *  syncOrgAddonsForSubscription writes rows against. Pass `stripeSubId` when
-   *  the group must be reachable by `setExtraOrgs`, which resolves its Stripe
-   *  subscription from this row. */
+   *  the group must be reachable by `staffSetExtraOrgPlaces`, which resolves its
+   *  Stripe subscription from this row. */
   async function scratchGroup(
     planKey = "pro",
     stripeSubId?: string,
@@ -277,86 +249,14 @@ describe.skipIf(!LIVE)("extra-org add-on (live Stripe, test mode)", () => {
         from org_addons where wallet_id = ${walletId} order by stripe_item_id`;
   }
 
-  it("resolves BOTH live rider rates from the catalog, and Pro Plus is the dearer one", async () => {
-    // The tier ladder is only un-arbitrage-able if the LIVE prices carry the
-    // two rates, not just stripe-plans.json. `orgAddonPriceMinor` reads the
-    // seed; `resolveOrgAddonPriceId` reads the account. This is the one test
-    // that pins them to each other.
-    expect(ORG_ADDONS.map((e) => e.planKey).sort()).toEqual(["pro", "pro_plus"]);
-
-    const rates: Record<string, number> = {};
-    for (const entry of ORG_ADDONS) {
-      const priceId = await resolveOrgAddonPriceId(entry.planKey);
-      // `currency_options` is NOT returned unless expanded. The org-addon
-      // prices are FLAT per_unit, so the plain path is enough here — the
-      // per-currency `data.currency_options.<cur>.tiers` form that
-      // stripe-sync.ts needs only matters for graduated ladders.
-      const price = await stripe.prices.retrieve(priceId, {
-        expand: ["currency_options"],
-      });
-      expect(price.lookup_key, `${entry.planKey} rider resolved by lookup_key`).toBe(
-        entry.lookupKey,
-      );
-      expect(price.active).toBe(true);
-      // Never annual, on any plan — the rider is a monthly line regardless of
-      // the group's own interval, which is what the buyer copy promises.
-      expect(price.recurring?.interval, `${entry.planKey} rider must bill MONTHLY`).toBe("month");
-      expect(price.recurring?.usage_type).toBe("licensed");
-      expect(price.currency).toBe("usd");
-
-      // EVERY currency, not just the base one. `stripe-sync`'s drift check only
-      // CORRECTS a price when someone runs the sync; nothing detects a
-      // Dashboard hand-edit in gbp, and a price missing a currency silently
-      // falls back to Stripe's adaptive (IP-based) pricing — the #191 failure
-      // the seeded price points exist to prevent. This is the instrument for
-      // both. Note `orgAddonPriceMinor` deliberately returns the usd amount for
-      // an absent currency, so comparing against it would PASS on a missing
-      // currency_option: assert presence separately.
-      for (const currency of SUPPORTED_CURRENCIES) {
-        const opt = price.currency_options?.[currency];
-        if (currency === "usd") {
-          // usd is the price's OWN currency, so `unit_amount` is where it is
-          // authoritative and that is what this reads. Not because the options
-          // omit it — measured, the live prices DO carry `currency_options.usd`
-          // (900 and 1900, both readable) even though the seed's
-          // `currency_options` block lists only eur/gbp/inr/aud. That mirror
-          // and `unit_amount` cannot disagree, and reading the canonical field
-          // keeps this branch true whichever way Stripe reports the base.
-          expect(price.unit_amount, `${entry.planKey} live usd rate must match the seed`).toBe(
-            orgAddonPriceMinor(entry.planKey, currency),
-          );
-          continue;
-        }
-        // No hole was cut for this line, and one cannot be cut safely: making it
-        // fail means hand-editing a price in the SHARED test account, which
-        // other suites' fixtures ride on. Its value is not coverage the
-        // assertion below lacks — that one reds on a missing option too, by
-        // dereferencing undefined. It is MESSAGE QUALITY: this names the
-        // currency that is missing, where the amount comparison would report a
-        // TypeError and leave whoever is on call reading a stack trace.
-        expect(opt, `${entry.planKey} rider must define a ${currency} price point`).toBeTruthy();
-        expect(opt!.unit_amount, `${entry.planKey} live ${currency} rate must match the seed`).toBe(
-          orgAddonPriceMinor(entry.planKey, currency),
-        );
-      }
-      rates[entry.planKey] = price.unit_amount!;
-    }
-
-    expect(rates.pro).toBe(900);
-    expect(rates.pro_plus).toBe(1_900);
-    // The load-bearing inequality: at one flat rate "Pro + riders" would
-    // undercut Pro Plus. If these ever equalise the ladder is arbitrage-able.
-    expect(rates.pro_plus).toBeGreaterThan(rates.pro);
-  }, 60_000);
-
   it("rides the group's subscription as an extra item and the webhook lifts orgs.max_owned", async () => {
-    const proPriceId = await resolveOrgAddonPriceId("pro");
+    const proPriceId = await resolveOrgAddonPriceId("pro", "month");
     const basePrice = await throwawayPrice({ amount: 1_900 });
     const sub = await throwawaySubscription(basePrice.id);
 
-    // The SHAPE `setExtraOrgs` sends — catalog price, quantity, metadata stamp
+    // The SHAPE the rider writer sends — catalog price, quantity, metadata stamp
     // — hand-built here rather than produced by it. Worth stating precisely,
-    // because "exactly what setExtraOrgs sends" is the narrative that produced
+    // because "exactly what the writer sends" is the narrative that produced
     // review finding G1: this test asks what STRIPE does with that shape, and
     // it would go on passing if the usecase started sending a different one.
     // What pins the argument object is the mocked suite, which asserts the
@@ -438,17 +338,23 @@ describe.skipIf(!LIVE)("extra-org add-on (live Stripe, test mode)", () => {
 
     // ---- The stamped rider is created by PRODUCTION, not by this test ----
     // Hand-building the item with `metadata: { feature_key }` under a comment
-    // saying "exactly what setExtraOrgs sends" proves nothing about
-    // setExtraOrgs: delete the stamp from extra-orgs.ts and a hand-built item
-    // still carries it. Since the whole point of this test is that an UNSTAMPED
-    // rider is silently cancelled, the stamp has to come from the code that
-    // ships it.
+    // saying "exactly what production sends" proves nothing about production:
+    // delete the stamp from extra-orgs.ts and a hand-built item still carries
+    // it. Since the whole point of this test is that an UNSTAMPED rider is
+    // silently cancelled, the stamp has to come from the code that ships it —
+    // the staff change of places, the one writer of a rider.
     const { orgId, walletId } = await scratchGroup("pro", sub.id);
-    requireBillingOwnerMock.mockResolvedValue({
+    const [staff] = await sql<{ id: string }[]>`
+      insert into users (email, display_name, email_verified, is_staff, staff_role)
+      values (${`t8-org-addon-staff-${randomUUID()}@test.local`}, 'T8 Probe Staff', true, true, 'superadmin')
+      returning id`;
+    seededUserIds.push(staff!.id);
+    const purchase = await staffSetExtraOrgPlaces({
+      staffUserId: staff!.id,
       orgId,
-      subscriptionId: walletId,
+      count: 3,
+      reason: "live probe: the rider's metadata stamp",
     });
-    const purchase = await setExtraOrgs(3);
     expect(purchase).toMatchObject({ subscriptionId: walletId, extraOrgs: 3 });
 
     const purchased = await stripe.subscriptions.retrieve(sub.id);
@@ -461,7 +367,7 @@ describe.skipIf(!LIVE)("extra-org add-on (live Stripe, test mode)", () => {
     // PRODUCTION STAMPED IT. This is the assertion that binds the premise below
     // to the line it is about (extra-orgs.ts, the `metadata` argument of
     // subscriptionItems.create).
-    expect(stamped.metadata?.feature_key, "setExtraOrgs must stamp the item").toBe(
+    expect(stamped.metadata?.feature_key, "the staff change must stamp the item").toBe(
       ORG_ADDON_FEATURE_KEY,
     );
     // …and it bought at the catalog price for the group's plan.
@@ -638,100 +544,49 @@ describe.skipIf(!LIVE)("extra-org add-on (live Stripe, test mode)", () => {
     expect(await getLimit(orgId, ORG_ADDON_FEATURE_KEY)).toBe(6); // 5 + 1, not 5 + 5
   }, 90_000);
 
-  it("converges a Pro rider onto the Pro Plus price against real Stripe, WITHOUT losing quantity", async () => {
-    // PREMISE 2 applied. The test above establishes what Stripe does; this one
-    // establishes that convergeOrgAddonPrices survives it, on a real
-    // subscription, with the real catalog prices. Delete the `quantity:` line
-    // from that function and this is the test that reds — the assertion above
-    // would still pass, because Stripe's behaviour would not have changed.
-    const proPriceId = await resolveOrgAddonPriceId("pro");
-    const plusPriceId = await resolveOrgAddonPriceId("pro_plus");
-    expect(plusPriceId).not.toBe(proPriceId);
+  it("PREMISE 3: a yearly rider rides a yearly subscription", async () => {
+    // The rider bills on its plan's cycle: a yearly
+    // bill's extra place is a yearly charge at the plan's annual tier-2. The
+    // rider is created by PRODUCTION — the staff change of places, the one
+    // writer of a rider — on a subscription to the live catalog's annual Pro
+    // price, so what is observed is what an annual customer is sold.
+    const annualKey = stripePlans.plans.find((p) => p.key === "pro")!.prices.annual.lookup_key;
+    const [annual] = (await stripe.prices.list({ lookup_keys: [annualKey], limit: 1 })).data;
+    expect(annual, `the sandbox must carry ${annualKey} (npm run stripe:sync)`).toBeTruthy();
+    const sub = await throwawaySubscription(annual!.id);
+    const { orgId, walletId } = await scratchGroup("pro", sub.id);
+    const [staff] = await sql<{ id: string }[]>`
+      insert into users (email, display_name, email_verified, is_staff, staff_role)
+      values (${`t8-org-addon-staff-${randomUUID()}@test.local`}, 'T8 Probe Staff', true, true, 'superadmin')
+      returning id`;
+    seededUserIds.push(staff!.id);
 
-    const basePrice = await throwawayPrice({ amount: 3_900 });
-    const sub = await throwawaySubscription(basePrice.id);
-    const item = await stripe.subscriptionItems.create({
-      subscription: sub.id,
-      price: proPriceId,
-      quantity: 5,
-      metadata: { feature_key: ORG_ADDON_FEATURE_KEY },
+    const placed = await staffSetExtraOrgPlaces({
+      staffUserId: staff!.id,
+      orgId,
+      count: 1,
+      reason: "live probe: a yearly rider on a yearly bill",
     });
-
-    // The group has already been moved to Pro Plus by syncSubscriptionForGroup;
-    // its rider is still on the $9 SKU. That is the arbitrage the two rates
-    // exist to close, and convergence is what closes it.
-    const { orgId, walletId } = await scratchGroup("pro_plus");
-    const live = await stripe.subscriptions.retrieve(sub.id);
-
-    await convergeOrgAddonPrices(live, walletId);
-
-    const reprice = await stripe.subscriptionItems.retrieve(item.id);
-    expect(reprice.price.id, "the rider must move onto the Pro Plus SKU").toBe(plusPriceId);
-    // In place: the id the org_addons row is keyed on is unchanged.
-    expect(reprice.id).toBe(item.id);
-    // The whole point. Stripe silently resets this to 1 unless it is restated.
-    expect(reprice.quantity, "convergence must not revoke paid capacity").toBe(5);
-
-    // Production runs these back to back on the SAME object
-    // (handleSubscriptionUpdated), so convergence must PUBLISH the post-update
-    // item back into `live.items.data` — the array the row sync reads. Assert
-    // that on the payload itself, BEFORE the sync: without it, `live` still
-    // reports quantity 5 on the pro price, the row still records 5 and getLimit
-    // is still 15, so every assertion below stays green while the publish is
-    // gone. Task 4b spent three fix rounds on exactly this property; this is
-    // the line that pins it.
-    expect(
-      live.items.data.find((i) => i.id === item.id)!.price.id,
-      "convergence must publish the live item back into the payload the row sync reads",
-    ).toBe(plusPriceId);
-
-    await syncOrgAddonsForSubscription(live, walletId);
-    const [row] = await addonRows(walletId);
-    expect(row).toMatchObject({
-      stripe_item_id: item.id,
-      qty: 5,
-      status: "active",
-    });
-    expect(await getLimit(orgId, ORG_ADDON_FEATURE_KEY)).toBe(15); // pro_plus base 10 + 5
-  }, 90_000);
-
-  it("PREMISE 3: a MONTHLY rider is legal on an ANNUAL subscription", async () => {
-    // The buyer copy says the rider is "billed monthly on top of your current
-    // bill", and an annual group is precisely the case that claim is about.
-    // Stripe permits mixed item intervals on one subscription only under
-    // `billing_mode: flexible`; nothing asserted that this account — or a
-    // freshly created subscription on it — actually is.
-    const annualBase = await throwawayPrice({
-      amount: 12_500,
-      interval: "year",
-    });
-    const sub = await throwawaySubscription(annualBase.id);
-    expect(
-      (sub as unknown as { billing_mode?: { type?: string } }).billing_mode?.type,
-      "mixed item intervals require billing_mode: flexible",
-    ).toBe("flexible");
-
-    const proPriceId = await resolveOrgAddonPriceId("pro");
-    // The call that would throw if mixed intervals were refused.
-    const rider = await stripe.subscriptionItems.create({
-      subscription: sub.id,
-      price: proPriceId,
-      quantity: 1,
-      metadata: { feature_key: ORG_ADDON_FEATURE_KEY },
-    });
+    // A yearly raise is invoiced and charged at the click.
+    expect(placed).toMatchObject({ subscriptionId: walletId, extraOrgs: 1, charged: true, timing: "now" });
 
     const live = await stripe.subscriptions.retrieve(sub.id);
-    const base = live.items.data.find((i) => i.id !== rider.id)!;
-    const riding = live.items.data.find((i) => i.id === rider.id)!;
+    expect(live.items.data, "one plan item + one rider, never a second subscription").toHaveLength(2);
+    const plan = live.items.data.find((i) => i.price.id === annual!.id)!;
+    const riding = live.items.data.find((i) => i.id !== plan.id)!;
     // ==== PREMISE 3, observed ====
-    expect(base.price.recurring?.interval).toBe("year");
-    expect(riding.price.recurring?.interval).toBe("month");
-    expect(live.items.data).toHaveLength(2);
+    expect(plan.price.recurring?.interval).toBe("year");
+    expect(riding.price.recurring?.interval, "the rider bills on the plan's cycle").toBe("year");
+    expect(riding.price.lookup_key).toBe(orgAddonForPlan("pro", "year")!.lookupKey);
+    expect(riding.quantity).toBe(1);
+    // …and renews with the plan, not on a cycle of its own.
+    expect(riding.current_period_end, "the rider renews on the plan's date").toBe(plan.current_period_end);
 
-    // …and the webhook writer treats it identically to the monthly case: the
-    // cap lift does not depend on the group's own interval.
-    const { orgId, walletId } = await scratchGroup("pro");
+    // The webhook writer lifts the cap by the place, whatever the cadence.
+    const [{ int_value: base }] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = ${ORG_ADDON_FEATURE_KEY}`;
     await syncOrgAddonsForSubscription(live, walletId);
-    expect(await getLimit(orgId, ORG_ADDON_FEATURE_KEY)).toBe(6);
+    expect(await getLimit(orgId, ORG_ADDON_FEATURE_KEY)).toBe((base ?? 0) + 1);
   }, 90_000);
 });

@@ -23,10 +23,14 @@ const USECASES_DIR = join(SRC, "server/usecases");
 
 /** The only usecase-tree files hooks.ts may import (paths relative to src/), and the only ones a leaf may reach: the chess hook
  *  (invite-outbox-hook.ts) and the seat-stamp module it shares with invite.ts (the predicate and the release, moved out of invite.ts
- *  so neither imports the other). A leaf is allowed to reach the other leaves and nothing else of the usecase tree. */
+ *  so neither imports the other); the contact inbox mail's hook (contact-outbox-hook.ts, Task 6b fix round 1) and the staff-alert
+ *  writer's body it queues with (staff-alert-writer.ts: staff-alert.ts imports the outbox, so the body moved out of it and is bound to
+ *  the writer by each caller). A leaf is allowed to reach the other leaves and nothing else of the usecase tree. */
 const ALLOWED_HOOK_LEAVES: readonly string[] = [
   "server/usecases/external-play/invite-outbox-hook.ts",
   "server/usecases/external-play/seat-stamp.ts",
+  "server/usecases/contact-outbox-hook.ts",
+  "server/usecases/staff-alert-writer.ts",
 ];
 
 /** The one core file a leaf may read: pure declarations (the status vocabularies), no imports of its own. The test below asserts
@@ -329,5 +333,7 @@ describe("the outbox core's imports (ruling R1)", () => {
 
   it("hooks.ts imports every allowed hook leaf that is not reached through another (the chess hook is registered, not just present)", () => {
     expect(graph.get("server/email-outbox/hooks.ts")).toContain("server/usecases/external-play/invite-outbox-hook.ts");
+    expect(graph.get("server/email-outbox/hooks.ts")).toContain("server/usecases/contact-outbox-hook.ts");
+    expect(graph.get("server/email-outbox/hooks.ts")).toContain("server/usecases/staff-alert-writer.ts");
   });
 });

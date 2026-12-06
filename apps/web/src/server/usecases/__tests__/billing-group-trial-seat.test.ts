@@ -198,4 +198,51 @@ describe.skipIf(!HAS_DB)("trial seat accounting against the real SDK + Stripe fi
     );
     expect(up!.body["proration_behavior"]).toBe("create_prorations");
   });
+
+  it("keeps a trialing group's plan item at P when the (P+1)th org lands on a paid rider place", async () => {
+    // A trial bills nothing until it converts, but the ITEM still syncs so the
+    // trial-end invoice bills the right number. With a paid extra-organisation
+    // place, the right number on the plan item is P: the rider item bills the
+    // place. Syncing the item to P + 1 here would bill that organisation twice
+    // on the first real invoice. P is read from the matrix, never typed.
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+    expect(row?.int_value, "no pro orgs.max_owned row").toBeTypeOf("number");
+    const P = row!.int_value!;
+    expect(P).toBeGreaterThan(1);
+
+    const payer = await makeUser();
+    const subId = "sub_" + uniq();
+    const { groupId } = await makeGroupWithOrg(payer, {
+      stripeSubId: subId,
+      quantityPaid: 1,
+      status: "trialing",
+    });
+    for (let i = 1; i < P; i++) {
+      const s = uniq();
+      await sql`
+        insert into organizations (name, slug, created_by, subscription_id)
+        values (${`Trial fill ${s}`}, ${`trial-fill-${s}`}, ${payer}, ${groupId})`;
+    }
+    await sql`
+      insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+      values (${groupId}, null, 'orgs.max_owned', 1, 1, 'active')`;
+    fixture.seedSubscription({ id: subId, customer: "cus_seed", quantity: P, scheme: "tiered" });
+    const joiner = await makeCommunityOrg(payer);
+
+    const attach = await attachOrgToGroup({ actorUserId: payer, orgId: joiner, subscriptionId: groupId });
+
+    const [{ n }] = await sql<{ n: number }[]>`
+      select count(*)::int as n from organizations
+       where subscription_id = ${groupId} and deleted_at is null`;
+    expect(n).toBe(P + 1);
+    expect(attach.quantity).toBe(P);
+    expect(attach.charged).toBe(false);
+    expect(
+      fixture.calls.filter((c) => c.method === "POST" && c.path === `/v1/subscriptions/${subId}`),
+    ).toHaveLength(0);
+    // The trial still freezes the paid mark.
+    expect(await quantityPaid(groupId)).toBe(1);
+  });
 });

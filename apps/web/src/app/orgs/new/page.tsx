@@ -41,13 +41,7 @@ export default async function NewOrgPage({
             {t(ui, "orgNew.subtitle")}
           </p>
         </div>
-        {/* The bill picker links a FULL bill to its Add-ons tab (v17 gap #293),
-            and every /o page is member-gated — so it needs org ids the visitor
-            can open. */}
-        <CreateOrgForm
-          memberOrgIds={orgs.map((o) => o.id)}
-          next={next}
-        />
+        <CreateOrgForm next={next} />
         {orgs.length > 0 && (
           <p className="mt-4 text-center text-sm text-slate-500">
             {t(ui, "orgNew.alreadyHave")}{" "}

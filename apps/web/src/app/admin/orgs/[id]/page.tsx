@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { AdminOrgActions } from "@/components/admin-org-actions";
 import { AdminPlanPanel } from "@/components/admin-plan-panel";
+import { AdminExtraOrgPlaces } from "@/components/admin-extra-org-places";
+import { MAX_EXTRA_ORGS, getExtraOrgPlaces } from "@/server/usecases/extra-orgs";
+import { log } from "@/server/logger";
 import { AdminCreditsPanel } from "@/components/admin-credits-panel";
 import { AdminStreamCreditsPanel } from "@/components/admin-stream-credits-panel";
 import { AdminSeaznVideoPanel } from "@/components/admin-seazn-video-panel";
@@ -83,6 +86,12 @@ export default async function AdminOrgPage({
   const adjustments = await adjustmentsForOrg(id, { limit: 50 });
   const streamCredits = await streamCreditsForOrg(id);
   const seaznVideo = await seaznVideoForOrg(id);
+  // The places staff set on this org's bill. Read from Stripe (what is billed), so a Stripe that cannot
+  // be read is shown as such rather than taking the whole page down.
+  const extraOrgPlaces = await getExtraOrgPlaces(id).catch((err: unknown) => {
+    log.warn({ orgId: id, err }, "admin: could not read the extra organisation places from Stripe");
+    return "unavailable" as const;
+  });
 
   // V354: archived divisions still holding a `divisions.per_competition.max`
   // slot, because they have recorded results. The only rows the waiver means
@@ -109,6 +118,9 @@ export default async function AdminOrgPage({
       {/* Plan panel (v3/08 §1): plan + source + Stripe links + all plan
           actions — comp, trial, downgrade, overrides. */}
       <AdminPlanPanel orgId={id} orgName={org.name} plan={{ ...plan, cards }} overrides={overrides} />
+
+      {/* Extra organisation places: staff-set, audited, the payer emailed. */}
+      <AdminExtraOrgPlaces orgId={id} places={extraOrgPlaces} max={MAX_EXTRA_ORGS} />
 
       {/* Effective entry-fee cut (spec §5): resolution result for THIS org.
           Per-org deals ride the overrides editor above with feature key

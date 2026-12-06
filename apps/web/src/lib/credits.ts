@@ -437,6 +437,15 @@ async function grantMonthlyDelta(walletId: string, delta: number): Promise<numbe
  * frozen — this reads `live_org_count` alongside it rather than touching
  * that column, so both stay true at once.
  *
+ * **Organisations on PAID extra-organisation places:**
+ * those are billed on the rider item and left OUT of the plan item, so
+ * `quantity_paid` no longer counts them. A paid, non-trialing wallet therefore
+ * grants on `quantity_paid + paidRiderOrgsForGrant(...)` — one seat's worth per
+ * organisation, whichever item bills it. The trialing `max(quantity_paid,
+ * live_org_count)` already counts every live org and is left as it is. The
+ * term is read only when the plan grants anything (`perSeat > 0`), so a
+ * zero-grant wallet keeps the #390 statement budget.
+ *
  * **Anchor (README §7 item 7): calendar month for EVERY wallet, paid or
  * Community — never `current_period_end`.** SPEC-2 §5.4's Cadence rule is
  * explicit that the grant is monthly *regardless of billing cadence* (an
@@ -489,9 +498,16 @@ export async function grantMonthlyForAllWallets(
   const ids = opts.walletIds ?? null;
   const period = monthlyPeriod();
   const rows = await sql<
-    { id: string; status: string; quantity_paid: number; rep_org_id: string; live_org_count: number }[]
+    {
+      id: string;
+      status: string;
+      plan_key: string;
+      quantity_paid: number;
+      rep_org_id: string;
+      live_org_count: number;
+    }[]
   >`
-    select s.id, s.status, s.quantity_paid, rep.id as rep_org_id, live.n as live_org_count
+    select s.id, s.status, s.plan_key, s.quantity_paid, rep.id as rep_org_id, live.n as live_org_count
       from subscriptions s
       cross join lateral (
         select o.id from organizations o
@@ -522,7 +538,13 @@ export async function grantMonthlyForAllWallets(
   // sweep granting a DIFFERENT amount than every other entitlement read of the
   // same org resolves, which is a far worse bug than an N+1. It stays the
   // single source of truth; only the entitlement read below is batched.
-  const resolved: { walletId: string; planKey: string; qty: number }[] = [];
+  const resolved: {
+    walletId: string;
+    planKey: string;
+    qty: number;
+    /** Set when organisations on paid rider places are owed on top of `qty`. */
+    riders: { groupPlanKey: string; liveOrgs: number } | null;
+  }[] = [];
   for (const row of rows) {
     try {
       const planKey = await orgPlanKey(row.rep_org_id);
@@ -532,7 +554,11 @@ export async function grantMonthlyForAllWallets(
           : row.status === "trialing"
             ? Math.max(row.quantity_paid, row.live_org_count)
             : row.quantity_paid;
-      resolved.push({ walletId: row.id, planKey, qty });
+      const riders =
+        planKey !== "community" && row.status !== "trialing"
+          ? { groupPlanKey: row.plan_key, liveOrgs: row.live_org_count }
+          : null;
+      resolved.push({ walletId: row.id, planKey, qty, riders });
     } catch (err) {
       failed++;
       console.error(`[credits] monthly plan resolve failed for wallet ${row.id}`, err);
@@ -549,13 +575,43 @@ export async function grantMonthlyForAllWallets(
   // wallet's failure is logged and skipped rather than aborting the sweep.
   for (const r of resolved) {
     try {
-      granted += await grantMonthlyDelta(r.walletId, (perSeatByPlan.get(r.planKey) ?? 0) * r.qty);
+      const perSeat = perSeatByPlan.get(r.planKey) ?? 0;
+      const qty =
+        r.riders && perSeat > 0
+          ? r.qty + (await paidRiderOrgsForGrant(r.walletId, r.riders.groupPlanKey, r.riders.liveOrgs))
+          : r.qty;
+      granted += await grantMonthlyDelta(r.walletId, perSeat * qty);
     } catch (err) {
       failed++;
       console.error(`[credits] monthly grant failed for wallet ${r.walletId}`, err);
     }
   }
   return { wallets: rows.length, granted, failed };
+}
+
+/**
+ * Organisations standing on PAID extra-organisation places in `walletId`'s
+ * group — billed on the rider item, so absent from `quantity_paid` — which a paid, non-trialing wallet's monthly grant adds
+ * back. `lib/billing-group.ts`'s `paidRiderPlacesInUse` over the group's
+ * `capacityBasis`, so it is the SAME count `billablePlanQuantity` took off the
+ * plan item, never a second derive.
+ *
+ * @param groupPlanKey the group's own `subscriptions.plan_key` — the key
+ *   `syncGroupQuantity` reads its basis through — not the resolved plan.
+ * @param liveOrgs the live organisations billing through the group.
+ *
+ * Imported lazily: `billing-group.ts` imports `entitlements.ts`, which imports
+ * this file, so a static import here would close the cycle described above
+ * `grantMonthlyForAllWallets`.
+ */
+export async function paidRiderOrgsForGrant(
+  walletId: string,
+  groupPlanKey: string,
+  liveOrgs: number,
+): Promise<number> {
+  const { capacityBasis, paidRiderPlacesInUse } = await import("@/lib/billing-group");
+  const basis = await capacityBasis(walletId, groupPlanKey, "orgs.max_owned");
+  return paidRiderPlacesInUse(liveOrgs, basis);
 }
 
 /**

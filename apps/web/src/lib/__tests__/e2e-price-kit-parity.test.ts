@@ -137,18 +137,25 @@ describe("e2e/price-kit mirrors lib/currency", () => {
 
   // The extra-organisation rider (v17 gap #293). Mirrored here for TWO reasons
   // at once — `lib/org-addons.ts` opens with `import "server-only"` and pulls
-  // the seed in as a bare JSON import — so `settings-add-ons-drive.spec.ts`
-  // could not quote the price it asserts without this kit.
-  it("prices the extra-organisation rider exactly as the Add-ons tab does", () => {
+  // the seed in as a bare JSON import — so an e2e spec could not quote the
+  // price without this kit. (The Add-ons tab stopped quoting it when extra
+  // organisation places became staff-only; the
+  // staff path still prices its audit row and email with `orgAddonPriceMinor`.)
+  it("prices the extra-organisation rider exactly as the server does", () => {
+    // Every (plan, interval) SKU — the monthly and the yearly rider — so the kit cannot quote one cadence's price for the
+    // other.
+    let checked = 0;
     for (const currency of SUPPORTED_CURRENCIES) {
       for (const entry of ORG_ADDONS) {
-        expect(orgAddonMinor(entry.planKey, currency), `${entry.planKey} ${currency}`).toBe(
-          orgAddonPriceMinor(entry.planKey, currency),
+        const tag = `${entry.planKey} ${entry.interval} ${currency}`;
+        expect(orgAddonMinor(entry.planKey, currency, entry.interval), tag).toBe(
+          orgAddonPriceMinor(entry.planKey, currency, entry.interval),
         );
         // The RENDERED string, because the stepper asserts prose, not a number.
-        expect(orgAddonLabel(entry.planKey, currency)).toBe(
-          formatMinor(orgAddonPriceMinor(entry.planKey, currency)!, currency),
+        expect(orgAddonLabel(entry.planKey, currency, entry.interval), tag).toBe(
+          formatMinor(orgAddonPriceMinor(entry.planKey, currency, entry.interval)!, currency),
         );
+        checked++;
       }
       // The null branch, guarded rather than assumed. `orgAddonPriceMinor`
       // returns null — not 0 — for a plan with no rider SKU, and 0 would read
@@ -156,8 +163,13 @@ describe("e2e/price-kit mirrors lib/currency", () => {
       // renders `addOns.communityNotice` instead of a stepper on the strength
       // of exactly this answer.
       expect(orgAddonMinor("community", currency)).toBeNull();
-      expect(orgAddonPriceMinor("community", currency)).toBeNull();
+      expect(orgAddonPriceMinor("community", currency, "month")).toBeNull();
+      expect(orgAddonMinor("community", currency, "year")).toBeNull();
+      expect(orgAddonPriceMinor("community", currency, "year")).toBeNull();
     }
+    expect(checked).toBe(SUPPORTED_CURRENCIES.length * ORG_ADDONS.length);
+    // Both cadences really are in the loop.
+    expect(new Set(ORG_ADDONS.map((e) => e.interval))).toEqual(new Set(["month", "year"]));
     // Anti-vacuity for the loop above: the seed really does sell a rider
     // somewhere, or every assertion in it is about an empty list.
     expect(ORG_ADDONS.length).toBeGreaterThan(0);

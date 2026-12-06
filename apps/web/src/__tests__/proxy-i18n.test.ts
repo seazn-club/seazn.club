@@ -28,6 +28,22 @@ describe("marketing [lang] rewrite honors the resolved locale", () => {
   it("rewrites unprefixed sub-paths to the cookie's locale, keeping the path", () => {
     expect(rewriteTarget(proxy(req("/start", { cookie: "seazn_locale=nl" })))).toBe("/nl/start");
     expect(rewriteTarget(proxy(req("/pricing", { cookie: "seazn_locale=fr" })))).toBe("/fr/pricing");
+    // The contact page: unprefixed like /pricing, the query kept for the topic preselect.
+    expect(rewriteTarget(proxy(req("/contact", { cookie: "seazn_locale=fr" })))).toBe("/fr/contact");
+    const withTopic = proxy(req("/contact?topic=more-orgs"));
+    expect(rewriteTarget(withTopic)).toBe("/en/contact");
+    expect(new URL(withTopic.headers.get("x-middleware-rewrite")!).search, "the topic rides the rewrite").toBe("?topic=more-orgs");
+  });
+
+  it("only the exact /contact path is the contact page: a longer word or a prefixed lookalike is never rewritten", () => {
+    let checked = 0;
+    for (const path of ["/contactus", "/nl/contactx", "/contacts"]) {
+      const res = proxy(req(path, { cookie: "seazn_locale=fr" }));
+      expect(rewriteTarget(res), path).not.toMatch(/\/(en|fr|es|nl)\/contact$/);
+      expect(rewriteTarget(res), path).not.toBe(`/fr${path}`);
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 
   it("cookie wins over Accept-Language", () => {
@@ -91,11 +107,11 @@ describe("Content-Language on marketing pages", () => {
 
   it("a prefixed marketing URL declares its own locale, whatever the visitor's cookie says", () => {
     let checked = 0;
-    for (const l of ["en", "fr", "es", "nl"]) for (const path of ["", "/pricing", "/product/match-day", "/sports/cricket", "/sports"]) {
+    for (const l of ["en", "fr", "es", "nl"]) for (const path of ["", "/pricing", "/product/match-day", "/sports/cricket", "/sports", "/contact"]) {
       expect(lang(proxy(req(`/${l}${path}`, { cookie: "seazn_locale=es" }))), `/${l}${path}`).toBe(l);
       checked++;
     }
-    expect(checked).toBe(20);
+    expect(checked).toBe(24);
   });
 
   it("an unprefixed marketing URL declares the locale it is served in", () => {

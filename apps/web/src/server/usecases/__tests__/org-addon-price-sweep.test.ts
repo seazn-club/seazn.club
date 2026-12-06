@@ -26,13 +26,18 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const { itemRetrieveSpy, pricesListSpy } = vi.hoisted(() => ({
+const { itemRetrieveSpy, pricesListSpy, subRetrieveSpy } = vi.hoisted(() => ({
   itemRetrieveSpy: vi.fn(),
   pricesListSpy:
     vi.fn<(args: { lookup_keys: string[]; limit?: number }) => Promise<{ data: { id: string }[] }>>(),
+  // The group's subscription, read for its PLAN item's cadence: the rider a
+  // group should be on depends on whether it is billed monthly or yearly,
+  // and the database does not record which.
+  subRetrieveSpy: vi.fn<(id: string) => Promise<unknown>>(),
 }));
 vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
+    subscriptions: { retrieve: subRetrieveSpy },
     subscriptionItems: { retrieve: itemRetrieveSpy },
     prices: { list: pricesListSpy },
   }),
@@ -97,7 +102,7 @@ const pinClock = (at: Date): Date => {
 
 /** The live price id this suite pretends `stripe:sync` produced for a plan.
  *  Derived from the lookup key so two entries can never collide. */
-const proEntry = ORG_ADDONS.find((e) => e.planKey === "pro")!;
+const proEntry = ORG_ADDONS.find((e) => e.lookupKey === "seazn_extra_org_pro_monthly")!;
 const livePriceFor = (lookupKey: string) => `price_live_${lookupKey}`;
 
 /**
@@ -165,6 +170,22 @@ async function seedSeatRow(groupId: string, orgId: string): Promise<string> {
 /** A Stripe subscription item as `subscriptionItems.retrieve` returns it. */
 const itemOn = (id: string, priceId: string) => ({ id, price: { id: priceId } });
 
+/** The cadence each Stripe subscription's PLAN item bills on, by Stripe
+ *  subscription id. Anything not listed — every group a test does not mark,
+ *  and every foreign row — is monthly, which is what the default item answer
+ *  above is converged against. */
+let cadenceOf: Record<string, unknown> = {};
+/** A subscription as `subscriptions.retrieve` returns it: the plan item on a
+ *  cadence (`price.recurring`, as Stripe always sends it). */
+const subOn = (id: string, recurring: unknown) => ({
+  id,
+  items: { data: [{ id: `si_plan_${id}`, quantity: 1, price: { id: `price_plan_${id}`, recurring } }] },
+});
+const MONTHLY = { interval: "month", interval_count: 1 };
+const YEARLY = { interval: "year", interval_count: 1 };
+/** The spec's yearly rider SKU. */
+const YEARLY_RIDER_KEY = "seazn_extra_org_pro_annual";
+
 /** Rows THIS FILE seeded — in an earlier run, or in the test that just ran —
  *  are still `active` and still inside the sweep's whole-database working set,
  *  so `mine()` would pick up its predecessors' riders as well as its own. Drop
@@ -194,6 +215,9 @@ beforeEach(async () => {
   itemRetrieveSpy.mockImplementation(async (id: string) =>
     itemOn(id, livePriceFor(proEntry.lookupKey)),
   );
+  cadenceOf = {};
+  subRetrieveSpy.mockReset();
+  subRetrieveSpy.mockImplementation(async (id: string) => subOn(id, cadenceOf[id] ?? MONTHLY));
   if (HAS_DB) await clearOwnRiders();
 });
 afterEach(() => {
@@ -305,11 +329,105 @@ describe.skipIf(!HAS_DB)("sweepStaleOrgAddonPrices (#332)", () => {
     expect(a.itemId).not.toBe(b.itemId); // both really were in the working set
   });
 
+  // The rider a group should be on depends on its plan's
+  // cadence. A yearly group left on the MONTHLY rider (the plan switched and
+  // convergence never ran) bills the wrong rate on the wrong cycle.
+  it("reports a YEARLY group whose rider is still on the monthly price", async () => {
+    const { stripeSubId, itemId } = await seedRider("pro", 2);
+    cadenceOf[stripeSubId] = YEARLY;
+    // Stripe holds it on the live MONTHLY rider price (the default item answer).
+    const res = await sweepStaleOrgAddonPrices();
+
+    expect(subRetrieveSpy).toHaveBeenCalledWith(stripeSubId);
+    const found = mine(res.mismatches);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      itemId,
+      qty: 2,
+      currentPriceId: livePriceFor(proEntry.lookupKey),
+      expectedPriceId: livePriceFor(YEARLY_RIDER_KEY),
+    });
+  });
+
+  it("stays silent on a yearly group whose rider is on the annual price", async () => {
+    const { stripeSubId, itemId } = await seedRider("pro");
+    cadenceOf[stripeSubId] = YEARLY;
+    itemRetrieveSpy.mockImplementation(async (id: string) =>
+      itemOn(id, id === itemId ? livePriceFor(YEARLY_RIDER_KEY) : livePriceFor(proEntry.lookupKey)),
+    );
+
+    const res = await sweepStaleOrgAddonPrices();
+
+    expect(mine(res.mismatches)).toEqual([]);
+    expect(repriceAlertSpy.mock.calls.map((c) => c[0].itemId)).not.toContain(itemId);
+  });
+
+  it("resolves each (plan, cadence) price once per pass — one monthly and one yearly lookup", async () => {
+    const m1 = await seedRider("pro");
+    await seedRider("pro");
+    const y1 = await seedRider("pro");
+    const y2 = await seedRider("pro");
+    cadenceOf[y1.stripeSubId] = YEARLY;
+    cadenceOf[y2.stripeSubId] = YEARLY;
+
+    await sweepStaleOrgAddonPrices();
+
+    const lookups = (key: string) =>
+      pricesListSpy.mock.calls.filter((c) => c[0]!.lookup_keys[0] === key).length;
+    expect(lookups(proEntry.lookupKey)).toBe(1);
+    expect(lookups(YEARLY_RIDER_KEY)).toBe(1);
+    expect(subRetrieveSpy).toHaveBeenCalledWith(m1.stripeSubId);
+  });
+
+  it("a plan item whose cadence it cannot read is UNRESOLVED, never priced by a guess", async () => {
+    // Every three months is "month" by name and is not a monthly bill.
+    const { stripeSubId, itemId } = await seedRider("pro");
+    cadenceOf[stripeSubId] = { interval: "month", interval_count: 3 };
+
+    const res = await sweepStaleOrgAddonPrices();
+
+    const found = mine(res.mismatches);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ itemId, expectedPriceId: null, currentPriceId: null });
+    expect(found[0]!.reason).toMatch(/interval/);
+    expect(res.unresolved).toBeGreaterThanOrEqual(1);
+    // Nothing to compare against, so the rider is never read.
+    expect(itemRetrieveSpy).not.toHaveBeenCalledWith(itemId);
+  });
+
+  it("a subscription Stripe no longer has is a VANISHED rider, not a mismatch", async () => {
+    const { stripeSubId, itemId } = await seedRider("pro");
+    subRetrieveSpy.mockImplementation(async (id: string) => {
+      if (id !== stripeSubId) return subOn(id, cadenceOf[id] ?? MONTHLY);
+      throw Object.assign(new Error("No such subscription"), { code: "resource_missing" });
+    });
+
+    const res = await sweepStaleOrgAddonPrices();
+
+    expect(res.vanished).toBeGreaterThanOrEqual(1);
+    expect(mine(res.mismatches)).toEqual([]);
+    expect(itemRetrieveSpy).not.toHaveBeenCalledWith(itemId);
+  });
+
+  it("a failed subscription read is UNREADABLE, not a mismatch", async () => {
+    const { stripeSubId, itemId } = await seedRider("pro");
+    subRetrieveSpy.mockImplementation(async (id: string) => {
+      if (id !== stripeSubId) return subOn(id, cadenceOf[id] ?? MONTHLY);
+      throw new Error("stripe unavailable");
+    });
+
+    const res = await sweepStaleOrgAddonPrices();
+
+    expect(res.unreadable).toBeGreaterThanOrEqual(1);
+    expect(mine(res.mismatches)).toEqual([]);
+    expect(itemRetrieveSpy).not.toHaveBeenCalledWith(itemId);
+  });
+
   it("reports a rider on a plan that has no rider SKU at all", async () => {
     // Community has no org-addon entry, so convergeOrgAddonPrices returns
     // early and does nothing — which leaves a paid rider riding a plan that
     // cannot price it. Invisible today; the sweep is what surfaces it.
-    const { itemId } = await seedRider("community");
+    const { itemId, stripeSubId } = await seedRider("community");
 
     const res = await sweepStaleOrgAddonPrices();
 
@@ -318,6 +436,8 @@ describe.skipIf(!HAS_DB)("sweepStaleOrgAddonPrices (#332)", () => {
     expect(found[0]!.itemId).toBe(itemId);
     expect(found[0]!.reason).toMatch(/community/);
     expect(found[0]!.expectedPriceId).toBeNull();
+    // No SKU on any cadence, so the group's cadence is never asked for.
+    expect(subRetrieveSpy).not.toHaveBeenCalledWith(stripeSubId);
   });
 
   it("skips canceled rider rows and groups Stripe no longer bills", async () => {
@@ -452,6 +572,7 @@ describe.skipIf(!HAS_DB)("sweepStaleOrgAddonPrices (#332)", () => {
       mismatches: [],
     });
     expect(pricesListSpy).not.toHaveBeenCalled();
+    expect(subRetrieveSpy).not.toHaveBeenCalled();
   });
 
   it("reports its own truncation: total counts riders `limit` never reached", async () => {

@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CircleHelp } from "lucide-react";
+import { contactHref } from "@/lib/contact";
 
 export interface HelpMenuLabels {
   /** aria-label on the trigger. */
@@ -77,14 +78,14 @@ export function HelpMenu({ labels }: { labels: HelpMenuLabels }) {
               {item.label}
             </Link>
           ))}
-          <a
-            href="mailto:support@seazn.club"
+          <Link
+            href={contactHref("help")}
             role="menuitem"
             onClick={() => setOpen(false)}
             className="block px-3 py-2 text-cream/85 hover:bg-cream/10 hover:text-cream"
           >
             {labels.contactSupport}
-          </a>
+          </Link>
         </div>
       )}
     </div>

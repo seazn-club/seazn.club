@@ -142,8 +142,9 @@ describe.skipIf(!HAS_DB)("a cancelled subscription does not convey its plan", ()
 // churned group kept `community base 1 + N` orgs.max_owned for ever, unpaid —
 // V314:244-245's "silent reseller", reached by cancelling outright.
 //
-// The self-serve guard added with the purchase usecase covers only
-// setExtraOrgs; churn bypasses it entirely, which is why the fix lives in the
+// The floor added with the purchase usecase covers only a change of places
+// (staffSetExtraOrgPlaces, now that they are
+// staff-only); churn bypasses it entirely, which is why the fix lives in the
 // webhook handler.
 const COMMUNITY_MAX_OWNED = 1;
 

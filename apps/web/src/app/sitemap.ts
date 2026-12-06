@@ -10,6 +10,7 @@ import { FORMAT_FAMILIES } from "@/config/format-gallery";
 import { blogUrl } from "@/lib/blog";
 import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles } from "@/server/help-content";
+import { CONTACT_PATH } from "@/lib/contact";
 
 // Request-time, never prerendered. A sitemap.ts is "cached by default unless
 // it uses a Request-time API or dynamic config option" (node_modules/next/dist/
@@ -74,6 +75,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     marketing("/product/match-day", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/product/registration", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/sports", { changeFrequency: "monthly", priority: 0.8 }),
+    marketing(CONTACT_PATH, { changeFrequency: "monthly", priority: 0.4 }),
     ...SPORT_PAGES.map((sport) => marketing(`/sports/${sport}`, { changeFrequency: "monthly", priority: 0.8 })),
     { url: `${BASE}/games`, changeFrequency: "weekly", priority: 0.8 },
     ...liveGames().map((g) => ({

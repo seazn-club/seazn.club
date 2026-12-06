@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { getLimit } from "@/lib/entitlements";
 import { platformFeeDefault } from "@/lib/platform-settings";
+import type { AnyPlanKey } from "@/lib/currency";
 import type { RegistrationFormField } from "@/server/api-v1/schemas";
 import { ageAt, isMinor, requiresDob } from "../registration-eligibility";
 
@@ -33,6 +34,20 @@ export const REGISTRATION_TOKEN_PREFIX = "rg_";
  *  reading `effectiveFeePercentFor` below depends on for its lock check. */
 export async function feePercentFor(orgId: string, competitionId?: string): Promise<number> {
   const pct = await getLimit(orgId, "registration.fee_percent", competitionId);
+  return pct == null || pct <= 0 ? platformFeeDefault() : pct;
+}
+
+/** The rate a PLAN charges, for copy that quotes it before an org is on that
+ *  plan (the past-due remove dialog quotes Community's).
+ *  The ladder `feePercentFor` walks for an org with no per-org override — the
+ *  plan's row, else the platform default — so the number quoted is the number
+ *  an org on that plan is charged. No pass and no override: there is no org or
+ *  competition to resolve them for. */
+export async function planFeePercent(planKey: AnyPlanKey): Promise<number> {
+  const [row] = await sql<{ int_value: number | null }[]>`
+    select int_value from plan_entitlements
+     where plan_key = ${planKey} and feature_key = 'registration.fee_percent'`;
+  const pct = row?.int_value;
   return pct == null || pct <= 0 ? platformFeeDefault() : pct;
 }
 

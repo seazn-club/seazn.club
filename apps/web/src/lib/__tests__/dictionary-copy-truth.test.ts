@@ -3819,7 +3819,8 @@ describe("no dictionary string sells scoring detail (W1: it is free on every pla
       // deleted. Still a `planName` anchor — "Pro" is untranslated in all four
       // locales, which is exactly what makes it the right half to test here.
       ["board.ai.error.upgradeToPro", "planName"],
-      ["addOns.extraOrg.error.planCannot", "planName"],
+      // `addOns.extraOrg.error.planCannot` was a third `planName` anchor until
+      // the self-serve purchase it spoke for was removed.
       ["billing.planChange.toPro", "planName"],
     ];
     const misses: string[] = [];

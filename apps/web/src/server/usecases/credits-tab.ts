@@ -1,6 +1,12 @@
 import "server-only";
 import { sql } from "@/lib/db";
-import { balance, packBalance, utcMonthStart, walletIdFor } from "@/lib/credits";
+import {
+  balance,
+  packBalance,
+  paidRiderOrgsForGrant,
+  utcMonthStart,
+  walletIdFor,
+} from "@/lib/credits";
 import { orgPlanKey } from "@/lib/entitlements";
 
 /**
@@ -55,7 +61,8 @@ export interface CreditsTabView {
    *  `plan_key` (#318) — a suspended / past_due-beyond-grace / expired-comp
    *  wallet reads Community. QUANTITY is 1 for Community (flat, never
    *  seat-scaled — SPEC-2 §11.2), `max(quantityPaid, live orgs)` while the sub
-   *  is TRIALING (#291), else `quantityPaid`. */
+   *  is TRIALING (#291), else `quantityPaid` plus the organisations on PAID
+   *  extra-organisation places (`paidRiderOrgsForGrant`). */
   grantCap: number;
   /** Whole days until the calendar-month reset `grantMonthly` anchors on. */
   grantResetsInDays: number;
@@ -162,9 +169,12 @@ export async function creditHistory(walletId: string, limit = HISTORY_LIMIT): Pr
 export async function getCreditsTab(orgId: string): Promise<CreditsTabView> {
   const walletId = await walletIdFor(orgId);
 
-  const [plan] = await sql<{ quantity_paid: number; status: string | null; rep_org_id: string }[]>`
+  const [plan] = await sql<
+    { quantity_paid: number; status: string | null; group_plan_key: string | null; rep_org_id: string }[]
+  >`
     select coalesce(s.quantity_paid, 1) as quantity_paid,
            s.status,
+           s.plan_key as group_plan_key,
            coalesce(rep.id, o.id) as rep_org_id
       from organizations o
       left join subscriptions s on s.id = o.subscription_id
@@ -255,9 +265,22 @@ export async function getCreditsTab(orgId: string): Promise<CreditsTabView> {
   // resolved answer for the group's representative org, so both dimensions of
   // this cap are now the sweep's own — there is no derive left here that the
   // grant cron does not share.
+  //
+  // So does the paid-rider term: organisations on PAID
+  // extra-organisation places are billed on the rider item, not in
+  // `quantity_paid`, and the sweep adds them back through the same
+  // `paidRiderOrgsForGrant` call, under the same conditions.
+  const riderOrgs =
+    planKey !== "community" && !trialing && plan?.group_plan_key && perSeat > 0
+      ? await paidRiderOrgsForGrant(walletId, plan.group_plan_key, sharedOrgCount)
+      : 0;
   const grantCap =
     perSeat *
-    (planKey === "community" ? 1 : trialing ? Math.max(quantityPaid, sharedOrgCount) : quantityPaid);
+    (planKey === "community"
+      ? 1
+      : trialing
+        ? Math.max(quantityPaid, sharedOrgCount)
+        : quantityPaid + riderOrgs);
   const grantUsed = Math.max(0, Math.min(grantCap, Number(spent[0]?.used ?? 0)));
 
   return {

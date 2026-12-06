@@ -1,24 +1,22 @@
 // The Add-ons tab's rendered surface (v17 gap #293, SPEC-6 §A5).
 //
 // WHY THIS FILE EXISTS. `getAddOnsTab` is thoroughly tested and the page's
-// every branch was, until now, tested by nothing — no module imported it, so
-// each conditional could be replaced by a literal and the whole suite stayed
-// green. Three of the four holes that proves are customer-visible mis-sales:
+// every branch was, until it existed, tested by nothing — no module imported
+// it, so each conditional could be replaced by a literal and the whole suite
+// stayed green (`{view.capReduced && (` -> `{true && (` told every healthy
+// payer their bill needed attention).
 //
-//   `{view.capReduced && (`  -> `{true && (`    every healthy payer is told
-//                                               their bill needs attention
-//   `) : !view.isPayer ? (`  -> `) : false ? (`  every non-payer member is
-//                                               handed the purchase control
-//   `min={view.minExtraOrgs}` -> `min={0}`       the server's floor stops
-//                                               bounding the stepper
+// The tab SELLS nothing: extra organisation
+// places are arranged by our team, so a bill that can hold them shows how many
+// it has and how to ask for more, to every viewer — payer or member alike.
 //
 // Rendered as a server component: it is an async function returning an element
 // tree, so it can simply be awaited and walked. Its dependencies are mocked at
 // the module boundary; the DICTIONARY is real, so a key that was never added to
 // en/ui.json renders as itself and fails these assertions.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
 import { walk, propsOf, textOf } from "@/components/__tests__/_hook-harness";
-import { ExtraOrgsControl } from "@/components/extra-orgs-control";
 import { SettingsShell } from "../../_components/settings-nav";
 import type { AddOnsTabView } from "@/server/usecases/add-ons-tab";
 
@@ -48,9 +46,12 @@ vi.mock("@/lib/i18n", async () => {
     "@/lib/i18n-runtime",
   );
   const en = (await import("@/dictionaries/en/ui.json")).default;
+  const es = (await import("@/dictionaries/es/ui.json")).default;
   const fr = (await import("@/dictionaries/fr/ui.json")).default;
+  const nl = (await import("@/dictionaries/nl/ui.json")).default;
+  const byLocale: Record<string, typeof en> = { en, es, fr, nl };
   return {
-    getDictionary: async (locale: string) => (locale === "fr" ? fr : en),
+    getDictionary: async (locale: string) => byLocale[locale] ?? en,
     t: runtime.t,
     // The real `plural` too, and for the same reason: the unlimited summary is
     // chosen by Intl.PluralRules against the locale the page resolved, and a
@@ -66,28 +67,31 @@ import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
-import type { Dict } from "@/lib/i18n-constants";
 import AddOnsSettingsPage from "../page";
 
 const view = vi.mocked(getAddOnsTab);
 
-/** A healthy Pro payer; each test overrides only what it is about. */
+/** A healthy Pro group; each test overrides only what it is about. */
 function makeView(overrides: Partial<AddOnsTabView> = {}): AddOnsTabView {
   return {
     planKey: "pro",
-    isPayer: true,
     hasLiveSubscription: true,
     addonAvailable: true,
     orgCap: 7,
     capReduced: false,
     liveOrgCount: 5,
     extraOrgCount: 2,
-    minExtraOrgs: 0,
-    maxExtraOrgs: 50,
-    priceMinor: 900,
     ...overrides,
   };
 }
+
+/** Anything that would let a viewer change the places from this page: a form control, or the old island by name. */
+const isControl = (el: ReactElement) =>
+  el.type === "input" ||
+  el.type === "button" ||
+  el.type === "form" ||
+  (typeof el.type === "function" && /ExtraOrgsControl/.test(el.type.name)) ||
+  "data-extra-org-count" in ((el.props as Record<string, unknown> | null) ?? {});
 
 async function render(overrides: Partial<AddOnsTabView> = {}) {
   view.mockResolvedValue(makeView(overrides));
@@ -95,11 +99,14 @@ async function render(overrides: Partial<AddOnsTabView> = {}) {
   const elements = walk(tree);
   return {
     text: textOf(tree),
-    control: elements.find((el) => el.type === ExtraOrgsControl),
+    controls: elements.filter(isControl),
+    contactLinks: elements.filter((el) => el.type === "a" && propsOf(el).href === "/contact?topic=more-orgs"),
   };
 }
 
-const GUEST = "Only the person who pays for this billing group can buy add-ons.";
+/** The staff-only note, as the English catalog renders it for `n` places. */
+const staffOnly = (n: number) =>
+  `Extra organisation places are arranged by our team. This bill has ${n}. Contact us to change them.`;
 const COMMUNITY = "Add-ons are available on Pro.";
 const NO_LIVE = "Extra organisations need an active paid subscription.";
 const UNLIMITED = "Your plan already covers unlimited organisations";
@@ -112,33 +119,41 @@ beforeEach(() => {
   vi.mocked(resolveLocale).mockResolvedValue("en");
 });
 
-describe("Add-ons page — who is offered the purchase", () => {
-  it("gives the PAYER of a live paid group the control", async () => {
-    const { control, text } = await render();
-    expect(control).toBeDefined();
-    // The three refusal notices are the positive discriminators: without them
-    // "control is defined" would pass on a page that also shouted at the payer.
-    expect(text).not.toContain(GUEST);
-    expect(text).not.toContain(COMMUNITY);
-    expect(text).not.toContain(NO_LIVE);
+describe("Add-ons page — extra organisation places are arranged by our team", () => {
+  it("renders no stepper/ExtraOrgsControl markup and shows addOns.extraOrgs.staffOnly with the bill's place count", async () => {
+    const { controls, text, contactLinks } = await render({ extraOrgCount: 2 });
+    expect(text).toContain(staffOnly(2));
+    expect(controls).toEqual([]);
+    // The way to ask: a plain link to the contact page (outside the console, so a full navigation).
+    expect(contactLinks).toHaveLength(1);
+    expect(textOf(contactLinks[0]!)).toBe("Contact us");
   });
 
-  it("does NOT give a non-payer member the control", async () => {
-    const { control, text } = await render({ isPayer: false });
-    expect(control).toBeUndefined();
-    expect(text).toContain(GUEST);
+  it("states the bill's OWN count — a different bill, a different number", async () => {
+    // Pairs with the test above: a literal in the copy would pass one of the two.
+    const { text } = await render({ extraOrgCount: 0 });
+    expect(text).toContain(staffOnly(0));
+    expect(text).not.toContain(staffOnly(2));
   });
 
-  it("does NOT offer a community group anything to buy", async () => {
-    const { control, text } = await render({
+  it("tells a member who does not pay the same thing — there is nothing payer-only left on this tab", async () => {
+    pageAuthState.viaPayer = false;
+    const { text, controls } = await render();
+    expect(text).toContain(staffOnly(2));
+    expect(text).not.toContain("Only the person who pays");
+    expect(controls).toEqual([]);
+  });
+
+  it("does NOT show the note to a community group — it has no places at all", async () => {
+    const { text, contactLinks } = await render({
       planKey: "community",
       addonAvailable: false,
-      priceMinor: null,
       orgCap: 1,
       extraOrgCount: 0,
     });
-    expect(control).toBeUndefined();
     expect(text).toContain(COMMUNITY);
+    expect(text).not.toContain("arranged by our team");
+    expect(contactLinks).toEqual([]);
   });
 
   // ── W8 F1: the unlimited arm, and why its predicate needs BOTH halves ────
@@ -148,78 +163,51 @@ describe("Add-ons page — who is offered the purchase", () => {
   // `purchasedCapacity` (lib/billing-group.ts) answers null from three
   // producers, and only one of them is the plan's own catalog row. A staff
   // `int_value = null` override on a PRO group answers null too — a shape
-  // `add-ons-tab.test.ts` already seeds and pins — and that group may be paying
-  // for riders right now.
-  //
-  // So the pair below is the whole test: same `orgCap: null`, opposite
-  // `addonAvailable`, opposite outcomes. Either case ALONE is satisfied by a
-  // one-clause predicate, which is exactly the bug this pair exists to catch.
-  //
-  // Note the arm can only ever change WHICH NOTICE shows, never whether the
-  // control does: `orgCap === null && !addonAvailable` is a strict subset of
-  // the community arm's `!addonAvailable || priceMinor === null`, which already
-  // withheld the control for every state that reaches it.
+  // `add-ons-tab.test.ts` already seeds and pins — and that group may hold
+  // places right now. Same `orgCap: null`, opposite `addonAvailable`, opposite
+  // outcomes: either case ALONE is satisfied by a one-clause predicate.
   it("tells a plan with no ceiling and nothing to sell that there is nothing to add", async () => {
-    const { control, text } = await render({
+    const { text } = await render({
       planKey: "enterprise",
       orgCap: null,
       addonAvailable: false,
-      priceMinor: null,
       extraOrgCount: 0,
     });
-    expect(control).toBeUndefined();
     expect(text).toContain(UNLIMITED);
     // The defect F1 is named for: an unlimited plan fails `addonAvailable` as
-    // well (nothing to sell a group with no ceiling), so it used to land in the
-    // Community arm and be told to upgrade past a limit it does not have.
+    // well, so it used to land in the Community arm and be told to upgrade past
+    // a limit it does not have.
     expect(text).not.toContain(COMMUNITY);
+    expect(text).not.toContain("arranged by our team");
   });
 
-  it("STILL gives the control to a payer whose unlimited cap is a staff override", async () => {
-    // `orgCap: null` while the plan DOES sell a rider. Withholding the control
-    // here would take the cancel button away from someone still billed monthly
-    // for one — the invariant this page states over its own ladder.
-    const { control, text } = await render({ orgCap: null, addonAvailable: true, extraOrgCount: 2 });
-    expect(control).toBeDefined();
+  it("STILL states the places of a group whose unlimited cap is a staff override", async () => {
+    const { text } = await render({ orgCap: null, addonAvailable: true, extraOrgCount: 2 });
+    expect(text).toContain(staffOnly(2));
     expect(text).not.toContain(UNLIMITED);
     expect(text).not.toContain(COMMUNITY);
   });
 
-  it("does NOT offer a group with no live subscription anything to buy", async () => {
-    const { control, text } = await render({ hasLiveSubscription: false });
-    expect(control).toBeUndefined();
+  it("tells a group with no live subscription why, rather than stating places it cannot hold", async () => {
+    const { text } = await render({ hasLiveSubscription: false });
     expect(text).toContain(NO_LIVE);
-  });
-
-  it("refuses to render a control with no price, even if the plan says it can buy", async () => {
-    // Defensive: `addonAvailable` and `priceMinor` are computed from the same
-    // catalog, so this is unreachable today — but a control quoting `null` is
-    // an offer we cannot honour, and the page must not depend on that coupling
-    // holding for ever.
-    const { control } = await render({ addonAvailable: true, priceMinor: null });
-    expect(control).toBeUndefined();
+    expect(text).not.toContain("arranged by our team");
   });
 });
 
 describe("Add-ons page — the cap-reduced notice", () => {
-  it("warns when the resolver's cap is reduced, and STILL shows the control", async () => {
-    const { control, text } = await render({ capReduced: true, minExtraOrgs: 2 });
+  it("warns when the resolver's cap is reduced, and STILL states the places", async () => {
+    const { text } = await render({ capReduced: true });
     expect(text).toContain(PAUSED);
-    // The rule the whole feature turns on: cancelling a rider they can no
-    // longer afford is exactly what this customer is here to do.
-    expect(control).toBeDefined();
+    expect(text).toContain(staffOnly(2));
   });
 
   it("does not warn a healthy group", async () => {
     // The negative half. `{true && (` in place of `{view.capReduced && (`
     // tells every paying customer their bill is in arrears.
-    expect((await render({ capReduced: false })).text).not.toContain(PAUSED);
-  });
-
-  it("still warns a non-payer, who cannot fix it but should know", async () => {
-    const { text } = await render({ capReduced: true, isPayer: false });
-    expect(text).toContain(PAUSED);
-    expect(text).toContain(GUEST);
+    const { text } = await render({ capReduced: false });
+    expect(text).not.toContain(PAUSED);
+    expect(text).toContain(staffOnly(2));
   });
 });
 
@@ -308,47 +296,70 @@ describe("addOns.capReduced — true for EVERY state that reaches it", () => {
   }
 });
 
-describe("Add-ons page — the numbers it hands the control", () => {
-  it("passes the server's floor, ceiling, price and current count straight through", async () => {
-    const { control } = await render({
-      extraOrgCount: 3,
-      minExtraOrgs: 2,
-      maxExtraOrgs: 50,
-      priceMinor: 1900,
+// The control the notice used to point at ("you can still change or remove the extra organisations below") is gone, so no
+// locale may still promise it. Pinned per locale on each one's own wording of that clause.
+const POINTS_AT_A_CONTROL_BELOW: Record<string, RegExp> = {
+  en: /change or remove/i,
+  es: /cambiar o quitar/i,
+  fr: /modifier ou retirer/i,
+  nl: /wijzigen of verwijderen/i,
+};
+describe("addOns.capReduced — points at no control that is gone", () => {
+  for (const [locale, dict] of Object.entries(DICTS)) {
+    it(`${locale} no longer offers to change the places below`, () => {
+      const sentence = dict["addOns.capReduced"];
+      // Discriminator: the string IS the notice.
+      expect(sentence).toMatch(NAMES_BILLING_TAB[locale]);
+      expect(sentence).not.toMatch(POINTS_AT_A_CONTROL_BELOW[locale]);
     });
-    const p = propsOf(control!);
-    // `min={0}` here would silently un-bound the stepper and turn the route's
-    // 423 back into the first thing the customer meets.
-    expect(p.min).toBe(2);
-    expect(p.initialCount).toBe(3);
-    expect(p.max).toBe(50);
-    expect(p.priceMinor).toBe(1900);
-    expect(p.currency).toBe("usd");
-  });
+  }
+});
 
-  it("hands the island the VIEWER's locale and dictionary, not English", async () => {
-    // `dict` and `locale` were passed and asserted nowhere. `locale` is what
-    // formats the money INSIDE the island (`formatMinor(…, locale)`), so a
-    // hardcoded "en" quotes a French buyer en-US currency with every other
-    // assertion in this file still green — the same class as the price-source
-    // bug this page already shipped once.
+describe("Add-ons page — what it states", () => {
+  it("renders in the VIEWER's locale, the note and its count included", async () => {
     vi.mocked(resolveLocale).mockResolvedValue("fr");
-    const { control, text } = await render();
-    const p = propsOf(control!);
-
-    expect(p.locale).toBe("fr");
-    // And the dictionary has to be that locale's too, or the island renders
-    // French-formatted money under English labels.
-    expect((p.dict as Dict)["addOns.extraOrg.label"]).toBe(frUi["addOns.extraOrg.label"]);
-    // Discriminator: the PAGE around it is French as well, so this is a locale
-    // that really was resolved rather than one prop set in isolation.
+    const { text } = await render({ extraOrgCount: 3 });
     expect(text).toContain(frUi["addOns.intro"]);
+    expect(text).toContain((frUi as Record<string, string>)["addOns.extraOrgs.staffOnly"]!.replace("{n}", "3"));
   });
 
   it("states the capacity the customer BOUGHT", async () => {
     expect((await render({ liveOrgCount: 5, orgCap: 7 })).text).toContain(
-      "Using 5 of 7 organisations on this bill.",
+      "Using 5 organisations out of 7 on this bill.",
     );
+  });
+
+  /**
+   * "Using 1 of 7 organisation on this bill": the form was chosen by the COUNT while the noun stood next to the
+   * CAP. In every locale the noun now stands next to the number it agrees with — the count, the number the form is chosen by. French
+   * already read that way and must not regress. Typed from each language's grammar, never read from the catalog; both forms per
+   * locale, so neither a constant singular nor a constant plural passes, and the wrong shape is asserted absent beside each.
+   */
+  it("agrees the noun with the number beside it, in every locale (1 of 7 and 2 of 7)", async () => {
+    const expected: Record<string, [string, string, RegExp]> = {
+      en: ["Using 1 organisation out of 7 on this bill.", "Using 2 organisations out of 7 on this bill.", /\b1 of 7 organisation\b/],
+      es: [
+        "Usando 1 organización de un máximo de 7 en esta factura.",
+        "Usando 2 organizaciones de un máximo de 7 en esta factura.",
+        /\b1 de 7 organización\b/,
+      ],
+      fr: ["1 organisation utilisée sur 7 pour cette facture.", "2 organisations utilisées sur 7 pour cette facture.", /1 organisations/],
+      nl: [
+        "1 organisatie in gebruik van maximaal 7 op deze rekening.",
+        "2 organisaties in gebruik van maximaal 7 op deze rekening.",
+        /\b1 van 7 organisatie\b/,
+      ],
+    };
+    let checked = 0;
+    for (const [locale, [one, two, wrong]] of Object.entries(expected)) {
+      vi.mocked(resolveLocale).mockResolvedValue(locale as never);
+      const single = (await render({ liveOrgCount: 1, orgCap: 7 })).text;
+      expect(single, `${locale}, 1 of 7`).toContain(one);
+      expect(single, `${locale}, 1 of 7: not the old shape`).not.toMatch(wrong);
+      expect((await render({ liveOrgCount: 2, orgCap: 7 })).text, `${locale}, 2 of 7`).toContain(two);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: all four locales").toBe(4);
   });
 
   it("says so plainly when the plan sets no limit, rather than printing null", async () => {
@@ -381,10 +392,10 @@ describe("Add-ons page — the numbers it hands the control", () => {
    * 1 read "Using 1 of 1 organisationS on this bill". Same positive/negative
    * pair as the case above, on the branch that carries a `cap` as well.
    */
-  it("counts a single-of-one cap in the singular, not 'Using 1 of 1 organisations'", async () => {
+  it("counts a single-of-one cap in the singular, not 'Using 1 organisations out of 1'", async () => {
     const { text } = await render({ liveOrgCount: 1, orgCap: 1 });
-    expect(text).toContain("Using 1 of 1 organisation on this bill");
-    expect(text).not.toContain("Using 1 of 1 organisations");
+    expect(text).toContain("Using 1 organisation out of 1 on this bill");
+    expect(text).not.toContain("Using 1 organisations");
   });
 });
 
@@ -396,9 +407,10 @@ describe("Add-ons page — a payer who is not a member of this club (v17 gap #33
     pageAuthState.viaPayer = false;
   });
 
-  it("still gets the purchase control — it is their bill", async () => {
-    const { control } = await render();
-    expect(control).toBeDefined();
+  it("is told the same as anyone else — the places are arranged by our team", async () => {
+    const { text, controls } = await render();
+    expect(text).toContain(staffOnly(2));
+    expect(controls).toEqual([]);
   });
 
   // This used to be phrased about a BACK LINK: the page had no navigation of

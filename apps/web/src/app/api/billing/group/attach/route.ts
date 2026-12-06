@@ -6,6 +6,9 @@ import { attachOrgToGroup } from "@/server/usecases/billing-groups";
 const schema = z.object({
   org_id: z.string().uuid(),
   subscription_id: z.string().uuid(),
+  /** The preview's `proration_date`, echoed so the charge is the figure shown
+   *  (bounded server-side: pinnedProrationDate). */
+  proration_date: z.number().int().positive().optional(),
 });
 
 /**
@@ -25,6 +28,7 @@ export async function POST(req: Request) {
       actorUserId: user.id,
       orgId: body.org_id,
       subscriptionId: body.subscription_id,
+      prorationDate: body.proration_date,
     });
   });
 }

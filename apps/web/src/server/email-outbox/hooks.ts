@@ -5,8 +5,15 @@
 // the outbox) and is registered in KIND_HOOKS below; the chess hook is invite-outbox-hook.ts. no-import-cycle.test.ts
 // fails on an import path from the core back to the core, and names the leaves this file may import.
 import { log } from "@/server/logger";
+import { contactInboxEndedBadly, findUnappliedContactEndings } from "@/server/usecases/contact-outbox-hook";
 import { chessInviteEndedBadly, findUnappliedChessEndings } from "@/server/usecases/external-play/invite-outbox-hook";
+import { bindStaffAlert } from "@/server/usecases/staff-alert-writer";
 import { ENDED_BADLY_STATUSES, OUTBOX_KINDS, type OutboxKind, type OutboxStatus } from "./constants";
+import { enqueueEmailOnce, expiryWithin, onceKey } from "./enqueue";
+
+/** The staff-alert writer a hook queues with: `queueStaffAlert`'s one body (staff-alert-writer.ts), bound here to enqueue.ts because
+ *  a hook leaf may not import the outbox (R1) and staff-alert.ts does. */
+const queueStaffAlert = bindStaffAlert({ enqueueEmailOnce, onceKey, expiryWithin });
 
 /** What a hook is told about the row that ended: ids and the non-secret `meta`; never a body, never a recipient. */
 export type EndedRow = {
@@ -40,7 +47,11 @@ export type KindHook = {
  *  billing-group mails, wave 5's funnel reminder and sixteen staff alerts, or sponsor deals' paid notice: each body renders at enqueue
  *  time and nothing waits on its outcome (phase-4 note). Nor have the quick match's link mail and reminder: the match lives or
  *  expires on its own clock, whatever became of its mail (quick-match-save.ts drops the reminder rows its cancel ends on that
- *  premise; its test pins it). */
+ *  premise; its test pins it). Nor have the contact page's acknowledgement and staff alert. The contact INBOX mail has one (Task 6b
+ *  fix round 1): when it ends badly the request would never be read, so its hook queues the staff alert for the request, and the
+ *  worker re-drives one that was never written (contact-outbox-hook.ts). Nor have the staff-set places' two: a staff change
+ *  of extra-organisation places is recorded by its audit row whatever became of the payer's notice, and the unrecorded-raise alert
+ *  is itself the last word on its incident. */
 export const KIND_HOOKS: Record<OutboxKind, KindHook> = {
   magic_link: {},
   chess_invite: { onEndedBadly: chessInviteEndedBadly, findUnapplied: findUnappliedChessEndings },
@@ -92,7 +103,6 @@ export const KIND_HOOKS: Record<OutboxKind, KindHook> = {
   staff_stream_pack_price_drift: {},
   staff_ai_run_cost: {},
   staff_earn_grant_volume: {},
-  staff_extra_org_allowance: {},
   sponsor_deal_paid: {},
   registration_paid: {},
   registration_approved: {},
@@ -111,6 +121,14 @@ export const KIND_HOOKS: Record<OutboxKind, KindHook> = {
   renewal_paid: {},
   subscription_changed: {},
   renewal_action_required: {},
+  contact_request: {
+    onEndedBadly: (row) => contactInboxEndedBadly(row, queueStaffAlert),
+    findUnapplied: findUnappliedContactEndings,
+  },
+  contact_request_ack: {},
+  staff_contact_request_unqueued: {},
+  extra_org_places_changed: {},
+  staff_billing_raise_unrecorded: {},
 };
 
 /** Does this kind have a hook to run for a row that ended badly? (A kind with none is not "skipped" when a tick runs out of

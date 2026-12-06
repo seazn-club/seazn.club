@@ -34,6 +34,9 @@ const group: ViewGroup = {
   quantity_paid: 5,
   max_orgs: 5,
   has_live_subscription: true,
+  accepts_orgs: true,
+  ride_out_available: true,
+  next_attach_on_paid_place: false,
   orgs: [
     { id: "o1", name: "Riverside FC", slug: "riverside", status: "active", owner_user_id: ME, owner_name: "Me" },
   ],
@@ -83,7 +86,7 @@ describe("the first read has nothing to race — no control exists while it is i
     const net = slowFetch((url) =>
       url.includes("/transfer") ? { ok: true, data: [] } : { ok: true, data: [group] },
     );
-    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME });
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
 
     // In flight: the panel has read the network exactly once per endpoint and
     // shows nothing at all.
@@ -102,7 +105,7 @@ describe("the first read has nothing to race — no control exists while it is i
 
   it("BillingGroupPanel: a first read that lands after the panel is gone does nothing and throws nothing", async () => {
     const net = slowFetch(() => ({ ok: true, data: [] }));
-    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME });
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
     island.unmount();
     await net.land();
     expect(net.fetchMock).toHaveBeenCalledTimes(2);

@@ -22,6 +22,7 @@ import {
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
+import { contactHref } from "@/lib/contact";
 import { useDict, useMsg } from "@/components/i18n/dict-provider";
 import { t } from "@/lib/i18n-runtime";
 
@@ -125,7 +126,7 @@ function passHrefFromPath(pathname: string | null, feature: string): string | nu
 const creditLine = (msg: ReturnType<typeof useMsg>, plan: string) => msg("upgrade.credit", { plan });
 
 /** A resolved paywall action: either a priced Pro upgrade, or — entitlements
- *  v18 — a Contact-us mailto for the handful of keys above Pro (`api.write`
+ *  v18 — a Contact-us link (the contact page) for the handful of keys above Pro (`api.write`
  *  plus the two ceiling ints; see feature-copy.ts's `ENTERPRISE_FEATURES`).
  *  Both carry their own `href` so the caller always renders the same button
  *  shape without branching twice. */
@@ -135,7 +136,7 @@ type PlanCta =
 
 /**
  * The paywall action that actually unlocks a key: a priced Pro upgrade, or
- * — for the short list of above-Pro keys — a Contact-us mailto.
+ * — for the short list of above-Pro keys — a Contact-us link.
  *
  * The two-path card can't hardcode Pro — the pass-owned card also renders
  * for features the pass never covered, and one of those (api.write) is
@@ -147,16 +148,14 @@ type PlanCta =
  * $ is worse than the hardcoded usd it replaced. Outside a competition there is
  * no provider and the default is usd — exactly what this rendered before.
  *
- * `reason` becomes the mailto subject for the Contact-us path — it is
- * already the human-readable sentence this same card shows next to the
- * badge (`featureReason(feature)`, or a caller's override), so this reuses
- * it rather than inventing a second, shorter label nobody asked for.
+ * The Contact-us path goes to the contact page with its topic chosen
+ * (owner 2026-11-22): the
+ * organisation cap is "more-orgs", every other key "other"), never a mailto.
  */
 function paidPlan(
   feature: string,
   currency: Currency,
   href: string,
-  reason: string,
   /**
    * The viewer's org is ALREADY on a paid plan, so the plan this key would
    * otherwise be sold with is the plan they hold (entitlements v18 W3-B).
@@ -187,7 +186,7 @@ function paidPlan(
       // about what the value MEANS to the next reader of it, not about what
       // the card shows today.
       name: aboveSelfServe ? "Enterprise" : null,
-      href: `mailto:hello@seazn.club?subject=${encodeURIComponent(reason)}`,
+      href: contactHref(feature === "orgs.max_owned" ? "more-orgs" : "other"),
     };
   }
   const minor = proPrice("monthly", currency);
@@ -196,8 +195,8 @@ function paidPlan(
 
 /** The button a `PlanCta` renders as — one shape for both arms, so the three
  *  cards below don't each hand-write the priced/contact branch. A plain
- *  `<a>` for the mailto arm, never `<Link>`: this is an external protocol,
- *  not an internal route. */
+ *  `<a>` for the contact arm, never `<Link>`: the contact page is a marketing
+ *  page outside the console, so a full navigation is the right one. */
 function PlanCtaButton({ plan }: { plan: PlanCta }) {
   const msg = useMsg();
   if (plan.kind === "contact") {
@@ -333,7 +332,7 @@ export function UpgradeGate({
   }
 
   if (compact) {
-    const compactCta = planCovers ? paidPlan(feature, currency, href, reason, true) : null;
+    const compactCta = planCovers ? paidPlan(feature, currency, href, true) : null;
     return (
       <Link
         // A pill for an org already on a paid plan points at the conversation,
@@ -367,7 +366,7 @@ export function UpgradeGate({
   // The org already holds this competition's pass. One path out, and an
   // acknowledgement that they have already paid us once for this competition.
   if (passOwned) {
-    const plan = paidPlan(feature, currency, href, reason, planCovers);
+    const plan = paidPlan(feature, currency, href, planCovers);
     return (
       <div
         data-feature={feature}
@@ -428,7 +427,7 @@ export function UpgradeGate({
   // impossible pairing ever did arrive it degrades to the plain Pro card rather
   // than rendering a heading above a missing sentence.
   if (passEnded && lockReason) {
-    const plan = paidPlan(feature, currency, href, reason, planCovers);
+    const plan = paidPlan(feature, currency, href, planCovers);
     return (
       <div
         data-feature={feature}
@@ -484,7 +483,7 @@ export function UpgradeGate({
   // working — false twice over here, since nothing was bought. The two sets of
   // copy are separate Records for exactly that reason.
   if (passClosed && lockReason) {
-    const plan = paidPlan(feature, currency, href, reason, planCovers);
+    const plan = paidPlan(feature, currency, href, planCovers);
     return (
       <div
         data-feature={feature}
@@ -584,7 +583,7 @@ export function UpgradeGate({
   // been told to upgrade by a card that looks identical has been told the
   // opposite twice in the same colour.
   if (planCovers) {
-    const plan = paidPlan(feature, currency, href, reason, true);
+    const plan = paidPlan(feature, currency, href, true);
     return (
       <div
         data-feature={feature}

@@ -39,6 +39,7 @@ import { CurrencySwitcher } from "@/components/currency-switcher";
 import { ProPriceCard } from "@/components/pro-price-card";
 import { getDictionary, plural, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
+import { contactHref } from "@/lib/contact";
 
 // The switcher cookie re-renders prices per request.
 export const dynamic = "force-dynamic";
@@ -539,7 +540,7 @@ export default async function PricingPage({
                     </p>
                   </div>
                   <a
-                    href="mailto:hello@seazn.club"
+                    href={contactHref("more-orgs")}
                     className="mk-display block shrink-0 rounded-lg border-2 border-lime-400 px-6 py-3.5 text-center text-[15px] font-semibold tracking-[0.1em] text-lime-400 transition hover:bg-lime-400 hover:text-night lg:w-auto lg:py-3"
                   >
                     {t(d, "pricing.enterprise.link")}

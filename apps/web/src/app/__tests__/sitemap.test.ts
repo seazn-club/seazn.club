@@ -126,6 +126,10 @@ describe("sitemap.xml: marketing URLs match the page canonicals", () => {
     }
     // The product pages are listed in their /en form.
     for (const path of ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/sports", "/sports/cricket"]) expect(out, path).toContain(`${BASE}/en${path}`);
+    // The contact page: listed bare, in its /en form, never with a ?topic= (a topic is a link's
+    // preselect, not a page).
+    expect(out).toContain(`${BASE}/en/contact`);
+    expect(out.some((u) => u.includes("/contact?"))).toBe(false);
     const xml = resolveRouteData(entries, "sitemap");
     expect(xml).toContain('hreflang="fr"');
   });

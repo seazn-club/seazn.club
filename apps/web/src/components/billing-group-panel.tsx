@@ -30,10 +30,14 @@ import { asCurrency, formatMinor } from "@/lib/currency";
 // pins WHICH message key each state chooses, the render test pins the
 // interpolated sentence a payer actually reads — so keep writing both.
 import {
-  attachConfirmKey,
+  attachConfirmBody,
+  attachNeedsPreview,
+  attachRefusalKey,
   groupView,
   transferConfirmKey,
   transferExplainerKey,
+  type AttachPreview,
+  type AttachPreviewRead,
   type ViewGroup as Group,
   type ViewGroupOrg as GroupOrg,
   type ViewOffer as Offer,
@@ -52,6 +56,35 @@ function EffectsList({ items }: { items: string[] }) {
 }
 
 type DetachMode = "ride_out" | "release";
+
+/**
+ * Which remove dialog a bill gets. Pure, so the
+ * decision is tested on its own (`__tests__/billing-group-detach-dialog.test.tsx`).
+ *
+ * Whether a ride-out is on offer at all is the SERVER's answer,
+ * `ride_out_available` (`rideOutAvailable` in lib/billing-group.ts, the rule
+ * `detachOrgFromGroup` applies). It is read here, never re-derived: offering
+ * "Keep its plan" where the server lands the org on Community now is a promise
+ * the server then breaks.
+ *
+ *  - `immediate`: no live subscription, so nothing is being charged and there
+ *    is no paid period to ride out — Community now, nothing to choose.
+ *  - `choice`: the server allows a ride-out. Ride-out and release are both real
+ *    outcomes.
+ *  - otherwise Community now, and `status` only picks the sentence that says
+ *    why: `pastDue` for a live bill that is not paying (past_due, or a
+ *    never-paid `incomplete` first invoice), `riderInUse` for a paying bill
+ *    whose organisations stand on paid extra-organisation places.
+ */
+export function detachDialogKind(
+  status: string | null,
+  hasLive: boolean,
+  rideOutAvailable: boolean,
+): "choice" | "pastDue" | "riderInUse" | "immediate" {
+  if (!hasLive) return "immediate";
+  if (rideOutAvailable) return "choice";
+  return status === "active" || status === "trialing" ? "riderInUse" : "pastDue";
+}
 
 /**
  * The two ways to take an org off a live bill, offered as a choice because they
@@ -106,14 +139,17 @@ function DetachModeChoice({
   );
 }
 
-async function api(path: string, body: unknown): Promise<{ ok: boolean; error?: string }> {
+async function api(
+  path: string,
+  body: unknown,
+): Promise<{ ok: boolean; error?: string; code?: string }> {
   const res = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  return { ok: res.ok && json.ok !== false, error: json.error };
+  const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; code?: string };
+  return { ok: res.ok && json.ok !== false, error: json.error, code: json.code };
 }
 
 /** The panel's two reads, as data — no state. */
@@ -135,9 +171,14 @@ async function fetchGroupsAndOffers(): Promise<{ groups: Group[]; offers: Offer[
 export function BillingGroupPanel({
   subscriptionId,
   currentUserId,
+  communityFeePercent,
 }: {
   subscriptionId: string;
   currentUserId: string;
+  /** Community's live `registration.fee_percent`, read by the host page from
+   *  plan_entitlements (`planFeePercent("community")`). Quoted by the past-due
+   *  remove dialog; never typed here, so a re-cut rate moves the sentence. */
+  communityFeePercent: number;
 }) {
   const msg = useMsg();
   const confirm = useConfirm();
@@ -178,7 +219,12 @@ export function BillingGroupPanel({
   // never fires — but the truth a payer needs is different, not absent: adding an
   // organisation is free because it rides the trial, not because a seat was paid
   // for and freed. Drive the copy off the group's own status.
-  const trialing = group.status === "trialing";
+  //
+  // Only on a bill that TAKES organisations: a staff
+  // trial grant is trialing with no Stripe subscription, so it is closed — the
+  // server 409s every attach, and "adding an organisation is free" would be
+  // false directly above the closed line. Same gate as `freeSlots` in groupView.
+  const trialing = group.status === "trialing" && group.accepts_orgs;
   const {
     onBill,
     seatsPaid,
@@ -228,37 +274,41 @@ export function BillingGroupPanel({
   }
 
   async function attach(org: GroupOrg & { from: Group }) {
-    // The EXACT prorated cost, previewed before the click, so the dialog states
-    // a figure rather than "no more than half the base rate". Best-effort: a
-    // preview that fails or is null (a free move, or a trial) falls back to the
-    // rate copy, never blocking the attach.
+    // What the attach costs and WHEN it is paid, stated before the click: which body is decided by attachConfirmBody, where every
+    // case is tested. The EXACT figure is previewed only where a charge is
+    // possible; best-effort, so a failed preview falls back to the rate copy
+    // and never blocks the attach.
     //
     // `trialing` is passed EXPLICITLY. `freeSlots` cannot stand in for it —
     // quantity_paid is frozen during a trial, so freeSlots is 0 and a trialing
     // payer was reading the CHARGED body while nothing was being prorated at
     // all (v17 gap #299 round 4).
-    let priceLine = msg(attachConfirmKey(freeSlots, trialing), { org: org.name });
-    try {
-      const res = await fetch("/api/billing/group/attach/preview", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subscription_id: subscriptionId }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        data?: { preview?: { amount_minor: number; currency: string } | null };
-      };
-      const preview = json.data?.preview;
-      // Null while trialing (previewAttachCharge returns early), so the trial
-      // body below is never overwritten by an amount that was not charged.
-      if (preview) {
-        priceLine = msg("billing.group.attach.confirmChargeAmount", {
-          org: org.name,
-          amount: formatMinor(preview.amount_minor, asCurrency(preview.currency)),
+    const onPaidPlace = group.next_attach_on_paid_place;
+    let preview: AttachPreviewRead | null = null;
+    if (attachNeedsPreview({ hasLive, trialing, onPaidPlace })) {
+      try {
+        const res = await fetch("/api/billing/group/attach/preview", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ subscription_id: subscriptionId }),
         });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          data?: { preview?: AttachPreview | null };
+        };
+        preview =
+          res.ok && json.ok !== false ? { ok: true, preview: json.data?.preview ?? null } : { ok: false };
+      } catch {
+        preview = { ok: false };
       }
-    } catch {
-      /* keep the rate-based fallback */
     }
+    const body = attachConfirmBody({ hasLive, trialing, onPaidPlace, freeSlots, preview });
+    const priceLine = msg(body.key, {
+      org: org.name,
+      ...(body.amount
+        ? { amount: formatMinor(body.amount.amount_minor, asCurrency(body.amount.currency)) }
+        : {}),
+    });
     const ok = await confirm({
       title: msg("billing.group.attach.confirmTitle", { org: org.name }),
       // The price comes FIRST, then the short list of what else moving an
@@ -286,56 +336,82 @@ export function BillingGroupPanel({
     const res = await api("/api/billing/group/attach", {
       org_id: org.id,
       subscription_id: subscriptionId,
+      // The moment the stated figure was priced at, so the charge is it. Each
+      // open of this dialog re-prices, so a retry after a decline is a new
+      // request at Stripe, not a replay of the declined one.
+      ...(body.amount?.proration_date ? { proration_date: body.amount.proration_date } : {}),
     });
-    if (!res.ok) setError(res.error ?? msg("billing.group.error"));
+    // A refusal with a code the payer reads in their own language (a declined
+    // yearly charge; a raise taken with the organisation not added; a price
+    // that expired); any other shows the server's reason.
+    if (!res.ok) {
+      const key = attachRefusalKey(res.code);
+      setError(key ? msg(key) : (res.error ?? msg("billing.group.error")));
+    }
     await load();
     setBusy(false);
   }
 
   async function detach(org: GroupOrg) {
     // Captured by the choice widget's onChange (a plain closure var, read after
-    // the dialog resolves). Only offered when the group is actually paying: a
-    // group with no live subscription has no paid period to ride out, so both
-    // modes land the org in Community now and there is nothing to choose.
+    // the dialog resolves). Only offered when the server allows a ride-out —
+    // see detachDialogKind: with no live subscription, on a live bill that is
+    // not paying (past_due), or while organisations stand on paid
+    // extra-organisation places, the server lands the org on Community now
+    // whatever mode is sent, so there is nothing to choose.
     let mode: DetachMode = "ride_out";
+    const kind = detachDialogKind(group.status, hasLive, group.ride_out_available);
+    const effects = (
+      <EffectsList
+        items={[
+          msg("billing.group.detach.effects.feeLock"),
+          msg("billing.group.detach.effects.connect"),
+        ]}
+      />
+    );
     const ok = await confirm({
       title: msg("billing.group.detach.confirmTitle", { org: org.name }),
-      body: hasLive ? (
-        <>
-          <p>{msg("billing.group.detach.mode.question", { org: org.name })}</p>
-          <DetachModeChoice
-            rideOut={{
-              label: msg("billing.group.detach.mode.rideOut.label", { org: org.name }),
-              body: msg("billing.group.detach.mode.rideOut.body", { org: org.name }),
-            }}
-            release={{
-              label: msg("billing.group.detach.mode.release.label", { org: org.name }),
-              body: msg("billing.group.detach.mode.release.body", { org: org.name }),
-            }}
-            onChange={(m) => {
-              mode = m;
-            }}
-          />
-          {/* The fee-lock and Connect consequences hold for either mode; the
-              plan/seat outcome is stated in the choice itself. */}
-          <EffectsList
-            items={[
-              msg("billing.group.detach.effects.feeLock"),
-              msg("billing.group.detach.effects.connect"),
-            ]}
-          />
-        </>
-      ) : (
-        <>
-          <p>{msg("billing.group.detach.confirmBodyImmediate", { org: org.name })}</p>
-          <EffectsList
-            items={[
-              msg("billing.group.detach.effects.feeLock"),
-              msg("billing.group.detach.effects.connect"),
-            ]}
-          />
-        </>
-      ),
+      body:
+        kind === "pastDue" || kind === "riderInUse" ? (
+          <>
+            {/* The one outcome, and the fee it brings, stated before the click.
+                The rate is the host page's plan_entitlements read. */}
+            <p>
+              {msg(
+                kind === "pastDue"
+                  ? "billing.group.detach.confirmBodyPastDue"
+                  : "billing.group.detach.confirmBodyRiderInUse",
+                { org: org.name, fee: communityFeePercent },
+              )}
+            </p>
+            {effects}
+          </>
+        ) : kind === "choice" ? (
+          <>
+            <p>{msg("billing.group.detach.mode.question", { org: org.name })}</p>
+            <DetachModeChoice
+              rideOut={{
+                label: msg("billing.group.detach.mode.rideOut.label", { org: org.name }),
+                body: msg("billing.group.detach.mode.rideOut.body", { org: org.name }),
+              }}
+              release={{
+                label: msg("billing.group.detach.mode.release.label", { org: org.name }),
+                body: msg("billing.group.detach.mode.release.body", { org: org.name }),
+              }}
+              onChange={(m) => {
+                mode = m;
+              }}
+            />
+            {/* The fee-lock and Connect consequences hold for either mode; the
+                plan/seat outcome is stated in the choice itself. */}
+            {effects}
+          </>
+        ) : (
+          <>
+            <p>{msg("billing.group.detach.confirmBodyImmediate", { org: org.name })}</p>
+            {effects}
+          </>
+        ),
       confirmLabel: msg("billing.group.detach.confirmAction"),
       tone: "danger",
       // Removing an org is destructive and irreversible from the payer's side;
@@ -345,11 +421,13 @@ export function BillingGroupPanel({
     if (!ok) return;
     setBusy(true);
     setError(null);
-    // A group that is not billing has no paid period to ride out — send release
-    // so the intent matches the copy the payer just read.
+    // Only a bill the server allows a ride-out on had a choice. Every other
+    // dialog described Community now, so send release and the intent matches
+    // the copy the payer just read (the server degrades such a ride_out to
+    // release anyway; this keeps the request honest rather than relying on it).
     const res = await api("/api/billing/group/detach", {
       org_id: org.id,
-      mode: hasLive ? mode : "release",
+      mode: kind === "choice" ? mode : "release",
     });
     if (!res.ok) setError(res.error ?? msg("billing.group.error"));
     await load();

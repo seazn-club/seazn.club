@@ -338,11 +338,13 @@ describe("UpgradeGate — pass held (D1: never re-sell a pass the org holds)", (
     // plain Pro, so api.write is the above-Pro example now). The card
     // carries an ENTERPRISE badge, so a priced "Go Pro" button underneath it
     // would send them to buy the wrong (nonexistent) thing — it must be the
-    // Contact-us mailto instead.
+    // Contact-us link instead: the contact page, topic "other" (every key but
+    // the organisation cap).
     pathname = "/o/riverside/c/summer-league/d/main";
     const dict = uiEn as unknown as Dict;
     const html = render(<Gate feature="api.write" />, { passKey: "event_pass" });
-    expect(html).toContain(`mailto:hello@seazn.club?subject=`);
+    expect(html).toContain('href="/contact?topic=other"');
+    expect(html).not.toContain("mailto:");
     expect(html).toContain(t(dict, "upgrade.contactUs"));
     expect(html).not.toMatch(/Go Pro —/);
     expect(html).not.toContain("Go Pro Plus");
@@ -669,7 +671,7 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     // left, so the only honest next step is a conversation.
     expect(html).toContain("data-beyond-plan");
     expect(html).not.toContain("See plans &amp; upgrade");
-    expect(html).toContain("mailto:hello@seazn.club");
+    expect(html).toContain('href="/contact?topic=other"');
     // The SENTENCE, not just the container: a card carrying the right
     // attribute over a missing dictionary key renders a lock icon, a reason
     // and a button with nothing between them, and every assertion above
@@ -737,7 +739,7 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
 
     expect(inComp).toBe(orgLevel);
     expect(orgLevel).toContain("data-beyond-plan");
-    expect(orgLevel).toContain("mailto:hello@seazn.club");
+    expect(orgLevel).toContain('href="/contact?topic=other"');
     expect(orgLevel).not.toContain("See plans &amp; upgrade");
   });
 
@@ -791,7 +793,7 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     const html = render(<Gate feature={LIFTABLE} compact />, { paidPlan: true });
     expect(html).not.toContain(UPGRADE_HREF);
     expect(html).not.toContain('href="/settings/billing"');
-    expect(html).toContain("mailto:hello@seazn.club");
+    expect(html).toContain('href="/contact?topic=other"');
     expect(html).toContain("data-beyond-plan");
     expect(html).not.toContain("data-pass-owned");
     // …and no tier badge. <PlanBadge> names the tier the FEATURE belongs to —
@@ -811,7 +813,7 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     const html = render(<Gate feature={NOT_LIFTABLE} compact />, { provider: true });
     expect(html).toContain('href="/settings/billing"');
     expect(html).not.toContain("data-beyond-plan");
-    expect(html).not.toContain("mailto:hello@seazn.club");
+    expect(html).not.toContain('href="/contact?topic=');
     // The badge's POSITIVE pair. Without it "the paid pill has no badge" is
     // satisfied by a badge that renders for nobody, which would strip every
     // community org of the tier signal the pill exists to give.
@@ -927,5 +929,33 @@ describe("UpgradeGate — the streaming gates never name Enterprise (V426)", () 
   it("the positive control: api.write — still above every self-serve plan — DOES wear the Enterprise badge", () => {
     pathname = "/o/riverside/settings";
     expect(render(<Gate feature="api.write" compact />)).toMatch(/Enterprise/);
+  });
+});
+
+// Billing-groups fixes Task 6b (owner 2026-11-22): the contact arm goes to the contact page with its topic chosen, never a mailto.
+// Controller ruling: the organisation cap is "more-orgs" (the page opens on "More organisations / Enterprise" with its helper),
+// every other key "other". Anchored on `href="/contact?topic=`, never a bare substring.
+describe("the contact arm's destination (Task 6b)", () => {
+  it("a Pro org at the organisation cap is sent to /contact?topic=more-orgs, never a mailto", () => {
+    pathname = "/o/riverside/settings/billing";
+    const html = render(<Gate feature="orgs.max_owned" viewerPlan="pro" />);
+    expect(html).toContain("data-beyond-plan");
+    expect(html).toContain('href="/contact?topic=more-orgs"');
+    expect(html).not.toContain('href="/contact?topic=other"');
+    expect(html).not.toContain("mailto:");
+  });
+
+  it("another key on the same plan goes to /contact?topic=other (the two arms differ, so neither passes on the other's value)", () => {
+    pathname = "/o/riverside/settings/billing";
+    const html = render(<Gate feature={LIFTABLE} viewerPlan="pro" />);
+    expect(html).toContain('href="/contact?topic=other"');
+    expect(html).not.toContain('href="/contact?topic=more-orgs"');
+  });
+
+  it("the positive pair: a Community org at the organisation cap is sold Pro, not sent to the contact page", () => {
+    pathname = "/o/riverside/settings/billing";
+    const html = render(<Gate feature="orgs.max_owned" />);
+    expect(html).not.toContain('href="/contact?topic=');
+    expect(html).not.toContain("data-beyond-plan");
   });
 });

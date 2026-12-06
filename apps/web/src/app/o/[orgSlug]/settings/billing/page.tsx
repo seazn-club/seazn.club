@@ -38,6 +38,7 @@ import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { Tip } from "@/components/ui/tip";
 import Link from "@/components/ui/console-link";
 import { BillingGroupPanel } from "@/components/billing-group-panel";
+import { planFeePercent } from "@/server/usecases/registrations";
 import { OperatorConsole } from "@/components/operator-console";
 import { SettingsShell, navContext } from "../_components/settings-nav";
 import { allocationConsole } from "@/server/usecases/operator-allocation";
@@ -212,6 +213,11 @@ export default async function BillingPage({
   const operator =
     isPayer && sub?.id ? await allocationConsole(user.id).catch(() => null) : null;
   const showOperator = !!operator && operator.walletId === sub?.id && operator.members.length > 1;
+
+  // Community's live entry-fee rate, for the group panel's past-due remove
+  // dialog ("…New competitions there use Community's {fee}% fee"). Read from plan_entitlements here, never typed into the
+  // panel; only fetched when the panel is mounted.
+  const communityFeePercent = isPayer && sub?.id ? await planFeePercent("community") : null;
 
   // Event Pass offer (task 19, entry point 2 of 4) — see <BillingPassOffer>.
   //
@@ -449,9 +455,13 @@ export default async function BillingPage({
             hides itself for a solo organisation with nothing to add — see the
             component. Placed directly under the plan because the plan card now
             describes the GROUP, and this is the list that makes that concrete. */}
-        {isPayer && sub?.id && (
+        {isPayer && sub?.id && communityFeePercent !== null && (
           <div id="billing-group">
-            <BillingGroupPanel subscriptionId={sub.id} currentUserId={user.id} />
+            <BillingGroupPanel
+              subscriptionId={sub.id}
+              currentUserId={user.id}
+              communityFeePercent={communityFeePercent}
+            />
           </div>
         )}
 

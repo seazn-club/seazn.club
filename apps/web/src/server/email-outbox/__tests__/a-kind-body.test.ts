@@ -63,7 +63,7 @@ import { NOT_YET_MOVED } from "./_kind-senders";
 vi.mock("@/server/email-outbox/transport", () => ({
   deliver: async () => ({ ok: false as const, reason: "http" as const, status: 503, errorName: "service_unavailable", detail: "later" }),
 }));
-const stripeSeam = vi.hoisted(() => ({ offering: false }));
+const stripeSeam = vi.hoisted(() => ({ offering: false, places: false }));
 vi.mock("@/lib/stripe", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/stripe")>();
   const offerStub = {
@@ -74,7 +74,33 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
       },
     },
   } as unknown as ReturnType<typeof real.getStripe>;
-  return { ...real, getStripe: () => (stripeSeam.offering ? offerStub : real.getStripe()) };
+  // A staff change of extra-organisation places: the group's live subscription as Stripe returns it (a monthly plan item, no
+  // rider yet), the rider's price by lookup key, and the rider's creation.
+  const placesStub = {
+    subscriptions: {
+      retrieve: async (id: string) => ({
+        id,
+        currency: "usd",
+        items: {
+          data: [
+            {
+              id: "si_plan_akb",
+              quantity: 1,
+              // Every live plan item carries its billing period; the staff change prices against it.
+              current_period_start: 1_798_761_600,
+              price: { id: "price_plan_akb", lookup_key: "seazn_plan_monthly", recurring: { interval: "month", interval_count: 1 } },
+            },
+          ],
+        },
+      }),
+    },
+    prices: { list: async () => ({ data: [{ id: "price_rider_akb" }] }) },
+    subscriptionItems: { create: async () => ({ id: `si_rider_akb_${crypto.randomUUID().slice(0, 8)}` }) },
+  } as unknown as ReturnType<typeof real.getStripe>;
+  return {
+    ...real,
+    getStripe: () => (stripeSeam.offering ? offerStub : stripeSeam.places ? placesStub : real.getStripe()),
+  };
 });
 
 import { openRound } from "@/server/usecases/external-play/open-round";
@@ -83,6 +109,7 @@ import { handleSponsorDispute } from "@/server/usecases/sponsors";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { seedCommunityGroup, seedDetachableGroup, seedLiveGroup, seedPassOrg, seedSponsorOrder, seedTrialingGroup } from "@/server/usecases/__tests__/_money-fixtures";
 import { detachOrgFromGroup, offerGroupTransfer } from "@/server/usecases/billing-groups";
+import { staffSetExtraOrgPlaces } from "@/server/usecases/extra-orgs";
 import { fakeSession, seedRegistration, stripeRig } from "@/server/usecases/__tests__/_registration-fixtures";
 import { capturedEvent, freshInvoiceId, seedBillingGroup } from "@/server/usecases/__tests__/_billing-lifecycle-fixtures";
 import { claimPerson, makeAssignment, makeClaimedOfficial, makeFixture, seedFootballDivision } from "@/server/usecases/__tests__/_seed";
@@ -120,6 +147,8 @@ const SPEC_ACCOUNT_KINDS: readonly OutboxKind[] = [
   "renewal_paid",
   "subscription_changed",
   "renewal_action_required",
+  // The payer's notice of a staff change of their extra organisation places.
+  "extra_org_places_changed",
 ];
 
 beforeEach(() => stubOutboxEnv());
@@ -396,6 +425,23 @@ describe.skipIf(!HAS_DB)("an account kind's sealed body never names its recipien
       const out = await detachOrgFromGroup({ actorUserId: g.owner.id, orgId: g.orgId, mode: "release" });
       // The notice names the org that left the group.
       return { rowIds: await attemptedRowIdsOf("group_org_left", "group_detach", out.subscription_id), positive: literal(g.orgName) };
+    },
+    extra_org_places_changed: async () => {
+      const g = await seedLiveGroup({ prefix: "akb" });
+      stripeSeam.places = true;
+      try {
+        const out = await staffSetExtraOrgPlaces({ staffUserId: g.heir.id, orgId: g.orgId, count: 1, reason: "a-kind-body sweep" });
+        expect(out, "premise: the real staff change raised the places").toMatchObject({ extraOrgs: 1, charged: true });
+      } finally {
+        stripeSeam.places = false;
+      }
+      const [audit] = await sql<{ id: string }[]>`
+        select id from staff_audit_log where action = 'extra_org_places_set' and target_id = ${g.orgId}`;
+      expect(audit, "premise: the change was recorded").toBeDefined();
+      const rows = await sql<{ id: string }[]>`
+        select id from email_outbox where kind = 'extra_org_places_changed' and ref_type = 'extra_org_places' and ref_id = ${audit!.id}`;
+      // The notice names the organisation the places were changed from.
+      return { rowIds: rows.map((r) => r.id), positive: literal(g.orgName) };
     },
   };
 

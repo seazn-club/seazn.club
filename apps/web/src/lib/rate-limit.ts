@@ -147,6 +147,15 @@ export const QUICK_MATCH_RECIPIENT_LIMIT: RateLimitConfig = { max: 3, windowSeco
 export const FUNNEL_RECIPIENT_LIMIT: RateLimitConfig = { max: 5, windowSeconds: 24 * 3600, failClosed: true };
 
 /**
+ * A contact-page message (POST /api/contact) per SENDER: one typed address sends at most 3 messages an hour, however many IPs it
+ * comes from. Every message mails the inbox AND the typed address (the
+ * acknowledgement), so this also caps what a stranger can make us send to someone else's inbox. Keyed on the sha256 of the
+ * lower-cased address, never the address. Fail-closed, as every mail-sending limit is; taken after EMAIL_LIMIT (per IP), the bot
+ * check and the schema, before anything is written.
+ */
+export const CONTACT_SENDER_LIMIT: RateLimitConfig = { max: 3, windowSeconds: 3600, failClosed: true };
+
+/**
  * Cookie-consent recording (POST /api/consent), per IP. A person clicks the
  * banner once; 20 a minute leaves room for a household or venue behind one
  * NAT while capping a bot writing rows into `cookie_consents`. Fail-open —

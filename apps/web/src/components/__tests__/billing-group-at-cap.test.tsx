@@ -35,6 +35,9 @@ const group = (over: Partial<ViewGroup> = {}): ViewGroup => ({
   quantity_paid: 2,
   max_orgs: 2,
   has_live_subscription: true,
+  accepts_orgs: true,
+  ride_out_available: true,
+  next_attach_on_paid_place: false,
   orgs: [
     {
       id: "o1",
@@ -76,6 +79,7 @@ async function panelText(groups: ViewGroup[]): Promise<string> {
   const island = renderIsland(BillingGroupPanel, {
     subscriptionId: "grp-1",
     currentUserId: ME,
+    communityFeePercent: 5,
   });
   await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
   return island.text();
@@ -87,10 +91,15 @@ describe("the sentence a payer reads when the bill is full", () => {
   it("sends a Pro payer to the Add-ons tab, with the cap interpolated", async () => {
     const text = await panelText([group({ plan_key: "pro" })]);
     expect(text).toContain("This plan covers 2 organisations, and they are all in use.");
-    expect(text).toContain("Buy an extra organisation from Settings → Add-ons");
-    // The cadence claim is the only money claim either sentence makes, and it
-    // is the one that is true in every currency and on both intervals.
-    expect(text).toContain("billed monthly on top of your current bill");
+    // Extra organisation places are arranged by our team: the sentence names who adds them and where the bill's places are
+    // stated, and sells nothing.
+    expect(text).toContain("Our team can add extra organisations to this bill: see Settings → Add-ons");
+    expect(text).not.toMatch(/\bbuy\b/i);
+    // The cadence claim is the only money claim either sentence makes. It names
+    // the plan's own cycle, because the extra place bills monthly on a monthly
+    // bill and yearly on a yearly one.
+    expect(text).toContain("charged on the same billing cycle as your plan");
+    expect(text).not.toContain("billed monthly");
     // Not the old remedy, which for this payer is a wrong turn: changing plan
     // when what they need is a $9 rider.
     expect(text).not.toContain("Upgrade to cover more");
@@ -116,5 +125,87 @@ describe("the sentence a payer reads when the bill is full", () => {
     expect(text).not.toContain("they are all in use");
     // ...and it offers the real control instead of an explanation.
     expect(text).toContain("Add an organisation");
+  });
+});
+
+// A ride-out or comped bill (a paid plan with no Stripe
+// subscription) takes no new organisation; the server 409s every attach into
+// it. The panel must offer none, and must not tell a Pro ride-out holding one
+// organisation that "this plan covers 1 organisations ... Upgrade".
+describe("a bill closed to attach", () => {
+  // The ride-out as GET /api/billing/groups reports it: one org, max_orgs = its
+  // own count, accepts_orgs false. A second group of the payer's holds an org
+  // that WOULD be offered as a move onto an open bill.
+  const rideOut = group({
+    has_live_subscription: false,
+    accepts_orgs: false,
+    max_orgs: 1,
+    quantity_paid: 1,
+    orgs: [group().orgs[0]],
+  });
+  const loose = group({
+    id: "grp-2",
+    plan_key: "community",
+    has_live_subscription: false,
+    max_orgs: 1,
+    quantity_paid: 1,
+    orgs: [{ ...group().orgs[1], id: "o-loose", name: "Loose Club" }],
+  });
+
+  it("offers no move and says why in the bill's own terms", async () => {
+    const stubbed = [rideOut, loose];
+    stubFetch(stubbed);
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
+    await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
+    const text = island.text();
+    expect(text).toContain("This bill has no card subscription, so it can't take another organisation.");
+    expect(text).not.toContain("Upgrade to cover more");
+    // No attach control for the loose org: no button carries its name.
+    const buttons = island
+      .tree()
+      .filter((el) => el.type === "button")
+      .map((el) => JSON.stringify((el.props as { children?: unknown }).children ?? ""));
+    expect(buttons.length).toBeGreaterThan(0); // the panel's own controls rendered
+    expect(buttons.some((b) => b.includes("Loose Club"))).toBe(false);
+  });
+
+  it("the same pair with the bill OPEN offers the loose org as a move", async () => {
+    // The positive discriminator: identical fixture, flag flipped, room on the
+    // bill — so the absence above is the flag's doing.
+    stubFetch([{ ...rideOut, accepts_orgs: true, has_live_subscription: true, max_orgs: 5 }, loose]);
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
+    await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
+    const buttons = island
+      .tree()
+      .filter((el) => el.type === "button")
+      .map((el) => JSON.stringify((el.props as { children?: unknown }).children ?? ""));
+    expect(buttons.some((b) => b.includes("Loose Club"))).toBe(true);
+  });
+
+  // The staff trial grant (admin-plan.ts, the non-live arm of the trial
+  // extension): Pro, TRIALING, no Stripe. Closed like the ride-out, so the trial
+  // line's promise — "adding an organisation is free until it ends" — is false
+  // on it: the server 409s every attach. Two orgs, the shape the e2e
+  // "a trialing group still shows its organisations" seeds.
+  const TRIAL_FREE = "adding an organisation is free";
+  const trialGrant = group({
+    status: "trialing",
+    has_live_subscription: false,
+    accepts_orgs: false,
+    max_orgs: 2,
+  });
+
+  it("a CLOSED trial grant does not promise a free organisation", async () => {
+    const text = await panelText([trialGrant]);
+    // Premise: the panel did render the closed bill's own sentence, so the
+    // absence below is not an empty render.
+    expect(text).toContain("This bill has no card subscription, so it can't take another organisation.");
+    expect(text).not.toContain(TRIAL_FREE);
+  });
+
+  it("the same trial OPEN still says adding an organisation is free", async () => {
+    // The positive discriminator: identical fixture, only the flag flipped.
+    const text = await panelText([{ ...trialGrant, accepts_orgs: true, has_live_subscription: true }]);
+    expect(text).toContain(TRIAL_FREE);
   });
 });

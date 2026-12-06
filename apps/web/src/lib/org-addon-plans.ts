@@ -14,10 +14,12 @@
 // the two derivations against each other.
 import stripePlans from "@/config/stripe-plans.json";
 
-/** Plan keys with an extra-organisation SKU, in catalog order. */
-export const ORG_ADDON_PLAN_KEYS: readonly string[] = (stripePlans.org_addons ?? []).map(
-  (e) => e.plan_key,
-);
+/** Plan keys with an extra-organisation SKU, in catalog order, ONCE each. The
+ *  seed holds one entry per (plan, interval) — Pro monthly and Pro yearly — and
+ *  a client asking "does this plan sell the rider" must not see a plan twice. */
+export const ORG_ADDON_PLAN_KEYS: readonly string[] = [
+  ...new Set((stripePlans.org_addons ?? []).map((e) => e.plan_key)),
+];
 
 /**
  * Can this plan buy extra organisations at all?

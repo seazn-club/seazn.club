@@ -39,6 +39,10 @@ export type KindScenario = {
   subjectLiteral?: undefined;
   /** The run-unique address this scenario mails; the harness finds the kind's rows by it (case-insensitively). */
   recipient: string;
+  /** For a kind whose address is NOT run-unique (the contact page's inbox, a fixed `support@seazn.club` every suite on the database
+   *  mails): the `ref_id` of this scenario's own rows, which `run` may set once it knows it. Given, the harness judges only rows with
+   *  that reference at the address; absent, every row of the kind at the address (the run-unique case). Read after `run`. */
+  refId?: string;
   /** Who makes the first attempt: the request that wrote the row (`dispatchNow`), or the retry worker (the row must wait for it). */
   firstAttempt: "request" | "worker";
   run: () => Promise<void>;
@@ -115,8 +119,11 @@ type RowRec = {
  *  imports this module without a database (the transport-guard test) must still load. */
 const columns = () => sql`id, recipient, recipient_user_id, transactional, status, attempts, subject, last_error, body_sealed is null as cleared`;
 
-const rowsOfKind = (kind: OutboxKind, recipient: string) =>
-  sql<RowRec[]>`select ${columns()} from email_outbox where kind = ${kind} and lower(recipient) = lower(${recipient}) order by created_at, id`;
+const rowsOfKind = (kind: OutboxKind, recipient: string, refId: string | undefined) =>
+  refId === undefined
+    ? sql<RowRec[]>`select ${columns()} from email_outbox where kind = ${kind} and lower(recipient) = lower(${recipient}) order by created_at, id`
+    : sql<RowRec[]>`select ${columns()} from email_outbox where kind = ${kind} and lower(recipient) = lower(${recipient})
+                      and ref_id = ${refId} order by created_at, id`;
 const rowsById = (ids: readonly string[]) =>
   sql<RowRec[]>`select ${columns()} from email_outbox where id = any(${ids as string[]}::uuid[]) order by created_at, id`;
 
@@ -208,7 +215,7 @@ export async function forEachOutboxKind(
     await s.run();
 
     // The rows the producer left, and what the spec says they are.
-    const written = await rowsOfKind(k, s.recipient);
+    const written = await rowsOfKind(k, s.recipient, s.refId);
     if (written.length === 0) fail(k, "no outbox row for the scenario's recipient after the producer ran");
     for (const r of written) {
       if (r.transactional !== transactional) {

@@ -1,6 +1,6 @@
 import "server-only";
-// Cloudflare Turnstile, server half: the ONE place a token is judged. Eight public POSTs call `requireTurnstile` (login, start,
-// register, resend, join, withdraw, which two routes share, and quickmatch); nothing else in the app knows what a siteverify
+// Cloudflare Turnstile, server half: the ONE place a token is judged. Nine public POSTs call `requireTurnstile` (login, start,
+// register, resend, join, withdraw, which two routes share, quickmatch, and contact); nothing else in the app knows what a siteverify
 // response looks like.
 //
 // Two questions, kept apart so each can be tested alone:

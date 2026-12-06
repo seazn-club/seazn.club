@@ -1,17 +1,22 @@
-// What the Add-ons tab QUOTES for one extra-organisation rider (v17 gap #293,
-// Task 6). Pure JSON + pure function, no DB, no Stripe.
+// What one extra-organisation rider costs, by the group's billing cadence
+// (v17 gap #293). Pure JSON + pure function, no
+// DB, no Stripe.
 //
-// The number must come from the `org_addons` SKU Stripe bills, NOT from
-// `extraOrgPrice()`. The two agree monthly and diverge annually, so a test that
-// only compares the monthly figures cannot tell the right source from the wrong
-// one — the annual assertions below are the ones that can fail.
+// The number comes from the `org_addons` SKU Stripe bills. There is one SKU per
+// (plan, interval): a monthly bill's rider is the monthly tier-2, a yearly
+// bill's rider is the annual tier-2. The two differ, so every assertion below
+// that names a cadence can tell the right SKU from the wrong one.
 import { describe, expect, it } from "vitest";
 import stripePlans from "@/config/stripe-plans.json";
 import { extraOrgPrice, SUPPORTED_CURRENCIES } from "@/lib/currency";
-import { orgAddonPriceMinor } from "@/lib/org-addons";
+import { orgAddonForPlan, orgAddonPriceMinor } from "@/lib/org-addons";
+
+const proTier2 = (interval: "monthly" | "annual") =>
+  stripePlans.plans.find((p) => p.key === "pro")!.prices[interval].tiers.find((t) => t.up_to === "inf")!;
 
 describe("orgAddonPriceMinor", () => {
-  it("reads the rider SKU's own amount, in every currency and both tiers", () => {
+  it("reads the rider SKU's own amount, in every currency and both cadences", () => {
+    let checked = 0;
     for (const seed of stripePlans.org_addons ?? []) {
       for (const currency of SUPPORTED_CURRENCIES) {
         const expected =
@@ -19,48 +24,49 @@ describe("orgAddonPriceMinor", () => {
             ? seed.price.unit_amount
             : ((seed.price.currency_options as Record<string, number>)?.[currency] ??
               seed.price.unit_amount);
-        expect(orgAddonPriceMinor(seed.plan_key, currency), `${seed.plan_key} ${currency}`).toBe(
-          expected,
-        );
-      }
-    }
-  });
-
-  it("is NOT the plan's annual per-organisation tier", () => {
-    // The bug this function exists to prevent. `extraOrgPrice(plan, "annual")`
-    // is what an extra organisation costs INSIDE the plan's cap on a yearly
-    // bill; the rider is a separate monthly charge. Quoting the annual tier to
-    // an annual group understates the rider by roughly a third AND implies a
-    // yearly cadence that will actually arrive every month.
-    // pro_plus dropped from this loop: `extraOrgPrice()` narrows to
-    // `PurchasablePlanKey` ("pro" only — entitlements v18, V393) and can no
-    // longer price that tier. `orgAddonPriceMinor` itself still reads the
-    // seed's `org_addons[1]` row directly (untouched, T4's to remove), so
-    // its own coverage above is unaffected.
-    for (const plan of ["pro"] as const) {
-      for (const currency of SUPPORTED_CURRENCIES) {
         expect(
-          orgAddonPriceMinor(plan, currency),
-          `${plan} ${currency}: the rider must not be quoted at the annual tier`,
-        ).not.toBe(extraOrgPrice(plan, "annual", currency));
+          orgAddonPriceMinor(seed.plan_key, currency, seed.price.interval as "month" | "year"),
+          `${seed.plan_key} ${seed.price.interval} ${currency}`,
+        ).toBe(expected);
+        checked++;
       }
     }
+    expect(checked).toBe(2 * SUPPORTED_CURRENCIES.length);
   });
 
-  it("has no interval parameter to get wrong — the rider is monthly on every plan", () => {
-    // Pinned as DATA, not as prose: any tier added to the seed with a different
-    // interval reds this, and the copy that says "/mo" would then be lying.
-    for (const seed of stripePlans.org_addons ?? []) {
-      expect(seed.price.interval, seed.key).toBe("month");
+  it("is the plan's tier-2 on the SAME cadence — never the other one", () => {
+    // A monthly bill's rider is the monthly tier-2; a yearly bill's is the
+    // annual tier-2. Quoting one cadence's number to the other is wrong by a
+    // factor of about nine, so each pair below must also DIFFER.
+    let checked = 0;
+    for (const currency of SUPPORTED_CURRENCIES) {
+      const month = orgAddonPriceMinor("pro", currency, "month");
+      const year = orgAddonPriceMinor("pro", currency, "year");
+      expect(month, `pro month ${currency}`).toBe(extraOrgPrice("pro", "monthly", currency));
+      expect(year, `pro year ${currency}`).toBe(extraOrgPrice("pro", "annual", currency));
+      expect(year, `pro ${currency}: the yearly rider is its own price`).not.toBe(month);
+      checked++;
     }
-    expect(stripePlans.org_addons?.length).toBeGreaterThan(0);
+    expect(checked).toBeGreaterThanOrEqual(4);
+  });
+
+  it("picks the rider SKU by the bill's interval", () => {
+    // The lookup keys are the spec's, the SKU identity Stripe resolves.
+    expect(orgAddonForPlan("pro", "year")?.lookupKey).toBe("seazn_extra_org_pro_annual");
+    expect(orgAddonForPlan("pro", "month")?.lookupKey).toBe("seazn_extra_org_pro_monthly");
+    // The amount a yearly gbp bill is quoted: the annual tier-2's gbp point.
+    const annualGbp = (proTier2("annual").currency_options as Record<string, number>).gbp;
+    expect(annualGbp, "the annual tier-2 has no gbp point").toBeTypeOf("number");
+    expect(orgAddonPriceMinor("pro", "gbp", "year")).toBe(annualGbp);
   });
 
   it("returns null for a plan with no rider to sell", () => {
     // Not 0. A zero would render as "$0/mo each" beside a stepper, i.e. an
     // offer of something free that does not exist.
-    expect(orgAddonPriceMinor("community", "usd")).toBeNull();
-    expect(orgAddonPriceMinor("event_pass", "usd")).toBeNull();
-    expect(orgAddonPriceMinor("", "usd")).toBeNull();
+    for (const interval of ["month", "year"] as const) {
+      expect(orgAddonPriceMinor("community", "usd", interval)).toBeNull();
+      expect(orgAddonPriceMinor("event_pass", "usd", interval)).toBeNull();
+      expect(orgAddonPriceMinor("", "usd", interval)).toBeNull();
+    }
   });
 });

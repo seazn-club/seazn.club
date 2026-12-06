@@ -35,6 +35,9 @@ describe("marketing shell pieces", () => {
     // The pages deleted on 2026-11-16 have no link left anywhere in the footer.
     for (const gone of ["/discover", "/use-cases/", "/formats", "/scheduling"]) expect(html, gone).not.toContain(`href="${gone}`);
     expect(html).toContain('href="/legal/privacy"');
+    // Contact us closes the Legal column: the bare page, no topic chosen.
+    expect(html).toContain('href="/contact"');
+    expect(html).toContain(">Contact us<");
     expect(html).toContain("ANY SPORT · LIVE IN MINUTES");
   });
   it("footer is three headed columns, none longer than six links (seven only while the Revshare link is on), in every locale", async () => {
@@ -46,6 +49,8 @@ describe("marketing shell pieces", () => {
     for (const c of footerCols(false)) expect(c.links.length, c.headKey).toBeLessThanOrEqual(6);
     for (const c of cols) expect(c.links.length, c.headKey).toBeLessThanOrEqual(7);
     expect(cols.flatMap((c) => c.links.map((l) => l.href))).toContain("/blog");
+    const legal = cols.find((c) => c.headKey === "footer.col.legal")!;
+    expect(legal.links.at(-1), "Contact us is the Legal column's last link").toEqual({ key: "footer.link.contact", href: "/contact" });
     expect(new Set(cols.flatMap((c) => c.links.map((l) => l.href))).size).toBe(cols.flatMap((c) => c.links).length);
     for (const lang of ["en", "fr", "es", "nl"]) {
       const html = renderToStaticMarkup(await MarketingFooter({ lang }));

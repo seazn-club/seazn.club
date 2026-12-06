@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
   TAG,
   apiJson,
+  invalidateOrgEntitlements,
   setEntitlementOverrideSql,
   setGroupSeatsPaidSql,
   splitOrgIntoOwnGroupSql,
@@ -20,7 +21,11 @@ import {
 //   `hasLiveSubscription(group) && group.stripe_customer_id` and its else branch
 //   completes locally; cancelBillingGroup guards the same way.
 // So a group with no `stripe_subscription_id` exercises the whole flow with no
-// Stripe API call at all. What genuinely needs Stripe — an attach that CHARGES,
+// Stripe API call at all. That group must be
+// COMMUNITY: a paid plan with no live subscription is the staff-comp shape and
+// takes no new organisation. The payer's bill is therefore Community with
+// `orgs.max_owned` lifted on its oldest org (step 01), and turns Pro only for
+// step 05's inheritance check. What genuinely needs Stripe — an attach that CHARGES,
 // the SetupIntent card handover, and seat arithmetic against a live
 // subscription — stays in the mocked usecase suite.
 //
@@ -30,7 +35,8 @@ import {
 //
 // ORG BUDGET: owned orgs are a SHARED, run-wide budget — cap and reasoning in
 // e2e/auth.setup.ts, "ORG BUDGET". This file mints TWO it reuses throughout,
-// plus one transient org in step 02 (create-onto-an-existing-bill).
+// plus one transient org in step 02 (create-onto-an-existing-bill), plus THREE
+// in the ride-out describe, plus TWO in the full-bill describe at the end.
 const SHOTS = resolve(process.cwd(), "e2e/__shots__/billing-groups");
 
 test.describe.serial("billing groups — visual workflow", () => {
@@ -138,11 +144,16 @@ test.describe.serial("billing groups — visual workflow", () => {
     // The default IS separation: two freshly-created orgs sit on two bills.
     expect(groupOf(payerOrg)).not.toBe(groupOf(otherOrg));
 
-    // The payer's group goes Pro by SQL — buying a plan is checkout's job and
-    // that DOES need Stripe. Everything after this point is the real product.
+    // The payer's bill stays COMMUNITY, with room. A paid
+    // plan with no live Stripe subscription takes no new organisation, and buying
+    // a live one is checkout's job, which DOES need Stripe. Community is the one
+    // open bill with no Stripe; the room is `orgs.max_owned` on payerOrg, the
+    // group's OLDEST org, which groupOrgLimit resolves through (50 is what step
+    // 11 restores). Step 05 turns the bill Pro for its own check. Everything after
+    // this point is the real product.
     const row = await db(async (sql) => {
       const gid = groupOf(payerOrg);
-      await sql`update subscriptions set plan_key = 'pro', status = 'active', quantity_paid = 1
+      await sql`update subscriptions set plan_key = 'community', status = 'active', quantity_paid = 1
                  where id = ${gid}`;
       const [g] = await sql<{ owner_user_id: string }[]>`
         select owner_user_id from subscriptions where id = ${gid}`;
@@ -150,6 +161,7 @@ test.describe.serial("billing groups — visual workflow", () => {
     });
     groupId = row.groupId;
     payerUserId = row.ownerId;
+    await setEntitlementOverrideSql(payerOrg, "orgs.max_owned", 50);
 
     const panel = await openBilling(page, payerOrg);
     await expect(panel.getByText("On this bill: 1 · Seats paid for: 1")).toBeVisible();
@@ -194,15 +206,22 @@ test.describe.serial("billing groups — visual workflow", () => {
     }
   });
 
-  test("03 — moving an organisation in states the price before the click", async ({ page }) => {
+  test("03 — moving an organisation in says what it costs before the click", async ({ page }) => {
     const panel = await openBilling(page, payerOrg);
     await panel.getByRole("button", { name: `Northside ${TAG}` }).click();
 
     const dialog = dialogOf(page);
     await expect(dialog).toBeVisible();
-    // Seats are full, so this move costs money and the dialog has to say so.
-    await expect(dialog).toContainText("your bill goes up by no more than half the base rate");
-    await shot(dialog, "attach-confirm-charged");
+    // The bill is Community with no Stripe subscription (step 01): nothing is
+    // billed, so the dialog says nothing about money.
+    // It used to say "your bill goes up by …" here, on a bill that bills
+    // nothing. The charged bodies, monthly and yearly, are covered where Stripe
+    // is mocked (components/__tests__/billing-group-attach-dialog.test.tsx).
+    await expect(dialog).toContainText(`Northside ${TAG} moves onto this plan straight away.`);
+    await expect(dialog).not.toContainText("your bill goes up by");
+    await expect(dialog).not.toContainText("invoice");
+    await expect(dialog).not.toContainText("charged");
+    await shot(dialog, "attach-confirm-no-bill");
   });
 
   test("04 — the attach actually happens", async ({ page }) => {
@@ -221,17 +240,27 @@ test.describe.serial("billing groups — visual workflow", () => {
 
   test("05 — the joined organisation inherits the plan on its own page", async ({ page }) => {
     // The point of the whole model: Northside did not buy anything, and is Pro.
-    await activate(page, otherOrg);
-    await page.goto("/settings/billing");
-    await expect(page.getByRole("heading", { name: "Plan & Billing" })).toBeVisible({
-      timeout: 20_000,
-    });
-    const sub = await apiJson<{ plan_key: string; status: string }>(
-      page.request,
-      `/api/orgs/${otherOrg}/subscription`,
-    );
-    expect(sub.data?.plan_key).toBe("pro");
-    await shot(page, "joined-org-is-pro");
+    // The bill turns Pro only NOW, after step 04's attach (fixture; see step 01).
+    // It is repriced by the payer's GROUP id, so Northside reads Pro only because
+    // step 04 really put it on that group. Back to Community in `finally`: a Pro
+    // bill with no Stripe takes no new organisation, and step 10 moves Northside
+    // back onto it.
+    await db((sql) => sql`update subscriptions set plan_key = 'pro' where id = ${groupId}`);
+    try {
+      await activate(page, otherOrg);
+      await page.goto("/settings/billing");
+      await expect(page.getByRole("heading", { name: "Plan & Billing" })).toBeVisible({
+        timeout: 20_000,
+      });
+      const sub = await apiJson<{ plan_key: string; status: string }>(
+        page.request,
+        `/api/orgs/${otherOrg}/subscription`,
+      );
+      expect(sub.data?.plan_key).toBe("pro");
+      await shot(page, "joined-org-is-pro");
+    } finally {
+      await db((sql) => sql`update subscriptions set plan_key = 'community' where id = ${groupId}`);
+    }
   });
 
   test("06 — removing an organisation says what it costs and what it does not", async ({
@@ -351,15 +380,16 @@ test.describe.serial("billing groups — visual workflow", () => {
 
     const dialog = dialogOf(page);
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("there is nothing to pay now");
-    // Negative asserted against the phrase that is unique to the CHARGED body.
-    // NOT "added to your next invoice": the free body now says "nothing is
-    // added to your next invoice" (the renewal bound, #299 round 4), which
-    // CONTAINS that substring — the negative would have failed on true copy.
-    // "your bill goes up by" appears in the charged body and in neither of the
-    // other two, so it is what actually discriminates.
+    // Still the Community bill of step 01, which bills nothing whatever its
+    // seat count says, so the body is the no-bill one
+    // rather than the freed-slot one — that body needs a LIVE bill, and is
+    // driven in billing-groups.spec.ts ("moving into a slot already paid for").
+    // The move itself happens below, so this bill stays non-live: a live one
+    // would send the attach to Stripe.
+    await expect(dialog).toContainText(`Northside ${TAG} moves onto this plan straight away.`);
     await expect(dialog).not.toContainText("your bill goes up by");
-    await shot(dialog, "attach-confirm-free");
+    await expect(dialog).not.toContainText("invoice");
+    await shot(dialog, "attach-confirm-no-bill-freed-slots");
 
     await confirmDialog(page, "Move it onto this bill");
     const after = panelOf(page);
@@ -507,5 +537,202 @@ test.describe.serial("billing groups — visual workflow", () => {
     await page.goto("/help/billing/groups");
     await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 20_000 });
     await shot(page, "help-page");
+  });
+});
+
+// A ride-out bill (a paid plan with
+// no Stripe subscription, minted by a ride_out detach) takes no new
+// organisation, so the create-org form must not offer it.
+//
+// Its own describe, NOT a step of the serial walkthrough above: it seeds its
+// own three bills, so a red step in the walkthrough cannot skip it, and it
+// never touches the walkthrough's group. This file runs in the serial phase
+// (one worker), so nothing else moves these bills while it runs.
+//
+// ORG BUDGET: mints THREE organisations (see e2e/auth.setup.ts, "ORG BUDGET").
+test.describe("billing groups — a ride-out bill on the create-org form", () => {
+  async function db<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promise<T> {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error("DATABASE_URL required");
+    const { default: postgres } = await import("postgres");
+    const sql = postgres(url, {
+      connection: { search_path: process.env.DB_SCHEMA ?? "seazn_club" },
+      ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(url) ? false : "require",
+      max: 1,
+    });
+    try {
+      return await fn(sql);
+    } finally {
+      await sql.end();
+    }
+  }
+
+  test("a ride-out bill is not offered on the create-org form", async ({ page }) => {
+    const mk = async (name: string) => {
+      const res = await apiJson<{ id: string }>(page.request, "/api/orgs", "POST", { name });
+      expect(res.status).toBeLessThan(300);
+      return res.data!.id;
+    };
+    // Each is born on its own community bill (#212).
+    const paying = await mk(`Paying Club ${TAG}`);
+    const rider = await mk(`Ride Out Rovers ${TAG}`);
+    const open = await mk(`Open Bill ${TAG}`);
+
+    // The paying group: Pro, active, a period end to ride out to, holding
+    // `paying` and `rider`. Buying the plan is checkout's job (Stripe), so it
+    // is SQL; everything after it goes through the product. No Stripe id, so
+    // the detach below makes no Stripe call (syncGroupQuantity returns first).
+    const payingGroup = await db(async (sql) => {
+      const [p] = await sql<{ subscription_id: string }[]>`
+        select subscription_id from organizations where id = ${paying}`;
+      const [r] = await sql<{ subscription_id: string }[]>`
+        select subscription_id from organizations where id = ${rider}`;
+      await sql`update subscriptions
+                   set plan_key = 'pro', status = 'active', quantity_paid = 2,
+                       current_period_end = now() + interval '20 days'
+                 where id = ${p.subscription_id}`;
+      await sql`update organizations set subscription_id = ${p.subscription_id} where id = ${rider}`;
+      // The rider's own community bill is empty now: drop it, as a real move
+      // would, or it lists as an open bill named after nothing.
+      await sql`delete from subscriptions s where s.id = ${r.subscription_id}
+                  and not exists (select 1 from organizations o where o.subscription_id = s.id)`;
+      return p.subscription_id;
+    });
+
+    // The ride-out, through the real detach route.
+    const detached = await apiJson<{ subscription_id: string }>(
+      page.request,
+      "/api/billing/group/detach",
+      "POST",
+      { org_id: rider, mode: "ride_out" },
+    );
+    expect(detached.status).toBeLessThan(300);
+    const rideOut = detached.data!.subscription_id;
+    // Premise: it IS the ride-out shape, so the absence below is about it.
+    const [shape] = await db((sql) =>
+      sql<{ plan_key: string; stripe_subscription_id: string | null; comped_until: Date | null }[]>`
+        select plan_key, stripe_subscription_id, comped_until from subscriptions where id = ${rideOut}`,
+    );
+    expect(shape.plan_key).toBe("pro");
+    expect(shape.stripe_subscription_id).toBeNull();
+    expect(shape.comped_until).not.toBeNull();
+
+    // The positive's bill: community, open, with room (community's own cap is
+    // one; groupOrgLimit resolves through the group's oldest org).
+    await setEntitlementOverrideSql(open, "orgs.max_owned", 5);
+    // Against a cached target (staging) the plan-base read would win for 300s.
+    await invalidateOrgEntitlements(page.request, open);
+    const listed = await apiJson<{ id: string; accepts_orgs: boolean }[]>(
+      page.request,
+      "/api/billing/groups",
+    );
+    const flag = (id: string) => listed.data!.find((g) => g.id === id)?.accepts_orgs;
+    expect(flag(rideOut), "the listing reports the ride-out closed").toBe(false);
+    expect(flag(payingGroup), "Pro with no Stripe (the comp shape) is closed too").toBe(false);
+
+    await page.goto("/orgs/new");
+    const bills = page.locator("fieldset");
+    await bills.getByRole("button", { name: "Add to an existing bill" }).click();
+    // Positive first: the open bill IS offered, so the list has loaded and the
+    // absences below are not a page that has not rendered yet.
+    await expect(bills.getByRole("button", { name: new RegExp(`Open Bill ${TAG}`) })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(bills.getByRole("button", { name: new RegExp(`Ride Out Rovers ${TAG}`) })).toHaveCount(0);
+    await expect(bills.getByRole("button", { name: new RegExp(`Paying Club ${TAG}`) })).toHaveCount(0);
+  });
+});
+
+// Extra organisation places
+// are arranged by our team, so a FULL bill on a plan that holds places offers
+// the contact page — never the Add-ons tab, which sells nothing any more.
+//
+// Its own describe, like the ride-out one: it seeds its own bill, so a red step
+// in the walkthrough cannot skip it, and it never touches the walkthrough's
+// group. The bill is live Pro by SQL with a fixture Stripe id that nothing here
+// dereferences (the listing and the form read columns only), full at a cap of 2
+// set by an override on its oldest org — the cap `groupOrgLimit` resolves.
+//
+// ORG BUDGET: mints TWO organisations (see e2e/auth.setup.ts, "ORG BUDGET").
+test.describe("billing groups — a full bill on the create-org form", () => {
+  async function db<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promise<T> {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error("DATABASE_URL required");
+    const { default: postgres } = await import("postgres");
+    const sql = postgres(url, {
+      connection: { search_path: process.env.DB_SCHEMA ?? "seazn_club" },
+      ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(url) ? false : "require",
+      max: 1,
+    });
+    try {
+      return await fn(sql);
+    } finally {
+      await sql.end();
+    }
+  }
+
+  test("at the limit the create-org form offers Contact us, linking to /contact?topic=more-orgs, and no Add-ons link", async ({
+    page,
+  }) => {
+    const mk = async (name: string) => {
+      const res = await apiJson<{ id: string }>(page.request, "/api/orgs", "POST", { name });
+      expect(res.status).toBeLessThan(300);
+      return res.data!.id;
+    };
+    // Each is born on its own community bill (#212); the second joins the first's.
+    const first = await mk(`Full Bill ${TAG}`);
+    const second = await mk(`Full Bill Two ${TAG}`);
+    const bill = await db(async (sql) => {
+      const [a] = await sql<{ subscription_id: string }[]>`select subscription_id from organizations where id = ${first}`;
+      const [b] = await sql<{ subscription_id: string }[]>`select subscription_id from organizations where id = ${second}`;
+      await sql`update subscriptions
+                   set plan_key = 'pro', status = 'active', stripe_subscription_id = ${`sub_e2e_full_${TAG}`}
+                 where id = ${a.subscription_id}`;
+      await sql`update organizations set subscription_id = ${a.subscription_id} where id = ${second}`;
+      // The second org's own community bill is empty now: drop it, as a real move would.
+      await sql`delete from subscriptions s where s.id = ${b.subscription_id}
+                  and not exists (select 1 from organizations o where o.subscription_id = s.id)`;
+      return a.subscription_id;
+    });
+    await setEntitlementOverrideSql(first, "orgs.max_owned", 2);
+    // Against a cached target (staging) the plan-base read would win for 300s.
+    await invalidateOrgEntitlements(page.request, first);
+    try {
+      // Premise: the listing reports this bill open, live, Pro and FULL — the state the link is for.
+      const listed = await apiJson<{ id: string; accepts_orgs: boolean; max_orgs: number | null; orgs: unknown[] }[]>(
+        page.request,
+        "/api/billing/groups",
+      );
+      const row = listed.data!.find((g) => g.id === bill);
+      expect(row, "the payer's full bill is listed").toBeTruthy();
+      expect(row!.accepts_orgs, "a live Pro bill takes organisations").toBe(true);
+      expect([row!.orgs.length, row!.max_orgs], "…and is full: 2 held against a cap of 2").toEqual([2, 2]);
+
+      await page.goto("/orgs/new");
+      const bills = page.locator("fieldset");
+      // The fieldset renders only once the bills have loaded, so the toggle's state below is final.
+      const addToExisting = bills.getByRole("button", { name: "Add to an existing bill" });
+      await expect(addToExisting).toBeVisible({ timeout: 20_000 });
+      // With another bill of this user's open, the full bill's own row carries the link (inside the picker); with none open, the
+      // link stands next to "No eligible bills". Either way it is the same link.
+      if (await addToExisting.isEnabled()) await addToExisting.click();
+      const contact = bills.locator('a[href="/contact?topic=more-orgs"]', {
+        hasText: "Need more than 2 organisations? Contact us",
+      });
+      await expect(contact, "the full Pro bill offers the contact page").toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('a[href*="/settings/add-ons"]'), "…and never the Add-ons tab").toHaveCount(0);
+
+      await contact.click();
+      await expect(page, "the link lands on the contact page with its topic").toHaveURL(/\/contact\?topic=more-orgs$/, {
+        timeout: 20_000,
+      });
+    } finally {
+      // Back to a bill nothing else can mistake for a live one.
+      await db(async (sql) => {
+        await sql`update subscriptions set plan_key = 'community', stripe_subscription_id = null where id = ${bill}`;
+        await sql`delete from org_entitlement_overrides where org_id = ${first} and feature_key = 'orgs.max_owned'`;
+      });
+      await invalidateOrgEntitlements(page.request, first);
+    }
   });
 });

@@ -186,6 +186,38 @@ describe.skipIf(!HAS_DB)("the outbox through the real transport (fetch is the on
     expect((await row(id)).attempts).toBe(2);
   });
 
+  // The contact page's per-message Reply-To (V575 `email_outbox.reply_to`): a row that carries one sends
+  // it in place of the global EMAIL_REPLY_TO, and a row without one still sends the global default. Both cases, each with a value the
+  // other would not produce, so neither passes on the other's value. Both claim statements (the request's and the worker's) carry it.
+  it("a row with reply_to sends reply_to; a row without sends the EMAIL_REPLY_TO default (the request's claim)", async () => {
+    const globalDefault = `default-${RUN}@seazn.test`;
+    const sender = `sender-${RUN}@club.test`;
+    vi.stubEnv("EMAIL_REPLY_TO", globalDefault);
+    const own = await queue({ replyTo: sender });
+    const none = await queue();
+    expect((await dispatchNow([own])).get(own)).toBe("sent");
+    expect((await dispatchNow([none])).get(none)).toBe("sent");
+    const byKey = new Map(calls.map((c) => [c.headers["Idempotency-Key"], c.body.reply_to]));
+    expect(byKey.size, "anti-vacuity: both rows reached the provider").toBe(2);
+    expect(byKey.get(idempotencyKey(own))).toBe(sender);
+    expect(byKey.get(idempotencyKey(none))).toBe(globalDefault);
+    const [stored] = await sql<{ reply_to: string | null }[]>`select reply_to from email_outbox where id = ${own}`;
+    expect(stored!.reply_to, "the column holds the row's own address").toBe(sender);
+  });
+
+  it("the worker's claim carries reply_to too: a retried row with one still sends it on the retry", async () => {
+    vi.stubEnv("EMAIL_REPLY_TO", `default-${RUN}@seazn.test`);
+    const sender = `retry-${RUN}@club.test`;
+    const id = await queue({ replyTo: sender });
+    respond = () => resendError(503, "service_unavailable");
+    expect((await dispatchNow([id])).get(id)).toBe("retrying");
+    await sql`update email_outbox set next_attempt_at = now() - interval '1 second' where id = ${id}`;
+    const rec = await claimOne([id]);
+    respond = accept;
+    expect((await attemptClaimed(toClaimedRow(rec!))).outcome).toBe("sent");
+    expect(calls.map((c) => c.body.reply_to), "both attempts, the first and the worker's retry").toEqual([sender, sender]);
+  });
+
   it("the gate is the real one: a non-transactional mail to a suppressed address never reaches fetch, and with no API key nothing does either", async () => {
     const to = `${randomUUID()}@suppressed.test`;
     suppressed.push(to);

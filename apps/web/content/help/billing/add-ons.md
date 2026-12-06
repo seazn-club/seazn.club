@@ -1,47 +1,53 @@
 ---
 title: Add-ons
-description: Add extra organisations to a Pro bill without changing plan, and where to buy AI and Seazn credit packs.
+description: Extra organisation places on a Pro bill, which our team arranges, and where to buy AI and Seazn credit packs.
 order: 7
 related: billing/groups, billing/plans, billing/credits, billing/match-credits
 ---
 
-An add-on buys more of one thing without changing your plan. The **Add-ons** page in **Settings** sells one: **extra organisations** on your bill. Credit packs are bought on the **Credits** page.
+An add-on buys more of one thing without changing your plan. The **Add-ons** page in **Settings** shows the one a bill can hold: **extra organisation places**, which our team arranges. Credit packs are bought on the **Credits** page.
 
 ## Extra organisations
 
 One subscription already covers several organisations: Pro covers {{plan:orgs.max_owned:pro}}, and Enterprise is unlimited. Each organisation after the first costs no more than half the base rate, up to that limit. When every place is full, an extra organisation raises the limit by one for the whole billing group, so you do not have to change plan. See [billing groups](/help/billing/groups) for how organisations share a bill.
 
-To buy:
+Extra organisation places are added by our team. There is no way to buy one on screen. To add one, [contact us](/contact?topic=more-orgs) and say how many organisations you run. On a Pro bill with a card subscription, the **Add-ons** page counts the organisations on the bill against its limit and says, for example, "Extra organisation places are arranged by our team. This bill has 0. Contact us to change them." Its **Contact us** link opens the same contact page.
 
-1. Open **Settings** and choose **Add-ons**. The line under the intro counts the organisations on the bill against its limit.
-2. Under **Extra organisations**, use **+** and **−** to set the number you want. The price for each one is beside the control, and the new monthly total appears below it.
-3. Choose **Save**.
+## What an extra place costs
 
-![The Add-ons page on a Pro bill: the intro line, the count of organisations on the bill against its limit, and the Extra organisations card with its explanation, the minus and plus buttons around a count of 0, and the price for each per month.](/help/billing/add-ons.webp "The Add-ons page as the payer of a Pro bill sees it.")
+Each extra place costs the same as each organisation after the first inside the plan's limit, on the bill's own cycle: the monthly price on a monthly bill, the yearly price on a yearly one. Each time our team changes the places, the person who pays gets an email with the new number, the price of each place and when it is charged.
 
-An organisation that joins through an extra place is charged twice:
+An organisation that joins through an extra place is charged once, for the extra place:
 
-- **As an organisation on the bill.** Like every organisation after the first, it is charged the same per-organisation rate as the others, on your bill's own monthly or yearly cycle.
-- **For the extra place.** The price beside the control, charged every month, even when your plan is billed yearly.
+- **For the extra place.** Charged on your bill's own cycle: every month on a monthly bill, every year on a yearly one.
+- **Not again as an organisation on the bill.** The per-organisation charge on your plan counts only the organisations inside its limit.
 
-So an organisation past the plan's limit costs more than one inside it.
+If a new place covers an organisation that is already on the bill, that organisation leaves the plan's count in the same change, so it is not paid for twice.
 
-- **Adding** one: you pay the difference for the rest of this billing period, **added to your next invoice** rather than charged on the spot.
-- **Removing** one: it takes effect now, and there is no refund for the rest of the period.
+## When the places change
 
-You cannot go below the number of organisations standing on an extra organisation. Move one out of the group first.
+- **Adding** one to a monthly bill: you pay the difference for the rest of this billing period, **added to your next invoice** rather than charged on the spot.
+- **Adding** one to a yearly bill: the rest of the billing year is charged to the card straight away. If the card is declined, nothing is added.
+- **Two additions cost nothing**, on either cycle. A place put back in a billing period that already paid for it comes back free. A new place that covers an organisation already on the bill is charged together with a credit on your plan for that organisation, and the two cancel out. The email to the person who pays says so.
+- **During a free trial**, adding one charges nothing until the trial converts.
+- **Removing** one: it takes effect now, and there is no refund for the rest of the period. The next renewal bills the new number.
+
+Our team cannot go below the number of organisations standing on an extra organisation. Take one off the bill first.
+
+When every place the plan covers is in use, the next organisation you add moves onto an unused extra place at no extra charge. See [add an organisation](/help/billing/add-an-organisation).
 
 ## Who sees what
 
-- **The payer** of a Pro bill sees the control.
-- **Another owner** sees **Only the person who pays for this billing group can buy add-ons.**
-- **On Community**, the page says **Add-ons are available on Pro. Upgrade to buy past the Community limit.**
+Everyone who can open **Add-ons** sees the same page: the person who pays, and every member of the organisation.
+
+- **On Pro with a card subscription**, the page counts the organisations on the bill, says how many extra places it has, and links to the contact page.
+- **On Community**, the page says **Add-ons are available on Pro. Upgrade to go past the Community limit.**
 - **On Pro without a card subscription**, for example while a plan set up by our team is active, the page says **Extra organisations need an active paid subscription. Complete checkout on the Billing tab first.**
 - **On Enterprise**, the page says **Your plan already covers unlimited organisations — there is nothing to add here.**
 
 ## If you remove extra organisations
 
-Removing an extra organisation does not freeze anything. Organisations already on the bill keep working. You only cannot add another until the bill is back under its limit. That is also why the control cannot go below the number of organisations standing on an extra organisation: you cannot cancel your way over the limit.
+Removing an extra organisation does not freeze anything. Organisations already on the bill keep working. You only cannot add another until the bill is back under its limit. That is also why our team cannot go below the number of organisations standing on an extra organisation: you cannot cancel your way over the limit.
 
 ## Credit packs
 
@@ -55,4 +61,4 @@ Packs are one-time purchases and never expire.
 There is no add-on for more team members, or for more entrants or divisions in one competition. For one competition, an [Event Pass](/help/billing/event-pass) raises its divisions and entrants. For every competition, see [plans](/help/billing/plans).
 
 > **Example**
-> Riverside Racquets is on Pro, and its bill is full: it holds {{plan:orgs.max_owned:pro}} organisations, the club and its junior sections. The club starts one more section. The payer opens **Add-ons**, uses **+** to set **Extra organisations** to 1 and chooses **Save**. The new section can now join the bill. It is charged like the other organisations on the bill, and the extra place is charged every month on top. For the days left in this billing period, the payer pays the difference on the next invoice.
+> Riverside Racquets is on Pro, and its yearly bill is full: it holds {{plan:orgs.max_owned:pro}} organisations, the club and its junior sections. The club starts one more section. The payer contacts us, and our team adds one extra organisation place to the bill. The payer gets an email saying so, and because the bill is yearly, the place is charged to the card straight away for the rest of the billing year. The new section then joins the bill at no extra charge: it stands on the extra place and is not charged again as an organisation on the bill.

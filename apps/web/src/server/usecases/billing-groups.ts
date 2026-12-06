@@ -28,10 +28,38 @@ import {
   invalidateGroupEntitlements,
   invalidateOrgEntitlements,
 } from "@/lib/entitlements";
-import { activeOrgCount, assertWithinGroupCap, groupOrgLimit } from "@/lib/billing-group";
-import { orgAddonForPlan } from "@/lib/org-addons";
-import { planItem } from "@/lib/subscription-items";
-import { hasLiveSubscription, isTerminalStripeStatus } from "@/lib/subscription-status";
+import {
+  activeOrgCount,
+  assertWithinGroupCap,
+  billablePlanQuantity,
+  capacityBasis,
+  groupOrgLimit,
+  rideOutAvailable,
+  type CapacityBasis,
+} from "@/lib/billing-group";
+import {
+  authenticationRequiredError,
+  cardDeclinedError,
+  changeProrationLines,
+  isAuthenticationRequired,
+  isPaymentDecline,
+  isStripeError,
+  itemCadence,
+  planItem,
+  raiseParams,
+  type InvoiceLine,
+} from "@/lib/subscription-items";
+import {
+  reportUnrecordedRaise,
+  sentWriteOutcome,
+  type SentWriteOutcome,
+  type StripeWrite,
+} from "@/server/usecases/unrecorded-raise";
+import {
+  groupAcceptsOrgs,
+  hasLiveSubscription,
+  isTerminalStripeStatus,
+} from "@/lib/subscription-status";
 import { intervalForPrice } from "@/lib/billing-manage";
 import type { Locale } from "@/lib/i18n-constants";
 import {
@@ -77,16 +105,50 @@ async function groupRow(subscriptionId: string): Promise<GroupRow | null> {
 // ---------------------------------------------------------------------------
 
 export interface QuantitySync {
-  /** The seat count Stripe now holds: the group's live org count. */
+  /** The quantity the PLAN item now holds: the live org count capped at the
+   *  group's limit without its paid rider places (billablePlanQuantity). For a group with no live subscription there is no plan
+   *  item, and this is the live org count. */
   quantity: number;
   /** True when this call raised the quantity past what had been paid for, and
-   *  therefore prorated a charge. A decrement or a free re-add is false. */
+   *  therefore billed a seat. A decrement or a free re-add is false. */
   charged: boolean;
+  /** When the seat this call billed is paid for, set whenever `charged` is:
+   *  `now` on a yearly bill (`always_invoice` invoiced and charged it at the
+   *  call), `next_invoice` on a monthly one (`create_prorations` booked it onto
+   *  the next invoice). See `raiseParams`. */
+  timing?: AttachChargeTiming;
   /** True when this call actually wrote the Stripe subscription item. */
   synced: boolean;
   /** True when the group has a live subscription and NO organisations left —
    *  the caller cancels it (see syncGroupQuantity). */
   orphaned?: boolean;
+  /** Set when the plan item needed RAISING past what is paid for and the group is not one that may be charged now (`raiseRefusal`):
+   *  nothing was sent, the item and `quantity_paid` were left as they were, and `quantity` is what the item still holds. */
+  raiseSkipped?: RaiseRefusal;
+}
+
+/** Why a group's plan item must not be raised (charged for another seat) right now. */
+export type RaiseRefusal = "past_due" | "cancelling" | "not_active";
+
+/** The attach gate's refusal for each reason: one sentence per reason, shared by the gate and by a sync that skips a raise under it. */
+const RAISE_REFUSAL_COPY: Record<RaiseRefusal, string> = {
+  past_due: "This billing group has an unpaid invoice. Settle it before adding another organisation.",
+  cancelling: "This billing group is scheduled to cancel. Resume the subscription before adding another organisation.",
+  not_active: "This billing group is not active. Restart its subscription before adding another organisation.",
+};
+
+/**
+ * Whether a group may be CHARGED for another seat now, and if not why not: the one rule behind the attach gate (`attachOrgToGroup`) and
+ * behind every other path that can raise the plan item (`syncGroupQuantityTx`). A bill with an unpaid invoice, a cancellation scheduled,
+ * or a status other than active is not charged for more seats: on a yearly bill the raise is invoiced and charged to the card at once
+ * (`always_invoice`), which is not a charge to make on a bill in dunning or on its way out. By negation, so a status added later is
+ * refused until it is decided. A trial is never charged and never asks.
+ */
+export function raiseRefusal(group: { status: string | null; cancel_at_period_end: boolean }): RaiseRefusal | null {
+  if (group.status === "past_due") return "past_due";
+  if (group.cancel_at_period_end) return "cancelling";
+  if (group.status !== "active") return "not_active";
+  return null;
 }
 
 /** The PLAN item on a group's live Stripe subscription — never `data[0]`,
@@ -102,33 +164,86 @@ async function subscriptionItem(
   return { live, item };
 }
 
+/** When an attach's charge is paid: at the click on a yearly bill, on the next
+ *  invoice on a monthly one. */
+export type AttachChargeTiming = "now" | "next_invoice";
+
+/** What a raise of this cadence bills, in the words the dialog uses. Read off
+ *  `raiseParams`, so the timing the payer is shown and the proration Stripe is
+ *  sent cannot disagree. */
+function chargeTiming(params: ReturnType<typeof raiseParams>): AttachChargeTiming {
+  return params.proration_behavior === "always_invoice" ? "now" : "next_invoice";
+}
+
 /**
- * What attaching one more org would cost RIGHT NOW, previewed before the click.
+ * What attaching one more org would cost, previewed before the click, and WHEN
+ * it is paid.
  *
  * Returns null — meaning "nothing to pay" — whenever the attach genuinely does
  * not charge: a non-live group (community, or one with no Stripe subscription),
- * or a re-add into a slot already paid for. Otherwise it asks Stripe for the
- * prorated upcoming invoice at the raised quantity and sums its proration lines.
+ * a trial, a re-add into a slot already paid for, or an attach onto a paid
+ * extra-organisation place. Otherwise it asks Stripe for the invoice at the
+ * raised quantity, with the SAME proration the attach will send
+ * (`raiseParams` for the bill's cadence) at a PINNED moment, `proration_date`,
+ * which it returns: the attach sends that same moment to the update (see
+ * `pinnedProrationDate`), so the amount charged is the amount shown, not one
+ * that has drifted by however long the payer took to click.
+ *
+ * The figure is what the payer pays, on the bill's own terms:
+ *  - yearly (`timing: "now"`): the immediate invoice's TOTAL — tax included,
+ *    because that invoice is what the card is charged at the click;
+ *  - monthly (`timing: "next_invoice"`): the sum of the proration lines, before
+ *    tax, because they join the next invoice, where tax is worked out on the
+ *    invoice as a whole.
+ *
+ * `timing` says when that amount is paid: `now` on a
+ * yearly bill, whose attach is invoiced and charged to the card at the click
+ * (`always_invoice`); `next_invoice` on a monthly bill, whose attach is booked
+ * onto the next invoice (`create_prorations`). The confirm dialog and the
+ * create-org button state the amount with that timing — the price, and when it
+ * is paid, stated before the irreversible click.
+ *
+ * Throws, rather than returning null, when a monthly raise's preview lists no
+ * proration line of its own: the figure cannot be read, and "nothing to pay" is
+ * not the same answer (the form then offers a retry, not a free move).
  *
  * Read-only: `invoices.createPreview` computes an invoice without issuing one,
- * so calling this on every dialog open charges nobody. The confirm dialog turns
- * the amount into an exact figure rather than a rate — the price stated before
- * the irreversible click.
- *
- * NOT "£X.XX now", which is what this line said until v17 gap #299 round 4 —
- * the same stale-comment defect as `:206-207` above, three lines from the code
- * it describes, and left behind when that one was corrected. Nothing here or in
- * `syncGroupQuantity` charges a card: `create_prorations` books the adjustment
- * onto the NEXT invoice. `billing.group.attach.confirmChargeAmount` says so.
+ * so calling this on every dialog open charges nobody.
  *
  * The amount is Stripe's own arithmetic on a real subscription; the fixture used
  * in tests returns what it is told, so the NUMBER is only ever verified against
  * a real test-mode account. What IS verified everywhere: null vs non-null — that
- * a free move previews free and a charged one previews a charge.
+ * a free move previews free and a charged one previews a charge — and the
+ * proration each cadence is priced with.
  */
+export interface AttachChargePreview {
+  amount_minor: number;
+  currency: string;
+  timing: AttachChargeTiming;
+  /** Unix seconds the proration was priced at. Echoed to the attach, which
+   *  sends it to Stripe, so the charge equals this preview. */
+  proration_date: number;
+}
+
+function customerIdOf(c: string | { id: string } | null | undefined): string | null {
+  return typeof c === "string" ? c : (c?.id ?? null);
+}
+
+/** The invoice items already pending on the customer's next invoice: what an
+ *  earlier change left there, which a preview lists beside the change's own. A
+ *  live group always has a customer; a preview of one that names none is refused
+ *  rather than priced as if nothing were pending. */
+async function pendingInvoiceItemIds(customerId: string | null): Promise<Set<string>> {
+  if (!customerId) throw new Error("billing: an attach preview has no Stripe customer, so its pending items cannot be told apart");
+  const ids = new Set<string>();
+  for await (const ii of getStripe().invoiceItems.list({ customer: customerId, pending: true, limit: 100 })) ids.add(ii.id);
+  return ids;
+}
+
 export async function previewAttachCharge(
   subscriptionId: string,
-): Promise<{ amount_minor: number; currency: string } | null> {
+  nowMs: number = Date.now(),
+): Promise<AttachChargePreview | null> {
   const group = await groupRow(subscriptionId);
   if (!group || !group.stripe_subscription_id || !hasLiveSubscription(group)) return null;
   // A trial defers every charge to its end invoice, so attaching DURING a trial
@@ -137,23 +252,95 @@ export async function previewAttachCharge(
   // trial will defer (and which would otherwise read back as a phantom charge).
   if (group.status === "trialing") return null;
   const active = await activeOrgCount(subscriptionId);
-  const raised = active + 1;
+  // What the PLAN item would hold with one more org:
+  // an org that lands on a paid extra-organisation place leaves it where it is,
+  // because the rider item already bills that place.
+  const basis = await capacityBasis(subscriptionId, group.plan_key, "orgs.max_owned");
+  const raised = billablePlanQuantity(active + 1, basis);
   // A re-add into a paid-and-freed slot raises no proration.
   if (raised <= group.quantity_paid) return null;
 
   const { item } = await subscriptionItem(group.stripe_subscription_id);
+  // The plan item already holds it (an attach onto a paid rider place): the
+  // sync writes nothing, so nothing is charged. Same test the sync's `raising`
+  // applies, so the preview and the charge cannot disagree.
+  if (raised <= (item.quantity ?? 0)) return null;
+  // Priced the way the attach will bill it (syncGroupQuantityTx's raise).
+  const params = raiseParams(itemCadence(item));
+  const timing = chargeTiming(params);
+  const prorationDate = Math.floor(nowMs / 1000);
   const preview = await getStripe().invoices.createPreview({
     subscription: group.stripe_subscription_id,
     subscription_details: {
       items: [{ id: item.id, quantity: raised }],
-      proration_behavior: "create_prorations",
+      proration_behavior: params.proration_behavior,
+      proration_date: prorationDate,
     },
   });
-  const amount = (preview.lines?.data ?? [])
-    .filter((l) => (l as { proration?: boolean }).proration)
-    .reduce((sum, l) => sum + (l.amount ?? 0), 0);
+  // Yearly: the invoice the raise issues and charges at once (tax included).
+  // Monthly: what THIS attach books onto the next invoice — its own proration
+  // lines, not those an earlier change in the period already left pending
+  // (`changeProrationLines`, defect D9-1).
+  let amount: number;
+  if (timing === "now") amount = Math.max(preview.total ?? 0, 0);
+  else {
+    const own = changeProrationLines(
+      (preview.lines?.data ?? []) as InvoiceLine[],
+      await pendingInvoiceItemIds(customerIdOf(preview.customer) || group.stripe_customer_id),
+    );
+    // A raise past what the item holds books proration lines. A preview that lists none the reader recognises cannot be read, and
+    // "no lines" is not "no charge": the click bills the seat, so the preview is refused rather than quoted free. A sum of nothing or
+    // below WITH lines present is a legitimate zero, and falls through to null.
+    if (own.length === 0) {
+      throw new Error("billing: a monthly attach preview lists no proration line of its own, so what the raise adds to the next invoice cannot be read");
+    }
+    amount = own.reduce((sum, l) => sum + (l.amount ?? 0), 0);
+  }
   if (amount <= 0) return null;
-  return { amount_minor: amount, currency: preview.currency ?? group_currency(group) };
+  return {
+    amount_minor: amount,
+    currency: preview.currency ?? group_currency(group),
+    timing,
+    proration_date: prorationDate,
+  };
+}
+
+/** How old a previewed price may be when the attach that charges it arrives. */
+export const ATTACH_PREVIEW_MAX_AGE_S = 60 * 60;
+/** How far AHEAD of this server's clock a pinned moment may sit: another
+ *  instance's clock, never a later date. */
+const ATTACH_PREVIEW_SKEW_S = 60;
+/** The `code` an attach refused for a stale or impossible price moment carries. */
+export const PREVIEW_EXPIRED = "preview_expired";
+/** The `code` of an attach that failed AFTER Stripe charged a yearly raise to
+ *  the card, whose plan item was put back with the paid seat kept: the payer
+ *  re-adds the organisation at no further charge (`attachFailure`). */
+export const CHARGED_NOT_ADDED = "charged_not_added";
+/** The same, on a monthly bill: the raise's proration is on the next invoice,
+ *  not charged to a card. */
+export const BILLED_NOT_ADDED = "billed_not_added";
+
+/**
+ * The proration moment an attach sends to Stripe: the preview's, when the
+ * client echoes it, so the charge equals the figure the payer was shown;
+ * otherwise now.
+ *
+ * Bounded, because the moment comes from the client and decides the price:
+ * a moment LATER than now prorates less of the period, so the payer would pay
+ * for less of the year than they get. Only a moment from the last hour, and no
+ * later than now (give or take another server's clock), is accepted; anything
+ * else is refused before anything moves, and the payer re-opens the price.
+ */
+export function pinnedProrationDate(given: number | undefined, nowMs: number = Date.now()): number {
+  const now = Math.floor(nowMs / 1000);
+  if (given === undefined) return now;
+  if (given > now + ATTACH_PREVIEW_SKEW_S || given < now - ATTACH_PREVIEW_MAX_AGE_S)
+    throw new HttpError(
+      409,
+      "The price shown has expired. Please check it again before adding the organisation.",
+      PREVIEW_EXPIRED,
+    );
+  return given;
 }
 
 function group_currency(group: GroupRow): string {
@@ -202,9 +389,75 @@ async function assertGroupCanBillSeats(group: GroupRow, quantity: number): Promi
   });
 }
 
+/** What a quantity sync may be told by its caller. */
+type SyncOpts = {
+  /** The cycle invoice was just cut: quantity_paid may come DOWN (see below). */
+  renewal?: boolean;
+  /** The renewal invoice's plan-line quantity (billing-events/invoices.ts). */
+  invoicedQuantity?: number;
+  /** A `ride_out` detach: the departing org's seat is spent, not freed. */
+  spendFreedSeat?: boolean;
+  /** Marked as the Stripe update goes on the wire, for a caller whose own
+   *  transaction can still fail AFTER it (an attach: Stripe first, then
+   *  commit) and so must know whether Stripe may hold a change it never
+   *  recorded — and whether that change was a raise, which bills. */
+  stripeWrite?: StripeWrite;
+  /** An attach's raise: the pinned proration moment (the preview's), the org
+   *  it is for, and the group that org is moving FROM. Sent with the raise as
+   *  `proration_date`, and, with the target quantity, as the raise's
+   *  idempotency key (`attachRaiseKey`). */
+  attachRaise?: { orgId: string; prorationDate: number; fromGroupId: string };
+  /** The lowering is a double charge being removed, not a customer choosing
+   *  less: organisations moved onto PAID extra-organisation places (a staff
+   *  raise of the places), and they were billed on
+   *  the plan item for this period. So it is credited (`create_prorations`)
+   *  and `quantity_paid` comes down by the seats credited, which are not paid
+   *  slots to reuse. Never on a raise, and never on a trial (nothing billed). */
+  creditLowering?: boolean;
+};
+
 /**
- * Put Stripe's subscription item on the group's ACTIVE ORG COUNT, and record
- * what has been paid for.
+ * The idempotency key of an attach's raise: this bill, this org, the group the
+ * org is moving from, this quantity, this priced moment. Stripe answers a
+ * repeat of the key with its FIRST answer for 24 hours instead of running the
+ * update again, so a second send of the same raise — a retry while Stripe's
+ * state and ours disagree — cannot bill the seat twice.
+ *
+ * The group the org moves FROM is its membership version (re-review m-a).
+ * `organizations` carries no version column; what changes on every attach and
+ * every detach is `organizations.subscription_id`, and every detach points the
+ * org at a group row it has just MINTED (`detachOrgFromGroup`), so the group
+ * an org leaves is never the one it left before. A re-attach after a ride-out
+ * therefore always gets a new key — with the old one, the same quantity and a
+ * re-sent priced moment would be replayed as the old success: nothing charged,
+ * and the seat the ride-out spent recorded as paid. A retry of the SAME attach
+ * (the move rolled back, so the org is still where it was) keeps its key.
+ *
+ * The moment is part of it because Stripe refuses a key reused with different
+ * parameters, and the moment is a parameter: a retry priced afresh (a new
+ * preview) is a new request, and gets a new key. That is also what lets a
+ * payer whose card was declined try again once they have fixed it: the panel
+ * re-prices on every open, so the retry does not replay the decline.
+ */
+export function attachRaiseKey(a: {
+  subscriptionId: string;
+  orgId: string;
+  fromGroupId: string;
+  quantity: number;
+  prorationDate: number;
+}): string {
+  return `attach-raise:${a.subscriptionId}:${a.orgId}:${a.fromGroupId}:${a.quantity}:${a.prorationDate}`;
+}
+
+/**
+ * Put Stripe's PLAN item on the group's billable quantity, and record what has
+ * been paid for. The billable quantity is the active org count less the orgs
+ * standing on PAID extra-organisation places, which the rider item bills
+ * (`billablePlanQuantity`).
+ *
+ * An attach does not come through here: it runs `syncGroupQuantityTx` inside
+ * its own transaction (see attachOrgToGroup). This wrapper is the renewal, the
+ * reconcile sweep, the detach and a trial's attach.
  *
  * The rule this replaces — "decrements make no Stripe call, renewal trues them
  * up" — cannot work, and the correction is worth stating plainly because it is
@@ -218,28 +471,26 @@ async function assertGroupCanBillSeats(group: GroupRow, quantity: number): Promi
  * What survives intact is the customer-facing promise, because the two
  * directions are prorated differently:
  *
- *  - UP past what has already been paid for: `create_prorations`, so the extra
- *    seat is PRORATED and `quantity_paid` rises to match.
- *
- *    NOT "charged immediately", which is what this line said until v17 gap #299
- *    and which is contradicted by `billing-events/` in this same
- *    repo: `create_prorations` books the adjustment onto the NEXT INVOICE.
- *    Nothing in this file charges a card — the only Stripe mutations here are
- *    `subscriptions.update/cancel`, a read-only `invoices.createPreview`,
- *    `setupIntents.create` and `customers.update`. The idiom that WOULD charge
- *    on the spot is `proration_behavior: "always_invoice"` (see
- *    `lib/billing-manage.ts:81`, the plan-change path), and it is deliberately
- *    not used here.
- *
- *    The comment mattered: four customer-facing surfaces said "charged now" on
- *    the strength of it, including the confirmation dialog a payer reads
- *    immediately before agreeing. `charged` below is a PRORATION FLAG
- *    (`charged = raising`), not a statement that money moved.
+ *  - UP past what has already been paid for: billed by the bill's cadence
+ *    (`raiseParams`), and `quantity_paid` rises to match.
+ *    On a MONTHLY bill `create_prorations` books the prorated seat onto the
+ *    next invoice; nothing is charged at the call. On a YEARLY bill
+ *    `always_invoice` invoices the prorated rest of the year and charges the
+ *    card at the call, and `error_if_incomplete` makes Stripe reject the whole
+ *    update when that payment cannot be collected — the update throws, nothing
+ *    is applied, and `quantity_paid` is not written. `charged` reports that a
+ *    seat was billed; `timing` says which of the two it was, and the
+ *    customer-facing copy follows it ("charged now" / "added to your next
+ *    invoice"), never the other way round.
  *  - DOWN, or back UP into a slot already paid for: `proration_behavior: "none"`.
  *    No credit on the way down (no refunds, nothing to farm by cycling orgs) and
  *    no charge on the way back up — but the item moves either way, so the NEXT
  *    invoice is the honest one. That is what makes "a removed org frees a paid
  *    slot you can reuse at no charge until the period ends" true in both halves.
+ *    The one exception is a caller's `creditLowering` (a staff raise of the
+ *    extra-organisation places): the organisations it moves onto paid places
+ *    are billed by the rider from now, so their plan seats are credited
+ *    (`create_prorations`) and leave `quantity_paid`. Never on the way up.
  *
  * SERIALISED on the group row. Retrieve-then-update is a read-modify-write
  * against state only Stripe holds, so two of them interleaving (a detach's
@@ -267,118 +518,21 @@ async function assertGroupCanBillSeats(group: GroupRow, quantity: number): Promi
  */
 export async function syncGroupQuantity(
   subscriptionId: string,
-  opts: { renewal?: boolean; invoicedQuantity?: number; spendFreedSeat?: boolean } = {},
+  opts: SyncOpts = {},
 ): Promise<QuantitySync> {
-  const res = (await sql.begin(async (tx) => {
-    // Bound the blast radius of holding this lock across a Stripe round trip: if
-    // Stripe hangs, fail rather than pin a pool connection and a row lock for the
-    // SDK's timeout. Local to the transaction, so nothing else is affected.
-    await tx`set local lock_timeout = '5s'`;
-    await tx`set local statement_timeout = '30s'`;
-    const [group] = await tx<GroupRow[]>`
-      select ${groupCols()} from subscriptions where id = ${subscriptionId} for update`;
-    if (!group) return { quantity: 0, charged: false, synced: false };
-    const [countRow] = await tx<{ n: string }[]>`
-      select count(*)::text as n from organizations
-       where subscription_id = ${subscriptionId} and deleted_at is null`;
-    const active = Number(countRow?.n ?? 0);
+  // The capacity basis is read BEFORE the transaction: capacityBasis queries
+  // through the module pool, and a second connection acquired while this one
+  // holds the group's row lock deadlocks the pool (see groupOrgLimit). Read
+  // outside the lock, so a plan or add-on change landing in between is
+  // corrected by the next sync, which the reconcile sweep guarantees.
+  const [grp] = await sql<{ plan_key: string }[]>`
+    select plan_key from subscriptions where id = ${subscriptionId}`;
+  if (!grp) return { quantity: 0, charged: false, synced: false };
+  const basis = await capacityBasis(subscriptionId, grp.plan_key, "orgs.max_owned");
 
-    // Nothing has been billed for this group (community, or a cancelled one), so
-    // quantity_paid must not move: writing it would fabricate a paid slot that
-    // billedQuantity would then charge nobody for.
-    if (!hasLiveSubscription(group)) return { quantity: active, charged: false, synced: false };
-
-    // A live subscription with no orgs left bills for nothing and can never be
-    // corrected by a quantity (Stripe rejects 0). Previously this returned and
-    // the sweep re-selected it for ever — a group whose last org was SOFT
-    // DELETED rather than detached kept paying with nothing to cancel it. The
-    // cancel is the correction.
-    // Signalled OUT of the transaction, never cancelled inside it:
-    // cancelBillingGroup goes through the connection pool, so calling it here
-    // would block on the very row lock this transaction holds — a self-deadlock
-    // that hangs until the statement timeout.
-    if (active < 1) return { quantity: 0, charged: false, synced: false, orphaned: true };
-
-    const { item } = await subscriptionItem(group.stripe_subscription_id);
-    // What Stripe holds BEFORE this call is what the customer has been billed
-    // for. Kept separate from the post-write value on purpose: overwriting it
-    // after the update made the renewal path record the quantity it had just
-    // SET rather than the one the invoice was cut from.
-    const heldBefore = item.quantity ?? 0;
-    // A trial bills NOTHING until it converts: every quantity change rides the
-    // trial and is first invoiced at trial end (the renewal path below is the
-    // authoritative setter then). So while trialing we still sync the Stripe
-    // ITEM to the active count — the trial-end invoice must bill the right
-    // number — but never prorate, never report a charge, and (further down)
-    // never move quantity_paid, which would fabricate a paid seat nothing paid
-    // for and light up a phantom "freed slot" mid-trial.
-    const trialing = group.status === "trialing";
-    let charged = false;
-    let synced = false;
-
-    if (heldBefore !== active) {
-      // Applies in BOTH directions and to a free re-add too: a legacy per_unit
-      // price bills quantity x base, so leaving the item wrong would overcharge
-      // every future invoice whether or not this particular write prorated.
-      assertPriceBillsQuantity({
-        priceId: item.price.id,
-        billingScheme: item.price.billing_scheme,
-        quantity: active,
-        subscriptionId,
-      });
-      // Charge ONLY when the customer is genuinely gaining a seat: the item is
-      // going UP *and* past what has already been paid for. Both halves matter —
-      // without the first, a correction that LOWERS a drifted quantity would
-      // create_prorations and hand out a credit, which is the refund path this
-      // design exists to have none of; without the second, re-adding into a slot
-      // already paid for would charge twice for it.
-      const raising = active > heldBefore && active > group.quantity_paid && !trialing;
-      await getStripe().subscriptions.update(group.stripe_subscription_id, {
-        items: [{ id: item.id, quantity: active }],
-        proration_behavior: raising ? "create_prorations" : "none",
-      });
-      charged = raising;
-      synced = true;
-    }
-
-    // What this period has actually been paid for. `charged ? active : 0` is the
-    // seat we have just raised a proration for; everything else is what Stripe
-    // was already holding.
-    //
-    // On the RENEWAL path the invoice's own line quantity wins, because the item
-    // may have moved since the invoice was cut and the invoice is the only record
-    // of what was billed. `sweepStuckEvents` replays events ten minutes late by
-    // design, so "the item now" and "what this period cost" routinely disagree:
-    // taking the item would under-record the paid seats and make a re-add inside
-    // the same period charge for a seat the customer had already bought.
-    // Falls back to the pre-write item quantity when the line carries none.
-    const raised = charged ? active : 0;
-    // A `ride_out` detach (spendFreedSeat) hands the departing org a comp that
-    // rides out THIS paid period, so the seat it leaves on is SPENT, not freed:
-    // quantity_paid drops by one — never below the orgs that remain — and the
-    // next re-add is charged again. Without it the freed slot stays reusable AND
-    // the departed org keeps the plan: one paid seat entitling two orgs, farmable
-    // without limit by cycling attach/detach. This is the ONE decrement allowed
-    // to lower quantity_paid below what Stripe still holds, and it is safe because
-    // the seat has been converted into the departing org's comp, not refunded.
-    const paid = opts.renewal
-      ? Math.max(opts.invoicedQuantity ?? heldBefore, raised)
-      : trialing
-        ? // Nothing has been billed yet: quantity_paid stays at its pre-trial
-          // baseline until the trial-end invoice (the renewal branch above) sets
-          // it. Freezing it here is what keeps a mid-trial attach from minting a
-          // phantom paid seat, and it self-heals when the trial converts.
-          group.quantity_paid
-        : opts.spendFreedSeat
-          ? Math.max(active, group.quantity_paid - 1)
-          : Math.max(group.quantity_paid, heldBefore, raised);
-    if (paid !== group.quantity_paid) {
-      await tx`
-        update subscriptions set quantity_paid = ${paid}, updated_at = now()
-         where id = ${subscriptionId}`;
-    }
-    return { quantity: active, charged, synced };
-  })) as unknown as QuantitySync;
+  const res = (await sql.begin((tx) =>
+    syncGroupQuantityTx(tx, subscriptionId, basis, opts),
+  )) as unknown as QuantitySync;
 
   // Only when something actually moved — the overwhelming majority of calls
   // find the item already converged and would make this the loudest,
@@ -413,6 +567,196 @@ export async function syncGroupQuantity(
 }
 
 /**
+ * The body of `syncGroupQuantity`, inside a transaction the CALLER owns.
+ *
+ * Split out so an attach can run the plan-item write inside its own
+ * transaction (Stripe first, then commit). For that to be safe this function
+ * opens no transaction of its own and takes every lock through `tx`, never
+ * through the pool: re-locking the group row on the caller's own connection is
+ * a no-op when the caller already holds it, while a lock or read through a
+ * second connection would wait on that same row and deadlock the pool. That is
+ * also why `basis` is a parameter: capacityBasis reads through the pool, so the
+ * caller resolves it before its transaction begins.
+ *
+ * Returns the cancel signal (`orphaned`) rather than acting on it, for the same
+ * reason: the cancel goes through the pool.
+ */
+export async function syncGroupQuantityTx(
+  tx: postgres.TransactionSql,
+  subscriptionId: string,
+  basis: CapacityBasis,
+  opts: SyncOpts,
+): Promise<QuantitySync> {
+  // Bound the blast radius of holding this lock across a Stripe round trip: if
+  // Stripe hangs, fail rather than pin a pool connection and a row lock for the
+  // SDK's timeout. Local to the transaction — the CALLER's, so they also bound
+  // whatever that transaction runs after this — and nothing else is affected.
+  await tx`set local lock_timeout = '5s'`;
+  await tx`set local statement_timeout = '30s'`;
+  const [group] = await tx<GroupRow[]>`
+    select ${groupCols()} from subscriptions where id = ${subscriptionId} for update`;
+  if (!group) return { quantity: 0, charged: false, synced: false };
+  const [countRow] = await tx<{ n: string }[]>`
+    select count(*)::text as n from organizations
+     where subscription_id = ${subscriptionId} and deleted_at is null`;
+  const active = Number(countRow?.n ?? 0);
+
+  // Nothing has been billed for this group (community, or a cancelled one), so
+  // quantity_paid must not move: writing it would fabricate a paid slot that
+  // billedQuantity would then charge nobody for.
+  if (!hasLiveSubscription(group)) return { quantity: active, charged: false, synced: false };
+
+  // A live subscription with no orgs left bills for nothing and can never be
+  // corrected by a quantity (Stripe rejects 0). Previously this returned and
+  // the sweep re-selected it for ever — a group whose last org was SOFT
+  // DELETED rather than detached kept paying with nothing to cancel it. The
+  // cancel is the correction.
+  // Signalled OUT of the transaction, never cancelled inside it:
+  // cancelBillingGroup goes through the connection pool, so calling it here
+  // would block on the very row lock this transaction holds — a self-deadlock
+  // that hangs until the statement timeout.
+  if (active < 1) return { quantity: 0, charged: false, synced: false, orphaned: true };
+
+  // What the PLAN item should bill: the live count less
+  // the organisations standing on PAID extra-organisation places, which the
+  // rider item bills. Everything below that reaches Stripe or quantity_paid
+  // uses this, never the raw count; the orphan check above keeps the raw count.
+  const target = billablePlanQuantity(active, basis);
+
+  const { item } = await subscriptionItem(group.stripe_subscription_id);
+  // What Stripe holds BEFORE this call is what the customer has been billed
+  // for. Kept separate from the post-write value on purpose: overwriting it
+  // after the update made the renewal path record the quantity it had just
+  // SET rather than the one the invoice was cut from.
+  const heldBefore = item.quantity ?? 0;
+  // A trial bills NOTHING until it converts: every quantity change rides the
+  // trial and is first invoiced at trial end (the renewal path below is the
+  // authoritative setter then). So while trialing we still sync the Stripe
+  // ITEM to its target — the trial-end invoice must bill the right
+  // number — but never prorate, never report a charge, and (further down)
+  // never move quantity_paid, which would fabricate a paid seat nothing paid
+  // for and light up a phantom "freed slot" mid-trial.
+  const trialing = group.status === "trialing";
+  let charged = false;
+  let synced = false;
+  let timing: AttachChargeTiming | undefined;
+  let creditedSeats = 0;
+
+  // Charge ONLY when the customer is genuinely gaining a seat: the item is going UP *and* past what has already been paid for. Both
+  // halves matter — without the first, a correction that LOWERS a drifted quantity would create_prorations and hand out a credit, which
+  // is the refund path this design exists to have none of; without the second, re-adding into a slot already paid for would charge
+  // twice for it.
+  const raising = target > heldBefore && target > group.quantity_paid && !trialing;
+  // A raise is a charge, and not every path that reaches this function checked that the bill may be charged: the attach gate did, but
+  // the places-change resync, the renewal and the reconcile sweep send an unkeyed raise on whatever group they were handed. So it is
+  // decided HERE, under the group's row lock, for all of them: a group in dunning or on its way out is left as it is (the item is not
+  // written, and quantity_paid only follows what Stripe already holds), the reason is logged, and its upward drift waits for the bill
+  // to recover. A lowering or a free re-add into a slot already paid for bills nothing and goes through as ever.
+  const refusal = raising ? raiseRefusal(group) : null;
+  if (refusal)
+    log.warn(
+      { subscriptionId, status: group.status, cancelAtPeriodEnd: group.cancel_at_period_end, held: heldBefore, wanted: target, reason: refusal },
+      "billing: plan item raise skipped — the group may not be charged for another seat now",
+    );
+
+  if (heldBefore !== target && !refusal) {
+    // Applies in BOTH directions and to a free re-add too: a legacy per_unit
+    // price bills quantity x base, so leaving the item wrong would overcharge
+    // every future invoice whether or not this particular write prorated.
+    assertPriceBillsQuantity({
+      priceId: item.price.id,
+      billingScheme: item.price.billing_scheme,
+      quantity: target,
+      subscriptionId,
+    });
+    // The cadence is read only for a raise: a lowering or a free re-add bills
+    // nothing, so it never needs one, and an item on a cycle no raise is priced
+    // for (`itemCadence` refuses it) can still be corrected downwards.
+    const raise = raising ? raiseParams(itemCadence(item)) : null;
+    const credited = opts.creditLowering === true && target < heldBefore && !trialing;
+    const pinned = raise ? opts.attachRaise : undefined;
+    const stripe = getStripe();
+    if (opts.stripeWrite) {
+      opts.stripeWrite.sent = true;
+      opts.stripeWrite.raise = raise !== null;
+      if (raise) opts.stripeWrite.timing = chargeTiming(raise);
+      opts.stripeWrite.from = heldBefore;
+      opts.stripeWrite.to = target;
+    }
+    const update: Stripe.SubscriptionUpdateParams = {
+      items: [{ id: item.id, quantity: target }],
+      ...(raise ?? (credited ? { proration_behavior: "create_prorations" as const } : { proration_behavior: "none" as const })),
+      ...(pinned ? { proration_date: pinned.prorationDate } : {}),
+    };
+    if (pinned)
+      await stripe.subscriptions.update(group.stripe_subscription_id, update, {
+        idempotencyKey: attachRaiseKey({
+          subscriptionId,
+          orgId: pinned.orgId,
+          fromGroupId: pinned.fromGroupId,
+          quantity: target,
+          prorationDate: pinned.prorationDate,
+        }),
+      });
+    else await stripe.subscriptions.update(group.stripe_subscription_id, update);
+    if (opts.stripeWrite) opts.stripeWrite.answered = true;
+    charged = raising;
+    if (raise) timing = chargeTiming(raise);
+    creditedSeats = credited ? heldBefore - target : 0;
+    synced = true;
+  }
+
+  // What this period has actually been paid for. `charged ? target : 0` is the
+  // seat we have just raised a proration for; everything else is what Stripe
+  // was already holding.
+  //
+  // On the RENEWAL path the invoice's own line quantity wins, because the item
+  // may have moved since the invoice was cut and the invoice is the only record
+  // of what was billed. `sweepStuckEvents` replays events ten minutes late by
+  // design, so "the item now" and "what this period cost" routinely disagree:
+  // taking the item would under-record the paid seats and make a re-add inside
+  // the same period charge for a seat the customer had already bought.
+  // Falls back to the pre-write item quantity when the invoice has no single
+  // plan line (invoicedSeats returns null and its caller logs it).
+  const raised = charged ? target : 0;
+  // A `ride_out` detach (spendFreedSeat) hands the departing org a comp that
+  // rides out THIS paid period, so the seat it leaves on is SPENT, not freed:
+  // quantity_paid drops by one — never below what the plan item still bills for
+  // the orgs that remain — and the next re-add is charged again. Without it the
+  // freed slot would stay reusable while the departed org keeps the plan, so one
+  // paid seat would cover two orgs. This is
+  // the ONE decrement allowed to lower quantity_paid below what Stripe still
+  // holds, and it is safe because the seat has been converted into the
+  // departing org's comp, not refunded.
+  const paid = opts.renewal
+    ? Math.max(opts.invoicedQuantity ?? heldBefore, raised)
+    : trialing
+      ? // Nothing has been billed yet: quantity_paid stays at its pre-trial
+        // baseline until the trial-end invoice (the renewal branch above) sets
+        // it. Freezing it here is what keeps a mid-trial attach from minting a
+        // phantom paid seat, and it self-heals when the trial converts.
+        group.quantity_paid
+      : refusal
+        ? // A raise that was refused wrote nothing: what is paid for follows only what Stripe already holds. (Not the spend branch
+          // below, whose `max(target, ...)` would record the seat that was never billed.)
+          Math.max(group.quantity_paid, heldBefore)
+      : opts.spendFreedSeat
+        ? Math.max(target, group.quantity_paid - 1)
+        : creditedSeats > 0
+          ? // A credited lowering (opts.creditLowering): the seats credited were
+            // refunded for the rest of the period, so they are not paid for.
+            Math.max(target, group.quantity_paid - creditedSeats)
+          : Math.max(group.quantity_paid, heldBefore, raised);
+  if (paid !== group.quantity_paid) {
+    await tx`
+      update subscriptions set quantity_paid = ${paid}, updated_at = now()
+       where id = ${subscriptionId}`;
+  }
+  if (refusal) return { quantity: heldBefore, charged: false, synced: false, raiseSkipped: refusal };
+  return timing ? { quantity: target, charged, synced, timing } : { quantity: target, charged, synced };
+}
+
+/**
  * Reconciliation sweep for groups whose Stripe quantity has drifted from their
  * org count (cron).
  *
@@ -431,6 +775,18 @@ export async function syncGroupQuantity(
  * It also selects groups that are merely holding a freed slot (`quantity_paid`
  * legitimately above the count until renewal). Those cost one Stripe retrieve
  * and correct nothing, which is the price of a predicate that cannot go blind.
+ * Groups with organisations on PAID rider places are
+ * re-selected every day the same way, `quantity_paid` sitting below the count,
+ * and corrected to nothing: one retrieve per such group per day, and only
+ * staff make them.
+ *
+ * It never RAISES a group that may not be charged (`raiseRefusal`: past_due, a
+ * cancellation scheduled, not active). That refusal is enforced where the raise
+ * is sent, in `syncGroupQuantityTx`, for every caller; the selection below
+ * repeats it only to save work — a group the sync would skip is not retrieved
+ * from Stripe and logged every day — and leaves such a group in when
+ * `quantity_paid` is above the count, where the sync lowers the item or cancels
+ * an orphan.
  */
 export async function reconcileGroupQuantities(limit = 500): Promise<{
   checked: number;
@@ -458,6 +814,21 @@ export async function reconcileGroupQuantities(limit = 500): Promise<{
        and s.quantity_paid <> (
              select count(*) from organizations o
               where o.subscription_id = s.id and o.deleted_at is null)
+       -- A group that may not be charged (an unpaid invoice, a cancellation
+       -- scheduled) is never RAISED: syncGroupQuantityTx refuses the raise for
+       -- every caller (raiseRefusal). This predicate only spares the sweep a
+       -- Stripe retrieve and a log line per such group per day, and it is NOT
+       -- the guard. A group stays selected while its quantity_paid sits ABOVE
+       -- the live count (a freed slot, an orphan, drift downwards): the sync
+       -- can only lower the item or cancel then. Its upward drift waits for
+       -- the bill to recover.
+       and (
+             s.status = 'trialing'
+          or (s.status = 'active' and not s.cancel_at_period_end)
+          or s.quantity_paid > (
+               select count(*) from organizations o
+                where o.subscription_id = s.id and o.deleted_at is null)
+       )
      order by s.updated_at
      limit ${limit}`;
   let corrected = 0,
@@ -848,6 +1219,134 @@ export interface AttachResult {
   subscription_id: string;
   quantity: number;
   charged: boolean;
+  /** Set when `charged`: when the seat is paid (see QuantitySync.timing). */
+  timing?: AttachChargeTiming;
+}
+
+/** A live group's attach writes Stripe INSIDE the move;
+ *  a trial's and a non-live group's keep the post-commit sync. A trial bills
+ *  nothing until it converts, so its sync can never charge or decline, and a
+ *  group with no live subscription never reaches Stripe at all. */
+function billsInsideTheMove(group: GroupRow): boolean {
+  return hasLiveSubscription(group) && group.status !== "trialing";
+}
+
+/**
+ * Put Stripe's plan item back on what the bill really holds, after an attach
+ * whose move rolled back but whose Stripe update was applied, or may have
+ * been. Run AFTER the rollback, through the ordinary sync, which converges the
+ * item on the committed org count and never charges on the way down
+ * (`proration_behavior: "none"`).
+ *
+ * What it leaves behind is safe to retry: if Stripe had taken the raise, the
+ * sync records the seat it was paid for (`quantity_paid` rises to what the
+ * item held before it was lowered), so the payer holds a paid slot, the next
+ * renewal bills only the organisations on the bill, and the retry re-adds into
+ * that slot without a second charge. If Stripe had not taken it, the sync finds
+ * nothing to change.
+ *
+ * Returns what the sync did, or null when it failed (logged here, reported by
+ * the caller).
+ */
+async function undoUncommittedRaise(ctx: {
+  orgId: string;
+  subscriptionId: string;
+  stripeSubscriptionId: string | null;
+}): Promise<QuantitySync | null> {
+  try {
+    return await syncGroupQuantity(ctx.subscriptionId);
+  } catch (err) {
+    log.error(
+      { ...ctx, err },
+      "billing: attach — could not put the plan item back after the move failed",
+    );
+    return null;
+  }
+}
+
+/**
+ * Is the plan item known to be back where the bill stands, after the undo?
+ * After a raise Stripe ANSWERED, whenever the undo completed: the raise is on
+ * the item and the sync converges it. After an UNKNOWN one, only when the undo
+ * FOUND it and lowered it (`synced`): an undo that found nothing to change ran
+ * before the raise landed, if it lands at all — its first send may still be
+ * running at Stripe (an SDK re-send answered 409) — so nothing is claimed put
+ * back, and the staff alert says
+ * to check Stripe.
+ */
+function undoRestored(outcome: SentWriteOutcome, undo: QuantitySync | null): boolean {
+  if (undo === null) return false;
+  return outcome === "accepted" || undo.synced;
+}
+
+/**
+ * What an attach whose move transaction failed tells its caller. The
+ * transaction has rolled back, so nothing was attached; what differs is what
+ * Stripe did (`sentWriteOutcome`).
+ *
+ *  - The update went out and Stripe did NOT refuse it: it was applied (Stripe
+ *    answered, and the paid-mark write or the commit failed after it) or may
+ *    have been (no answer, a 5xx, a 409/429 on the SDK's re-send, a throw that
+ *    is not Stripe's). The plan item is put back (`undoUncommittedRaise`), a
+ *    raise is reported (`reportUnrecordedRaise`), and the payer is told: 502,
+ *    with `charged_not_added` / `billed_not_added` when the raise is known to
+ *    have been taken and the paid seat was kept, otherwise "try again".
+ *  - Stripe refused a payment it could not collect (a raise under
+ *    `error_if_incomplete`): the 409 `card_declined` refusal, or 409
+ *    `authentication_required` when the bank asked the payer to confirm it.
+ *    Nothing was applied at Stripe, so a retry with a working card charges once.
+ *  - A refusal the move itself made (403, 404, 409): passed through.
+ *  - Any other Stripe refusal (a 4xx, or a call before the update): nothing
+ *    was applied, 502.
+ *  - Anything else (a database fault before Stripe): passed through unchanged.
+ */
+async function attachFailure(
+  err: unknown,
+  stripeWrite: StripeWrite,
+  ctx: { orgId: string; subscriptionId: string; stripeSubscriptionId: string | null; prorationDate: number },
+): Promise<unknown> {
+  if (stripeWrite.sent) {
+    const outcome = sentWriteOutcome(stripeWrite, err);
+    if (outcome !== "refused") {
+      const restored = undoRestored(outcome, await undoUncommittedRaise(ctx));
+      // Every raise that was not refused is left for a human (unrecorded-raise.ts): the log line, a Sentry issue and the staff alert.
+      if (stripeWrite.raise) await reportUnrecordedRaise({ source: "attach", ...ctx, outcome, restored, err });
+      // The one case whose money is KNOWN: Stripe answered the raise with
+      // success (so a yearly card was charged, or a monthly proration booked),
+      // and the item is back with the paid seat kept, so a re-add is free. The
+      // payer is told so. An unknown outcome is not: the first send may still be
+      // running at Stripe, so "your card was charged" could be false.
+      if (stripeWrite.raise && outcome === "accepted" && restored)
+        return stripeWrite.timing === "now"
+          ? new HttpError(
+              502,
+              "Your card was charged, but the organisation was not added. Add it again: there is no further charge.",
+              CHARGED_NOT_ADDED,
+            )
+          : new HttpError(
+              502,
+              "The cost was added to your next invoice, but the organisation was not added. Add it again: there is no further charge.",
+              BILLED_NOT_ADDED,
+            );
+      return new HttpError(
+        502,
+        "We could not finish adding the organisation. Please try again from the billing page.",
+      );
+    }
+  }
+  if (isPaymentDecline(err)) return isAuthenticationRequired(err) ? authenticationRequiredError("organisation") : cardDeclinedError();
+  if (err instanceof HttpError) return err;
+  if (isStripeError(err)) {
+    log.error(
+      { ...ctx, err },
+      "billing: attach — the subscription update failed, so nothing was attached",
+    );
+    return new HttpError(
+      502,
+      "We could not update your subscription quantity. Please try again from the billing page.",
+    );
+  }
+  return err;
 }
 
 /**
@@ -866,13 +1365,36 @@ export interface AttachResult {
  * Idempotent — attaching an org that is already in the group re-runs the
  * quantity sync and charges nothing, which is what makes a failed sync safe to
  * retry.
+ *
+ * STRIPE FIRST, THEN COMMIT. On a
+ * live group the plan-item write runs INSIDE the move's transaction, after
+ * every database write and before the commit. A refusal at Stripe — a declined
+ * yearly payment, or any Stripe failure — therefore rolls the whole move back:
+ * nothing is attached, and a retry cannot charge twice because nothing was
+ * applied. Monthly attaches take the same path, so a
+ * Stripe failure refuses a monthly attach rather than leaving it attached and
+ * one seat under-billed. Stripe is the LAST step, so the only things that can
+ * still fail after it are the paid-mark write and the commit itself; then the
+ * plan item is put back and, where the payer may be owed something, a human is
+ * told (`attachFailure`).
+ *
+ * The cost of "Stripe last": the Stripe round trip runs after the wallet merge,
+ * so the wallets' advisory locks (lib/credits.ts) are held across it, and an AI
+ * reservation on either wallet waits for the attach's Stripe call to answer.
+ *
+ * `prorationDate` is the moment the payer's preview was priced at
+ * (`previewAttachCharge`). A raise is sent with it, so the charge is the
+ * figure the payer was shown; see `pinnedProrationDate` for the bound.
  */
 export async function attachOrgToGroup(args: {
   actorUserId: string;
   orgId: string;
   subscriptionId: string;
+  prorationDate?: number;
 }): Promise<AttachResult> {
   const { actorUserId, orgId, subscriptionId } = args;
+  // Before anything is read or moved: a refused moment refuses the attach.
+  const prorationDate = pinnedProrationDate(args.prorationDate);
 
   const target = await groupRow(subscriptionId);
   if (!target) throw new HttpError(404, "That billing group does not exist.");
@@ -880,10 +1402,19 @@ export async function attachOrgToGroup(args: {
   // connection (and Redis), and acquiring a second connection while holding row
   // locks deadlocks the pool at DB_POOL_MAX concurrent attaches.
   const capLimit = await groupOrgLimit(subscriptionId);
-  // Priced before anything moves — see assertGroupCanBillSeats.
-  await assertGroupCanBillSeats(target, (await activeOrgCount(subscriptionId)) + 1);
+  // Priced before anything moves — see assertGroupCanBillSeats. The quantity
+  // checked is the one the sync will write to the PLAN item, which an org on a
+  // paid rider place does not raise.
+  const basis = await capacityBasis(subscriptionId, target.plan_key, "orgs.max_owned");
+  await assertGroupCanBillSeats(
+    target,
+    billablePlanQuantity((await activeOrgCount(subscriptionId)) + 1, basis),
+  );
 
-  const move = await sql.begin(async (tx) => {
+  // The move itself: every database write, under the org and group locks.
+  // Returns the locked group so the caller can decide, on locked state, whether
+  // Stripe is written inside this same transaction.
+  const moveInto = async (tx: postgres.TransactionSql) => {
     // TWO locks, in this order, and both operations take them in it.
     //
     // The ORG row first: attach and detach both rewrite
@@ -921,25 +1452,24 @@ export async function attachOrgToGroup(args: {
 
     // Already there: fall through to the quantity sync so a retry after a
     // failed sync completes rather than 400ing.
-    if (org.subscription_id === subscriptionId) return { from: null, moved: false };
+    if (org.subscription_id === subscriptionId) return { from: null, moved: false, locked };
 
-    if (locked.status === "past_due")
-      throw new HttpError(
-        409,
-        "This billing group has an unpaid invoice. Settle it before adding another organisation.",
-      );
-    if (locked.cancel_at_period_end)
-      throw new HttpError(
-        409,
-        "This billing group is scheduled to cancel. Resume the subscription before adding another organisation.",
-      );
+    if (locked.status === "past_due") throw new HttpError(409, RAISE_REFUSAL_COPY.past_due);
+    if (locked.cancel_at_period_end) throw new HttpError(409, RAISE_REFUSAL_COPY.cancelling);
     // A cancelled (or otherwise dead) group entitles nothing and bills nothing,
     // so joining one silently gives the org Community under someone else's name
     // and loses it the group it came from. Refuse rather than "succeed".
-    if (locked.status !== "active" && locked.status !== "trialing")
+    if (locked.status !== "active" && locked.status !== "trialing") throw new HttpError(409, RAISE_REFUSAL_COPY.not_active);
+    // A paid plan with no live Stripe subscription — a ride-out, a staff comp —
+    // has no seat billing: syncGroupQuantity and assertGroupCanBillSeats both
+    // return before Stripe for it, so a ride-out or comp bill takes no
+    // organisations. After the three gates above so a live group in trouble keeps its
+    // own, more useful sentence; before the cap so a closed group is never
+    // offered the cap's "buy another organisation" remedy.
+    if (!groupAcceptsOrgs(locked))
       throw new HttpError(
         409,
-        "This billing group is not active. Restart its subscription before adding another organisation.",
+        "This bill has no card subscription, so it can't take another organisation.",
       );
 
     if (org.subscription_id) {
@@ -963,16 +1493,10 @@ export async function attachOrgToGroup(args: {
     const [heldRow] = await tx<{ n: string }[]>`
       select count(*)::text as n from organizations
        where subscription_id = ${subscriptionId} and deleted_at is null`;
-    // Counted under the lock, compared against a limit resolved outside it.
-    // v17 gap #293: `target.plan_key` is the group's own plan (read by groupRow
-    // before the transaction), so the refusal offers the extra-org rider only
-    // where one is actually sellable — never on community, where the way past
-    // the cap is an upgrade.
-    assertWithinGroupCap(
-      Number(heldRow?.n ?? 0),
-      capLimit,
-      !!orgAddonForPlan(target.plan_key),
-    );
+    // Counted under the lock, compared against a limit resolved outside it. No
+    // purchase is offered on refusal: extra organisation places are arranged by
+    // our team.
+    assertWithinGroupCap(Number(heldRow?.n ?? 0), capLimit);
 
     await tx`update organizations set subscription_id = ${subscriptionId} where id = ${orgId}`;
     // #285: what happens to the wallet the org is leaving — org.subscription_id
@@ -1015,19 +1539,63 @@ export async function attachOrgToGroup(args: {
         "attach",
       );
     else await mergeWalletOnAttach(tx, oldWalletId, subscriptionId);
-    return { from: org.subscription_id, moved: true };
-  });
+    return { from: org.subscription_id, moved: true, locked };
+  };
+
+  const stripeWrite: StripeWrite = { sent: false, answered: false, raise: false };
+  let stripeSubscriptionId = target.stripe_subscription_id;
+  let move: { from: string | null; moved: boolean; sync: QuantitySync | null };
+  try {
+    move = (await sql.begin(async (tx) => {
+      const m = await moveInto(tx);
+      stripeSubscriptionId = m.locked.stripe_subscription_id;
+      // Stripe LAST, then commit. `basis` was resolved before the transaction
+      // (it reads through the pool); the sync re-locks the group row on THIS
+      // connection, a no-op while the move holds it. Its `set local` lock and
+      // statement timeouts bound the statements from here to the commit; the
+      // Stripe round trips themselves are bounded by the SDK's own timeout
+      // (lib/stripe.ts), not by statement_timeout, which times SQL only.
+      const sync = billsInsideTheMove(m.locked)
+        ? await syncGroupQuantityTx(tx, subscriptionId, basis, {
+            stripeWrite,
+            // `m.from` is the org's group before the move: its membership
+            // version (see attachRaiseKey). Null for an org already on this
+            // group (a retry whose first attempt committed), or one on no group.
+            attachRaise: { orgId, prorationDate, fromGroupId: m.from ?? subscriptionId },
+          })
+        : null;
+      // An org that is ALREADY on the group (a retry) passes the gate above before it checks the bill; the sync then declines to charge a
+      // group that may not be charged (`raiseRefusal`). Nothing was sent, so the retry is refused with the gate's own sentence rather
+      // than answered as if the organisation were billed.
+      if (sync?.raiseSkipped) throw new HttpError(409, RAISE_REFUSAL_COPY[sync.raiseSkipped]);
+      return { from: m.from, moved: m.moved, sync };
+    })) as unknown as { from: string | null; moved: boolean; sync: QuantitySync | null };
+  } catch (err) {
+    throw await attachFailure(err, stripeWrite, { orgId, subscriptionId, stripeSubscriptionId, prorationDate });
+  }
 
   if (move.moved) {
     await invalidateMove(orgId, move.from, subscriptionId);
     if (move.from) await dropEmptyGroup(move.from);
   }
 
-  // After the commit, on purpose. A failed increment INVOICE does not roll the
-  // attach back (it enters the group's normal dunning ladder — one failure mode,
-  // not two), and a failed increment CALL leaves the org attached and the group
-  // one seat under-billed: loud, and recoverable by retrying the attach, which
-  // is idempotent and derives quantity by count so it cannot double-charge.
+  if (move.sync) {
+    if (move.sync.synced)
+      log.info(
+        { subscriptionId, quantity: move.sync.quantity, charged: move.sync.charged },
+        "billing: group quantity synced to Stripe",
+      );
+    const { quantity, charged, timing } = move.sync;
+    return timing
+      ? { subscription_id: subscriptionId, quantity, charged, timing }
+      : { subscription_id: subscriptionId, quantity, charged };
+  }
+
+  // A trial, or a group with no live subscription: after the commit. A trial's
+  // sync bills nothing (it moves the item for the trial-end invoice, with no
+  // proration), and a non-live group's makes no Stripe call at all. A failed
+  // trial sync leaves the org attached and the item one behind, which the
+  // reconcile sweep corrects; retrying the attach is idempotent too.
   try {
     const q = await syncGroupQuantity(subscriptionId);
     return { subscription_id: subscriptionId, ...q };
@@ -1149,17 +1717,18 @@ async function auditCompGrantedOnDetach(
  *    period the old payer has already paid for and then drops to Community.
  *    The coalesce is load-bearing. A STAFF-COMPED group has `comped_until` set
  *    and `current_period_end` NULL (admin-plan.ts never sets a period end), so
- *    reading only the period end minted `plan_key='pro'` with no expiry — a
- *    permanent free Pro group that the resolver's expiry arm can never fire on,
- *    self-service, for anyone in a comped group.
+ *    reading only the period end would mint `plan_key='pro'` with no expiry — a
+ *    Pro group that the resolver's expiry arm can never fire on.
  *  - `trial_used_at` — inheriting the stamp is what stops detach farming a
  *    fresh 14-day trial by cycling in and out of a group.
  *
  * NEVER MINT AN UNEXPIRING PAID PLAN. On a `release`, or when neither date
  * exists, or when the old group was not actually paying (past_due, cancelled —
  * an org cannot inherit a paid-through period from a payer who has not paid, and
- * doing so would let a dunning org escape its own degradation by leaving), the
- * new group is plain Community and the org subscribes for itself.
+ * doing so would let a dunning org escape its own degradation by leaving), or
+ * while the group has organisations on PAID extra-organisation places (see
+ * `rideOutAvailable`), the new group is plain Community and the org subscribes
+ * for itself — a `ride_out` degrades to `release`.
  *
  * The old group's Stripe quantity DOES come down, with `proration_behavior:
  * "none"` — no credit now, but the next invoice is honest. Whether the freed
@@ -1172,6 +1741,22 @@ export async function detachOrgFromGroup(args: {
   mode?: DetachMode;
 }): Promise<DetachResult> {
   const { actorUserId, orgId, mode = "ride_out" } = args;
+
+  // A ride_out is refused while the group stands on a PAID extra-organisation
+  // place (`rideOutAvailable`), which needs the group's capacity basis. Read
+  // BEFORE the transaction, as syncGroupQuantity does: capacityBasis goes
+  // through the module pool, and a second connection taken while this
+  // transaction holds the org and group row locks deadlocks the pool. A release
+  // hands nothing out, so it reads nothing.
+  let pre: { subscription_id: string; plan_key: string } | undefined;
+  let basis: CapacityBasis | null = null;
+  if (mode === "ride_out") {
+    [pre] = await sql<{ subscription_id: string; plan_key: string }[]>`
+      select o.subscription_id, s.plan_key from organizations o
+        join subscriptions s on s.id = o.subscription_id
+       where o.id = ${orgId}`;
+    if (pre) basis = await capacityBasis(pre.subscription_id, pre.plan_key, "orgs.max_owned");
+  }
 
   const result = await sql.begin(async (tx) => {
     // Org row first, then its group — the same lock order attach takes, so a
@@ -1224,6 +1809,15 @@ export async function detachOrgFromGroup(args: {
     if (others.length === 0 && group.owner_user_id === orgOwnerId)
       throw new HttpError(400, "This organisation already has its own billing group.");
 
+    // The basis was read for the group the org was in BEFORE these locks. An
+    // attach or detach of the same org landing in between moves it, and another
+    // group's basis must not decide this one's ride-out: refuse, retryable.
+    if (mode === "ride_out" && (!basis || pre?.subscription_id !== group.id))
+      throw new HttpError(
+        409,
+        "This organisation's billing group changed while it was being removed. Try again.",
+      );
+
     // Two modes, and the seat is what separates them (see the doc comment):
     //  - `release`: the org drops to Community the moment it leaves, and the payer
     //    KEEPS the seat they bought — a freed slot they can reuse for free until
@@ -1233,15 +1827,18 @@ export async function detachOrgFromGroup(args: {
     //    is charged again. You never get both the comp AND the reusable slot from
     //    one seat; that combination was the farm.
     //
-    // Only a group that is actually paying can hand on a paid-through period. A
-    // past_due group is mid-dunning and its orgs are counting down to community;
-    // letting one leave with a comp would hand it exactly the entitlement the
-    // dunning is withdrawing — so ride_out degrades to release for it.
-    const paying = group.status === "active" || group.status === "trialing";
-    const compedUntil =
-      mode === "ride_out" && paying
-        ? (group.current_period_end ?? group.comped_until ?? null)
-        : null;
+    // `rideOutAvailable` decides whether a ride_out may hand on a paid-through
+    // period, and `GET /api/billing/groups` publishes the same answer so the
+    // dialog offers the choice only where it holds. Two refusals, and each
+    // degrades the ride_out to release:
+    //  - a group that is not PAYING (past_due, incomplete) is mid-dunning, and a
+    //    comp would hand the leaver exactly the entitlement the dunning withdraws;
+    //  - a group with organisations on PAID extra-organisation places: the leaver spends no plan-item seat, so it would take
+    //    a comp AND leave a paid place free to reuse.
+    // Counted under the lock: the leaver plus everyone staying.
+    const rideOut =
+      mode === "ride_out" && basis !== null && rideOutAvailable(group.status, others.length + 1, basis);
+    const compedUntil = rideOut ? (group.current_period_end ?? group.comped_until ?? null) : null;
     // No expiry date means no paid plan. Community is the only safe landing.
     const planKey = compedUntil ? group.plan_key : "community";
     // Which of the two dates the coalesce above actually took. current_period_end

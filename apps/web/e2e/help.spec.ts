@@ -20,7 +20,9 @@ const INDEX_ONLY = "What happens to your invoices when the bill changes hands";
 const WITH_POSTS = helpPageWithPosts();
 /** The two Online Chess credits pages (content/help/sports/chess.md: a table of sizes and prices, wide pictures; content/help/billing/match-credits.md). */
 const ONLINE_CHESS = ["/help/sports/chess", "/help/billing/match-credits"] as const;
-const PAGES = ["/help", LONG, "/help/scoring/basics", "/help/formats", "/help/formats/knockout", WITH_POSTS, ...ONLINE_CHESS] as const;
+/** Rewritten for extra organisation places our team arranges: tokens, contact link, no picture. */
+const ADD_ONS = "/help/billing/add-ons";
+const PAGES = ["/help", LONG, "/help/scoring/basics", "/help/formats", "/help/formats/knockout", WITH_POSTS, ...ONLINE_CHESS, ADD_ONS] as const;
 
 /**
  * axe's serious and critical findings, none excused. A prose code block and a prose table both scroll sideways, and

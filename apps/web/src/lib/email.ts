@@ -90,6 +90,12 @@ import {
   type ReportSubmittedArgs,
   externalPlayInviteTemplate,
   type ExternalPlayInviteArgs,
+  contactRequestTemplate,
+  contactRequestAckTemplate,
+  type ContactRequestEmailArgs,
+  type ContactRequestAckArgs,
+  extraOrgPlacesChangedTemplate,
+  type ExtraOrgPlacesChangedArgs,
 } from "@/lib/email-templates";
 import { paragraph, panel, renderEmail } from "@/lib/email-templates/compose";
 import { escapeHtml, money } from "@/lib/email-templates/shared";
@@ -159,6 +165,9 @@ export interface SendOptions {
   /** Abort the request after this many ms (reported as a network failure with
    *  detail "timeout"). Omitted = no timeout, exactly as today. */
   timeoutMs?: number;
+  /** This message's Reply-To, in place of the global `EMAIL_REPLY_TO` (the contact page's message to the inbox: the sender's
+   *  address). Omitted = the global default, exactly as today. */
+  replyTo?: string;
 }
 
 /** Why a send was refused before any request was made. */
@@ -246,7 +255,7 @@ export async function deliver(opts: SendOptions, apiKey: string, logging: Delive
       html: opts.html,
       text: opts.text,
     };
-    const rt = replyTo();
+    const rt = opts.replyTo || replyTo();
     if (rt) body.reply_to = rt;
     if (opts.tags && Object.keys(opts.tags).length > 0) {
       body.tags = Object.entries(opts.tags).map(([name, value]) => ({ name, value }));
@@ -446,6 +455,21 @@ export async function quickMatchLinkEmail(args: QuickMatchEmailArgs, locale: Loc
   return quickMatchLinkTemplate(args, dict);
 }
 
+/** A contact-page message, to the contact inbox, RENDERED and not sent. Always English (the inbox's
+ *  language). `submitContactRequest` (usecases/contact.ts) queues what this returns on the email outbox (kind `contact_request`,
+ *  transactional, Reply-To the sender); `POST /api/contact` makes the first attempt after commit. Nothing sends it directly. */
+export async function contactRequestEmail(args: ContactRequestEmailArgs): Promise<EmailContent> {
+  const dict = await getDictionary("en", "emails");
+  return contactRequestTemplate(args, dict);
+}
+
+/** The contact page's acknowledgement to the sender, in the page's language, RENDERED and not sent. Queued beside the message
+ *  (kind `contact_request_ack`, not transactional) in the same transaction. Nothing sends it directly. */
+export async function contactRequestAckEmail(args: ContactRequestAckArgs, locale: Locale): Promise<EmailContent> {
+  const dict = await getDictionary(locale, "emails");
+  return contactRequestAckTemplate(args, dict);
+}
+
 /** A quick match's one reminder before expiry (quick match spec C2), RENDERED and not sent. Its producer is the expiry sweep (quick
  *  match plan 3 Task 2), which queues what this returns on the email outbox (kind `quick_match_reminder`, not transactional). Nothing sends
  *  it directly. */
@@ -540,6 +564,16 @@ export async function groupOrgLeftEmail(
 ): Promise<EmailContent> {
   const dict = await getDictionary(locale, "emails");
   return groupOrgLeftTemplate(args.orgName, args.seatFreed, args.link, dict);
+}
+
+/** Staff changed the extra-organisation places on a billing group, RENDERED and
+ *  not sent. The PAYER is told what was added or removed, the price of one place on the bill's own cycle, and when it is charged
+ *  (`timing`). `staffSetExtraOrgPlaces` (extra-orgs.ts) queues what this returns on the email outbox (kind
+ *  `extra_org_places_changed`, transactional, to the payer's account) in the transaction that makes the change, in the payer's
+ *  language. Nothing sends it directly. */
+export async function extraOrgPlacesChangedEmail(args: Omit<ExtraOrgPlacesChangedArgs, "locale">, locale: Locale): Promise<EmailContent> {
+  const dict = await getDictionary(locale, "emails");
+  return extraOrgPlacesChangedTemplate({ ...args, locale }, dict);
 }
 
 /** The registration confirmation, RENDERED and not sent — it carries the offline (cash/bank) payment instructions for paid entries.
@@ -1372,67 +1406,88 @@ export function earnGrantVolumeAlertEmail(opts: EarnGrantVolumeAlertEmail): Emai
   return { subject, html, text };
 }
 
-export interface ExtraOrgAllowanceAlertEmail {
-  /** The billing GROUP (subscriptions.id) — the thing that holds the orgs. */
+export interface UnrecordedRaiseAlertEmail {
+  /** Which change the raise was for: an attach's plan item, or a staff change of extra-organisation places. */
+  source: "attach" | "extra_org_places";
+  /** The billing GROUP (subscriptions.id) — what a human looks up first. */
   subscriptionId: string;
-  /** The org whose payer made the purchase; the entry point for a sales
-   *  conversation, not the scope of the allowance (which is group-wide). */
+  /** The Stripe subscription, so the invoice is reachable in the Dashboard without a second lookup. */
+  stripeSubscriptionId: string | null;
+  /** The organisation the change was made from. */
   orgId: string;
-  planKey: string;
-  /** The plan's own `orgs.max_owned` from plan_entitlements (community 1, pro
-   *  5, enterprise unlimited as at 2026-09-07 — the `pro_plus 10` this used to
-   *  cite went with V393) — READ, never assumed, so the copy cannot drift from
-   *  the seed. The parenthetical is an illustration and the only reason it can
-   *  go stale without breaking anything is that nothing reads it. */
-  baseCap: number;
-  extraOrgs: number;
-  previousExtraOrgs: number;
-  /** baseCap + extraOrgs — what actually crossed the threshold. */
-  totalAllowance: number;
-  threshold: number;
+  /** What became of the Stripe update (unrecorded-raise.ts `SentWriteOutcome`). */
+  outcome: "refused" | "accepted" | "unknown";
+  /** Whether the item was put back after the failure. */
+  restored: boolean;
+  /** A raise that moved TWO items (over the cap): both, and where each stands after the put-back (re-review 2, m-1). */
+  items?: RaiseItems;
 }
 
-/** Internal staff alert (v17 gap #293): a billing group just BOUGHT its way to
- *  `threshold` or more total organisations. Deliberately not a block — the
- *  self-serve cap (MAX_EXTRA_ORGS) is far higher and stays an abuse bound, not
- *  a sales signal. V314's `orgs.max_owned` seed recorded the intent that a
- *  group at this size "becomes an enterprise conversation rather than a silent
- *  reseller"; this is that conversation being started while the customer is
- *  actively expanding, instead of a sweep noticing weeks later.
- *  Ops-only, no user-facing i18n (mirrors earnGrantVolumeAlertEmail). RENDERED
- *  here; it is queued on the email outbox by `maybeAlertOrgAllowance`
- *  (extra-orgs.ts, kind `staff_extra_org_allowance`) once per group and count:
- *  a group that keeps adding organisations is exactly the one to keep hearing
- *  about, and each new count is a new key. Nothing sends it directly. */
-export function extraOrgAllowanceAlertEmail(opts: ExtraOrgAllowanceAlertEmail): EmailContent {
-  const subject = `Large billing group: ${opts.totalAllowance} organisations (group ${opts.subscriptionId})`;
+/** The two items a raise over the cap moved, and where each stands after its put-back: `now` is the quantity Stripe holds (null when it
+ *  could not be read), `back` whether it was put back — for the plan item null when it was LEFT, because the rider stayed. */
+export type RaiseItems = {
+  rider: { from: number; to: number; now: number | null; back: boolean };
+  plan: { from: number; to: number; now: number | null; back: boolean | null };
+};
+
+/** One line per item: where it stands now, what the raise did to it, and what became of it. */
+function raiseItemLines(items: RaiseItems): string[] {
+  const line = (name: string, i: { from: number; to: number; now: number | null }, state: string) =>
+    `${name}: now ${i.now ?? "unknown"} (the raise moved it ${i.from} → ${i.to}; ${state})`;
+  const plan = items.plan.back === null ? "left where the raise put it" : items.plan.back ? "put back" : "could NOT be put back";
+  return [line("rider", items.rider, items.rider.back ? "put back" : "NOT put back"), line("plan item", items.plan, plan)];
+}
+
+/** Internal staff alert: Stripe applied, or may have applied, a raise that BILLS for a change that
+ *  did not commit, and nothing could put it right — the payer may have been charged for something that is not on the bill. A human
+ *  checks the subscription's latest invoice and refunds or re-applies by hand. Ops-only, no user-facing i18n (mirrors
+ *  earnGrantVolumeAlertEmail). RENDERED here; `reportUnrecordedRaise` (server/usecases/unrecorded-raise.ts) queues it on the email
+ *  outbox (kind `staff_billing_raise_unrecorded`) once per source, org and priced moment. Nothing sends it directly. */
+/** What did not go back, for a raise that was not put back whole. Two items name which one stayed: the rider staying leaves the plan item
+ *  where the raise put it, so the two still agree; the plan item staying keeps its credit while the organisations are back on it. */
+function notBack(items: RaiseItems | undefined): string {
+  if (!items) return "The item could NOT be put back.";
+  return items.rider.back
+    ? "The rider was put back, but the plan item could NOT be: its credit for the organisations the raise moved still stands."
+    : "The rider could NOT be put back, so the plan item was left where the raise put it.";
+}
+
+export function unrecordedRaiseAlertEmail(opts: UnrecordedRaiseAlertEmail): EmailContent {
+  const what = opts.source === "attach" ? "an organisation attach" : "a staff change of extra organisation places";
+  const subject = `Unrecorded Stripe raise: ${what} (group ${opts.subscriptionId})`;
+  // An unknown raise that was not put back has not been found at Stripe: its first send may still be running, so whether it lands is
+  // for Stripe to show, not for this alert to guess.
+  const mayStillLand = opts.outcome === "unknown" && !opts.restored;
+  const after = mayStillLand
+    ? "Stripe has not confirmed it and may still apply it, so nothing was put back. Check Stripe before acting: the subscription's " +
+      "items and its latest invoice show whether it landed."
+    : opts.restored
+      ? `${opts.items ? "Both items were" : "The item was"} put back. Check the subscription's latest invoice in the Stripe Dashboard, ` +
+        "then refund or re-apply the change by hand."
+      : `${notBack(opts.items)} Check the subscription in the Stripe Dashboard, then refund or re-apply the change by hand.`;
   const bodyText =
-    `A ${opts.planKey} billing group just raised its extra-organisation add-on from ` +
-    `${opts.previousExtraOrgs} to ${opts.extraOrgs}, taking its total organisation allowance to ` +
-    `${opts.totalAllowance} (plan base ${opts.baseCap} + ${opts.extraOrgs} purchased), at or above the ` +
-    `alert threshold of ${opts.threshold}. The purchase was NOT blocked — this is a sales prompt, not a ` +
-    `guard. A group this size is an enterprise conversation: check whether a negotiated plan serves them ` +
-    `better than a growing per-organisation rider, and whether the organisations look like one federation ` +
-    `or like resale.`;
+    `Stripe ${opts.outcome === "accepted" ? "applied" : "may have applied"} a raise that bills, for ${what} that did not commit. ` +
+    `The payer may have been charged for something that is not on the bill. ${after}`;
+  const itemLines = opts.items ? raiseItemLines(opts.items) : [];
   const html = renderEmail({
     subject,
-    preheader: `${opts.totalAllowance} organisations · ${opts.planKey}`,
-    eyebrow: "Billing · Growth",
-    title: "Large billing group",
+    preheader: `${opts.outcome} · ${opts.restored ? "restored" : mayStillLand ? "may still land" : "not restored"}`,
+    eyebrow: "Billing · Stripe",
+    title: "Unrecorded Stripe raise",
     contentHtml:
       paragraph(escapeHtml(bodyText)) +
       panel(
-        "Group",
-        `billing group: ${opts.subscriptionId}\norg (purchaser's active): ${opts.orgId}\n` +
-          `plan: ${opts.planKey}\nplan base cap: ${opts.baseCap}\n` +
-          `extra organisations: ${opts.previousExtraOrgs} -> ${opts.extraOrgs}\n` +
-          `total allowance: ${opts.totalAllowance}\nthreshold: ${opts.threshold}`,
+        "Change",
+        `source: ${opts.source}\nbilling group: ${opts.subscriptionId}\nStripe subscription: ${opts.stripeSubscriptionId ?? "(none)"}\n` +
+          `org: ${opts.orgId}\noutcome: ${opts.outcome}\nrestored: ${opts.restored}` +
+          itemLines.map((l) => `\n${l}`).join(""),
       ),
-    footerNote: "Automated staff alert — extra-organisation purchase (v17 gap #293).",
+    footerNote: "Automated staff alert — a Stripe raise for a change that did not commit.",
   });
   const text =
-    `${bodyText}\n\nbilling group: ${opts.subscriptionId} · plan: ${opts.planKey} · ` +
-    `base ${opts.baseCap} + ${opts.extraOrgs} extra = ${opts.totalAllowance} (threshold ${opts.threshold})`;
+    `${bodyText}\n\nsource: ${opts.source} · billing group: ${opts.subscriptionId} · Stripe subscription: ` +
+    `${opts.stripeSubscriptionId ?? "(none)"} · org: ${opts.orgId} · outcome: ${opts.outcome} · restored: ${opts.restored}` +
+    itemLines.map((l) => `\n${l}`).join("");
   return { subject, html, text };
 }
 
@@ -1478,7 +1533,7 @@ export interface ExtraOrgRepriceFailedAlertEmail {
  * until they land, THIS is the entire safety net.
  *
  * Never blocks the webhook; queued on the outbox, whose worker delivers and retries it.
- * Ops-only, no user-facing i18n (mirrors extraOrgAllowanceAlertEmail).
+ * Ops-only, no user-facing i18n (mirrors earnGrantVolumeAlertEmail).
  *
  * RENDERED and not sent: `maybeAlertOrgRepriceFailed` (usecases/billing-events/staff-alerts.ts) queues what this returns on the email outbox through
  * `queueStaffAlert` (kind `staff_extra_org_reprice_failed`), once per rider per UTC day. Nothing sends it directly.
@@ -1653,6 +1708,60 @@ export function connectBankAlertEmail(opts: ConnectBankAlertEmail): EmailContent
   const text =
     `${bodyText}\n\norg: ${opts.orgName} (${opts.orgId}) · stripe account: ${opts.accountId} · ` +
     `removed: ${opts.detail}`;
+  return { subject, html, text };
+}
+
+export type ContactRequestUnqueuedAlertEmail = {
+  requestId: string;
+  topic: string;
+  /** The address the visitor typed. */
+  email: string;
+} & (
+  | {
+      /** The two mails could not be queued: why (the request's own failure). */
+      reason: string;
+      inboxStatus?: never;
+    }
+  | {
+      /** The mails WERE queued, but the one to the contact inbox then ended badly (its kind hook, Task 6b fix round 1): the
+       *  status it ended in. */
+      inboxStatus: string;
+      reason?: never;
+    }
+);
+
+/** Internal staff alert: a contact-page request was SAVED
+ *  (`contact_requests`) but its two mails (the message to the inbox and the sender's acknowledgement) could not be queued, so the
+ *  inbox will never hear of it unless someone reads the row. The visitor was told it was sent. Ops-only, no user-facing i18n (the
+ *  `creditPackGrantFailedAlertEmail` pattern); carries the row id and the typed address only, never the message itself.
+ *
+ *  The same alert, once per request, when the mails were queued but the one to the inbox then ended badly (dead, expired, bounced,
+ *  failed, suppressed): `inboxStatus` instead of `reason`, and the body says so.
+ *
+ *  RENDERED and not sent: `alertContactRequestUnqueued` (usecases/contact.ts) and the inbox mail's kind hook
+ *  (usecases/contact-outbox-hook.ts) queue what this returns on the email outbox through `queueStaffAlert` (kind
+ *  `staff_contact_request_unqueued`), once per request. Nothing sends it directly. */
+export function contactRequestUnqueuedAlertEmail(opts: ContactRequestUnqueuedAlertEmail): EmailContent {
+  const subject = `Contact request saved but not mailed: ${opts.requestId}`;
+  const request = `A contact-page request (${opts.requestId}, topic ${opts.topic}, from ${opts.email}) was saved`;
+  const bodyText =
+    opts.inboxStatus !== undefined
+      ? `${request} and its mail to the contact inbox was queued, but that mail ended ${opts.inboxStatus} and never reached the ` +
+        `inbox. Read it from contact_requests and reply by hand.`
+      : `${request}, but its mail to the contact inbox and its acknowledgement could not be queued: ${opts.reason}. Read it from ` +
+        `contact_requests and reply by hand.`;
+  const cause = opts.inboxStatus !== undefined ? `inbox mail: ${opts.inboxStatus}` : `reason: ${opts.reason}`;
+  const html = renderEmail({
+    subject,
+    preheader: `Contact request unmailed — ${opts.requestId}`,
+    eyebrow: "Contact · Inbox",
+    title: "Contact request not mailed",
+    contentHtml:
+      paragraph(escapeHtml(bodyText)) +
+      panel("Request", `id: ${opts.requestId}\ntopic: ${opts.topic}\nfrom: ${opts.email}\n${cause}`),
+    footerNote: "Automated staff alert — contact page (Task 6b).",
+  });
+  const text = `${bodyText}\n\nRequest: ${opts.requestId} · topic ${opts.topic} · from ${opts.email} · ${cause}`;
   return { subject, html, text };
 }
 

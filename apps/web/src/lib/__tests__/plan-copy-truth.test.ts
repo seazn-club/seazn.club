@@ -743,4 +743,56 @@ describe("the guards survive a rewording, not just a revert", () => {
       "pro: charges a graduated extra-organisation rider but no org_addons entry pins it to the copy",
     ]);
   });
+
+  // The rider bills on its plan's cycle, so a YEARLY
+  // add-on is pinned to the ANNUAL tier-2, never the monthly one — and a plan
+  // with an annual rider tier needs a yearly add-on, or a yearly bill has none.
+  it("pins each add-on to the tier of its OWN interval, in both directions", () => {
+    const points = (amount: number) => ({ eur: amount, gbp: amount, inr: amount });
+    const tiered = (key: string, base: number, rider: number) => ({
+      lookup_key: key,
+      unit_amount: base,
+      currency_options: points(base),
+      tiers: [
+        { up_to: 1, unit_amount: base, currency_options: points(base) },
+        { up_to: "inf" as const, unit_amount: rider, currency_options: points(rider) },
+      ],
+    });
+    const plans: PricedPlan[] = [
+      {
+        key: "pro",
+        product: { description: "each extra organisation costs no more than half the base rate." },
+        prices: {
+          monthly: tiered("seazn_pro_monthly", 1900, 900),
+          annual: tiered("seazn_pro_annual", 19000, 8000),
+        },
+      },
+    ];
+    const addon = (key: string, interval: "month" | "year", amount: number): OrgAddon => ({
+      key,
+      plan_key: "pro",
+      price: { lookup_key: key, unit_amount: amount, interval, currency_options: points(amount) },
+    });
+    const monthly = addon("extra_org_pro", "month", 900);
+    const yearly = addon("extra_org_pro_annual", "year", 8000);
+
+    // Each on its own cadence's tier: clean.
+    expect(orgAddonRiderFaults(plans, [monthly, yearly])).toEqual([]);
+    // A yearly add-on at the MONTHLY figure is a drift off the annual rider.
+    expect(
+      orgAddonRiderFaults(plans, [monthly, addon("extra_org_pro_annual", "year", 900)]).join(" "),
+    ).toContain("extra_org_pro_annual usd: add-on charges 900 but seazn_pro_annual's rider is 8000");
+    // Deleting the yearly add-on leaves the annual rider unpinned — named.
+    expect(orgAddonRiderFaults(plans, [monthly])).toEqual([
+      "pro: charges a graduated yearly extra-organisation rider but no yearly org_addons entry pins it to the copy",
+    ]);
+    // An interval no bill is sold on is a fault, not a silent monthly compare.
+    expect(
+      orgAddonRiderFaults(plans, [
+        monthly,
+        yearly,
+        { ...yearly, key: "extra_org_pro_weekly", price: { ...yearly.price, interval: "week" } },
+      ]),
+    ).toEqual(['extra_org_pro_weekly: interval "week" is neither month nor year']);
+  });
 });

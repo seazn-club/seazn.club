@@ -16,7 +16,7 @@
 // KNOWN_GAPS below. Each is a real defect with a real issue, and listing them
 // as data rather than leaving them silently unscanned is the point.
 import { afterAll, describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import stripePlans from "@/config/stripe-plans.json";
 import { sql } from "@/lib/db";
 import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
@@ -77,6 +77,8 @@ import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { resolveHelpTokens } from "@/server/help-tokens";
 import { TIPS } from "@/config/tips";
 import { attachConfirmKey } from "@/lib/billing-group-view";
+import { raiseParams } from "@/lib/subscription-items";
+import { contactHref } from "@/lib/contact";
 import {
   allAuditedSources,
   allSourceFiles,
@@ -2198,12 +2200,23 @@ describe("the add-ons article says what the billing code actually does", () => {
       const WORDS: Record<number, string> = { 1: "one", 2: "two", 3: "three" };
       expect(WORDS[addon.delta_each], `${addon.key}'s delta has no word`).toBeDefined();
       expect(addOns, `${addon.key}'s delta`).toContain(`raises the limit by ${WORDS[addon.delta_each]}`);
-      // Monthly-only is a CLAIM the article makes ("every month, whatever your
-      // plan's own billing period"), so it is pinned to the seed, not assumed.
-      expect(addon.price.interval, `${addon.key} is no longer monthly`).toBe("month");
+      // The cadence is a CLAIM the article makes ("every month on a monthly
+      // bill, every year on a yearly one"), so it is pinned to the seed, not
+      // assumed: every rider is monthly or yearly…
+      expect(["month", "year"], `${addon.key} bills on neither cycle`).toContain(addon.price.interval);
+    }
+    // …and every plan that sells one sells BOTH, so a bill of either cycle has
+    // a rider on its own cycle.
+    const cadencesByPlan = new Map<string, Set<string>>();
+    for (const addon of orgAddons) {
+      cadencesByPlan.set(addon.plan_key, (cadencesByPlan.get(addon.plan_key) ?? new Set()).add(addon.price.interval));
+    }
+    expect(cadencesByPlan.size, "no plan sells the rider").toBeGreaterThan(0);
+    for (const [plan, cadences] of cadencesByPlan) {
+      expect([...cadences].sort(), `${plan} rider cadences`).toEqual(["month", "year"]);
     }
     // …and the one-time add-ons have no interval at all, which is what makes
-    // "one-time" true of them and "every month" true of the recurring rider.
+    // "one-time" true of them.
     expect(sizePack.price).not.toHaveProperty("interval");
   });
 });
@@ -2538,16 +2551,19 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     expect(addOns, "the floor is the rider count, not the organisation count").not.toMatch(
       /go below the number of organisations (the group is (actually )?(using|standing on)|it (has|holds))/i,
     );
-    // The product string says it correctly and is the sentence a buyer sees at
-    // the control itself; the article must agree with it rather than drift.
-    // F16 split this into .one/.other (the flat key read "1 organisation...
-    // are standing" at the commonest floor, min: 1); both halves carry the
-    // same claim, checked here against .other for continuity with what this
-    // assertion pinned before the split.
-    expect(
-      JSON.parse(readFileSync("src/dictionaries/en/ui.json", "utf8"))["addOns.extraOrg.floorNote.other"],
-      "the floorNote moved — the article was written to agree with it",
-    ).toMatch(/standing on an extra organisation/i);
+    // The product's own statement of the floor must say the same RIDER count.
+    // That used to be the Add-ons control's floor
+    // note (`addOns.extraOrg.floorNote.*`); the control went when extra
+    // organisation places became staff-only, and the floor is now stated by
+    // the one path that changes them — the staff usecase's 423, built from
+    // `ridersInUse` — so the article is held against that refusal instead.
+    const placesSource = webSource("server/usecases/extra-orgs.ts");
+    expect(placesSource, "the staff path's floor no longer reads ridersInUse").toContain(
+      "floor: async (purchased) => ridersInUse(basis, purchased)",
+    );
+    expect(placesSource, "the 423 moved — the article was written to agree with it").toContain(
+      "This billing group is using ${floor} extra organisation(s); it cannot go below that",
+    );
 
     // …and the article says the org half, so it cannot be dropped silently.
     // The SEAT half ("an extra seat stops you adding members") went with the
@@ -2882,9 +2898,24 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
 
   // CLAIM: "added to your next invoice rather than charged on the spot."
   // Round 1 said "charged pro rata straight away" / "charges the difference now".
-  it("raises with create_prorations, which bills next invoice — never always_invoice", () => {
-    for (const file of ["server/usecases/extra-seats.ts", "server/usecases/extra-orgs.ts"]) {
-      const source = webSource(file);
+  it("a seat raise and a MONTHLY place raise book onto the next invoice; a yearly place raise charges now", () => {
+    // The extra-ORGANISATION raise is staff-only: the payer's own + / − on
+    // Add-ons, which this test used to read as `setExtraOrgs` → the payer branch of applyExtraOrgPlaces, is gone, and the one path
+    // left (`staffWrite`) raises by the bill's cadence through `raiseParams` — next invoice on a MONTHLY bill, the card at once on a
+    // YEARLY one. The article's "next invoice" is therefore the MONTHLY half; the article states the yearly half beside it.
+    // Held here against the staff path and the real `raiseParams`, so neither half can drift from the code.
+    const orgs = webSource("server/usecases/extra-orgs.ts");
+    const staffStart = orgs.indexOf("async function staffWrite(");
+    expect(staffStart, "premise: the staff path's write is in extra-orgs.ts").toBeGreaterThan(0);
+    expect(orgs.slice(staffStart), "the staff raise no longer follows the bill's cadence").toContain("raiseParams(cadence)");
+    // KNOWN-POSITIVE on the REAL function: a monthly raise books onto the next invoice (the article's claim)…
+    expect(raiseParams("month")).toStrictEqual({ proration_behavior: "create_prorations" });
+    // …and a yearly one charges now — the half the article states beside it.
+    expect(raiseParams("year").proration_behavior).toBe("always_invoice");
+    // No payer branch is left to describe: the dispatch it hung off is gone.
+    expect(orgs, "a second (payer) raise path came back").not.toContain('billing.kind === "staff"');
+    const sources: [string, string][] = [["server/usecases/extra-seats.ts", webSource("server/usecases/extra-seats.ts")]];
+    for (const [file, source] of sources) {
       // KNOWN-POSITIVE: the raise path really does set a proration behaviour.
       expect(source, `${file} sets no proration behaviour at all`).toContain(
         'proration_behavior: "create_prorations"',
@@ -2893,12 +2924,14 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
       expect(source, `${file} now invoices immediately — the article says it does not`).not.toContain(
         "always_invoice",
       );
+      expect(source, `${file} now follows the cadence — the article says next invoice`).not.toContain("raiseParams(");
     }
-    // Stated where the behaviour is documented, so the article and the comment
-    // cannot drift apart.
-    expect(webSource("server/usecases/billing-events/addon-pricing.ts")).toContain(
-      "books those adjustments onto the next invoice rather than",
-    );
+    // Stated where the webhook's re-price is documented, so the article and
+    // the comment cannot drift apart. That re-price
+    // follows the plan's cadence (raiseParams), and the comment says both.
+    const addonPricing = webSource("server/usecases/billing-events/addon-pricing.ts");
+    expect(addonPricing).toContain("`create_prorations` books the adjustment onto the next invoice");
+    expect(addonPricing).toContain("`always_invoice` invoices it and charges the\n * card now");
     // BOTH raise paths say it. One would leave the other free to drift back to
     // "now" — which is exactly the shape round 1 shipped.
     // ONE, not two. The seat's own raise paragraph went with the extra-seat
@@ -2912,74 +2945,126 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     ).toHaveLength(1);
     expect(addOns).not.toMatch(/charged pro rata straight away|the difference[^.]*\bnow\b/i);
 
-    // The product's own UI copy already avoided "now" on this exact claim; the
-    // article contradicting it was the tell. Pinned so they move together.
-    const prorateUp = JSON.parse(
-      readFileSync("src/dictionaries/en/ui.json", "utf8"),
-    )["addOns.extraOrg.prorateUp"] as string;
-    expect(prorateUp, "the UI copy that got this right").toBe(
-      "You'll pay the difference for the rest of this billing period.",
-    );
-    expect(prorateUp).not.toMatch(/\bnow\b/i);
+    // The product's own copy avoided "now" on this exact claim; the article
+    // contradicting it was the tell. That copy was the Add-ons control's
+    // `addOns.extraOrg.prorateUp` until the control was removed; the payer
+    // now reads the timing in the email a staff change sends, whose MONTHLY
+    // sentence is the one the article's claim must keep agreeing with.
+    const nextInvoice = JSON.parse(readFileSync("src/dictionaries/en/emails.json", "utf8"))[
+      "extraOrgPlacesChanged.timing.next_invoice"
+    ] as string;
+    expect(nextInvoice, "the payer's email stopped stating the monthly timing").toMatch(/next invoice/i);
+    expect(nextInvoice).not.toMatch(/\bnow\b/i);
   });
 
-  // CLAIM (groups.md + the attach dialog): the added organisation is prorated
-  // onto the NEXT invoice, and nothing is charged at the moment of attach.
+  // CLAIM (the attach dialog + the create-org button): an attach is billed by
+  // the bill's cadence — added to the next invoice on a
+  // MONTHLY bill, charged to the card at the click on a YEARLY one.
   //
-  // ROUND 2 ASSERTED THE OPPOSITE, in this file's sibling fixture, on the
-  // strength of a COMMENT (billing-groups.ts:206-207, "charged immediately")
-  // that the code contradicted — the same defect this wave exists to remove,
-  // committed while fixing it. The comment is corrected; this is what stops it
-  // mattering again.
-  it("attaches with create_prorations too — nothing charges a card at attach", () => {
-    // CODE ONLY. The comment correcting this very defect names `always_invoice`,
-    // so a raw scan would fire on its own explanation.
+  // This test used to say "nothing charges a card at attach", and that
+  // was true of the code then: the attach raised with `create_prorations`
+  // only. ROUND 2 of the wave before had asserted the opposite on the strength
+  // of a stale COMMENT; both directions of that mistake are why the claim is
+  // pinned against the CODE and the real `raiseParams`, never a comment.
+  it("attaches by the bill's cadence: next invoice on a monthly bill, charged now on a yearly one", () => {
     const source = codeOnly(webSource("server/usecases/billing-groups.ts"), "billing-groups.ts");
     const withComments = webSource("server/usecases/billing-groups.ts");
 
-    // KNOWN-POSITIVE: the quantity write really is here and really does set a
-    // proration behaviour. Without this, a refactor that moved the call would
-    // leave every negative below passing on a file that no longer bills.
-    expect(source, "syncGroupQuantity's proration write moved").toContain(
-      'proration_behavior: raising ? "create_prorations" : "none"',
+    // KNOWN-POSITIVE: the quantity write is here and bills a raise by the
+    // item's cadence, and a non-raise by nothing. Without this, a refactor that
+    // moved the call would leave every assertion below passing on a file that
+    // no longer bills.
+    expect(source, "syncGroupQuantityTx's raise no longer goes through raiseParams").toContain(
+      "raiseParams(itemCadence(item))",
     );
+    expect(source, "a non-raise must bill nothing").toContain('proration_behavior: "none"');
+    // The preview prices with the SAME proration the attach sends, so the
+    // dialog's figure and timing are the attach's.
+    expect(source, "the preview no longer prices the attach's proration").toContain(
+      "proration_behavior: params.proration_behavior",
+    );
+    // The REAL function, not its source: the two cadences, both answers.
+    expect(raiseParams("month")).toStrictEqual({ proration_behavior: "create_prorations" });
+    expect(raiseParams("year")).toStrictEqual({
+      proration_behavior: "always_invoice",
+      payment_behavior: "error_if_incomplete",
+    });
 
-    // THE NEGATIVES the copy depends on. `always_invoice` is the idiom that
-    // charges on the spot — it exists in this repo (lib/billing-manage.ts, the
-    // PLAN-CHANGE path), so its absence here is a real distinction, not a
-    // vacuous one.
-    for (const immediate of ["always_invoice", "invoices.create(", "invoices.pay", "payment_behavior", "billing_cycle_anchor"]) {
-      expect(source, `billing-groups.ts now uses ${immediate} — the attach copy says nothing is charged at attach`).not.toContain(
-        immediate,
-      );
+    // Still no direct invoicing here: the only charge is the one Stripe makes
+    // for the update itself.
+    for (const immediate of ["invoices.create(", "invoices.pay", "billing_cycle_anchor"]) {
+      expect(source, `billing-groups.ts now uses ${immediate}`).not.toContain(immediate);
     }
-    // …and the distinction is real: the plan-change path DOES invoice at once.
-    expect(
-      codeOnly(webSource("lib/billing-manage.ts"), "billing-manage.ts"),
-      "the always_invoice idiom vanished — re-check what still charges immediately",
-    ).toContain('proration_behavior: "always_invoice"');
-
-    // The preview is read-only. It is the only `invoices.*` call in the file,
-    // and the dialog's figure comes from it.
     expect(source).toContain("invoices.createPreview");
-
-    // The corrected comment, so the next reader is not caught the way I was.
-    expect(withComments, "the stale 'charged immediately' comment is back").not.toContain(
-      "seat is charged immediately",
+    // The old claim must not come back as a comment either.
+    expect(withComments, "the 'nothing charges a card' comment is back").not.toMatch(
+      /Nothing in this file charges a card|never charges a card/i,
     );
 
-    // …and the copy says the true thing, in both the article and the dialog.
-    // Task 14b: the attach-cost copy moved from groups.md to add-an-organisation.md.
-    expect(addOrg).toMatch(/Nothing is charged to your card when an organisation joins\./);
-    expect(addOrg).toMatch(/prorated to the rest of the current period and added to your next invoice/i);
-    for (const page of [groups, addOrg]) {
-      expect(page).not.toMatch(/charged now|charged to your card (straight away|at once|immediately)/i);
-    }
+    // …and the dialog and the button say the true thing for each cadence.
     const ui = JSON.parse(readFileSync("src/dictionaries/en/ui.json", "utf8")) as Record<string, string>;
-    for (const key of ["billing.group.attach.confirmCharge", "billing.group.attach.confirmChargeAmount"]) {
-      expect(ui[key], key).toMatch(/added to your next invoice/);
-      expect(ui[key], key).not.toMatch(/\bnow\b/);
+    expect(ui["billing.group.attach.confirmChargeAmount"]).toMatch(/added to your next invoice/);
+    expect(ui["billing.group.attach.confirmChargeAmount"]).not.toMatch(/\bnow\b/);
+    expect(ui["billing.group.attach.confirmChargeAmountNow"]).toMatch(/charged to your card now/);
+    expect(ui["billing.group.attach.confirmChargeAmountNow"]).not.toMatch(/invoice/);
+    // The rate fallback states no figure and so knows no cadence: it names both.
+    expect(ui["billing.group.attach.confirmCharge"]).toMatch(/charged to your card now on a yearly plan/);
+    expect(ui["billing.group.attach.confirmCharge"]).toMatch(/added to your next invoice on a monthly one/);
+    expect(ui["orgNew.createAndAddNow"]).toMatch(/charged now/);
+    expect(ui["orgNew.createAndAddNextInvoice"]).toMatch(/next invoice/);
+    expect(ui["orgNew.createAndAddNextInvoice"]).not.toMatch(/\bnow\b/);
+    // The label that said "now" on every bill is gone, not left beside them.
+    expect(ui["orgNew.createAndAdd"]).toBeUndefined();
+  });
+
+  // The article half of the claim above. add-an-organisation.md used to
+  // say nothing is charged when an organisation joins, and that a monthly
+  // bill's button "says now" — both false (a yearly attach is
+  // charged at the click; the button names the timing). That sentence is fixed,
+  // and groups.md's cost section states the timing too.
+  it("the billing articles state the attach's timing by cadence", () => {
+    // Neither billing article may say an attach never charges the card.
+    for (const page of [groups, addOrg]) {
+      expect(page).not.toMatch(/Nothing is charged to your card when an organisation joins\./);
     }
+    expect(addOrg).not.toMatch(/even though the button says "now"/);
+    expect(addOrg).toMatch(/added to your next invoice/i);
+    expect(addOrg).toMatch(/yearly[^.]*charged[^.]*now|charged[^.]*now[^.]*yearly/i);
+    expect(groups).toMatch(
+      /On a yearly bill it is charged to your card when you confirm, and a declined card adds nothing\. On a monthly bill it goes on your next invoice\./,
+    );
+  });
+
+  // CLAIM: a bill with no card subscription takes no
+  // organisation, and "Keep its plan" is not offered while an organisation stands on a paid extra place. Each rule is
+  // the ONE predicate the server applies, read from the code, and each page says it.
+  it("says which bills take no organisation, and when Keep its plan is not offered", () => {
+    // KNOWN-POSITIVES: the attach predicate and the ride-out rule, as the server defines them.
+    expect(codeOnly(webSource("lib/subscription-status.ts"), "subscription-status.ts")).toContain(
+      'return g.plan_key === "community" || hasLiveSubscription(g);',
+    );
+    expect(codeOnly(webSource("lib/billing-group.ts"), "billing-group.ts")).toContain(
+      "return paying && paidRiderPlacesInUse(activeOrgs, basis) === 0;",
+    );
+    // …and the pages state both.
+    expect(addOrg).toMatch(/\*\*The bill has no card subscription\.\*\* A plan our team set up, a free trial our team granted and the plan an organisation keeps after \*\*Keep its plan\*\* take no new organisation\./);
+    expect(addOrg).toMatch(/A bill with no card subscription is not listed at all/);
+    // The refusal names no single organisation: a staff comp can cover several (admin-plan.ts `group_org_count`; follow-up m9). The
+    // server's 409 says the panel's sentence word for word, and the page quotes it.
+    const closed = (JSON.parse(readFileSync("src/dictionaries/en/ui.json", "utf8")) as Record<string, string>)["billing.group.closed"]!;
+    expect(closed).not.toMatch(/one organisation|courtesy/i);
+    expect(codeOnly(webSource("server/usecases/billing-groups.ts"), "billing-groups.ts"), "the 409 drifted from the panel").toContain(
+      JSON.stringify(closed),
+    );
+    expect(addOrg).toContain(`The panel says "${closed}"`);
+    const removeOrg = helpArticle("remove-an-organisation");
+    expect(removeOrg).toMatch(/\*\*An organisation on the bill stands on a paid extra organisation place\.\*\* \*\*Keep its plan\*\* is not offered while any does\./);
+    expect(removeOrg).toMatch(/While the organisation keeps the plan, its own bill takes no other organisation\./);
+    // The two no-choice cases are a PAID bill's; a bill with nothing billed is a third, told apart below them (follow-up m5).
+    expect(removeOrg).toMatch(/On a paid bill, in two cases the dialog offers no choice/);
+    expect(removeOrg).not.toMatch(/^In two cases/m);
+    // The old "whichever you choose" promised a choice the past-due dialog no longer offers.
+    expect(removeOrg).not.toMatch(/whichever you choose/);
   });
 
   // CLAIM (the attach dialog, round 4): the TRIAL path prorates nothing, so it
@@ -3005,9 +3090,16 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     // …and the default must not silently reintroduce the bug for a caller that
     // forgets the argument — it is the CHARGED path that is wrong on a trial,
     // so the panel passing `trialing` explicitly is asserted too.
+    // The panel reaches attachConfirmKey through attachConfirmBody
+    // (which adds the no-bill, paid-place and cadence bodies), so both hops
+    // are pinned.
     expect(
       codeOnly(webSource("components/billing-group-panel.tsx"), "billing-group-panel.tsx"),
       "the panel stopped passing trialing",
+    ).toContain("attachConfirmBody({ hasLive, trialing, onPaidPlace, freeSlots, preview })");
+    expect(
+      codeOnly(webSource("lib/billing-group-view.ts"), "billing-group-view.ts"),
+      "attachConfirmBody stopped passing trialing",
     ).toContain("attachConfirmKey(freeSlots, trialing)");
 
     const ui = JSON.parse(readFileSync("src/dictionaries/en/ui.json", "utf8")) as Record<string, string>;
@@ -3118,31 +3210,112 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     ).toHaveLength(1);
   });
 
-  // CLAIM (Task 14a fix round 1, review I5): an organisation that joins
-  // through an extra place is charged TWICE — as a seat on the plan item, like
-  // every organisation on the bill, and again as the recurring add-on. The
-  // "annual rider costs at least a sixth more" sentence this test used to pin
-  // priced only the add-on, and was retired with it; its seed-ratio loop went
-  // too, because no sentence now makes that comparison. Code-read only: no
-  // Stripe sandbox was reachable to drive it (owner question in the report).
-  it("says an extra organisation pays its seat AND the add-on, because the code charges both", () => {
-    const groups = webSource("server/usecases/billing-groups.ts");
-    // KNOWN-POSITIVE: the plan item's quantity counts EVERY live organisation on
-    // the group, extra-place ones included — there is no subtraction of riders.
-    expect(groups, "syncGroupQuantity no longer counts every organisation — re-read the double charge").toMatch(
-      /select count\(\*\)::text as n from organizations\s+where subscription_id = \$\{subscriptionId\} and deleted_at is null/,
+  // CLAIM: an organisation that
+  // joins through a PAID extra place is charged ONCE — by the rider, on the
+  // bill's own cycle — and not again on the plan item. This replaced Task 14a's
+  // "charged twice", which stopped being true: the plan
+  // item now leaves organisations on paid extra places out of its count. Read
+  // from the code, never assumed.
+  it("says an extra organisation is charged once, for its place, on the bill's own cycle", () => {
+    const capacity = webSource("lib/billing-group.ts");
+    const groupsSource = webSource("server/usecases/billing-groups.ts");
+    // KNOWN-POSITIVE: the plan item's quantity subtracts the organisations on
+    // paid extra places, and the group sync bills that quantity.
+    expect(capacity, "billablePlanQuantity no longer leaves paid extra places out — re-read 'charged once'").toMatch(
+      /activeOrgs - paidRiderPlacesInUse\(activeOrgs, basis\)/,
     );
-    // …and the add-on is a SEPARATE recurring monthly item.
+    expect(groupsSource, "the group sync no longer bills billablePlanQuantity").toMatch(/billablePlanQuantity\(/);
+    // …and the rider bills on the plan's cycle: one entry per cadence.
     expect(orgAddons.length, "no extra-organisation add-on to describe").toBeGreaterThan(0);
-    for (const addon of orgAddons) {
-      expect(addon.price.interval, `${addon.key} is no longer monthly`).toBe("month");
-    }
-    expect(addOns, "the double charge is stated").toMatch(/An organisation that joins through an extra place is charged twice:/);
-    expect(addOns).toContain("**As an organisation on the bill.**");
+    expect(new Set(orgAddons.map((a) => a.price.interval))).toEqual(new Set(["month", "year"]));
+    expect(addOns, "the single charge is stated").toMatch(
+      /An organisation that joins through an extra place is charged once, for the extra place:/,
+    );
     expect(addOns).toContain("**For the extra place.**");
-    expect(addOns).toMatch(/charged every month, even when your plan is billed yearly/);
+    expect(addOns).toContain("**Not again as an organisation on the bill.**");
+    expect(addOns).toMatch(/every month on a monthly bill, every year on a yearly one/);
+    // The claims Tasks 3 and 4 made false cannot come back.
+    expect(addOns).not.toMatch(/charged twice|even when your plan is billed yearly|costs more than one inside it|every month on top/i);
     // …and the add-on-only comparisons cannot come back.
     expect(addOns).not.toMatch(/matches that half rate exactly|a sixth more|charged at exactly that same rate/i);
+    // groups.md and add-an-organisation.md said "charged twice" too; each now says once, for the place.
+    for (const [name, page] of [
+      ["groups.md", groups],
+      ["add-an-organisation.md", addOrg],
+    ] as const) {
+      expect(page, name).not.toMatch(/charged twice|as well as the extra place/i);
+      expect(page, name).toMatch(/charged once, for the place\./);
+    }
+    // Places count whether paid for or granted (billing-group.ts totalBonus = active + granted), and none is bought on screen (m7).
+    expect(groups).not.toMatch(/extra organisations you have bought/);
+    expect(groups).toMatch(/plus the extra organisation places on the bill, which still count/);
+    // The two pictures of controls Tasks 5 and 7 changed are gone, file and reference (m8): no re-shoot was possible.
+    for (const picture of ["add-ons.webp", "add-organisation-create.webp"]) {
+      expect(existsSync(`public/help/billing/${picture}`), picture).toBe(false);
+      for (const [name, page] of [["add-ons.md", addOns], ["add-an-organisation.md", addOrg]] as const) {
+        expect(page, `${name} still shows ${picture}`).not.toContain(picture);
+      }
+    }
+  });
+
+  // CLAIM: extra organisation places are arranged by our team, and a raise is billed by
+  // the bill's cadence: the monthly half onto the next invoice, the yearly half charged to the card at once and refused
+  // outright on a decline, and nothing during a trial. The staff path is the only writer, so the article
+  // is held against it and against the real `raiseParams`, never against a comment.
+  it("states the staff-set places' timing by cadence, as the staff path bills it", () => {
+    const orgs = codeOnly(webSource("server/usecases/extra-orgs.ts"), "extra-orgs.ts");
+    // KNOWN-POSITIVES on the code: the staff raise follows the cadence, a trial bills nothing, and the route that once
+    // sold places to the payer refuses everyone but staff.
+    expect(orgs, "the staff raise no longer follows the bill's cadence").toContain("raiseParams(cadence)");
+    expect(orgs, "a trialing bill is no longer billed nothing").toContain("billing.trialing ? Number.POSITIVE_INFINITY");
+    expect(raiseParams("month")).toStrictEqual({ proration_behavior: "create_prorations" });
+    expect(raiseParams("year")).toStrictEqual({
+      proration_behavior: "always_invoice",
+      payment_behavior: "error_if_incomplete",
+    });
+    expect(
+      codeOnly(webSource("app/api/billing/extra-orgs/route.ts"), "route.ts"),
+      "the places route is open to a customer again",
+    ).toContain("await requireSuperadmin()");
+    // …and the article states each half, and that no screen sells a place.
+    expect(addOns).toMatch(
+      /\*\*Adding\*\* one to a monthly bill: [^\n]*\*\*added to your next invoice\*\* rather than charged on the spot\./,
+    );
+    expect(addOns).toMatch(
+      /\*\*Adding\*\* one to a yearly bill: the rest of the billing year is charged to the card straight away\. If the card is declined, nothing is added\./,
+    );
+    expect(addOns).toMatch(/\*\*During a free trial\*\*, adding one charges nothing until the trial converts\./);
+    // Two additions cost nothing on either cycle, and the payer's email says so (follow-up m1). KNOWN-POSITIVES: places this period
+    // already paid for come back free, and a raise whose invoice nets to nothing (the plan credit for the organisations it covers)
+    // gets the email's no-charge sentence.
+    expect(orgs, "places paid this period no longer come back free").toContain("Math.max(previous, paidMark)");
+    const mail = codeOnly(webSource("lib/email-templates/extra-org-places-changed.ts"), "extra-org-places-changed.ts");
+    expect(mail, "the email no longer says a netted raise charged nothing").toContain(
+      'a.timing === "now" && typeof a.invoiceTotalMinor === "number" && a.invoiceTotalMinor <= 0',
+    );
+    // …and so does a MONTHLY one: the same raise leaves its charge and the credit as pending items on the next invoice, and the email
+    // reads their net (`staffWrite`'s `pendingNetSince`), so "the two cancel out" holds on either cycle.
+    expect(mail, "the email no longer says a netted monthly raise adds nothing to the next invoice").toContain(
+      'a.timing === "next_invoice" && typeof a.pendingNetMinor === "number" && a.pendingNetMinor <= 0',
+    );
+    expect(webSource("server/usecases/extra-orgs.ts"), "the staff path stopped reading the pending net the email states").toContain(
+      "pendingNetSince(",
+    );
+    const emails = JSON.parse(readFileSync("src/dictionaries/en/emails.json", "utf8")) as Record<string, string>;
+    expect(emails["extraOrgPlacesChanged.timing.nextInvoiceNoCharge"], "the monthly no-charge sentence says the places add nothing").toMatch(
+      /credit on your plan[^.]*so they add nothing to it\./,
+    );
+    expect(addOns).toMatch(
+      /\*\*Two additions cost nothing\*\*, on either cycle\. A place put back in a billing period that already paid for it comes back free\. A new place that covers an organisation already on the bill is charged together with a credit on your plan for that organisation, and the two cancel out\./,
+    );
+    // No screen sells a place, so the Community notice the article quotes does not say "buy" (follow-up m2).
+    const ui = JSON.parse(readFileSync("src/dictionaries/en/ui.json", "utf8")) as Record<string, string>;
+    expect(ui["addOns.communityNotice"]).not.toMatch(/\bbuy\b/i);
+    expect(addOns).toContain(`the page says **${ui["addOns.communityNotice"]}**`);
+    expect(addOns).toMatch(/Extra organisation places are added by our team\. There is no way to buy one on screen\./);
+    expect(addOns, "the contact link is the product's own").toContain(`(${contactHref("more-orgs")})`);
+    // The removed self-serve steps cannot come back.
+    expect(addOns).not.toMatch(/use \*\*\+\*\* and \*\*−\*\*|new monthly total|choose \*\*Save\*\*/i);
   });
 });
 
@@ -3379,8 +3552,9 @@ describe("the add-ons gate catches what the vocabulary cannot", () => {
     expect(deleted, "the section anchor moved").not.toBe(addOns);
     expect(inventoryFaults("x", deleted, APPROVED_ADD_ONS_INVENTORY)).not.toEqual([]);
 
-    // The article has no table any more; two list items are swapped instead.
-    const rows = /(- \*\*The payer\*\*[^\n]*)\n(- \*\*Another owner\*\*[^\n]*)\n/.exec(addOns);
+    // The article has no table any more; two list items are swapped instead. The
+    // section lists what the page shows per plan (every viewer sees the same page), so two plan items are swapped.
+    const rows = /(- \*\*On Community\*\*[^\n]*)\n(- \*\*On Pro without a card subscription\*\*[^\n]*)\n/.exec(addOns);
     expect(rows, "the list items moved").not.toBeNull();
     const swapped = addOns.replace(rows![0], `${rows![2]}\n${rows![1]}\n`);
     expect(swapped, "the swap was a no-op").not.toBe(addOns);

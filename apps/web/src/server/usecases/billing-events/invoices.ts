@@ -5,6 +5,10 @@ import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import { invalidateGroupEntitlements } from "@/lib/entitlements";
 import { syncGroupQuantity } from "@/server/usecases/billing-groups";
+import { getStripe } from "@/lib/stripe";
+import { isOrgAddonItem } from "@/lib/org-addons";
+import { isPlanLine, isProrationLine, type InvoiceLine } from "@/lib/subscription-items";
+import { recordPlacesPaid } from "@/server/usecases/extra-orgs";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
 import { reportSale } from "@/lib/revshare";
@@ -130,17 +134,30 @@ export async function handleInvoicePaymentActionRequired(invoice: Stripe.Invoice
 }
 
 /**
- * Seats this invoice was actually cut for.
+ * Seats this invoice was actually cut for, read off the PLAN line.
  *
  * The subscription item can have moved on by the time we handle the event —
  * `sweepStuckEvents` replays ten minutes late by design, and a detach in between
  * lowers it — so the invoice line is the only truthful record of what the period
- * was billed at. Undefined when the line carries no quantity, which the caller
- * treats as "fall back to what the item held before we touched it".
+ * was billed at.
+ *
+ * The plan line, never `lines.data[0]`: a group with an
+ * extra-organisation rider carries two subscription lines in no promised order,
+ * and line 0 recorded the rider's quantity as the plan's paid seats whenever it
+ * came first. `isPlanLine` is `planItem`'s identity applied to a line.
+ *
+ * null when no single line is the plan's (none, or two that both could be), or
+ * when it carries no positive quantity. The caller then keeps the item's own
+ * quantity and says so, rather than record a guess or a 0.
+ *
+ * @internal — exported for tests; the only production caller is trueUpQuantityPaid.
  */
-function invoicedSeats(invoice: Stripe.Invoice): number | undefined {
-  const q = invoice.lines?.data?.[0]?.quantity;
-  return typeof q === "number" ? q : undefined;
+export function invoicedSeats(invoice: Stripe.Invoice): number | null {
+  const lines = (invoice.lines?.data ?? []) as InvoiceLine[];
+  const plan = lines.filter(isPlanLine);
+  if (plan.length !== 1) return null;
+  const q = plan[0].quantity;
+  return typeof q === "number" && Number.isInteger(q) && q > 0 ? q : null;
 }
 
 /**
@@ -177,9 +194,65 @@ async function trueUpQuantityPaid(invoice: Stripe.Invoice, subId: string): Promi
   // invoice has just been cut from the item, so last period's paid-for slots are
   // spent. Best-effort — a webhook must still ACK — and a failure now leaves the
   // two disagreeing, which is what keeps the sweep able to see it.
+  const invoiced = invoicedSeats(invoice);
+  // No single plan line: syncGroupQuantity falls back to what the item held
+  // before it touched it. Logged, because the paid mark then rests on the item
+  // rather than on the invoice.
+  if (invoiced === null)
+    log.warn(
+      { subscriptionId: row.id, invoiceId: invoice.id },
+      "billing: renewal invoice has no single plan line — keeping the item's quantity",
+    );
   try {
-    await syncGroupQuantity(row.id, { renewal: true, invoicedQuantity: invoicedSeats(invoice) });
+    await syncGroupQuantity(row.id, { renewal: true, invoicedQuantity: invoiced ?? undefined });
   } catch (err) {
     log.error({ subscriptionId: row.id, err }, "billing: renewal quantity sync failed for group");
+  }
+  if (reason === "subscription_cycle") await recordRenewalPlacesPaid(invoice, row.id, subId);
+}
+
+/**
+ * Renewal: the extra-organisation places' paid mark starts again for the new period.
+ *
+ * `subscriptions.extra_org_places_paid` is how many rider places a period has been charged for, stamped with that period
+ * (`extra_org_places_paid_period_start`); a staff raise up to it is free, and a mark from another period counts as 0
+ * (`placesPaidThisPeriod`). The cycle invoice billed the new period for the rider places it was cut with, and its LINES are the record
+ * of that, not the subscription: a lowering made between the invoice's cut and this webhook must not shrink what the period paid for,
+ * and a raise made in that window (already recorded against the new period) must not be lowered by it (`recordPlacesPaid` keeps the
+ * greater within one period, and never writes an older period over a newer one).
+ *
+ * A rider line is a non-proration subscription-item line whose price reads as the rider (its lookup key), or, when a line cannot say
+ * (a drift replacement leaves the price keyless; a payload with no price), whose item is a rider on the subscription now: the
+ * subscription is read only then, and only to name the items. No rider line records 0 places for the period.
+ *
+ * Best-effort, like the true-up above: a webhook must still ACK. A failure leaves the mark on the old period, which counts as 0, so a
+ * raise in the new period is charged rather than given free; logged.
+ */
+async function recordRenewalPlacesPaid(invoice: Stripe.Invoice, groupId: string, stripeSubId: string): Promise<void> {
+  try {
+    const lines = ((invoice.lines?.data ?? []) as InvoiceLine[]).filter(
+      (l) => l.parent?.type === "subscription_item_details" && !isProrationLine(l),
+    );
+    let riderItems = new Set<string>();
+    if (lines.some((l) => !l.price?.lookup_key)) {
+      const live = await getStripe().subscriptions.retrieve(stripeSubId);
+      riderItems = new Set(live.items.data.filter((it) => isOrgAddonItem(it)).map((it) => it.id));
+    }
+    const riders = lines.filter(
+      (l) =>
+        isOrgAddonItem({ price: l.price ?? undefined, metadata: {} } as Stripe.SubscriptionItem) ||
+        riderItems.has(l.parent?.subscription_item_details?.subscription_item ?? ""),
+    );
+    const periodStart = (riders[0] ?? lines.find((l) => isPlanLine(l)))?.period?.start ?? null;
+    // Stripe sends every subscription-item line with its period; without one there is no period to record against, and the old mark
+    // (another period's) counts as 0, so nothing is given free.
+    if (periodStart === null) {
+      log.error({ subscriptionId: groupId, invoiceId: invoice.id }, "billing: renewal invoice names no period — extra places paid not recorded");
+      return;
+    }
+    const places = riders.reduce((n, l) => n + (l.quantity ?? 0), 0);
+    await recordPlacesPaid(sql, { subscriptionId: groupId, places, periodStart });
+  } catch (err) {
+    log.error({ subscriptionId: groupId, err }, "billing: renewal could not record the extra organisation places paid for");
   }
 }

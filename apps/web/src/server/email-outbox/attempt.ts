@@ -64,6 +64,8 @@ export type ClaimedRecord = {
   recipient_user_id: string | null;
   /** The previous attempt's recorded error (a claim does not clear it): what `isKeyClean` reads. */
   last_error: string | null;
+  /** The row's own Reply-To (V575), null for the global default. */
+  reply_to: string | null;
   /** True when this claim took over a `sending` row whose lease had lapsed (an earlier attempt's outcome was never recorded). */
   reclaimed: boolean;
 };
@@ -86,6 +88,7 @@ export type ClaimedRow = {
   leaseUntil: Date;
   recipientUserId: string | null;
   lastError: string | null;
+  replyTo: string | null;
   reclaimed: boolean;
 };
 
@@ -106,6 +109,8 @@ export function toClaimedRow(r: ClaimedRecord): ClaimedRow {
     leaseUntil: r.lease_until,
     recipientUserId: r.recipient_user_id,
     lastError: r.last_error,
+    // `?? null`: a record built by hand (a test's, or a claim statement that predates the column) carries no reply_to at all.
+    replyTo: r.reply_to ?? null,
     reclaimed: r.reclaimed,
   };
 }
@@ -263,6 +268,8 @@ export async function attemptClaimed(row: ClaimedRow, opts: { now?: Date } = {})
         transactional: row.transactional,
         idempotencyKey: idempotencyKey(row.id),
         tags: { [OUTBOX_TAG_NAME]: row.id },
+        // Only when the row has one: an absent key keeps the request the transport always built (the global default applies).
+        ...(row.replyTo !== null ? { replyTo: row.replyTo } : {}),
       },
       gate.apiKey,
     );
@@ -396,7 +403,7 @@ export async function claimQueuedRow(id: string, now: Date): Promise<ClaimedReco
            status_at = now()
      where id = ${id} and status = 'queued' and attempts = 0 and expires_at > ${now}
     returning id, kind, ref_type, ref_id, org_id, meta, recipient, subject, body_sealed, transactional,
-              attempts, expires_at, lease_until, recipient_user_id, last_error, false as reclaimed`;
+              attempts, expires_at, lease_until, recipient_user_id, last_error, reply_to, false as reclaimed`;
   return rec;
 }
 

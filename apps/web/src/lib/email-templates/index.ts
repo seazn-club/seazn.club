@@ -50,6 +50,13 @@ export {
   type QuickMatchEmailArgs,
   type QuickMatchReminderArgs,
 } from "./quick-match";
+export {
+  contactRequestTemplate,
+  contactRequestAckTemplate,
+  type ContactRequestEmailArgs,
+  type ContactRequestAckArgs,
+  type ContactSenderAccount,
+} from "./contact-request";
 export { claimInviteTemplate, type ClaimInviteArgs } from "./claim-invite";
 export { sponsorInvoiceTemplate, type SponsorInvoiceArgs } from "./sponsor-invoice";
 export { sponsorReceiptTemplate, type SponsorReceiptArgs } from "./sponsor-receipt";
@@ -109,3 +116,8 @@ export {
   externalPlayInviteTemplate,
   type ExternalPlayInviteArgs,
 } from "./external-play-invite";
+export {
+  extraOrgPlacesChangedTemplate,
+  type ExtraOrgPlacesChangedArgs,
+  type ExtraOrgPlacesTiming,
+} from "./extra-org-places-changed";

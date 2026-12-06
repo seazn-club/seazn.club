@@ -1,8 +1,13 @@
 import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { handler } from "@/lib/http";
-import { groupOrgLimit } from "@/lib/billing-group";
-import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/subscription-status";
+import {
+  capacityBasis,
+  groupOrgLimit,
+  nextAttachOnPaidPlace,
+  rideOutAvailable,
+} from "@/lib/billing-group";
+import { LIVE_SUBSCRIPTION_STATUSES, groupAcceptsOrgs } from "@/lib/subscription-status";
 
 /**
  * GET /api/billing/groups — the billing groups you PAY for, with the
@@ -24,6 +29,25 @@ import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/subscription-status";
  * what makes re-adding an organisation cost nothing. The UI needs the two
  * numbers separately to say so — a single "5 of 5" would make a free re-add look
  * like a purchase.
+ *
+ * `accepts_orgs` is `groupAcceptsOrgs` — the SAME predicate attachOrgToGroup
+ * refuses with. The create-org form filters on it rather
+ * than re-deriving the rule. A closed row (a ride-out, a staff comp) reports its
+ * own org count as `max_orgs`, so it reads "1/1" rather than the plan's cap: it
+ * holds what it holds and takes nothing more.
+ *
+ * `ride_out_available` is `rideOutAvailable` — the SAME rule detachOrgFromGroup
+ * applies before it hands a leaving organisation its plan to the period end. It
+ * is false on a bill that is not paying (past_due, incomplete) and while
+ * organisations stand on PAID extra-organisation places; a ride_out there lands on Community now. The remove dialog reads it to
+ * decide whether to offer the choice, rather than re-deriving the rule.
+ *
+ * `next_attach_on_paid_place` is `nextAttachOnPaidPlace` on a bill that takes
+ * organisations: the next one to join would stand on a PAID extra-organisation
+ * place that is bought and unused, so the attach leaves the plan item where it
+ * is and charges nothing. The attach dialog reads it to
+ * say "no extra charge" — the same thing the remove dialog promised when it
+ * freed the place — rather than re-deriving the rule.
  */
 export async function GET() {
   return handler(async () => {
@@ -41,6 +65,8 @@ export async function GET() {
         cancel_at_period_end: boolean;
         trial_end: string | null;
         has_live_subscription: boolean;
+        /** Read ONLY to compute `accepts_orgs`; stripped before the response. */
+        stripe_subscription_id: string | null;
         orgs: {
           id: string;
           name: string;
@@ -53,6 +79,7 @@ export async function GET() {
     >`
       select s.id, s.plan_key, s.status, s.quantity_paid,
              s.current_period_end, s.cancel_at_period_end, s.trial_end,
+             s.stripe_subscription_id,
              -- Liveness, not mere presence: a cancelled subscription keeps its
              -- id for ever. This is what tells the UI whether a transfer is the
              -- two-phase card handover or a one-step move, and the confirm copy
@@ -100,11 +127,22 @@ export async function GET() {
     // and not from a column, so a join here would answer with a stale or
     // override-blind number. null means unlimited, or an empty group with no
     // member org to resolve a plan through.
+    //
+    // A group closed to attach skips the resolver: its cap is the orgs it
+    // already holds (an empty closed row reads 0), never the plan's.
     return Promise.all(
-      rows.map(async (g) => ({
-        ...g,
-        max_orgs: await groupOrgLimit(g.id),
-      })),
+      rows.map(async ({ stripe_subscription_id, ...g }) => {
+        const accepts_orgs = groupAcceptsOrgs({ ...g, stripe_subscription_id });
+        // `orgs` holds the live organisations only, the count detach uses.
+        const basis = await capacityBasis(g.id, g.plan_key, "orgs.max_owned");
+        return {
+          ...g,
+          accepts_orgs,
+          max_orgs: accepts_orgs ? await groupOrgLimit(g.id) : g.orgs.length,
+          ride_out_available: rideOutAvailable(g.status, g.orgs.length, basis),
+          next_attach_on_paid_place: accepts_orgs && nextAttachOnPaidPlace(g.orgs.length, basis),
+        };
+      }),
     );
   });
 }

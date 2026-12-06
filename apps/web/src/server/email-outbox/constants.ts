@@ -3,10 +3,11 @@
 // can all read them without a cycle.
 //
 // The same two lists are typed again as CHECK constraints: the statuses in db/migration/deltas/V470__email_outbox.sql, the kinds
-// (as last redefined) in `V524__email_outbox_billing_lifecycle.sql`: V520's sixty-two (polish wave P5's V514 list — V511's
+// (as last redefined) in `V575__contact_requests_and_extra_org_places.sql`, which restates V524's list: V524's sixty-nine (V520's sixty-two — polish wave P5's V514 list, V511's
 // registration lifecycle list, the sponsor deals delta's V503 list plus five, plus two more; that is 59 — then the quick match's two,
-// then walk-fix F16's one) and the seven billing lifecycle kinds: sixty-nine. They are two copies of one fact, so outbox-schema.test.ts reads the
-// constraint definitions back from the catalogue and requires them to name exactly these members.
+// then walk-fix F16's one — and the seven billing lifecycle kinds), less wave 5's `staff_extra_org_allowance` (retired from the code: its one producer was the customer's self-serve purchase of extra organisation places, which was removed):
+// sixty-eight; then the contact page's three and the staff-set places' two: seventy-three. They are two copies of one fact, so
+// outbox-schema.test.ts reads the constraint definitions back from the catalogue and requires them to name exactly these members.
 
 export const OUTBOX_KINDS = [
   "magic_link",
@@ -63,7 +64,6 @@ export const OUTBOX_KINDS = [
   "staff_stream_pack_price_drift",
   "staff_ai_run_cost",
   "staff_earn_grant_volume",
-  "staff_extra_org_allowance",
   // Born on the outbox after phase 3 (sponsor deals Task 23, plan 2026-11-07-sponsor-deals, D13): the owner's "a sponsor has paid".
   "sponsor_deal_paid",
   // Polish wave P2 (registrant lifecycle mails, W1-W13): literal addresses, not transactional (like every registration_* mail).
@@ -92,6 +92,17 @@ export const OUTBOX_KINDS = [
   // The payer's bank wants a renewal confirmed (3-D Secure; invoice.payment_action_required). Stripe's own confirm-your-payment email is
   // off (owner, 2026-11-16), so this is the only notice. Same facts as its six siblings. V524.
   "renewal_action_required",
+  // The contact page (owner 2026-11-22), born on the outbox. V575. The message to the contact inbox
+  // (support@seazn.club, a literal address, always English, Reply-To the sender) and the acknowledgement to the sender's typed address;
+  // then the staff alert for a request that was saved but whose two mails could not be queued.
+  "contact_request",
+  "contact_request_ack",
+  "staff_contact_request_unqueued",
+  // Born on the outbox (V575). The payer's notice that staff changed the bill's
+  // extra-organisation places (what changed, the price per place, when it is charged); then the staff alert for a raise Stripe applied,
+  // or may have applied, for a change that did not commit and could not be put back.
+  "extra_org_places_changed",
+  "staff_billing_raise_unrecorded",
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
@@ -163,7 +174,6 @@ export const OUTBOX_KIND_FACTS: Readonly<Record<OutboxKind, { to: "account" | "l
   staff_stream_pack_price_drift: { to: "staff", transactional: true },
   staff_ai_run_cost: { to: "staff", transactional: true },
   staff_earn_grant_volume: { to: "staff", transactional: true },
-  staff_extra_org_allowance: { to: "staff", transactional: true },
   // To the org's owner (`orgOwnerRecipient`) as an account, in the owner's language; a sponsor and money mail, so not transactional.
   sponsor_deal_paid: { to: "account", transactional: false },
   // Polish wave P2 (registrant lifecycle mails, W1-W13): literal addresses, not transactional (like every registration_* mail).
@@ -187,6 +197,15 @@ export const OUTBOX_KIND_FACTS: Readonly<Record<OutboxKind, { to: "account" | "l
   renewal_paid: { to: "account", transactional: true },
   subscription_changed: { to: "account", transactional: true },
   renewal_action_required: { to: "account", transactional: true },
+  // The contact page (Task 6b): the inbox is never on the suppression list's say-so (T); the sender's acknowledgement honours an
+  // address that bounced or complained, like the quick match mails (N); the staff alert is every staff alert's S, T.
+  contact_request: { to: "literal", transactional: true },
+  contact_request_ack: { to: "literal", transactional: false },
+  staff_contact_request_unqueued: { to: "staff", transactional: true },
+  // The payer's notice is about the payer's own money, so it has the billing lifecycle mails' facts (A, T); the staff alert is
+  // every staff alert's S, T.
+  extra_org_places_changed: { to: "account", transactional: true },
+  staff_billing_raise_unrecorded: { to: "staff", transactional: true },
 };
 
 /** Mail ABOUT an account that is addressed to a literal address (phase-3 D5, wave 3): its verification and its email change. These kinds

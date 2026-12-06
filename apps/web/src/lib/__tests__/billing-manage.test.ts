@@ -25,6 +25,9 @@ const change = {
   subscriptionId: "sub_1",
   itemId: "si_1",
   priceId: "price_annual",
+  // A 3-organisation bill: the swap must RESTATE it, because a price change
+  // otherwise resets the item to Stripe's default quantity of 1.
+  planQuantity: 3,
   trialing: false,
   prorationDate: 1_770_000_000,
 };
@@ -45,7 +48,7 @@ describe("buildIntervalPreviewParams / buildIntervalChangeParams", () => {
     expect(p.customer).toBe("cus_1");
     expect(p.subscription).toBe("sub_1");
     expect(p.subscription_details).toEqual({
-      items: [{ id: "si_1", price: "price_annual" }],
+      items: [{ id: "si_1", price: "price_annual", quantity: 3 }],
       proration_behavior: "always_invoice",
       proration_date: change.prorationDate,
     });
@@ -53,7 +56,7 @@ describe("buildIntervalPreviewParams / buildIntervalChangeParams", () => {
 
   it("applies with the SAME pinned proration_date and expands the SCA secret", () => {
     const p = buildIntervalChangeParams(change);
-    expect(p.items).toEqual([{ id: "si_1", price: "price_annual" }]);
+    expect(p.items).toEqual([{ id: "si_1", price: "price_annual", quantity: 3 }]);
     expect(p.proration_behavior).toBe("always_invoice");
     expect(p.proration_date).toBe(change.prorationDate);
     expect(p.payment_behavior).toBe("allow_incomplete");
@@ -94,13 +97,39 @@ describe("buildIntervalPreviewParams / buildIntervalChangeParams", () => {
     expect(update).not.toHaveProperty("proration_date");
     expect(update).not.toHaveProperty("payment_behavior");
   });
+
+  // The extra-organisation rider moves with the plan,
+  // in the same call, onto the new cadence's price — quantity restated, since
+  // a price change otherwise resets an item to 1.
+  it("appends every rider item, with its quantity, after the plan item — in BOTH builders", () => {
+    const withRiders = {
+      ...change,
+      riderItems: [{ id: "si_rider", priceId: "price_rider_annual", quantity: 3 }],
+    };
+    const items = [
+      { id: "si_1", price: "price_annual", quantity: 3 },
+      { id: "si_rider", price: "price_rider_annual", quantity: 3 },
+    ];
+    expect(buildIntervalPreviewParams(withRiders).subscription_details?.items).toEqual(items);
+    expect(buildIntervalChangeParams(withRiders).items).toEqual(items);
+    // A rider at 0 places is still restated as 0, never dropped to Stripe's 1.
+    const zero = { ...change, riderItems: [{ id: "si_rider", priceId: "p", quantity: 0 }] };
+    expect(buildIntervalChangeParams(zero).items).toEqual([
+      { id: "si_1", price: "price_annual", quantity: 3 },
+      { id: "si_rider", price: "p", quantity: 0 },
+    ]);
+    // …and an empty rider list is the plan item alone.
+    expect(buildIntervalChangeParams({ ...change, riderItems: [] }).items).toEqual([
+      { id: "si_1", price: "price_annual", quantity: 3 },
+    ]);
+  });
 });
 
 describe("summarizeIntervalPreview", () => {
   const lines = {
     data: [
-      { amount: 15_000, period: { end: 1_800_000_000 } },
-      { amount: -6_482, period: { end: 1_790_000_000 } },
+      { amount: 15_000, period: { end: 1_800_000_000 }, pricing: { price_details: { price: "price_annual" } } },
+      { amount: -6_482, period: { end: 1_790_000_000 }, pricing: { price_details: { price: "price_monthly" } } },
     ],
   };
 
@@ -112,7 +141,7 @@ describe("summarizeIntervalPreview", () => {
       subtotal: 8_518,
       currency: "gbp",
       lines,
-    });
+    }, ["price_annual"]);
     expect(s).toEqual({
       dueTodayMinor: 10_222,
       creditMinor: 0,
@@ -126,7 +155,7 @@ describe("summarizeIntervalPreview", () => {
   });
 
   it("reports no tax line when the customer is not taxed (total == subtotal)", () => {
-    const s = summarizeIntervalPreview({ total: 8_518, subtotal: 8_518, currency: "gbp", lines });
+    const s = summarizeIntervalPreview({ total: 8_518, subtotal: 8_518, currency: "gbp", lines }, ["price_annual"]);
     expect(s.taxMinor).toBe(0);
     expect(s.dueTodayMinor).toBe(8_518);
   });
@@ -138,15 +167,66 @@ describe("summarizeIntervalPreview", () => {
       subtotal: -4_500,
       currency: "usd",
       lines: { data: [{ amount: 2_000, period: null }, { amount: -6_500, period: null }] },
-    });
+    }, ["price_annual"]);
     expect(s.dueTodayMinor).toBe(0);
     expect(s.creditMinor).toBe(4_500);
     expect(s.newPeriodMinor).toBe(2_000);
     expect(s.unusedCreditMinor).toBe(6_500);
   });
 
+  it("yearly -> monthly: the new period ends at the MONTHLY end, not at the credited yearly time (D9-2)", () => {
+    // The sandbox's own switch of a 2-org Pro bill with one rider, yearly -> monthly (2026-11-23): the credit lines for unused
+    // yearly time end a year out, the new monthly lines a month out. The confirm dialog's "renews on" is the monthly end.
+    const monthEnd = 1_798_064_373; // 2026-12-23T22:19:33Z
+    const yearEnd = 1_827_008_373; // 2027-11-23T22:19:33Z
+    const at = (price: string) => ({ price_details: { price } });
+    const s = summarizeIntervalPreview(
+      {
+        total: -22_800,
+        subtotal: -22_800,
+        currency: "usd",
+        lines: {
+          data: [
+            { amount: -19_298, period: { end: yearEnd }, pricing: at("price_pro_annual") },
+            { amount: -6_399, period: { end: yearEnd }, pricing: at("price_rider_annual") },
+            { amount: 2_198, period: { end: monthEnd }, pricing: at("price_pro_monthly") },
+            { amount: 699, period: { end: monthEnd }, pricing: at("price_rider_monthly") },
+          ],
+        },
+      },
+      ["price_pro_monthly", "price_rider_monthly"],
+    );
+    expect(s.newPeriodEnd).toBe(new Date(monthEnd * 1000).toISOString());
+    expect(s.newPeriodMinor).toBe(2_897);
+    expect(s.unusedCreditMinor).toBe(25_697);
+  });
+
+  it("monthly -> yearly: neither a still-pending charge on the OLD price nor a credit sets the new period's end (D9-2)", () => {
+    // The other direction: the new (yearly) price's own line sets the end. An old-price line that is not a credit (a monthly
+    // rider's pending proration, swept onto the switch invoice) and a credit, each ending LATER, do not.
+    const yearEnd = 1_827_008_373;
+    const at = (price: string) => ({ price_details: { price } });
+    const s = summarizeIntervalPreview(
+      {
+        total: 23_499,
+        subtotal: 23_499,
+        currency: "usd",
+        lines: {
+          data: [
+            { amount: 19_298, period: { end: yearEnd }, pricing: at("price_pro_annual") },
+            { amount: 699, period: { end: yearEnd + 86_400 }, pricing: at("price_rider_monthly") },
+            // A credit is never the new period, even on a price the switch moves onto.
+            { amount: -100, period: { end: yearEnd + 2 * 86_400 }, pricing: at("price_pro_annual") },
+          ],
+        },
+      },
+      ["price_pro_annual"],
+    );
+    expect(s.newPeriodEnd).toBe(new Date(yearEnd * 1000).toISOString());
+  });
+
   it("tolerates missing line periods and amounts", () => {
-    const s = summarizeIntervalPreview({ total: 0, subtotal: 0, currency: "eur", lines: { data: [] } });
+    const s = summarizeIntervalPreview({ total: 0, subtotal: 0, currency: "eur", lines: { data: [] } }, ["price_annual"]);
     expect(s.newPeriodEnd).toBeNull();
     expect(s.newPeriodMinor).toBe(0);
     expect(s.unusedCreditMinor).toBe(0);

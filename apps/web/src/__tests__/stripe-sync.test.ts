@@ -9,6 +9,7 @@ import {
   priceHasDrifted,
   tieredCurrencyOptionsParam,
   ensurePrice,
+  syncOrgAddons,
   REQUIRED_CURRENCIES,
   type PriceSpec,
   type Seed,
@@ -417,6 +418,56 @@ describe("ensurePrice — flat → tiered", () => {
     expect(out.priceId).toBe("price_old");
     expect(create).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+// A yearly bill's extra-organisation rider is a YEARLY
+// price, priced at the annual tier-2. The run main() makes for `org_addons` is
+// driven here against an empty account, so what it would mint is observable.
+describe("syncOrgAddons — the seeded run on an empty account", () => {
+  function emptyAccount() {
+    const created: Stripe.PriceCreateParams[] = [];
+    const stripe = {
+      prices: {
+        list: vi.fn(async () => ({ data: [] })),
+        create: vi.fn(async (p: Stripe.PriceCreateParams) => {
+          created.push(p);
+          return { id: `price_${p.lookup_key}` };
+        }),
+        update: vi.fn(),
+      },
+      products: {
+        create: vi.fn(async (p: { name: string }) => ({ id: `prod_${p.name}` })),
+        update: vi.fn(),
+      },
+    } as unknown as Stripe;
+    return { stripe, created };
+  }
+
+  it("mints the yearly rider as a YEARLY recurring price at the annual tier-2", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { stripe, created } = emptyAccount();
+    await syncOrgAddons(stripe, seed);
+
+    // One price per seed entry — the loop skips nothing.
+    expect(created).toHaveLength(seed.org_addons!.length);
+    const yearly = created.find((p) => p.lookup_key === "seazn_extra_org_pro_annual");
+    expect(yearly, "the run minted no seazn_extra_org_pro_annual price").toBeDefined();
+    expect(yearly!.recurring).toEqual({ interval: "year" });
+    // The amount is the PLAN's annual tier-2, read from the plan ladder rather
+    // than the rider entry, so a rider that drifted off the tier reds here too.
+    const annualTier2 = seed.plans
+      .find((p) => p.key === "pro")!
+      .prices.annual.tiers!.find((t) => t.up_to === "inf")!;
+    expect(yearly!.unit_amount).toBe(annualTier2.unit_amount);
+    expect(yearly!.currency_options).toEqual(
+      Object.fromEntries(
+        Object.entries(annualTier2.currency_options!).map(([c, unit_amount]) => [c, { unit_amount }]),
+      ),
+    );
+    // …and the monthly rider is still minted, monthly.
+    const monthly = created.find((p) => p.lookup_key === "seazn_extra_org_pro_monthly");
+    expect(monthly?.recurring).toEqual({ interval: "month" });
   });
 });
 
