@@ -39,12 +39,12 @@ export async function contactSuite(admin: Session): Promise<void> {
        order by kind`;
   const mailPair = (rows: OutboxRow[], sender: string) =>
     rows.length === 2 &&
-    rows[0]!.kind === "contact_request" &&
-    rows[0]!.recipient === "support@seazn.club" &&
-    rows[0]!.reply_to === sender &&
-    rows[1]!.kind === "contact_request_ack" &&
-    rows[1]!.recipient === sender &&
-    rows[1]!.reply_to === null;
+    rows[0].kind === "contact_request" &&
+    rows[0].recipient === "support@seazn.club" &&
+    rows[0].reply_to === sender &&
+    rows[1].kind === "contact_request_ack" &&
+    rows[1].recipient === sender &&
+    rows[1].reply_to === null;
 
   try {
     const chosen = await fetch(`${BASE}/contact?topic=billing`);
@@ -72,7 +72,7 @@ export async function contactSuite(admin: Session): Promise<void> {
     ids.push(...out.map((r) => r.id));
     check(
       "contact: a signed-out POST stores one row, topic billing, naming no account or organisation",
-      out.length === 1 && out[0]!.topic === "billing" && out[0]!.user_id === null && out[0]!.org_id === null,
+      out.length === 1 && out[0].topic === "billing" && out[0].user_id === null && out[0].org_id === null,
     );
     if (out[0]) {
       check(
