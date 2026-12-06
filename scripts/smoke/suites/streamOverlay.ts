@@ -262,10 +262,10 @@ export async function streamOverlaySuite(): Promise<void> {
 
   // Per-sport overlay T9 Step 3: a page of each sport that has left the legacy bug, over HTTP — 200, `data-design="default"` on the root, and
   // the design root the sport's DECLARED row draws (cricket its own; football and ice hockey the clock-and-goal design since G4b; tennis,
-  // badminton, table tennis and volleyball the set design since groups 1-2 G5b). Groups 1-2 G8 (plan Step 3): one sport still on the legacy bug
-  // (carrom; TEMPORARY, R65 - group 3's last switch deletes the bug and re-points this row) proves the loop's negative half is not vacuous:
-  // its root is the legacy template's and none of the new designs'. Eight sports whose DECLARED rows (constants) must all differ today, or the
-  // loop would pass on one design drawn twice; the four set sports share one root markup, so the row, not the markup, is what tells them apart.
+  // badminton, table tennis and volleyball the set design since groups 1-2 G5b; carrom the "other" design since group 3 H6). Eight sports whose
+  // DECLARED rows (constants) must all differ today, or the loop would pass on one design drawn twice; the four set sports share one root markup,
+  // so the row, not the markup, is what tells them apart. The negative half stays non-vacuous without a legacy witness: every design's root is
+  // absent from every other design's page. (Group 3's H6 switched the last witness, carrom, off the legacy bug.)
   const drawn = new Set<string>();
   for (const sport of [
     { key: "cricket", variant: "t20" },
@@ -299,7 +299,7 @@ export async function streamOverlaySuite(): Promise<void> {
     );
   }
   check(
-    `overlay smoke: cricket, football, ice hockey, carrom (legacy, temporary R65), volleyball, tennis, badminton and table tennis resolve to eight different design rows today (${[...drawn].join(", ")})`,
+    `overlay smoke: cricket, football, ice hockey, carrom, volleyball, tennis, badminton and table tennis resolve to eight different design rows today (${[...drawn].join(", ")})`,
     drawn.size === 8,
   );
 }

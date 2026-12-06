@@ -2,7 +2,7 @@
 // generic slab names a side the way every design does (AGENTS.md failure class 1: the inert seam). `momentsFor` and `stageIncoming` are
 // proven on their own (`overlay-moments-group3.test.ts`); the join - `overlay-core.tsx` reading `model.sides` and passing it down - is only
 // visible through the REAL core, so this drives `OverlayStage` over a wire a real carrom ledger produced (`wireOf`) and reads the slab the
-// legacy bug DRAWS (carrom and generic stay on it until their designs switch, H6-H7).
+// carrom design DRAWS (the "other" design since H6: the side's name is the slab's `overlay-moment-side` text; the legacy bug drew it as `overlay-moment-line`).
 //
 // The expected line is `sideName` (the shared helper) over the side the page was handed, and it is checked to DIFFER from the side's short
 // code - the line an un-wired core would draw - so the row cannot pass by the two being the same string.
@@ -56,7 +56,7 @@ async function boardLine(sides: OverlayStageProps["sides"]): Promise<{ line: str
   await vi.advanceTimersByTimeAsync(1_000);
   const markup = designMarkupOf(island.tree());
   island.unmount();
-  return { line: /data-testid="overlay-moment-line"[^>]*>([^<]*)</.exec(markup)?.[1], markup };
+  return { line: /data-testid="overlay-moment-side"[^>]*>([^<]*)</.exec(markup)?.[1], markup };
 }
 
 describe("the core names a slab's side through the side's own kind and masking (C7 / R44)", () => {

@@ -23,7 +23,7 @@ import { momentIdOf } from "../moment-queue";
 import { walkToDecision } from "@/server/overlay/gallery-snapshots";
 import { HOME, AWAY, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
-import { designFor } from "../designs";
+import { LEGACY_BUG_DESIGN, designFor } from "../designs";
 import { designMarkupOf, expandDesigns, frameOf } from "./_design-tree";
 import { manualChannel, type ManualChannel } from "./_live-harness";
 import { fellBackSnapshot } from "./_reads";
@@ -141,8 +141,8 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
     expect(await airedIds(island, 12_000)).toEqual([]);
   });
 
-  it("a sport still on the legacy bug raises no card (its design declares no break card), whatever the wire carries", async () => {
-    // Hockey's wire (a real quarter whistle) mounted under carrom's design: the design's `breakCards` is the gate, not the wire.
+  it("a sport whose design declares no break card raises no card, whatever the wire carries", async () => {
+    // Hockey's wire (a real quarter whistle) mounted under carrom's design (the other design: H9 declares its cards): the design's `breakCards` is the gate, not the wire.
     const rig = newLedger("hockey", { variant: "fih-shootout" });
     rig.add("core.start", {});
     rig.add("hockey.clock", { running: true, at: { period: "Q1", elapsed: 0 } });
@@ -151,7 +151,7 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
     rig.add("hockey.period.advance", { to: d.nextAdvance });
     const after = wireOf(rig);
     expect(after.recent?.some((e) => e.derived?.breaksOpened !== undefined), "premise: the wire carries the break").toBe(true);
-    expect(designFor("carrom").breakCards, "premise: carrom is on the legacy bug").toEqual([]);
+    expect(designFor("carrom").breakCards, "premise: carrom's design declares no break card yet (H9)").toEqual([]);
     const island = await mountThenRead("carrom", before, after);
     expect(await airedIds(island, 12_000)).toEqual([]);
     // The positive pair: the SAME wire under hockey's own design airs the card.
@@ -341,10 +341,11 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed �
       for (const ev of walkToDecision("hockey", probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
       if ((rig.fold().outcome as { kind?: string } | null)?.kind !== "win") continue;
       const seq = rig.events.at(-1)!.seq;
-      // Hockey's decided wire under carrom's design (still the legacy bug): the design's `outcomeMoments` is the gate.
-      const island = await mountThenRead("carrom", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
+      // Hockey's decided wire under boardgame's design (the last sport on the legacy bug; carrom left it at group 3's H6): the design's `outcomeMoments` is the gate.
+      expect(designFor("boardgame"), "premise: boardgame is still on the legacy bug").toBe(LEGACY_BUG_DESIGN);
+      const island = await mountThenRead("boardgame", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
       // The id carries the winner (`<seq>:matchWon:<winner>`), so assert on the KIND's id prefix: no MATCH WON at all.
-      expect((await airedIds(island, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)), `hockey wire under carrom, seed ${seed}`).toEqual([]);
+      expect((await airedIds(island, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)), `hockey wire under boardgame, seed ${seed}`).toEqual([]);
       // The positive pair: the SAME wire under hockey's own design airs MATCH WON.
       const own = await mountThenRead("hockey", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
       expect((await airedIds(own, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)).length, `hockey seed ${seed}: its own design airs it`).toBe(1);

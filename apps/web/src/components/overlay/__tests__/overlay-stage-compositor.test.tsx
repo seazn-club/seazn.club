@@ -112,12 +112,13 @@ const byTestId = (tree: ReactElement[], id: string) => tree.filter((el) => props
  *  (and its own markup is pinned below by rendering it). */
 const scenesOf = (tree: ReactElement[]) => tree.filter((el) => el.type === OverlaySceneBackdrop).map((el) => propsOf(el).scene);
 const backdropIndex = (tree: ReactElement[]) => tree.findIndex((el) => el.type === OverlaySceneBackdrop);
-/** The sport these tests read the LEGACY match card (`OverlayMatchCard`) on: carrom is still on the legacy bug. The clock-and-goal and set sports
- *  (football ... volleyball) drew it as an interim until G6 and draw their own cards now (`designs/shared/scene-card.tsx`, `scenes.test.tsx`). */
+/** The sport these tests read the LEGACY match card (`OverlayMatchCard`) on: carrom draws it as an INTERIM in the "other" design (`designs/other/scenes.tsx`, H6) until
+ *  H11 draws the signed cards. The clock-and-goal and set sports (football ... volleyball) drew it as an interim until G6 and draw their own cards now
+ *  (`designs/shared/scene-card.tsx`, `scenes.test.tsx`). */
 const LEGACY_SPORT = "carrom";
 const cardOf = (tree: ReactElement[]) => tree.find((el) => el.type === OverlayMatchCard);
-/** The design's own root: the legacy bug's `ovl-template` wrapper, or the clock-and-goal design's root (football, hockey, ice hockey). */
-const templateIndex = (tree: ReactElement[]) => tree.findIndex((el) => ["ovl-template", "ovl-design-clock-goal"].includes(propsOf(el)["data-testid"] as string));
+/** The design's own root: the legacy bug's `ovl-template` wrapper, the clock-and-goal design's root (football, hockey, ice hockey) or the other design's (carrom). */
+const templateIndex = (tree: ReactElement[]) => tree.findIndex((el) => ["ovl-template", "ovl-design-clock-goal", "ovl-design-other"].includes(propsOf(el)["data-testid"] as string));
 
 describe("the scene layer", () => {
   it("no host and no override: no scene in any slate state — the OBS page's tree carries no backdrop", () => {

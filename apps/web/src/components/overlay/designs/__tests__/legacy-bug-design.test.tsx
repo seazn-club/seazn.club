@@ -150,7 +150,7 @@ describe("R25 — the match timer sits in the bug header (moved from the corner 
     fixtureId: "f1",
     initial: live(),
     realtime: false,
-    sportKey: "carrom", // a sport still on the legacy bug (badminton left it at G5b's switch) and outside CLOCK_SPORT_KEYS
+    sportKey: "boardgame", // a sport still on the legacy bug (badminton left it at G5b's switch, carrom at H6's) and outside CLOCK_SPORT_KEYS
     sides: [
       { id: "home", name: "Dev Patel" },
       { id: "away", name: "Arjun Mehta" },

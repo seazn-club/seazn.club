@@ -5,10 +5,12 @@
 // Cricket draws its own design (T6b Step 5, Sequencing 8): the first switch off the TEMPORARY legacy bug (R65). Football, hockey and
 // ice hockey draw the clock-and-goal design (groups 1-2 G4b, the second switch; a row is spelled `<sport>: CONSTANT,` because the
 // smoke suite reads it as text). Tennis, badminton, table tennis and volleyball draw the set design (groups 1-2 G5b, the third switch;
-// one root, four constants). Every other sport stays on the bug until its own switch; group 3's deletion task removes the bug.
+// one root, four constants). Carrom draws the "other" design (group 3 H6, the fourth switch; generic follows in H7 and chess in H8 through the same factory). Every other
+// sport stays on the bug until its own switch; group 3's deletion task removes the bug.
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "./clock-goal/clock-goal-design";
 import { CRICKET_DESIGN } from "./cricket/cricket-design";
 import { LEGACY_BUG_DESIGN } from "./legacy-bug/legacy-bug-design";
+import { OTHER_CARROM } from "./other/other-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "./set/set-design";
 import type { SportDesign, SportKey } from "./types";
 
@@ -17,7 +19,7 @@ export { LEGACY_BUG_DESIGN };
 export const DESIGN_BY_SPORT: Readonly<Record<SportKey, SportDesign>> = {
   badminton: SET_BADMINTON,
   boardgame: LEGACY_BUG_DESIGN,
-  carrom: LEGACY_BUG_DESIGN,
+  carrom: OTHER_CARROM,
   cricket: CRICKET_DESIGN,
   football: CLOCK_GOAL_FOOTBALL,
   generic: LEGACY_BUG_DESIGN,

@@ -23,6 +23,7 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../designs/set/set-design";
+import { OTHER_CARROM } from "../designs/other/other-design";
 import type { SportDesign } from "../designs/types";
 import { declaresToss } from "@/lib/overlay-openers";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
@@ -49,8 +50,9 @@ function props(over: Partial<OverlayStageProps>): OverlayStageProps {
     fixtureId: "f1",
     initial: SCHEDULED,
     realtime: false,
-    // A sport still on the legacy bug (carrom): the slate's headline / line / pill words these tests read are the LEGACY card's; the clock-and-goal and
-    // set sports drew it as an interim until G6 and now draw their own (`designs/shared/scene-card.tsx`, `scenes.test.tsx`).
+    // A sport that draws the LEGACY match card (carrom: the "other" design draws `OverlayMatchCard` as an interim until H11): the slate's headline / line / pill
+    // words these tests read are that card's; the clock-and-goal and set sports drew it as an interim until G6 and now draw their own
+    // (`designs/shared/scene-card.tsx`, `scenes.test.tsx`).
     sportKey: "carrom",
     sides: [
       { id: "home", name: "Milton Keynes Rovers" },
@@ -128,10 +130,10 @@ describe("OverlayStage threads its dictionary to the theme (`msg`)", () => {
       "overlay.slate.warmingLineTossPending": "TOSS|{start}",
     };
     // A sport WITH a toss (review d, PR #974): its toss line is the only line here a dictionary writes. The match card read
-    // here is the legacy bug's (`ovl-slate-*`); since T6b's switch cricket draws its own scene card, so the sport is the
-    // first the engine declares a toss for among the legacy bug's — derived, never typed.
-    const TOSS_SPORT = Object.keys(DESIGN_BY_SPORT).find((k) => designFor(k) === LEGACY_BUG_DESIGN && declaresToss(k));
-    expect(TOSS_SPORT, "PREMISE: a legacy-bug sport declares a toss").toBeDefined();
+    // here is the legacy card's (`ovl-slate-*`, drawn by the legacy bug and, as an interim until H11, by the other design); since T6b's switch cricket draws its
+    // own scene card, so the sport is the first the engine declares a toss for among those - derived, never typed.
+    const TOSS_SPORT = Object.keys(DESIGN_BY_SPORT).find((k) => [LEGACY_BUG_DESIGN, OTHER_CARROM].includes(designFor(k)) && declaresToss(k));
+    expect(TOSS_SPORT, "PREMISE: a sport on the legacy match card declares a toss").toBeDefined();
     const html = renderToStaticMarkup(<OverlayStage {...props({ dict: partial, sportKey: TOSS_SPORT! })} />);
     expect(headlineOf(html), "the theme reads props.dict").toBe("ZZTOP Milton Keynes Rovers Northbridge Athletic");
     expect(lineOf(html)).toBe("TOSS|Sat 14:30 BST");
@@ -167,6 +169,8 @@ describe("OverlayStage mounts scorebug + match card when scheduled", () => {
   /** Each design's scorebug and its warming match card, as its own markup names them. */
   const DRAWS = new Map<SportDesign, { scorebug: string; card: string }>([
     [LEGACY_BUG_DESIGN, { scorebug: '<div class="ovl-bug"', card: 'data-testid="ovl-slate-card"' }],
+    // Group 3 H6: the other design's box (`ot-box`); its match card is the legacy `OverlayMatchCard` as an interim until H11 (`designs/other/scenes.tsx`).
+    [OTHER_CARROM, { scorebug: 'data-testid="ot-box"', card: 'data-testid="ovl-slate-card"' }],
     [CRICKET_DESIGN, { scorebug: 'data-testid="cricket-strip"', card: 'data-testid="cricket-scene-card"' }],
     // Groups 1-2 G4b / G6: the clock-and-goal design's bug, and its own match card (the signed scene cards, `gs-scene-card`).
     [CLOCK_GOAL_FOOTBALL, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
@@ -210,9 +214,10 @@ describe("the bug ignores slate copy while LIVE (no match card)", () => {
     const withoutSlate = Object.fromEntries(
       Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.")),
     );
-    // A sport on the legacy bug (the `.ovl-bug` markup this test is about); the clock-and-goal and set sports left it at G4b's and G5b's switches.
-    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate, initial: LIVE, sportKey: "carrom" })} />);
-    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate, initial: LIVE, sportKey: "carrom" })} />);
+    // A sport on the legacy bug (the `.ovl-bug` markup this test is about; boardgame, the last one: carrom left it at H6, the clock-and-goal and set sports at G4b and G5b).
+    expect(designFor("boardgame"), "premise: boardgame is still on the legacy bug").toBe(LEGACY_BUG_DESIGN);
+    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate, initial: LIVE, sportKey: "boardgame" })} />);
+    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate, initial: LIVE, sportKey: "boardgame" })} />);
     expect(a).toBe(b);
     expect(a).toContain('class="ovl-bug"');
     expect(a).not.toContain('data-testid="ovl-slate-card"');

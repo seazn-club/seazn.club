@@ -1,0 +1,560 @@
+/* Per-sport overlay group 3 H6/H7 - the "other" design (carrom, generic; chess in H8): the compact scorebug of mock `g3m06d1` with the HEADER STRIP the other
+   sports dropped - the board and the timer for carrom, LIVE for generic. House theme as the cricket, clock-and-goal and set designs: Barlow Condensed, indigo
+   #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede, orange #fb923c, ink #150b36 (layout reference only; the build uses the theme).
+
+   Canvas px (1920 x 1080). OWNER RULING 2026-12-04 (the compact scorebug): EVERY text in the box is exactly 30 px - the names, the digits, the header strip - and a name
+   reads whole up to 12 characters (`bugLabelsOf`). The box is a 3 px lime rule, the header strip (38: a 30 px line with 4 px above and below), two rows of 31 and a 2 px
+   divider between them, flush left in the BOTTOM-left corner, 36 off the floor, its lockup 38 under it: 3 + 38 + 31 + 2 + 31 = 105 of box and 38 of lockup, the stack's
+   top edge at 1080 - 36 - 143 = 901. The size tokens are in `box-scale.ts` (`shared/compact.ts`), the placements in `geometry.ts`; `other-css.test.ts` reads this sheet and
+   holds every declaration below to them. A digit's line is trimmed (`calc(<row> - 0.1em)`) so the ink sits in the row's middle, and its cell is as wide as the digits
+   need (`--ot-*-w`, `digit-fit.ts`). EVERY TEXT IS 30 px OR MORE (the floor the page holds on a TV across a room) - the one exception is the lockup's own label, 20 px,
+   as in every design. A name that may be fitted (R23: the slabs' and the toss card's) is written `calc(N px * var(--cx-fit, 1))` and N x 0.75 is still 30 or more.
+
+   THE HEADER STRIP'S TRACKING is the mocks' one open choice (HS1-HS8): option B (2 px) is built, as ONE token (`--ot-head-tracking`), so option A (3.95 px) is a one-number swap.
+
+   Animation is transforms and opacity only, and one class (`.ot-frozen`, the LAST rule) stops every one for reduced motion - the same DOM. No `!important`. */
+
+.ot {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f5f0e8;
+  --ot-mark-w: 30px;
+  --ot-kit-col: 6px;
+  --ot-name-max: 300px;
+  --ot-game-w: 38px;
+  --ot-live-w: 55px;
+  --ot-head-max: 900px;
+  --ot-head-h: 38px;
+  --ot-row-h: 31px;
+  --ot-div-h: 2px;
+  --ot-head-tracking: 2px;
+}
+.ot *,
+.ot *::before,
+.ot *::after {
+  box-sizing: border-box;
+}
+
+/* ---- the box: flush left, bottom-left; a 3 px lime rule, the header strip, two rows of 31 ------------------------------------ */
+.ot-stack {
+  position: absolute;
+  left: 0;
+  top: 901px;
+  z-index: 3;
+}
+.ot-box {
+  width: max-content;
+  max-width: 1250px;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-top: 3px solid #9ae600;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.35));
+}
+.ot-grid {
+  display: grid;
+}
+/* The header strip: the board on the left, the match timer at the right end. Lavender on the ink band, as the mock's `.hd`. */
+.ot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 45px;
+  min-width: 0;
+  max-width: var(--ot-head-max);
+  height: var(--ot-head-h);
+  padding: 0 24px 0 12px;
+  overflow: hidden;
+  background: #150b36;
+  color: #b7aede;
+  font-size: 30px;
+  line-height: calc(var(--ot-head-h) - 0.1em);
+  font-weight: 700;
+  letter-spacing: var(--ot-head-tracking);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ot-head-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+}
+.ot-head-timer {
+  flex: none;
+  color: #f5f0e8;
+}
+/* A row is a real box (`ovl-side-home|away`) that borrows the box's column tracks (the shell places it: `grid-column` and `grid-row` are inline), so the two rows'
+   columns line up whatever the names' widths. A browser without subgrid lays the cells straight into the box's grid instead (the rows still align; only their own
+   boxes - and the divider - are lost). */
+.ot-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: var(--ot-row-h);
+  align-items: center;
+  height: var(--ot-row-h);
+}
+@supports not (grid-template-columns: subgrid) {
+  .ot-row {
+    display: contents;
+  }
+  /* The row has no box of its own there, so its band is painted on the cells that carry no fill of their own. */
+  .ot-row--away > .ot-mark,
+  .ot-row--away > .ot-bar-cell,
+  .ot-row--away > .ot-nm,
+  .ot-row--away > .ot-c--game {
+    background: rgba(21, 11, 54, 0.35);
+  }
+}
+/* The away row: its band, and the 2 px divider between the rows as its top border (the row is that much taller; its cells stay a row high). */
+.ot-row--away {
+  height: calc(var(--ot-row-h) + var(--ot-div-h));
+  background: rgba(21, 11, 54, 0.35);
+  border-top: var(--ot-div-h) solid #3a2a6e;
+}
+.ot-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--ot-row-h);
+}
+.ot-mark svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+/* The decided match's winner: a lime tick in the coin's place. */
+.ot-tick {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #9ae600;
+}
+.ot-tick svg {
+  width: 16px;
+  height: 16px;
+}
+.ot-bar-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Generic's kit bar: the side's colour, a thin stripe the row's height. */
+.ot-bar {
+  display: block;
+  width: 6px;
+  height: var(--ot-row-h);
+}
+/* A name is whole up to 12 characters (`bugLabelsOf`) at 30 px: its column is as wide as the name, up to the cap that holds the 12 widest capitals; it never
+   ellipsises and never shrinks (the cut below is only a seatbelt for a name the model should not have handed over). */
+.ot-nm {
+  min-width: 0;
+  height: var(--ot-row-h);
+  padding: 0 12px 0 3px;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: calc(var(--ot-row-h) - 0.1em);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.ot-nm--win {
+  color: #9ae600;
+}
+
+/* ---- the columns: the finished games (bright where the side won, dim where it lost, plain level), the live cell in lime ---------- */
+/* A digit's line is trimmed by 0.1 em (`digit-fit.test.ts`): its ink sits low in a line as tall as its cell, so the trim puts the ink's middle on the cell's. */
+.ot-c {
+  min-width: 0;
+  height: var(--ot-row-h);
+  padding: 0 4px;
+  text-align: center;
+  font-size: 30px;
+  line-height: calc(var(--ot-row-h) - 0.1em);
+  font-weight: 700;
+  color: #f5f0e8;
+  white-space: nowrap;
+}
+.ot-c--won {
+  color: #f5f0e8;
+}
+.ot-c--lost {
+  color: #b7aede;
+}
+.ot-c--level {
+  color: #f5f0e8;
+}
+.ot-c--live,
+.ot-c--result {
+  background: #9ae600;
+  color: #150b36;
+  font-weight: 800;
+}
+.ot-c--pop {
+  animation: ot-pop 300ms ease-out;
+}
+@keyframes ot-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---- the match tag (R9): the stage and the two sides on one line, in the picture's free top-left corner ---------------------------- */
+.ot-mt {
+  position: absolute;
+  left: 48px;
+  top: 36px;
+  z-index: 3;
+  max-width: 900px;
+  height: 31px;
+  padding: 0 18px 0 15px;
+  overflow: hidden;
+  background: rgba(21, 11, 54, 0.94);
+  border-left: 6px solid #fb923c;
+  color: #f5f0e8;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: none;
+  white-space: nowrap;
+}
+.ot-mt-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- the title lockup (R10), attached under the box ------------------------------------------------------------------------ */
+/* The slot is the band's whole width - the room the sponsor's NAME may take before it ellipsises - and the bar is as wide as its content. Size and position are this
+   design's; every COLOUR of the lockup is the core's, from the sport's own --sport-* tokens (`app/globals.css` .ovl-lockup*). */
+.ot-lockup-slot {
+  z-index: 4;
+  justify-content: flex-start;
+  height: 38px;
+}
+.ot-lockup-slot .ovl-lockup {
+  height: 38px;
+  gap: 10px;
+  padding: 0 15px 0 41px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ot-lockup-slot .ovl-lockup-label {
+  font-size: 20px;
+  letter-spacing: 3px;
+}
+.ot-lockup-slot .ovl-lockup-logo,
+.ot-lockup-slot .ovl-lockup-mono {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+}
+.ot-lockup-slot .ovl-lockup-mono {
+  font-size: 30px;
+  line-height: 32px;
+}
+.ot-lockup-slot .ovl-lockup-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  letter-spacing: 3px;
+}
+
+/* ---- the moment slabs: a coloured word block, the side, the figure --------------------------------------------------------------- */
+/* The slot CLIPS: the slab slides out from under the box's edge rather than appearing beside it. Six px over the box's top edge (901): 901 - 6 - 96 = 799. */
+.ot-moment-slot {
+  position: absolute;
+  left: 0;
+  top: 799px;
+  width: 1344px;
+  height: 96px;
+  overflow: hidden;
+  z-index: 3;
+}
+.ot-slab {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  height: 96px;
+  padding-right: 39px;
+  background: rgba(21, 11, 54, 0.97);
+  filter: drop-shadow(0 9px 15px rgba(0, 0, 0, 0.35));
+  --ot-c: #9ae600;
+  --ot-ink: #150b36;
+}
+.ot-slab--lime {
+  --ot-c: #9ae600;
+  --ot-ink: #150b36;
+}
+.ot-slab--orange {
+  --ot-c: #fb923c;
+}
+.ot-slab--solo {
+  padding-right: 0;
+}
+/* MATCH WON and DRAW: the whole slab one colour, the word on ink. */
+.ot-slab--big {
+  background: var(--ot-c);
+  color: #150b36;
+}
+.ot-slab--big .ot-slab-word {
+  background: #150b36;
+  color: var(--ot-c);
+}
+.ot-slab--big .ot-slab-score {
+  color: #150b36;
+  font-size: 51px;
+}
+.ot-slab-word {
+  flex: none;
+  display: block;
+  height: 96px;
+  padding: 0 33px 0 48px;
+  background: var(--ot-c);
+  color: var(--ot-ink);
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ot-slab-text {
+  min-width: 0;
+  max-width: 780px;
+  padding-left: 30px;
+  font-size: calc(51px * var(--cx-fit, 1));
+  line-height: 96px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+/* The queen's mark beside the line (carrom: the board's queen counted). */
+.ot-slab-queen {
+  flex: none;
+  display: block;
+  width: 54px;
+  height: 54px;
+  margin-left: 21px;
+}
+.ot-slab-queen svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ot-slab-score {
+  flex: none;
+  margin-left: 33px;
+  font-style: normal;
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  color: var(--ot-c);
+  white-space: nowrap;
+}
+.ot-slab--in {
+  animation: ot-slab-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.ot-slab--hold {
+  transform: none;
+}
+.ot-slab--out {
+  animation: ot-slab-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes ot-slab-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes ot-slab-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* ---- the toss card (carrom: "{side} breaks first"): raised from the box ---------------------------------------------------------- */
+/* One slab-gap over the box's top edge: 901 - 6 - 156 = 739. */
+.ot-toss {
+  position: absolute;
+  left: 48px;
+  top: 739px;
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  height: 156px;
+  max-width: 1050px;
+  padding: 0 48px 0 21px;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-left: 6px solid #9ae600;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+  z-index: 3;
+}
+/* The breaker's coin: white, the initial in ink (Law 43: the breaker plays the white coins). */
+.ot-toss-coin {
+  flex: none;
+  width: 114px;
+  height: 114px;
+  border-radius: 9999px;
+  background: #f5f0e8;
+  box-shadow: inset 0 0 0 6px #b7aede;
+  color: #150b36;
+  font-size: 66px;
+  line-height: 114px;
+  text-align: center;
+  font-weight: 800;
+}
+.ot-toss-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.ot-toss-kicker {
+  display: block;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+.ot-toss-text {
+  max-width: 720px;
+  font-size: calc(57px * var(--cx-fit, 1));
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.ot-toss--hold {
+  transform: none;
+}
+.ot-toss--in {
+  animation: ot-toss-in 300ms ease-out both;
+}
+.ot-toss--out {
+  animation: ot-toss-out 300ms ease-in both;
+}
+@keyframes ot-toss-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ot-toss-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+/* ---- the core's banner card in this design's 1200 x 142 banner slot (the set sheet's arrangement) ---------------------------------- */
+/* TWO places draw the core card (`SponsorCardView`, style `banner`) in the banner slot this design declares: the CORE's scene carousel (the slot is the core's, placed
+   after this root, so the sibling selector reaches it) and THIS design's own break sponsor (`.ot-bslot`). The core's banner style is a column panel sized for a tall
+   slot (~455 px stack), so in both it clipped to its plate: the card takes the one-row arrangement instead - the plate, then the name over the link, the rail on its
+   leading edge: 10 + 112 + 10 = 132 tall, the name on one line with an ellipsis. */
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"],
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 10px 32px 10px 40px;
+  text-align: left;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"]::before,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"]::before {
+  right: auto;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  font-size: 64px;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  width: auto;
+  gap: 2px;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+/* THE ENTRY. The core's fold-in slides the card in from under the slot's left edge, so its RIGHT end leads, and this card fills the slot with its plate and name at the
+   LEFT: every instant of that slide before the plate arrives paints an empty dark bar. The card enters as one piece instead; the slot still clips. */
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+.ot .ot-bslot .ovl-sponsor-card--in[data-style="banner"] {
+  animation: ot-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+@keyframes ot-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+  .ot .ot-bslot .ovl-sponsor-card--in[data-style="banner"] {
+    animation: none;
+  }
+}
+/* Reduced motion, the break slot's own entry: it is four classes deep, which outranks the frozen rule below (two), so the frozen root names it itself. */
+.ot.ot-frozen .ot-bslot .ovl-sponsor-card--in[data-style="banner"] {
+  animation: none;
+}
+
+/* ---- reduced motion: the LAST rule, two classes so it outranks every one-class animated selector above ---------------------------- */
+/* The countdown on a match screen keeps counting (its digits are a number the viewer reads, not a flourish): three classes stay out. */
+.ot.ot-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly) {
+  animation: none;
+  transition: none;
+}
