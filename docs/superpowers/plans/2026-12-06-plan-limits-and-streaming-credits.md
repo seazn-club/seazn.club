@@ -198,6 +198,21 @@
 
 ---
 
+## PR split (owner ruling 2026-12-06)
+
+The build ships as SIX sequential PRs. Each branches from main after the previous one merges, takes its own migration number (V577 for PR 1, then the next free number at build time), gets its own whole-PR review and ONE full CI e2e run before merge, and deploys to stg on merge. There is ONE prod release, after PR 5. The tag push is the owner go.
+
+| PR | Tasks | Ships |
+|---|---|---|
+| 1. One source of figures | A0–A4, F1–F6 | figures, fee basis points, on-sale switches, sync after deploy; every surface reads the data (the A1 copy reds clear here) |
+| 2. Limits and prompts | B1–B4 | entrant cap at every door, builder line, 80% and at-cap prompts |
+| 3. Event Pass | C1–C5 | one rung, first-match clock, 90-day stop, expiry, pass credits, refunds, no Pro credit |
+| 4. Streaming and chess | D1–D5 | cost per path, courts at once, per-match destination, Seazn-hosted option, chess 2/4, packs |
+| 5. Enterprise removal | E1a–E3b | staff-granted api.write and badge removal, badge kept everywhere, Enterprise repoint with overrides |
+| 6. Contract | G1–G2 | drops the expand-only leftovers, after prod has run PR 5 |
+
+The F tasks in PR 1 make surfaces READ the catalogue. Copy that exists only for a later PR's feature (the pass hero for C, the streaming menu for D, Enterprise strings for E) moves with that PR. Each task in C, D and E owns the surface edits for its own feature.
+
 ## Review Focus (the five likeliest uncovered failures; each is pinned in its owning task)
 
 1. **A figure still typed somewhere.**
