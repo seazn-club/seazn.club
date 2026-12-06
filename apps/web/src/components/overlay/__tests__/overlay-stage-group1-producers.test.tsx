@@ -4,7 +4,7 @@
 // What this proves, which `overlay-incoming.test.ts` cannot: the core hands `stageIncoming` the DESIGN's `breakCards` and
 // `outcomeMoments`, the presented snapshot's decision and the departed flag, and the staged moment travels the REAL queue
 // (`useMomentQueue`) to `frame.onAir` — the item the design draws. Since G4b's switch football, hockey and ice hockey draw the REAL
-// clock-and-goal design (no probe design any more); a sport still on the legacy bug (carrom here; tennis, badminton, table tennis and volleyball left it at G5b's switch) declares neither, so
+// clock-and-goal design (no probe design any more); chess (`boardgame`: the one sport whose design declares no break card and lists no outcome moment, group 3 H8) declares neither, so
 // it is the negative: the same wire raises nothing under it.
 //
 // The wire is the REAL one: a ledger built through the engine's own schemas → the loader's own pure body (`wireOf`) → the

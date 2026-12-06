@@ -55,8 +55,8 @@ describe("the Reconnecting card names the stream that dropped (R28/R63, the comp
         const stream = dict[STREAM_KEY];
         expect(stream, `${locale} has ${STREAM_KEY}`).toBeTruthy();
         const html = reconnectingCard(sportKey, dict);
-        // The legacy bug's match card names its card `data-card`; cricket's own scene card (T6b's switch) `data-scene-card`.
-        expect(html, `${sportKey}/${locale}: a Reconnecting card is drawn`).toMatch(/data-(?:scene-)?card="reconnecting"/);
+        // Every design's scene card names its kind in `data-scene-card` (cricket's own, the shared clock-and-goal / set card, the other design's).
+        expect(html, `${sportKey}/${locale}: a Reconnecting card is drawn`).toMatch(/data-scene-card="reconnecting"/);
         expect(html, `${sportKey}/${locale}: its line`).toContain(stream!);
         checked++;
       }

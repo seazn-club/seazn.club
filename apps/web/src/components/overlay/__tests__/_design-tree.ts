@@ -52,7 +52,7 @@ export function designMarkupOf(tree: readonly ReactElement[]): string {
   return el === undefined ? "" : renderToStaticMarkup(el);
 }
 
-/** Is a scene's match card (warming, Result, Stream ended, Reconnecting) drawn, as the design draws it: the legacy bug's
+/** Is a scene's match card (warming, Result, Stream ended, Reconnecting) drawn, as the design draws it:
  *  cricket's own scene card (`cricket-scene`, since T6b's switch), or the clock-and-goal / set
  *  designs' signed cards (`gs-scene`, G6 - which draw no Reconnecting card on the score feed: the core's stale marker says it), or the other design's (`ot-sc`, group 3
  *  H11: chess, carrom, generic). */
