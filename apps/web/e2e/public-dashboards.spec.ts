@@ -170,7 +170,8 @@ test("the wizard opens on Public, and at the cap it creates a PRIVATE competitio
     await expect(note.locator("[data-beyond-plan]")).toHaveAttribute("data-beyond-plan", "true");
     const onward = note.getByRole("link", { name: /contact us/i }).first();
     await expect(onward).toBeVisible();
-    await expect(onward).toHaveAttribute("href", /^mailto:/);
+    // The conversation is the contact page with its "other" card chosen (no mail client needed), never a mailto: link.
+    await expect(onward).toHaveAttribute("href", "/contact?topic=other");
     await expect(note.getByRole("link", { name: /upgrade|plan|billing/i })).toHaveCount(0);
     // The form is GONE, so the same night cannot be created twice by a second
     // press of a button sitting under the note.
@@ -242,7 +243,8 @@ test("the TEMPLATE GALLERY at the cap shows the same note — it does not redire
     await expect(note.locator("[data-beyond-plan]")).toHaveAttribute("data-beyond-plan", "true");
     const onward = note.getByRole("link", { name: /contact us/i }).first();
     await expect(onward).toBeVisible();
-    await expect(onward).toHaveAttribute("href", /^mailto:/);
+    // The conversation is the contact page with its "other" card chosen (no mail client needed), never a mailto: link.
+    await expect(onward).toHaveAttribute("href", "/contact?topic=other");
     await expect(note.getByRole("link", { name: /upgrade|plan|billing/i })).toHaveCount(0);
     // THE REGRESSION: the redirect must NOT have fired. Asserted on the URL
     // rather than on the note alone — a note that renders for a beat while the
