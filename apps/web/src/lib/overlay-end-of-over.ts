@@ -3,14 +3,17 @@ import type { OverlayClosedOver } from "@/lib/overlay-cricket";
 import { doubleBeat, type OverlayMoment } from "@/lib/overlay-moments";
 import type { OverlayMsg } from "@/lib/overlay-model";
 
-/** Per-beat hold for the end-of-over card (2026-09-14) — longer than the
+/** Per-beat hold of a TWO-beat end-of-over card (2026-09-14) — longer than the
  *  slab default (`OVERLAY_MOMENT_HOLD_MS` = 2000ms) because this card carries
  *  more to read (batter/bowler lines, this-over glyphs) than a one-line slab.
- *  `doubleBeat` below fires it twice, same mechanism as SIX/FOUR/OUT/GOAL. */
+ *  `doubleBeat` below fires it twice, same mechanism as SIX/FOUR/OUT/GOAL. No shipped
+ *  design declares two beats any more (the legacy bug that did was deleted in group 3
+ *  H8); `SportDesign.overCard` still allows `beats: 2`, and the tests' two-beat design
+ *  (`components/overlay/__tests__/_two-beat-over-design.ts`) holds it at this value. */
 export const END_OF_OVER_HOLD_MS = 3_000;
 
-/** Per-sport overlay T3 (spec §6.4, R7): the cricket design's over card holds ONE beat of this — the legacy bug keeps
- *  `END_OF_OVER_HOLD_MS` × two beats. A design declares which (`SportDesign.overCard`); the core passes it here. */
+/** Per-sport overlay T3 (spec §6.4, R7): every shipped design's over card holds ONE beat of this. A design declares
+ *  its beat count and hold (`SportDesign.overCard`; a two-beat one holds `END_OF_OVER_HOLD_MS` per beat); the core passes it here. */
 export const OVER_CARD_HOLD_MS = 5_000;
 /** Per-sport overlay T3 (R9 calls): the innings card's hold. Its producer lands with T5's wire. */
 export const INNINGS_CARD_HOLD_MS = 10_000;
@@ -80,8 +83,8 @@ export function endOfOverSeq(closed: OverlayClosedOver): number {
  * The over card's queue item(s) when `closed` is newer than the mount baseline. `seq` encodes innings+over so identity
  * is unique across the break.
  *
- * Per-sport overlay T3: the design declares the beat (`SportDesign.overCard`) — cricket's own design ONE beat of
- * `OVER_CARD_HOLD_MS`, the legacy bug two of `END_OF_OVER_HOLD_MS` through `doubleBeat` (SIX/FOUR/OUT/GOAL's own
+ * Per-sport overlay T3: the design declares the beat (`SportDesign.overCard`) — every shipped design ONE beat of
+ * `OVER_CARD_HOLD_MS`; a design declaring two gets two of its hold through `doubleBeat` (SIX/FOUR/OUT/GOAL's own
  * mechanism: the second beat's kind carries `.bis`, the render keys off `graphic === "endOfOver"`, which both carry).
  *
  * R40: the card is POSITION-keyed (`retractBy: "endOfOver"`) — a redo of the over re-derives the same seq — and reads
