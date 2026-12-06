@@ -13,7 +13,7 @@ export const REVSHARE_PROGRAM_ID = "6ac5012c6a42960a11fbb86b";
 // without its locale prefix), the blog and help. An ALLOW-list: the script records the page's address and referrer, so
 // a page nobody listed (admin, signed-in, credential and club pages) never runs it. revshare-script.test.ts sweeps
 // app/, so a new marketing page that is missing here reds, and so does any other page that would be let in.
-const LANDING_EXACT: ReadonlySet<string> = new Set(["/", "/affiliates", "/live", "/play", "/pricing", "/sports", "/start"]);
+const LANDING_EXACT: ReadonlySet<string> = new Set(["/", "/affiliates", "/contact", "/live", "/play", "/pricing", "/sports", "/start"]);
 const LANDING_TREE = /^\/(?:(?:blog|help)(?:\/|$)|(?:product|sports)\/)/;
 const LOCALE_ROOT = new RegExp(`^/(?:${LOCALES.join("|")})(?=/|$)`);
 
