@@ -135,13 +135,14 @@ export default async function AdminOrgPage({
       <p className="text-xs text-slate-400">
         Entry-fee platform cut for this org:{" "}
         <span className="font-semibold text-slate-200">{await feePercentFor(id)}%</span>
-        {" — "}override via <code className="text-slate-300">registration.fee_percent</code> in
-        the plan panel; the global default lives under{" "}
+        {" — "}override via <code className="text-slate-300">registration.fee_bps</code> (basis points,
+        250 = 2.5%, from 100 to 10 000) in the plan panel; card charges read only that key, and the
+        default under{" "}
         <Link href="/admin/settings" className="text-purple-300 hover:text-white">
           Settings
-        </Link>
-        . Competitions with an Event Pass bill at the pass rate instead, so a charge on one
-        of those will not match this number.
+        </Link>{" "}
+        no longer applies to them (a plan with no rate refuses checkout). Competitions with an Event
+        Pass bill at the pass rate instead, so a charge on one of those will not match this number.
       </p>
 
       {/* AI credits (SPEC-6 C2): wallet balance + Grant/deduct modal. */}

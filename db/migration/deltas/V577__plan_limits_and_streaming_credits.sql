@@ -126,11 +126,16 @@ $$;
 -- rate). A competition that locked a rate keeps it, in bps: 2 reads 200 (Q3; the lock rule is unchanged).
 --
 -- The new app refuses a paid checkout whose bps rate is missing, NULL, 0 or below, or above 10 000 (`fee_rate_unread`): the
--- admin platform default is no longer a silent fallback (FP16). So every plan that carries a percent row gets a bps row here.
+-- admin platform default is no longer a silent fallback (FP16). So every plan that carries a percent row gets a bps row here:
+-- the four named plans by `v577_add` (which raises unless it inserts exactly one row) and every other one by the insert-select
+-- below, so no plan with a percent row can be left without a bps row.
+--
+-- Staff may WRITE a fee rate only from 100 to 10 000 bps until batch G drops the percent columns (owner ruling 2026-12-06, A2a
+-- fix round 1, M4): below 1% the rounded-down percent the dual-write keeps beside the rate is 0, which the old app reads as "not
+-- locked". The floor is the app's staff guard on both staff doors (`staffFeeBpsRefusal`, lib/fee-rate.ts), not a constraint here.
 do $$
 declare
   n integer;
-  missing text;
 begin
   -- The plan figures (owner rulings 2026-12-06; design §2): Community 5%, Pro 3%, the Event Pass 2.5%.
   perform pg_temp.v577_add('community',  'registration.fee_bps', null, 500);
@@ -150,15 +155,6 @@ begin
      and plan_key not in ('community', 'pro', 'event_pass', 'event_pass_l');
   get diagnostics n = row_count;
   raise notice 'V577 §3: % other plan fee rows carried into basis points', n;
-
-  select string_agg(p.plan_key, ', ' order by p.plan_key) into missing
-    from plan_entitlements p
-   where p.feature_key = 'registration.fee_percent'
-     and not exists (select 1 from plan_entitlements b
-                      where b.plan_key = p.plan_key and b.feature_key = 'registration.fee_bps');
-  if missing is not null then
-    raise exception 'V577 §3: plans with a percent fee row but no bps row: %', missing;
-  end if;
 
   -- A staff fee deal is a per-organisation override: each keeps its value (× 100), its expiry and its reason. NULL stays NULL,
   -- which the new app refuses by name rather than charging an unknown rate (A0 census C7: prod holds none today).

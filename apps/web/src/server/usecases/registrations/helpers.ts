@@ -6,6 +6,7 @@ import { HttpError } from "@/lib/errors";
 import { getLimit } from "@/lib/entitlements";
 import { FEE_BPS_KEY, MAX_FEE_BPS } from "@/lib/fee-rate";
 import { platformFeeDefault } from "@/lib/platform-settings";
+import { log } from "@/server/logger";
 import type { AnyPlanKey } from "@/lib/currency";
 import type { RegistrationFormField } from "@/server/api-v1/schemas";
 import { ageAt, isMinor, requiresDob } from "../registration-eligibility";
@@ -57,14 +58,13 @@ export async function planFeePercent(planKey: AnyPlanKey): Promise<number> {
 
 /** A paid checkout whose card fee rate cannot be read: no `registration.fee_bps` row for the org's plan, a NULL, a rate of 0 or
  *  below, or one above the whole fee. Refused by name BEFORE any Stripe session exists (plan 2026-12-06 I4c). It is a 500 because
- *  the cause is the catalogue or a staff override, never the payer; `handler()` logs it at error level, which is how staff hear. */
+ *  the cause is the catalogue or a staff override, never the payer.
+ *
+ *  Its message reaches the PUBLIC caller (the v1 envelope and `handler()` both forward an HttpError's message), so it names no
+ *  org, competition or rate (fix round 1, M3). `feeBpsFor` logs those at error level before throwing, which is how staff hear. */
 export class FeeRateUnreadError extends HttpError {
-  constructor(orgId: string, competitionId: string | undefined, read: number | null) {
-    super(
-      500,
-      `The card fee rate for organisation ${orgId}${competitionId ? ` (competition ${competitionId})` : ""} cannot be read (got ${read}).`,
-      "fee_rate_unread",
-    );
+  constructor() {
+    super(500, "Card payments are unavailable for this competition right now.", "fee_rate_unread");
   }
 }
 
@@ -76,9 +76,16 @@ export class FeeRateUnreadError extends HttpError {
  *  10 000 throw `FeeRateUnreadError`. The percent reader above falls such a row through to the admin platform default; this one
  *  never charges a number nobody set. */
 export async function feeBpsFor(orgId: string, competitionId?: string): Promise<number> {
+  // `int_value` is an integer column, so three clauses are the whole space: NULL (an unlimited row), a missing row or a 0 (read
+  // as 0), and a rate above the whole fee; test 5 of registration-fee-bps.test.ts has a case for each. `bps == null` is also the
+  // narrowing the comparisons need: without it tsc refuses this line (TS18047), and at run time `null <= 0` would refuse it too.
   const bps = await getLimit(orgId, FEE_BPS_KEY, competitionId);
-  if (bps == null || !Number.isInteger(bps) || bps <= 0 || bps > MAX_FEE_BPS) {
-    throw new FeeRateUnreadError(orgId, competitionId, bps);
+  if (bps == null || bps <= 0 || bps > MAX_FEE_BPS) {
+    log.error(
+      { orgId, competitionId: competitionId ?? null, read: bps, featureKey: FEE_BPS_KEY },
+      "fee_rate_unread: the card fee rate cannot be read; paid checkout refused",
+    );
+    throw new FeeRateUnreadError();
   }
   return bps;
 }

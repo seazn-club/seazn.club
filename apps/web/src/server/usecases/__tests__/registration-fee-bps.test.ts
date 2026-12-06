@@ -12,8 +12,12 @@
 // is the rule the plan states, `round(fee × bps / 10 000)`, worked here from those rows.
 //
 // Sequence transitions covered: a second call (a replayed completion and a second entrant after the lock), a void (the pass
-// deleted the way a refund or a lost dispute does), the empty case (no fee row at all: the refusal). Another sport: N/A, the fee
-// has no sport input (the rig's division is `generic`, the registration suite's own sport).
+// deleted the way a refund or a lost dispute does), the empty case (no fee row at all: the refusal; a rate of 0 that locks
+// nothing, then a real one that does). Another sport: N/A, the fee has no sport input (the rig's division is `generic`, the
+// registration suite's own sport).
+//
+// Fix round 1: the public body of a refusal (5), the staff band 100..10 000 on BOTH staff doors and the dead percent key (8, 10),
+// and the zero / empty / garbage rates (9).
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,11 +43,15 @@ vi.mock("@/lib/admin", async (importOriginal) => ({
   requireSuperadmin: async () => ({ id: staffMock.staffId, staff_role: "superadmin" }),
 }));
 
+import { PATCH as patchPlanCell } from "@/app/api/admin/entitlements/route";
 import { POST as postOverride } from "@/app/api/admin/orgs/[id]/entitlement-override/route";
+import { POST as publicCheckout } from "@/app/api/v1/public/registrations/[id]/checkout/route";
+import { cacheDelPattern } from "@/lib/cache";
 import { sql } from "@/lib/db";
+import { log } from "@/server/logger";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
-import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
+import { planFiniteInt, planInt } from "@/lib/__tests__/_plan-catalogue";
 import type { AnyPlanKey } from "@/lib/currency";
 import { handleRegistrationCheckoutCompleted, putRegistrationSettings, resumeRegistrationCheckout } from "../registrations";
 import { SETTINGS_BASE, asOwner, fakeSession, loadWithGroup, makeUser, rig, seedOrg, seedRegistration } from "./_registration-fixtures";
@@ -52,6 +60,10 @@ const HAS_DB = !!process.env.DATABASE_URL;
 /** An entry fee whose cut differs at every rate in play: 250 bps -> 50, 300 -> 60, 500 -> 100, the old 2% -> 40. */
 const FEE = 1999;
 const FEE_KEY = "registration.fee_bps";
+/** The legacy key the old app read; since V577 §3 no charge reads it. */
+const LEGACY_KEY = "registration.fee_percent";
+/** Owner ruling 2026-12-06 (fix round 1, M4): the staff band for a card fee, until batch G drops the percent columns. */
+const STAFF_BAND = { min: 100, max: 10_000 };
 /** The rule (plan Task A2a): the platform's cut of one charge. Worked here, never imported from the module under test. */
 const cut = (fee: number, bps: number) => Math.min(fee, Math.round((fee * bps) / 10_000));
 
@@ -239,7 +251,43 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
       await sql`update subscriptions set plan_key = 'community' where plan_key = ${planKey}`;
       await sql`delete from plans where key = ${planKey}`;
     }
-    expect(checked, "anti-vacuity: every refusal case ran").toBe(refusals.length + 1);
+
+    // The PUBLIC caller (the v1 checkout route a registrant's status page posts to) reads the refusal's code and a generic
+    // sentence: never the org's or the competition's id, nor the rate that was read. Those go to the server log (M3).
+    {
+      const r = await cardRig("community");
+      await override(r.orgId, 0);
+      const res = await seedRegistration(r.competition.id, r.division.id, r.settings, { contactEmail: "public-refusal@test.local" });
+      stripeMock.checkoutCreate.mockClear();
+      const errorLog = vi.spyOn(log, "error");
+      try {
+        const reply = await publicCheckout(
+          new Request(`http://test.local/api/v1/public/registrations/${res.registration.id}/checkout`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "fly-client-ip": `10.77.${checked}.${Math.floor(Math.random() * 250) + 1}` },
+            body: JSON.stringify({ token: res.access_token }),
+          }),
+          { params: Promise.resolve({ id: res.registration.id }) },
+        );
+        const text = await reply.text();
+        expect(reply.status, text).toBe(500);
+        const body = JSON.parse(text) as { ok: boolean; error: { code: string; message: string } };
+        expect(body.error.code).toBe("fee_rate_unread");
+        expect(body.error.message.length, "a sentence is still said").toBeGreaterThan(0);
+        for (const secret of [r.orgId, r.competition.id, "got 0", "(got"]) {
+          expect(text, `the public body carries no "${secret}"`).not.toContain(secret);
+        }
+        expect(stripeMock.checkoutCreate, "no Stripe session was created").not.toHaveBeenCalled();
+        expect(errorLog, "the details reach the server log").toHaveBeenCalledWith(
+          expect.objectContaining({ orgId: r.orgId, competitionId: r.competition.id, read: 0 }),
+          expect.any(String),
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every refusal case ran").toBe(refusals.length + 2);
   });
 
   it("6. a session minted by the old app (metadata fee_percent only) completes under the new app and locks percent × 100 bps (I4a)", async () => {
@@ -264,14 +312,16 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     expect(checked).toBe(CASES.length);
   });
 
-  it("8. the override route refuses fee_bps 0, 10 001 and a valueless write, accepts 250, and checkout then charges 250 (I4d)", async () => {
+  it("8. the override route holds fee_bps to 100..10 000 (below, above, NULL and missing refused), accepts 250 which checkout then charges, and refuses the dead percent key (I4d, fix round 1)", async () => {
     const r = await cardRig("community");
     const communityBps = await planFiniteInt(sql, "community", FEE_KEY);
     expect(communityBps, "premise: the plan's rate differs from the staff deal's").not.toBe(250);
 
     const REFUSED: { name: string; body: Record<string, unknown> }[] = [
       { name: "0 bps", body: { int_value: 0 } },
-      { name: "10 001 bps (above the whole fee)", body: { int_value: 10_001 } },
+      { name: "1 bps", body: { int_value: 1 } },
+      { name: `${STAFF_BAND.min - 1} bps (below the 1% floor until batch G)`, body: { int_value: STAFF_BAND.min - 1 } },
+      { name: `${STAFF_BAND.max + 1} bps (above the whole fee)`, body: { int_value: STAFF_BAND.max + 1 } },
       { name: "a NULL rate", body: { int_value: null } },
       { name: "no rate at all", body: {} },
     ];
@@ -285,7 +335,7 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     expect(checked).toBe(REFUSED.length);
 
     // The edges of the band are accepted, and 250 is the deal that stays.
-    for (const ok of [1, 10_000, 250]) {
+    for (const ok of [STAFF_BAND.min, STAFF_BAND.max, 250]) {
       const res = await staffWrite(r.orgId, { feature_key: FEE_KEY, int_value: ok });
       expect(res.status, `${ok} bps`).toBe(200);
       expect(await overrideRows(r.orgId), `${ok} bps written`).toEqual([ok]);
@@ -297,6 +347,111 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     // The guard is the fee key's, not every key's: another int override of 0 still writes (a cap of 0 is a real staff answer).
     const other = await staffWrite(r.orgId, { feature_key: "teams.max", int_value: 0 });
     expect(other.status).toBe(200);
+
+    // The dead key: no charge reads `registration.fee_percent` any more, so a staff "1%" there would be charged at the plan's
+    // rate. Refused, naming the key that works; nothing is written under the old key.
+    for (const value of [1, 3]) {
+      const legacy = await staffWrite(r.orgId, { feature_key: LEGACY_KEY, int_value: value });
+      expect(legacy.status, `${LEGACY_KEY} ${value}`).toBe(400);
+      expect(await legacy.text(), "the refusal names the key that works").toContain(FEE_KEY);
+    }
+    const [{ n }] = await sql<{ n: number }[]>`
+      select count(*)::int as n from org_entitlement_overrides where org_id = ${r.orgId} and feature_key = ${LEGACY_KEY}`;
+    expect(n, "nothing was written under the dead key").toBe(0);
+  });
+
+  it("9. a rate of 0 never locks and the next real rate does; an empty or garbage metadata rate is no answer (fix round 1, M2)", async () => {
+    const communityBps = await planFiniteInt(sql, "community", FEE_KEY);
+    const communityLock = { fee_bps: communityBps, fee_percent: Math.floor(communityBps / 100) };
+    expect(communityBps, "premise: the cart's rate differs from the legacy 2% case below").not.toBe(200);
+    let checked = 0;
+
+    // (a) `fee_bps: ""` is no answer (`Number("")` is a finite 0): the legacy percent beside it is the session's rate.
+    {
+      const r = await cardRig("community");
+      const s = paidSession(await mintFor(r, "empty-bps@test.local"));
+      s.metadata = { ...s.metadata, fee_bps: "", fee_percent: "2" };
+      await handleRegistrationCheckoutCompleted(s);
+      expect(await lockOf(r.competition.id), "(a)").toEqual({ fee_bps: 200, fee_percent: 2 });
+      checked++;
+    }
+    // (b) garbage in `fee_bps` and no percent: no answer from the session, so the cart's own stamped rate locks.
+    {
+      const r = await cardRig("community");
+      const s = paidSession(await mintFor(r, "garbage-bps@test.local"));
+      const meta = { ...s.metadata };
+      delete meta.fee_percent;
+      s.metadata = { ...meta, fee_bps: "2.5x" };
+      await handleRegistrationCheckoutCompleted(s);
+      expect(await lockOf(r.competition.id), "(b)").toEqual(communityLock);
+      checked++;
+    }
+    // (c) an old-app session that says `fee_percent: "0"`: a rate of 0 locks nothing, and the next real paid session locks its rate.
+    {
+      const r = await cardRig("community");
+      const s = paidSession(await mintFor(r, "zero-percent@test.local"));
+      const meta = { ...s.metadata };
+      delete meta.fee_bps;
+      s.metadata = { ...meta, fee_percent: "0" };
+      await handleRegistrationCheckoutCompleted(s);
+      expect(await lockOf(r.competition.id), "(c) the 0 locked nothing").toEqual({ fee_bps: null, fee_percent: null });
+      await handleRegistrationCheckoutCompleted(paidSession(await mintFor(r, "zero-percent-next@test.local")));
+      expect(await lockOf(r.competition.id), "(c) the next real rate locks").toEqual(communityLock);
+      checked++;
+    }
+    // (d) a cart stamped 0 and a session carrying no rate (pre-V312 shape): nothing locks; then a real rate does.
+    {
+      const r = await cardRig("community");
+      const res = await seedRegistration(r.competition.id, r.division.id, r.settings, { contactEmail: "zero-cart@test.local" });
+      await sql`update registration_groups set fee_bps = 0, fee_percent = 0 where id = ${res.registration.group_id}`;
+      await handleRegistrationCheckoutCompleted(fakeSession(res.registration.id, FEE));
+      expect(await lockOf(r.competition.id), "(d) the 0 locked nothing").toEqual({ fee_bps: null, fee_percent: null });
+      await handleRegistrationCheckoutCompleted(paidSession(await mintFor(r, "zero-cart-next@test.local")));
+      expect(await lockOf(r.competition.id), "(d) the next real rate locks").toEqual(communityLock);
+      checked++;
+    }
+    // (e) a competition already carrying a 0 lock (the old app's 0%-default incident, carried into bps by V577's trigger) is
+    // NOT locked to the mint: it charges the live rate, never 0.
+    {
+      const r = await cardRig("community");
+      await sql`update competitions set fee_percent = 0 where id = ${r.competition.id}`;
+      expect(await lockOf(r.competition.id), "premise: the old app's 0 lock, carried").toEqual({ fee_bps: 0, fee_percent: 0 });
+      const m = await mintFor(r, "zero-lock@test.local");
+      expect(m.args.payment_intent_data?.application_fee_amount, "(e)").toBe(cut(FEE, communityBps));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every case ran").toBe(5);
+  });
+
+  it("10. the plan-cell route holds registration.fee_bps to the same band: below, above, NULL and missing refused, a valid rate written (fix round 1, I1)", async () => {
+    const plan = "pro";
+    const before = await planFiniteInt(sql, plan, FEE_KEY);
+    const REFUSED: { name: string; body: Record<string, unknown> }[] = [
+      { name: "0 bps", body: { int_value: 0 } },
+      { name: `${STAFF_BAND.min - 1} bps (below the floor)`, body: { int_value: STAFF_BAND.min - 1 } },
+      { name: `${STAFF_BAND.max + 1} bps (above the whole fee)`, body: { int_value: STAFF_BAND.max + 1 } },
+      { name: "a NULL rate (would read as unlimited)", body: { int_value: null } },
+      { name: "no rate at all (a blank cell)", body: {} },
+    ];
+    let checked = 0;
+    try {
+      for (const c of REFUSED) {
+        const res = await planCellWrite({ plan_key: plan, feature_key: FEE_KEY, ...c.body });
+        expect(res.status, c.name).toBe(400);
+        expect(await planInt(sql, plan, FEE_KEY), `${c.name}: the cell is unchanged`).toBe(before);
+        checked++;
+      }
+      expect(checked).toBe(REFUSED.length);
+      // A valid rate is written: the plan's own current value, so the shared catalogue other suites read never moves.
+      const ok = await planCellWrite({ plan_key: plan, feature_key: FEE_KEY, int_value: before });
+      expect(ok.status, await ok.clone().text()).toBe(200);
+      expect(await ok.json()).toMatchObject({ ok: true, data: { plan_key: plan, feature_key: FEE_KEY, int_value: before } });
+    } finally {
+      // A broken guard WRITES the refused value into a real plan's cell, which every parallel suite reads: put it back whatever
+      // happened above, so a red here (or a mutation run) never poisons the catalogue.
+      await sql`update plan_entitlements set int_value = ${before} where plan_key = ${plan} and feature_key = ${FEE_KEY}`;
+      await cacheDelPattern("ent:*");
+    }
   });
 });
 
@@ -337,4 +492,15 @@ async function overrideRows(orgId: string): Promise<(number | null)[]> {
   const rows = await sql<{ int_value: number | null }[]>`
     select int_value from org_entitlement_overrides where org_id = ${orgId} and feature_key = ${FEE_KEY}`;
   return rows.map((row) => row.int_value);
+}
+
+/** The real staff plan-cell route, as the /admin entitlements matrix calls it. */
+async function planCellWrite(body: Record<string, unknown>): Promise<Response> {
+  return patchPlanCell(
+    new Request("http://test/api/admin/entitlements", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
 }

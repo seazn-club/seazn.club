@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireSuperadmin, logStaffAction } from "@/lib/admin";
-import { handler } from "@/lib/http";
+import { handler, HttpError } from "@/lib/http";
+import { FEE_BPS_KEY, staffFeeBpsRefusal } from "@/lib/fee-rate";
 import { sql } from "@/lib/db";
 import { cacheDelPattern } from "@/lib/cache";
 import { ADMIN_PLAN_KEYS, type AdminEntRow } from "@/lib/entitlement-admin";
@@ -22,6 +23,12 @@ export async function PATCH(req: Request) {
   return handler(async () => {
     const staff = await requireSuperadmin();
     const body = Body.parse(await req.json());
+    // The card fee cell (plan 2026-12-06 fix round 1): the same band the org override route holds. A 0 or a blanked cell here
+    // would make every paid checkout on the plan refuse (`feeBpsFor`, fee_rate_unread).
+    if (body.feature_key === FEE_BPS_KEY) {
+      const refusal = staffFeeBpsRefusal(body.int_value);
+      if (refusal) throw new HttpError(400, refusal);
+    }
     const [row] = await sql<AdminEntRow[]>`
       insert into plan_entitlements (plan_key, feature_key, bool_value, int_value)
       values (${body.plan_key}, ${body.feature_key},

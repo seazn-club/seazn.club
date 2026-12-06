@@ -130,7 +130,9 @@ export const RegistrationSettings = z.object({
  *  validates nor strips against this schema (`api-v1/http.ts:124-149`
  *  serialises whatever the handler returns), so every row field the handler
  *  does not delete still rides the wire: `org_id`, `user_id`,
- *  `checkout_session_id`, `dispute_id`, `fee_percent`, `privacy_consent_at`,
+ *  `checkout_session_id`, `dispute_id`, `fee_percent`, `fee_bps` (the cart's
+ *  card fee rate in basis points, V577 §3; `fee_percent` is its legacy integer
+ *  percent, rounded down), `privacy_consent_at`,
  *  `group_refunded_cents`, `updated_at` and more. Only `access_token_hash` is
  *  removed by construction, because it is credential-derived. Adding a field
  *  here documents it; it does not start shipping it, and omitting a field does

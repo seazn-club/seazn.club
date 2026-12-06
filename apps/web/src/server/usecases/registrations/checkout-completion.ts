@@ -481,8 +481,12 @@ async function confirmPaidRegistration(
     // no rate and leave the competition unlocked for the first card payer.
     // Both lock columns (V577 §3): bps, and the rounded-down percent the old app
     // reads, so a rollback never charges a later entrant more than the lock.
+    // Only a real rate locks (fix round 1, M2): a 0 (an old session's
+    // `fee_percent: "0"`, a cart stamped 0) would be read as "not locked" by
+    // `effectiveFeeBpsFor` yet, being non-null, block every later lock forever.
+    // Left unlocked, the next paid entry at a real rate locks it.
     const lockBps = chargedFeeBps ?? reg.fee_bps;
-    if (lockBps != null) {
+    if (lockBps != null && lockBps > 0) {
       await tx`
         update competitions set fee_bps = ${lockBps}, fee_percent = ${bpsToLegacyPercent(lockBps)}
          where id = ${div.competition_id} and fee_bps is null`;

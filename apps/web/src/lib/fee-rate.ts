@@ -10,6 +10,8 @@
 
 /** The plan and override key a card charge reads (V577 §3). */
 export const FEE_BPS_KEY = "registration.fee_bps";
+/** The integer-percent key the old app read. Since V577 §3 no charge reads it; batch G drops it. */
+export const LEGACY_FEE_PERCENT_KEY = "registration.fee_percent";
 
 /** Basis points in one whole: 10 000 bps = 100%. */
 const BPS_PER_WHOLE = 10_000;
@@ -17,6 +19,21 @@ const BPS_PER_WHOLE = 10_000;
 export const MAX_FEE_BPS = BPS_PER_WHOLE;
 /** Basis points in one percent. */
 const BPS_PER_PERCENT = 100;
+/** The lowest card fee staff may write, plan cell or org override (owner ruling 2026-12-06, until batch G): 1%. Below it the
+ *  legacy percent the dual-write keeps beside the rate (`bpsToLegacyPercent`) rounds down to 0, which the old app reads as
+ *  "not locked". */
+export const MIN_STAFF_FEE_BPS = BPS_PER_PERCENT;
+
+/** Why a staff write of the card fee (a plan cell or an org override) must be refused, or null when it may be written. The ONE
+ *  guard both staff doors share (`/api/admin/entitlements`, `/api/admin/orgs/[id]/entitlement-override`): a missing or NULL
+ *  value (which the resolver reads as "unlimited", and checkout refuses), and anything outside 1% to the whole fee. A refused
+ *  write never reaches a checkout, where the same row would refuse every entrant (`feeBpsFor`, fee_rate_unread). */
+export function staffFeeBpsRefusal(intValue: number | null | undefined): string | null {
+  if (intValue == null || intValue < MIN_STAFF_FEE_BPS || intValue > MAX_FEE_BPS) {
+    return `${FEE_BPS_KEY} is a rate in basis points: a whole number from ${MIN_STAFF_FEE_BPS} to ${MAX_FEE_BPS} (250 = 2.5%).`;
+  }
+  return null;
+}
 
 function wholeNonNegative(name: string, n: number): void {
   if (!Number.isInteger(n) || n < 0) throw new RangeError(`${name} must be a whole, non-negative number (got ${n})`);
