@@ -11,7 +11,7 @@ import { NO_CLOCK_STATUSES, heldOffset } from "./use-overlay-clock";
 export const MATCH_ELAPSED_CAP_MS = 6 * 60 * 60 * 1000;
 
 /** The sports whose scorebug carries a match clock of its own: the engine modules that declare a `<sport>.clock` event
- *  (`designs/__tests__/legacy-bug-design.test.tsx` holds this list to the engine's). They NEVER get the timer — not
+ *  (`__tests__/use-match-elapsed.test.ts` holds this list to the engine's). They NEVER get the timer — not
  *  even before their clock is started, when the header shows none yet: a timer that vanishes at kick-off is worse
  *  than no timer. */
 export const CLOCK_SPORT_KEYS: ReadonlySet<string> = new Set(["football", "hockey", "icehockey"]);
