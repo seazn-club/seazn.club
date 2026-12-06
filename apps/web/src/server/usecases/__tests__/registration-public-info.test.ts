@@ -374,6 +374,9 @@ describe.skipIf(!HAS_DB)("publicRegistrationInfo — places left uses submit's c
 
   it("no capacity under a finite plan is not unlimited: remaining counts down from the plan limit", async () => {
     const t = await setup({ capacity: null });
+    // The fixture org is Pro, whose per-division figure is the format's own maximum (NULL, unlimited) since V577: a finite
+    // plan is a staff cap on it, as the other cases here set one.
+    await setPlanLimit(t.orgId, 16);
     const limit = await t.planLimit();
     expect(limit, "premise: the fixture plan has a finite per-division limit").not.toBeNull();
     await t.enter(1);
@@ -395,6 +398,7 @@ describe.skipIf(!HAS_DB)("publicRegistrationInfo — places left uses submit's c
 
   it("capacity binds when it is tighter than the plan limit", async () => {
     const t = await setup({ capacity: 2 });
+    await setPlanLimit(t.orgId, 16); // a finite figure looser than the capacity (Pro's own is NULL since V577)
     const limit = (await t.planLimit())!;
     expect(limit, "premise: the plan limit is looser than the capacity").toBeGreaterThan(2);
     await t.enter(1);

@@ -11,8 +11,8 @@
 // four directions of that, because getting any one of them backwards is a
 // money-facing bug:
 //
-//   * pass better  → pass wins   (entrants: L unlimited vs Pro 256)
-//   * plan better  → plan wins   (divisions: Pro unlimited vs L's 20)
+//   * pass better  → pass wins   (divisions: the M pass vs Pro, both read from the table)
+//   * plan better  → plan wins   (streaming credits: Pro vs the M pass, both read from the table)
 //   * lower better → smaller wins (registration.fee_percent: Pro 2% vs pass 5%)
 //   * pass says false → plan's true survives (the pass never revokes)
 //
@@ -20,6 +20,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { planFiniteInt } from "./_plan-catalogue";
 import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -84,25 +85,29 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
     compId = await seedCompetition(orgId);
   });
 
-  it("keeps the pass's HIGHER entrant ceiling when the org upgrades to Pro", async () => {
-    // #337 itself. L lifts entrants to 512 (V393 closed the formerly-unlimited
-    // cap); the upgrade to Pro must not put its own 256 ceiling back on a
-    // competition the org already paid to unlock.
-    await grantPass(orgId, compId, "event_pass_l");
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(512);
-
+  it("keeps the pass's HIGHER ceiling when the org upgrades to Pro", async () => {
+    // #337 itself: a cap the pass lifts above the plan's must survive the upgrade, or a PAID action takes something away.
+    // The pair is chosen from the table, never typed: `divisions.per_competition.max` is higher on the M pass than on Pro
+    // (entrants no longer separate them: both are the format's own maximum, NULL). The rule for a cap: the larger wins.
+    const key = "divisions.per_competition.max";
+    const passRow = await planFiniteInt(sql, "event_pass", key);
+    const planRow = await planFiniteInt(sql, "pro", key);
+    expect(passRow, "premise: the pass is the higher side").toBeGreaterThan(planRow);
+    await grantPass(orgId, compId, "event_pass");
     await setPlan(orgId, "pro");
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(512);
+    expect(await getLimit(orgId, key, compId)).toBe(Math.max(passRow, planRow));
   });
 
-  it("keeps the PLAN's higher division ceiling rather than an M pass's lower one", async () => {
-    // The other direction, and the one a naive "pass wins" overlay gets wrong.
-    // It used to be argued with L (20) against Pro's unlimited; V393 gave Pro
-    // 20 as well, so L can no longer witness it — an M pass (10) against Pro's
-    // 20 is the pair that still discriminates, and it is the same rule.
+  it("keeps the PLAN's higher ceiling rather than the pass's lower one", async () => {
+    // The other direction, and the one a naive "pass wins" overlay gets wrong. The pair is again read from the table:
+    // `streaming.credits.monthly` is higher on Pro than on the M pass.
+    const key = "streaming.credits.monthly";
+    const passRow = await planFiniteInt(sql, "event_pass", key);
+    const planRow = await planFiniteInt(sql, "pro", key);
+    expect(planRow, "premise: the plan is the higher side").toBeGreaterThan(passRow);
     await setPlan(orgId, "pro");
     await grantPass(orgId, compId, "event_pass");
-    expect(await getLimit(orgId, "divisions.per_competition.max", compId)).toBe(20);
+    expect(await getLimit(orgId, key, compId)).toBe(Math.max(passRow, planRow));
   });
 
   it("charges the PLAN's lower entry-fee percentage, not the pass's higher one", async () => {

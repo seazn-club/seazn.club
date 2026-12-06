@@ -42,8 +42,21 @@ afterAll(async () => {
  * `streaming.credits.monthly` (Free's 1 → the pass's 3 since V526; equal before it, so it was not lifted at all) is a
  * GRANT SIZE, not a gate: it is read by the match-credit grant (server/usecases/stream-credits.ts) and nothing calls
  * requireFeature on it. Running out of match credits is its own refusal, sold by the credit packs, never an UpgradeGate.
+ *
+ * V577 (2026-12-06) adds three keys the pass lifts, none of them a paywall today:
+ * `ai.credits.monthly` (the pass now carries 10 AI credits, a GRANT SIZE made once at purchase, as above);
+ * `streaming.own_channel_free` (a price switch: it waives the Seazn credit a stream to the organiser's own channel would cost, and
+ * refuses nothing); `streaming.courts_at_once.max` (8 on the pass against Community's 1: a limit on how many courts stream at once,
+ * whose refusal and any upgrade prompt belong to the courts-at-once door task, which moves it out of this set if it becomes a
+ * <UpgradeGate> surface).
  */
-const NOT_A_GATE = new Set(["registration.fee_percent", "streaming.credits.monthly"]);
+const NOT_A_GATE = new Set([
+  "registration.fee_percent",
+  "streaming.credits.monthly",
+  "ai.credits.monthly",
+  "streaming.own_channel_free",
+  "streaming.courts_at_once.max",
+]);
 
 describe.skipIf(!HAS_DB)("UpgradeGate offers the pass for every key the pass lifts", () => {
   // Same derivation as the pass-scoping guard: a key whose event_pass value

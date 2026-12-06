@@ -175,9 +175,9 @@ afterAll(async () => {
 describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when bought", () => {
   it("the owner's two amounts, as V426 declares them", async () => {
     const declared = await v426();
-    // The one literal in this file: the owner's numbers, verbatim. Every other
-    // assertion reads V426, so this line is what notices the numbers moving.
-    expect(Object.fromEntries(PASS_KEYS.map((k) => [k, declared.get(k)]))).toEqual({ event_pass: 3, event_pass_l: 5 });
+    // The one literal in this file: the owner's numbers, verbatim (the Event Pass 10, design §2 / V577; the retiring L rung
+    // keeps V426's 5). Every other assertion reads the catalogue, so this line is what notices the numbers moving.
+    expect(Object.fromEntries(PASS_KEYS.map((k) => [k, declared.get(k)]))).toEqual({ event_pass: 10, event_pass_l: 5 });
   });
 
   it("buying each rung grants ITS V426 amount — one never-expiring PACK grant, keyed on the pass", async () => {
@@ -353,13 +353,13 @@ describe.skipIf(!HAS_DB)("a refunded or lost-disputed Event Pass KEEPS its match
 describe.skipIf(!HAS_DB)("the monthly grant never reads a pass key", () => {
   it("a pass-only org's monthly ensure grants its SUBSCRIPTION plan's rate, not the pass's amount", async () => {
     const { orgId, compId } = await seedPassBuyer();
-    const passAmount = await amountOf("event_pass_l");
+    const passAmount = await amountOf("event_pass");
     const communityRate = await amountOf("community");
     // The discriminator: were the ensure to read the pass, it would grant a
     // different number.
     expect(passAmount).not.toBe(communityRate);
 
-    await processStripeEvent(completed(await passSession(orgId, compId, "event_pass_l")));
+    await processStripeEvent(completed(await passSession(orgId, compId, "event_pass")));
     expect(await ensureMonthlyStreamGrant(orgId)).toBe(communityRate);
     expect(await creditBreakdown(sql, orgId)).toEqual({ monthly: communityRate, pack: passAmount, total: communityRate + passAmount });
     // …and the pass's credits are not re-granted monthly: a second ensure this month is owed nothing.

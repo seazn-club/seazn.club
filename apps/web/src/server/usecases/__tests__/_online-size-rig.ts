@@ -66,6 +66,14 @@ export async function fillEntrants(divisionId: string, n: number): Promise<void>
 export const idsOf = async (divisionId: string): Promise<string[]> =>
   (await sql<{ id: string }[]>`select id from entrants where division_id = ${divisionId} and status = 'confirmed' order by id`).map((r) => r.id);
 
+/** Community's `entrants.per_division.max`, read from the catalogue row (never typed): the figure the `plan: "community"` cases bind to. */
+export async function communityEntrantCap(): Promise<number> {
+  const [row] = await sql<{ int_value: number | null }[]>`
+    select int_value from plan_entitlements where plan_key = 'community' and feature_key = 'entrants.per_division.max'`;
+  if (row?.int_value == null) throw new Error("premise: Community has a finite entrants.per_division.max row");
+  return row.int_value;
+}
+
 export async function sizeRig(opts: SizeRigOpts = {}) {
   const size = opts.size === undefined ? 16 : opts.size;
   const approval = opts.approval ?? "auto";
@@ -86,8 +94,8 @@ export async function sizeRig(opts: SizeRigOpts = {}) {
     ends_on: "2030-11-02",
   });
   if (opts.plan !== undefined) {
-    // Premise: the plan cap the case names is the one the entitlement resolver reads back (Community's own is the catalogue's 64).
-    const want = opts.plan === "community" ? 64 : opts.plan;
+    // Premise: the plan cap the case names is the one the entitlement resolver reads back (Community's own is the catalogue's row).
+    const want = opts.plan === "community" ? await communityEntrantCap() : opts.plan;
     expect(await getLimit(auth.orgId, "entrants.per_division.max", competition.id), `premise: the plan reads back as ${String(want)}`).toBe(want);
   }
   let division;

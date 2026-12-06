@@ -61,9 +61,16 @@ describe.skipIf(!HAS_DB)("featurePlan names the cheapest unlocking plan (entitle
       return pro.bool_value === true || pro.int_value !== null || pro.bool_value === null;
     };
 
+    // V577 (2026-12-06): `streaming.own_channel_free` is a price switch only the Event Pass grants (community and pro are false by
+    // design, enterprise has no row). Nothing refuses on it, so no paywall ever asks `featurePlan` about it, and "no self-serve
+    // plan grants it, so enterprise" would be the rule misread for a key that a self-serve PASS grants. Named, not subtracted silently.
+    const NOT_A_PAYWALL_KEY = new Set(["streaming.own_channel_free"]);
     const expectedEnterprise: string[] = [];
     const expectedPro: string[] = [];
-    for (const key of byKey.keys()) (proGrants(key) ? expectedPro : expectedEnterprise).push(key);
+    for (const key of byKey.keys()) {
+      if (NOT_A_PAYWALL_KEY.has(key)) continue;
+      (proGrants(key) ? expectedPro : expectedEnterprise).push(key);
+    }
 
     // Both sides must be non-empty, or one branch of the ladder is never
     // exercised and a reorder/emptying mutant survives.

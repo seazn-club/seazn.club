@@ -18,12 +18,12 @@
 // pins THAT call site instead; the scoping bug class it guards against is
 // identical, only the caller changed.
 //
-// The matrix makes this a real separation:
-//   entrants.per_division.max  community=64  event_pass=128
-// so with 64 spots already taken the 65th entrant must be ACCEPTED on the
-// passed competition and REFUSED (402) on an unpassed one in the same org.
-// Asserting only the accepted side would still pass if the raised cap leaked
-// org-wide.
+// The matrix makes this a real separation: `entrants.per_division.max` is lower
+// on community than on event_pass (both read from plan_entitlements below, never
+// typed here), so with the community figure's spots already taken the next
+// entrant must be ACCEPTED on the passed competition and REFUSED (402) on an
+// unpassed one in the same org. Asserting only the accepted side would still
+// pass if the raised cap leaked org-wide.
 //
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
 import { afterAll, describe, expect, it } from "vitest";
@@ -91,7 +91,7 @@ async function seedCommunityOrg(): Promise<{ orgId: string; orgSlug: string; aut
 }
 
 /** An UNLISTED competition with one division, pre-loaded with `taken`
- *  spot-holding entrants (inserted directly — 64 round trips through
+ *  spot-holding entrants (inserted directly — one round trip per entrant through
  *  createEntrants would only slow the suite down; this file's own subject
  *  is the ONE extra entrant added on top, below).
  *
@@ -125,30 +125,44 @@ afterAll(async () => {
   await client?.end();
 });
 
+/** `plan_entitlements`' int for (plan, `entrants.per_division.max`): the expected figure, read from the table. null = unlimited. */
+async function planCap(plan: string): Promise<number | null> {
+  const [row] = await sql<{ int_value: number | null }[]>`
+    select int_value from plan_entitlements
+     where plan_key = ${plan} and feature_key = 'entrants.per_division.max'`;
+  if (!row) throw new Error(`premise: no entrants.per_division.max row for ${plan}`);
+  return row.int_value;
+}
+
 describe.skipIf(!HAS_DB)("entrants.per_division.max is resolved against the competition being entered", () => {
-  it("accepts entrant 65 on the passed competition and 402s on an unpassed one", async () => {
+  it("accepts the entrant past the community figure on the passed competition and 402s on an unpassed one", async () => {
+    const communityCap = await planCap("community");
+    const passCap = await planCap("event_pass");
+    // Guard against a vacuous pass: the two quotas must actually differ (a null pass figure is unlimited), or both arms
+    // below would agree for reasons that have nothing to do with scoping.
+    expect(communityCap, "premise: community has a finite figure").not.toBeNull();
+    expect(passCap === null || passCap > communityCap!, "premise: the pass lifts the figure").toBe(true);
+
     const { orgId, auth } = await seedCommunityOrg();
-    const passed = await seedFullDivision(auth, 64);
-    const plain = await seedFullDivision(auth, 64);
+    const passed = await seedFullDivision(auth, communityCap!);
+    const plain = await seedFullDivision(auth, communityCap!);
     await sql`
       insert into competition_passes (competition_id, org_id)
       values (${passed.competitionId}, ${orgId}) on conflict (competition_id) do nothing`;
     await invalidateOrgEntitlements(orgId);
 
-    // Guard against a vacuous pass: the two quotas must actually differ, or
-    // both arms below would agree for reasons that have nothing to do with
-    // scoping. 64 spots taken sits exactly on the community cap (V319).
-    expect(await getLimit(orgId, "entrants.per_division.max")).toBe(64);
-    expect(await getLimit(orgId, "entrants.per_division.max", passed.competitionId)).toBe(128);
+    // The division sits exactly on the community figure; the resolver answers each scope from its own row.
+    expect(await getLimit(orgId, "entrants.per_division.max")).toBe(communityCap);
+    expect(await getLimit(orgId, "entrants.per_division.max", passed.competitionId)).toBe(passCap);
 
     // RED before the fix: the quota was resolved org-wide, so the passed
-    // competition capped at 64 too and this would 402.
-    const onPassed = await createEntrants(auth, passed.divisionId, oneEntrant("Entry 65"));
+    // competition capped at the community figure too and this would 402.
+    const onPassed = await createEntrants(auth, passed.divisionId, oneEntrant("Entry past the cap"));
     expect(onPassed).toHaveLength(1);
 
     // The pass lifts ONE competition — the sibling stays on the community cap.
     await expect(
-      createEntrants(auth, plain.divisionId, oneEntrant("Entry 65")),
+      createEntrants(auth, plain.divisionId, oneEntrant("Entry past the cap")),
     ).rejects.toThrow(PaymentRequiredError);
   });
 });

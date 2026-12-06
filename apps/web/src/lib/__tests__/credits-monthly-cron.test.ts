@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { randomUUID } from "node:crypto";
 import { sql, statementCount } from "@/lib/db";
 import { balance, grantBalance, grantMonthlyForAllWallets, utcMonthStart } from "@/lib/credits";
+import type { AnyPlanKey } from "@/lib/currency";
 import { setOrgPlan } from "./_billing-group";
 
 /** `ai.credits.monthly` per plan, READ from the live matrix rather than typed
@@ -75,6 +76,20 @@ afterEach(() => {
 // again, whatever value that flag is given.
 
 const HAS_DB_RATE = !!process.env.DATABASE_URL;
+
+/** A plan the matrix gives no `ai.credits.monthly` row: its wallets grant nothing. READ from the matrix, never named: V577 gave the
+ *  Event Pass a row (10, granted once at purchase), so today the only such plan is the retiring `event_pass_l`; when the contract
+ *  migration drops it the premise below says so, and the next reader re-points the two zero-grant tests. */
+async function zeroGrantPlanKey(): Promise<AnyPlanKey> {
+  const [zero] = await sql<{ key: string }[]>`
+    select p.key from plans p
+     where not exists (
+       select 1 from plan_entitlements e
+        where e.plan_key = p.key and e.feature_key = 'ai.credits.monthly' and e.int_value is not null)
+     order by p.key limit 1`;
+  expect(zero, "premise: some plan in the matrix grants no monthly credits").toBeDefined();
+  return zero!.key as AnyPlanKey; // a `plans` row, which the key unions mirror (setOrgPlan is typed on them)
+}
 
 beforeAll(async () => {
   if (!HAS_DB_RATE) return;
@@ -429,13 +444,13 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
     // Documented, not fixed by the anti-join alone — and the reason Task 11
     // resolves the grant amount in the sweep rather than per row.
     //
-    // The zero-grant plan here is `event_pass`, NOT `community`: community
-    // carries an `ai.credits.monthly` row, so it grants, writes a key,
-    // and IS filtered out on the second run. Event Pass deliberately carries
-    // no `ai.credits.monthly` row at all — it is the only plan in the matrix
-    // whose monthly grant is genuinely zero (scripts/smoke.ts says so too).
+    // The zero-grant plan here is READ from the matrix: any plan with no `ai.credits.monthly` row. NOT `community`, which
+    // carries a row, so it grants, writes a key, and IS filtered out on the second run. It is NOT `event_pass` either since
+    // V577: the pass now carries a row (10, granted once at purchase), so only the retiring `event_pass_l` is left. When the
+    // L rung's rows are dropped (the contract migration) this premise is what tells the next reader to re-point it.
+    const zeroPlan = await zeroGrantPlanKey();
     const orgId = await seedOrg();
-    const subId = await setOrgPlan(orgId, "event_pass");
+    const subId = await setOrgPlan(orgId, zeroPlan);
 
     const first = await grantMonthlyForAllWallets({ walletIds: [subId] });
     expect(first.granted).toBe(0);
@@ -469,7 +484,8 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
 
   it("#390: a re-qualifying zero-grant wallet costs one statement per wallet, not two", async () => {
     const orgs = await Promise.all([seedOrg(), seedOrg(), seedOrg(), seedOrg()]);
-    const subs = await Promise.all(orgs.map((o) => setOrgPlan(o, "event_pass")));
+    const zeroPlan = await zeroGrantPlanKey();
+    const subs = await Promise.all(orgs.map((o) => setOrgPlan(o, zeroPlan)));
 
     const before = statementCount();
     const res = await grantMonthlyForAllWallets({ walletIds: subs });
@@ -482,7 +498,7 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
     // resolve per wallet (N) + ONE batched `ai.credits.monthly` read covering
     // every distinct plan key (1) = N + 2.
     //
-    // Event Pass carries no `ai.credits.monthly` row, so `delta <= 0` returns
+    // The zero-grant plan carries no `ai.credits.monthly` row, so `delta <= 0` returns
     // before any transaction is opened — this measures the PURE per-row
     // overhead with no grant work mixed in. It is also the population that
     // pays it every single day: a zero-grant wallet never writes an
@@ -506,7 +522,7 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
   //
   // (A plan carrying no `ai.credits.monthly` row at all is NOT re-pinned here:
   // "#390: a zero-grant plan keeps re-qualifying, and that is harmless" above
-  // already seeds `event_pass` — the matrix's only genuinely zero-grant plan —
+  // already seeds a plan the matrix gives no row (read from it) —
   // and asserts a 0 grant and a 0 balance with nothing thrown.)
 
   it("#390: a wallet granted in the PREVIOUS month still qualifies this month — the anti-join is period-scoped, not 'ever granted'", async () => {

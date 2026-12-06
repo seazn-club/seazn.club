@@ -112,13 +112,15 @@ describe.skipIf(!HAS_DB)("onlinePackageView: the strip's facts about a division'
     expect((await view(s)).cameras).toBe(false);
   });
 
-  it("the plan cap is the plan's: a community org reads 64, not the pro org's", async () => {
+  it("the plan cap is the plan's: a community org reads its own row, not the pro org's", async () => {
     const o = await ocOrg("community");
     const competitionId = await ocCompetition(o);
     const d = await ocDivision(o, competitionId);
     const v = await onlinePackageView({ orgId: o.orgId, competitionId, divisionId: d.id });
-    expect(v.planCap).toBe(await catalogue("community", "entrants.per_division.max"));
-    expect(v.planCap).toBe(64); // typed from the spec (community holds 64 a division)
+    const communityRow = await catalogue("community", "entrants.per_division.max");
+    expect(v.planCap).toBe(communityRow);
+    // The discriminator: the two plans' rows differ, so reading the wrong org's plan cannot pass (community is finite, pro is not).
+    expect(communityRow, "premise: community's cap is not pro's").not.toBe(await catalogue("pro", "entrants.per_division.max"));
   });
 
   it("a division of another org is not found, and nothing about it is read", async () => {

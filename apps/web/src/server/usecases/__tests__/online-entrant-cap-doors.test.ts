@@ -15,7 +15,7 @@
 //
 // Real Postgres required (skipped without DATABASE_URL). Another sport: badminton and generic stand for "every other sport" at the
 // doors; the registry-wide sweep over every sport is in external-play/__tests__/online-entrant-cap.test.ts.
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
 import { roundRobinFixtureCount } from "@seazn/engine/scheduling";
@@ -25,6 +25,7 @@ import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { PaymentRequiredError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
 import {
   ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION,
   ONLINE_DIVISION_FULL,
@@ -52,6 +53,14 @@ const PLAN_KEY = "entrants.per_division.max";
 const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
 const FEES = { fee_cents: 0, currency: "gbp", payment_method: "offline" as const };
 
+beforeAll(async () => {
+  if (!HAS_DB) return;
+  PLANS.community.cap = await planFiniteInt(sql, "community", PLAN_KEY);
+  // Anti-vacuity: the rows below only mean "the min" while Community's own cap is under the online cap, and above 2 (a batch of two).
+  expect(PLANS.community.cap, "premise: Community's cap binds under the online cap").toBeLessThan(MAX);
+  expect(PLANS.community.cap, "premise: Community's cap leaves room for a batch of two").toBeGreaterThan(2);
+});
+
 afterAll(async () => {
   if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
 });
@@ -65,10 +74,12 @@ afterAll(async () => {
  *  (the plan answers), and the plan ABOVE it that the old Pro row used to stand for is Event Pass L's 512. */
 type PlanName = "community" | "size-pack-96" | "event-pass-sized" | "pro" | "event-pass-l-sized" | "unlimited";
 const PLANS: Record<PlanName, { plan: "community" | "pro"; override?: number | null; cap: number | null }> = {
-  community: { plan: "community", cap: 64 },
+  community: { plan: "community", cap: 0 }, // READ from the catalogue's community row in the beforeAll below, never typed here
   "size-pack-96": { plan: "pro", override: 96, cap: 96 }, // a plan BELOW the online cap that is not Community: a size pack, a staff cap
   "event-pass-sized": { plan: "pro", override: 128, cap: 128 }, // below the online cap since 2026-11-23
-  pro: { plan: "pro", cap: 256 }, // exactly the online cap: the tie
+  // Pro's own row is NULL since V577 (the format's maximum, no plan figure), so "a plan exactly at the online cap" is a staff cap
+  // on it, the production shape of "the plan allows this many" like the rows around it.
+  pro: { plan: "pro", override: 256, cap: 256 }, // exactly the online cap: the tie
   "event-pass-l-sized": { plan: "pro", override: 512, cap: 512 }, // above the online cap: the online cap binds
   unlimited: { plan: "pro", override: null, cap: null },
 };
@@ -183,10 +194,10 @@ async function verdictOf(run: () => Promise<unknown>): Promise<Verdict> {
 
 describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)", () => {
   // [plan, division kind, the last entrant count that is allowed, what the next one is refused with (null = nothing refuses it)]
-  const ROWS: [PlanName, Kind, number, Exclude<Verdict, "ok" | "too_many"> | null][] = [
-    ["community", "online", 64, "plan"], // the min: Community's 64 binds, with the plan's own message
-    ["community", "otb", 64, "plan"],
-    ["community", "badminton", 64, "plan"],
+  const rows = (): [PlanName, Kind, number, Exclude<Verdict, "ok" | "too_many"> | null][] => [
+    ["community", "online", PLANS.community.cap!, "plan"], // the min: Community's own cap binds, with the plan's own message
+    ["community", "otb", PLANS.community.cap!, "plan"],
+    ["community", "badminton", PLANS.community.cap!, "plan"],
     ["event-pass-sized", "online", 128, "plan"], // an Event Pass's 128 is below the online cap now: the plan's 402, an upgrade lifts it
     ["event-pass-sized", "otb", 128, "plan"],
     ["event-pass-sized", "badminton", 128, "plan"],
@@ -204,6 +215,7 @@ describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)",
   it("every plan x division kind: the last allowed entrant is admitted and the next is refused as the ruling says (the plan's 402 where the plan binds, ONLINE_DIVISION_FULL where the online cap does)", async () => {
     const seen = new Set<Verdict>();
     let checked = 0;
+    const ROWS = rows();
     for (const [plan, kind, lastOk, refused] of ROWS) {
       const { auth, setCompetition } = await orgOn(plan);
       const { competition, division } = await divisionOf(auth, kind);
@@ -238,7 +250,7 @@ describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)",
     expect(message, "a capacity limit: no upsell").not.toMatch(/upgrade|plan|raise|pro\b/i);
   });
 
-  it("a batch is judged whole: 255 held + two refused with nothing written, + one admitted - and a Community org's batch past 64 is the plan's 402", async () => {
+  it("a batch is judged whole: 255 held + two refused with nothing written, + one admitted - and a Community org's batch past its cap is the plan's 402", async () => {
     const pro = await orgOn("pro");
     const { division } = await divisionOf(pro.auth, "online");
     await fillEntrants(division.id, MAX - 1);
@@ -252,12 +264,13 @@ describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)",
 
     const community = await orgOn("community");
     const small = await divisionOf(community.auth, "online");
-    await fillEntrants(small.division.id, 63);
+    const communityCap = PLANS.community.cap!;
+    await fillEntrants(small.division.id, communityCap - 1);
     const duo = [await linkedPlayer(community.auth), await linkedPlayer(community.auth)].map(
       (p, i): CreateEntrant => ({ display_name: `Duo ${i}`, kind: "individual", members: [{ person_id: p.personId, is_captain: false, roles: [] }] }),
     );
-    expect(await verdictOf(() => createEntrants(community.auth, small.division.id, duo)), "63 + 2 = 65 on Community").toBe("plan");
-    expect(await entrantCount(small.division.id)).toBe(63);
+    expect(await verdictOf(() => createEntrants(community.auth, small.division.id, duo)), "cap - 1 + 2 = cap + 1 on Community").toBe("plan");
+    expect(await entrantCount(small.division.id)).toBe(communityCap - 1);
   });
 
   it("a division already past the cap (it held more before the cap existed) takes no more; a withdrawn entrant holds no place, so a withdrawal frees exactly one and the next add refills it", async () => {
@@ -384,7 +397,7 @@ describe.skipIf(!HAS_DB)("door: the public sign-up (submit) waitlists at the cap
     expect(await signUp(otb, "otb"), "over the board, 257th").toBe("confirmed");
   });
 
-  it("a plan below the cap still decides (the min): Community's 64 waitlists the 65th online, exactly as it did", async () => {
+  it("a plan below the cap still decides (the min): Community's own cap waitlists the one past it online, exactly as it did", async () => {
     const r = await regRig("community", "online", "auto");
     await r.holders(PLANS.community.cap! - 1);
     expect(await signUp(r, "online"), "the 64th").toBe("confirmed");
@@ -451,7 +464,7 @@ describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check
     expect(await r.statusOf(w)).toBe("waitlisted");
   });
 
-  it("over the board on Event Pass L the same 256 held promote fine (the plan's 512); an unlimited plan online is capped, Pro's tie is the online cap's, an Event Pass's 128 and Community's 64 are the plan's own refusal", async () => {
+  it("over the board on Event Pass L the same 256 held promote fine (the plan's 512); an unlimited plan online is capped, Pro's tie is the online cap's, an Event Pass's 128 and Community's own cap are the plan's own refusal", async () => {
     const otb = await regRig("event-pass-l-sized", "otb", "manual");
     await otb.holders(MAX);
     expect((await promoteFromWaitlist(otb.auth, otb.division.id, { registrationId: await otb.waiting() }))!.status).toBe("pending");
@@ -646,7 +659,7 @@ describe.skipIf(!HAS_DB)("door: registration capacity cannot promise more than t
     await expect(save(otb, MAX + 1), "over the board keeps the plan's 512").resolves.toBeTruthy();
   });
 
-  it("an unlimited plan online refuses 257 as well; Community's own message answers past 64 (the min)", async () => {
+  it("an unlimited plan online refuses 257 as well; Community's own message answers past its cap (the min)", async () => {
     const unlimited = await regRig("unlimited", "online", "auto");
     await expect(save(unlimited, MAX + 1)).rejects.toMatchObject({ code: ONLINE_DIVISION_FULL });
     const community = await regRig("community", "online", "auto");
@@ -1580,7 +1593,7 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
   it("every plan size: Reinstate into a division full at its line is refused by whichever line binds - the plan below 256, the online cap at and above", async () => {
     // [plan, the line (min(plan, 256)), the refusal past it]
     const table: [PlanName, number, Verdict][] = [
-      ["community", 64, "plan"],
+      ["community", PLANS.community.cap!, "plan"],
       ["size-pack-96", 96, "plan"],
       ["event-pass-sized", 128, "plan"],
       ["pro", 256, "online"], // the tie goes to the online cap
@@ -1617,7 +1630,7 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
     // [plan, the line (min(plan, 256)), the refusal past it]. The state past the line is one the product reaches: over the board the
     // plan counts entrant ROWS, so the line's rows plus a sign-up let in (no entrant yet) is a division the plan admitted.
     const table: [PlanName, number, Verdict][] = [
-      ["community", 64, "plan"],
+      ["community", PLANS.community.cap!, "plan"],
       ["size-pack-96", 96, "plan"],
       ["event-pass-sized", 128, "plan"],
       ["pro", 256, "too_many"], // the tie goes to the online cap

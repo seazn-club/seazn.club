@@ -16,6 +16,7 @@ import { createImport, getImport, commitImport } from "../imports";
 import { listClubs, participantRows } from "../clubs";
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
 const HAS_DB = !!process.env.DATABASE_URL;
 
 async function seedOrg(
@@ -280,7 +281,7 @@ describe.skipIf(!HAS_DB)("bulk import (Jul3/01)", () => {
       csvUpload("Club,Team,Division\nAcme SC,Acme U12,u12"),
     );
     // clubs.hierarchy is granted to community/event_pass (V292); the cap is the
-    // brake now, and 1 club/1 team is under the community 5/8 limits (V319).
+    // brake now, and 1 club/1 team is under the community clubs/teams limits.
     const result = await commitImport(auth, preview.importId, null);
     expect(result.stats.clubs).toBe(1);
     const clubs = await listClubs(auth);
@@ -468,7 +469,7 @@ describe.skipIf(!HAS_DB)("bulk import (Jul3/01)", () => {
     await invalidateOrgEntitlements(auth.orgId);
 
     // `import.bulk`, NOT `teams.max`. That distinction is the whole test: 51
-    // team rows also breach community's teams.max of 8, so without the
+    // team rows also breach community's teams.max, so without the
     // commit-time row gate this commit still fails — just later, for a
     // different reason, after the plan has been built. Asserting the KEY pins
     // that the file is refused for its SIZE, before anything is planned.
@@ -509,12 +510,10 @@ describe.skipIf(!HAS_DB)("bulk import (Jul3/01)", () => {
   it("Community import over teams.max is rejected with featureKey teams.max at commit", async () => {
     const { auth } = await seedOrg("community");
     await seedDivision(auth);
-    // seed the org at the community teams cap (8 teams, V319)
-    await sql`insert into teams (org_id, name) values
-      (${auth.orgId}, 'Team One'), (${auth.orgId}, 'Team Two'),
-      (${auth.orgId}, 'Team Three'), (${auth.orgId}, 'Team Four'),
-      (${auth.orgId}, 'Team Five'), (${auth.orgId}, 'Team Six'),
-      (${auth.orgId}, 'Team Seven'), (${auth.orgId}, 'Team Eight')`;
+    // seed the org AT the community teams cap (its plan_entitlements row, never typed)
+    const teamsCap = await planFiniteInt(sql, "community", "teams.max");
+    await sql`insert into teams (org_id, name)
+      select ${auth.orgId}, 'Team ' || g from generate_series(1, ${teamsCap}) g`;
     const preview = await createImport(auth, csvUpload("Team\nDelta United"));
     expect(preview.plan.issues).toEqual([]);
     expect(preview.plan.stats.teams).toBe(1);
@@ -625,7 +624,7 @@ describe.skipIf(!HAS_DB)("bulk import (Jul3/01)", () => {
     expect(preview.plan.issues).toEqual([]);
     expect(preview.plan.stats.squads).toBe(over);
     // The KEY is the assertion. `over` rows also has to clear import.bulk (50)
-    // and teams.max (1 team, cap 8) for this to be the squad cap talking, and
+    // and teams.max (1 team, under its cap) for this to be the squad cap talking, and
     // naming the key is what pins that.
     await expect(
       commitImport(auth, preview.importId, null),

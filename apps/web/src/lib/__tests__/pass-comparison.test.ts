@@ -2,8 +2,7 @@
 //
 // The page it replaced quoted its limits from the dictionary, and one of them
 // was flatly wrong: `upgrade.includes.entrants` promised "32 entrants per
-// division (Free: 16)" while the live matrix grants the pass 64 and already
-// gives Community 32. The offer undersold itself by half and libelled the free
+// division (Free: 16)" while the live matrix said something else. The offer undersold itself by half and libelled the free
 // plan, in four languages, and no test could notice because the claim and the
 // grant lived in different systems.
 //
@@ -183,12 +182,16 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
   });
 
   it("keeps the entrants row honest — the claim this table was built to fix", async () => {
-    // The dictionary said "32 entrants per division (Free: 16)". The matrix
-    // now says 64 free and 128 on the pass (V319). Pinned by name because it is
-    // the exact bug, not a hypothetical one.
+    // The dictionary said "32 entrants per division (Free: 16)" while the matrix said otherwise. The table now reads the
+    // matrix; what must hold is the SHAPE the row relies on, with every figure read from the cells and none typed here:
+    // Community has a finite ceiling, and the pass lifts it (a higher number, or no plan ceiling at all: NULL).
     const seen = await cells();
-    expect(seen.get("community|entrants.per_division.max")?.int_value).toBe(64);
-    expect(seen.get("event_pass|entrants.per_division.max")?.int_value).toBe(128);
-    expect(seen.get("pro|entrants.per_division.max")?.int_value).toBe(256);
+    const free = seen.get("community|entrants.per_division.max");
+    const pass = seen.get("event_pass|entrants.per_division.max");
+    expect(free, "community has an entrants row").toBeDefined();
+    expect(pass, "the pass has an entrants row").toBeDefined();
+    expect(free!.int_value, "community's entrants ceiling is finite").toBeTypeOf("number");
+    expect(pass!.int_value === null || pass!.int_value > free!.int_value!, "the pass lifts it").toBe(true);
+    expect(seen.has("pro|entrants.per_division.max"), "pro has an entrants row").toBe(true);
   });
 });

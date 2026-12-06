@@ -26,3 +26,21 @@ export async function livePlanRows(db: typeof Sql): Promise<{ key: string; name:
   return db<{ key: string; name: string }[]>`
     select key, name from plans where not starts_with(key, ${TEMP_PLAN_KEY_PREFIX}) order by key`;
 }
+
+/** One `plan_entitlements` int, read from the table: the expected figure in a door test (never typed, never the function
+ *  under test, so the test moves with the catalogue). `null` is a real answer (unlimited); a missing row THROWS, because
+ *  the resolver would answer 0 for it and a test that took 0 as the expectation would agree with the defect. */
+export async function planInt(db: typeof Sql, plan: string, feature: string): Promise<number | null> {
+  const [row] = await db<{ int_value: number | null }[]>`
+    select int_value from plan_entitlements where plan_key = ${plan} and feature_key = ${feature}`;
+  if (!row) throw new Error(`premise: no plan_entitlements row ${plan} / ${feature}`);
+  return row.int_value;
+}
+
+/** `planInt` for a figure the test needs to be FINITE: null (unlimited) throws, so a catalogue edit that unlimits the row
+ *  fails the premise loudly instead of letting a `toBe(null)` agree with it. */
+export async function planFiniteInt(db: typeof Sql, plan: string, feature: string): Promise<number> {
+  const n = await planInt(db, plan, feature);
+  if (n === null) throw new Error(`premise: ${plan} / ${feature} is finite (it is unlimited now)`);
+  return n;
+}

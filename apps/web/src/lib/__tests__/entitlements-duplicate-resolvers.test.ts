@@ -21,6 +21,7 @@ vi.mock("@/lib/auth", async (importOriginal) => ({
 }));
 
 import { sql } from "@/lib/db";
+import { planFiniteInt } from "./_plan-catalogue";
 import { assertMayOwnAnotherOrg } from "@/lib/auth";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { GET as entitlementsGET } from "@/app/api/orgs/[id]/entitlements/route";
@@ -164,9 +165,8 @@ describe.skipIf(!HAS_DB)("the org plan panel shows what enforcement will do", ()
     });
     // Boolean keys still report { enabled }, numeric keys still { limit }.
     expect(data.entitlements["exports"]).toEqual({ enabled: true });
-    // V393 (entitlements v18 §2): community's active-competition cap is 3
-    // (V319 had raised it to 10).
-    expect(data.entitlements["competitions.max_active"]).toEqual({ limit: 3 });
+    // Community's active-competition cap, read from its plan_entitlements row.
+    expect(data.entitlements["competitions.max_active"]).toEqual({ limit: await planFiniteInt(sql, "community", "competitions.max_active") });
   });
 
   it("degrades a lapsed comp instead of promising the Pro matrix", async () => {
@@ -178,9 +178,9 @@ describe.skipIf(!HAS_DB)("the org plan panel shows what enforcement will do", ()
       where id = (select subscription_id from organizations o where o.id = ${orgId})`;
     const data = await readPanel(orgId);
     // The raw plan_key is still reported (contract), but every VALUE resolves
-    // as community: pro is unlimited here, community caps at 3 (V393).
+    // as community: pro is unlimited here, community has a finite figure (its row).
     expect(data.plan_key).toBe("pro");
-    expect(data.entitlements["competitions.max_active"]).toEqual({ limit: 3 });
+    expect(data.entitlements["competitions.max_active"]).toEqual({ limit: await planFiniteInt(sql, "community", "competitions.max_active") });
     expect(data.entitlements["api.access"]).toEqual({ enabled: false });
   });
 
