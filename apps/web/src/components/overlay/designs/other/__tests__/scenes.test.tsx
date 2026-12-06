@@ -54,6 +54,25 @@ const textsOf = (html: string, id: string): string[] =>
 const attrOf = (html: string, id: string, attr: string): string[] =>
   [...html.matchAll(new RegExp(`<[^>]*data-testid="${id}"[^>]*>`, "g"))].map((m) => new RegExp(`${attr}="([^"]*)"`).exec(m[0])?.[1] ?? "");
 
+describe("the match tag stands down while a scene's card is up (the card names the same two sides and the stage)", () => {
+  const TAG = { text: "HARBOUR CARROM CUP", visible: true } as const;
+  it("a visible tag is drawn with no card named and absent under every card the core can name, per sport (counted)", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const decided = decidedFrame(sport);
+      const none = draw(withScene(decided, { scene: null, card: null }, { matchTag: TAG }));
+      expect(countOf(none, "ovl-match-tag"), `${sport}: no card named, the tag is drawn`).toBe(1);
+      for (const [name, scene] of [["result", RESULT], ["final", FINAL], ["ended", ENDED]] as const) {
+        const html = draw(withScene(decided, scene, { matchTag: TAG }));
+        expect(countOf(html, "ovl-match-tag"), `${sport}/${name}: a card is up, the tag stands down`).toBe(0);
+        expect(countOf(html, "ot-sc"), `${sport}/${name}: premise, the card is drawn`).toBe(1);
+        checked++;
+      }
+    }
+    expect(checked).toBe(SPORTS.length * 3);
+  });
+});
+
 describe("every sport draws ONE card, alone on its own plate (R20, R53)", () => {
   it("each scene card x sport: exactly one region, one plate carrying data-cover=card and the sport's own key, none of the legacy slate's markup; no card named, nothing drawn", () => {
     let checked = 0;
