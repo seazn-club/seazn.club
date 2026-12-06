@@ -26,7 +26,7 @@ import { Modal } from "@/components/modal";
 import { includedRounds, type OnlineSize } from "@/lib/online-chess-package";
 import { onlinePackageRefusalText, isOnlinePackageRefusalCode } from "@/lib/online-package-refusal";
 import {
-  confirmOf, expiryText, payFailureOf, receiptSizeRows, refusalCopyOf, smallestCoveringPack,
+  confirmOf, expiryText, payFailureOf, receiptSizeRows, refusalCopyOf,
   type PayBody, type ReceiptMode, type ReceiptQuote, type ReceiptSizeRow,
 } from "@/lib/online-receipt";
 import {
@@ -171,6 +171,8 @@ export function OnlineReceipt(props: OnlineReceiptProps): ReactNode {
         return msg("onlineChess.receipt.confirm.change");
       case "none":
         if (confirm.why === "loading" && want !== null && !readFailed) return msg("onlineChess.receipt.confirm.checking");
+        // Short, and no credit pack is on sale (A3): the button that cannot be pressed says why, not "Choose a size".
+        if (confirm.why === "off_sale") return msg("onlineChess.receipt.confirm.offSale");
         // A closed package has no size left to choose: the button that cannot be pressed says why, not "Choose a size".
         return fixed ? msg("onlineChess.receipt.confirm.frozen") : msg("onlineChess.receipt.confirm.choose");
     }
@@ -364,8 +366,13 @@ export function OnlineReceipt(props: OnlineReceiptProps): ReactNode {
             </p>
           )}
           {confirm.kind === "buy" && (
-            <p className="text-slate-800" data-testid="online-receipt-short" data-pack={smallestCoveringPack(confirm.shortBy)}>
+            <p className="text-slate-800" data-testid="online-receipt-short" data-pack={confirm.pack}>
               {plural("onlineChess.receipt.short", confirm.shortBy, { owed: confirm.owed, balance: confirm.balance, count: confirm.shortBy })}
+            </p>
+          )}
+          {quote !== null && confirm.kind === "none" && confirm.why === "off_sale" && quote.shortBy !== null && (
+            <p className="text-slate-800" data-testid="online-receipt-off-sale">
+              {plural("onlineChess.receipt.short", quote.shortBy, { owed: quote.owed, balance: quote.balance, count: quote.shortBy })} {msg("onlineChess.receipt.offSale")}
             </p>
           )}
           {failureText !== null && <p className="text-red-700" data-testid="online-receipt-error" data-code={state.failed ?? undefined}>{failureText}</p>}

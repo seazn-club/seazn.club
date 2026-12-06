@@ -28,6 +28,7 @@ vi.mock("next/headers", () => ({
 
 import { sql } from "@/lib/db";
 import { HIDDEN_PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 
 /** The rungs the probe reported as sellable, as a LIST. The probe joins them
  *  with "+", so every substring assertion over that field is ambiguous in both
@@ -158,65 +159,85 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     expect(otherId).not.toBe(rig.compId);
   });
 
-  // v17 #327 rewrote what "a paid plan" means here, and the 2026-09-05 decision
-  // rewrote it back. #327's premise was that Pro is NOT a superset of every
-  // rung — L lifts Pro's 256-entrant ceiling — so a Pro org was offered L and
-  // only L. With L off sale the one rung that exceeds Pro cannot be sold, so a
-  // Pro org is offered nothing and the gate reports `paid_plan` again.
+  // What a paid org is offered is a fact of the MATRIX, not of this file. The Event Pass (V577) lifts Pro's division cap and lowers its card
+  // fee, so the pass beats Pro and an org on Pro may buy it for one competition (design section 4: the pass can be bought on top of Pro).
+  // So the expected rungs are DERIVED here, from `plan_entitlements` and the same `passBeatsPlan` rule the checkout gate uses, never typed:
+  // the rungs ON SALE that beat the org's resolved plan. `state:paid_plan` reads exactly when that list is empty, and `state:none` otherwise.
   //
-  // The discriminator survives the change, which is what keeps these four cases
-  // worth having: an org the resolver read as COMMUNITY reports
-  // `sellable:event_pass state:none`, so `state:paid_plan` still proves the
-  // resolver saw a paid plan and not just an empty ladder.
-  it("offers a Pro org nothing — the only rung that beats Pro is off sale", async () => {
+  // The discriminator that keeps the cases worth having: an org the resolver read as COMMUNITY is offered the whole ladder on sale and reads
+  // `state:none`, so a paid plan's differing list proves the resolver saw the plan and not an empty ladder. Enterprise is the control whose
+  // list is empty.
+  const rowsOf = (plan: string) =>
+    sql<EntitlementRow[]>`select feature_key, bool_value, int_value from plan_entitlements where plan_key = ${plan}`;
+  const rungsBeating = async (plan: string): Promise<string[]> => {
+    const planRows = await rowsOf(plan);
+    const out: string[] = [];
+    for (const key of SELLABLE_PASS_KEYS) if (passBeatsPlan(await rowsOf(key), planRows)) out.push(key);
+    return out;
+  };
+  /** The layout's answer for an org on `plan`, held to the matrix: the rungs offered ARE the rungs that beat the plan, and the gate reads
+   *  `paid_plan` only when there are none. Returns the expected list so a caller can pin a premise on it. */
+  const expectOfferedRungsOf = async (html: string, plan: string): Promise<string[]> => {
+    const expected = await rungsBeating(plan);
+    expect(sellableOf(html), `the rungs offered to an org on ${plan}`).toEqual(expected);
+    expect(html.includes("state:paid_plan"), `state:paid_plan reads only when nothing beats ${plan} (rungs: ${expected.join("+") || "none"})`).toBe(expected.length === 0);
+    expect(html.includes("state:none"), `a plan the pass still improves reads state:none`).toBe(expected.length > 0);
+    return expected;
+  };
+  it("offers a Pro org exactly the rungs on sale that beat Pro, and the matrix says there is at least one (the pass lifts Pro)", async () => {
+    const premise = await rungsBeating("pro");
+    // Pre-registered, not read back from the layout: if the matrix ever stops letting the pass beat Pro, this premise reds and the
+    // cases below are asserting an empty ladder against an empty ladder.
+    expect(premise.length, "premise: at least one rung on sale beats Pro").toBeGreaterThan(0);
     const rig = await seed();
     await sql`update subscriptions set plan_key = 'pro', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("pass:false");
-    expect(html).toContain("sellable:none");
-    expect(html).toContain("state:paid_plan");
+    expect(await expectOfferedRungsOf(html, "pro")).toEqual(premise);
   });
 
-  it("offers NOTHING to Enterprise, which really is a superset", async () => {
-    // The case the four below were always about, now that Pro is not it:
-    // Enterprise caps nothing either rung lifts, so no pass is for sale and the gate
-    // goes quiet exactly as it did before #327.
+  it("offers NOTHING to Enterprise, which really is a superset: the matrix has no rung that beats it", async () => {
+    // The differential control: the Pro case above offers a rung, this one offers none, on the same code path. Enterprise caps nothing a rung
+    // lifts, so no pass is for sale and the gate goes quiet exactly as it did before #327.
+    expect(await rungsBeating("enterprise"), "premise: no rung on sale beats Enterprise").toEqual([]);
     const rig = await seed();
     await sql`update subscriptions set plan_key = 'enterprise', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("sellable:none");
     expect(html).toContain("state:paid_plan");
+    await expectOfferedRungsOf(html, "enterprise");
   });
 
-  it("reads a trialing org as paid — a trial carries the Pro matrix", async () => {
-    // 'trialing' is in LIVE_SUBSCRIPTION_STATUSES and carries the Pro matrix, so
-    // the M rung must not be for sale.
+  it("reads a trialing org on the Pro matrix: the same rungs as a Pro org", async () => {
+    // 'trialing' is in LIVE_SUBSCRIPTION_STATUSES and carries the Pro matrix, so it is offered what beats Pro and not the whole ladder.
     const rig = await seed();
     await sql`update subscriptions set plan_key = 'pro', status = 'trialing'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
-    expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:paid_plan");
+    const html = await renderLayout(rig.orgSlug, rig.compSlug);
+    await expectOfferedRungsOf(html, "pro");
   });
 
-  it("reads a STAFF-COMPED org whose comp has not lapsed as paid", async () => {
-    // A comp conveys the plan with no Stripe subscription at all, so anything
-    // testing stripe_subscription_id (hasLiveSubscription) would call this org
-    // unpaid and put the $29 rung back on sale.
+  it("reads a STAFF-COMPED org whose comp has not lapsed on the Pro matrix, with no Stripe subscription at all", async () => {
+    // A comp conveys the plan with no Stripe subscription, so anything testing stripe_subscription_id (hasLiveSubscription) would call this
+    // org unpaid and offer it the whole ladder: the rungs offered must be those that beat Pro, as for any Pro org.
     const rig = await seed();
     await sql`update subscriptions
               set plan_key = 'pro', status = 'active', stripe_subscription_id = null,
                   comped_until = now() + interval '30 days'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
-    expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:paid_plan");
+    const html = await renderLayout(rig.orgSlug, rig.compSlug);
+    await expectOfferedRungsOf(html, "pro");
   });
 
-  it("reads past_due INSIDE the 14-day grace as paid", async () => {
+  it("reads past_due INSIDE the 14-day grace on the Pro matrix", async () => {
     const rig = await seed();
     await sql`update subscriptions
               set plan_key = 'pro', status = 'past_due', status_changed_at = now()
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
-    expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:paid_plan");
+    const html = await renderLayout(rig.orgSlug, rig.compSlug);
+    await expectOfferedRungsOf(html, "pro");
   });
 
   it("reports 'none' for a LAPSED comp — the pass genuinely lifts them again", async () => {

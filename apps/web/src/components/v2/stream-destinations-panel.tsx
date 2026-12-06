@@ -128,7 +128,7 @@ export function StreamDestinationsPanel({
   landing?: YoutubeLanding | null;
   /** The org's Seazn switch (Task 33b), read by the page with SEAZN_HOSTED_LIVE on: draws the Seazn Hosted card and the "Your own
    *  channels" divider. Null (LIVE off, the restricted page) draws neither, and the page is what it was before the card. */
-  seazn?: { offered: boolean } | null;
+  seazn?: { offered: boolean; paused?: boolean } | null;
   /** Test seam: opens the add form on first render. The page never passes it. */
   initialAddOpen?: boolean;
   /** Test seam: opens the YouTube consent step on first render. The page never passes it. */
@@ -208,7 +208,7 @@ export function StreamDestinationsPanel({
       {landing && landing.code !== "pick" && !landingCleared && <YoutubeLandingNotice code={landing.code} />}
       {pickPending !== null && <YoutubeChannelPicker orgId={orgId} pendingId={pickPending} />}
       {disconnected !== null && <YoutubeDisconnectedNotice key={`${disconnected.name}:${disconnected.outcome}:${disconnected.keysLeft}`} name={disconnected.name} outcome={disconnected.outcome} keysLeft={disconnected.keysLeft} onDismiss={() => setDisconnected(null)} />}
-      {seazn !== null && <SeaznDestinationCard orgId={orgId} offered={seazn.offered} canEdit={canEdit} />}
+      {seazn !== null && <SeaznDestinationCard orgId={orgId} offered={seazn.offered} canEdit={canEdit} paused={seazn.paused === true} />}
       {divided && (
         <div data-testid="stream-own-divider" className="pt-4">
           <h2 className="flex items-center gap-3 text-sm font-semibold text-slate-700 after:h-px after:flex-1 after:bg-slate-200 after:content-['']">

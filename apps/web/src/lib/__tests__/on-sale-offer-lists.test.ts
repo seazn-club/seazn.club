@@ -30,7 +30,7 @@ beforeEach(allOn);
 
 type In = Parameters<typeof upgradePageState>[0];
 const state = (over: Partial<In> = {}) =>
-  upgradePageState({ paidPlan: false, hasPass: false, lockReason: null, isOwner: true, ...over });
+  upgradePageState({ paidPlan: false, hasPass: false, lockReason: null, isOwner: true, passOnSale: true, ...over });
 const LOCKS: (PassLockReason | null)[] = [null, "terminal", "past_ends_on"];
 
 describe("upgradePageState with the Event Pass off sale", () => {

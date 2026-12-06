@@ -9,6 +9,7 @@
 // own way, a button.
 import type { ReactNode } from "react";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 
 export interface OnlinePriceLineProps {
   quote: { price: number; balance: number };
@@ -24,13 +25,15 @@ export function OnlinePriceLine({ quote, buyMoreHref, onBuyMore }: OnlinePriceLi
   const msg = useMsg();
   const plural = useMsgPlural();
   const short = quote.price > quote.balance;
+  // A3: "Buy more" goes where credit packs are bought; with every pack off sale that page sells nothing, so the link is not drawn.
+  const buyable = streamPacksOnSale().length > 0;
   return (
     <div className="min-w-0" data-testid="online-price-line" data-short={short}>
       <p className="min-w-0 text-xs text-slate-800 [overflow-wrap:anywhere]">
         <span className="font-medium">{plural("onlineChess.price.cost", quote.price, { count: quote.price })}</span>
         {" · "}
         <span className={short ? "text-amber-800" : undefined}>{plural("onlineChess.price.have", quote.balance, { count: quote.balance })}</span>
-        {buyMoreHref !== undefined ? (
+        {!buyable ? null : buyMoreHref !== undefined ? (
           <>
             {" · "}
             <a href={buyMoreHref} target="_blank" rel="noopener noreferrer" className={LINK} data-testid="online-buy-more">

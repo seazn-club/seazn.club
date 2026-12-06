@@ -14,7 +14,8 @@ import { OnlinePackageQuote } from "@/server/api-v1/schemas/online-package";
 import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, includedRounds, isOnlineSize, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
 import { onlineSizeOptions, type OnlineSizeDisabled } from "@/lib/online-size-options";
 import { intlLocaleFor } from "@/lib/public-date-locale";
-import { STREAM_CREDIT_PACKS, type StreamPackSize } from "@/lib/stream-credit-packs";
+import type { StreamCreditPack, StreamPackSize } from "@/lib/stream-credit-packs";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 import type { OpenRoundPayment, OpenRoundResult } from "@/lib/open-round";
 
 /** The three ways the receipt opens (brief): `pay` the stored size (the amber line, a checkout return), `payAndOpen` the same at the
@@ -33,8 +34,9 @@ export function quoteFromWire(raw: unknown): ReceiptQuote | null {
 // ---- what the confirm button does ---------------------------------------------------------------------------------------------------
 
 /** Why there is no confirm: the quote is still being read (`loading`), the server refused the size (`refused`: the reason is the quote's),
- *  the figures disagree with each other (`inconsistent`), or there is nothing to pay or change (`nothing`). */
-export type NoConfirm = "loading" | "refused" | "inconsistent" | "nothing";
+ *  the figures disagree with each other (`inconsistent`), there is nothing to pay or change (`nothing`), or the balance is short and NO
+ *  stream pack is on sale (`off_sale`, plan-limits A3: a Buy credits button would open a chooser with nothing in it). */
+export type NoConfirm = "loading" | "refused" | "inconsistent" | "nothing" | "off_sale";
 
 export type Confirm =
   /** Pay `credits` (> 0): the quote's `take` covers it. */
@@ -47,12 +49,14 @@ export type Confirm =
   | { kind: "change" }
   | { kind: "none"; why: NoConfirm };
 
-/** The smallest bought pack whose credits cover `shortBy`; when none does (a shortfall above the largest pack), the largest - the
+/** The smallest pack ON SALE whose credits cover `shortBy`; when none does (a shortfall above the largest pack on sale), the largest - the
  *  organiser buys it and reads the receipt again. Throws on a shortfall that is not a whole number of at least 1: nothing is short by
- *  0 or by a fraction, and a pack must never be picked for one. */
-export function smallestCoveringPack(shortBy: number): StreamPackSize {
+ *  0 or by a fraction, and a pack must never be picked for one. Throws when no pack is on sale (plan-limits A3): `confirmOf` never asks
+ *  then, because there is nothing to buy, and a size picked from a pack that cannot be bought would be a button into an empty chooser. */
+export function smallestCoveringPack(shortBy: number, onSale: readonly StreamCreditPack[] = streamPacksOnSale()): StreamPackSize {
   if (!Number.isInteger(shortBy) || shortBy < 1) throw new RangeError(`a shortfall must be a whole number of at least 1, got ${String(shortBy)}`);
-  const packs = [...STREAM_CREDIT_PACKS].sort((a, b) => a.credits - b.credits);
+  if (onSale.length === 0) throw new RangeError("no stream pack is on sale, so no pack can cover a shortfall");
+  const packs = [...onSale].sort((a, b) => a.credits - b.credits);
   return (packs.find((p) => p.credits >= shortBy) ?? packs[packs.length - 1]!).size;
 }
 
@@ -68,9 +72,11 @@ export function confirmOf(quote: ReceiptQuote | null): Confirm {
     }
     if (quote.take === null && quote.shortBy !== null) {
       // The shortfall is what the balance is missing: a figure that is not owed - balance is not the price the organiser is asked to cover.
-      return quote.shortBy >= 1 && quote.shortBy === quote.owed - quote.balance
-        ? { kind: "buy", shortBy: quote.shortBy, owed: quote.owed, balance: quote.balance, pack: smallestCoveringPack(quote.shortBy) }
-        : { kind: "none", why: "inconsistent" };
+      if (!(quote.shortBy >= 1 && quote.shortBy === quote.owed - quote.balance)) return { kind: "none", why: "inconsistent" };
+      // A3: Buy credits only while some pack can be bought. With every pack off sale the receipt says so and arms nothing.
+      const onSale = streamPacksOnSale();
+      if (onSale.length === 0) return { kind: "none", why: "off_sale" };
+      return { kind: "buy", shortBy: quote.shortBy, owed: quote.owed, balance: quote.balance, pack: smallestCoveringPack(quote.shortBy, onSale) };
     }
     return { kind: "none", why: "inconsistent" };
   }

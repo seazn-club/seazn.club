@@ -394,9 +394,9 @@ export default async function CompetitionPage({
             />
             {/* Match Day B1 (spec §9): on a match day the venue board is the organiser's place to be, so it is THE action — the
                 one filled control at every width, and first on a phone (the schedule board steps back to a plain row below).
-                After the pass entry in source, not before it: that wrapper renders empty for a paid org yet still takes a flex
-                gap, and here it stays the row's leading edge, as it always was, instead of opening a double gap after the
-                primary.
+                After the pass entry in source, not before it, so a phone's order stays explicit. The pass entry's own wrapper
+                (`wrapperClassName`, A3) is drawn only while the entry is, so a paid org or an off-sale pass leaves no empty
+                flex item and no extra gap in this row either way.
                 B4 (owner ruling Q1b): a view-only member opens Match Day read-only, so the door is theirs too — a SECONDARY
                 one, after the schedule board on a phone, which keeps its fill for them: a viewer runs nothing. */}
             {onMatchDay && (

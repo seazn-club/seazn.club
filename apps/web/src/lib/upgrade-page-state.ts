@@ -111,10 +111,11 @@ export function upgradePageState(input: {
    * there would only route the ordinary offer through the paid-plan branch.
    */
   exceedingRungs?: readonly string[];
-  /** Is the Event Pass on sale (`onSale("event_pass")`)? Defaults to true: a caller that does not ask is not switching anything off. */
-  passOnSale?: boolean;
+  /** Is the Event Pass on sale (`onSale("event_pass")`)? REQUIRED, no default: a caller that forgot to ask would silently read "on sale" and
+   *  advertise a pass its checkout refuses (409 not_on_sale), and the compiler is the only thing that can catch a forgotten argument. */
+  passOnSale: boolean;
 }): UpgradePageState {
-  const passOnSale = input.passOnSale ?? true;
+  const { passOnSale } = input;
   // The lock, but ONLY where no pass was ever held. Bound once, as a
   // `PassLockReason | null`, so both branches below narrow off the same value
   // rather than re-deriving the condition — and so the `closed` return needs

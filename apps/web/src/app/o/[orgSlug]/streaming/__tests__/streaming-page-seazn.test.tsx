@@ -124,18 +124,69 @@ describe("Streaming page + real panel + real card — the switch the page read i
     expect(m.seaznOfferOf).not.toHaveBeenCalled();
   });
 
-  it("A3: the deployment flag ON but the `seazn_hosted` sale switch OFF: no card and no divider, the org's switch is never read; on again the card is back", async () => {
-    m.listStreamTargets.mockResolvedValue([pasted]);
-    m.seaznOfferOf.mockResolvedValue({ offered: true });
-    m.registry.seazn_hosted = false;
-    const off = await render();
-    expect(off, "premise: the page and its list rendered").toContain('data-target-id="t-key"');
-    expect(off).not.toContain('data-testid="seazn-card"');
-    expect(off).not.toContain('data-testid="stream-own-divider"');
-    expect(m.seaznOfferOf, "off sale, the page never asks for the org's switch").not.toHaveBeenCalled();
-    m.registry.seazn_hosted = true;
-    const on = await render();
-    expect(on, "the positive pair: the sale switch was the only difference").toContain('data-testid="seazn-card"');
-    expect(m.seaznOfferOf).toHaveBeenCalledWith(ORG);
+  // A3 (+ fix round 1, M1): the `seazn_hosted` sale switch beside the deployment flag and the org's own switch. Off sale, nothing OFFERS Seazn, so
+  // an org that has it off gets no card; an org that already has it ON must never be trapped, so it gets the card PAUSED with one control, Turn off.
+  describe("the `seazn_hosted` sale switch is OFF while the deployment flag is on", () => {
+    it("an org whose own switch is OFF gets no card and no divider (and the page still lists its own destinations)", async () => {
+      m.listStreamTargets.mockResolvedValue([pasted]);
+      m.seaznOfferOf.mockResolvedValue({ offered: false });
+      m.registry.seazn_hosted = false;
+      const off = await render();
+      expect(off, "premise: the page and its list rendered").toContain('data-target-id="t-key"');
+      expect(off).not.toContain('data-testid="seazn-card"');
+      expect(off).not.toContain('data-testid="stream-own-divider"');
+      m.registry.seazn_hosted = true;
+      const on = await render();
+      expect(on, "the positive pair: the sale switch was the only difference").toContain('data-testid="seazn-card"');
+    });
+
+    it("an org whose own switch is ON gets the card PAUSED: the state in words, the line, the Turn off control, and NO switch to flip", async () => {
+      m.listStreamTargets.mockResolvedValue([pasted]);
+      m.seaznOfferOf.mockResolvedValue({ offered: true });
+      m.registry.seazn_hosted = false;
+      const html = await render();
+      expect(m.seaznOfferOf).toHaveBeenCalledWith(ORG);
+      expect(html).toContain('data-testid="seazn-card"');
+      expect(html).toContain('data-state="paused"');
+      expect(html).toMatch(new RegExp(`data-testid="seazn-card-state"[^>]*>${messages["streaming.seazn.state.paused"]}<`));
+      expect(html).toContain('data-testid="seazn-card-turn-off"');
+      expect(html).toContain(esc(messages["streaming.seazn.paused"].replace("{name}", "Seazn Hosted")));
+      expect(html, "the one move the switch could make is refused, so there is no switch").not.toContain('role="switch"');
+      expect(html, "no on-sale copy: not the credit line").not.toContain('data-testid="seazn-card-cost"');
+      expect(html, "the org's own destinations are still listed under the divider").toContain('data-target-id="t-key"');
+      expect(html).toContain('data-testid="stream-own-divider"');
+    });
+
+    it("a viewer sees the paused card read-only: the state in words, no control at all", async () => {
+      m.requirePageAuth.mockResolvedValue(viewer);
+      m.listStreamTargets.mockResolvedValue([]);
+      m.seaznOfferOf.mockResolvedValue({ offered: true });
+      m.registry.seazn_hosted = false;
+      const html = await render();
+      expect(html).toContain('data-state="paused"');
+      expect(html).not.toContain('data-testid="seazn-card-turn-off"');
+      expect(html).not.toContain('role="switch"');
+      expect(html).toMatch(new RegExp(`data-testid="seazn-card-state"[^>]*>${messages["streaming.seazn.state.paused"]}<`));
+    });
+
+    it("the deployment flag OFF wins over a pause: no card even for an org with its switch on, and the switch is never read", async () => {
+      vi.stubEnv("SEAZN_HOSTED_LIVE", "false");
+      m.listStreamTargets.mockResolvedValue([pasted]);
+      m.seaznOfferOf.mockResolvedValue({ offered: true });
+      m.registry.seazn_hosted = false;
+      const html = await render();
+      expect(html).not.toContain('data-testid="seazn-card"');
+      expect(m.seaznOfferOf).not.toHaveBeenCalled();
+    });
+
+    it("on sale again, the same org's card is the ordinary one: on, with its switch and no pause", async () => {
+      m.listStreamTargets.mockResolvedValue([pasted]);
+      m.seaznOfferOf.mockResolvedValue({ offered: true });
+      m.registry.seazn_hosted = true;
+      const html = await render();
+      expect(html).toContain('data-state="on"');
+      expect(html).toContain('role="switch"');
+      expect(html).not.toContain('data-testid="seazn-card-turn-off"');
+    });
   });
 });

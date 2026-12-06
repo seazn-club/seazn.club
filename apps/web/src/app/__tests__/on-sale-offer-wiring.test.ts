@@ -58,8 +58,16 @@ describe("an offer never draws from the catalogue directly", () => {
         "components/buy-stream-credits.tsx",
         "components/v2/fixture-stream-panel/credits.tsx",
         "components/v2/fixture-stream-panel/phone-tab-body.tsx",
+        "components/v2/online-chess/price-line.tsx",
       ].sort(),
     );
+  });
+
+  it("the Online Chess receipt's pack choice reads the on-sale list, never the catalogue (it is a lib file, so the UI scan above cannot see it)", () => {
+    const src = code("lib/online-receipt.ts");
+    expect(src.length, "the file was read").toBeGreaterThan(1000);
+    expect(/\bSTREAM_CREDIT_PACKS\b/.test(src), "the catalogue is not read directly").toBe(false);
+    expect(/\bstreamPacksOnSale\(/.test(src), "the on-sale list is").toBe(true);
   });
 });
 

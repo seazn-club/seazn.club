@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { upgradePageState } from "@/lib/upgrade-page-state";
 
 const state = (over: Partial<Parameters<typeof upgradePageState>[0]> = {}) =>
-  upgradePageState({ paidPlan: false, hasPass: false, lockReason: null, isOwner: true, ...over });
+  upgradePageState({ paidPlan: false, hasPass: false, lockReason: null, isOwner: true, passOnSale: true, ...over });
 
 describe("upgradePageState", () => {
   it("offers the pass to a community owner with no pass", () => {
@@ -201,6 +201,7 @@ describe("a competition past the pass line that never held a pass", () => {
         hasPass: false,
         lockReason: "terminal",
         isOwner: true,
+        passOnSale: true,
       }),
     ).toEqual({ kind: "closed", reason: "terminal", canBuy: true });
   });
@@ -212,6 +213,7 @@ describe("a competition past the pass line that never held a pass", () => {
         hasPass: false,
         lockReason: "past_ends_on",
         isOwner: true,
+        passOnSale: true,
       }),
     ).toEqual({ kind: "closed", reason: "past_ends_on", canBuy: true });
   });
@@ -223,6 +225,7 @@ describe("a competition past the pass line that never held a pass", () => {
         hasPass: false,
         lockReason: "terminal",
         isOwner: false,
+        passOnSale: true,
       }),
     ).toEqual({ kind: "closed", reason: "terminal", canBuy: false });
   });
@@ -238,6 +241,7 @@ describe("a competition past the pass line that never held a pass", () => {
         hasPass: false,
         lockReason: "terminal",
         isOwner: true,
+        passOnSale: true,
         exceedingRungs: ["event_pass_l"],
       }),
     ).toEqual({ kind: "paid_plan" });
@@ -250,6 +254,7 @@ describe("a competition past the pass line that never held a pass", () => {
         hasPass: false,
         lockReason: null,
         isOwner: true,
+        passOnSale: true,
         exceedingRungs: ["event_pass_l"],
       }),
     ).toEqual({ kind: "offer", canBuy: true, beyondPlan: true });
@@ -262,6 +267,7 @@ describe("a competition past the pass line that never held a pass", () => {
         hasPass: true,
         lockReason: "terminal",
         isOwner: true,
+        passOnSale: true,
       }),
     ).toEqual({ kind: "ended", reason: "terminal" });
   });
@@ -273,6 +279,7 @@ describe("a competition past the pass line that never held a pass", () => {
         hasPass: false,
         lockReason: null,
         isOwner: true,
+        passOnSale: true,
       }),
     ).toEqual({ kind: "offer", canBuy: true, beyondPlan: false });
   });
