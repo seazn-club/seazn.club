@@ -46,7 +46,10 @@ import { lockStageSeats } from "@/server/engine-db/fed-seats";
 import { log } from "@/server/logger";
 import { broadcastWithMatchDay } from "./match-day-nudges";
 import { schedulePlayerStatsRefresh } from "./player-stats-refresh";
-import { humanizeEngineMessage, invalidatePublicCache, onDecided, refreshDiscipline, refreshNews } from "./scoring";
+// Imported at the call, never at module load: americano.ts (reached by the public read's chain through the standings seam) imports this
+// file for `standingAbsencesSql`, and scoring.ts drags org-posts.ts's module-load `sql` in with it - a suite that mocks `@/lib/db` with no
+// exports (external-play-read-module-load, fetch-registrant-details) would fail to load.
+const scoring = () => import("./scoring");
 import { withdrawalCascadeRunning } from "./withdrawal-cascade-lock";
 
 export type NoShowRefusalCode = "NO_SHOW_NOT_AMERICANO" | "NO_SHOW_ALREADY_SETTLED" | "NO_SHOW_PERSON_NOT_SEATED" | "NO_SHOW_WITHDRAWAL_RUNNING";
@@ -210,7 +213,7 @@ export async function recordAmericanoNoShow(auth: AuthCtx, fixtureId: string, ab
       return { divisionId: f.division_id, appends, released: appends.flatMap((a) => a.appended.released) };
     });
   } catch (err) {
-    if (err instanceof EngineError && err.code !== "SEQ_CONFLICT") err.message = await humanizeEngineMessage(auth.orgId, err.message);
+    if (err instanceof EngineError && err.code !== "SEQ_CONFLICT") err.message = await (await scoring()).humanizeEngineMessage(auth.orgId, err.message);
     throw err;
   }
   await afterNoShow(auth, fixtureId, written);
@@ -223,6 +226,7 @@ export async function recordAmericanoNoShow(auth: AuthCtx, fixtureId: string, ab
  *  stands: a hook that fails is logged by name, except `onDecided`'s own fill, which stays loud as it is for a score; the caches always
  *  go last (`finally`). */
 async function afterNoShow(auth: AuthCtx, fixtureId: string, written: Written): Promise<void> {
+  const { invalidatePublicCache, onDecided, refreshDiscipline, refreshNews } = await scoring();
   for (const a of written.appends) await afterAppend(auth.orgId, fixtureId, a);
   const ledgerMoved = written.appends.length > 0;
   let advanced: readonly string[] = written.released;
