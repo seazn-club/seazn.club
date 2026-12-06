@@ -154,7 +154,8 @@ const UNFOLDED: CachedOverlay = {
  *  stubs `next/cache` passthrough, exactly as this repo's other
  *  `unstable_cache` tests do.
  *
- *  The key is `overlay-fold-v7` (groups 1-2 G2, over T3's `-v6`): the VALUE's shape changed again — `group1`, `intermission`,
+ *  The key is `overlay-fold-v8` (group 3 H2, over groups 1-2 G2's `-v7`): every window event's `derived` gained `resultHeadline` (chess's
+ *  score text after that event), so a `-v7` entry served against this reader would answer none of them. G2's `-v7`: the VALUE's shape changed again — `group1`, `intermission`,
  *  `scorerIds` (person IDS, named per read), `decidedSeq`, `decidedType`, and every window event's `derived` gained `minute`,
  *  `periodTime`, `suspensionMinutes` and `breaksOpened` (each entry also names the `closedPhase` / `nextPhase` its opener
  *  closed and opened, batch A review I-1) — so a `-v6` entry served against this reader would answer none of them. T3's own note, kept: the VALUE's shape changed (`fellBack`, `roots`, `breakKinds`)
@@ -164,7 +165,7 @@ const UNFOLDED: CachedOverlay = {
  *  T5's cricket fields and T5b's `serve` change the shape again and ride the same bump: no `-v6` entry is deployed before
  *  they land. Shipped on its own, either would take the next key after every sibling plan's. */
 /** R2005 change 1: the RELAY read (a composed session's compositor, `relay-access.ts`) folds under its own key,
- *  `overlay-fold-relay-v7`, so the bypass read never shares a cache entry with the public read — even where the VALUE
+ *  `overlay-fold-relay-v8`, so the bypass read never shares a cache entry with the public read — even where the VALUE
  *  would be the same, one namespace per door means no reasoning about which entries a public read may be handed. Two
  *  literal keys at two call sites, so the cache-site ledger (`public-not-found-uncached.test.ts`) classifies each. */
 type FoldNamespace = "public" | "relay";
@@ -231,8 +232,8 @@ function cachedFold(fixtureId: string, lastSeq: number, ns: FoldNamespace): () =
       return foldOverlay(fixtureId, loaded, lastSeq);
     }) as Promise<CachedOverlay>;
   return ns === "relay"
-    ? unstable_cache(fold, ["overlay-fold-relay-v7", fixtureId, String(lastSeq)], { revalidate: 300 })
-    : unstable_cache(fold, ["overlay-fold-v7", fixtureId, String(lastSeq)], { revalidate: 300 });
+    ? unstable_cache(fold, ["overlay-fold-relay-v8", fixtureId, String(lastSeq)], { revalidate: 300 })
+    : unstable_cache(fold, ["overlay-fold-v8", fixtureId, String(lastSeq)], { revalidate: 300 });
 }
 
 /**
