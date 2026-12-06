@@ -93,5 +93,28 @@ returns table (
     from tv_links l
    where l.code = p_code
 $$;
+-- Who may call it: `app_user` and the owner, nobody else. `revoke ... from public` is unconditional. On Supabase the API
+-- roles can hold EXECUTE on a new function through default privileges, so EVERY other explicit grantee is revoked by a loop
+-- over the function's own ACL (V570's shape), and `app_user` is granted right after it. The file names no role but
+-- `app_user`: realtime-role-sweep.test.ts refuses any migration that names the two token roles outside a realtime policy, a
+-- revoke included. A role added tomorrow is covered too. The public reader reaches the function through the app's pooled
+-- role (the owner), never through a token role. These three statements (revoke, the one `do` block, grant) are the ACL
+-- section that links.test.ts re-runs, in a rolled-back transaction with a stranger holding EXECUTE, to prove the loop
+-- revokes it: keep them adjacent and keep this the only `do` block in the file.
 revoke execute on function tv_link_by_code(text) from public;
+do $$
+declare
+  other_grantee text;
+begin
+  for other_grantee in
+    select pg_catalog.pg_get_userbyid(a.grantee)
+      from pg_catalog.pg_proc p
+     cross join lateral pg_catalog.aclexplode(p.proacl) a
+     where p.oid = '${flyway:defaultSchema}.tv_link_by_code(text)'::pg_catalog.regprocedure
+       and a.grantee <> 0
+       and a.grantee <> p.proowner
+  loop
+    execute pg_catalog.format('revoke all on function ${flyway:defaultSchema}.tv_link_by_code(text) from %I', other_grantee);
+  end loop;
+end $$;
 grant execute on function tv_link_by_code(text) to app_user;

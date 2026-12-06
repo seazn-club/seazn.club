@@ -12,6 +12,8 @@
 //
 // Real Postgres required for the service cases; the pure cases (code shape, encoder) run without it.
 import { randomBytes as kekBytes, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, statementCount, withTenant } from "@/lib/db";
 import { systemAuth } from "@/lib/quick-match-auth";
@@ -39,6 +41,13 @@ import {
 } from "../links";
 
 vi.stubEnv("DEVICE_LINK_KEK", kekBytes(32).toString("hex"));   // a quick match's create seals a device-link secret
+// The service and every usecase it drives log a line per write (and the seed helpers do): a green run prints none of them.
+// Nothing here asserts on a log line, so the logger is a no-op for the whole file.
+vi.mock("@/server/logger", () => {
+  const quiet: Record<string, unknown> = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, trace: () => undefined, fatal: () => undefined };
+  quiet.child = () => quiet;
+  return { log: quiet };
+});
 // The create's one analytics event reaches a mock, never PostHog.
 vi.mock("@/lib/posthog-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/posthog-server")>()),
@@ -94,6 +103,55 @@ function holdBeforeInsert(): { arrivals: () => number } {
     return generateTvCode();
   });
   return { arrivals: () => arrivals };
+}
+
+/** The pooled `sql` rows of a backend parked on a row lock over `tv_links`: the test's own proof that a call has reached the
+ *  lock and is waiting, so no race below depends on a sleep. */
+async function waitForParked(count: number): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const [r] = await sql<{ n: number }[]>`
+      select count(*)::int as n from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock' and pid <> pg_backend_pid() and query ilike '%tv_links%'`;
+    if (r!.n >= count) return;
+    if (Date.now() > deadline) throw new Error(`precondition: ${count} call(s) never parked on the tv_links row lock (saw ${r!.n})`);
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/**
+ * Race `calls` for one link's row, deterministically: the test holds the row's lock, starts the calls one at a time, waits until
+ * each is parked behind that lock, then lets go. The first call is queued first, so it is the one that runs first. `marks[i]` is
+ * the database clock (microseconds, as text) taken just before call i started, so a stamp can be placed against it exactly.
+ */
+async function raceOnLockedRow(
+  linkId: string,
+  calls: readonly (() => Promise<unknown>)[],
+): Promise<{ results: PromiseSettledResult<unknown>[]; marks: string[] }> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let locked!: () => void;
+  const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = sql.begin(async (tx) => {
+    await tx`select id from tv_links where id = ${linkId} for update`;
+    locked();
+    await gate;
+  });
+  await hasLock;
+  const running: Promise<PromiseSettledResult<unknown>>[] = [];
+  const marks: string[] = [];
+  try {
+    for (const call of calls) {
+      const [t] = await sql<{ t: string }[]>`select clock_timestamp()::text as t`;
+      marks.push(t!.t);
+      running.push(call().then((value) => ({ status: "fulfilled", value }) as const, (reason: unknown) => ({ status: "rejected", reason }) as const));
+      await waitForParked(running.length);
+    }
+  } finally {
+    release();
+    await holder;
+  }
+  return { results: await Promise.all(running), marks };
 }
 
 // ── the service (real Postgres) ─────────────────────────────────────────────────────────────────────────────────────────
@@ -395,6 +453,30 @@ describe.skipIf(!HAS_DB)("revoke, regenerate, scoring QR", () => {
     expect(await resolveTvCode(live.code)).toEqual(live);
   });
 
+  it("two Regenerates of one link at once: one wins, the other is a 404 (never a unique-index error)", async () => {
+    const r = await rig();
+    const old = await courtLink(r, r.courtId, true);
+    const { results } = await raceOnLockedRow(old.id, [() => regenerateTvLink(r.auth, old.id), () => regenerateTvLink(r.auth, old.id)]);
+    expect(results.map((x) => x.status)).toEqual(["fulfilled", "rejected"]);
+    const [won, lost] = results as [PromiseFulfilledResult<TvLink>, PromiseRejectedResult];
+    expect(lost.reason, "the loser finds the link already revoked").toMatchObject({ status: 404 });
+    expect(await liveRowsFor(r.competitionId)).toBe(1);
+    expect(await resolveTvCode(old.code)).toBeNull();
+    expect(await resolveTvCode(won.value.code)).toEqual(won.value);
+  });
+
+  it("two Revokes of one link at once: the first stamp stands, the second changes nothing", async () => {
+    const r = await rig();
+    const link = await courtLink(r);
+    const { results, marks } = await raceOnLockedRow(link.id, [() => revokeTvLink(r.auth, link.id), () => revokeTvLink(r.auth, link.id)]);
+    expect(results.map((x) => x.status)).toEqual(["fulfilled", "fulfilled"]);
+    // The second revoke started after `marks[1]`, the first before it: a stamp placed before the mark is the first revoke's.
+    const [placed] = await sql<{ first_stamp: boolean }[]>`
+      select revoked_at < ${marks[1]!}::timestamptz as first_stamp from tv_links where id = ${link.id}`;
+    expect(placed!.first_stamp, "the stamp must be the first revoke's, not moved by the second").toBe(true);
+    expect(await resolveTvCode(link.code)).toBeNull();
+  });
+
   it("setScoringQr turns it on and off, and the resolver sees the change", async () => {
     const r = await rig();
     const link = await courtLink(r);
@@ -546,7 +628,7 @@ describe.skipIf(!HAS_DB)("the code source: a collision retries, five in a row gi
     const taken = await createTvLink(r.auth, { kind: "wall", competitionId: r.competitionId });
     const before = await rowsFor(r.orgId);
     const state = scripted(Array.from({ length: 12 }, () => taken.code));
-    await expect(courtLink(r)).rejects.toThrow(/code/i);
+    await expect(courtLink(r)).rejects.toMatchObject({ status: 503, message: expect.stringMatching(/code/i) });
     expect(state.calls).toBe(5);
     expect(await rowsFor(r.orgId)).toBe(before);
   });
@@ -668,5 +750,58 @@ describe.skipIf(!HAS_DB)("row level security and the by-code reader", () => {
         values (${generateTvCode()}, 'wall', ${a.orgId}, ${a.competitionId})`),
     ).rejects.toMatchObject({ code: "42501" });
     expect(await rowsFor(a.orgId)).toBe(0);
+  });
+
+  describe("who may EXECUTE tv_link_by_code", () => {
+    const SCHEMA = process.env.DB_SCHEMA ?? "seazn_club";
+    const MIGRATION_FILE = (() => {
+      const dir = path.resolve(__dirname, "../../../../../../db/migration/deltas");
+      const found = readdirSync(dir).filter((f) => /^V\d+__tv_links\.sql$/.test(f));   // by suffix: a renumber must not break this
+      if (found.length !== 1) throw new Error(`precondition: expected one *__tv_links.sql delta, found ${found.length}`);
+      return path.join(dir, found[0]!);
+    })();
+    const ROLLBACK = new Error("rollback: the ACL probe leaves nothing behind");
+    /** Every grantee of the function ("PUBLIC" for grantee 0) and its owner, from the function's own ACL. */
+    const aclOf = async (tx: typeof sql): Promise<{ owner: string; grantees: string[] }> => {
+      const rows = await tx<{ who: string; owner: string }[]>`
+        select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as who, pg_get_userbyid(p.proowner) as owner
+        from pg_proc p cross join lateral aclexplode(p.proacl) a
+        where p.oid = ${`${SCHEMA}.tv_link_by_code(text)`}::regprocedure`;
+      if (rows.length === 0) throw new Error("precondition: tv_link_by_code has no ACL entries");
+      return { owner: rows[0]!.owner, grantees: rows.map((x) => x.who).sort() };
+    };
+
+    it("the owner and app_user only (nothing for PUBLIC, nothing named in the migration)", async () => {
+      const { owner, grantees } = await aclOf(sql);
+      expect(grantees).toEqual([...new Set([owner, "app_user"])].sort());
+    });
+
+    it("the migration's ACL loop revokes a stranger that holds EXECUTE (default privileges on Supabase), and leaves app_user", async () => {
+      const migration = readFileSync(MIGRATION_FILE, "utf8");
+      expect(migration.match(/^do \$\$/gm) ?? [], "the ACL loop is the file's only do-block").toHaveLength(1);
+      // The ACL section: the revoke from PUBLIC, the loop, and the grant to app_user that follows it.
+      const section = migration.match(/^revoke execute on function tv_link_by_code\(text\) from public;[\s\S]*?^grant execute on function tv_link_by_code\(text\) to [^;]*;/m);
+      expect(section, "the ACL section is found").not.toBeNull();
+      const stranger = `tvacl_${randomUUID().slice(0, 8)}`;
+      let seen: { before: string[]; after: string[]; owner: string } | null = null;
+      await sql
+        .begin(async (tx) => {
+          await tx.unsafe(`create role ${stranger} nologin`);
+          await tx.unsafe(`grant execute on function ${SCHEMA}.tv_link_by_code(text) to ${stranger}`);
+          const before = await aclOf(tx as unknown as typeof sql);
+          await tx.unsafe(section![0].replaceAll("${flyway:defaultSchema}", SCHEMA));
+          const after = await aclOf(tx as unknown as typeof sql);
+          seen = { before: before.grantees, after: after.grantees, owner: after.owner };
+          throw ROLLBACK;
+        })
+        .catch((e: unknown) => {
+          if (e !== ROLLBACK) throw e;
+        });
+      expect(seen, "the probe ran").not.toBeNull();
+      const s = seen!;
+      expect(s.before, "the stranger held EXECUTE before the loop (the control)").toContain(stranger);
+      expect(s.after).not.toContain(stranger);
+      expect(s.after).toEqual([...new Set([s.owner, "app_user"])].sort());
+    });
   });
 });
