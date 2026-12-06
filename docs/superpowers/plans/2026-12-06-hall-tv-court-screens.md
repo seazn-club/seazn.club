@@ -18,6 +18,7 @@
 - Colour authority is `sport-theme.ts` (`resolveSportPalette(skinKey)`); no new hexes. Team colour from entrant only if it passes contrast, else two fixed side tones from the palette. Org brand colour only in watermark/sponsor lockup.
 - Code `seazn.club/tv/{code}`: 8 chars base32, revocable, regenerable, no login; the code is a lookup key.
 - Scoring QR: off by default for organiser courts, ON by default for quick match; minted for the current match only; shown ONLY on `/tv/{code}`, never on stream scenes or the public kiosk; link marked private when on; no rotation. Every QR via `renderSeaznQr` (logo).
+- QR text is the plain web URL (`/score/{token}` for scoring, public match page for follow), NOT `/app/*`. The Android app's intent filter owns `/app/*` (`app/app/{score,day,stream}/route.ts`, `lib/open-in-app.ts`); a phone camera scan opens the browser, and the existing "Open in app" button (Android, `NEXT_PUBLIC_OPEN_IN_APP=1`) is the hand-off. Do not add routes under `app/app/`.
 - Follow QR (public match page, no credential) always on in the ticker.
 - No timed polling for `realtime` orgs; non-`realtime` orgs poll every 10 s.
 - Names pass `maskDisplayName`/`resolveNameDisplay`; never render unmasked.
@@ -167,6 +168,19 @@
 
 - [ ] **Step 1:** Failing test: gallery renders every engine sport x every state through `designFor` and reports the count; zero = fail.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement (1280 only, no mobile polish). Help page English only. **Step 4:** Pass. **Step 5:** Load `docs-follow-product` skill, add the "Found, not fixed" line (`lib/realtime.ts:193` dual publish) to the PR body. Commit.
+
+---
+
+### Task 12 (adjacent, owner ask 2026-12-06): "Score in app" button on the phone scoring pad
+
+Why: a TV scoring-QR scan, or any shared `/score/{token}` link, lands in the browser pad with no hand-off to the Android app. Independent of T1-T11; may ship as its own PR first.
+
+**Files:** Modify `apps/web/src/app/score/[token]/page.tsx` (render the row above the pad; re-pin the exact slot against the screenshot: below the scoreboard header, above "Void my last entry"); Create `components/v2/score-page-open-in-app.tsx` only if the page is a server component and needs a client wrapper; dictionaries x4 (reuse the existing "Open in app" key if its wording fits; else add one); Test `app/score/[token]/__tests__/page.open-in-app.test.tsx`, e2e addition in `e2e/mobile/`.
+
+**Interfaces:** Consumes `OpenInAppRow` (`components/v2/open-in-app.tsx`) and `scoreAppLink(origin, secret)` (`lib/open-in-app.ts`). The page already holds the token; build `href = scoreAppLink(origin, token)` client-side (origin is null on the server).
+
+- [ ] **Step 1:** Failing tests: row absent when `NEXT_PUBLIC_OPEN_IN_APP` is not "1"; absent on a non-Android UA; absent at `md` and up; present on Android phone width with an `<a href>` equal to `/app/score#<token>`; anchor sits inside the `ph-no-capture` element with `rel="noreferrer"` and no `target`; the token never appears in any analytics-captured attribute. Positive pair: every negative case above has a case that shows it.
+- [ ] **Step 2:** FAIL. **Step 3:** Implement with `OpenInAppRow`; do NOT add any route under `app/app/`. **Step 4:** Pass; mutate the Android gate, confirm red. Screenshot at 320/390 (button visible without pushing the scoreboard off the first screen) and 1280 (absent). **Step 5:** Commit.
 
 ---
 
