@@ -48,7 +48,17 @@ import type { MatrixData } from "@/lib/pricing-matrix";
 export interface CardBullet {
   key: TKey;
   vars?: Readonly<Record<string, readonly [feature: string, plan: string]>>;
+  /** What to say when one placeholder's cell is NULL, as a second dictionary key (its other placeholders stay).
+   *
+   *  Only the ENTRANTS cell may be named here. A NULL `entrants.per_division.max` is not "unlimited": the plan sets no ceiling,
+   *  so each format's own maximum applies, and the card says that in words. Every other NULL still drops its bullet, as it
+   *  always did (a cap sentence has no number to print), and `cardBullets` enforces the restriction rather than trusting the
+   *  declaration. */
+  ifNull?: Readonly<Record<string, TKey>>;
 }
+
+/** The one cell a card may reword when it is NULL: the plan's entrants per division. */
+const FORMAT_MAX_FEATURE = "entrants.per_division.max";
 
 // The pass card sells the rungs in `SELLABLE_PASS_KEYS`, which is `event_pass`
 // alone since the owner took the L rung off sale (2026-09-05). Named literally
@@ -106,6 +116,7 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
       divisions: ["divisions.per_competition.max", PASS_RUNG],
       entrants: ["entrants.per_division.max", PASS_RUNG],
     },
+    ifNull: { entrants: "pricing.pass.f2.formatMax" },
   },
   { key: "pricing.pass.f3" },
   // BOTH rates, because the claim is a comparison: the pass is cheaper per
@@ -177,7 +188,11 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // `cardMatrixFaults` reds with "card claims UNLIMITED … but the matrix caps
   // pro at N".
   { key: "pricing.pro.f1", vars: { divisions: ["divisions.per_competition.max", "pro"] } },
-  { key: "pricing.pro.f2", vars: { entrants: ["entrants.per_division.max", "pro"] } },
+  {
+    key: "pricing.pro.f2",
+    vars: { entrants: ["entrants.per_division.max", "pro"] },
+    ifNull: { entrants: "pricing.pro.f2.formatMax" },
+  },
   { key: "pricing.pro.f3", vars: { fee: [FEE_BPS_KEY, "pro"] } },
   // W1 (entitlements v18, owner ruling 2026-08-30): was "Ball-by-ball & rally
   // scoring, player stats". V390 deleted `scoring.ball_by_ball` and
@@ -239,11 +254,13 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
  * row would otherwise ship a literal "{entrants} entrants per division" onto a
  * buyer's screen.
  *
- * A null `int_value` is a legitimate value meaning UNLIMITED, and it is not a
- * number a cap sentence can render, so it suppresses the bullet too. Nothing on
- * these three cards quotes an unlimited row through a placeholder — Pro's
- * "Unlimited competitions" says the word instead — so that branch costs no
- * copy today and cannot silently print "null divisions" tomorrow.
+ * A null `int_value` is a legitimate value meaning NO PLAN CEILING, and it is not a
+ * number a cap sentence can render, so it suppresses the bullet too — with ONE
+ * exception, declared per bullet through `ifNull`: a NULL ENTRANTS cell (V577: Pro
+ * and the pass) means each format's own maximum applies, and the bullet renders
+ * its second key, which says so in words. Any other NULL — a NULL division cap,
+ * a NULL fee — still drops the bullet, so "null divisions" can never print.
+ * Pro's "Unlimited competitions" says the word instead of reading a NULL.
  */
 export function cardBullets(
   d: Dict,
@@ -254,9 +271,18 @@ export function cardBullets(
   const out: string[] = [];
   for (const bullet of bullets) {
     const vars: Record<string, string | number> = {};
+    let key: TKey = bullet.key;
     let readable = true;
     for (const [name, [feature, plan]] of Object.entries(bullet.vars ?? {})) {
-      const value = matrix[feature]?.[plan]?.int_value;
+      const cell = matrix[feature]?.[plan];
+      const value = cell?.int_value;
+      // A PRESENT cell that is NULL, on the one feature whose NULL has words, and a bullet that declared them: say the
+      // words. (A missing cell is `undefined`, not NULL, and is unreadable like any other.)
+      const formatMax = bullet.ifNull?.[name];
+      if (cell && value === null && feature === FORMAT_MAX_FEATURE && formatMax) {
+        key = formatMax;
+        continue;
+      }
       if (typeof value !== "number") {
         readable = false;
         break;
@@ -274,9 +300,34 @@ export function cardBullets(
       vars[name] = value;
     }
     if (!readable) continue;
-    out.push(t(d, bullet.key, vars));
+    out.push(t(d, key, vars));
   }
   return out;
+}
+
+/** The dictionary keys a caps sentence reads: one for two numbers, one for a NULL entrants cell (the format's own maximum). */
+export interface CapsKeys {
+  numeric: TKey;
+  formatMax: TKey;
+}
+
+/**
+ * "N divisions, M entrants" for one plan, read from ITS two cells and nothing else — the sentence the Event Pass stub and the
+ * Event Pass FAQ answer both print. `keys.numeric` takes `{divisions}` and `{entrants}`; `keys.formatMax` takes `{divisions}`
+ * and is used when the plan's entrants cell is NULL (each format's own maximum applies — never "unlimited").
+ *
+ * Returns null, so the caller drops the sentence (or hides the block), for anything it cannot print as a whole: no divisions
+ * cell, a NULL divisions cell (a division count has no words), or no entrants cell at all. A MISSING entrants cell is not a
+ * NULL one: the first is a table that did not load, and must suppress rather than embellish.
+ */
+export function capsPhrase(d: Dict, matrix: MatrixData, plan: string, keys: CapsKeys): string | null {
+  const divisions = matrix["divisions.per_competition.max"]?.[plan]?.int_value;
+  const entrantsCell = matrix[FORMAT_MAX_FEATURE]?.[plan];
+  if (typeof divisions !== "number" || !entrantsCell) return null;
+  const entrants = entrantsCell.int_value;
+  if (entrants === null) return t(d, keys.formatMax, { divisions });
+  if (typeof entrants !== "number") return null;
+  return t(d, keys.numeric, { divisions, entrants });
 }
 
 export interface TicketTier {

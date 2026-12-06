@@ -3,6 +3,7 @@ import type { Dict, Locale } from "@/lib/i18n-constants";
 import type { Currency } from "@/lib/currency";
 import { msgFor } from "@/lib/messages-i18n";
 import { sportLabel } from "@/lib/scoring-vocab";
+import { streamLengthHours } from "@/lib/stream-figures";
 import { FlowProgress } from "./competition-flow-progress";
 import { FLOW_ID, FLOW_STEPS, type FlowStepKey } from "@/lib/marketing/flow-steps";
 
@@ -229,7 +230,7 @@ function LiveArt({ dict }: ArtProps) {
 
 /** Streaming is its own step (owner 2026-11-18): with the pad and the public page it made one step so tall that the
  *  progress marker sat on it for most of the scroll. */
-function StreamArt({ dict }: ArtProps) {
+function StreamArt({ dict, lang }: ArtProps) {
   return (
     <div className="mkf-art">
       <div className="mkf-strm">
@@ -249,11 +250,12 @@ function StreamArt({ dict }: ArtProps) {
           </span>
         </div>
         <p className="mkf-cap">{t(dict, "home.flow.stream.cap")}</p>
-        {/* Owner 2026-11-16: the price of streaming is the thing to see here. No figure: the pack prices live in one
-            table (lib/stream-credit-packs.ts), and a number typed here would drift from it. */}
+        {/* Owner 2026-11-16: the price of streaming is the thing to see here. No pack price: those live in one table
+            (lib/stream-credit-packs.ts), and a number typed here would drift from it. The match length is the relay's own
+            cap (lib/stream-figures.ts), likewise never typed. */}
         <div className="mkf-offer" data-testid="flow-stream-offer">
           <strong className="mk-cond">{t(dict, "home.flow.stream.offer")}</strong>
-          <span>{t(dict, "home.flow.stream.offerDetail")}</span>
+          <span>{t(dict, "home.flow.stream.offerDetail", { hours: streamLengthHours(lang) })}</span>
         </div>
       </div>
     </div>

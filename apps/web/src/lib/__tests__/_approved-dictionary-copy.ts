@@ -64,12 +64,34 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.faq.eventPass.a",
-    why: "what the pass buys, for how long, and the size of the one-time credit grant. REWRITTEN 2026-09-05 (owner decision: the L rung comes off sale): the answer described two sizes and told the reader to 'pick the size at checkout', and there is one size on sale, so both halves were describing a purchase that cannot be made. It now describes the rung a buyer can actually reach. Every figure re-read against the code before this text was pinned: caps from plan_entitlements (event_pass = 10 divisions, 128 entrants per division), the grant from PASS_CREDIT_GRANT.event_pass in lib/pricing-cards.ts (25), the fee pair, which is `{passFee}` against `{communityFee}` since A2b (filled by the pricing page from registration.fee_bps on event_pass and on community through feeNumber, so a reprice or a decimal rate cannot leave it typed; the entry is hidden when a rate does not read), the duration from V328/V334. Pinned per locale by 'the Event Pass answer quotes the live caps of every rung on sale' in dictionary-copy-truth, which reads SELLABLE_PASS_KEYS and additionally forbids the HIDDEN rung's numbers appearing here — the L rung said 'no entrant limit at all' in all four locales for a whole wave after V393 gave it a real 512-entrant cap, so no rule anywhere lets a cap go back to a word. The rung's own matrix is still checked (pricing-matrix.test.ts, entitlements-sql-parity.test.ts): dormant, not deleted.",
+    why: "what the pass buys, for how long, and the size of the one-time credit grant. REWRITTEN 2026-09-05 (owner decision: the L rung comes off sale): the answer described two sizes and told the reader to 'pick the size at checkout', and there is one size on sale, so both halves were describing a purchase that cannot be made. It now describes the rung a buyer can actually reach. Every figure re-read against the code before this text was pinned: caps from plan_entitlements through `capsPhrase` in lib/pricing-cards.ts (event_pass = 25 divisions and a NULL entrants cell since V577, so the answer reads the format-maximum wording from `pricing.faq.eventPass.capsFormatMax`; a numeric cap reads `pricing.faq.eventPass.caps`; the entry is hidden when the caps do not read), the grant from PASS_CREDIT_GRANT.event_pass in lib/pricing-cards.ts (25), the fee pair, which is `{passFee}` against `{communityFee}` since A2b (filled by the pricing page from registration.fee_bps on event_pass and on community through feeNumber, so a reprice or a decimal rate cannot leave it typed; the entry is hidden when a rate does not read), the duration from V328/V334. Pinned per locale by 'the Event Pass answer quotes the live caps of every rung on sale' in dictionary-copy-truth, which reads SELLABLE_PASS_KEYS and additionally forbids the HIDDEN rung's numbers appearing here — the L rung said 'no entrant limit at all' in all four locales for a whole wave after V393 gave it a real 512-entrant cap, so no rule anywhere lets a cap go back to a word. The rung's own matrix is still checked (pricing-matrix.test.ts, entitlements-sql-parity.test.ts): dormant, not deleted.",
     text: {
-      en: "One competition, for as long as it’s running. The pass ({pass}) gives that competition 10 divisions and 128 entrants per division. You also get advanced formats, exports and realtime, a one-time AI credit top-up (+5 AI credits), and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
-      es: "Una competición, mientras está en curso. El pase ({pass}) le da a esa competición 10 divisiones y 128 participantes por división. Además obtienes formatos avanzados, exportaciones y tiempo real, una recarga de créditos de IA de una sola vez (+5 créditos de IA), y una comisión de plataforma del {passFee}% sobre sus cuotas de inscripción en lugar del {communityFee}% de Community — y deja de contar en tu cupo gratuito de competiciones activas. Una competición tiene un solo pase y lo conserva. El logotipo de tu club y las cuotas con tarjeta ya funcionan en todos los planes, con pase o sin él. Otras competiciones de tu organización se mantienen con los límites de Community.",
-      fr: "Une compétition, tant qu’elle est en cours. Le pass ({pass}) donne à cette compétition 10 divisions et 128 participants par division. Vous bénéficiez aussi des formats avancés, des exports et du temps réel, d’une recharge ponctuelle de crédits IA (+5 crédits IA), ainsi que de {passFee} % de frais de plateforme sur ses frais d’inscription au lieu des {communityFee} % de Communauté — et elle cesse de compter dans votre quota gratuit de compétition active. Une compétition détient un seul pass et le conserve. Le logo de votre club et les frais d’inscription par carte fonctionnent déjà sur tous les forfaits, avec ou sans pass. Les autres compétitions de votre organisation restent soumises aux limites Communauté.",
-      nl: "Één competitie, zolang ze loopt. De pass ({pass}) geeft die competitie 10 divisies en 128 deelnemers per divisie. Je krijgt ook geavanceerde formats, exports en realtime, een eenmalige AI-creditbijboeking (+5 AI-credits), plus {passFee}% platformkosten op de inschrijfgelden in plaats van de {communityFee}% van Community — en telt de competitie niet meer mee voor je gratis actieve-competitieplek. Een competitie heeft één pass en houdt die. Het logo van je club en inschrijfgelden per kaart werken al bij elk abonnement, met of zonder pass. Andere competities in je organisatie blijven op de Community-limieten.",
+      en: "One competition, for as long as it’s running. The pass ({pass}) gives that competition {caps}. You also get advanced formats, exports and realtime, a one-time AI credit top-up (+5 AI credits), and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
+      es: "Una competición, mientras está en curso. El pase ({pass}) le da a esa competición {caps}. Además obtienes formatos avanzados, exportaciones y tiempo real, una recarga de créditos de IA de una sola vez (+5 créditos de IA), y una comisión de plataforma del {passFee}% sobre sus cuotas de inscripción en lugar del {communityFee}% de Community — y deja de contar en tu cupo gratuito de competiciones activas. Una competición tiene un solo pase y lo conserva. El logotipo de tu club y las cuotas con tarjeta ya funcionan en todos los planes, con pase o sin él. Otras competiciones de tu organización se mantienen con los límites de Community.",
+      fr: "Une compétition, tant qu’elle est en cours. Le pass ({pass}) donne à cette compétition {caps}. Vous bénéficiez aussi des formats avancés, des exports et du temps réel, d’une recharge ponctuelle de crédits IA (+5 crédits IA), ainsi que de {passFee} % de frais de plateforme sur ses frais d’inscription au lieu des {communityFee} % de Communauté — et elle cesse de compter dans votre quota gratuit de compétition active. Une compétition détient un seul pass et le conserve. Le logo de votre club et les frais d’inscription par carte fonctionnent déjà sur tous les forfaits, avec ou sans pass. Les autres compétitions de votre organisation restent soumises aux limites Communauté.",
+      nl: "Één competitie, zolang ze loopt. De pass ({pass}) geeft die competitie {caps}. Je krijgt ook geavanceerde formats, exports en realtime, een eenmalige AI-creditbijboeking (+5 AI-credits), plus {passFee}% platformkosten op de inschrijfgelden in plaats van de {communityFee}% van Community — en telt de competitie niet meer mee voor je gratis actieve-competitieplek. Een competitie heeft één pass en houdt die. Het logo van je club en inschrijfgelden per kaart werken al bij elk abonnement, met of zonder pass. Andere competities in je organisatie blijven op de Community-limieten.",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.faq.eventPass.caps",
+    why: "the two caps clause of the Event Pass FAQ answer, when both cells are numbers: `{divisions}` and `{entrants}` are the pass's `divisions.per_competition.max` and `entrants.per_division.max` rows, filled by `capsPhrase` in lib/pricing-cards.ts. The words around them say the entrants cap is PER DIVISION.",
+    text: {
+      en: "{divisions} divisions and {entrants} entrants per division",
+      es: "{divisions} divisiones y {entrants} participantes por división",
+      fr: "{divisions} divisions et {entrants} participants par division",
+      nl: "{divisions} divisies en {entrants} deelnemers per divisie",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.faq.eventPass.capsFormatMax",
+    why: "the same clause when the pass's `entrants.per_division.max` cell is NULL (V577): entrants are limited only by the format's own maximum, never 'unlimited'. `{divisions}` is the pass's `divisions.per_competition.max` row. The division count must still be a number: a NULL division cell hides the whole FAQ entry rather than print this half.",
+    text: {
+      en: "{divisions} divisions, with entrants up to the format's maximum",
+      es: "{divisions} divisiones, con participantes hasta el máximo del formato",
+      fr: "{divisions} divisions, avec des participants jusqu'au maximum du format",
+      nl: "{divisions} divisies, met deelnemers tot het maximum van het format",
     },
   },
   {
@@ -343,13 +365,13 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
-    key: "pricing.pass.stub.capsUnlimited",
-    why: "the same stub slot when entrants.per_division.max reads NULL. Kept even though the on-sale M rung never hits this branch today (it is L's shape) — the asymmetry it encodes (divisions must be a number; entrants may legitimately be unlimited) is the same one v17 #294 filed the caps line for, and dropping the branch would silently reprint M's number here if a future data shape produced it.",
+    key: "pricing.pass.stub.capsFormatMax",
+    why: "the same stub slot when entrants.per_division.max reads NULL, which is what the pass's cell reads since V577. NULL here is each format's own maximum (a league, a bracket and a ladder each stop somewhere), never 'unlimited': the wording says 'up to the format's maximum' and must never promise a size the product cannot start. Rendered by `capsPhrase` in lib/pricing-cards.ts, which is also the only reader of the pass's two caps cells for the FAQ answer; the division count stays interpolated and must be a number.",
     text: {
-      en: "{divisions} divisions × unlimited entrants",
-      es: "{divisions} divisiones × participantes ilimitados",
-      fr: "{divisions} divisions × participants illimités",
-      nl: "{divisions} divisies × onbeperkt deelnemers",
+      en: "{divisions} divisions, entrants up to the format's maximum",
+      es: "{divisions} divisiones, participantes hasta el máximo del formato",
+      fr: "{divisions} divisions, participants jusqu'au maximum du format",
+      nl: "{divisions} divisies, deelnemers tot het maximum van het format",
     },
   },
   {
@@ -620,6 +642,17 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       nl: "Ons deel van elk inschrijfgeld dat met kaart wordt betaald, boven op de verwerkingskosten van Stripe",
     },
   },
+  {
+    file: "marketing",
+    key: "pricing.matrix.formatMax",
+    why: "the comparison table's cell for a NULL `entrants.per_division.max` (the pass and Pro since V577): the plan sets no ceiling, so each format's own maximum applies. It is the one place a NULL int cell is not an infinity, and the words are the claim: 'unlimited' here would promise a division the product cannot start. lib/pricing-matrix.ts `entrantsCell` decides when it prints.",
+    text: {
+      en: "Format maximum",
+      es: "Máximo del formato",
+      fr: "Maximum du format",
+      nl: "Maximum van het format",
+    },
+  },
   // W3 fix round 2, item 6: the dedicated Platform fee FAQ entry — the FAQ
   // covered these rates today only inside "Can I charge entry fees?", which
   // nobody scans looking for the fee, and no copy on the page stated the
@@ -859,12 +892,23 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.f2",
-    why: "the size a pass buys. divisions.per_competition.max and entrants.per_division.max on 'event_pass' (live 10 and 128), both interpolated. It named BOTH rungs' ceilings until the owner took the L rung off sale on 2026-09-05; the second half then advertised 512 entrants with no checkout behind it, so it went. 'the pass bullet names the division cap of every rung on sale, and no other' in lib/__tests__/pricing-cards.test.ts reads SELLABLE_PASS_KEYS and reds if a withdrawn rung's numbers come back.",
+    why: "the size a pass buys. divisions.per_competition.max and entrants.per_division.max on 'event_pass' (25 divisions and a NULL entrants cell since V577; a number prints through this key, NULL through `pricing.pass.f2.formatMax`), both interpolated. It named BOTH rungs' ceilings until the owner took the L rung off sale on 2026-09-05; the second half then advertised 512 entrants with no checkout behind it, so it went. 'the pass bullet names the division cap of every rung on sale, and no other' in lib/__tests__/pricing-cards.test.ts reads SELLABLE_PASS_KEYS and reds if a withdrawn rung's numbers come back.",
     text: {
       en: "{divisions} divisions, {entrants} entrants each",
       es: "{divisions} divisiones, {entrants} participantes cada una",
       fr: "{divisions} divisions, {entrants} participants chacune",
       nl: "{divisions} divisies, elk {entrants} deelnemers",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pass.f2.formatMax",
+    why: "the pass bullet 2 when the pass's entrants cell is NULL (V577): the division count is interpolated and the entrants half says 'up to the format's maximum' in words, because a NULL cell is each format's own ceiling and never 'unlimited'. Declared as `ifNull` on the bullet in lib/pricing-cards.ts and enforced by cardBullets, which only rewords a NULL entrants cell.",
+    text: {
+      en: "{divisions} divisions, entrants up to the format's maximum",
+      es: "{divisions} divisiones, participantes hasta el máximo del formato",
+      fr: "{divisions} divisions, participants jusqu'au maximum du format",
+      nl: "{divisions} divisies, deelnemers tot het maximum van het format",
     },
   },
   {
@@ -936,12 +980,23 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pro.f2",
-    why: "Pro's entrant ceiling. entrants.per_division.max on 'pro' (live 256), interpolated, per division for the same reason Community's is.",
+    why: "Pro's entrant ceiling. entrants.per_division.max on 'pro' (NULL since V577, which prints through `pricing.pro.f2.formatMax`; a number prints through this key), interpolated, per division for the same reason Community's is.",
     text: {
       en: "{entrants} entrants per division",
       es: "{entrants} participantes por división",
       fr: "{entrants} participants par division",
       nl: "{entrants} deelnemers per divisie",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pro.f2.formatMax",
+    why: "Pro's entrants bullet when its `entrants.per_division.max` cell is NULL (V577): 'up to the format's maximum', in words and per division, because a NULL cell is each format's own ceiling and never 'unlimited'. Declared as `ifNull` on the bullet in lib/pricing-cards.ts and enforced by cardBullets.",
+    text: {
+      en: "Entrants per division up to the format's maximum",
+      es: "Participantes por división hasta el máximo del formato",
+      fr: "Participants par division jusqu'au maximum du format",
+      nl: "Deelnemers per divisie tot het maximum van het format",
     },
   },
   {

@@ -118,6 +118,21 @@ function boolCell(cell: MatrixCell | undefined): string {
   return cell?.bool_value === true ? CHECK : DASH;
 }
 
+/** The dictionary key a NULL entrants cell prints as: "Format maximum". The page translates a `pricing.matrix.`-prefixed cell. */
+const FORMAT_MAX_CELL = "pricing.matrix.formatMax";
+const ENTRANTS_FEATURE = "entrants.per_division.max";
+
+/**
+ * Entrants per division. A NULL here is NOT "unlimited": the plan sets no ceiling, so each format's own maximum applies
+ * (design 2026-11-21 §3.2: a league, a bracket and a ladder each stop somewhere), and ∞ would promise a division the product
+ * cannot start. It prints as words, which is the one place a NULL int cell is not ∞. A finite figure prints as a number, so a
+ * staff-set cap on a plan moves the page; a MISSING cell is still a dash.
+ */
+function entrantsCell(cell: MatrixCell | undefined): string {
+  if (!cell) return DASH;
+  return cell.int_value === null ? FORMAT_MAX_CELL : String(cell.int_value);
+}
+
 /**
  * The raw cell a column should render, with the resolver's own fall-through.
  *
@@ -165,6 +180,7 @@ const INT_FEATURES = new Set([
 ]);
 
 function cellFormatter(feature: string): (cell: MatrixCell | undefined) => string {
+  if (feature === ENTRANTS_FEATURE) return entrantsCell;
   return INT_FEATURES.has(feature) ? intCell : boolCell;
 }
 

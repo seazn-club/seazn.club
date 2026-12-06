@@ -13,10 +13,11 @@
 // this workspace has no jsdom (same pattern as upgrade-page.test.tsx). The
 // dictionary and every pure pricing module are REAL, because the assertions
 // are about the figures and copy a buyer actually reads.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const h = vi.hoisted(() => ({
+  currency: "usd" as "usd" | "eur" | "gbp" | "inr",
   rows: [] as {
     plan_key: string;
     feature_key: string;
@@ -26,7 +27,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: async () => null,
   getUserOrgs: async () => [],
@@ -38,6 +39,13 @@ vi.mock("@/components/marketing/marketing-shell", () => ({
   MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: () => null }));
+// The match length a credit covers is the relay's own cap. The whole file runs with it moved off today's 3 hours (4 here), so a
+// note that kept a typed "3 hours" fails where a render against the real constant would agree with it by luck.
+const MOCK_MATCH_MINUTES = 240;
+vi.mock("@/server/relay/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/relay/config")>()),
+  MAX_DURATION_MINUTES: 240,
+}));
 // CurrencySwitcher is a client component and calls useRouter on render.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
@@ -49,6 +57,7 @@ import PricingPage from "../page";
 import {
   HIDDEN_PASS_KEYS,
   SELLABLE_PASS_KEYS,
+  SUPPORTED_CURRENCIES,
   formatMinor,
   passPrice,
 } from "@/lib/currency";
@@ -78,36 +87,48 @@ const L_PRICE = formatMinor(passPrice("usd", "event_pass_l"), "usd");
  * rungs differ on, plus `registration.fee_bps` for the fee pills and the
  * pass/Pro comparator.
  *
- * NOT a mirror of the live matrix. `event_pass_l`'s entrant cap is
- * deliberately NULL here because the unlimited branch is what the asymmetry
- * test below exists to pin (even though L itself never reaches the stub); the
- * live figures are pinned against `plan_entitlements` by
- * lib/__tests__/pricing-cards.test.ts and lib/__tests__/pricing-crossover.test.ts,
- * which is where that job belongs.
+ * NOT a mirror of the live matrix. The figures are V577's SHAPE: the pass and Pro have a NULL entrants cell (each format's own
+ * maximum, never "unlimited"), the pass beats Pro on divisions, and `event_pass_l`'s hidden cells differ from M's on purpose so a
+ * stub that quoted the wrong rung would show. The live figures are pinned against `plan_entitlements` by
+ * lib/__tests__/pricing-cards.test.ts and lib/__tests__/pricing-crossover.test.ts, which is where that job belongs. Every
+ * assertion in this file that quotes a figure reads it back out of THIS table (`cellOf`), so a number lives in one place.
  */
 const LIVE = [
   { plan_key: "community", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 4 },
-  { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 },
+  { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 25 },
   { plan_key: "event_pass_l", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 20 },
-  { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 64 },
-  { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: 128 },
-  // null int_value on a PRESENT row = unlimited.
-  { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+  { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 32 },
+  // null int_value on a PRESENT row = no plan ceiling: the format's own maximum applies.
+  { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+  { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: 512 },
   // The fee ladder the fee pills and the comparator are derived from, in BASIS POINTS (the key a charge reads): community 5%,
   // pass 2.5%, pro 3%. The pass's decimal is the case an integer-percent column could not say.
   { plan_key: "community", feature_key: "registration.fee_bps", bool_value: null, int_value: 500 },
   { plan_key: "event_pass", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
   { plan_key: "event_pass_l", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
   { plan_key: "pro", feature_key: "registration.fee_bps", bool_value: null, int_value: 300 },
-  { plan_key: "community", feature_key: "competitions.max_active", bool_value: null, int_value: 3 },
+  { plan_key: "community", feature_key: "competitions.max_active", bool_value: null, int_value: 2 },
   { plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: null },
-  { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 20 },
-  { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 256 },
-  // The streaming-credit chips (V526's ladder). The L rung's 5 differs from M's 3 on purpose: the stub must quote M's.
-  { plan_key: "community", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 1 },
-  { plan_key: "event_pass", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 3 },
-  { plan_key: "event_pass_l", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 5 },
-  { plan_key: "pro", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 5 },
+  { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 15 },
+  { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+  // The streaming-credit chips. The L rung's figure differs from M's on purpose: the stub must quote M's.
+  { plan_key: "community", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 5 },
+  { plan_key: "event_pass", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 10 },
+  { plan_key: "event_pass_l", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 8 },
+  { plan_key: "pro", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 20 },
+];
+
+/** A cell of the fixture table (or of `rows`), by plan and feature. Throws on a missing or NULL cell: an expectation read from
+ *  a cell that is not a number must say so, never print "undefined divisions" into a passing assertion. */
+const cellOf = (plan: string, feature: string, rows: typeof LIVE = LIVE): number => {
+  const row = rows.find((r) => r.plan_key === plan && r.feature_key === feature);
+  if (row?.int_value == null) throw new Error(`fixture has no numeric ${plan}/${feature} cell`);
+  return row.int_value;
+};
+/** The same table with one cell replaced (added when it is not there). */
+const withCell = (plan: string, feature: string, int_value: number | null): typeof LIVE => [
+  ...LIVE.filter((r) => !(r.plan_key === plan && r.feature_key === feature)),
+  { plan_key: plan, feature_key: feature, bool_value: null, int_value },
 ];
 
 const render = async (rows = LIVE, lang = "en") => {
@@ -156,39 +177,51 @@ describe("/pricing's box office board (R14)", () => {
 
 describe("/pricing's Event Pass ticket sells only the rung that is on sale", () => {
   it("the stub quotes the M rung's price, caps and one-time credits — never L's", async () => {
-    const { markup, text } = await render();
+    const { markup, text, plain } = await render();
     expect(markup, "the stub itself").toContain("data-pass-stub");
     expect(markup, 'the M slot').toContain('data-pass-stub-slot="m"');
     expect(text).toContain(M_PRICE);
-    expect(text).toContain("10 divisions × 128 entrants");
+    // The pass's entrants cell is NULL: each format has its own maximum, so the stub says that, never "unlimited" and never a
+    // number borrowed from another plan's cell.
+    expect(plain).toContain(
+      enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
+    );
+    expect(text).not.toMatch(/unlimited entrants/i);
     // The chip names the stream credits — Seazn credits (owner 2026-11-16, renamed 2026-11-23), at the pass's own one-off figure from the matrix.
-    expect(text).toContain("+3 Seazn credits, one-time");
+    const passCredits = cellOf("event_pass", "streaming.credits.monthly");
+    const communityCredits = cellOf("community", "streaming.credits.monthly");
+    const proCredits = cellOf("pro", "streaming.credits.monthly");
+    const hiddenCredits = cellOf("event_pass_l", "streaming.credits.monthly");
+    expect(text).toContain(`+${passCredits} Seazn credits, one-time`);
     expect(text).not.toMatch(/AI credits, one-time|AI credits \/ month/);
-    // Community's single credit takes the singular, Pro's five the plural, both per month.
-    expect(text).toContain("1 Seazn credit / month");
-    expect(text).toContain("5 Seazn credits / month");
-    expect(text).not.toContain("+5 Seazn credits");
+    // Each plan's own monthly figure, singular or plural by its count.
+    expect(text).toContain(`${communityCredits} Seazn credits / month`);
+    expect(text).toContain(`${proCredits} Seazn credits / month`);
+    expect(text).not.toContain(`+${hiddenCredits} Seazn credits`);
 
     // The negative half, about the CAPS and the PRICE, not just the ladder
     // markup — L's price alone could plausibly appear in unrelated FAQ prose.
     for (const hidden of HIDDEN_PASS_KEYS) expect(markup, hidden).not.toContain(`"${hidden}"`);
-    expect(text, "L's caps are its whole sales pitch").not.toContain("20 divisions × unlimited");
+    expect(text, "L's caps are its whole sales pitch").not.toContain(
+      `${cellOf("event_pass_l", "divisions.per_competition.max")} divisions × ${cellOf("event_pass_l", "entrants.per_division.max")}`,
+    );
     expect(text, "the L price point").not.toContain(L_PRICE);
     // Anti-vacuity: L's price is a real, DIFFERENT number, and something
     // really is hidden.
     expect(M_PRICE).not.toBe(L_PRICE);
     expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(passCredits, "the differential: M's one-off credits are not L's").not.toBe(hiddenCredits);
   });
 
-  it("honours a null ENTRANT cap as unlimited rather than dropping the caps line", async () => {
-    const { text } = await render(
-      LIVE.map((r) =>
-        r.plan_key === "event_pass" && r.feature_key === "entrants.per_division.max"
-          ? { ...r, int_value: null }
-          : r,
-      ),
-    );
-    expect(text).toContain("10 divisions × unlimited entrants");
+  it("says 'the format's maximum' for a NULL entrants cell, and prints the number once the cell has one", async () => {
+    // Both directions: a NULL cell must not drop the caps line (it is the line that sells the pass), and a finite cell must
+    // not keep the words (the data change that has to move the page).
+    const divisions = cellOf("event_pass", "divisions.per_competition.max");
+    const nullCell = (await render(withCell("event_pass", "entrants.per_division.max", null))).plain;
+    expect(nullCell).toContain(enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)));
+    const finite = (await render(withCell("event_pass", "entrants.per_division.max", 99))).plain;
+    expect(finite).toContain(`${divisions} divisions × 99 entrants`);
+    expect(finite).not.toContain(enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)));
   });
 
   it("drops the caps line rather than quoting a figure it does not have, but keeps selling", async () => {
@@ -196,20 +229,24 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     // missing row read through `?? null` would advertise an UNLIMITED pass
     // for M's price. Absence must suppress, never embellish — and it must
     // not take the whole offer down with it.
-    const { text } = await render(LIVE.filter((r) => r.plan_key !== "event_pass"));
-    expect(text, "no cap may be quoted from a row that isn't there").not.toContain(
-      "divisions × 128 entrants",
+    const { plain } = await render(LIVE.filter((r) => r.plan_key !== "event_pass"));
+    const divisions = cellOf("event_pass", "divisions.per_competition.max");
+    expect(plain, "no cap may be quoted from a row that isn't there").not.toContain(`${divisions} divisions ×`);
+    expect(plain, "no cap may be quoted from a row that isn't there").not.toContain(
+      enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)),
     );
-    expect(text, "the stub still sells").toContain(M_PRICE);
+    expect(plain, "the stub still sells").toContain(M_PRICE);
   });
 
   it("keeps selling when the HIDDEN rung's matrix rows are missing entirely", async () => {
     // The dormancy half: the stub must not consult a rung it does not
     // render. It reads `event_pass` alone, so `event_pass_l`'s rows going
     // missing must be invisible to it.
-    const { text } = await render(LIVE.filter((r) => r.plan_key !== "event_pass_l"));
-    expect(text).toContain(M_PRICE);
-    expect(text).toContain("10 divisions × 128 entrants");
+    const { plain } = await render(LIVE.filter((r) => r.plan_key !== "event_pass_l"));
+    expect(plain).toContain(M_PRICE);
+    expect(plain).toContain(
+      enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
+    );
   });
 
   it("never claims a multiplier anywhere on the page", async () => {
@@ -662,7 +699,14 @@ describe("the plan cards speak the visitor's language", () => {
   it("still quotes the live caps and fee rates in a non-English locale", async () => {
     const { plain } = await render(LIVE, "es");
     // The pass's 2.5% reads with a decimal comma on the Spanish page ("2,5%"), the one a point would get wrong.
-    for (const figure of ["3", "4", "64", "5%", "10", "128", "256", "20", "3%", "2,5%"]) {
+    const figures = [
+      cellOf("community", "competitions.max_active"),
+      cellOf("community", "divisions.per_competition.max"),
+      cellOf("community", "entrants.per_division.max"),
+      cellOf("event_pass", "divisions.per_competition.max"),
+      cellOf("pro", "divisions.per_competition.max"),
+    ].map(String);
+    for (const figure of [...figures, "5%", "3%", "2,5%"]) {
       expect(plain, `es: the ${figure} figure`).toContain(figure);
     }
     expect(plain, "an unfilled placeholder reached the page").not.toMatch(/\{[a-z]\w*\}/i);
@@ -674,6 +718,139 @@ describe("the plan cards speak the visitor's language", () => {
       const frValue = (frMarketing as Record<string, string>)[pricingRailKey(sport)]!;
       expect(plain, `fr: ${sport}`).toContain(frValue);
     }
+  });
+});
+
+// ── F1 (plan-limits and streaming credits): marketing reads every figure. Each case changes ONE source and watches the page
+// follow it, because a render against today's values cannot tell a figure that is READ from one that is typed and happens to
+// agree. Every sweep prints what it checked, and zero checked is a failure.
+describe("/pricing reads every figure from its source", () => {
+  afterEach(() => {
+    h.currency = "usd";
+  });
+
+  const decode = (s: string) => s.replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+
+  it("the hero ticket price is the pass's price in every supported currency", async () => {
+    const seen = new Set<string>();
+    for (const currency of SUPPORTED_CURRENCIES) {
+      h.currency = currency;
+      const { markup } = await render();
+      const hero = /data-pass-price[^>]*>([\s\S]*?)<span/.exec(markup)?.[1];
+      expect(hero, `${currency}: the hero price element`).toBeTruthy();
+      const want = formatMinor(passPrice(currency, "event_pass"), currency);
+      expect(decode(hero!).trim(), `${currency}: the hero price`).toBe(want);
+      seen.add(want);
+    }
+    expect(seen.size, "anti-vacuity: four currencies, four different prices — a typed USD price would collapse this").toBe(
+      SUPPORTED_CURRENCIES.length,
+    );
+  });
+
+  it("every plan-card figure, the stub line and the FAQ follow their catalogue cell, and no old figure survives", async () => {
+    // Cells moved to values nobody else on the page uses. The Community card quotes competitions, divisions and entrants; the
+    // pass card, the stub and the FAQ quote the pass's divisions and entrants; Pro's card quotes its divisions and entrants.
+    const moved = [
+      ["community", "competitions.max_active", 9],
+      ["community", "divisions.per_competition.max", 6],
+      ["community", "entrants.per_division.max", 41],
+      ["event_pass", "divisions.per_competition.max", 7],
+      ["event_pass", "entrants.per_division.max", 99],
+      ["pro", "divisions.per_competition.max", 8],
+      ["pro", "entrants.per_division.max", 111],
+    ] as const;
+
+    const rows = moved.reduce<typeof LIVE>(
+      (acc, [plan, feature, value]) => [
+        ...acc.filter((r) => !(r.plan_key === plan && r.feature_key === feature)),
+        { plan_key: plan, feature_key: feature, bool_value: null, int_value: value },
+      ],
+      LIVE,
+    );
+    const { plain } = await render(rows);
+    const claims: [string, string][] = [
+      ["Community competitions", "9 active competitions"],
+      ["Community divisions", "6 divisions"],
+      ["Community entrants", "41 entrants per division"],
+      ["pass card", "7 divisions, 99 entrants each"],
+      ["pass stub", "7 divisions × 99 entrants"],
+      ["pass FAQ", "7 divisions and 99 entrants per division"],
+      ["Pro divisions", "8 divisions each"],
+      ["Pro entrants", "111 entrants per division"],
+    ];
+    for (const [where, phrase] of claims) expect(plain, where).toContain(phrase);
+    // The old figures are gone from the sentences that carried them (the fixture's own numbers, read from LIVE).
+    const stale: [string, string][] = [
+      ["pass card", `${cellOf("event_pass", "divisions.per_competition.max")} divisions, `],
+      ["Pro divisions", `${cellOf("pro", "divisions.per_competition.max")} divisions each`],
+      ["Community entrants", `${cellOf("community", "entrants.per_division.max")} entrants per division`],
+      ["Community competitions", `${cellOf("community", "competitions.max_active")} active competitions`],
+    ];
+    for (const [where, phrase] of stale) expect(plain, `${where}: ${phrase}`).not.toContain(phrase);
+    expect(claims.length + stale.length, "anti-vacuity: twelve statements checked").toBe(12);
+  });
+
+  it("a NULL entrants cell reads 'Format maximum' in the comparison table, twice, and never as an infinity", async () => {
+    const { markup } = await render();
+    const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)?.[1];
+    expect(table, "the table itself").toBeTruthy();
+    const label = decode(enMarketing["pricing.matrix.entrants.per_division.max"]);
+    const row = table!.split("<tr").find((r) => decode(r).includes(label));
+    expect(row, "the entrants row").toBeTruthy();
+    const words = enMarketing["pricing.matrix.formatMax"];
+    expect(decode(row!).split(words).length - 1, "the pass and Pro cells").toBe(2);
+    expect(row, "no infinity on a NULL entrants cell").not.toContain("∞");
+    // The competitions row keeps its infinity: only entrants is reworded.
+    const comps = table!.split("<tr").find((r) => decode(r).includes(decode(enMarketing["pricing.matrix.competitions.max_active"])));
+    expect(comps, "the competitions row").toBeTruthy();
+    expect(comps).toContain("∞");
+    expect(comps).not.toContain(words);
+  });
+
+  it("the Event Pass FAQ names the pass's caps in every locale, the format-maximum wording for a NULL entrants cell", async () => {
+    const DICT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
+    const divisions = String(cellOf("event_pass", "divisions.per_competition.max"));
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const d = DICT[locale]!;
+      const { plain } = await render(LIVE, locale);
+      const question = decode(d["pricing.faq.eventPass.q"]!);
+      const at = plain.indexOf(question);
+      expect(at, `${locale}: the question is on the page`).toBeGreaterThanOrEqual(0);
+      const answer = plain.slice(at + question.length, at + question.length + 1200);
+      expect(answer, `${locale}: format-maximum wording`).toContain(decode(d["pricing.faq.eventPass.capsFormatMax"]!.replace("{divisions}", divisions)));
+      expect(answer, `${locale}: no placeholder`).not.toMatch(/\{[a-z]\w*\}/i);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+    // And the numbers wording once the cell has a number.
+    const numeric = (await render(withCell("event_pass", "entrants.per_division.max", 99))).plain;
+    expect(numeric).toContain(
+      enMarketing["pricing.faq.eventPass.caps"].replace("{divisions}", divisions).replace("{entrants}", "99"),
+    );
+  });
+
+  it("hides the Event Pass FAQ entry, not a half-written sentence, when the pass's caps cannot be read", async () => {
+    const rows = LIVE.filter(
+      (r) => !(r.plan_key === "event_pass" && (r.feature_key === "divisions.per_competition.max" || r.feature_key === "entrants.per_division.max")),
+    );
+    const { plain } = await render(rows);
+    expect(plain, "the question goes with the answer").not.toContain(decode(enMarketing["pricing.faq.eventPass.q"]));
+    expect(plain, "no unfilled {caps} on the page").not.toMatch(/\{caps\}/);
+    expect(plain, "a caps-free answer stays").toContain(decode(enMarketing["pricing.faq.card.q"]));
+  });
+
+  it("the streams note reads the match length from the relay's cap, in the table and on the phone accordion", async () => {
+    const real = await vi.importActual<{ MAX_DURATION_MINUTES: number }>("@/server/relay/config");
+    expect(real.MAX_DURATION_MINUTES, "premise: the mocked cap is not the shipped one").not.toBe(MOCK_MATCH_MINUTES);
+    const { markup } = await render();
+    const note = decode(enMarketing["pricing.matrix.streaming.credits.monthly.note"]).replace("{hours}", String(MOCK_MATCH_MINUTES / 60));
+    expect(note).toContain("up to 4 hours");
+    const table = decode(/<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!);
+    const accordion = decode(/data-pricing-accordion[\s\S]*$/.exec(markup)![0]);
+    expect(table, "table note").toContain(note);
+    expect(accordion, "accordion note").toContain(note);
+    expect(decode(markup), "no placeholder reaches the page").not.toMatch(/\{hours\}/);
   });
 });
 

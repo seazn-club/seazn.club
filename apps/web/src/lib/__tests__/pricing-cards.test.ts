@@ -5,6 +5,7 @@ import {
   PASS_CARD_BULLETS,
   PRO_CARD_BULLETS,
   PASS_CREDIT_GRANT,
+  capsPhrase,
   cardBullets,
   ticketTiers,
   type CardBullet,
@@ -93,13 +94,15 @@ const matrixOf = (rows: Record<string, Record<string, number | null>>): MatrixDa
  * drift, and it also reds if a bullet starts reading a row this fixture does
  * not declare.
  *
- * `competitions.max_active` is NULL on pro — unlimited, the one figure the Pro
- * card states as a word rather than a number.
+ * `competitions.max_active` is NULL on pro — unlimited, a figure the Pro card
+ * states as a word rather than a number. `entrants.per_division.max` is NULL on the
+ * pass and on Pro too, and the two cards say "up to the format's maximum".
  */
 const FIXTURE_MATRIX: MatrixData = matrixOf({
-  "competitions.max_active": { community: 3, pro: null },
-  "divisions.per_competition.max": { community: 4, event_pass: 10, pro: 20 },
-  "entrants.per_division.max": { community: 64, event_pass: 128, pro: 256 },
+  "competitions.max_active": { community: 2, pro: null },
+  "divisions.per_competition.max": { community: 4, event_pass: 25, pro: 15 },
+  // NULL on the pass and on Pro (V577): each format's own maximum applies, and the cards say so in words.
+  "entrants.per_division.max": { community: 32, event_pass: null, pro: null },
   // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
   "registration.fee_bps": { community: 500, event_pass: 250, pro: 300 },
 });
@@ -331,8 +334,8 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
     array: "FREE_FEATURES",
     why: "the Community card on /pricing (and, sliced, the home ticket stub). Numbers pinned to the live matrix by CARD_SURFACES below: competitions.max_active, divisions.per_competition.max, entrants.per_division.max and registration.fee_bps, all on plan_key 'community'. The remaining bullets name capabilities community genuinely has (registration.paid, discovery.listed, dashboard.public.max >= 1). W2 (entitlements v18, V393): bullet 1 read '10 active competitions' against a cap V393 re-cut to 3 — the card oversold the free tier threefold. It quotes NO share loop: V396 (owner ruling 2026-09-03) made dashboard.player_profiles, embeds.enabled and news.auto paid on Free, so a bullet naming any of them would sell what the resolver now refuses. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
-      "3 active competitions, 4 divisions",
-      "64 entrants per division",
+      "2 active competitions, 4 divisions",
+      "32 entrants per division",
       "League, groups + knockout & swiss formats",
       "Online registration & entry fees (5% fee on card payments)",
       "Live standings & public dashboard",
@@ -341,10 +344,10 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   },
   {
     array: "PASS_FEATURES",
-    why: "the Event Pass card on /pricing (and, sliced, the home ticket stub). Bullet 1 is the pass's DURATION — V328/V334 `org_has_feature` drop the pass arm once the competition is archived/completed or 7 days past ends_on, so it is bounded, not permanent; that is asserted by passBulletDurationFaults. BULLET 2 CHANGED 2026-09-05 (owner decision: the L rung comes off sale): it read '10 divisions, 128 entrants each — 20 divisions & 512 entrants on L' and now reads M's ceilings alone, because the second half advertised a size with no checkout behind it. Re-read against the code before re-pinning: plan_entitlements gives event_pass 10 divisions and 128 entrants per division, and registration.fee_percent is 4 on event_pass against 5 on community (V398's additive ladder 5/4/2/1) — both still pinned to the live matrix by CARD_SURFACES below, which now names only the rungs in SELLABLE_PASS_KEYS. The withdrawn rung's own numbers are still checked where that is a claim about the SEED rather than about copy (pricing-matrix.test.ts, entitlements-sql-parity.test.ts), so the dormant matrix cannot rot; capClaimFaults still faults any surface that calls a numeric cap unlimited, which is the rule L's own cap needed after V393 gave it a real 512. Bullets 3 and 5-7 name boolean grants (formats.advanced, exports.branded, dashboard.player_profiles, sponsors.*, realtime) that the pass lifts off community. BULLET 3 CHANGED W3 fix round 1: it illustrated `formats.advanced` with 'double elim, ladders', but `formats.double_elim` is TRUE on community (V393+ growth cell) — Free already has double elimination, so the example sold a buyer their own capability while the row it was nominally illustrating (`formats.advanced`) is the real paid lift. Swapped for 'americano', an example `formats.advanced` genuinely gates (design doc 2026-09-02-entitlements-v18-three-tier-design.md §2). `lib/copy-truth.ts`'s `localePaidOverclaimFaults` now guards this in all four dictionaries. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Event Pass card on /pricing (and, sliced, the home ticket stub). Bullet 1 is the pass's DURATION — V328/V334 `org_has_feature` drop the pass arm once the competition is archived/completed or 7 days past ends_on, so it is bounded, not permanent; that is asserted by passBulletDurationFaults. BULLET 2 CHANGED 2026-09-05 (owner decision: the L rung comes off sale): it read '10 divisions, 128 entrants each — 20 divisions & 512 entrants on L' and now reads M's ceilings alone, because the second half advertised a size with no checkout behind it. Re-read against the code before re-pinning: plan_entitlements gives event_pass a division cap (25 since V577) and a NULL entrants cell, which the card words as 'up to the format's maximum' (each format has its own ceiling, so NULL is not 'unlimited'), and registration.fee_bps is 250 on event_pass against 500 on community — both still pinned to the live matrix by CARD_SURFACES below, which now names only the rungs in SELLABLE_PASS_KEYS. The withdrawn rung's own numbers are still checked where that is a claim about the SEED rather than about copy (pricing-matrix.test.ts, entitlements-sql-parity.test.ts), so the dormant matrix cannot rot; capClaimFaults still faults any surface that calls a numeric cap unlimited, which is the rule L's own cap needed after V393 gave it a real 512. Bullets 3 and 5-7 name boolean grants (formats.advanced, exports.branded, dashboard.player_profiles, sponsors.*, realtime) that the pass lifts off community. BULLET 3 CHANGED W3 fix round 1: it illustrated `formats.advanced` with 'double elim, ladders', but `formats.double_elim` is TRUE on community (V393+ growth cell) — Free already has double elimination, so the example sold a buyer their own capability while the row it was nominally illustrating (`formats.advanced`) is the real paid lift. Swapped for 'americano', an example `formats.advanced` genuinely gates (design doc 2026-09-02-entitlements-v18-three-tier-design.md §2). `lib/copy-truth.ts`'s `localePaidOverclaimFaults` now guards this in all four dictionaries. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
       "Upgrades ONE competition while it runs",
-      "10 divisions, 128 entrants each",
+      "25 divisions, entrants up to the format's maximum",
       "Advanced formats — americano, ladders",
       "2.5% platform fee on entry fees taken by card, not 5%",
       "Branded exports & public player cards",
@@ -354,10 +357,10 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   },
   {
     array: "PRO_FEATURES",
-    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is 20 since V393, so the one bullet that covered both rows had to split into 'Unlimited competitions, 20 divisions each'; entrants.per_division.max is 256 and registration.fee_percent is 2. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is a number (15 since V577), so the one bullet that covered both rows had to split into 'Unlimited competitions, N divisions each'; entrants.per_division.max is NULL on pro (V577), worded 'up to the format's maximum' because each format has its own ceiling; registration.fee_bps is 300. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
-      "Unlimited competitions, 20 divisions each",
-      "256 entrants per division",
+      "Unlimited competitions, 15 divisions each",
+      "Entrants per division up to the format's maximum",
       "3% platform fee on entry fees taken by card",
       "Career stats across competitions",
       "Officials, exports, API keys",
@@ -484,8 +487,9 @@ interface CardClaim {
   /** How the bullets must render a NUMERIC value. Built from the live value, so
    *  a matrix move changes what is required rather than what is compared. */
   says: (value: number) => RegExp;
-  /** How they must render a NULL (unlimited) value. Absent means the card has no
-   *  approved wording for "unlimited", so a null value is itself a fault. */
+  /** How they must render a NULL value: "unlimited" for a cap that has none, or, for entrants per division, "up to the
+   *  format's maximum" (NULL there is each format's own ceiling, never "no limit"). Absent means the card has no approved
+   *  wording for a NULL, so a null value is itself a fault. */
   unlimited?: RegExp;
   /**
    * Plans this claim asserts do NOT have the same allowance.
@@ -624,7 +628,13 @@ const CARD_SURFACES: CardSurface[] = [
     plan: "event_pass",
     claims: [
       { feature: "divisions.per_competition.max", plan: "event_pass", says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i") },
-      { feature: "entrants.per_division.max", plan: "event_pass", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+each\\b`, "i") },
+      {
+        feature: "entrants.per_division.max",
+        plan: "event_pass",
+        says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+each\\b`, "i"),
+        // NULL is the format's own maximum, not "no limit": the card says so in words.
+        unlimited: /\bentrants\s+up\s+to\s+the\s+format's\s+maximum\b/i,
+      },
       { feature: "registration.fee_bps", plan: "event_pass", betterWhen: "lower", says: (n) => new RegExp(`\\b${pctText(n)}%\\s+platform\\s+fee\\b`, "i") },
       // The `event_pass_l` twin of the line above was DROPPED on 2026-09-05
       // with the rung's sale. It existed because one bullet sold both rungs, so
@@ -700,7 +710,12 @@ const CARD_SURFACES: CardSurface[] = [
         plan: "pro",
         says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i"),
       },
-      { feature: "entrants.per_division.max", plan: "pro", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i") },
+      {
+        feature: "entrants.per_division.max",
+        plan: "pro",
+        says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i"),
+        unlimited: /\bentrants\s+per\s+division\s+up\s+to\s+the\s+format's\s+maximum\b/i,
+      },
       { feature: "registration.fee_bps", plan: "pro", betterWhen: "lower", says: (n) => new RegExp(`\\b${pctText(n)}%\\s+platform\\s+fee\\b`, "i") },
     ],
     booleans: [
@@ -1531,14 +1546,39 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(bullets).toMatch(new RegExp(`\\b${divisions} divisions\\b`));
   });
 
-  it("the Event Pass card quotes the live pass entrant cap", async () => {
-    const entrants = await capFor("entrants.per_division.max", "event_pass");
-    expect((await liveCards()).PASS_FEATURES!.join(" | ")).toContain(`${entrants} entrants each`);
+  /** The wording a card owes for a plan's live entrants cell: the number, or, for NULL, the format-maximum variant. The
+   *  expected text is read from the dictionary and the row, never from `cardBullets`. */
+  const liveEntrantsCell = async (plan: string) => {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements where plan_key = ${plan} and feature_key = 'entrants.per_division.max'`;
+    expect(row, `${plan} has an entrants row`).toBeDefined();
+    return row!.int_value;
+  };
+
+  it("the Event Pass card quotes the live pass entrant cap, or says 'the format's maximum' where the cell is NULL", async () => {
+    const entrants = await liveEntrantsCell("event_pass");
+    const divisions = await capFor("divisions.per_competition.max", "event_pass");
+    const bullets = (await liveCards()).PASS_FEATURES!.join(" | ");
+    if (entrants === null) {
+      expect(bullets).toContain(EN["pricing.pass.f2.formatMax"]!.replace("{divisions}", String(divisions)));
+      expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\bentrants each\b/);
+    } else {
+      expect(bullets).toContain(`${entrants} entrants each`);
+    }
+    // Anti-vacuity: the live pass cell is the NULL one this task was written for. If a data change makes it a number, the
+    // else branch above carries the proof and this line says which branch ran.
+    expect(entrants, "premise (V577): the pass's entrants cell is NULL").toBeNull();
   });
 
-  it("the Pro card quotes the live pro entrant cap", async () => {
-    const entrants = await capFor("entrants.per_division.max", "pro");
-    expect((await liveCards()).PRO_FEATURES!.join(" | ")).toContain(`${entrants} entrants per division`);
+  it("the Pro card quotes the live pro entrant cap, or says 'the format's maximum' where the cell is NULL", async () => {
+    const entrants = await liveEntrantsCell("pro");
+    const bullets = (await liveCards()).PRO_FEATURES!.join(" | ");
+    if (entrants === null) {
+      expect(bullets).toContain(EN["pricing.pro.f2.formatMax"]!);
+    } else {
+      expect(bullets).toContain(`${entrants} entrants per division`);
+    }
+    expect(entrants, "premise (V577): Pro's entrants cell is NULL").toBeNull();
   });
 
   /**
@@ -1730,32 +1770,60 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   // across en/fr/es/nl, so the digits are checkable without reading the prose
   // around them — the same reasoning the four-locale tests above rely on.
 
-  it("the /pricing FAQ answer names the live caps and price of the rung ON SALE", async () => {
-    // Was "…names the L rung's live caps and its price". Owner decision
-    // 2026-09-05 took L off sale, so the answer describes the rung a reader can
-    // actually buy — and this asks the same question of that rung, plus the
-    // negative that stops the narrowing from being a way to stop looking.
+  it("the /pricing FAQ answer reads the live caps and price of the rung ON SALE, through {caps} and {pass}", async () => {
+    // Was "…names the L rung's live caps and its price", then "…of the rung ON SALE" with the caps typed into the sentence
+    // (10 divisions and 128 entrants), which went stale the day V577 re-figured the pass. The answer now types NO cap: it
+    // carries {caps}, which the page fills from the pass's two cells. So the proof has two halves: the dictionary answer is
+    // wired to {caps} and {pass}, and the phrase the page fills in is what the LIVE cells say, worked here from the
+    // dictionary's own fragments and the rows by hand, never read back from the code under test.
+    const live: MatrixData = {};
+    for (const rung of [...SELLABLE_PASS_KEYS, ...HIDDEN_PASS_KEYS]) {
+      for (const feature of ["divisions.per_competition.max", "entrants.per_division.max"]) {
+        (live[feature] ??= {})[rung] = { bool_value: null, int_value: await capFor(feature, rung) };
+      }
+    }
+    let checked = 0;
     for (const rung of SELLABLE_PASS_KEYS) {
       const divisions = await capFor("divisions.per_competition.max", rung);
       const entrants = await capFor("entrants.per_division.max", rung);
+      expect(typeof divisions, `${rung}: a division count is a number`).toBe("number");
       for (const locale of LOCALES) {
-        const answer = marketing(locale)["pricing.faq.eventPass.a"];
+        const dictionary = marketing(locale);
+        const answer = dictionary["pricing.faq.eventPass.a"];
         expect(answer, `${locale}: no answer`).toBeTruthy();
-        // Whole token: `toContain("20")` was satisfied by "200 divisions".
-        quotesCap(answer, divisions, `${locale}: ${rung}'s division cap`);
-        quotesCap(answer, entrants, `${locale}: ${rung}'s entrant cap`);
+        expect(answer, `${locale}: reads the caps through {caps}`).toContain("{caps}");
         // The price must be INTERPOLATED, never written down: `{pass}` is
         // substituted with the switched currency at render time, so a hardcoded
         // "$11.99" here would show dollars to a GBP visitor — the exact bug
         // #191 was filed for on this rung's copy.
         expect(answer, `${locale}: interpolated price`).toContain("{pass}");
+        // The fragment the live cells call for, worked by hand.
+        const want =
+          entrants === null
+            ? dictionary["pricing.faq.eventPass.capsFormatMax"]!.replace("{divisions}", String(divisions))
+            : dictionary["pricing.faq.eventPass.caps"]!.replace("{divisions}", String(divisions)).replace("{entrants}", String(entrants));
+        const got = capsPhrase(dictionary as unknown as Parameters<typeof capsPhrase>[0], live, rung, {
+          numeric: "pricing.faq.eventPass.caps" as Parameters<typeof capsPhrase>[3]["numeric"],
+          formatMax: "pricing.faq.eventPass.capsFormatMax" as Parameters<typeof capsPhrase>[3]["formatMax"],
+        });
+        expect(got, `${locale}: ${rung}'s caps clause`).toBe(want);
+        expect(got, `${locale}: no placeholder left`).not.toMatch(/[{}]/);
+        checked += 1;
       }
     }
+    expect(checked, "anti-vacuity: every sellable rung in every locale").toBe(SELLABLE_PASS_KEYS.length * LOCALES.length);
     // The withdrawn rung's price token must be GONE, or the page would still
     // interpolate a price for a size it does not sell. `{passL}` no longer
     // exists in `faqVars` either, so a leftover token would render literally.
     for (const locale of LOCALES) {
       expect(marketing(locale)["pricing.faq.eventPass.a"], locale).not.toContain("{passL}");
+    }
+    // …and the clause for the withdrawn rung is not the one a visitor reads: its own cells differ from the sellable rung's.
+    for (const hidden of HIDDEN_PASS_KEYS) {
+      const sellable = SELLABLE_PASS_KEYS[0]!;
+      expect(live["divisions.per_competition.max"]![hidden]!.int_value, `${hidden} differs from ${sellable}`).not.toBe(
+        live["divisions.per_competition.max"]![sellable]!.int_value,
+      );
     }
     expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
   });

@@ -79,10 +79,13 @@ test.describe("pricing page v3", () => {
 
       /** The cap as the page renders it: a number, ∞ for a null int_value
        *  (UNLIMITED), and an em dash for no row at all. Three outcomes, because
-       *  collapsing the last two lets "∞" satisfy a plan with no such grant. */
+       *  collapsing the last two lets "∞" satisfy a plan with no such grant.
+       *  ONE exception: a null ENTRANTS cell is each format's own maximum, never
+       *  "unlimited", so that row prints the words "Format maximum" (V577). */
       const capText = async (feature: string, plan: string): Promise<string> => {
         let value = await planCapSql(feature, plan);
         if (value === undefined && isPassColumn(plan)) value = await planCapSql(feature, "community");
+        if (value === null && feature === "entrants.per_division.max") return "Format maximum";
         return value === undefined ? "—" : value === null ? "∞" : String(value);
       };
 

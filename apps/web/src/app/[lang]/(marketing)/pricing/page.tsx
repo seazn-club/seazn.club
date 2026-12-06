@@ -20,6 +20,7 @@ import {
   FREE_CARD_BULLETS,
   PASS_CARD_BULLETS,
   PRO_CARD_BULLETS,
+  capsPhrase,
   cardBullets,
 } from "@/lib/pricing-cards";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
@@ -40,6 +41,7 @@ import { onSale } from "@/lib/on-sale";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { ProPriceCard } from "@/components/pro-price-card";
 import { getDictionary, plural, t } from "@/lib/i18n";
+import { streamLengthHours } from "@/lib/stream-figures";
 import { hasLocale } from "@/lib/i18n-constants";
 import { contactHref } from "@/lib/contact";
 
@@ -207,17 +209,18 @@ export default async function PricingPage({
   // Every figure read from the SAME matrix/catalogue the comparison table
   // renders from; nothing here is typed. `divisions` must be a NUMBER (the
   // copy reads "{divisions} divisions ×…") while `entrants` may legitimately
-  // be null (unlimited) — the same asymmetry the old M/L ladder pinned.
-  const rungCap = (feature: string, plan: string): number | null | undefined =>
-    matrix[feature]?.[plan]?.int_value;
-  const stubDivisions = rungCap("divisions.per_competition.max", offeredRung.key);
-  const stubEntrants = rungCap("entrants.per_division.max", offeredRung.key);
-  const stubCapsLine =
-    typeof stubDivisions === "number" && stubEntrants !== undefined
-      ? stubEntrants === null
-        ? t(d, "pricing.pass.stub.capsUnlimited", { divisions: stubDivisions })
-        : t(d, "pricing.pass.stub.caps", { divisions: stubDivisions, entrants: stubEntrants })
-      : null;
+  // be null (the format's own maximum) — the same asymmetry the old M/L ladder pinned.
+  // `capsPhrase` is the ONE reader of the pass's two caps cells (the FAQ answer below reads it too): numbers when both are
+  // numbers, the format-maximum words when the entrants cell is NULL (each format has its own ceiling, so NULL is never
+  // "unlimited"), and nothing at all for a cell it cannot read.
+  const stubCapsLine = capsPhrase(d, matrix, offeredRung.key, {
+    numeric: "pricing.pass.stub.caps",
+    formatMax: "pricing.pass.stub.capsFormatMax",
+  });
+  const faqCaps = capsPhrase(d, matrix, offeredRung.key, {
+    numeric: "pricing.faq.eventPass.caps",
+    formatMax: "pricing.faq.eventPass.capsFormatMax",
+  });
 
   // Who is reading the Event Pass column? An anonymous visitor still gets the
   // signup path; a signed-in organiser gets handed to their competition list,
@@ -253,7 +256,14 @@ export default async function PricingPage({
     communityFee: feeNumber(communityFeeBps ?? 0, lang),
     passFee: feeNumber(passFeeBps ?? 0, lang),
     proFee: feeNumber(proFeeBps ?? 0, lang),
+    // Read by `pricing.faq.eventPass.a`, and only rendered when `faqCaps` is non-null (see the FAQ_KEYS filter below), so the
+    // empty string is unreachable in practice, never a rendered gap.
+    caps: faqCaps ?? "",
   };
+
+  // The streams row's note ("... up to {hours} hours") reads the relay's own cap; every other note has no placeholder, and `t()`
+  // leaves it untouched.
+  const noteVars = { hours: streamLengthHours(lang) };
 
   // Most matrix cells are locale-free literals (numbers, ∞, ✓, —); only the
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).
@@ -653,7 +663,7 @@ export default async function PricingPage({
                                 {t(d, r.labelKey)}
                                 {r.noteKey && (
                                   <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                    {t(d, r.noteKey)}
+                                    {t(d, r.noteKey, noteVars)}
                                   </span>
                                 )}
                               </td>
@@ -707,7 +717,7 @@ export default async function PricingPage({
                                     {t(d, r.labelKey)}
                                     {r.noteKey && (
                                       <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                        {t(d, r.noteKey)}
+                                        {t(d, r.noteKey, noteVars)}
                                       </span>
                                     )}
                                   </dt>
@@ -734,7 +744,9 @@ export default async function PricingPage({
                 {t(d, "pricing.faq.heading")}
               </h2>
               <div className="space-y-6">
-                {FAQ_KEYS.filter((k) => !FEE_FAQ_KEYS.has(k) || platformFeeReadable).map((k) => (
+                {FAQ_KEYS.filter(
+                  (k) => (!FEE_FAQ_KEYS.has(k) || platformFeeReadable) && (k !== "eventPass" || faqCaps !== null),
+                ).map((k) => (
                   <div key={k} className="card p-6">
                     <h3 className="mb-2 font-semibold text-slate-800">
                       {t(d, `pricing.faq.${k}.q`)}
