@@ -37,7 +37,7 @@ describe("passesContrast", () => {
     expect(checked).toBeGreaterThanOrEqual(10);
   });
 
-  it("is true for both sides of the 4.5 line only on the correct side: a table with only passes (or only failures) could not tell a constant from the rule", () => {
+  it("the table holds both answers: a table of only passes (or only failures) could not tell a constant from the rule", () => {
     const answers = CASES.map(([c, b]) => passesContrast(c, b));
     expect(answers.filter(Boolean).length).toBeGreaterThan(0);
     expect(answers.filter((a) => !a).length).toBeGreaterThan(0);

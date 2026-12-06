@@ -27,7 +27,7 @@ import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { scoreLevels } from "@/lib/score/levels";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { appendEvent } from "@/server/engine-db/append-event";
-import { createCompetition, deleteCompetition } from "@/server/usecases/competitions";
+import { deleteCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { putScheduleSettings } from "@/server/usecases/schedule";
@@ -41,7 +41,7 @@ import { resolveQuickMatchToken } from "@/server/usecases/quick-match-home";
 import { hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-tokens";
 import type { CreateQuickMatch } from "@/server/api-v1/schemas";
 import { createQuickMatchTvLink, createTvLink, generateTvCode, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "../links";
-import { getCourtView, getWallView, type CourtView, type WallView } from "../court-view";
+import { getCourtView, getWallView, type CourtView } from "../court-view";
 import { BWF, GAME2_RALLY_ENDS, badmintonFixtures, engineSays, record, voidOf, type GoldenEvent } from "./_serve-rig";
 
 vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // a quick match's create seals a device-link secret
@@ -513,8 +513,15 @@ describe.skipIf(!HAS_DB)("getCourtView: a link that opens nothing (e)", () => {
 
     const again = await courtLink(day, day.courts.c1); // the slot is free after a revoke
     expect((await getCourtView(again.code, at(2))).state).toBe("live");
-    await deleteCompetition(day.auth, day.comp.id);
-    await unavailable(again.code, "a deleted competition");
+
+    // A competition with no recorded play is deletable (one with score events is archived instead): the link goes with it.
+    const fresh2 = await seedDay();
+    const q = pairsOf(fresh2);
+    await place(fresh2, between(fresh2.comp, q.p1, q.p2).id, 0, fresh2.courts.c1);
+    const doomed = await courtLink(fresh2, fresh2.courts.c1);
+    expect((await getCourtView(doomed.code, at(2))).state, "premise: it opens before the delete").toBe("upnext");
+    await deleteCompetition(fresh2.auth, fresh2.comp.id);
+    await unavailable(doomed.code, "a deleted competition");
     expect(checked).toBe(6);
   });
 
@@ -683,14 +690,12 @@ describe.skipIf(!HAS_DB)("getCourtView: who serves (f), what the score reads (le
     expect(view.match!.lines).toEqual([engine.perSide![0]!.line, engine.perSide![1]!.line]);
 
     // A sport that reads no sets (generic) still has per-side figures: points entered through the real write path.
-    const { p1, p2, p3, p4 } = pairsOf(day);
+    const { p3, p4 } = pairsOf(day);
     const g = between(day.comp, p3, p4);
     await place(day, g.id, 0, day.courts.c2);
     await appendEvent(day.orgId, g.id, 0, { type: "core.start", payload: {} });
     await appendEvent(day.orgId, g.id, 1, { type: "generic.score", payload: { by: g.home, points: 2 } });
     await appendEvent(day.orgId, g.id, 2, { type: "generic.score", payload: { by: g.away, points: 1 } });
-    void p1;
-    void p2;
     const generic = await getCourtView((await courtLink(day, day.courts.c2)).code, at(5));
     expect(generic.match!.levels, "generic has no set table").toBeNull();
     expect(generic.match!.lines, "home 2, away 1").toEqual(["2", "1"]);
