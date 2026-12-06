@@ -83,55 +83,6 @@ describe("the shared title lockup's text is 30 px (name, monogram) and 20 px (th
   });
 });
 
-describe("the card layout consumes the registry (G2)", () => {
-  it(".ovl-slate-content is placed by the card variables, never centred on the whole canvas", () => {
-    const rules = RULES.filter((r) => r.selector === ".ovl-slate-content");
-    expect(rules.length, "anti-vacuity: .ovl-slate-content is declared").toBeGreaterThan(0);
-    const last = (prop: string): string | undefined => {
-      let found: string | undefined;
-      for (const r of rules) found = declaredValue(r, prop) ?? found;
-      return found;
-    };
-    expect(last("position")).toBe("absolute");
-    expect(last("left")).toBe("var(--ovl-card-x)");
-    expect(last("top")).toBe("var(--ovl-card-y)");
-    expect(last("width")).toBe("var(--ovl-card-w)");
-    expect(last("height")).toBe("var(--ovl-card-h)");
-    for (const r of rules) {
-      expect(declaredValue(r, "inset"), "inset: 0 centres the card on the whole canvas").toBeUndefined();
-    }
-  });
-});
-
-// The floor raised every card's type, and two card rules did not survive the raise (captured 2026-10-16 at 844×475):
-// a context pill that is a flex container centres its overflowing text past BOTH edges, so "RESULT · <competition>"
-// lost its first word; and a fixed-width tile wrapped a cricket score ("94/8 (10.2)") onto two lines. The rendered
-// twin of both is `e2e/overlay-gallery.spec.ts` check 4b.
-describe("the card's type fits its boxes at the floor", () => {
-  const lastOf = (selector: string, prop: string): string | undefined => {
-    const rules = RULES.filter((r) => r.selector === selector);
-    expect(rules.length, `anti-vacuity: ${selector} is declared`).toBeGreaterThan(0);
-    let found: string | undefined;
-    for (const r of rules) found = declaredValue(r, prop) ?? found;
-    return found;
-  };
-
-  // Both card pills: a flex container never draws `text-overflow: ellipsis` on its own text (the run becomes an anonymous
-  // flex item), so the context pill lost its first word and the name pill cut a club's name mid-letter with no "…".
-  it.each([".ovl-slate-pill", ".ovl-slate-name-pill"])("%s is a block that ellipsises at its END", (selector) => {
-    expect(lastOf(selector, "display")).toBe("block");
-    expect(lastOf(selector, "white-space")).toBe("nowrap");
-    expect(lastOf(selector, "overflow")).toBe("hidden");
-    expect(lastOf(selector, "text-overflow")).toBe("ellipsis");
-  });
-
-  it(".ovl-slate-tile grows with its score (a floor, not a fixed width), and the score never wraps", () => {
-    expect(lastOf(".ovl-slate-tile", "width"), "a fixed width wraps a long score").toBeUndefined();
-    expect(lastOf(".ovl-slate-tile", "min-width")).toMatch(/^\d+px$/);
-    expect(lastOf(".ovl-slate-tile-score", "white-space")).toBe("nowrap");
-  });
-});
-
 // G10 F2: the stale marker (`core/stale-marker.tsx`) is a new overlay surface, so it owes its own CSS teeth: it is declared, its
 // type is AT the floor (the floor scan above reads it only if it is declared — pinned here by name, so a rename cannot leave it
 // unchecked), it is one ellipsised line, never a hit target, and its lamp holds still under reduced motion.

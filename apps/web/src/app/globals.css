@@ -1709,162 +1709,11 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-display { font-family: var(--ps-font-display, var(--font-barlow), "Arial Narrow", system-ui, sans-serif); }
 .ovl-label { font-family: var(--font-geist-sans, system-ui, sans-serif); }
 
-/* Theme C — slate (_THEMES.md §4a, amended 2026-09-12). Transparent canvas
-   over the camera (bar/bug posture) — NOT the old opaque full-bleed board.
-   Warming/ended content sits in `.ovl-slate-card`: stadium-night plate
-   (`--sport-board`) with a `--sport-led` limelight border. The composited
-   scorebug keeps its own inset unchanged. */
-.ovl-slate { position: absolute; inset: 0; overflow: hidden; background: transparent; z-index: 1; }
-/* R2007 step 9b (coordinator decision G2): the card is laid out in the REGION
-   the template leaves free — `cardRegionFor(def.sceneCardSafeArea)`, written
-   by the stage as `--ovl-card-x/y/w/h` on `.ovl-canvas` — and centred in it.
-   It used to be centred on the whole canvas with a bottom pad that cleared
-   only the BAR, so on the bug it sat under the scorebug. Beside the bug it is
-   a 1180 × 936 column; above the bar a 1728 × 636 strip, which is what the
-   compact sizes below are measured against. No region, no card: the stage
-   does not mount one. z-index below the scorebug either way. */
-.ovl-slate-content { position: absolute;
-                      left: var(--ovl-card-x); top: var(--ovl-card-y);
-                      width: var(--ovl-card-w); height: var(--ovl-card-h);
-                      display: flex; flex-direction: column;
-                      align-items: center; justify-content: center; text-align: center;
-                      z-index: 1; }
-.ovl-slate-card {
-  display: flex; flex-direction: column; align-items: center; gap: 18px;
-  max-width: 1100px; width: 100%;
-  max-height: 100%;
-  overflow: hidden;
-  padding: 32px 48px;
-  border-radius: 28px;
-  /* Plate ~30 points more open than the first cut (92% → 62%) so the camera
-     reads through; ink / LED border stay full strength (not `opacity` on the
-     whole card, which would wash the type and limelight). */
-  background:
-    radial-gradient(circle 640px at 50% 28%,
-      color-mix(in srgb, var(--sport-board-2) 35%, transparent), transparent),
-    color-mix(in srgb, var(--sport-board) 62%, transparent);
-  border: 2px solid var(--sport-led);
-  box-shadow:
-    0 24px 64px color-mix(in srgb, #000 35%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--sport-led) 28%, transparent);
-}
-/* The pill is a BLOCK, not a flex container: flex centres an overflowing text run past both edges, so a long context
-   lost its first word ("RESULT"). As a block it starts at its left and ellipsises at its end; its column-flex parent
-   (align-items: center) still shrink-wraps and centres it. */
-.ovl-slate-pill {
-  display: block;
-  max-width: 90%; padding: 8px 30px; border-radius: 9999px;
-  background: color-mix(in srgb, var(--sport-board-2) 62%, #000);
-  border: 1px solid color-mix(in srgb, var(--sport-led) 40%, transparent);
-  font-size: 30px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-  color: color-mix(in srgb, var(--sport-ink) 82%, transparent);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  /* R2005: never a flex-shrink target. `overflow: hidden` drops a flex item's automatic minimum to 0, so a card taller
-     than its region squeezed the PILL first — its text cut to half height under a three-line headline. And a one-line
-     box: `line-height: 1` (the pill had the canvas's tall default leading) puts it at the 48 px the tallest card,
-     cricket's Result on the bar, was already squeezed to — now by layout, every glyph whole (the clip is the padding
-     box, so the 8 px padding holds the ascenders and an accent's descent). */
-  flex: none;
-  line-height: 1;
-}
-/* `flex: none`: the headline is never a flex-shrink target (the pill's reason, above). */
-.ovl-slate-headline { font-size: 64px; font-weight: 800; letter-spacing: 0.02em;
-                       color: var(--sport-ink); text-transform: uppercase;
-                       line-height: 1.04; max-width: 1400px; flex: none;
-                       text-shadow: 0 2px 14px color-mix(in srgb, var(--sport-board) 75%, transparent); }
-/* R2005: an "A vs B" headline (the Upcoming and Reconnecting cards) is what yields on a long pairing — at most two
-   lines, the second ellipsised. Two 43-character names ran it to three, which (with the Reconnecting card's status
-   line) overflowed the bar's 636 px card region; the name pills under the tiles still carry each side. ONLY the
-   pairing: the Result headline is the outcome sentence, and a clamp would cut the words that say how the match was
-   decided (review round 1, item 2 — gallery check 4c holds every locale's every decided sentence unclamped). */
-.ovl-slate-headline--pairing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
-                                overflow: hidden; }
-/* Owner ruling (1), 2026-10-19: the Result headline's measured ladder (`result-ladder.ts`) — full sentence, the short
-   sentence, the short sentence at this compact size, then the highlights give way; each rung only when the one before
-   does not fit on ONE line. 48 px: three quarters of the headline, well over the 30 px text floor (D9), and one line
-   for every decided sentence in every locale beside a short code (gallery check 4c). */
-.ovl-slate-headline--compact { font-size: 48px; }
-/* The ladder's probes: a 0 × 0 clipping box OUTSIDE the card, so neither the card's scroll size nor any fit check sees
-   them; each probe unwrapped (`nowrap`, no max-width) so its width is the rung's one-line width. */
-.ovl-slate-probes { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden;
-                    visibility: hidden; pointer-events: none; }
-.ovl-slate-headline-probe { position: absolute; left: 0; top: 0; white-space: nowrap; max-width: none; }
-.ovl-slate-line { font-size: 30px; font-weight: 500;
-                   color: color-mix(in srgb, var(--sport-ink) 70%, transparent); }
-.ovl-slate-matchup {
-  display: flex; align-items: center; justify-content: center; gap: 36px;
-}
-.ovl-slate-team { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-/* The tile's width is a floor, not a fixed size: at the 32 px score a cricket line ("94/8 (10.2)") is wider than the
-   square. */
-.ovl-slate-tile {
-  min-width: 164px; height: 164px; padding: 0 24px; border-radius: 24px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 8px; box-shadow: 0 18px 40px rgba(0,0,0,0.35);
-}
-.ovl-slate-tile-code {
-  font-size: 64px; font-weight: 800; letter-spacing: 0.04em; line-height: 1;
-  color: #fff; text-transform: uppercase;
-}
-.ovl-slate-tile-score {
-  font-size: 32px; font-weight: 600; color: color-mix(in srgb, #fff 88%, transparent); white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.ovl-slate-vs {
-  font-size: 42px; font-weight: 600; letter-spacing: 0.04em;
-  color: color-mix(in srgb, var(--sport-ink) 45%, transparent);
-  /* Name pill (30 px + 2 × 8 padding) + the team's 14 px gap: "vs" centres on the tiles. */
-  text-transform: lowercase; padding-bottom: 66px;
-}
-/* A block for the same reason as .ovl-slate-pill: only a block draws the ellipsis on a club name that overflows. */
-.ovl-slate-name-pill {
-  display: block; max-width: 420px; padding: 8px 24px; border-radius: 9999px;
-  background: var(--sport-ink); color: var(--sport-board);
-  font-size: 30px; font-weight: 700; line-height: 1.2;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.ovl-slate-highlights {
-  display: flex; gap: 24px; width: min(960px, 100%);
-}
-/* R2007 (D9): role, name and figures all clear the 30 px floor, so the box
-   reads as two lines — the role and the name on one, the figures under — to
-   stay inside the 636 px region above the bar. */
-.ovl-slate-highlight {
-  flex: 1; min-width: 0;
-  background: color-mix(in srgb, var(--sport-board-2) 48%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sport-led) 32%, transparent);
-  border-radius: 16px; padding: 12px 22px; text-align: left;
-  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; row-gap: 2px;
-}
-.ovl-slate-highlight--empty { visibility: hidden; }
-.ovl-slate-highlight-role {
-  font-size: 30px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
-  color: color-mix(in srgb, var(--sport-ink) 60%, transparent);
-}
-.ovl-slate-highlight-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-                             font-size: 32px; font-weight: 700; color: var(--sport-ink); }
-.ovl-slate-highlight-stats { display: flex; align-items: baseline; gap: 12px; flex-basis: 100%; }
-.ovl-slate-highlight-line {
-  font-size: 38px; font-weight: 700; color: var(--sport-ink); line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.ovl-slate-highlight-detail {
-  font-size: 30px; font-weight: 500;
-  color: color-mix(in srgb, var(--sport-ink) 55%, transparent);
-}
-.ovl-slate-warming-dots { display: flex; align-items: center; justify-content: center;
-                           gap: 12px; }
-.ovl-slate-warming-dots span { width: 15px; height: 15px; border-radius: 9999px;
-                                background: var(--sport-led);
-                                animation: ovl-breathe 2s ease-in-out infinite; }
-.ovl-slate-warming-dots span:nth-child(2) { animation-delay: 300ms; }
-.ovl-slate-warming-dots span:nth-child(3) { animation-delay: 600ms; }
-
 /* R2005 — the scene layer (overlay templates spec 2026-10-15 §4.1–§4.2). A scene is shown when the compositor's
    programme is not the live camera: Starting soon, Reconnecting, Final. Its BACKDROP is the stadium-night plate the
    cards already stand on, opened out to the whole canvas and lit from above like a floodlit ground before the gates
    open — opaque, because there is no picture behind it to read through, and textless, because the card and the score
-   bug carry every word. It is the canvas's FIRST child and sits at z 0: below the card (`.ovl-slate`, z 1) and below
+   bug carry every word. It is the canvas's FIRST child and sits at z 0: below the design's card and below
    the template (z 3), so the score bug is never covered by a scene. */
 .ovl-scene { position: absolute; inset: 0; z-index: 0; }
 /* R20 (per-sport overlay T2 Step 8): the backdrop is the host's. The compositor lost its camera: the night plate. */
@@ -1880,31 +1729,8 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 /* §4.8: the slab sits ABOVE a scene card (a goal while the camera reconnects still reaches viewers), still below the
    template that clips it. Only under a scene: without one the stacking is exactly what OBS has always painted. */
 .ovl-scene ~ .ovl-moment-slot { z-index: 2; }
-/* The Reconnecting card's status line: the LED lamp a broadcast truck shows while a feed re-locks, then the words. */
-.ovl-slate-status { display: inline-flex; align-items: center; gap: 18px; }
-.ovl-slate-status-dot { flex: none; width: 18px; height: 18px; border-radius: 9999px;
-                        background: var(--sport-led);
-                        box-shadow: 0 0 0 7px color-mix(in srgb, var(--sport-led) 22%, transparent);
-                        animation: ovl-breathe 1.6s ease-in-out infinite; }
-
 /* Motion — _THEMES.md §6, R13. transform/opacity only; nothing on mount. */
 @keyframes ovl-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
-/* §4a's own state-swap cross-fade: 250ms opacity only, applied by
-   overlay-slate.tsx toggling this class off a same-shape ref+effect+timeout
-   as overlay-stage.tsx's score tick (it cannot import that file's helper —
-   see overlay-slate.tsx's header, gap 1). */
-@keyframes ovl-slate-fade { from { opacity: 0; } to { opacity: 1; } }
-.ovl-slate-content.ovl-slate-fading { animation: ovl-slate-fade 250ms ease-in-out; }
-@media (prefers-reduced-motion: reduce) {
-  /* §4a: "the warming dots hold steady at opacity 1 and the cross-fade is
-     instant" — the dots stop breathing at full opacity, and the state-swap
-     class no longer transitions (nothing animates it, so the swap is instant
-     rather than eased over 250ms). */
-  .ovl-slate-warming-dots span { animation: none; opacity: 1; }
-  .ovl-slate-content.ovl-slate-fading { animation: none; }
-  /* R2005 (spec D8): the Reconnecting lamp holds, lit, under reduced motion. */
-  .ovl-slate-status-dot { animation: none; opacity: 1; }
-}
 
 /* ───────────────────────────────────────────────────────────────────────────
    The moment slot — stream overlay W2, `_THEMES.md` §5 and §6. Each design places and draws its own slab inside it (`.cg-`, `.st-`, `.ot-moment-slot`);

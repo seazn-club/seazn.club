@@ -1,7 +1,7 @@
 // The cricket scene cards' versus connector, as the VIEWER reads it: the dictionary's own case ("vs"), never "VS". The owner's ruling 2026-12-04 (same family as
 // `shared/__tests__/vs-connector-case.test.tsx`, the set and clock-goal tags): a connector is a word, not a label, so no stylesheet upper-cases it. Cricket's
-// Starting-soon card (`cx-sn-teams`) and its Reconnecting card (`cx-sn-pair`) draw `overlay.slate.vs` in `.cx-sn-vs`, which upper-cased it to "VS"; the legacy slate
-// (`.ovl-slate-vs`, `app/globals.css`) lower-cases it and is held here too, so neither can drift back.
+// Starting-soon card (`cx-sn-teams`) and its Reconnecting card (`cx-sn-pair`) draw `overlay.slate.vs` in `.cx-sn-vs`, which upper-cased it to "VS"; the stylesheet
+// no longer upper-cases it, and that is held here so it cannot drift back.
 //
 // `apps/web` vitest is `environment: "node"` - there is no layout - so each line is read through the sheets' cascade (the real markup from the card's REAL
 // component, `text-transform` inherited up the element chain), the closest a unit test gets to what the viewer reads. The names stay capitals through the
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cascadeWinner, declaredValue, parseCss, readGlobalsCss, type CssRule, type ElementSpec } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
+import { cascadeWinner, declaredValue, parseCss, type CssRule, type ElementSpec } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import type { OverlayFrame } from "../../types";
 import { CRICKET_DESIGN } from "../cricket-design";
 import { findAll } from "../../shared/__tests__/_shown-text";
@@ -25,9 +25,8 @@ const START = Date.parse("2026-12-01T19:30:00.000Z");
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
-/** The cricket sheet, then the app's global sheet, in one list: `order` renumbered so a later rule wins a tie, as in the page. */
+/** The cricket sheet, `order` numbered so a later rule wins a tie, as in the page. */
 const CRICKET_RULES: readonly CssRule[] = parseCss(strip(readFileSync(join(HERE, "../cricket.css"), "utf8"))).map((r, order) => ({ ...r, order }));
-const GLOBAL_RULES: readonly CssRule[] = parseCss(strip(readGlobalsCss())).map((r, order) => ({ ...r, order }));
 
 const draw = (frame: OverlayFrame): string => renderToStaticMarkup(createElement(CRICKET_DESIGN.Component, { frame }));
 
@@ -84,16 +83,5 @@ describe("the cricket scene cards' connector keeps its dictionary case", () => {
       }
     }
     expect(checked, "anti-vacuity: 4 locales x 2 cards x 2 names").toBe(16);
-  });
-
-  it("the legacy slate's connector (`.ovl-slate-vs`, globals.css) reads the word as it is in all four locales (counted)", () => {
-    const span: ElementSpec = { tag: "span", classes: ["ovl-slate-vs"], attrs: { "data-testid": "ovl-slate-vs" } };
-    let checked = 0;
-    for (const locale of LOCALES) {
-      const word = dictOf(locale)["overlay.slate.vs"]!;
-      expect(shown(GLOBAL_RULES, [span], word), `${locale}: slate connector`).toBe(word);
-      checked++;
-    }
-    expect(checked).toBe(4);
   });
 });

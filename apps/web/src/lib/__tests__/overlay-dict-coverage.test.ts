@@ -255,7 +255,7 @@ function orphanKeys(ns: string, dict: Record<string, string>): string[] {
 const KNOWN_ORPHANS: Readonly<Record<string, string>> = {
   // `_THEMES.md` §4a's "SIGNAL LOST" state cannot be reached from `OverlayModel`
   // alone; it needs B3's `<video>` element to report a stalled source. Recorded
-  // in `overlay-slate.tsx`'s own header.
+  // in `overlay-slate.test.tsx`'s `slateStateOf` describe (three states, none of them signal lost).
   "overlay.slate.signalLostHeadline": "owed to B3 — the <video> seam that can detect a stalled source",
   "overlay.slate.signalLostLine": "owed to B3 — same seam",
   // `overlay.watchLive` / `overlay.replay` were listed here as owed to Task 7.
