@@ -573,7 +573,14 @@ describe.skipIf(!HAS_DB)("getCourtView: a link that opens nothing (e)", () => {
       insert into tv_links (code, kind, org_id, competition_id) values (${wallCode}, 'wall', ${b.orgId}, ${day.comp.id})`;
     expect(await getCourtView(courtCode, at(2))).toEqual(UNAVAILABLE);
     expect(await getWallView(wallCode, at(2))).toMatchObject({ state: "unavailable", courts: [], competitionName: "" });
-    // Premise: org A's own link to the same competition does read it.
+    // A quick match's link whose org is not the quick match's org (the system org's): the same refusal. The link is the quick
+    // match's own (it opens first), moved to another org by a raw write the managing doors cannot make.
+    const qm = await makeQuickMatch();
+    const qmLink = await createQuickMatchTvLink(qm);
+    expect((await getCourtView(qmLink.code, at(2))).state, "premise: the quick match's own link opens").toBe("upnext");
+    await sql`update tv_links set org_id = ${day.orgId} where id = ${qmLink.id}`;
+    expect(await getCourtView(qmLink.code, at(2))).toEqual(UNAVAILABLE);
+    // Premise: org A's own link to the same competition reads it.
     expect((await getCourtView((await courtLink(day, day.courts.c1)).code, at(2))).state).toBe("live");
   });
 });
@@ -593,7 +600,7 @@ describe.skipIf(!HAS_DB)("getCourtView: who serves (f), what the score reads (le
     const undeclared: GoldenEvent[] = [BWF.events[0]!]; // `core.start` and nothing else: nobody has said who serves
 
     const day = await seedDay();
-    const [fPlain, fVoided, fUndeclared, fQueued] = await badmintonFixtures(day.auth, day.comp.id, day.courts.c1);
+    const [fPlain, fVoided, fUndeclared, fQueued, fReopened] = await badmintonFixtures(day.auth, day.comp.id, day.courts.c1);
     // Court 9 is a court of its own: the queued match is the only one there.
     const lone = await createCourt(day.auth, day.venues.hallA, { name: "Court 9", sort: 9, tags: [] });
     day.venueOf[lone.id] = day.venues.hallA;
@@ -624,10 +631,20 @@ describe.skipIf(!HAS_DB)("getCourtView: who serves (f), what the score reads (le
     expect(engineSays(voided).serving).toBe("away");
     expect(engineSays(undeclared).serving).toBeNull();
 
-    // Not in play: a queued match names no server (nothing has been served).
+    // Not in play: a queued match names no server (nothing has been served), and nor does one whose ledger the engine WOULD read but
+    // whose status says it is back in the queue (a start taken back): the screen shows "up next", never a server.
     const queuedView = await getCourtView((await courtLink(day, lone.id)).code, at(5));
     expect(queuedView.state).toBe("upnext");
     expect(queuedView.match!.serving).toBeNull();
+    const reopenedCourt = await createCourt(day.auth, day.venues.hallA, { name: "Court 10", sort: 10, tags: [] });
+    day.venueOf[reopenedCourt.id] = day.venues.hallA;
+    await place(day, fReopened!.id, 0, reopenedCourt.id);
+    await record(day.orgId, fReopened!, plain);
+    await setStatus(fReopened!.id, "scheduled");
+    expect(engineSays(plain).serving, "premise: the engine reads a server off this ledger").toBe("home");
+    const reopenedView = await getCourtView((await courtLink(day, reopenedCourt.id)).code, at(5));
+    expect(reopenedView.state).toBe("upnext");
+    expect(reopenedView.match!.serving).toBeNull();
   });
 
   it("a sport with no serve reader reads null even in play: generic and football", async () => {

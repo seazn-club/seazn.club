@@ -3,7 +3,10 @@ import "server-only";
 // shows (hall TV court screens, plan Task 2; spec §5.2, §5.5, §5.6, §6, §6b).
 //
 // THE DOOR. A code is the credential and the link's own row is the scope: no org session exists here, so everything is read
-// through the owner connection and every read is pinned to the link's org and competition. A code that resolves to nothing
+// through the owner connection, pinned to the link's competition (and, for a court, its court; courts are org-level, so a court
+// alone would also hold another competition's matches). The org pin is on the competition and on a quick match's row, the two
+// places a corrupt link could cross orgs: every other row is reached THROUGH those (a court by the link's composite foreign key
+// `(court_id, org_id)`, a division by its competition, a fixture by its division). A code that resolves to nothing
 // (unknown, malformed, revoked, wrong kind, deleted, or pointing at an archived competition or court) answers the neutral
 // `unavailable` view, which carries none of the org's data and cannot tell the cases apart.
 //
@@ -142,7 +145,7 @@ async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: t
       from fixtures f
       join divisions d on d.id = f.division_id and d.competition_id = ${scope.competitionId} and d.archived_at is null
       left join stages s on s.id = f.stage_id
-     where f.org_id = ${scope.orgId} and f.status <> 'cancelled' ${where}`;
+     where f.status <> 'cancelled' ${where}`;
 }
 
 // ── what a court shows ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -237,7 +240,7 @@ async function describeMatches(
       from fixtures f
       join divisions d on d.id = f.division_id
       left join match_states ms on ms.fixture_id = f.id
-     where f.id in ${sql(ids)} and f.org_id = ${scope.orgId}`;
+     where f.id in ${sql(ids)}`;
   const entrantIds = [...new Set(details.flatMap((d) => [d.home, d.away]).filter((x): x is string => x !== null))];
   const entrants =
     entrantIds.length === 0
@@ -246,7 +249,7 @@ async function describeMatches(
           select e.id, e.kind, e.display_name, e.division_id, t.colors
             from entrants e
             left join team_display_v t on t.team_id = e.team_id
-           where e.id in ${sql(entrantIds)} and e.org_id = ${scope.orgId}`;
+           where e.id in ${sql(entrantIds)}`;
   // One mask per division (a division's entrants share its policy). A team is never masked: the mask itself bypasses kind = 'team'.
   const read = new Map<string, EntrantRead>();
   for (const d of new Set(details.map((x) => x.divisionId))) {
@@ -356,7 +359,7 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   }
   if (link.courtId === null) return UNAVAILABLE;
   const [court] = await sql<{ name: string }[]>`
-    select name from courts where id = ${link.courtId} and org_id = ${scope.orgId} and archived_at is null`;
+    select name from courts where id = ${link.courtId} and archived_at is null`;
   if (!court) return UNAVAILABLE;
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
   const [view] = await viewsOf(scope, link.scoringQr, realtime, [{ id: link.courtId, name: court.name }], await matchesOf(scope, { courtId: link.courtId }), now);
@@ -379,7 +382,7 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
           select ct.id, ct.name
             from courts ct
             join venues v on v.id = ct.venue_id
-           where ct.id in ${sql(courtIds)} and ct.org_id = ${scope.orgId} and ct.archived_at is null
+           where ct.id in ${sql(courtIds)} and ct.archived_at is null
            order by v.sort, v.name, ct.sort, ct.name, ct.id`;
   const shown = new Set(courts.map((c) => c.id));
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
