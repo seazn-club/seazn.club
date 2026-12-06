@@ -5356,6 +5356,7 @@ export type DictionaryKey =
   | "overlay.moment.card.red"
   | "overlay.moment.card.secondYellow"
   | "overlay.moment.card.yellow"
+  | "overlay.moment.draw"
   | "overlay.moment.four"
   | "overlay.moment.gamePoint"
   | "overlay.moment.gameWon"

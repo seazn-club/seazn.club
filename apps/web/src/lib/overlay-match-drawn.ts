@@ -1,8 +1,46 @@
-// STUB (red commit): the producer returns null; replaced in the next commit once the H1 rows are watched failing.
+// Per-sport overlay group 3, H1 — the producer of DRAW: the one moment a sport's own LEVEL result raises, once per decision the
+// page did not mount into. `matchWonMoment`'s contract for `outcome.kind === "draw"` (review C1; groups review M14). Pure and
+// client-safe. Staged only for a design that lists `"matchDrawn"` in `outcomeMoments` (`stageIncoming`); no design is registered
+// with it until group 3's switches (H6-H8), each of which draws the slab.
+//
+// WHAT DECIDES IT: the wire's `outcome.kind` is `"draw"` AND the deciding event is a SPORT's own (its type is no `core.*`).
+//   - `sportDecisionSeq` (G3's test, shared with MATCH WON) refuses a departed side, an undecided frame and `core.forfeit`; it does
+//     NOT refuse `core.abandon`, because an abandonment settled into a WIN is a decision MATCH WON airs. For a DRAW the organiser's
+//     `core.*` decisions are the other way round: an abandon under `abandonPolicy: "share"` (carrom, generic) shares the points and
+//     the engine reads it as a draw, but no whistle blew and no result was played — so every `core.*` type refuses DRAW here
+//     (P20, C1's third defect). A `core.settle` turns the outcome into a win, so the KIND refuses that one before the type is read.
+//   - A draw is no win, a win no draw: the two producers read the same `decidedSeq` and tell the decisions apart by KIND, so for one
+//     decision at most one of them answers.
+//
+// LEDGER-KEYED (guard v3 rule 1, R40): seq = the deciding seq (already a correction ROOT's, R56 — G2's `decidedSeq`), and the id is
+// that seq plus the kind (`<seq>:matchDrawn`: a draw names no winner, so no slot). A void never returns that id and a redo is a new
+// seq, so no `retractBy`; read off the window source (`decidedSeq` comes from `replayDerived`), so no `source`. Never a mount
+// boolean (a page mounted decided, the deciding event voided, decided again airs once) and never `lastSeq`, which every `core.*`
+// append moves.
+//
+// A Correct that changes the KIND (a win corrected into a draw, or the reverse) keeps the root's seq, so the two producers give two
+// DIFFERENT ids on it (`<seq>:matchWon:<winner>` / `<seq>:matchDrawn`): the old card is pulled by the queue (its id left the list)
+// and the corrected verdict airs, as a winner flip does (owner 2026-12-02). A draw corrected into a win and back to the draw names an
+// id the page already holds in `seen`, so it stays quiet — recorded as a known limit (the queue's winner-supersede rule
+// `withoutSupersededWinners` covers MATCH WON ids only).
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import type { OverlayMsg } from "@/lib/overlay-model";
-import type { DecisionFacts } from "@/lib/overlay-match-won";
+import { MATCH_WON_HOLD_MS, sportDecisionSeq, type DecisionFacts } from "@/lib/overlay-match-won";
 
-export function matchDrawnMoment(_a: { live: DecisionFacts; baselineSeq: number; departed: boolean; msg: OverlayMsg }): OverlayMoment | null {
-  return null;
+/** DRAW for a decision made after the page mounted (`baselineSeq` EXCLUSIVE: the stage's mount tip), or null. The dwell is the decisive
+ *  card's own (C3). */
+export function matchDrawnMoment(a: { live: DecisionFacts; baselineSeq: number; departed: boolean; msg: OverlayMsg }): OverlayMoment | null {
+  const seq = sportDecisionSeq(a.live, a.departed);
+  if (seq === null || seq <= a.baselineSeq) return null;
+  if (a.live.outcome?.kind !== "draw") return null;
+  // `sportDecisionSeq` proved the type is present; a `core.*` decision is no sport's (a shared abandon).
+  if ((a.live.decidedType ?? "").startsWith("core.")) return null;
+  return {
+    seq,
+    kind: "matchDrawn",
+    graphic: "matchDrawn",
+    tone: "caution",
+    headline: a.msg("overlay.moment.draw"),
+    holdMs: MATCH_WON_HOLD_MS,
+  };
 }

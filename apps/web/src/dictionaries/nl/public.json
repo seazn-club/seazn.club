@@ -871,6 +871,7 @@
   "overlay.outcome.post": "PAAL",
   "overlay.outcome.scored": "GESCOORD",
   "overlay.moment.matchWon": "WEDSTRIJD GEWONNEN",
+  "overlay.moment.draw": "GELIJKSPEL",
   "overlay.matchWon.pens": "{word} {home} – {away}",
   "overlay.break.half_time": "RUST",
   "overlay.break.period_end": "EINDE PERIODE",

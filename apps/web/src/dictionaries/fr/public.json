@@ -871,6 +871,7 @@
   "overlay.outcome.post": "POTEAU",
   "overlay.outcome.scored": "MARQUÉ",
   "overlay.moment.matchWon": "MATCH GAGNÉ",
+  "overlay.moment.draw": "MATCH NUL",
   "overlay.matchWon.pens": "{word} {home} – {away}",
   "overlay.break.half_time": "MI-TEMPS",
   "overlay.break.period_end": "FIN DE LA PÉRIODE",
