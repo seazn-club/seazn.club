@@ -785,6 +785,7 @@
   "overlay.chase.need": "Nog {runs} nodig",
   "overlay.chase.needBalls": "Nog {runs} nodig uit {balls} ballen",
   "overlay.watermark.alt": "Seazn Club",
+  "overlay.chess.delay": "{control}, {delay} s vertraging",
   "overlay.watchLive": "Live kijken",
   "overlay.replay": "Herhaling",
   "overlay.slate.warmingHeadlineVs": "{home} tegen {away}",

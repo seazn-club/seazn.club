@@ -147,6 +147,17 @@ export interface OverlayLiveData extends LiveFixtureData {
   cricket?: {
     innings: { runs: number; wickets: number; legalBalls: number; ballsLimit: number | null }[];
   };
+  /** Group 3 H2 (R18, R41, R47) — chess's family and time control, off the folded state's cfg at project time (`server/overlay/
+   *  project.ts` `chessOf`), `boardgame` only, ABSENT for every other sport and before the first event is folded. `control` is the
+   *  cfg's clock in seconds as stored — a TIME CONTROL, never a clock (R41; it is named `control` on the wire so nothing mistakes it
+   *  for the `clock` above) — null when the division configured none. `controlKey` is the catalogue's key for it ("10+5"), computed
+   *  on the server (C8), null for a clock the catalogue does not hold and for any delay clock. Read through `timeControlText`
+   *  (`lib/overlay-board-facts.ts`). */
+  chess?: {
+    variant: "classical" | "rapid" | "blitz";
+    control: { base: number; increment?: number; delay?: number } | null;
+    controlKey: string | null;
+  } | null;
   /** The overlay's match timer (owner, 2026-11-17; the bug header's since R25): the server wall time (ms) of the
    *  surviving `core.start`. Every sport. ABSENT before the match starts, or when the fold is unavailable — the timer
    *  then shows nothing. */
