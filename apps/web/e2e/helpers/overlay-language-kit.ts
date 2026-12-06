@@ -24,8 +24,14 @@
 // A 26TH WORD, after the owner's list (groups 1-2 G4a review I5): fr `overlay.reason.obstruction`, filed under "sibling-translates"
 // (es and nl translate it; fr is the genuine French word "Obstruction", the very word its UI dictionary's `reason.obstruction` carries).
 // It is NOT among the owner's 25, so it does NOT carry his reason: `AFTER_THE_OWNER_RULING` names it with its own, which says so, and
-// the unit test pins that list to exactly this one entry and every other owner-gated row to the owner's own list, so no other key can
-// join under a reason of its own. It is listed in the PR body for the owner to confirm (or to rule it translated).
+// the unit test pins that list to exactly the named entries and every other owner-gated row to the owner's own list, so no other key
+// can join under a reason of its own. It is listed in the PR body for the owner to confirm (or to rule it translated).
+//
+// FOUR CHESS WORDS joined it with group 3 (H2): fr `overlay.chess.rung.armageddon`, nl `overlay.chess.rung.armageddon`,
+// nl `overlay.chess.variant.rapid` and nl `overlay.chess.rung.rapid`. Same shape: each locale keeps the term its UI dictionary already
+// uses for the chess tie-break ladder (Armageddon; Dutch "Rapid") while a sibling translates it (es Armagedón / Rápida, fr Rapide).
+// Each carries its own reason and waits for the owner. The rest of the chess words are translated, or need no ruling: BLITZ is
+// spelt alike everywhere (`IDENTICAL`), and fr RAPIDE merely contains the English RAPID (translated-but-overlapping).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -43,7 +49,7 @@ export type Ruling = "identical-everywhere" | "sibling-translates" | "dismissal-
 const OWNER_KEPT_ENGLISH = "owner ruling 2026-12-02: kept English (loanword / the sport's own term)";
 
 export const RULING_REASON: Record<Ruling, string> = {
-  "identical-everywhere": "the brand name or a one-word cricket term, spelt the same in all four dictionaries (no ruling owed)",
+  "identical-everywhere": "the brand name, or a one-word sport term (cricket, chess blitz) every dictionary spells alike (no ruling owed)",
   "sibling-translates": OWNER_KEPT_ENGLISH,
   "dismissal-phrase": OWNER_KEPT_ENGLISH,
   "translated-but-overlapping": "translated here; the locale's word contains or abbreviates the English one, so a substring judge cannot tell them apart in a render (no ruling owed)",
@@ -57,8 +63,17 @@ export const AFTER_THE_OWNER_RULING: Record<SweepLocale, Readonly<Record<string,
   fr: {
     "overlay.reason.obstruction":
       "filed after the owner's 25, awaiting his confirmation: es and nl translate it; fr is the genuine French word 'Obstruction' (the UI dictionary's reason.obstruction says the same)",
+    "overlay.chess.rung.armageddon":
+      "filed after the owner's 25, awaiting his confirmation: es translates it (Armagedón); fr keeps 'Armageddon', the name of the chess tie-break game itself, as its UI dictionary does",
   },
-  nl: {},
+  nl: {
+    "overlay.chess.rung.armageddon":
+      "filed after the owner's 25, awaiting his confirmation: es translates it (Armagedón); nl keeps 'Armageddon', the name of the chess tie-break game itself, as its UI dictionary does",
+    "overlay.chess.variant.rapid":
+      "filed after the owner's 25, awaiting his confirmation: es and fr translate it (Rápida, Rapide); nl keeps 'Rapid', the Dutch chess term, as its UI dictionary's variant labels do",
+    "overlay.chess.rung.rapid":
+      "filed after the owner's 25, awaiting his confirmation: es and fr translate it (Rápida, Rapide); nl keeps 'Rapid', the Dutch chess term, as its UI dictionary's tie-break rung labels do",
+  },
 };
 
 /** The one-line reason a key is filed under: its own when it joined after the owner's list, else its ruling's. */
@@ -78,6 +93,8 @@ const DISMISSAL_PHRASES = [
 const IDENTICAL = [
   "overlay.watermark.alt", "overlay.moment.four", "overlay.moment.wicket",
   "overlay.cricket.how.bowled", "overlay.cricket.how.caught", "overlay.cricket.how.stumped",
+  // Chess BLITZ: the loanword every dictionary (UI included) spells alike.
+  "overlay.chess.variant.blitz", "overlay.chess.rung.blitz",
 ];
 
 /** `ruling` for each of `keys`. */
@@ -97,8 +114,11 @@ export const RULED: Record<SweepLocale, Readonly<Record<string, Ruling>>> = {
       "overlay.toss.kicker", "overlay.moment.goalKind.penalty", "overlay.moment.goalKind.stroke", "overlay.moment.goalKind.penaltyCorner", "overlay.cricket.score",
       // The 26th word (`AFTER_THE_OWNER_RULING`): the hockey suspension reasons copy the UI dictionary's words; "Obstruction" is French.
       "overlay.reason.obstruction",
+      // The chess tie-break game keeps its name in French (es writes Armagedón); also `AFTER_THE_OWNER_RULING`.
+      "overlay.chess.rung.armageddon",
     ]),
-    ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes"]),
+    // RAPIDE: the French word contains the English RAPID, so a substring judge cannot tell them apart in a render.
+    ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes", "overlay.chess.variant.rapid", "overlay.chess.rung.rapid"]),
   },
   nl: {
     ...as("identical-everywhere", IDENTICAL),
@@ -106,6 +126,8 @@ export const RULED: Record<SweepLocale, Readonly<Record<string, Ruling>>> = {
     ...as("sibling-translates", [
       "overlay.toss.kicker", "overlay.header.live", "overlay.moment.goal", "overlay.cricket.runs.other", "overlay.cricket.bowler",
       "overlay.cricket.runRate", "overlay.cricket.strikeRate", "overlay.slate.topBowler",
+      // Dutch chess keeps Rapid and Armageddon (es and fr word them); all three also `AFTER_THE_OWNER_RULING`.
+      "overlay.chess.variant.rapid", "overlay.chess.rung.rapid", "overlay.chess.rung.armageddon",
     ]),
     ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.card.match", "overlay.toss.bowl"]),
   },

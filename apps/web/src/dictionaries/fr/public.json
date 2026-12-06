@@ -884,7 +884,7 @@
   "overlay.chess.method.stalemate": "PAT",
   "overlay.chess.method.agreement": "NULLE PAR ACCORD",
   "overlay.chess.method.insufficient": "MATÉRIEL INSUFFISANT",
-  "overlay.chess.method.adjudication": "ADJUDICATION",
+  "overlay.chess.method.adjudication": "ARBITRAGE",
   "overlay.chess.method.forfeit": "FORFAIT",
   "overlay.chess.method.double_forfeit": "DOUBLE FORFAIT",
   "overlay.chess.method.repetition": "TRIPLE RÉPÉTITION",

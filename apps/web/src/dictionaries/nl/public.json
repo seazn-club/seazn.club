@@ -874,7 +874,7 @@
   "overlay.moment.matchWon": "WEDSTRIJD GEWONNEN",
   "overlay.moment.draw": "GELIJKSPEL",
   "overlay.moment.board": "BORD {n}",
-  "overlay.moment.score": "SCORE",
+  "overlay.moment.score": "STAND",
   "overlay.carrom.gameWon": "GAME {n} GEWONNEN",
   "overlay.carrom.reason.foul": "FOUT",
   "overlay.carrom.reason.due_coins": "SCHIJVEN VERSCHULDIGD",
