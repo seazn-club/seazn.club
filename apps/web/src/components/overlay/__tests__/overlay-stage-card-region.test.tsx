@@ -50,12 +50,12 @@ describe("no card region ⇒ no match card", () => {
   });
 
   it("a warming fixture on the shipped design renders the card (the positive pair)", () => {
-    expect(render("shipped")).toContain('data-testid="ovl-slate-card"');
+    expect(render("shipped")).toContain('data-testid="ot-sc-card"'); // the other design's own plate (group 3 H11; the legacy slate card is gone)
   });
 
   it("the same fixture on a design whose box fills the canvas renders NO card, and the scorebug still draws", () => {
     const html = render("full");
-    expect(html).not.toContain('data-testid="ovl-slate-card"');
+    expect(html).not.toContain('data-testid="ot-sc-card"');
     expect(html).toContain('data-testid="ovl-design-other"');
   });
 });

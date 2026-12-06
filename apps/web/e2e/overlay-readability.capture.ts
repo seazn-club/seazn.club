@@ -60,7 +60,7 @@ async function anon(page: Page): Promise<Page> {
 type Design = "other" | "cricket" | "set";
 
 /** The DOM that says which design is on screen, and the card a decided match raises, per design — read off the
- *  designs' own markup (`designs/cricket/cricket-design.tsx`, `scenes.tsx`; the other design's `ovl-design-other` and the slate's `ovl-slate`). */
+ *  designs' own markup (`designs/cricket/cricket-design.tsx`, `scenes.tsx`; the other design's `ovl-design-other` and its Result card `ot-sc`). */
 async function expectDesign(page: Page, design: Design, state: "live" | "ended"): Promise<void> {
   const root = page.getByTestId("ovl-root");
   await expect(root).toHaveAttribute("data-design", "default");
@@ -79,8 +79,8 @@ async function expectDesign(page: Page, design: Design, state: "live" | "ended")
   } else {
     await expect(page.getByTestId("ovl-design-other"), "the other design is drawn").toHaveCount(1);
     await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
-    if (state === "ended") await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
-    else await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
+    if (state === "ended") await expect(page.getByTestId("ot-sc")).toHaveAttribute("data-scene-card", "result", { timeout: 40_000 });
+    else await expect(page.getByTestId("ot-sc")).toHaveCount(0);
   }
 }
 

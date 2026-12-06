@@ -451,16 +451,15 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
                     )
                   : toCanvas(null);
         const plateBox = drawn === "cricket" && plate ? toCanvas(plate.getBoundingClientRect()) : null;
-        const card = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"], [data-testid="gs-scene-card"]');
+        const card = root.querySelector<HTMLElement>('[data-testid="ot-sc-card"], [data-testid="cricket-scene-card"], [data-testid="gs-scene-card"]');
         const cardBox = card ? toCanvas(card.getBoundingClientRect()) : null;
         const scene = drawn === "cricket" ? root.querySelector<HTMLElement>('[data-testid="cricket-scene"]') : null;
         const sceneBox = scene ? toCanvas(scene.getBoundingClientRect()) : null;
         const marks = root.querySelectorAll<HTMLElement>('[data-testid="ovl-watermark"]');
         const markBox = marks[0] ? toCanvas(marks[0].getBoundingClientRect()) : null;
-        // 4b — a card that fits its region by clipping is not a fit (`.ovl-slate-card` is overflow: hidden, max-height
-        // 100%); a tile score on two lines, or a pill centred past its own left edge, is the D9 floor bought badly.
-        // Cricket's card: its own overflow; a total whole (never wrapped, never ellipsised: a figure is the fact the card
-        // exists for); the context line and the status word with their first letter whole.
+        // 4b — a card that fits its region by clipping is not a fit (every plate is overflow: hidden, max-height 100%): its own overflow, then
+        // cricket's total whole (never wrapped, never ellipsised: a figure is the fact the card exists for); the context line and the status
+        // word with their first letter whole. The other design's plate is read by the clip test alone here (its text boxes are Fit boxes: check 4c).
         const cardFit: string[] = [];
         let pillsChecked = 0;
         const firstLetterCut = (host: HTMLElement): boolean => {
@@ -471,18 +470,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           range.setEnd(text, 1);
           return range.getBoundingClientRect().left < host.getBoundingClientRect().left - 1;
         };
-        if (card && card.matches('[data-testid="ovl-slate-card"]')) {
-          if (card.scrollHeight > card.clientHeight + 1) cardFit.push(`card clips ${card.scrollHeight - card.clientHeight}px of content`);
-          for (const score of card.querySelectorAll<HTMLElement>(".ovl-slate-tile-score")) {
-            const cs = getComputedStyle(score);
-            const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
-            if (score.getBoundingClientRect().height / scale > line * 1.5) cardFit.push(`tile score wraps: "${score.textContent}"`);
-          }
-          for (const pill of card.querySelectorAll<HTMLElement>(".ovl-slate-pill")) {
-            pillsChecked++;
-            if (firstLetterCut(pill)) cardFit.push(`pill cuts its first letter: "${(pill.textContent ?? "").slice(0, 24)}"`);
-          }
-        } else if (card) {
+        if (card) {
           if (card.scrollHeight > card.clientHeight + 1) cardFit.push(`card clips ${card.scrollHeight - card.clientHeight}px of content`);
           for (const fig of card.querySelectorAll<HTMLElement>('[data-testid="cricket-scene-figure"]')) {
             if (fig.scrollWidth > fig.clientWidth + 1) cardFit.push(`total is cut: "${(fig.textContent ?? "").slice(0, 24)}" (${fig.scrollWidth} in ${fig.clientWidth})`);
@@ -623,7 +611,7 @@ interface CodeFit {
   inCard?: boolean;
 }
 
-/** Check 4d's in-page read of every code a cell draws — the tiles; cricket's scene-card tiles
+/** Check 4d's in-page read of every code a cell draws — the other design's Starting soon tiles; cricket's scene-card tiles
  *  (`scene`: the code against its tile's content box, the tile inside its card) and its strip's plate (`strip`: the hero code
  *  on the total row, which must stay whole — its box is the row's own content width). Self-contained. (The bar's tightest
  *  name rung was read here too until the bar went, per-sport overlay T1.) */
@@ -640,12 +628,16 @@ function probeCodeFit(canvasW: number) {
       return range.getBoundingClientRect().width / scale;
     };
     const text = (el: Element) => (el.textContent ?? "").trim();
-    for (const el of root.querySelectorAll<HTMLElement>(".ovl-slate-tile-code")) {
-      const tile = el.closest<HTMLElement>(".ovl-slate-tile");
+    // The other design's Starting soon tiles (`ot-sc-tile`): the side's box label (whole name up to 12 characters, else its code) in a Fit box, beside chess's colour mark; the room is
+    // the tile's content box less that mark and its gap.
+    for (const el of root.querySelectorAll<HTMLElement>('[data-testid="ot-sc-code"]')) {
+      const tile = el.closest<HTMLElement>('[data-testid="ot-sc-tile"]');
       if (!tile || text(el) === "") continue;
       const cs = getComputedStyle(tile);
-      const room = tile.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-      const card = tile.closest<HTMLElement>('[data-testid="ovl-slate-card"]');
+      const mark = tile.querySelector<HTMLElement>(".ot-sc-mark");
+      const beside = mark === null ? 0 : mark.getBoundingClientRect().width / scale + (parseFloat(cs.columnGap) || 0);
+      const room = tile.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - beside;
+      const card = tile.closest<HTMLElement>('[data-testid="ot-sc-card"]');
       const t = tile.getBoundingClientRect();
       const c = card?.getBoundingClientRect();
       const inCard = c === undefined || (t.left >= c.left - 1 && t.right <= c.right + 1);
@@ -1145,8 +1137,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
             const cards = [...root.querySelectorAll<HTMLElement>('[data-testid="ovl-sponsor-card"]')];
             const card = cards[0];
             const slot = card?.closest<HTMLElement>('[data-testid="ovl-sponsor-slot"]') ?? null;
-            // The scene's match card: the bug sports' slate card, cricket's scene plate.
-            const match = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"], [data-testid="gs-scene-card"]');
+            // The scene's match card: the other design's plate, cricket's scene plate, the clock-and-goal / set designs' plate.
+            const match = root.querySelector<HTMLElement>('[data-testid="ot-sc-card"], [data-testid="cricket-scene-card"], [data-testid="gs-scene-card"]');
             const plate = root.querySelector<HTMLElement>('[data-testid="cricket-plate"]');
             // R14: the core's one Seazn mark (the bottom-right badge before T1 Step 9b).
             const brand = root.querySelector<HTMLElement>('[data-testid="ovl-watermark"]');
@@ -1447,9 +1439,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
     // 43-character winner always falls to rung 3 (the box labels). Their gs pass runs once per locale with these.
     const SHORT_NAMES = ["Hawks", "Kestrels"] as const;
 
-    // The sweep reads BOTH designs' Result cards from the same loads and keeps their counts APART: the slate's (the "other" design's
-    // sports) and cricket's own (`cricket-scene[data-scene-card="result"]`, T6b: the same `useResultRung` ladder, one authority,
-    // `result-ladder.ts`). A design whose Result cards reach zero fails on its own count.
+    // The sweep reads the designs' Result cards from the same loads and keeps their counts APART: cricket's own (`cricket-scene[data-scene-card="result"]`,
+    // T6b: the `useResultRung` ladder, one authority, `result-ladder.ts`), the clock-and-goal and set designs' (`gs`) and the "other" design's
+    // (`ot-sc[data-scene-card="result"]`, group 3 H11: chess, carrom, generic). A design whose Result cards reach zero fails on its own count.
     interface ResultRead {
       cells: number;
       hidden: string[];
@@ -1461,7 +1453,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
       oneLine: number;
     }
     const newTotal = () => ({ loads: 0, cases: 0, hidden: [] as string[], rungs: { full: 0, short: 0, compact: 0, yield: 0 } as Record<string, number>, forced: 0, winnerBearing: 0, unforced: [] as string[], oneLine: 0, perLoad: new Set<number>() });
-    const totals = { slate: newTotal(), cricket: newTotal() };
+    const totals = { cricket: newTotal() };
     // G6/G7 carry-over: the clock-and-goal and set designs' Result cards (`gs-scene`, `shared/scene-card.tsx`) climb the SAME measured ladder
     // (`result-lines.ts`: rung 1 the sentence with its method on one line, 2 the method on a second line, 3 the box labels) and are counted APART,
     // rung by rung, like the slate's and cricket's. Their sentence is the design's own (`WIN 2 – 1 AFTER EXTRA TIME`), not the stress mode's
@@ -1475,6 +1467,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const newGs = () => ({ loads: 0, cases: 0, winnerBearing: 0, hidden: [] as string[], rungs: {} as Record<string, number>, perLoad: new Set<number>() });
     const gsLong = newGs();
     const gsShort = newGs();
+    // The "other" design's Result cards (`readOther`): read at EVERY decided sentence's load (a credited result draws the model's own sentence, which is the key's), with the
+    // 43-character names (rung 2 reached) and once per locale with `SHORT_NAMES` (rung 1 reached), counted apart like the gs designs'.
+    const otherLong = newGs();
+    const otherShort = newGs();
     type GsRead = { cells: number; winnerBearing: number; hidden: string[]; rungs: Record<string, number> };
     const addGs = (total: ReturnType<typeof newGs>, gs: GsRead, where: string) => {
       total.loads++;
@@ -1486,7 +1482,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     };
     // Every page this test loads is counted HERE, so the budget's own load count (`resultLadderLoads`) is held to what the test really did.
     let pagesLoaded = 0;
-    type Reader = "slate" | "cricket" | "gs";
+    type Reader = "other" | "cricket" | "gs";
     const sweep = async (
       locale: string,
       key: string,
@@ -1504,7 +1500,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
           () =>
             page
               .locator(
-                '[data-testid="ovl-slate-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="gs-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
+                '[data-testid="ot-sc-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="ot-sc-sentence-box"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="gs-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
               )
               .count(),
           { message: `${locale} ${key}: every Result headline measured` },
@@ -1514,20 +1510,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
       return page.evaluate(
         ({ template, names, score, fitFloor, read }) => {
           const linesOf = (el: HTMLElement) => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight));
-          // One reader per design: where its cells, headline, card, side codes, ladder probes and highlights are, and what
+          // One reader per design with the four-rung ladder (cricket): where its cells, headline, card, side codes, ladder probes and highlights are, and what
           // a clone of the previous rung must look like to be measured in the same card.
           const designs = {
-            slate: {
-              hasCard: (c: HTMLElement) => c.querySelector('[data-testid="ovl-slate"][data-slate-state="ended"]:not([data-card])') !== null,
-              headline: '[data-testid="ovl-slate-headline"]',
-              card: '[data-testid="ovl-slate-card"]',
-              code: (w: string) => `[data-testid="ovl-slate-tile-${w}"] .ovl-slate-tile-code`,
-              probe: ".ovl-slate-headline-probe",
-              highlights: '[data-testid="ovl-slate-highlights"]',
-              cloneTag: "span",
-              cloneClass: (compact: boolean) => `ovl-slate-headline ovl-display${compact ? " ovl-slate-headline--compact" : ""}`,
-              cricket: false,
-            },
             cricket: {
               hasCard: (c: HTMLElement) => c.querySelector('[data-testid="cricket-scene"][data-scene-card="result"]') !== null,
               headline: '[data-testid="cricket-scene-headline"]',
@@ -1679,17 +1664,75 @@ test.describe("the staff overlay gallery (R2007)", () => {
             }
             return out;
           };
+          // The "other" design's Result cards (chess, carrom, generic: `ot-sc`, `designs/other/scenes.tsx`): a headline box (`ot-sc-headline`, `data-result-rung` 1 or 2) holding the
+          // scoreline or the model's sentence as ONE Fit line, and the hidden probe (`ot-sc-probe`) INSIDE it that the layout effect measures with. Rung 2 (each side as the box
+          // labels it) is taken only when rung 1 (the names) does not fit one line at the FIT floor; the headline is never cut. A card that names no winner (a draw, an abandoned or
+          // cancelled match) draws the plain headline with NO rung: the one card allowed off the ladder, and only where the cell's own `data-result-winner` says so.
+          const otherHasCard = (c: HTMLElement) => c.querySelector('[data-testid="ot-sc"][data-scene-card="result"]') !== null;
+          const readOther = () => {
+            const out = { cells: 0, winnerBearing: 0, hidden: [] as string[], rungs: {} as Record<string, number> };
+            const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter(otherHasCard);
+            for (const cell of cells) {
+              const where = cell.dataset.galleryCell ?? "?";
+              const h = cell.querySelector<HTMLElement>('[data-testid="ot-sc-headline"]');
+              const card = cell.querySelector<HTMLElement>('[data-testid="ot-sc-card"]');
+              if (!h || !card) {
+                out.hidden.push(`${where}: no headline or card`);
+                continue;
+              }
+              out.cells++;
+              const rung = h.getAttribute("data-result-rung") ?? "none";
+              out.rungs[rung] = (out.rungs[rung] ?? 0) + 1;
+              const named = cell.dataset.resultWinner === "0" || cell.dataset.resultWinner === "1";
+              if (named) out.winnerBearing++;
+              if (rung === "none") {
+                if (named) out.hidden.push(`${where}: names a winner (side ${cell.dataset.resultWinner}) but its headline is not on the ladder`);
+              } else if (!["1", "2"].includes(rung)) out.hidden.push(`${where}: rung "${rung}" is not on the ladder`);
+              // Nothing hidden: the card's own overflow, then every wrapping text box in it that clips and is TALLER than it shows.
+              if (card.scrollHeight > card.clientHeight + 1) out.hidden.push(`${where} [${rung}]: the card hides ${card.scrollHeight - card.clientHeight}px`);
+              for (const el of card.querySelectorAll<HTMLElement>("*")) {
+                const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
+                if (!own || el.matches('[data-testid="ot-sc-probe"], [data-testid="ot-sc-sentence-probe"]')) continue;
+                const cs = getComputedStyle(el);
+                if (cs.whiteSpace !== "nowrap" && el.scrollHeight > el.clientHeight + 1 && cs.overflowY !== "visible") {
+                  out.hidden.push(`${where} [${rung}]: "${(el.textContent ?? "").slice(0, 28)}" cut to ${el.clientHeight}px of ${el.scrollHeight}px`);
+                }
+              }
+              // The headline lines (the scoreline, the tie-break sentence, a plain word) are never ellipsised: a Result that names its winner in a cut line is not a result.
+              for (const sel of ['[data-testid="ot-sc-title"]', '[data-testid="ot-sc-sentence"]', '[data-testid="ot-sc-plain"]']) {
+                for (const el of card.querySelectorAll<HTMLElement>(sel)) {
+                  if (el.scrollWidth > el.clientWidth + 1) out.hidden.push(`${where} [${rung}]: "${(el.textContent ?? "").slice(0, 28)}" is cut (${el.scrollWidth} in ${el.clientWidth})`);
+                }
+              }
+              // A rung is taken only when the one before does not fit: the probe holds the LAST text the ladder measured (rung 1's), its width at the floor against the box.
+              const probe = h.querySelector<HTMLElement>('[data-testid="ot-sc-probe"]');
+              if (rung !== "none" && probe && (probe.textContent ?? "") !== "") {
+                const fitsFirst = probe.getBoundingClientRect().width * fitFloor <= h.getBoundingClientRect().width;
+                if (rung === "2" && fitsFirst) out.hidden.push(`${where} [2]: taken though the rung before fits on one line ("${(probe.textContent ?? "").slice(0, 40)}")`);
+                if (rung === "1" && !fitsFirst) out.hidden.push(`${where} [1]: drawn though it does not fit one line at the floor ("${(probe.textContent ?? "").slice(0, 40)}")`);
+              }
+              // Rung 2 names each side as the box does (R49 / R51): the headline's own two names are the cell's box labels, and they differ (unless the load gives both sides ONE code, the widest-code load's `?code=`: then the labels are equal and so are the names).
+              const labels = [0, 1].map((i) => (cell.querySelector(`[data-testid="ot-label-${i}"]`)?.textContent ?? "").trim());
+              const title = cell.querySelector<HTMLElement>('[data-testid="ot-sc-title"]');
+              if (rung === "2" && title && title.querySelector("b") !== null) {
+                const m = /^(.+?) \d+(?:[.,]\d+)?½? – \d+(?:[.,]\d+)?½? (.+)$/.exec((title.textContent ?? "").trim());
+                if (m === null) out.hidden.push(`${where} [2]: the scoreline "${(title.textContent ?? "").slice(0, 40)}" has no two names`);
+                else if (labels[0] !== "" && (m[1] !== labels[0] || m[2] !== labels[1] || (m[1] === m[2] && labels[0] !== labels[1]))) out.hidden.push(`${where} [2]: the scoreline names ${m[1]} / ${m[2]}, the box labels are ${labels[0]} / ${labels[1]}`);
+              }
+            }
+            return out;
+          };
           // The reads below clone a rung, measure it and remove it, and every measure forces a layout of the WHOLE page: 480 previews. Each pass
-          // reads only the cards of the designs it asks for (a long-name key sweep: the slate's and cricket's of the 480), so every other
+          // reads only the cards of the designs it asks for (a long-name key sweep: the other design's and cricket's of the 480), so every other
           // cell is taken out of the layout first. A hidden cell is never read, and a read cell's size does not depend on its neighbours (a
           // preview is a fixed-width frame), so what is measured is what it was; the page is reloaded for the next pass.
-          const owedBy: Record<string, (c: HTMLElement) => boolean> = { slate: designs.slate.hasCard, cricket: designs.cricket.hasCard, gs: gsHasCard };
+          const owedBy: Record<string, (c: HTMLElement) => boolean> = { other: otherHasCard, cricket: designs.cricket.hasCard, gs: gsHasCard };
           const wanted = read.map((r) => owedBy[r]!);
           for (const cell of document.querySelectorAll<HTMLElement>("[data-gallery-cell]")) {
             if (!wanted.some((has) => has(cell))) cell.style.display = "none";
           }
           return {
-            slate: read.includes("slate") ? readDesign(designs.slate) : null,
+            other: read.includes("other") ? readOther() : null,
             cricket: read.includes("cricket") ? readDesign(designs.cricket) : null,
             gs: read.includes("gs") ? readGs() : null,
           };
@@ -1704,9 +1747,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(keys.length, `anti-vacuity: ${locale}'s decided sentences`).toBeGreaterThanOrEqual(10);
       for (const [i, key] of keys.entries()) {
         // The first sentence's load also carries the gs designs' long-name read (their cards do not depend on the key: one read per locale).
-        const read = await sweep(locale, key, ui[key]!, { read: i === 0 ? ["slate", "cricket", "gs"] : ["slate", "cricket"] });
+        const read = await sweep(locale, key, ui[key]!, { read: i === 0 ? ["other", "cricket", "gs"] : ["other", "cricket"] });
         if (read.gs !== null) addGs(gsLong, read.gs, `${locale} ${key}`);
-        for (const design of ["slate", "cricket"] as const) {
+        addGs(otherLong, read.other!, `${locale} ${key}`);
+        for (const design of ["cricket"] as const) {
           const t = totals[design];
           const r = read[design]!;
           t.loads++;
@@ -1721,19 +1765,18 @@ test.describe("the staff overlay gallery (R2007)", () => {
         }
       }
       // The gs designs again with short names: rung 1 (the sentence with its method on one line) is reachable only here.
-      const short = await sweep(locale, keys[0]!, ui[keys[0]!]!, { read: ["gs"], names: SHORT_NAMES });
+      const short = await sweep(locale, keys[0]!, ui[keys[0]!]!, { read: ["gs", "other"], names: SHORT_NAMES });
       addGs(gsShort, short.gs!, `${locale} (short names)`);
+      addGs(otherShort, short.other!, `${locale} (short names)`);
     }
-    // The slate's Result cards per load, from the MATRIX the page is built from, never a number typed here: a plain `ended` cell of every sport that draws the
-    // slate card in every scene - until H11 draws the other design's own match screens (`designs/other/scenes.tsx`), the "other" design's sports, whose interim
-    // Result card IS the slate's (the slate reader below reads `ovl-slate-*`). No state, variant or sponsor sample is declared for any of them.
+    // The "other" design's Result cards per load, from the MATRIX the page is built from, never a number typed here: a plain `ended` cell of every sport the registry maps to the
+    // design is owed one (a LOWER bound: a credited / void variant cell draws a Result card too, so the page may hold more). No state, variant or sponsor sample is declared for it.
     const plainCell = (c: GalleryCell) =>
       c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && c.sponsorCard === null && !c.carousel && c.cardSampleId === null && !c.lockup &&
       c.stateSampleId === null && c.sideVariant === null && c.sponsorTier === null && c.sponsorBreakKind === null;
-    const SLATE_RESULT_SPORTS = OTHER_SPORTS;
-    expect(OTHER_SPORTS.length, "anti-vacuity: the registry maps sports to the other design (their interim Result card is the slate's)").toBeGreaterThan(0);
-    const owedSlateResultCells = galleryCells(designFor, []).filter((c) => plainCell(c) && c.snapshot === "ended" && SLATE_RESULT_SPORTS.includes(c.sportKey)).length;
-    for (const design of ["slate", "cricket"] as const) {
+    expect(OTHER_SPORTS.length, "anti-vacuity: the registry maps sports to the other design").toBeGreaterThan(0);
+    const owedOtherResultCells = galleryCells(designFor, []).filter((c) => plainCell(c) && c.snapshot === "ended" && OTHER_SPORTS.includes(c.sportKey)).length;
+    for (const design of ["cricket"] as const) {
       const total = totals[design];
       console.log(
         `[4c] ${design}: locales ${locales.length} (${locales.join(", ")}), loads ${total.loads}, Result cards checked ${total.cases}, naming a winner ${total.winnerBearing}, showing the forced sentence ${total.forced}, rungs ${JSON.stringify(total.rungs)}, hidden ${total.hidden.length}`,
@@ -1751,6 +1794,19 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(total.forced, `${design}: the forced sentence reached every card that names a winner`).toBe(total.winnerBearing);
       for (const r of ["full", "short", "compact"]) expect(total.rungs[r] ?? 0, `anti-vacuity: ${design}: rung ${r} reached`).toBeGreaterThan(0);
     }
+    for (const [label, other, passes] of [["43-character names", otherLong, keysPerLocale.reduce((n, k) => n + k, 0)], ["short names", otherShort, locales.length]] as const) {
+      console.log(`[4c] other (chess, carrom, generic), ${label}: loads ${other.loads}, Result cards checked ${other.cases}, naming a winner ${other.winnerBearing}, rungs ${JSON.stringify(other.rungs)}, hidden ${other.hidden.length}`);
+      expect(other.loads, `other (${label}): one read per load (every decided sentence of every locale, or one pass per locale)`).toBe(passes);
+      expect([...other.perLoad], `other (${label}): every load draws the same Result cells`).toHaveLength(1);
+      expect([...other.perLoad][0], `anti-vacuity: other (${label}): the design draws Result cards in every load`).toBeGreaterThan(0);
+      expect([...other.perLoad][0], `other (${label}): at least the plain ended cells the matrix owes`).toBeGreaterThanOrEqual(owedOtherResultCells);
+      expect(other.cases, `anti-vacuity: other (${label}): every Result card of every load`).toBe(other.loads * [...other.perLoad][0]!);
+      expect(other.hidden.slice(0, 25), `other (${label}): Result cards hiding content or off the ladder (${other.hidden.length})`).toEqual([]);
+      expect(other.winnerBearing, `anti-vacuity: other (${label}): Result cards whose outcome names a winner`).toBeGreaterThan(0);
+    }
+    expect([...otherLong.perLoad][0], "the long-name and short-name reads draw the same Result cells").toBe([...otherShort.perLoad][0]);
+    expect(otherLong.rungs["2"] ?? 0, "anti-vacuity: other: rung 2 (each side as the box labels it) reached by the 43-character names").toBeGreaterThan(0);
+    expect(otherShort.rungs["1"] ?? 0, "anti-vacuity: other: rung 1 (the names) reached by short names").toBeGreaterThan(0);
     for (const [label, gs] of [["43-character names", gsLong], ["short names", gsShort]] as const) {
       console.log(`[4c] gs (clock-and-goal and set), ${label}: passes ${gs.loads}, Result cards checked ${gs.cases}, naming a winner ${gs.winnerBearing}, rungs ${JSON.stringify(gs.rungs)}, hidden ${gs.hidden.length}`);
       expect(gs.loads, `gs (${label}): one pass per locale`).toBe(locales.length);
@@ -1767,31 +1823,28 @@ test.describe("the staff overlay gallery (R2007)", () => {
     // Cricket's one-line boxes were passed on the one-line proof (and only those): the proof ran.
     console.log(`[4c] cricket one-line text boxes passed on the one-line proof: ${totals.cricket.oneLine}`);
     expect(totals.cricket.oneLine, "anti-vacuity: no cricket text box was read as one line").toBeGreaterThan(0);
-    expect(totals.slate.oneLine, "the slate's rule is unchanged: its boxes are never passed on the one-line proof").toBe(0);
-    expect(owedSlateResultCells, "anti-vacuity: the matrix owes slate Result cards").toBeGreaterThan(0);
-    expect([...totals.slate.perLoad][0], "every load draws exactly the slate Result cards the matrix owes").toBe(owedSlateResultCells);
+    expect(owedOtherResultCells, "anti-vacuity: the matrix owes the other design Result cards").toBeGreaterThan(0);
 
     // The last rung: the widest code the badge bound allows (`?code=`, the model's own `short` — cut to BADGE_MAX_CHARS,
     // four, since #987's confirm pass, so a longer one would air as its first four) runs even the compact short sentence
-    // past one line in the narrowest card — the highlights give way, and the card still hides nothing. ÆÆÆÆ is the
-    // face's widest four capitals (check 4d's `WIDE_CODE_PAIRS`).
-    const reach = await sweep("fr", "fixture.decidedBy.settled.organiser", uiOf("fr")["fixture.decidedBy.settled.organiser"]!, { read: ["slate", "cricket"], extra: { code: "ÆÆÆÆ" } });
-    // The deepest rung each design's card can reach is READ OFF THE LOADS, never typed: the deepest rung any of that design's ordinary
+    // past one line in cricket's narrowest card — the highlights give way, and the card still hides nothing. ÆÆÆÆ is the
+    // face's widest four capitals (check 4d's `WIDE_CODE_PAIRS`). The other design's ladder has two rungs and no highlights: the same load must
+    // draw its Result cards whole too.
+    const reach = await sweep("fr", "fixture.decidedBy.settled.organiser", uiOf("fr")["fixture.decidedBy.settled.organiser"]!, { read: ["other", "cricket"], extra: { code: "ÆÆÆÆ" } });
+    expect(reach.other!.cells, "anti-vacuity: other: the widest-code load drew Result cards").toBeGreaterThan(0);
+    expect(reach.other!.hidden.slice(0, 25), "other: the widest-code load's Result cards hide nothing").toEqual([]);
+    // The deepest rung cricket's card can reach is READ OFF THE LOADS, never typed: the deepest rung any of its ordinary
     // loads (every locale x every decided sentence, above) reached, by the ladder's own declared order (`RESULT_RUNG_NAMES`). The
     // widest-code load must reach AT LEAST that deep, so it is never a weaker probe than the sweep it sits beside; and the sweep itself
     // must have reached `compact` (the floor, named from the same declaration), so a ladder that stopped early reds in both places.
     //
-    // Why not a typed `yield` for the slate: this check used to type it, and CI run 47378088765 (the branch where only boardgame, carrom
-    // and generic drew the slate's card) measured the widest-code load at 12 cards, 12 compact, 0 yield. Its card is the one plate
-    // (`.ovl-slate-card`, 1100 wide at most, 48 px padding, in the 1180-wide region beside the scorebug: 1000 px of headline room), and
-    // by the repo's own Barlow ExtraBold metrics the widest of the 64 decided sentences, with the widest four-capital code, is 964 px at
-    // the compact size. The same load reached `yield` once in 45 cards on main, where every sport drew the slate. Cricket's plate is
-    // strip-wide and stops at `compact` the same way (measured: 6 compact, 0 yield). The ladder's fourth step is held by
+    // Why not a typed `yield`: this check used to type it, and CI measured the widest-code load stopping at `compact` with no `yield` card.
+    // Cricket's plate is strip-wide and stops at `compact` the same way (measured: 6 compact, 0 yield). The ladder's fourth step is held by
     // `result-ladder.test.ts` (`pickResultRung`), and the yield-only checks in the reader (the highlights give way, the clone of the
     // compact rung) run wherever a load does reach it, counted on the line below.
     const depthOf = (rungs: Record<string, number>) => RESULT_RUNG_NAMES.reduce((deepest, name, i) => ((rungs[name] ?? 0) > 0 ? i : deepest), -1);
     const compactDepth = RESULT_RUNG_NAMES.indexOf("compact");
-    for (const design of ["slate", "cricket"] as const) {
+    for (const design of ["cricket"] as const) {
       const r = reach[design]!;
       const sweepDepth = depthOf(totals[design].rungs);
       const reachDepth = depthOf(r.rungs);
@@ -1862,7 +1915,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
         () =>
           page
             .locator(
-              '[data-testid="ovl-slate-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="gs-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
+              '[data-testid="ot-sc-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="ot-sc-sentence-box"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="cricket-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"]), [data-testid="gs-scene-headline"][data-result-rung]:not([data-result-ladder-settled="true"])',
             )
             .count(),
         { message: "every Result headline measured" },
@@ -1882,8 +1935,6 @@ test.describe("the staff overlay gallery (R2007)", () => {
           variantCells: 0,
           // Cricket's strip carries ONE code, the hero's: each must be one of the pair, never a third.
           heroCodes: [] as string[],
-          winnerBearing: 0,
-          shortRungs: 0,
           wrongShort: [] as string[],
           cricketWinnerBearing: 0,
           cricketShortRungs: 0,
@@ -1911,10 +1962,11 @@ test.describe("the staff overlay gallery (R2007)", () => {
           // The clock-and-goal bug's code column (`cg-code-0` / `cg-code-1`) is the same surface for football, hockey and ice hockey.
           // The set design's box labels (`.st-nm`, `OverlaySide.short`: the same side token the bug's code cell holds) are the same surface for
           // tennis, badminton, table tennis and volleyball (groups 1-2 G5b).
-          const bug = [...cell.querySelectorAll(".cg-code, .st-nm")].map(text);
+          // The other design's box labels (`ot-label-0` / `ot-label-1`, `bugLabelsOf`: the whole name up to 12 characters, else its code) are the same surface for chess, carrom and generic.
+          const bug = [...cell.querySelectorAll('.cg-code, .st-nm, [data-testid^="ot-label-"]')].map(text);
           if (bug.length === 2) pair("bug", bug[0]!, bug[1]!);
-          // The scene and Result cards' tiles.
-          const tile = (i: number) => cell.querySelector(`[data-testid="ovl-slate-tile-${i}"] .ovl-slate-tile-code`);
+          // The other design's Starting soon tiles (each side's box label over its name).
+          const tile = (i: number) => cell.querySelector(`[data-testid="ot-sc-team"][data-side="${i}"] [data-testid="ot-sc-code"]`);
           if (tile(0) && tile(1)) pair("tiles", text(tile(0)), text(tile(1)));
           // Cricket: the scene cards' side codes (both at once, the tiles' counterpart) and the strip's hero code.
           const sceneCodes = [...cell.querySelectorAll('[data-testid="cricket-scene-code"]')].map(text);
@@ -1922,18 +1974,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
           else if (sceneCodes.length !== 0) out.same.push(`${where} scene: ${sceneCodes.length} side codes drawn, not two`);
           const hero = cell.querySelector('[data-testid="cricket-team"]');
           if (hero) out.heroCodes.push(text(hero));
-          // The Result card's short rung (the ladder's second probe): the credited side, by its own code.
+          // Cricket's Result card's short rung (the ladder's second probe): the credited side, by its own code. (The other design's Result rung 2 names each side as its box
+          // labels it - check 4c's reader holds it to the cell's own `ot-label-*`.)
           const w = cell.dataset.resultWinner;
-          const probes = [...cell.querySelectorAll(".ovl-slate-headline-probe")];
-          if ((w === "0" || w === "1") && probes.length >= 2 && tile(0) && tile(1)) {
-            out.winnerBearing++;
-            const codes = [text(tile(0)), text(tile(1))];
-            const want = template.replaceAll("{score}", score).replaceAll("{winner}", codes[Number(w)]!);
-            const other = template.replaceAll("{score}", score).replaceAll("{winner}", codes[1 - Number(w)]!);
-            const got = text(probes[1]);
-            if (got === want && got !== other) out.shortRungs++;
-            else out.wrongShort.push(`${where}: short rung "${got}", want "${want}"`);
-          }
           // Cricket's Result card: the same ladder's second probe, the credited side's code off its own score box.
           const cricketProbes = [...cell.querySelectorAll('[data-testid="cricket-scene-probe"]')];
           const box = (i: number) => cell.querySelector(`[data-testid="cricket-scene-score-box"][data-side="${i}"] [data-testid="cricket-scene-code"]`);
@@ -1958,7 +2001,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(owedVariantCells, "anti-vacuity: the matrix owes side-variant cells").toBeGreaterThan(0);
     expect(read.variantCells, "the side-variant cells set aside are the ones the matrix owes").toBe(owedVariantCells);
     console.log(
-      `[4d] cells ${read.cells} (side-variant set aside: ${read.variantCells}), pairs ${JSON.stringify(read.pairs)}, per sport ${JSON.stringify(read.perSport)}, codes ${JSON.stringify(read.codes.map(unique))}, short Result rungs ${read.shortRungs}/${read.winnerBearing} (cricket ${read.cricketShortRungs}/${read.cricketWinnerBearing}), cricket strip hero codes ${JSON.stringify(unique(read.heroCodes))} (${read.heroCodes.length})`,
+      `[4d] cells ${read.cells} (side-variant set aside: ${read.variantCells}), pairs ${JSON.stringify(read.pairs)}, per sport ${JSON.stringify(read.perSport)}, codes ${JSON.stringify(read.codes.map(unique))}, cricket short Result rungs ${read.cricketShortRungs}/${read.cricketWinnerBearing}, cricket strip hero codes ${JSON.stringify(unique(read.heroCodes))} (${read.heroCodes.length})`,
     );
     // Anti-vacuity, counted against the SPORTS — the engine's own registry, never a list typed here: every engine sport
     // is drawn, by exactly one design (per-sport overlay T1), and drew both sides' codes; and every surface was read.
@@ -1984,10 +2027,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
       unique(read.heroCodes).filter((c) => c !== unique(read.codes[0]!)[0] && c !== unique(read.codes[1]!)[0]),
       "cricket's strip draws a code that belongs to neither side",
     ).toEqual([]);
-    // Every short Result rung names the credited side by its own code.
-    expect(read.winnerBearing, "anti-vacuity: Result cards whose outcome names a winner").toBeGreaterThan(0);
+    // Every cricket short Result rung names the credited side by its own code.
     expect(read.wrongShort.slice(0, 25), `short Result rungs naming the wrong side or an ambiguous code (${read.wrongShort.length})`).toEqual([]);
-    expect(read.shortRungs).toBe(read.winnerBearing);
     expect(read.cricketWinnerBearing, "anti-vacuity: cricket Result cards whose outcome names a winner").toBeGreaterThan(0);
     expect(read.cricketShortRungs, "every cricket short Result rung names the credited side by its own code").toBe(read.cricketWinnerBearing);
 

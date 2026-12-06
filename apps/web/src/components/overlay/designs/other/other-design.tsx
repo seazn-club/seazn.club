@@ -6,8 +6,8 @@
 // The factory is keyed by the readers it holds (`READERS`), never by a sport name in its body, so H7 adds generic and H8 chess by adding a reader and a constant: nothing here
 // hard-codes carrom. `READERS` is the one table a new sport extends.
 //
-// H9 declares carrom's break cards and H11 the match screens, drawn from the shared card layer; until then a break card is none (`breakCards: []`: the engine's `board_end` /
-// `game_end` are `NO_CARD_BREAKS` named exceptions) and the screens are the interim `OverlayMatchCard` (`scenes.tsx`).
+// H9 declares carrom's break cards; until then a break card is none (`breakCards: []`: the engine's `board_end` / `game_end` are `NO_CARD_BREAKS` named exceptions). The match
+// screens (Starting soon, Result, Stream ended, Reconnecting) are H11's (`scenes.tsx`, signed mock g3m06d1), drawn from `scene-view.ts`; the legacy `OverlayMatchCard` is no longer drawn.
 //
 // R14 / R25: the core draws the one Seazn mark; this design draws no logo. The match timer is the header's for carrom and generic (no game clock: `clock: "up"` is inert); chess draws NONE (R41, R59e: an elapsed time reads as a chess clock) - its strip says the time control as a label.
 // The top component is HOOKLESS - a pure function of the frame - and `prefers-reduced-motion` reaches it as `frame.reducedMotion`, one class, the same DOM.

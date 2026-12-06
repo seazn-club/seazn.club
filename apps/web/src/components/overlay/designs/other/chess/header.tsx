@@ -15,7 +15,17 @@ import type { OverlayFrame } from "../../types";
 /** The strip's one separator, as the carrom strip's. */
 const SEPARATOR = " · ";
 
-const joined = (parts: readonly (string | null)[]): string => parts.filter((p): p is string => p !== null && p !== "").join(SEPARATOR);
+export const joined = (parts: readonly (string | null)[]): string => parts.filter((p): p is string => p !== null && p !== "").join(SEPARATOR);
+
+/** The game's mode as a LABEL (never a clock, R41): the family and its control, "RAPID 15+10"; either alone when the other is missing, null with neither. The strip's second half, and
+ *  the match screens' CONTROL (H11). */
+export function chessModeOf(frame: OverlayFrame): string | null {
+  const { live, msg } = frame;
+  const chess = live.chess ?? null;
+  const family = chess === null || !Object.hasOwn(CHESS_VARIANT_KEYS, chess.variant) ? null : msg(CHESS_VARIANT_KEYS[chess.variant]!);
+  const control = timeControlText(chess, msg);
+  return family === null ? control : control === null ? family : `${family} ${control}`;
+}
 
 export function chessHeadOf(frame: OverlayFrame): OtherHead | null {
   const { model, live, msg } = frame;
@@ -27,10 +37,7 @@ export function chessHeadOf(frame: OverlayFrame): OtherHead | null {
     const word = model.header.context !== "" ? model.header.context : (model.header.period ?? "");
     return word === "" ? null : { label: word, timer: null, chip: null };
   }
-  const chess = live.chess ?? null;
-  const family = chess === null || !Object.hasOwn(CHESS_VARIANT_KEYS, chess.variant) ? null : msg(CHESS_VARIANT_KEYS[chess.variant]!);
-  const control = timeControlText(chess, msg);
-  const mode = family === null ? control : control === null ? family : `${family} ${control}`;
+  const mode = chessModeOf(frame);
   const rung = facts.tiebreak?.rung ?? null;
   const rungWord = rung !== null && Object.hasOwn(CHESS_RUNG_KEYS, rung) ? msg(CHESS_RUNG_KEYS[rung]!) : null;
   const chip = facts.tiebreak === null ? null : rungWord === null ? msg(CHESS_TIEBREAK_KEY) : `${msg(CHESS_TIEBREAK_KEY)}${SEPARATOR}${rungWord}`;
