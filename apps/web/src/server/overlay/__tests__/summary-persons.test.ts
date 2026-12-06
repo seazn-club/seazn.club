@@ -18,9 +18,9 @@ import { PERSON_LEDGERS, newLedger, type PersonLedger } from "./_ledgers";
 
 const text = (v: unknown) => JSON.stringify(v);
 /** The sports whose `detail` the engine fills with person ids, and the ones that name no id at all. */
-const STRIPPED = ["hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball"] as const;
+const STRIPPED = ["hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball", "boardgame"] as const;
 const CLEAN = ["football", "cricket", "generic"] as const;
-const OWED = { carrom: "group-3 H3", boardgame: "group-3 H2" } as const;
+const OWED = { carrom: "group-3 H3" } as const;
 
 const personLedger = (key: string): PersonLedger => {
   const build = PERSON_LEDGERS[key];
@@ -76,7 +76,7 @@ describe("R38 table — complete over the registry", () => {
   });
 });
 
-describe("R38 strip — the six sports whose engine detail names persons", () => {
+describe("R38 strip — the seven sports whose engine detail names persons", () => {
   let checked = 0;
   for (const key of STRIPPED) {
     it(`${key}: every seeded person id is in the engine's summary and gone after the strip`, () => {
@@ -128,6 +128,53 @@ describe("R38 strip — the six sports whose engine detail names persons", () =>
   });
 });
 
+describe("R38 strip — chess (boardgame), group 3 H2: `players` and `winnerPerson` go, every other detail key stays", () => {
+  it("EMPTY CASE first: a boardgame summary with no `detail`, and one whose detail names no person, pass through unchanged", () => {
+    const bare = { headline: "vs", perSide: [] };
+    expect(stripSummaryPersonIds("boardgame", bare)).toBe(bare);
+    // The engine's own summary before any pairing card or result: colours on, nothing recorded.
+    const rig = newLedger("boardgame", { variant: "classical" });
+    rig.add("core.start", {});
+    const summary = rig.summary();
+    const detail = summary.detail as Record<string, unknown>;
+    expect(Object.keys(detail), "premise: no person-bearing key before a pairing card or a result").toEqual(["colorOfHome"]);
+    expect(stripSummaryPersonIds("boardgame", summary)).toEqual(summary);
+  });
+
+  it("the stripped detail equals the engine's minus EXACTLY `players` and `winnerPerson`; the headline, per-side lines and the rest of detail are deep-equal", () => {
+    const { rig, personIds } = personLedger("boardgame");
+    const summary = rig.summary();
+    const detail = summary.detail as Record<string, unknown>;
+    // The premise: the ledger drove every key the table names, and the keys the strip must KEEP (method, colour, board, moves).
+    for (const key of ["players", "winnerPerson", "method", "colorOfHome", "board", "moves"]) expect(detail, `premise: detail.${key}`).toHaveProperty(key);
+    expect(personIds.length, "premise: the ledger seeds ids").toBeGreaterThan(0);
+    const out = stripSummaryPersonIds("boardgame", summary) as typeof summary;
+    const expected = { ...detail };
+    delete expected.players;
+    delete expected.winnerPerson;
+    expect(out.detail).toStrictEqual(expected);
+    expect(out.headline).toBe(summary.headline);
+    expect(out.perSide).toEqual(summary.perSide);
+    expect(Object.keys(out.detail as object).sort()).toEqual(["board", "colorOfHome", "method", "moves"]);
+  });
+
+  it("every id a chess ledger seeds (pairing persons, the winner's person) is in the engine's summary and gone from the whole live data, through the real projector", () => {
+    const { rig, personIds } = personLedger("boardgame");
+    const bundle = foldOverlay("fx", rig.inputs(), rig.events.length);
+    expect(bundle.folded, "premise: folded").not.toBeNull();
+    const row = { status: "decided", summary: rig.summary() as never, outcome: null, last_seq: rig.events.length };
+    const live = projectOverlayLiveData({ row, folded: bundle.folded, venueTz: "UTC", sportKey: "boardgame" });
+    let checked = 0;
+    for (const id of personIds) {
+      expect(text(row.summary), `premise: ${id} is in the row's summary`).toContain(id);
+      expect(text(live), `${id} reached the chess wire`).not.toContain(id);
+      checked++;
+    }
+    expect(checked).toBe(personIds.length);
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
 describe("R38 strip — the `[]` rows carry no person id in the engine's own detail (proved from real ledgers)", () => {
   let checked = 0;
   for (const key of CLEAN) {
@@ -145,7 +192,7 @@ describe("R38 strip — the `[]` rows carry no person id in the engine's own det
   it("counted", () => expect(checked).toBeGreaterThanOrEqual(CLEAN.length));
 });
 
-describe("R38 strip — the owed rows are red-pinned (group 3 flips each when it replaces the row)", () => {
+describe("R38 strip — the owed rows are red-pinned (group 3 flips each when it replaces the row; H2 flipped chess)", () => {
   for (const [key, owedTo] of Object.entries(OWED)) {
     it(`${key} (owed to ${owedTo}): the ids ARE still on the wire, passed through unchanged`, () => {
       const row = SUMMARY_PERSON_PATHS[key];
