@@ -14,7 +14,7 @@ import { getCreditsTab } from "@/server/usecases/credits-tab";
 import { getStreamCreditsTab } from "@/server/usecases/stream-credits-tab";
 import { cursorFromQuery } from "@/server/usecases/stream-credit-history";
 import { reconcileStreamCreditsReturn } from "@/server/usecases/stream-credits-checkout";
-import { creditPackOptions } from "@/lib/currency";
+import { onSaleCreditPackOptions } from "@/lib/currency";
 import { preferredCurrency } from "@/lib/currency-server";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
@@ -75,7 +75,7 @@ export default async function CreditsSettingsPage({
         dict={dict}
         locale={locale}
         exportHref={`${routes.billing(orgSlug)}/credits.csv`}
-        packs={creditPackOptions(currency)}
+        packs={onSaleCreditPackOptions(currency)}
         currency={currency}
       />
     );

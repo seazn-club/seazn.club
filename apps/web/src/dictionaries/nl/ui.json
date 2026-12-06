@@ -1779,6 +1779,8 @@
   "upgrade.closed.title": "Deze competitie is gesloten voor Event Passes",
   "upgrade.closed.reasonTerminal": "Deze competitie is afgelopen of gearchiveerd, dus er kan geen Event Pass meer voor worden gekocht.",
   "upgrade.closed.reasonPastEnds": "Deze competitie is voorbij haar einddatum, dus er kan geen Event Pass meer voor worden gekocht. Werk de einddatum bij als de competitie nog loopt.",
+  "upgrade.offSale.title": "Event Passes zijn op dit moment niet te koop",
+  "upgrade.offSale.body": "Op dit moment kan er geen Event Pass voor deze competitie worden gekocht. Wat al is gekocht blijft ongewijzigd, en de abonnementen hieronder kun je nog steeds vergelijken.",
   "pass.entry.ended.nextBody": "De pass en de bon blijven bij deze competitie. Pro upgradet elke competitie in {org}, niet alleen deze — en blijft dat volgend seizoen doen.",
   "pass.menu.buy": "Event Pass — vanaf {price}",
   "me.console": "Console",

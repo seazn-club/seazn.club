@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // "You're on Pro" and nothing else, on a page whose whole job is to explain what
 // their competition can do.
 //
-// Seven states now, decided once in `upgradePageState()` and rendered here:
+// Eight states now, decided once in `upgradePageState()` and rendered here:
 //
 //   offer (owner)     the ticket, priced, with the buy button
 //   offer (non-owner) the same ticket, no button — the price stays visible so
@@ -35,6 +35,11 @@ export const dynamic = "force-dynamic";
 //                     pass column in the table either — the checkout answers
 //                     this sale with 410 Gone whatever the plan, so every one
 //                     of them would advertise a refusal.
+//   off_sale          the Event Pass is switched off (A3, config/on-sale.json)
+//                     and this competition holds none. Its own panel, like
+//                     `closed`: no price, no buy control, no pass column — the
+//                     checkout answers this sale with 409 not_on_sale — and the
+//                     plan card below stays, because a plan is a different sale.
 //   paid_plan         NO TICKET AND NO PRICE ANYWHERE. Every boolean the pass
 //                     lifts is already true on a paid plan, and Pro raises the
 //                     caps the pass raises (128 entrants per division against
@@ -67,6 +72,7 @@ import {
   type PassKey,
 } from "@/lib/currency";
 import { passExceedsPlan, rungsExceedingPlan } from "@/lib/pass-vs-plan";
+import { onSale } from "@/lib/on-sale";
 import {
   heldRungName,
   offeredRungName,
@@ -293,6 +299,7 @@ export default async function CompetitionUpgradePage({
     isOwner: page.org.role === "owner",
     feature: sp.feature ?? null,
     exceedingRungs,
+    passOnSale: onSale("event_pass"),
   });
   /** The #327 branch: a paying customer is being shown a pass, and why. */
   const beyondPlan = state.kind === "offer" && state.beyondPlan;
@@ -332,7 +339,9 @@ export default async function CompetitionUpgradePage({
   // buy neither, at any price, because the checkout refuses the sale outright.
   // The comparison is the page's SECOND offer surface, and a pass column here
   // advertises in figures exactly what the panel above has just refused.
-  const closedToPasses = state.kind === "closed";
+  //
+  // OFF SALE (A3) drops them for the same reason: a column is an offer, and the checkout refuses this sale whatever the plan.
+  const closedToPasses = state.kind === "closed" || state.kind === "off_sale";
   const columns: string[] = paidPlan
     ? ["community", planKey, ...exceedingRungs]
     : pass
@@ -461,6 +470,8 @@ export default async function CompetitionUpgradePage({
           holdsPass={!!pass}
           passAdds={heldExceeds}
         />
+      ) : state.kind === "off_sale" ? (
+        <OffSalePanel dict={dict} />
       ) : state.kind === "closed" ? (
         <ClosedPanel
           dict={dict}
@@ -570,14 +581,14 @@ function Ticket({
   dict: Dict;
   locale: Locale;
   /**
-   * `paid_plan` and `closed` are both handled by their own panels above. The
+   * `paid_plan`, `closed` and `off_sale` are handled by their own panels above. The
    * exclusion is load-bearing, not tidiness: this component's stub renders
    * `<PassUpgradeButton canBuy={state.canBuy}>` in its else-branch, and
    * `closed` also carries a `canBuy`, so a `closed` state reaching here would
    * typecheck perfectly and render a Buy button on the exact page this change
-   * exists to stop selling from.
+   * exists to stop selling from. `off_sale` is the same hazard with a 409 behind it.
    */
-  state: Exclude<UpgradePageState, { kind: "paid_plan" } | { kind: "closed" }>;
+  state: Exclude<UpgradePageState, { kind: "paid_plan" } | { kind: "closed" } | { kind: "off_sale" }>;
   currency: Currency;
   competitionId: string;
   competitionName: string;
@@ -785,6 +796,20 @@ function ClosedPanel({
           {t(dict, link.label)} →
         </Link>
       )}
+    </section>
+  );
+}
+
+/**
+ * The Event Pass is off sale and this competition holds none (A3). Same shape as `closed` and for the same reason it is not the
+ * ticket: the ticket prints a price and mounts the buy control, and this sale is refused (409 `not_on_sale`). It says the one true
+ * thing and ends there; the plan card the page renders under it is the next step that exists.
+ */
+function OffSalePanel({ dict }: { dict: Dict }) {
+  return (
+    <section className="card mt-6 p-6" data-pass-off-sale-panel>
+      <h2 className="app-display text-lg font-bold text-slate-900">{t(dict, "upgrade.offSale.title")}</h2>
+      <p className="mt-2 text-sm text-slate-600">{t(dict, "upgrade.offSale.body")}</p>
     </section>
   );
 }

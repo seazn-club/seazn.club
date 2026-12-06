@@ -25,7 +25,7 @@ import {
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
-  lowestCreditPackAmount,
+  lowestOnSaleCreditPackAmount,
   SELLABLE_PASS_KEYS,
   passPrice,
   proPrice,
@@ -36,6 +36,7 @@ import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant } from "@/lib/pass-cta";
+import { onSale } from "@/lib/on-sale";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { ProPriceCard } from "@/components/pro-price-card";
 import { getDictionary, plural, t } from "@/lib/i18n";
@@ -181,6 +182,14 @@ export default async function PricingPage({
 
   const passLabel = formatMinor(passPrice(currency, "event_pass"), currency);
 
+  // A3: the Event Pass is one switch (config/on-sale.json). Off sale, the ticket above the plans is not rendered at all (no empty
+  // frame, no orphaned margin), and its column leaves the comparison — the same reasoning that dropped the withdrawn L rung's:
+  // a column for an offer with no checkout behind it is a choice that cannot be taken.
+  const passOnSale = onSale("event_pass");
+  const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
+  // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
+  const lowestCreditPrice = lowestOnSaleCreditPackAmount(currency);
+
   // The fee-percent pill Free and Pro cards both print (R14 composition —
   // the mockup repeats this pill across every offer). Absence must suppress
   // it, never render a hole: `feeCell`'s own "—" is a matrix-table concept,
@@ -325,6 +334,7 @@ export default async function PricingPage({
                   Portrait at 320 (stub across the top, tear horizontal),
                   landscape from 768 (stub down the right, tear vertical) —
                   one DOM, branched by `.pr-pass`'s CSS grid. ══ */}
+              {passOnSale && (
               <article className="relative mb-8 min-w-0 overflow-hidden rounded-2xl bg-cream text-night shadow-[0_0_0_1px_rgba(163,230,53,0.35),0_26px_70px_-28px_rgba(163,230,53,0.55),0_10px_40px_-20px_rgba(124,58,237,0.7)] sm:mb-10">
                 <div className="pr-pass">
                   {/* head — the promise, above the stub on phone, top of the
@@ -455,6 +465,7 @@ export default async function PricingPage({
                   </div>
                 </div>
               </article>
+              )}
 
               {/* ══ The two subscriptions-or-nothing offers, quieter ═══════ */}
               <div className="grid gap-6 md:grid-cols-2">
@@ -572,12 +583,14 @@ export default async function PricingPage({
                 <span className="text-xs font-semibold uppercase tracking-wider text-purple-600">
                   {t(d, "pricing.addons.label")}
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden>⚡</span>
-                  {t(d, "pricing.addons.credits", {
-                    price: formatMinor(lowestCreditPackAmount(currency), currency),
-                  })}
-                </span>
+                {lowestCreditPrice !== null && (
+                  <span className="flex items-center gap-1.5">
+                    <span aria-hidden>⚡</span>
+                    {t(d, "pricing.addons.credits", {
+                      price: formatMinor(lowestCreditPrice, currency),
+                    })}
+                  </span>
+                )}
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden>＋</span>
                   {t(d, "pricing.addons.org")}
@@ -612,7 +625,7 @@ export default async function PricingPage({
                     <thead>
                       <tr>
                         <th className="py-3 text-left">{t(d, "pricing.table.feature")}</th>
-                        {PRICING_PLAN_KEYS.map((plan) => (
+                        {planColumns.map((plan) => (
                           <th
                             key={plan}
                             data-pricing-column={plan}
@@ -628,7 +641,7 @@ export default async function PricingPage({
                         <Fragment key={section.labelKey}>
                           <tr>
                             <td
-                              colSpan={PRICING_PLAN_KEYS.length + 1}
+                              colSpan={planColumns.length + 1}
                               className="bg-purple-50/60 pt-5 pb-1.5 text-xs font-semibold uppercase tracking-wider text-purple-600"
                             >
                               {t(d, section.labelKey)}
@@ -644,7 +657,7 @@ export default async function PricingPage({
                                   </span>
                                 )}
                               </td>
-                              {PRICING_PLAN_KEYS.map((plan) => (
+                              {planColumns.map((plan) => (
                                 <td
                                   key={plan}
                                   className={`whitespace-nowrap text-center ${CELL_TONE[plan]}`}
@@ -665,7 +678,7 @@ export default async function PricingPage({
                     ENTITLEMENT_DOMAINS sections. Native disclosure — no client
                     JS needed, so the page stays a server component. */}
                 <div className="mt-8 space-y-2 md:hidden" data-pricing-accordion>
-                  {PRICING_PLAN_KEYS.map((plan) => (
+                  {planColumns.map((plan) => (
                     <details
                       key={plan}
                       className="group rounded-xl border border-purple-100 bg-white px-4 py-3"

@@ -18,8 +18,8 @@ import type { CreateStreamTarget, PatchStreamTarget, StreamTarget, StreamTargetS
 import {
   archiveStreamTarget, insertStreamTarget, lockStreamTarget, readKeyHints, replaceTargetKey, type StoredStreamTarget,
 } from "@/server/relay/secret-columns";
-import { seaznHostedLive } from "@/server/relay/config";
-import { onSale, requireOnSale } from "@/lib/on-sale";
+import { seaznOfferable } from "@/server/relay/seazn-offerable";
+import { requireOnSale } from "@/lib/on-sale";
 import { connectionViews } from "@/server/youtube/connections";
 import { holderRows, listHolder, wireHolder, type TargetHolder } from "./stream-target-holders";
 
@@ -60,12 +60,6 @@ export class TargetUnreadableError extends HttpError {
     return new TargetUnreadableError(isStreamPlatform(kind) ? "replace_key" : "remove");
   }
 }
-
-/** A3: may Seazn-hosted be offered or started on this deployment NOW? The deployment's flag (SEAZN_HOSTED_LIVE) AND the on-sale switch
- *  (`seazn_hosted`, config/on-sale.json). The ONE answer for every reader of "is Seazn on offer": the Streaming list, the fixture's
- *  default pick and the pick's and the start's refusal. It gates only NEW picks and starts: a live Seazn session never asks it, so it
- *  keeps running and Stop still works, and a replay stays playable (neither reads this). */
-export const seaznOfferable = (): boolean => seaznHostedLive() && onSale("seazn_hosted");
 
 /** Seazn-hosted video (V541): the ONE place the Seazn row's visibility and order are decided, for the Streaming list and the
  *  fixture's default pick alike. LIVE on: Seazn first, then the rest oldest-first — and the Seazn row only while the org's switch

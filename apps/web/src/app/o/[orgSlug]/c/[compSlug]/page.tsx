@@ -365,8 +365,8 @@ export default async function CompetitionPage({
                 renders nothing at all.
                 It is a discovery chip, not a tool: last on a phone, and never
                 between the organiser and their work. */}
-            <div className="max-md:order-5">
             <CompetitionPassEntry
+              wrapperClassName="max-md:order-5"
               href={routes.competitionUpgrade(orgSlug, compSlug)}
               buyLabel={t(dict, "pass.entry.buy", {
                 // The ladder's FLOOR, derived — the copy says "from" and this
@@ -392,7 +392,6 @@ export default async function CompetitionPage({
               goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
               canBuy={canEdit}
             />
-            </div>
             {/* Match Day B1 (spec §9): on a match day the venue board is the organiser's place to be, so it is THE action — the
                 one filled control at every width, and first on a phone (the schedule board steps back to a plain row below).
                 After the pass entry in source, not before it: that wrapper renders empty for a paid org yet still takes a flex

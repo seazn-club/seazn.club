@@ -20,6 +20,7 @@ import {
   PASS_LOCK_REASON_KEY,
 } from "@/lib/pass-ladder";
 import { PASS_FEATURES } from "@/lib/pass-features";
+import { onSale } from "@/lib/on-sale";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
 import { contactHref } from "@/lib/contact";
@@ -293,7 +294,9 @@ export function UpgradeGate({
   const planCovers = planAlreadyHeld(viewerPlan, gate);
   const liftable = PASS_FEATURES.has(feature);
   // Only an org that can still BENEFIT from a pass is offered one.
-  const passHref = liftable && gate === "none" ? passHrefFromPath(pathname, feature) : null;
+  // …and only while the pass is ON SALE (A3): off sale there is no pass offer, so the gate falls through to the plan card below —
+  // which is a sale of a different sellable, not this one.
+  const passHref = liftable && gate === "none" && onSale("event_pass") ? passHrefFromPath(pathname, feature) : null;
 
   // V471 review item 2 — a key Community already grants outright
   // (`stages.per_division.max`, `standings.carry_over`, and every other key in

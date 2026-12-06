@@ -30,8 +30,9 @@ import { type Subscription } from "@/lib/types";
 import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlements";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
-import { asCurrency, formatMinor, proPrice, creditPackOptions } from "@/lib/currency";
+import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { onSale } from "@/lib/on-sale";
 import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
@@ -244,7 +245,10 @@ export default async function BillingPage({
   // lifts entitlements and must still be offered. `isPaidPlan(orgPlanKey())` is
   // the one definition of "already paid for more than this"; nothing here
   // re-invents it.
-  const passOfferable = isOwner && !isPaidPlan(effectivePlanKey);
+  //
+  // ...and the pass is ON SALE (A3): off sale the candidate query below is skipped. That is a saving, not the gate — <BillingPassOffer>
+  // checks the switch itself and renders nothing, the same empty answer an org with no competitions already gets.
+  const passOfferable = isOwner && !isPaidPlan(effectivePlanKey) && onSale("event_pass");
   // Competitions the pass would actually do something for: active, and not
   // already passed. `not exists` is presence-only — a staff-granted pass has a
   // null `stripe_payment_intent` and is fully active, so filtering on payment
@@ -491,7 +495,7 @@ export default async function BillingPage({
             members={operator.members}
             resetsInDays={creditsView.grantResetsInDays}
             addOrgHref="#billing-group"
-            packs={creditPackOptions(currency)}
+            packs={onSaleCreditPackOptions(currency)}
             currency={currency}
             dict={dict}
             locale={locale}

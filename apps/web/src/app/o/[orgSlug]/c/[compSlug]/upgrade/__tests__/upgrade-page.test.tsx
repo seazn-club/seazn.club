@@ -110,6 +110,15 @@ const h = vi.hoisted(() => ({
   ],
 }));
 
+// A3: the on-sale registry (config/on-sale.json) is the JSON module itself, replaced by a mutable object, so the REAL `onSale` reads a
+// flipped switch. Every pre-existing case runs with the shipped values (all on); only the off-sale block at the foot flips one.
+const reg = vi.hoisted(() => ({ registry: {} as Record<string, boolean> }));
+vi.mock("@/config/on-sale.json", async (importOriginal) => {
+  const actual = await importOriginal<{ default: Record<string, boolean> }>();
+  Object.assign(reg.registry, actual.default);
+  return { default: reg.registry };
+});
+
 vi.mock("@/server/page-auth", () => ({
   requireCompetitionPage: async () => ({
     org: { id: "org-1", name: "Riverside CC", slug: "riverside", role: h.role },
@@ -244,6 +253,7 @@ async function render(search: Record<string, string> = {}): Promise<string> {
 }
 
 beforeEach(() => {
+  reg.registry.event_pass = true;
   h.role = "owner";
   h.planKey = "community";
   h.passRow = null;
@@ -1082,5 +1092,93 @@ describe("the Go Pro trial promise (v17 gap #354)", () => {
     expect(html).not.toContain(t(uiEn, "upgrade.proCard.cta"));
     expect(html).toContain(`${t(uiEn, "upgrade.proCard.ctaNoTrial")} →`);
     expect(html).not.toContain("free trial");
+  });
+});
+
+// A3: the Event Pass is off sale (config/on-sale.json). A competition that holds NO pass gets the off-sale panel INSTEAD of the
+// ticket: no price, no picker, no buy control, no pass column — the checkout answers this sale with 409 not_on_sale — while the plan
+// card stays (a plan is a different sale). A held pass keeps every state it had: switching a sellable off never takes away what was bought.
+describe("the Event Pass is off sale (A3)", () => {
+  const offSale = () => {
+    reg.registry.event_pass = false;
+  };
+  const passColumns = (html: string) =>
+    [...html.matchAll(/data-compare-col="([^"]+)"/g)].map((m) => m[1]!).filter((c) => (PASS_KEYS as readonly string[]).includes(c));
+  const TITLE = t(uiEn, "upgrade.offSale.title");
+  const BODY = t(uiEn, "upgrade.offSale.body");
+
+  it("no pass held: the panel, not the ticket (and, on sale, the ticket and its price and column ARE there)", async () => {
+    const on = await render();
+    expect(on, "PREMISE: on sale the ticket prices the pass").toContain("data-pass-ticket");
+    expect(on).toContain(M_PRICE);
+    expect(on).not.toContain("data-pass-off-sale-panel");
+    expect(passColumns(on).length, "PREMISE: on sale a pass column is compared").toBeGreaterThan(0);
+    offSale();
+    const html = await render();
+    expect(html).toContain("data-pass-off-sale-panel");
+    expect(html).toContain(TITLE);
+    expect(html).toContain(BODY);
+    for (const gone of ["data-pass-ticket", "data-pass-buy", "pass-rung", "data-pass-closed-panel", "data-plan-covered"]) {
+      expect(html, gone).not.toContain(gone);
+    }
+    expect(html).not.toContain(M_PRICE);
+    expect(passColumns(html), "no pass column in the comparison").toEqual([]);
+    expect(html).toContain('data-compare-col="community"');
+    expect(html).toContain('data-compare-col="pro"');
+    expect(html, "the plan card is a different sale and stays").toContain(t(uiEn, "upgrade.proCard.title"));
+  });
+
+  it("it is the panel for a non-owner too, and it beats the 'closed' lock (whose advice — update the end date — would be false)", async () => {
+    offSale();
+    h.role = "admin";
+    expect(await render(), "non-owner").toContain("data-pass-off-sale-panel");
+    h.role = "owner";
+    for (const comp of [
+      { status: "completed", ends_on: null },
+      { status: "live", ends_on: "2020-01-01" },
+    ]) {
+      h.comp = comp;
+      const html = await render();
+      expect(html, JSON.stringify(comp)).toContain("data-pass-off-sale-panel");
+      expect(html, JSON.stringify(comp)).not.toContain("data-pass-closed-panel");
+    }
+  });
+
+  it("a HELD pass keeps its own story: owned, with its receipt and no off-sale panel", async () => {
+    heldPass();
+    const on = await render();
+    expect(on, "PREMISE: on sale the held pass is the active ticket").toContain("data-pass-ticket");
+    offSale();
+    const html = await render();
+    expect(html).not.toContain("data-pass-off-sale-panel");
+    expect(html).toContain("data-pass-ticket");
+    expect(html).toContain(t(uiEn, "upgrade.owned.receipt"));
+  });
+
+  it("an ENDED pass keeps the ended card, off sale exactly as on sale", async () => {
+    h.passRow = {
+      purchased_at: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+      stripe_payment_intent: "pi_live_1",
+      pass_key: "event_pass",
+      status: "completed",
+      ends_on: null,
+    };
+    h.purchases = [RECEIPT];
+    const on = await render();
+    expect(on, "PREMISE: on sale the ended card").toContain('data-pass-ended="');
+    offSale();
+    const html = await render();
+    expect(html).toContain('data-pass-ended="');
+    expect(html).not.toContain("data-pass-off-sale-panel");
+  });
+
+  it("a paid plan is the plan panel, no pass anywhere, off sale as on", async () => {
+    h.planKey = "pro";
+    const on = await render();
+    expect(on, "PREMISE: on sale a paid plan gets the plan panel").toContain("data-plan-covered");
+    offSale();
+    const html = await render();
+    expect(html).toContain("data-plan-covered");
+    expect(html).not.toContain("data-pass-off-sale-panel");
   });
 });

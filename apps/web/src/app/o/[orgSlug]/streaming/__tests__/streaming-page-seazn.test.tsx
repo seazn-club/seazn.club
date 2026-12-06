@@ -11,11 +11,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prerender } from "react-dom/static";
 
 const m = vi.hoisted(() => ({
+  registry: {} as Record<string, boolean>,
   requirePageAuth: vi.fn(),
   listStreamTargets: vi.fn<() => Promise<unknown[]>>(async () => []),
   seaznOfferOf: vi.fn<(orgId: string) => Promise<{ offered: boolean }>>(async () => ({ offered: true })),
 }));
 
+// A3: the on-sale registry is replaced by a mutable object, so the REAL `onSale` (and the real seaznOfferable) read the flipped value.
+vi.mock("@/config/on-sale.json", async (importOriginal) => {
+  const actual = await importOriginal<{ default: Record<string, boolean> }>();
+  Object.assign(m.registry, actual.default);
+  return { default: m.registry };
+});
 vi.mock("@/lib/entitlements", () => ({ hasFeature: async () => true, orgPlanKey: async () => "pro" }));
 vi.mock("@/server/page-auth", () => ({ requireOrgPage: m.requirePageAuth }));
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
@@ -55,6 +62,7 @@ const viewer = { ...owner, auth: { ...owner.auth, userId: "u-2", role: "viewer" 
 
 beforeEach(() => {
   vi.stubEnv("SEAZN_HOSTED_LIVE", "true");
+  m.registry.seazn_hosted = true;
   m.requirePageAuth.mockReset().mockResolvedValue(owner);
   m.seaznOfferOf.mockReset();
   m.listStreamTargets.mockReset();
@@ -114,5 +122,20 @@ describe("Streaming page + real panel + real card — the switch the page read i
     expect(html).not.toContain('data-testid="stream-own-divider"');
     expect(html, "premise: the page and its list rendered").toContain('data-target-id="t-key"');
     expect(m.seaznOfferOf).not.toHaveBeenCalled();
+  });
+
+  it("A3: the deployment flag ON but the `seazn_hosted` sale switch OFF: no card and no divider, the org's switch is never read; on again the card is back", async () => {
+    m.listStreamTargets.mockResolvedValue([pasted]);
+    m.seaznOfferOf.mockResolvedValue({ offered: true });
+    m.registry.seazn_hosted = false;
+    const off = await render();
+    expect(off, "premise: the page and its list rendered").toContain('data-target-id="t-key"');
+    expect(off).not.toContain('data-testid="seazn-card"');
+    expect(off).not.toContain('data-testid="stream-own-divider"');
+    expect(m.seaznOfferOf, "off sale, the page never asks for the org's switch").not.toHaveBeenCalled();
+    m.registry.seazn_hosted = true;
+    const on = await render();
+    expect(on, "the positive pair: the sale switch was the only difference").toContain('data-testid="seazn-card"');
+    expect(m.seaznOfferOf).toHaveBeenCalledWith(ORG);
   });
 });

@@ -1779,6 +1779,8 @@
   "upgrade.closed.title": "Esta competición está cerrada a los Event Pass",
   "upgrade.closed.reasonTerminal": "Esta competición ha finalizado o está archivada, por lo que ya no se puede comprar un Event Pass para ella.",
   "upgrade.closed.reasonPastEnds": "Esta competición ha superado su fecha de finalización, por lo que ya no se puede comprar un Event Pass para ella. Actualiza la fecha de finalización si sigue en curso.",
+  "upgrade.offSale.title": "Los Event Pass no están a la venta ahora mismo",
+  "upgrade.offSale.body": "Ahora mismo no se puede comprar un Event Pass para esta competición. Lo que ya se compró no cambia, y los planes de abajo se pueden seguir comparando.",
   "pass.entry.ended.nextBody": "El pase y su recibo se quedan en esta competición. Pro mejora todas las competiciones de {org}, no solo esta, y las sigue mejorando la próxima temporada.",
   "pass.menu.buy": "Pase de evento — desde {price}",
   "me.console": "Consola",

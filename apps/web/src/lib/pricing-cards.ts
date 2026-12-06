@@ -6,6 +6,7 @@ import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 // in which either binding is unset. Both modules are pure, with no `server-only`
 // and no module-scope `sql`.
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { onSale } from "@/lib/on-sale";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
@@ -300,27 +301,30 @@ export interface TicketTier {
  *  module must stay pure (no `server-only`) because `lib/billing.ts` and
  *  `lib/pass-ladder.ts` import `PASS_CREDIT_GRANT` from it. */
 export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, locale?: string): TicketTier[] {
+  const passTier: TicketTier = {
+    tier: t(d, "pricing.pass.name"),
+    // The LOWEST rung, marked as a floor — the stub has no room to compare
+    // two, and "from" hands the reader to /pricing for the difference.
+    //
+    // DERIVED, not named. This read the literal "event_pass", which is honest
+    // only while M is the cheapest rung — precisely the assumption
+    // `lowestPassRung` exists to delete. A discount on L, or a rung added
+    // underneath, now moves this number with it.
+    prefix: t(d, "pricing.pass.from"),
+    price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+    period: t(d, "home.stub.once"),
+    bullets: cardBullets(d, PASS_CARD_BULLETS, matrix, locale).slice(0, 4),
+    glow: true,
+  };
   return [
     {
       tier: t(d, "pricing.community.name"),
       price: t(d, "pricing.community.price"),
       bullets: cardBullets(d, FREE_CARD_BULLETS, matrix, locale).slice(0, 4),
     },
-    {
-      tier: t(d, "pricing.pass.name"),
-      // The LOWEST rung, marked as a floor — the stub has no room to compare
-      // two, and "from" hands the reader to /pricing for the difference.
-      //
-      // DERIVED, not named. This read the literal "event_pass", which is honest
-      // only while M is the cheapest rung — precisely the assumption
-      // `lowestPassRung` exists to delete. A discount on L, or a rung added
-      // underneath, now moves this number with it.
-      prefix: t(d, "pricing.pass.from"),
-      price: formatMinor(lowestPassRung(currency).amountMinor, currency),
-      period: t(d, "home.stub.once"),
-      bullets: cardBullets(d, PASS_CARD_BULLETS, matrix, locale).slice(0, 4),
-      glow: true,
-    },
+    // The Event Pass stub is an offer, so it leaves with the sale (A3, config/on-sale.json): off sale the finale shows the two
+    // tiers that can still be bought, not a stub whose button leads to a refusal.
+    ...(onSale("event_pass") ? [passTier] : []),
     {
       tier: t(d, "pricing.table.pro"),
       price: formatMinor(proPrice("monthly", currency), currency),

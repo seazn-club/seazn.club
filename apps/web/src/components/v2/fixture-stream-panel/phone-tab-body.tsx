@@ -57,6 +57,7 @@ import type { StreamPhone, StreamSessionCurrent } from "@/server/api-v1/schemas"
 import type { StreamCreditSplit, CodeCard, TargetsState, CreateError, PhoneScore, CheckoutError } from "./types";
 import { switchedOff, statePill, stopError, seatPausedNote } from "./shared";
 import { creditsCard, shownSplit, balancePart, buyMorePart } from "./credits";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 
 const LINK = "font-medium text-purple-700 underline decoration-purple-300 underline-offset-2 hover:decoration-purple-700";
 
@@ -271,7 +272,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const creditParts: ReactNode[] = [];
   if (usesShown) creditParts.push(<span key="uses">{msg("stream.credits.uses")}</span>);
   if (p.balance >= 1) creditParts.push(balancePart(msg, p.balance, split));
-  if (p.balance >= 1 && !p.planGate) creditParts.push(buyMorePart(msg, { expanded: p.showBuy, disabled: frozen || p.seatPaused === true, paused: p.seatPaused, onClick: p.onShowBuy }));
+  if (p.balance >= 1 && !p.planGate && streamPacksOnSale().length > 0) creditParts.push(buyMorePart(msg, { expanded: p.showBuy, disabled: frozen || p.seatPaused === true, paused: p.seatPaused, onClick: p.onShowBuy }));
   const creditsLine =
     !creditsOnly && creditParts.length > 0 ? (
       <p data-testid="stream-credits-line" className="mt-2 text-center text-xs text-slate-600">

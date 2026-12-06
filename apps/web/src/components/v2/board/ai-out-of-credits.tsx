@@ -10,7 +10,7 @@
 import { useDict, useLocale, useMsg } from "@/components/i18n/dict-provider";
 import ConsoleLink from "@/components/ui/console-link";
 import { BuyCredits } from "@/components/buy-credits";
-import { creditPackOptions, type Currency } from "@/lib/currency";
+import { onSaleCreditPackOptions, type Currency } from "@/lib/currency";
 
 export function AiOutOfCredits({ currency }: { currency: Currency }) {
   const msg = useMsg();
@@ -20,7 +20,7 @@ export function AiOutOfCredits({ currency }: { currency: Currency }) {
   // the group's locked currency. The BuyCredits modal is embedded verbatim, so
   // "Buy credits" opens the SAME A4 sheet + embedded Checkout used on the Credits
   // tab — nothing here re-implements it.
-  const packs = creditPackOptions(currency);
+  const packs = onSaleCreditPackOptions(currency);
 
   return (
     <div

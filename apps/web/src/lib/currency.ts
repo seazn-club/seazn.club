@@ -3,6 +3,7 @@
 // the same stripe-plans.json price points — SET amounts, never FX conversions.
 import stripePlans from "@/config/stripe-plans.json";
 import type { PlanKey, PurchasablePlanKey } from "@/lib/types";
+import { isSellableId, onSale } from "@/lib/on-sale";
 
 /**
  * Every currency the platform quotes, charges and settles in.
@@ -317,6 +318,23 @@ export function creditPackOptions(currency: Currency): CreditPackOption[] {
     ? [...withBonus].reverse().find((o) => o.bonusPct === maxBonus)?.key
     : undefined;
   return withBonus.map((o) => ({ ...o, bestValue: o.key === bestKey }));
+}
+
+/**
+ * The packs of the ladder that are ON SALE (A3, `config/on-sale.json`): the list every OFFER reads — the Buy Credits sheet, the
+ * out-of-credits recovery, the operator console — so a pack switched off disappears from the sheet while its checkout door
+ * refuses it. Filtered AFTER `creditPackOptions` computed the ladder, on purpose: a pack's `bonusPct` is measured against the
+ * smallest pack's rate, and hiding that pack must not move the advertised bonus of the ones that remain. Empty when every pack
+ * is off sale; <BuyCredits> renders nothing for an empty list.
+ */
+export function onSaleCreditPackOptions(currency: Currency): CreditPackOption[] {
+  return creditPackOptions(currency).filter((o) => isSellableId(o.key) && onSale(o.key));
+}
+
+/** `lowestCreditPackAmount` over the packs on sale, or null when none is — the "AI credits from …" line is dropped, never "from $0". */
+export function lowestOnSaleCreditPackAmount(currency: Currency): number | null {
+  const options = onSaleCreditPackOptions(currency);
+  return options.length === 0 ? null : Math.min(...options.map((o) => o.amountMinor));
 }
 
 /**

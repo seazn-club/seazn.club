@@ -23,7 +23,8 @@ import { courtCodeView } from "@/server/relay/domain/court-stream";
 import { type CodeCall, codeServes, codeStatus, type CodeView, normaliseCode, type RecordTail, recordTailAnchor } from "@/server/relay/domain/stream-code";
 import type { CourtLinkRef, ResolvedCourtCode } from "./court-stream-codes";
 import { liveCourtLinkFor } from "./court-streams";
-import { seaznClosed, seaznOfferable, seaznOrder, seaznWhere } from "./stream-targets";
+import { seaznClosed, seaznOrder, seaznWhere } from "./stream-targets";
+import { seaznOfferable } from "@/server/relay/seazn-offerable";
 import { insertStreamCode, openStreamCodeTok, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { fireNudge, nudgeCodesOver } from "./stream-sessions/nudge";
 

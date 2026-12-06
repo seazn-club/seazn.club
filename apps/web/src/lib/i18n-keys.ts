@@ -12696,6 +12696,8 @@ export type DictionaryKey =
   | "upgrade.limit.profiles"
   | "upgrade.limit.realtime"
   | "upgrade.limit.sponsors"
+  | "upgrade.offSale.body"
+  | "upgrade.offSale.title"
   | "upgrade.oneTime"
   | "upgrade.owned.bought"
   | "upgrade.owned.granted"
