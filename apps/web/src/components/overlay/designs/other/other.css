@@ -802,6 +802,17 @@
 .ot-sc-title b {
   color: #9ae600;
 }
+/* A credited sentence that is wider than the box even at the Fit floor (es "NOR se retiró del torneo - victoria por incomparecencia": 1365 px at the floor in 1200) is drawn AT the floor on as many lines
+   as it needs, never ellipsised: a Result must name its winner. `--cx-fit` here IS the Fit floor (75 %: `other-css.test.ts` holds it to `FIT_FLOOR`) and the line-height follows it, so the lines sit
+   as tight as the one-line headline. The card has no sentence or facts under a credited headline, so it has the room (`scenes-geometry.test.ts`). */
+.ot-sc-title--wrap {
+  --cx-fit: 0.75;
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: calc(84px * var(--cx-fit, 1));
+}
 .ot-sc-sentence,
 .ot-sc-sentence-probe {
   line-height: 48px;

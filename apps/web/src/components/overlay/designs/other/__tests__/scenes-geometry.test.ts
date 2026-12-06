@@ -18,7 +18,7 @@ import { cardRegionBeside, cardRegionFor } from "../../../canvas-geometry";
 import { barlowBold } from "../../clock-goal/__tests__/_font-measure";
 import { designFor } from "../../index";
 import type { OverlayFrame } from "../../types";
-import { LOCALES } from "./_other-frames";
+import { AWAY, LOCALES } from "./_other-frames";
 import {
   ABANDONED, ENDED, FINAL, DECIDED, RECONNECTING, RESULT, SCHEDULED, SPORTS, STARTING, frameOfRig, withScene, type Sport,
 } from "./_scene-frames";
@@ -26,6 +26,7 @@ import {
   carromThreeGames, carromWon, chessDrawn, chessTiebreakWon, chessWithdrawn, chessWon, genericScoreDrawn, genericWinLossDrawn, genericWon,
 } from "./_scene-rigs";
 import { OTHER_RULES } from "./_other-css";
+import { forfeitTag, NO_LEDGER } from "@/lib/forfeit-tag";
 import type { LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -206,6 +207,36 @@ describe("every match card fits the region the core hands it, child by child (R5
       }
     }
     expect(checked).toBe(Object.values(RICHEST).reduce((n, l) => n + l.length, 0) * LOCALES.length);
+  });
+
+  it("a credited Result whose sentence wraps at the floor (the headline up to three lines) still fits the full region: every sport x locale x credited reason (counted)", () => {
+    // `Ladder` wraps a credited sentence that is wider than the box even at the floor (`ladder-pick.ts`): the card then holds a few more title lines and NOTHING else (no sentence, no facts). The model
+    // counts the headbox as three lines of the wrapped headline's own line-height (read off the sheet at its unscaled 84 px: pessimistic against the floor's 63) where the one-line model counts one.
+    let checked = 0;
+    const lines = 3;
+    const wrapLine = lineHeight(".ot-sc-title--wrap");
+    expect(wrapLine, "the wrapped headline's line is read off the sheet").toBeGreaterThan(0);
+    for (const sport of SPORTS) {
+      const design = designFor(sport);
+      const region = cardRegionFor(design.sceneCardSafeArea)!;
+      for (const reason of ["withdrew", "disqualified"] as const) {
+        for (const locale of LOCALES) {
+          const rig = SCHEDULED[sport]();
+          rig.add("core.forfeit", { by: AWAY, reason });
+          const frame = withScene(WITH_META(frameOfRig(sport, rig, "forfeited", locale)), RESULT);
+          expect(forfeitTag(frame.live.outcome, NO_LEDGER), `${sport}/${locale}/${reason}: premise - the engine credits the match`).not.toBeNull();
+          const html = draw(frame);
+          const children = plateChildren(html);
+          expect(children.some((c) => c.startsWith("ot-sc-cells")), `${sport}/${locale}/${reason}: premise - a credited card holds no facts to make room for`).toBe(false);
+          expect(html, `${sport}/${locale}/${reason}: premise - one headline, no sentence line`).not.toContain("ot-sc-sentence-box");
+          const { total } = plateHeight(html, "result");
+          const wrapped = total - lineHeight(".ot-sc-title") + lines * wrapLine;
+          expect(wrapped, `${sport}/${locale}/${reason}: a ${lines}-line headline makes the plate ${wrapped.toFixed(1)} px in ${region.height}`).toBeLessThanOrEqual(region.height - ROUNDING_SLACK_PX);
+          checked++;
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: every sport x credited reason x locale was summed").toBe(SPORTS.length * 2 * LOCALES.length);
   });
 
   it("the model refuses a child nobody sized (anti-vacuity of the guard itself), and the digit size is the R23 rung of cricket's 108 px", () => {

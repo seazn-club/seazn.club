@@ -162,6 +162,19 @@ describe("the 30 px text floor (D9), one named exception (the lockup's label, 20
     expect(below, `rules below ${TEXT_FLOOR_PX}px`).toEqual([]);
   });
 
+  it("a wrapped credited headline is drawn AT the Fit floor and wraps: the rule's --cx-fit is FIT_FLOOR, the title's own size and the line follow it, the 30 px text floor holds (counted)", () => {
+    const wrap = ".ot-sc-title--wrap";
+    expect(Number(valueOf(wrap, "--cx-fit")), "the rule's scale IS the Fit floor").toBe(FIT_FLOOR);
+    expect(valueOf(wrap, "white-space"), "it wraps").toBe("normal");
+    expect(valueOf(wrap, "overflow-wrap"), "a word nothing breaks cannot push the line out of its box").toBe("anywhere");
+    expect(valueOf(wrap, "font-size"), "the size is the title's own calc(72px * --cx-fit), never restated here").toBeUndefined();
+    expect(pxOf(".ot-sc-title", "font-size") * FIT_FLOOR, "the wrapped size is the floor's").toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
+    const line = /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(valueOf(wrap, "line-height") ?? "");
+    expect(line, "the line-height scales with --cx-fit").not.toBeNull();
+    expect(Number(line![1]), "from the one-line headline's own line-height").toBe(pxOf(".ot-sc-title", "line-height"));
+    expect(OTHER_CSS_TEXT.split(wrap).length - 1, "anti-vacuity: the sheet declares the wrapped rule").toBeGreaterThanOrEqual(1);
+  });
+
   it("EVERY text the box draws is exactly 30 px - the names, the digits, the header strip, the match tag (no Fit, no exemption; counted)", () => {
     let checked = 0;
     for (const selector of [".ot-nm", ".ot-c", ".ot-head", ".ot-mt", ".ot-toss-kicker", ".ot-head-chip"]) {

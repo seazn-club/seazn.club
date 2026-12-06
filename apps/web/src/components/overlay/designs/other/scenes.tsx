@@ -20,6 +20,7 @@ import { bugLabelsOf, sideName } from "../shared/names";
 import { startLabelOf } from "../shared/scene-view";
 import type { OverlayFrame } from "../types";
 import { Pawn } from "./box-shell";
+import { pickLadderRung } from "./ladder-pick";
 import { figureOf, factOf, noResultOf, pillOf, resultViewOf, scoreText, type Headline, type ResultView } from "./scene-view";
 
 /** The plate, alone in the region the core laid out. A plain function (see `otherSceneCard`): the stage tests read the card's markup where the design returns it. */
@@ -72,14 +73,15 @@ interface Rung {
  * (75 %, so a 72 px base never reads under 54 px, and a 46 px one never under 34.5). First paint is rung 1 (the server render, a browser source with JS still starting); the layout effect
  * corrects it before the browser paints a client render. The predicate is "this ONE line fits the box at the floor": a hidden, unwrapped probe in the headline's own face reads its natural width,
  * which is compared with the box's - both painted widths, so a scaled preview cancels. Re-measured when the box resizes and when the web fonts arrive. The last rung is always taken when none fits
- * (`Fit` then ends it in an ellipsis; nothing is ever drawn smaller than the floor).
+ * (`Fit` then ends it in an ellipsis; nothing is ever drawn smaller than the floor). A headline that `wraps` (the credited sentence: no facts under it) never ends in an ellipsis: when even the last
+ * rung is wider than the box at the floor it is drawn AT the floor on as many lines as it needs (`pickLadderRung`; the sheet's `--wrap` rule), and the rung stays 1 or 2.
  */
-function Ladder({ rungs, ids, className }: { rungs: readonly Rung[]; ids: { box: string; text: string; probe: string }; className: string }): ReactNode {
+function Ladder({ rungs, ids, className, wraps = false }: { rungs: readonly Rung[]; ids: { box: string; text: string; probe: string }; className: string; wraps?: boolean }): ReactNode {
   const boxRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
   // The ladder's identity, not the array's: the frame is rebuilt every read. NUL cannot occur in a sentence.
   const key = rungs.map((r) => r.text).join("\u0000");
-  const [state, setState] = useState<{ key: string; rung: number; settled: boolean }>(() => ({ key, rung: 0, settled: false }));
+  const [state, setState] = useState<{ key: string; rung: number; wrap: boolean; settled: boolean }>(() => ({ key, rung: 0, wrap: false, settled: false }));
   useLayoutEffect(() => {
     const box = boxRef.current;
     const probe = probeRef.current;
@@ -87,15 +89,19 @@ function Ladder({ rungs, ids, className }: { rungs: readonly Rung[]; ids: { box:
     const measure = () => {
       const room = box.getBoundingClientRect().width;
       if (!(room > 0)) return; // not laid out: every rung would read as too wide
-      let pick = rungs.length - 1;
-      for (let i = 0; i < rungs.length - 1; i++) {
-        probe.textContent = rungs[i]!.text;
-        if (probe.getBoundingClientRect().width * FIT_FLOOR <= room) {
-          pick = i;
-          break;
-        }
-      }
-      setState({ key, rung: pick, settled: true });
+      const { rung, wrap } = pickLadderRung(
+        rungs.length,
+        room,
+        FIT_FLOOR,
+        (i) => {
+          probe.textContent = rungs[i]!.text;
+          return probe.getBoundingClientRect().width;
+        },
+        wraps,
+      );
+      // The probe is left holding the last rung the walk measured BEFORE the last one (the gallery reads it: "rung 2 is taken only when rung 1 does not fit"), whatever the wrap decision measured.
+      probe.textContent = rungs[Math.min(rung, Math.max(rungs.length - 2, 0))]!.text;
+      setState({ key, rung, wrap, settled: true });
     };
     measure();
     void document.fonts?.ready.then(measure);
@@ -108,6 +114,7 @@ function Ladder({ rungs, ids, className }: { rungs: readonly Rung[]; ids: { box:
   }, [key]);
   // A stale ladder (the sentence changed under it) is shown as its own first rung until the effect re-measures.
   const shown = state.key === key ? state.rung : 0;
+  const wrapped = state.key === key && state.wrap;
   return (
     // `data-result-ladder-settled` is the browser's own word that the ladder was MEASURED (a server render never carries it): the gallery waits on it.
     <div
@@ -117,9 +124,16 @@ function Ladder({ rungs, ids, className }: { rungs: readonly Rung[]; ids: { box:
       data-result-ladder-settled={state.key === key && state.settled ? "true" : undefined}
       className="ot-sc-headbox"
     >
-      <Fit exact className={className} testId={ids.text}>
-        {rungs[shown]!.node}
-      </Fit>
+      {wrapped ? (
+        // At the floor, on as many lines as it needs: a plain block, no Fit (a wrapping line always "fits" its width, so Fit would leave it at the full size). The sheet's `--wrap` rule IS the floor (`--cx-fit`).
+        <div data-testid={ids.text} className={`${className} ${className}--wrap`}>
+          {rungs[shown]!.node}
+        </div>
+      ) : (
+        <Fit exact className={className} testId={ids.text}>
+          {rungs[shown]!.node}
+        </Fit>
+      )}
       <span ref={probeRef} aria-hidden="true" data-testid={ids.probe} className={`${className}-probe`} />
     </div>
   );
@@ -283,6 +297,7 @@ function resultCard(frame: OverlayFrame): ReactNode {
           className="ot-sc-title"
           ids={{ box: "ot-sc-headline", text: "ot-sc-title", probe: "ot-sc-probe" }}
           rungs={view.headline.kind === "score" ? scoreRungs(view.headline) : view.headline.rungs.map((text) => ({ text, node: text }))}
+          wraps={view.headline.kind === "text"}
         />
         {view.sentence === null ? null : (
           <Ladder
