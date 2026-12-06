@@ -508,17 +508,12 @@ const JOINED_TRANSPORTS = ["realtime", "bridge"] as const;
 type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
 
 /**
- * The decided-match card each sport's design draws, and how a test knows it is UP. The other design's (carrom, boardgame and generic: group 3 H11) is its own Result
- * card (`ot-sc`, `data-scene-card="result"`, `designs/other/scenes.tsx`); the clock-and-goal and set designs (badminton since groups 1-2 G5b) draw the signed Result
+ * The decided-match card each sport's design draws, and how a test knows it is UP. The clock-and-goal and set designs (badminton since groups 1-2 G5b) draw the signed Result
  * card since G6 (`gs-scene`, `data-scene-card="result"`, `designs/shared/scene-card.tsx`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
  * `data-scene-card="result"`, `designs/cricket/result-card.tsx`) — a decided cricket match draws no slate at all, so a
  * test that waits on the slate waits for a card this design never raises. DOWN is the same for both: no such element.
  */
 const END_CARD = {
-  other: {
-    locate: (page: Page) => page.getByTestId("ot-sc"),
-    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
-  },
   group: {
     locate: (page: Page) => page.getByTestId("gs-scene"),
     expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
