@@ -997,6 +997,237 @@
   }
 }
 
+/* ---- the carrom BREAK CARD (K13 board end, K14 game end; mock `g3o29e05` `.bcard` at px x 1.5, the set design's card with the house words) ----------------------------
+   Left 48, 1050 wide, one `ITEM_GAP` over the stack's top edge (a break item's clearance: 1080 - 901 + 24 = 203; the card is pinned by its BOTTOM edge and grows upward, `geometry.ts`
+   `BREAK_CARD_BOX`). It is never on air with a slab or the break's sponsor (R11, the queue plays one item at a time), so it shares their rows of the picture. Every text is 30 px or more, the shrunk size of a fitted text
+   included (R23: `calc(N px * var(--cx-fit, 1))`, N x 0.75 is still 30 or more). */
+.ot-bc {
+  position: absolute;
+  left: 48px;
+  bottom: 203px;
+  width: 1050px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.ot-bc-head {
+  padding: 18px 42px 21px;
+  background: linear-gradient(#2c1a68, #241650);
+}
+.ot-bc-caption {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 9px;
+  font-size: 33px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+.ot-bc-teams {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  margin: 0;
+  font-size: 54px;
+  line-height: 60px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.ot-bc-teams b {
+  flex: none;
+  font-weight: 800;
+  color: #9ae600;
+}
+.ot-bc-teams i {
+  flex: none;
+  font-style: normal;
+  color: #b7aede;
+}
+.ot-bc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(54px * var(--cx-fit, 1));
+}
+/* A long pair of names: one side per line, its figure at the line's end (the mock's `.bcard h3` clamps at two lines). */
+.ot-bc-teams--two {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  font-size: 48px;
+  line-height: 54px;
+}
+.ot-bc-teams--two .ot-bc-name {
+  font-size: calc(48px * var(--cx-fit, 1));
+}
+.ot-bc-row {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  min-width: 0;
+}
+.ot-bc-row .ot-bc-name {
+  flex: 1 1 0;
+}
+.ot-bc-row b {
+  min-width: 63px;
+  text-align: right;
+}
+.ot-bc-cells {
+  display: grid;
+  border-top: 1.5px solid #3a2a6e;
+}
+.ot-bc-cell {
+  min-width: 0;
+  padding: 12px 18px 15px;
+  border-left: 1.5px solid #3a2a6e;
+}
+.ot-bc-cell:first-child {
+  border-left: 0;
+  padding-left: 42px;
+}
+.ot-bc-cell-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.ot-bc-cell-value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(54px * var(--cx-fit, 1));
+  line-height: 60px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+/* The game in play and the one about to be played: lime (the mock's `.cell b.lv`). */
+.ot-bc-cell[data-cell="toPlay"] .ot-bc-cell-value,
+.ot-bc-cell[data-cell="live"] .ot-bc-cell-value {
+  color: #9ae600;
+}
+.ot-bc--in {
+  animation: ot-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.ot-bc--hold {
+  transform: none;
+}
+.ot-bc--out {
+  animation: ot-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes ot-bc-in {
+  from {
+    transform: translateX(-1200px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes ot-bc-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-1200px);
+  }
+}
+
+/* ---- the title banner (mock `.ttl`): the title sponsor at carrom's MAJOR break (the game end) - content-sized up to 1440, the caption names the tier and the break -----------
+   `shared/title-banner.tsx` draws the one tree (the set sheet's `st-tb`, the clock-and-goal sheet's `cg-tb`). Left 48, pinned by its BOTTOM edge one clearance over the stack's top edge like
+   every break item (1080 - 901 + 24 = 203, `geometry.ts` `TITLE_BANNER_BOX`), growing upward. It is on air alone (R11: the break card, then this). Every text is 30 px or more, the shrunk
+   size of the fitted name included (96 x 0.75 = 72). */
+.ot-tb {
+  position: absolute;
+  left: 48px;
+  bottom: 203px;
+  width: max-content;
+  max-width: 1440px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.96);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.ot-tb-card {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  padding: 24px 42px;
+}
+.ot-tb-logo,
+.ot-tb-mono {
+  flex: none;
+  width: 156px;
+  height: 156px;
+  border-radius: 15px;
+  object-fit: contain;
+}
+.ot-tb-mono {
+  display: grid;
+  place-items: center;
+  font-size: 108px;
+  line-height: 156px;
+  font-weight: 800;
+  background: #9ae600;
+  color: #150b36;
+}
+.ot-tb-text {
+  min-width: 0;
+}
+.ot-tb-caption {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 4.5px;
+  font-weight: 700;
+  color: #9ae600;
+  text-transform: uppercase;
+}
+.ot-tb-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(96px * var(--cx-fit, 1));
+  line-height: 102px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+}
+.ot-tb-link {
+  display: block;
+  margin-top: 6px;
+  font-size: 39px;
+  line-height: 45px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.ot-tb--in {
+  animation: ot-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.ot-tb--hold {
+  transform: none;
+}
+.ot-tb--out {
+  animation: ot-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+
 /* ---- reduced motion: the LAST rule, two classes so it outranks every one-class animated selector above ---------------------------- */
 /* The countdown on a match screen keeps counting (its digits are a number the viewer reads, not a flourish): three classes stay out. */
 .ot.ot-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly) {

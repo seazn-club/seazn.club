@@ -44,6 +44,20 @@ const TOSS_PAD_R = 48;
 const TOSS_GAP = 30;
 export const TOSS_TEXT_W = TOSS_BOX.width - TOSS_EDGE - TOSS_PAD_L - TOSS_COIN_PX - TOSS_GAP - TOSS_PAD_R;
 
+/** The break card (carrom's board end and game end, `carrom/break-card.tsx`): left 48, 1050 wide, pinned by its BOTTOM edge one clearance over the stack's top edge (a break
+ *  item's clearance, as a sponsor card's) and growing upward, so its box is the TALLEST card the sheet can paint: a two-line title and two rows of cells (`other-css.test.ts`
+ *  sums the sheet's own paddings and line heights and holds this to it). The sheet pins the bottom edge as `bottom`, measured from the canvas floor. */
+export const BREAK_CARD_H = 450;
+export const BREAK_CARD_BOX: CanvasBox = { x: SLOT_LEFT, y: STACK_TOP - ITEM_GAP - BREAK_CARD_H, width: 1050, height: BREAK_CARD_H };
+export const BREAK_CARD_BOTTOM = CANVAS_H - (STACK_TOP - ITEM_GAP);
+
+/** The title banner (the title sponsor at carrom's MAJOR break, `shared/title-banner.tsx`): left 48, content-sized up to 1440, pinned by its BOTTOM edge one clearance over the stack's
+ *  top edge as every break item is. Its height is the sheet's own (a 6 px rule, 24 px of padding either side and the text column: caption, name, link - taller than the 156 px plate);
+ *  `other-css.test.ts` sums it from the stylesheet. */
+export const TITLE_BANNER_W = 1440;
+export const TITLE_BANNER_H = 252;
+export const TITLE_BANNER_BOX: CanvasBox = { x: SLOT_LEFT, y: STACK_TOP - ITEM_GAP - TITLE_BANNER_H, width: TITLE_BANNER_W, height: TITLE_BANNER_H };
+
 const SLOT_SIZE: Readonly<Record<keyof SportDesign["sponsorSlots"], { width: number; height: number }>> = {
   // The shared card's own fit (`sponsor-card.test.tsx`; G4b's measured slots): a 43-character name needs the 1000 and the 142.
   banner: { width: 1200, height: 142 },
@@ -60,10 +74,12 @@ export const SPONSOR_SLOTS: SportDesign["sponsorSlots"] = {
 /** The match tag's box (top-left, the picture's free corner; it stands down while a scene's card is up): left 48, top 36, one 30 px line in a strip a row high. */
 export const MATCH_TAG_BOX: CanvasBox = { x: 48, y: 36, width: 900, height: BOX_ROW_H };
 
-/** G10 I-1/I-2: where this design airs an item besides the panel, the lockup and the sponsor slots - the slab slot, the toss card (where the sport draws one) and
- *  the match tag. `stale-marker-bands.test.ts` holds each to the stylesheet. */
-export function airBandsOf(drawsToss: boolean): readonly CanvasBox[] {
+/** G10 I-1/I-2: where this design airs an item besides the panel, the lockup and the sponsor slots - the slab slot, the toss card, the break card and the title banner (where the sport draws
+ *  them) and the match tag. `stale-marker-bands.test.ts` holds each to the stylesheet. */
+export function airBandsOf(drawsToss: boolean, drawsBreakCard: boolean, drawsTitleBanner: boolean): readonly CanvasBox[] {
   const bands: CanvasBox[] = [SLAB_SLOT, MATCH_TAG_BOX];
   if (drawsToss) bands.push(TOSS_BOX);
+  if (drawsBreakCard) bands.push(BREAK_CARD_BOX);
+  if (drawsTitleBanner) bands.push(TITLE_BANNER_BOX);
   return bands;
 }

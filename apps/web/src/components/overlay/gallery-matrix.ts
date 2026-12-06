@@ -15,9 +15,10 @@ import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { OVERLAY_SPORT_KEYS } from "./overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef, type SceneId } from "./overlay-scenes";
 import type { OnAirItem, SportDesign } from "./designs/types";
-// DATA-ONLY modules (no React): the engine break kinds each group 1/2 design airs a card for — the one declaration the designs read
-// (`CLOCK_GOAL_BREAK_CARDS[sport]`, `SET_BREAK_CARDS[sport]`), so the gallery's break axis cannot drift from the design's own.
+// DATA-ONLY modules (no React): the engine break kinds each design airs a card for — the one declaration the designs read
+// (`CLOCK_GOAL_BREAK_CARDS[sport]`, `SET_BREAK_CARDS[sport]`, `OTHER_BREAK_CARDS[sport]`), so the gallery's break axis cannot drift from the design's own.
 import { CLOCK_GOAL_BREAK_CARDS } from "./designs/clock-goal/break-cards";
+import { OTHER_BREAK_CARDS } from "./designs/other/break-cards";
 import { SET_BREAK_CARDS } from "./designs/set/break-cards";
 
 /** What a cell needs of a sport's design: its id and the kinds it draws. The id is any string here, so the
@@ -54,14 +55,14 @@ export interface CardSample {
   breakKind?: string;
 }
 
-/** The engine break kinds each group 1/2 sport's design cards, by sport — the two designs' own declarations, merged (no sport is in both). */
-export const BREAK_KINDS_BY_SPORT: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREAK_CARDS, ...SET_BREAK_CARDS };
+/** The engine break kinds each sport's design cards, by sport — the three designs' own declarations, merged (no sport is in two; group 3's H9 adds carrom's board end and game end). */
+export const BREAK_KINDS_BY_SPORT: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREAK_CARDS, ...SET_BREAK_CARDS, ...OTHER_BREAK_CARDS };
 
 /** The id of the break card (or interval state) a sport's design draws for one engine break kind. */
 export const breakCardSampleId = (sportKey: string, kind: string): string => `${sportKey}-break-card-${kind}`;
 export const intervalSampleId = (sportKey: string, kind: string): string => `${sportKey}-interval-${kind}`;
 
-/** Groups 1-2 G4b/G5b/G7: one break card per carded kind per sport — the designs' own `breakCards` tables, not a typed list. */
+/** Groups 1-3 G4b/G5b/G7/H9: one break card per carded kind per sport — the designs' own `breakCards` tables, not a typed list. */
 export const GALLERY_BREAK_CARD_SAMPLES: readonly CardSample[] = Object.entries(BREAK_KINDS_BY_SPORT).flatMap(([sportKey, kinds]) =>
   kinds.map((breakKind): CardSample => ({ id: breakCardSampleId(sportKey, breakKind), sportKey, kind: "break-card", state: "break", breakKind })),
 );
@@ -362,12 +363,12 @@ export interface StateSample {
   breakKind?: string;
 }
 
-/** The sports of the groups 1-2 designs — the two designs' own tables' keys. */
-export const GROUP12_SPORTS: readonly string[] = Object.keys(BREAK_KINDS_BY_SPORT);
+/** The sports of the groups 1-2 designs — the two designs' own tables' keys (group 3's carrom cards breaks too, but it is a group 3 sport: `GROUP3_SPORTS`). */
+export const GROUP12_SPORTS: readonly string[] = [...Object.keys(CLOCK_GOAL_BREAK_CARDS), ...Object.keys(SET_BREAK_CARDS)];
 
 /** Group 3 H12: the sports of the "other" design (chess is the engine's `boardgame`). Held to the registry by `gallery-matrix.test.ts` - a sport the design
- *  adds that is not listed here reds there, never goes undrawn. (The design declares no break card yet: its break-kind axis is the design's own `breakCards`,
- *  read per design below, so a kind it declares later adds its cells with no edit here.) */
+ *  adds that is not listed here reds there, never goes undrawn. Carrom's break kinds (H9: `OTHER_BREAK_CARDS`) ride the same break axis as groups 1-2's, so its card,
+ *  interval and sponsor-at-break cells follow from the design's own `breakCards`. */
 export const GROUP3_SPORTS: readonly string[] = ["boardgame", "carrom", "generic"];
 
 const stateOf = (sportKey: string, kind: Exclude<GalleryStateKind, "interval">): StateSample => ({ id: `${sportKey}-${kind}`, sportKey, kind });
@@ -530,7 +531,7 @@ export interface ResultVariant {
 /** The sports result variants are drawn for: cricket (the longest card text), badminton, and (groups 1-2 G7) every sport of the two new designs —
  *  each design lays the Result card out in its own boxes. The group 1/2 sports are the designs' own table keys, so a sport added to a design is
  *  drawn here without an edit. Group 3 H12 adds the "other" design's three sports (`GROUP3_SPORTS`), whose Result card, Stream ended and no-result screens are H11's. */
-export const GALLERY_RESULT_VARIANT_SPORTS: readonly string[] = ["cricket", "badminton", ...Object.keys(BREAK_KINDS_BY_SPORT).filter((k) => k !== "badminton"), ...GROUP3_SPORTS];
+export const GALLERY_RESULT_VARIANT_SPORTS: readonly string[] = ["cricket", "badminton", ...GROUP12_SPORTS.filter((k) => k !== "badminton"), ...GROUP3_SPORTS];
 
 /** R4 S7: the sports carousel cells are drawn for — the card layout is sport-agnostic apart from the palette, which the sponsor slot cells already
  *  sweep across every sport; each DESIGN has its own banner slot, so G7 adds one sport of each new design (football: clock-and-goal, tennis: set). */

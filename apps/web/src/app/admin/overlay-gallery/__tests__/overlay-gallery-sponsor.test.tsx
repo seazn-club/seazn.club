@@ -16,7 +16,7 @@ import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "@/components/overlay/d
 import type { SportDesign } from "@/components/overlay/designs/types";
 import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
 import { builtinModules } from "@seazn/engine/sports";
-import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, GROUP12_SPORTS, type GalleryCell } from "@/components/overlay/gallery-matrix";
+import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, GROUP12_SPORTS, GROUP3_SPORTS, type GalleryCell } from "@/components/overlay/gallery-matrix";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 
@@ -246,7 +246,10 @@ describe("G7 — the sponsor-at-break cells draw each tier's look, the title's c
     }
     console.log(`sponsor-at-break cells over their break's snapshot: ${checked} (frames alike: ${alike}); sports ${[...sports].sort().join(",")}`);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    expect([...sports].sort(), "every groups 1-2 sport has a cell that tells its two frames apart").toEqual([...GROUP12_SPORTS].sort());
+    // Groups 1-2, and the group 3 sports whose design cards a break (carrom, H9): each has a sponsor cell that tells its break from its live frame.
+    const carded3 = GROUP3_SPORTS.filter((s) => designFor(s).breakCards.length > 0);
+    expect(carded3, "premise: carrom is the one group 3 sport that cards a break").toEqual(["carrom"]);
+    expect([...sports].sort(), "every sport that cards a break has a cell that tells its two frames apart").toEqual([...GROUP12_SPORTS, ...carded3].sort());
   });
 
   it("state, side-variant and break-card cells all render through the real page (a cell that lost its snapshot would throw by name)", async () => {

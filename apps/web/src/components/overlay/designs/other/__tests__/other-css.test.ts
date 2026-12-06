@@ -11,7 +11,7 @@ import { GAP_SKEW_MAX, faceOfWeight, inkGaps, lineHeightPx } from "../../shared/
 import { DIVIDER_PX, ROW_PX, RULE_PX, STRIP_PX, TEXT_PX } from "../../shared/compact";
 import { TEXT_FLOOR_PX, exceptionOf, floorViolation } from "../../../__tests__/_text-floor";
 import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_TEXT_PX, CHIP_H, GAME_W, HEAD_MAX, HEAD_TRACKING_PX, KIT_COL, LIVE_W, LOCKUP_H, MARK_W, NAME_MAX, TOSS_COIN_PX, TOSS_TITLE_PX, TOSS_TITLE_TRACKING_PX } from "../box-scale";
-import { BOX_H, EDGE_INSET, ITEM_GAP, LOCKUP_BOX, MATCH_TAG_BOX, SAFE_AREA, SAFE_W, SLAB_GAP, SLAB_H, SLAB_SLOT, SPONSOR_SLOTS, STACK_H, STACK_TOP, TOSS_BOX, TOSS_H, TOSS_TEXT_W } from "../geometry";
+import { BOX_H, BREAK_CARD_BOTTOM, BREAK_CARD_BOX, EDGE_INSET, ITEM_GAP, LOCKUP_BOX, MATCH_TAG_BOX, SAFE_AREA, SAFE_W, SLAB_GAP, SLAB_H, SLAB_SLOT, SPONSOR_SLOTS, STACK_H, STACK_TOP, TITLE_BANNER_BOX, TITLE_BANNER_H, TOSS_BOX, TOSS_H, TOSS_TEXT_W } from "../geometry";
 import { OTHER_CSS_TEXT, OTHER_RULES, pxOf, tokenPx, valueOf } from "./_other-css";
 import { AWAY, HOME, LOCALES, msgOf, setFrame } from "./_other-frames";
 import { TIEBREAK_RUNGS, boardgame } from "@seazn/engine/sports/boardgame";
@@ -82,7 +82,7 @@ describe("the sheet follows the size tokens", () => {
 });
 
 describe("the sheet follows the placements", () => {
-  it("the stack, the slab slot, the toss card, the match tag and the lockup sit where `geometry.ts` pins them (counted)", () => {
+  it("the stack, the slab slot, the toss card, the break card, the match tag and the lockup sit where `geometry.ts` pins them (counted)", () => {
     const rows: [what: string, actual: number, expected: number][] = [
       [".ot-stack top", pxOf(".ot-stack", "top"), STACK_TOP],
       [".ot-stack left", pxOf(".ot-stack", "left"), 0],
@@ -95,6 +95,12 @@ describe("the sheet follows the placements", () => {
       [".ot-toss left", pxOf(".ot-toss", "left"), TOSS_BOX.x],
       [".ot-toss height", pxOf(".ot-toss", "height"), TOSS_H],
       [".ot-toss max-width", pxOf(".ot-toss", "max-width"), TOSS_BOX.width],
+      [".ot-bc left", pxOf(".ot-bc", "left"), BREAK_CARD_BOX.x],
+      [".ot-bc bottom", pxOf(".ot-bc", "bottom"), BREAK_CARD_BOTTOM],
+      [".ot-bc width", pxOf(".ot-bc", "width"), BREAK_CARD_BOX.width],
+      [".ot-tb left", pxOf(".ot-tb", "left"), TITLE_BANNER_BOX.x],
+      [".ot-tb bottom", pxOf(".ot-tb", "bottom"), BREAK_CARD_BOTTOM],
+      [".ot-tb max-width", pxOf(".ot-tb", "max-width"), TITLE_BANNER_BOX.width],
       [".ot-mt left", pxOf(".ot-mt", "left"), MATCH_TAG_BOX.x],
       [".ot-mt top", pxOf(".ot-mt", "top"), MATCH_TAG_BOX.y],
       [".ot-mt height", pxOf(".ot-mt", "height"), MATCH_TAG_BOX.height],
@@ -102,7 +108,7 @@ describe("the sheet follows the placements", () => {
       [".ot-box max-width", pxOf(".ot-box", "max-width"), SAFE_W],
     ];
     for (const [what, actual, expected] of rows) expect(actual, what).toBe(expected);
-    expect(rows.length, "anti-vacuity").toBe(16);
+    expect(rows.length, "anti-vacuity").toBe(22);
   });
 
   it("the boxes agree with each other: the stack ends 36 off the floor, the lockup hangs under the box, a slab and the toss card rise a gap over the stack, a break item a clearance", () => {
@@ -113,6 +119,9 @@ describe("the sheet follows the placements", () => {
     expect(LOCKUP_BOX.y + LOCKUP_BOX.height, "...and ends where the band does").toBe(SAFE_AREA.y + SAFE_AREA.height);
     expect(SLAB_SLOT.y + SLAB_SLOT.height + SLAB_GAP, "a slab's bottom edge is one gap over the stack").toBe(STACK_TOP);
     expect(TOSS_BOX.y + TOSS_BOX.height + SLAB_GAP, "the toss card's too").toBe(STACK_TOP);
+    expect(BREAK_CARD_BOX.y + BREAK_CARD_BOX.height + ITEM_GAP, "a break card is a break item: its bottom edge is one clearance over the stack, as a sponsor card's is").toBe(STACK_TOP);
+    expect(CANVAS_H - BREAK_CARD_BOTTOM, "the sheet pins the card by its bottom edge: that edge on the canvas").toBe(BREAK_CARD_BOX.y + BREAK_CARD_BOX.height);
+    expect(TITLE_BANNER_BOX.y + TITLE_BANNER_BOX.height + ITEM_GAP, "the title banner is a break item too: one clearance over the stack").toBe(STACK_TOP);
     let checked = 0;
     for (const slot of Object.values(SPONSOR_SLOTS)) {
       expect(slot.y + slot.height + ITEM_GAP, "a break item's bottom edge is one clearance over the stack").toBe(STACK_TOP);
@@ -369,5 +378,42 @@ describe("the sheet's discipline: no !important, reduced motion last", () => {
     const used = [...OTHER_CSS_TEXT.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/animation:\s*([\w-]+)\s/g)].map((m) => m[1]!).filter((n) => n !== "none");
     expect(used.length, "anti-vacuity: the sheet animates").toBeGreaterThan(4);
     for (const name of used) expect(keyframes, `animation ${name} has its keyframes`).toContain(name);
+  });
+});
+
+describe("the carrom break card's band holds the tallest card the sheet can paint (H9)", () => {
+  /** The three numbers of a CSS shorthand `a b c` (top, sides, bottom) or `a b` or `a`, as px: the vertical total (top + bottom). */
+  const vertical = (selector: string, prop: string): number => {
+    const parts = (valueOf(selector, prop) ?? "").trim().split(/\s+/).map((p) => Number(/^(-?\d+(?:\.\d+)?)px$/.exec(p)?.[1]));
+    if (parts.length === 0 || parts.some((n) => Number.isNaN(n))) throw new Error(`premise: ${selector} { ${prop} } is px values in other.css`);
+    return parts.length === 1 ? 2 * parts[0]! : parts.length === 2 ? 2 * parts[0]! : parts[0]! + parts[2]!;
+  };
+  const borderTop = (selector: string): number => {
+    const m = /^(\d+(?:\.\d+)?)px solid /.exec(valueOf(selector, "border-top") ?? "");
+    if (m === null) throw new Error(`premise: ${selector} { border-top } is "<n>px solid ..." in other.css`);
+    return Number(m[1]);
+  };
+
+  it("the taller shape (a two-line title and two rows of cells), summed from the sheet's own paddings and line heights, is no taller than the band; the band's width is the card's", () => {
+    const head = vertical(".ot-bc-head", "padding") + pxOf(".ot-bc-caption", "line-height") + pxOf(".ot-bc-caption", "margin-bottom") + 2 * pxOf(".ot-bc-teams--two", "line-height");
+    const row = borderTop(".ot-bc-cells") + vertical(".ot-bc-cell", "padding") + pxOf(".ot-bc-cell-label", "line-height") + pxOf(".ot-bc-cell-value", "line-height");
+    const tallest = borderTop(".ot-bc") + head + 2 * row;
+    expect(tallest, "the sheet's own figures sum to a card of a believable height").toBeGreaterThan(300);
+    expect(BREAK_CARD_BOX.height, "the band the design declares holds it").toBeGreaterThanOrEqual(tallest);
+    expect(BREAK_CARD_BOX.height - tallest, "and is not slack by more than a row").toBeLessThan(row);
+    expect(BREAK_CARD_BOX.width).toBe(pxOf(".ot-bc", "width"));
+  });
+
+  it("the title banner's band is the banner the sheet paints: a rule, the card's padding and the text column (caption, name, link) taller than the plate, summed from the sheet (H9)", () => {
+    const column = pxOf(".ot-tb-caption", "line-height") + pxOf(".ot-tb-caption", "margin-bottom") + pxOf(".ot-tb-name", "line-height") + pxOf(".ot-tb-link", "margin-top") + pxOf(".ot-tb-link", "line-height");
+    const plate = pxOf(".ot-tb-mono", "height");
+    expect(column, "premise: the text column is taller than the plate, so it sets the height").toBeGreaterThan(plate);
+    const tallest = borderTop(".ot-tb") + vertical(".ot-tb-card", "padding") + Math.max(column, plate);
+    expect(TITLE_BANNER_H, "the band is exactly the banner's height").toBe(tallest);
+    expect(TITLE_BANNER_BOX.width, "and its width is the sheet's cap").toBe(pxOf(".ot-tb", "max-width"));
+    // Every text at the banner is 30 px or more, the fitted name's shrunk size included (R23: 75 %).
+    for (const [sel, size] of [[".ot-tb-caption", pxOf(".ot-tb-caption", "font-size")], [".ot-tb-name", pxOf(".ot-tb-name", "font-size") * 0.75], [".ot-tb-link", pxOf(".ot-tb-link", "font-size")]] as const) {
+      expect(size, `${sel}: at least 30 px`).toBeGreaterThanOrEqual(30);
+    }
   });
 });

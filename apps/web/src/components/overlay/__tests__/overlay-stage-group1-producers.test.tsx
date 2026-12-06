@@ -142,7 +142,7 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
   });
 
   it("a sport whose design declares no break card raises no card, whatever the wire carries", async () => {
-    // Hockey's wire (a real quarter whistle) mounted under carrom's design (the other design: H9 declares its cards): the design's `breakCards` is the gate, not the wire.
+    // Hockey's wire (a real quarter whistle) mounted under chess's design (the other design's chess row: the engine declares chess no natural break, so it cards none): the design's `breakCards` is the gate, not the wire.
     const rig = newLedger("hockey", { variant: "fih-shootout" });
     rig.add("core.start", {});
     rig.add("hockey.clock", { running: true, at: { period: "Q1", elapsed: 0 } });
@@ -151,8 +151,8 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
     rig.add("hockey.period.advance", { to: d.nextAdvance });
     const after = wireOf(rig);
     expect(after.recent?.some((e) => e.derived?.breaksOpened !== undefined), "premise: the wire carries the break").toBe(true);
-    expect(designFor("carrom").breakCards, "premise: carrom's design declares no break card yet (H9)").toEqual([]);
-    const island = await mountThenRead("carrom", before, after);
+    expect(designFor("boardgame").breakCards, "premise: chess's design declares no break card").toEqual([]);
+    const island = await mountThenRead("boardgame", before, after);
     expect(await airedIds(island, 12_000)).toEqual([]);
     // The positive pair: the SAME wire under hockey's own design airs the card.
     const own = await mountThenRead("hockey", before, after);

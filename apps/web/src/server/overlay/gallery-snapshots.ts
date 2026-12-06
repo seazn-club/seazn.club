@@ -852,6 +852,25 @@ function stateRigG3(sample: StateSample): Rig {
         rig.add("core.forfeit", { by: "away", reason: "retired" });
         return rig;
       }
+      case "interval": {
+        // The match AT one of the engine's two carrom breaks (H9: K13 / K14), the break's own event the LAST of the ledger (`stateRefusal` holds it to that). A best
+        // of three at 1-1 after game 2 (the mock's K14), and in the K13 shape a game 2 left open after a few boards: the card reads the finished games and the open one.
+        const rig = rigOf(bareSample(sportKey));
+        rig.add("carrom.toss", { firstBreak: "home" });
+        rig.add("core.start", {});
+        closeCarromGame(rig, "away");
+        if (sample.breakKind === "board_end") {
+          bankCarrom(rig, "home", 6);
+          bankCarrom(rig, "away", 3);
+          bankCarrom(rig, "home", 4, "home");
+          return rig;
+        }
+        if (sample.breakKind === "game_end") {
+          closeCarromGame(rig, "home");
+          return rig;
+        }
+        throw new Error(`overlay gallery: ${sample.id}: carrom scripts no ${String(sample.breakKind)} break`);
+      }
     }
     return refuse();
   }

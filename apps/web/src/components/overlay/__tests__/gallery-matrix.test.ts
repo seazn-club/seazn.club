@@ -484,11 +484,11 @@ describe("T8 — design × sport × scene × state", () => {
     expect(checked, "anti-vacuity").toBe(builtinModules.length);
   });
 
-  it("the clock-and-goal design's three sports and the set design's four each get ONE break-card cell PER carded break kind, and no other sport does", () => {
+  it("the clock-and-goal design's three sports, the set design's four and the other design's carrom each get ONE break-card cell PER carded break kind, and no other sport does", () => {
     const cells = galleryCells(designFor, []).filter((c) => c.cardSampleId !== null && c.cardSampleId.includes("-break-card-"));
     // The expected sports are the designs' own declaration: every sport whose design draws a break card.
     const drawing = builtinModules.map((m) => m.key).filter((key) => designFor(key).draws.includes("break-card")).sort();
-    expect(drawing, "premise: football, hockey, ice hockey and the four set sports draw break cards").toEqual(["badminton", "football", "hockey", "icehockey", "tabletennis", "tennis", "volleyball"]);
+    expect(drawing, "premise: football, hockey, ice hockey, the four set sports and carrom (H9) draw break cards").toEqual(["badminton", "carrom", "football", "hockey", "icehockey", "tabletennis", "tennis", "volleyball"]);
     expect([...new Set(cells.map((c) => c.sportKey))].sort()).toEqual(drawing);
     let expected = 0;
     for (const sport of drawing) {
@@ -566,9 +566,10 @@ describe("T8 — design × sport × scene × state", () => {
 describe("G7 — groups 1-2 gallery cells", () => {
   const cells = galleryCells(designFor, []);
   const moduleOf = (sport: string) => builtinModules.find((m) => m.key === sport)!;
-  const group12 = builtinModules.map((m) => m.key).filter((key) => designFor(key).draws.includes("break-card"));
+  // Groups 1-2: the sports whose design draws a break card and that are not group 3's (carrom cards two breaks too: its own rows are `the break axis ... group 3` below).
+  const group12 = builtinModules.map((m) => m.key).filter((key) => designFor(key).draws.includes("break-card") && !GROUP3_SPORTS.includes(key));
 
-  it("the groups 1-2 sports are the sports whose design draws a break card — the designs' own table keys, no other", () => {
+  it("the groups 1-2 sports are the sports whose design draws a break card and are not group 3's — the designs' own table keys, no other", () => {
     expect([...GROUP12_SPORTS].sort()).toEqual([...group12].sort());
     expect(group12.length, "anti-vacuity").toBe(7);
   });
@@ -591,7 +592,10 @@ describe("G7 — groups 1-2 gallery cells", () => {
     }
     console.log(`break kinds checked: ${checked}`);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    expect(cells.filter((c) => c.sponsorTier !== null)).toHaveLength(checked * SPONSOR_TIERS.length);
+    // Group 3's carrom cards two kinds too (H9): the sponsor cells of every sport are the groups 1-2 kinds checked above plus group 3's own.
+    const group3Kinds = GROUP3_SPORTS.reduce((n, sport) => n + designFor(sport).breakCards.length, 0);
+    expect(group3Kinds, "premise: group 3 cards carrom's two break kinds and no other").toBe(2);
+    expect(cells.filter((c) => c.sponsorTier !== null)).toHaveLength((checked + group3Kinds) * SPONSOR_TIERS.length);
     // A sport that is neither a groups 1-2 nor a group 3 sport (cricket) carries none of the new families (group 3's own are H12's, below).
     let none = 0;
     for (const c of cells.filter((x) => !group12.includes(x.sportKey) && !GROUP3_SPORTS.includes(x.sportKey))) {
@@ -599,8 +603,11 @@ describe("G7 — groups 1-2 gallery cells", () => {
       none++;
     }
     expect(none, "anti-vacuity: cricket's cells were read").toBeGreaterThan(0);
-    // Group 3 declares no break kind yet (carrom's are H9's): no sponsor-at-break cell, the one family of the three that follows the break axis alone.
-    expect(cells.filter((c) => GROUP3_SPORTS.includes(c.sportKey) && c.sponsorTier !== null), "group 3: no break kind carded yet").toEqual([]);
+    // Group 3's sponsor-at-break cells follow the break axis alone (H9): carrom cards two kinds, chess and generic none.
+    for (const sport of GROUP3_SPORTS) {
+      expect(cells.filter((c) => c.sportKey === sport && c.sponsorTier !== null), `${sport}: one sponsor cell per tier per carded kind`).toHaveLength(designFor(sport).breakCards.length * SPONSOR_TIERS.length);
+    }
+    expect(cells.filter((c) => c.sportKey === "carrom" && c.sponsorTier !== null).length, "anti-vacuity: carrom's break kinds drew sponsor cells").toBeGreaterThan(0);
   });
 
   it("state cells exist exactly where the engine and the design declare the state (shoot-out, MATCH WON, suspension, level-play, draw)", () => {
@@ -823,14 +830,9 @@ describe("H12 - group 3 gallery cells", () => {
 
   it("break kinds on a group 3 design: a card, an interval and a sponsor cell per tier for EACH kind the design cards - count === the product, keys unique (the break-kind axis)", () => {
     const real = designFor("carrom");
-    const kinds = ["board_end", "game_end"];
-    const probe = { ...real, breakCards: kinds, draws: [...real.draws, "break-card" as const] };
-    const cardSamples = [
-      ...GALLERY_CARD_SAMPLES,
-      ...kinds.map((breakKind) => ({ id: breakCardSampleId("carrom", breakKind), sportKey: "carrom", kind: "break-card" as const, state: "break" as const, breakKind })),
-    ];
-    const stateSamples = [...GALLERY_STATE_SAMPLES, ...kinds.map((breakKind) => ({ id: intervalSampleId("carrom", breakKind), sportKey: "carrom", kind: "interval" as const, breakKind }))];
-    const made = galleryMatrix((s) => (s === "carrom" ? probe : designFor(s)), ["carrom"], OVERLAY_SCENES, [], [], [], [], cardSamples, stateSamples, [], SPONSOR_TIERS);
+    const kinds = real.breakCards;
+    expect(kinds.length, "premise: the real carrom design cards the engine's two breaks (H9)").toBe(2);
+    const made = galleryMatrix(designFor, ["carrom"], OVERLAY_SCENES, [], [], [], [], GALLERY_CARD_SAMPLES, GALLERY_STATE_SAMPLES, [], SPONSOR_TIERS);
     for (const kind of kinds) {
       expect(made.filter((c) => c.cardSampleId === breakCardSampleId("carrom", kind)), `${kind}: card`).toHaveLength(1);
       expect(made.filter((c) => c.stateSampleId === intervalSampleId("carrom", kind)), `${kind}: interval`).toHaveLength(1);
@@ -838,9 +840,14 @@ describe("H12 - group 3 gallery cells", () => {
     }
     expect(made.filter((c) => c.sponsorTier !== null), "the product").toHaveLength(kinds.length * SPONSOR_TIERS.length);
     expect(new Set(made.map((c) => c.key)).size, "keys unique").toBe(made.length);
-    // The positive pair: the real carrom design (no break card yet) has none of the three.
-    const none = galleryMatrix(designFor, ["carrom"], OVERLAY_SCENES, [], [], [], [], cardSamples, stateSamples, [], SPONSOR_TIERS);
-    expect(none.filter((c) => c.sponsorBreakKind !== null || (c.cardSampleId ?? "").includes("-break-card-")), "carrom cards no break yet").toEqual([]);
+    // The positive pair, the design that stops carding a kind: its three cells go and the other kind's stay.
+    const [dropped, kept] = kinds as [string, string];
+    const less = galleryMatrix((s) => (s === "carrom" ? { ...real, breakCards: [kept] } : designFor(s)), ["carrom"], OVERLAY_SCENES, [], [], [], [], GALLERY_CARD_SAMPLES, GALLERY_STATE_SAMPLES, [], SPONSOR_TIERS);
+    expect(less.filter((c) => c.cardSampleId === breakCardSampleId("carrom", dropped) || c.stateSampleId === intervalSampleId("carrom", dropped) || c.sponsorBreakKind === dropped), `${dropped} dropped: none of its cells`).toEqual([]);
+    expect(less.filter((c) => c.cardSampleId === breakCardSampleId("carrom", kept)), `${kept} kept: its card`).toHaveLength(1);
+    // Chess and generic declare no natural break: no card, interval or sponsor-at-break cell.
+    const none = galleryMatrix(designFor, ["boardgame", "generic"], OVERLAY_SCENES, [], [], [], [], GALLERY_CARD_SAMPLES, GALLERY_STATE_SAMPLES, [], SPONSOR_TIERS);
+    expect(none.filter((c) => c.sponsorBreakKind !== null || (c.cardSampleId ?? "").includes("-break-card-") || (c.stateSampleId ?? "").includes("-interval-")), "chess and generic card no break").toEqual([]);
   });
 
   it("the empty case: no group 3 sports -> none of group 3's families", () => {

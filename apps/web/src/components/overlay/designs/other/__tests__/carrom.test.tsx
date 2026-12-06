@@ -5,6 +5,7 @@
 // through the loader's own assembly, then the model and the REAL moment rules (`momentsFor`, `stageIncoming`) - never a hand-built moment (class 1,
 // the inert seam). Every expected value comes from the ENGINE's own `summary().detail` of the same ledger, the module's cfg or the dictionary.
 import { describe, expect, it } from "vitest";
+import { builtinModules } from "@seazn/engine/sports";
 import { carromFactsOf } from "@/lib/overlay-board-facts";
 import { NAME_MAX_CHARS, bugLabelsOf } from "../../shared/names";
 import { AWAY, HOME, LOCALES, SIDES, allOf, carromTossFrame, drawOf, msgOf, setFrame, textOf, tipOf, withMoment, type FrameOpts } from "./_other-frames";
@@ -462,10 +463,12 @@ describe("carrom outcome slabs: MATCH WON and DRAW, staged by the core for this 
 });
 
 describe("carrom design: what it declares", () => {
-  it("one design for carrom: a toss, no break cards yet (H9), the clock inert, the order a permutation, memoised", () => {
+  it("one design for carrom: a toss, a card for each of the engine's two natural breaks (H9: `carrom-cards.test.tsx` draws them), the clock inert, the order a permutation, memoised", () => {
     expect(OTHER_CARROM.sports).toEqual(["carrom"]);
-    expect(OTHER_CARROM.draws).toEqual(["moment", "toss", "sponsor"]);
-    expect(OTHER_CARROM.breakCards).toEqual([]);
+    expect(OTHER_CARROM.draws).toEqual(["moment", "toss", "break-card", "sponsor"]);
+    const declared = ((builtinModules.find((m) => m.key === "carrom")?.naturalBreaks as { kinds: { kind: string }[] } | undefined)?.kinds ?? []).map((k) => k.kind);
+    expect(declared.length, "premise: the engine declares carrom's breaks").toBeGreaterThan(0);
+    expect([...OTHER_CARROM.breakCards].sort(), "the engine's own declaration").toEqual([...declared].sort());
     expect(OTHER_CARROM.clock).toBe("up");
     expect([...OTHER_CARROM.breakOrder].sort()).toEqual(["break-card", "innings-card", "over-card", "sponsor"]);
     const html = drawOf(OTHER_CARROM, setFrame(carromRig()));

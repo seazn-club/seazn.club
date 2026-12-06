@@ -1,15 +1,16 @@
 // Groups 1-2, G1 — the design's break cards are held to the ENGINE's declared breaks (spec §11.4, assumption as guard).
 //
 // Every name and size here is read from the engine module's own `naturalBreaks` (`kinds`, `breakSizeOf`) — never a table
-// typed into this test. The two DATA files (`clock-goal/break-cards.ts`, `set/break-cards.ts`) are what G4b and G5b switch
-// their designs to; until then the designs declare none (`breakCards: []`), and this holds the data to the engine so a break
-// kind the engine adds or renames fails HERE, by name, until a design decides.
+// typed into this test. The three DATA files (`clock-goal/break-cards.ts`, `set/break-cards.ts`, `other/break-cards.ts`) are what G4b, G5b
+// and group 3's H9 switch their designs to, and this holds the data to the engine so a break kind the engine adds or renames fails HERE,
+// by name, until a design decides.
 import { describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { breakSizeOf } from "@seazn/engine/sport";
 import { forEachSport } from "@seazn/engine/testkit";
 import { designFor } from "../designs";
 import { CLOCK_GOAL_BREAK_CARDS, NO_CARD_BREAKS } from "../designs/clock-goal/break-cards";
+import { OTHER_BREAK_CARDS } from "../designs/other/break-cards";
 import { SET_BREAK_CARDS } from "../designs/set/break-cards";
 import { GALLERY_SPONSOR_CARDS } from "../gallery-matrix";
 import { planSponsors } from "@/lib/sponsor-plan";
@@ -23,8 +24,8 @@ const moduleOf = (key: string) => {
 };
 const sorted = (xs: readonly string[]) => [...xs].sort();
 
-/** Group 1 and 2's tables, one map: sport key → the break kinds its design airs a card for. */
-const TABLES: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREAK_CARDS, ...SET_BREAK_CARDS };
+/** Groups 1-3's tables, one map: sport key → the break kinds its design airs a card for. */
+const TABLES: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREAK_CARDS, ...SET_BREAK_CARDS, ...OTHER_BREAK_CARDS };
 
 describe("every sport: a design airs cards only for breaks its engine declares", () => {
   it("designFor(k).breakCards ⊆ the module's declared kinds, for the whole registry (counted)", () => {
@@ -47,10 +48,22 @@ describe("every sport: a design airs cards only for breaks its engine declares",
   });
 });
 
-describe("the group 1 and 2 tables against the engine (counted)", () => {
-  it("the two tables cover seven sports and share none", () => {
-    expect(Object.keys(CLOCK_GOAL_BREAK_CARDS).filter((k) => k in SET_BREAK_CARDS)).toEqual([]);
-    expect(Object.keys(TABLES).sort()).toEqual(["badminton", "football", "hockey", "icehockey", "tabletennis", "tennis", "volleyball"]);
+describe("the group 1, 2 and 3 tables against the engine (counted)", () => {
+  it("the three tables cover eight sports and share none", () => {
+    const all = [CLOCK_GOAL_BREAK_CARDS, SET_BREAK_CARDS, OTHER_BREAK_CARDS].flatMap((t) => Object.keys(t));
+    expect(all.length, "no sport is in two tables").toBe(new Set(all).size);
+    expect(Object.keys(TABLES).sort()).toEqual(["badminton", "carrom", "football", "hockey", "icehockey", "tabletennis", "tennis", "volleyball"]);
+  });
+
+  it("the other design's sports that declare no break (chess, generic) are carded for nothing, and carrom is carded for every kind it declares", () => {
+    let checked = 0;
+    for (const key of ["boardgame", "generic"]) {
+      expect(declaredOf(moduleOf(key)), `${key}: the engine declares no natural break, so the design has no card to decide`).toEqual([]);
+      expect(key in OTHER_BREAK_CARDS, `${key}: no table row`).toBe(false);
+      checked++;
+    }
+    expect(sorted(OTHER_BREAK_CARDS.carrom!), "carrom: a card for EVERY declared kind").toEqual(sorted(declaredOf(moduleOf("carrom")).map((k) => k.kind)));
+    expect(checked).toBe(2);
   });
 
   it("breakCards ∪ (NO_CARD_BREAKS ∩ declared) === declared, breakCards ∩ NO_CARD_BREAKS === ∅, breakCards ⊆ declared", () => {
@@ -67,7 +80,7 @@ describe("the group 1 and 2 tables against the engine (counted)", () => {
       checked++;
     }
     expect(checked).toBe(Object.keys(TABLES).length);
-    expect(checked).toBe(7);
+    expect(checked).toBe(8);
   });
 
   it("the exception is real where it is used: `after_goal` is declared by group 1's goal sports and by no set sport", () => {
@@ -76,7 +89,7 @@ describe("the group 1 and 2 tables against the engine (counted)", () => {
     for (const k of Object.keys(SET_BREAK_CARDS)) expect(declaredOf(moduleOf(k)).map((d) => d.kind), k).not.toContain("after_goal");
   });
 
-  it("a design that has switched to the table airs EXACTLY the table's kinds (G4b: the three clock-goal sports; G5b: the four set sports)", () => {
+  it("a design that has switched to the table airs EXACTLY the table's kinds (G4b: the three clock-goal sports; G5b: the four set sports; H9: carrom)", () => {
     let switched = 0;
     for (const [key, cards] of Object.entries(TABLES)) {
       const got = designFor(key).breakCards;
@@ -84,11 +97,11 @@ describe("the group 1 and 2 tables against the engine (counted)", () => {
       expect(sorted(got), `${key}: the design's breakCards equal the data file`).toEqual(sorted(cards));
       switched++;
     }
-    // G4b switched the clock-goal design (3 sports) onto its table and G5b the set design (4 sports): all seven. Counted, so the loop above
-    // never passes vacuously and a sport left off its switch (or a stray extra) fails here by name.
+    // G4b switched the clock-goal design (3 sports) onto its table, G5b the set design (4 sports) and H9 the other design's carrom: all eight. Counted,
+    // so the loop above never passes vacuously and a sport left off its switch (or a stray extra) fails here by name.
     const clockGoal = Object.keys(CLOCK_GOAL_BREAK_CARDS);
-    expect(switched, "all seven sports have switched onto their tables").toBe(Object.keys(TABLES).length);
-    expect(switched).toBe(7);
+    expect(switched, "all eight sports have switched onto their tables").toBe(Object.keys(TABLES).length);
+    expect(switched).toBe(8);
     expect(clockGoal.length).toBe(3);
   });
 });
@@ -111,7 +124,7 @@ describe("per declared break: the size is the engine's, and the planner treats t
       complete: true,
     }).newAssignments;
 
-  it("19 declared breaks across the seven sports: breakSizeOf equals the declaration; major → title first claim, minor → rotation", () => {
+  it("21 declared breaks across the eight sports: breakSizeOf equals the declaration; major → title first claim, minor → rotation", () => {
     expect(GALLERY_SPONSOR_CARDS.some((c) => c.tier === "title"), "premise: a ticked title card").toBe(true);
     expect(GALLERY_SPONSOR_CARDS.some((c) => c.tier !== "title"), "premise: a non-title card to rotate").toBe(true);
     let majors = 0;
@@ -129,7 +142,7 @@ describe("per declared break: the size is the engine's, and the planner treats t
         else minors++;
       }
     }
-    expect(majors + minors, "every declared break of the seven sports").toBe(19);
+    expect(majors + minors, "every declared break of the eight sports").toBe(21);
     expect(majors, "both tiers witnessed").toBeGreaterThan(0);
     expect(minors, "both tiers witnessed").toBeGreaterThan(0);
   });

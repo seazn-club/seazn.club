@@ -16,6 +16,7 @@ import type { RecentBreakOpened, RecentEvent } from "@/lib/overlay-recent-types"
 import { BREAK_CARD_HOLD_MS, BREAK_CARD_KEYS, breakCardMoment } from "../overlay-break-card";
 import { momentIdOf } from "@/components/overlay/moment-queue";
 import { CLOCK_GOAL_BREAK_CARDS } from "@/components/overlay/designs/clock-goal/break-cards";
+import { OTHER_BREAK_CARDS } from "@/components/overlay/designs/other/break-cards";
 import { SET_BREAK_CARDS } from "@/components/overlay/designs/set/break-cards";
 import { walkToDecision } from "@/server/overlay/gallery-snapshots";
 import { newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
@@ -275,10 +276,11 @@ describe("every group 1 and 2 sport: the real window's cards are the ENGINE's br
 });
 
 describe("the headline words: one key per carded kind, held to the design tables", () => {
-  const carded = [...new Set(Object.values(TABLES).flat())].sort();
+  // Groups 1-2's tables (the sweeps above) and group 3's (H9: carrom's board end and game end; `game_end` is the set sports' word too).
+  const carded = [...new Set([...Object.values(TABLES).flat(), ...Object.values(OTHER_BREAK_CARDS).flat()])].sort();
 
-  it("BREAK_CARD_KEYS covers EXACTLY the kinds any group 1/2 design cards (counted), each a literal overlay.break.* key", () => {
-    expect(carded.length, "the nine kinds the seven sports card").toBe(9);
+  it("BREAK_CARD_KEYS covers EXACTLY the kinds any design cards (counted), each a literal overlay.break.* key", () => {
+    expect(carded.length, "the nine kinds the seven group 1-2 sports card, and carrom's board end").toBe(10);
     expect(Object.keys(BREAK_CARD_KEYS).sort()).toEqual(carded);
     for (const k of carded) expect(BREAK_CARD_KEYS[k], k).toBe(`overlay.break.${k}`);
   });

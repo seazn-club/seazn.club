@@ -22,6 +22,7 @@ import { declaresToss } from "@/lib/overlay-openers";
 import { overlayTossOf } from "@/lib/overlay-toss";
 import { galleryCardMoment } from "@/components/overlay/gallery-cards";
 import { designFor } from "@/components/overlay/designs";
+import { OTHER_BREAK_CARDS } from "@/components/overlay/designs/other/break-cards";
 import { SET_BREAK_CARDS } from "@/components/overlay/designs/set/break-cards";
 import { onAirKindOf } from "@/lib/overlay-incoming";
 import type { AnySportModule } from "@seazn/engine/sport";
@@ -507,7 +508,8 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
         // whistle that opened a carded kind (the producer raising the card is asserted above; here the OTHER half of the state).
         // A timed interval (`intermission`) exists for the clocked sports only; a set sport's break is a rally boundary with none (its card reads
         // the window's `breaksOpened`, asserted below for every carded sport).
-        if (Object.hasOwn(SET_BREAK_CARDS, sample.sportKey)) expect(snapshot.intermission ?? null, `${sample.id}: a set sport has no timed interval`).toBeNull();
+        // Carrom's breaks (H9: a board end, a game end) are boundaries too, with no timed interval.
+        if (Object.hasOwn(SET_BREAK_CARDS, sample.sportKey) || Object.hasOwn(OTHER_BREAK_CARDS, sample.sportKey)) expect(snapshot.intermission ?? null, `${sample.id}: a set or board sport has no timed interval`).toBeNull();
         else expect(snapshot.intermission, `${sample.id}: the engine's break is open`).toBeTruthy();
         expect(snapshot.status, sample.id).toBe("in_play");
         const opened = (snapshot.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);

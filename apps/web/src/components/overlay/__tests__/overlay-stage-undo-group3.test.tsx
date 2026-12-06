@@ -91,6 +91,12 @@ const firstId = (sport: string, wire: OverlayLiveData, seq: number): string => {
   if (ids.length === 0) throw new Error(`premise: ${sport} raises no moment at seq ${seq}`);
   return ids[0]!;
 };
+/** H9: carrom's break cards ride their opener's seq (`<seq>:breakCard`). The H5u / H8u carrom rows below are about the SLAB ids (BOARD n, GAME n WON), so their counts read the slabs;
+ *  the cards' own rows (ids, timing, the sponsor behind them) are H9u's, section 5, and assert the card ids explicitly. */
+const isCardId = (id: string): boolean => id.endsWith(":breakCard");
+const slabHeld = (page: Page): string[] => page.heldIds().filter((id) => !isCardId(id));
+const slabHoldsOfSeq = (page: Page, seq: number): number => page.log.filter((e) => e.phase === "hold" && seqOfId(e.id) === seq && !isCardId(e.id)).length;
+
 const onHold = (page: Page, id: string): boolean => page.onAir()?.id === id && page.onAir()?.phase === "hold";
 
 /** Every row driven (host | row | name): the counts the anti-vacuity guards read. */
@@ -825,7 +831,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     const w1 = await play(page, rig);
     expect([g1[0], g1[1], g1[2]].map((b) => closesGame(w1, b!.seq)), "premise: boards 1-2 close nothing, board 3 closes game 1").toEqual([false, false, true]);
     expect([page.holds(bid(1, 1)), page.holds(bid(1, 2)), page.holds(bid(1, 3))], "game 1: BOARD 1 and 2 once; the closer stages GAME 1 WON, never BOARD 3").toEqual([1, 1, 0]);
-    expect(page.holdsOfSeq(g1[2]!.seq), "GAME 1 WON holds once").toBe(1);
+    expect(slabHoldsOfSeq(page, g1[2]!.seq), "GAME 1 WON holds once").toBe(1);
     const g2 = bank(rig, [AWAY, 4]);
     const w2 = await play(page, rig);
     expect(closesGame(w2, g2.seq), "premise: game 2's board 1 closes nothing").toBe(false);
@@ -838,7 +844,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     const w4 = await play(page, rig);
     expect(closesGame(w4, g3.seq), "premise: game 3's board 1 closes nothing").toBe(false);
     expect([page.holds(bid(3, 1)), page.holds(bid(1, 1)), page.holds(bid(2, 1))], "game 3's BOARD 1 airs once").toEqual([1, 1, 1]);
-    expect(page.heldIds().filter((id) => id.endsWith(":board")), "every BOARD slab held exactly once (no id twice)").toEqual([bid(1, 1), bid(1, 2), bid(2, 1), bid(2, 2), bid(2, 3), bid(3, 1)]);
+    expect(slabHeld(page).filter((id) => id.endsWith(":board")), "every BOARD slab held exactly once (no id twice)").toEqual([bid(1, 1), bid(1, 2), bid(2, 1), bid(2, 2), bid(2, 3), bid(3, 1)]);
     drove(host, row, "BN1 a new board airs once");
   });
 
@@ -937,7 +943,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     f.rig.voidOf(f1);
     const wv = await play(f.page, f.rig);
     expect(boardIdsOf(wv), "premise: the take back left no board in the window").toEqual([]);
-    expect(f.page.heldIds().length, "take back alone: nothing new airs").toBe(1);
+    expect(slabHeld(f.page).length, "take back alone: nothing new airs").toBe(1);
     bank(f.rig, [HOME, 4]);
     await play(f.page, f.rig);
     expect(f.page.holds(bid(1, 1)), "finished, a read, then the re-record: the position fell below the key, so it holds once more (the cricket redo ruling)").toBe(2);
@@ -985,7 +991,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     const g2a = bank(i.rig, [AWAY, 4]);
     const g2b = bank(i.rig, [HOME, 4]);
     await play(i.page, i.rig);
-    const idsBefore = i.page.heldIds();
+    const idsBefore = slabHeld(i.page);
     expect([i.page.holds(bid(2, 1)), i.page.holds(bid(2, 2))], "premise: game 2's boards 1 and 2 aired").toEqual([1, 1]);
     i.rig.voidOf(gi[2]!);
     const wi = route(i.rig);
@@ -993,7 +999,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     expect(detailThrough(i.rig, i.rig.events.at(-1)!.seq).map((g) => g.boards.length), "premise: game 1 now has four boards").toEqual([4, 2]);
     await i.page.read(wi);
     await i.page.idle();
-    expect(i.page.heldIds(), "(i) nothing airs (pinned at 0): game 2's 2001/2002 keep their ids, GAME 1 WON is the same ledger id").toEqual(idsBefore);
+    expect(slabHeld(i.page), "(i) nothing airs (pinned at 0): game 2's 2001/2002 keep their ids, GAME 1 WON is the same ledger id").toEqual(idsBefore);
     expect([g2a.seq, g2b.seq].length).toBe(2);
     // (ii) board 3 won by game 1's WINNER: game 1 no longer closes
     const ii = await carromPage(host);
@@ -1003,7 +1009,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     await play(ii.page, ii.rig);
     const gameWon = firstId("carrom", route(ii.rig), gii[4]!.seq);
     expect(ii.page.holds(gameWon), "premise: GAME 1 WON aired once").toBe(1);
-    const before = ii.page.heldIds().length;
+    const before = slabHeld(ii.page).length;
     ii.rig.voidOf(gii[2]!);
     const wii = route(ii.rig);
     expect(wii.recent!.some((e) => e.derived?.carromGame !== undefined), "premise (from the fold): no game closes any more").toBe(false);
@@ -1011,7 +1017,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     await ii.page.read(wii);
     await ii.page.idle();
     expect(ii.page.holds(gameWon), "(ii) GAME 1 WON is never re-aired").toBe(1);
-    const late = ii.page.heldIds().slice(before);
+    const late = slabHeld(ii.page).slice(before);
     expect(late, "(ii) game 2's boards move into game 1 as boards 5-6 and air late, once each (skip-rare, pinned at 2)").toEqual([bid(1, 5), bid(1, 6)]);
     drove(host, row, "BN5b void across a game boundary");
   });
@@ -1027,7 +1033,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
       SKIPPED.set("carrom | BN6 Correct of a board", "the carrom dock offers no breaker chip");
       return;
     }
-    const heldBefore = page.heldIds().length;
+    const heldBefore = slabHeld(page).length;
     const readsBefore = page.reads;
     const w0 = route(rig);
     correct(rig, b2, offer.payload);
@@ -1037,20 +1043,20 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     expect(page.reads - readsBefore, "reads counted (anti-vacuity)").toBeGreaterThan(0);
     expect(boardIdsOf(w1).length, "the served board count never rises").toBe(boardIdsOf(w0).length);
     expect(page.log.filter((e) => e.id === bid(1, 3)), "no read stages a next-key BOARD slab (in ANY phase: a slab pulled before its hold still showed the doubled board)").toEqual([]);
-    expect(page.heldIds().length, "nothing new enters hold").toBe(heldBefore);
+    expect(slabHeld(page).length, "nothing new enters hold").toBe(heldBefore);
     expect(JSON.stringify(w1.summary?.perSide), "the tally is the replacement's alone").toBe(JSON.stringify(w0.summary?.perSide));
     // the pair: the pre-R55 order (a plain re-append, a read, then the void)
     const p = await carromPage(host);
     bank(p.rig, [HOME, 4]);
     const p2 = bank(p.rig, [AWAY, 4]);
     await play(p.page, p.rig);
-    const heldP = p.page.heldIds().length;
+    const heldP = slabHeld(p.page).length;
     p.rig.add(p2.type, p2.payload); // the replacement, WITHOUT its void: the read between sees both
     const between = await play(p.page, p.rig);
     expect(boardIdsOf(between).length, "PAIR: the split order shows a third board").toBe(3);
     expect(p.page.log.some((e) => e.id === bid(1, 3)), "PAIR: …which stages a next-key BOARD slab (the doubled score the Correct must never show)").toBe(true);
     expect(p.page.holds(bid(1, 3)), "PAIR: …and it holds once").toBe(1);
-    expect(p.page.heldIds().length, "PAIR: …and a new hold enters").toBe(heldP + 1);
+    expect(slabHeld(p.page).length, "PAIR: …and a new hold enters").toBe(heldP + 1);
     drove(host, row, "BN6 never both boards");
   });
 
@@ -1142,7 +1148,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
         expect(c.page.holds(gameWon), "(ii) GAME 1 WON never back").toBe(1);
       } else {
         expect(closesGame(wr, redo.seq), "(iii) premise: it closes again").toBe(true);
-        expect(c.page.holdsOfSeq(redo.seq), "(iii) GAME 1 WON holds once under the new seq (a new ledger id)").toBe(1);
+        expect(slabHoldsOfSeq(c.page, redo.seq), "(iii) GAME 1 WON holds once under the new seq (a new ledger id)").toBe(1);
         expect(c.page.holds(bid(1, 5)), "(iii) and no BOARD slab airs for it").toBe(0);
       }
     }
@@ -1150,10 +1156,10 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     const p = await carromPage(host);
     G1_FIVE.forEach((s) => bank(p.rig, s));
     await play(p.page, p.rig);
-    const heldP = p.page.heldIds().length;
+    const heldP = slabHeld(p.page).length;
     bank(p.rig, [AWAY, 4]);
     await play(p.page, p.rig);
-    expect(p.page.heldIds().slice(heldP), "(iv) pair: no take back → game 2's BOARD 1 holds once, nothing else").toEqual([bid(2, 1)]);
+    expect(slabHeld(p.page).slice(heldP), "(iv) pair: no take back → game 2's BOARD 1 holds once, nothing else").toEqual([bid(2, 1)]);
     drove(host, row, "BN8 across the game boundary");
   });
 
@@ -1205,7 +1211,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     correct(rig, bs[3]!, offer.payload);
     const w1 = await play(page, rig);
     expect(boardIdsOf(w1), "after: the same keys — never the original's ledger seq (T3's mapping leaves a position id as it is)").toEqual([bid(1, 1), bid(1, 2), bid(1, 3), bid(1, 4)]);
-    expect(page.heldIds().filter((id) => id.endsWith(":board")), "and nothing re-aired").toEqual([bid(1, 1), bid(1, 2), bid(1, 3), bid(1, 4)]);
+    expect(slabHeld(page).filter((id) => id.endsWith(":board")), "and nothing re-aired").toEqual([bid(1, 1), bid(1, 2), bid(1, 3), bid(1, 4)]);
     // the pair: a take back + re-record is NOT a replacement, so a LEDGER id moves
     const f = await carromPage(host);
     const foul = adjust(f.rig, HOME, 2, { reason: "foul", offendingEntrantId: AWAY });
@@ -1214,7 +1220,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     await play(f.page, f.rig);
     const foul2 = adjust(f.rig, HOME, 2, { reason: "foul", offendingEntrantId: AWAY });
     await play(f.page, f.rig);
-    expect([f.page.holdsOfSeq(foul.seq), f.page.holdsOfSeq(foul2.seq)], "pair: the FOUL re-recorded after a read holds once under its new seq").toEqual([1, 1]);
+    expect([slabHoldsOfSeq(f.page, foul.seq), slabHoldsOfSeq(f.page, foul2.seq)], "pair: the FOUL re-recorded after a read holds once under its new seq").toEqual([1, 1]);
     drove(host, row, "BN10 the two mechanisms agree");
   });
 
@@ -1248,7 +1254,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
         if (timing === "finished") await page.idle();
         else if (timing === "on air") await page.until("GAME 1 WON is on hold", () => onHold(page, id));
         else await page.until("board 1 is on hold (GAME 1 WON waits behind)", () => onHold(page, bid(1, 1)));
-        const heldBefore = page.heldIds().length;
+        const heldBefore = slabHeld(page).length;
         const repl = correct(rig, closer, { ...(closer.payload as Record<string, unknown>), queenTo: null });
         const wB = route(rig);
         expect(wB.recent!.find((e) => e.seq === repl.seq)?.rootSeq, "premise: the replacement is in the window, rooted at the original's seq").toBe(closer.seq);
@@ -1258,7 +1264,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
         await page.read(wB);
         if (timing === "finished") {
           await page.idle();
-          expect(page.heldIds().length, "nothing new airs").toBe(heldBefore);
+          expect(slabHeld(page).length, "nothing new airs").toBe(heldBefore);
           expect(page.holds(bid(1, 5)), "no unannounced BOARD 5 slab, late").toBe(0);
         } else if (timing === "on air") {
           await page.watch(2 * 100);
@@ -1293,7 +1299,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
         if (timing === "finished") await page.idle();
         else if (timing === "on air") await page.until("BOARD 5 is on hold", () => onHold(page, bid(1, 5)));
         else await page.until("board 1 is on hold (BOARD 5 waits behind)", () => onHold(page, bid(1, 1)));
-        const heldBefore = page.heldIds().length;
+        const heldBefore = slabHeld(page).length;
         const repl = correct(rig, plain, { ...(plain.payload as Record<string, unknown>), queenTo: HOME });
         const wB = route(rig);
         expect(wB.recent!.find((e) => e.seq === repl.seq)?.rootSeq, "premise: the replacement is in the window, rooted at the original's seq").toBe(plain.seq);
@@ -1303,7 +1309,7 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
         await page.read(wB);
         if (timing === "finished") {
           await page.idle();
-          expect(page.heldIds().length, "nothing new airs").toBe(heldBefore);
+          expect(slabHeld(page).length, "nothing new airs").toBe(heldBefore);
           expect(page.holds(gameId), "no unannounced GAME 1 WON, late").toBe(0);
         } else if (timing === "on air") {
           await page.watch(2 * 100);
@@ -1332,12 +1338,12 @@ describe.each(HOSTS)("carrom out-of-order voids H5u (m2) — host=%s", (host) =>
     const foul = adjust(rig, HOME, 1, { reason: "foul", offendingEntrantId: AWAY });
     bank(rig, [HOME, 4]);
     await play(page, rig);
-    expect([page.holdsOfSeq(foul.seq), page.holds(bid(1, 1))], "premise: both aired").toEqual([1, 1]);
+    expect([slabHoldsOfSeq(page, foul.seq), page.holds(bid(1, 1))], "premise: both aired").toEqual([1, 1]);
     rig.voidOf(foul);
     await play(page, rig);
     const foul2 = adjust(rig, HOME, 1, { reason: "foul", offendingEntrantId: AWAY });
     await play(page, rig);
-    expect([page.holdsOfSeq(foul.seq), page.holdsOfSeq(foul2.seq), page.holds(bid(1, 1))], "the new FOUL airs once; the board is not re-aired").toEqual([1, 1, 1]);
+    expect([slabHoldsOfSeq(page, foul.seq), slabHoldsOfSeq(page, foul2.seq), page.holds(bid(1, 1))], "the new FOUL airs once; the board is not re-aired").toEqual([1, 1, 1]);
     drove(host, row, "(a) foul voided out of order");
   });
 
@@ -1350,13 +1356,13 @@ describe.each(HOSTS)("carrom out-of-order voids H5u (m2) — host=%s", (host) =>
     const b4 = bank(rig, [AWAY, 4]);
     const w0 = await play(page, rig);
     expect([closesGame(w0, b3.seq), boardIdsOf(w0)], "premise: nothing closes; four boards aired").toEqual([false, [bid(1, 1), bid(1, 2), bid(1, 3), bid(1, 4)]]);
-    const before = page.heldIds().length;
+    const before = slabHeld(page).length;
     rig.voidOf(foul);
     const wv = route(rig);
     expect(closesGame(wv, b3.seq), "premise (from the fold): board 3 now closes game 1").toBe(true);
     await page.read(wv);
     await page.idle();
-    const late = page.heldIds().slice(before);
+    const late = slabHeld(page).slice(before);
     expect(late, "GAME 1 WON for board 3's seq (a new ledger id) once, then board 4 as game 2's BOARD 1 once; board 3's BOARD slab is not re-aired").toEqual([firstId("carrom", wv, b3.seq), bid(2, 1)]);
     expect(b4.seq).toBeGreaterThan(b3.seq);
     drove(host, row, "(b) later board now closes");
@@ -1372,14 +1378,14 @@ describe.each(HOSTS)("carrom out-of-order voids H5u (m2) — host=%s", (host) =>
     expect(closesGame(w0, L.seq), "premise: L closes game 1 (18 + 3 + 4 = 25)").toBe(true);
     const gameWon = firstId("carrom", w0, L.seq);
     expect(page.holds(gameWon), "premise: GAME 1 WON aired").toBe(1);
-    const before = page.heldIds().length;
+    const before = slabHeld(page).length;
     rig.voidOf(credit);
     const wv = route(rig);
     expect(closesGame(wv, L.seq), "premise (from the fold): L no longer closes").toBe(false);
     await page.read(wv);
     await page.idle();
     expect(page.holds(gameWon), "GAME 1 WON is never re-aired").toBe(1);
-    expect(page.heldIds().slice(before), "L stages its own key (never seen: it closed the game) and airs once, late — the cricket plan's row 39 class").toEqual([bid(1, 3)]);
+    expect(slabHeld(page).slice(before), "L stages its own key (never seen: it closed the game) and airs once, late — the cricket plan's row 39 class").toEqual([bid(1, 3)]);
     drove(host, row, "(c1) a foul void");
   });
 
@@ -1391,14 +1397,14 @@ describe.each(HOSTS)("carrom out-of-order voids H5u (m2) — host=%s", (host) =>
     const L = bank(rig, [HOME, COINS_MAX]);
     const w0 = await play(page, rig);
     expect(closesGame(w0, L.seq), "premise: L closes game 1 (27 v 4)").toBe(true);
-    const before = page.heldIds().length;
+    const before = slabHeld(page).length;
     rig.voidOf(b1);
     const wv = route(rig);
     expect(closesGame(wv, L.seq), "premise (from the fold): L no longer closes").toBe(false);
     expect(boardIdsOf(wv).at(-1), "L is now board 3").toBe(bid(1, 3));
     await page.read(wv);
     await page.idle();
-    expect(page.heldIds().length - before, "L's new key 1003 was already seen (board 3 aired as BOARD 3): nothing airs (pinned at 0)").toBe(0);
+    expect(slabHeld(page).length - before, "L's new key 1003 was already seen (board 3 aired as BOARD 3): nothing airs (pinned at 0)").toBe(0);
     drove(host, row, "(c2) a board void");
   });
 });
@@ -1450,7 +1456,7 @@ describe.each(HOSTS)("a Correct of a ledger-keyed slab H5u (R55, R56, R58) — h
         if (timing === "on air") await page.until("the subject is on hold", () => onHold(page, idSub));
         else if (timing === "finished") await page.idle();
         else await page.until("the neighbour is on hold", () => onHold(page, idNb!));
-        const heldBefore = page.heldIds().length;
+        const heldBefore = slabHeld(page).length;
         const faceBefore = faceOf(page);
         const repl = correct(rig, sub, payload);
         const wireB = route(rig);
@@ -1476,7 +1482,7 @@ describe.each(HOSTS)("a Correct of a ledger-keyed slab H5u (R55, R56, R58) — h
             expect(page.holds(idSub)).toBe(1);
           } else if (timing === "finished") {
             await page.watch(QUIET_MS);
-            expect(page.heldIds().length, "finished: nothing airs").toBe(heldBefore);
+            expect(slabHeld(page).length, "finished: nothing airs").toBe(heldBefore);
           } else {
             await page.idle();
             expect(page.holds(idSub), "queued: it airs once").toBe(1);
@@ -1485,10 +1491,10 @@ describe.each(HOSTS)("a Correct of a ledger-keyed slab H5u (R55, R56, R58) — h
           expect(momentsAt(row.sport, wireB, sub.seq), `${timing}: the corrected event raises no moment there`).toEqual([]);
           await page.idle();
           if (timing === "on air") expect(page.holds(idSub), "on air: it held once, then left").toBe(1);
-          else if (timing === "finished") expect(page.heldIds().length, "finished: nothing airs").toBe(heldBefore);
+          else if (timing === "finished") expect(slabHeld(page).length, "finished: nothing airs").toBe(heldBefore);
           else expect(page.holds(idSub), "queued: dropped").toBe(0);
         }
-        expect(page.holdsOfSeq(repl.seq), `${timing}: the replacement's own seq never airs`).toBe(0);
+        expect(slabHoldsOfSeq(page, repl.seq), `${timing}: the replacement's own seq never airs`).toBe(0);
         pages.pop()!.unmount();
       }
       drove(host, c.matrix, `CR ${c.name}`);
