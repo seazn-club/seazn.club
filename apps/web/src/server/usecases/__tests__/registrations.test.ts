@@ -161,6 +161,7 @@ import { LEGAL_VERSION } from "@/lib/legal";
 import { resolveNameDisplay } from "@/lib/name-display";
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
 import {
   makeUser,
   seedOrg,
@@ -179,6 +180,10 @@ import {
 import { FIRST_PAID_EARN, balance, walletIdFor } from "@/lib/credits";
 import { staffAlertDrops, staffRows } from "./_money-fixtures";
 const HAS_DB = !!process.env.DATABASE_URL;
+/** A plan's card fee rate in basis points, read from its `registration.fee_bps` row (V577 §3), never typed into a test. */
+const feeBpsOf = (plan: "community" | "pro" | "enterprise") => planFiniteInt(sql, plan, "registration.fee_bps");
+/** The rule (plan 2026-12-06 Task A2a): the platform's cut of one charge, worked here, never imported from the code under test. */
+const cutAt = (fee: number, bps: number) => Math.min(fee, Math.round((fee * bps) / 10_000));
 
 // ---------------------------------------------------------------------------
 // Pure: fee math & eligibility (no DB)
@@ -1922,10 +1927,10 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
       "http://test.local",
     );
     expect(checkout_url).toBe("https://checkout.stripe.test/session");
-    // The line item charges the snapshot, and the fee rides the chain (pro 2%).
+    // The line item charges the snapshot, and the fee rides the chain at the Pro row's rate.
     const args = stripeMock.checkoutCreate.mock.calls[0][0];
     expect(args.line_items[0].price_data.unit_amount).toBe(500);
-    expect(args.payment_intent_data.application_fee_amount).toBe(10);
+    expect(args.payment_intent_data.application_fee_amount).toBe(cutAt(500, await feeBpsOf("pro")));
   });
 
   // V312: the fee rate locks at the FIRST paid entry, so a plan change or a
@@ -1934,33 +1939,40 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
   // payer) can now move an org's plan out from under its in-flight competitions.
   it("locks the competition fee rate at the first paid entry, immune to a later plan change", async () => {
     const { orgId, competition, division, settings } = await stripeRig();
+    const proBps = await feeBpsOf("pro");
+    const communityBps = await feeBpsOf("community");
+    expect(cutAt(500, communityBps), "premise: the two plans' cuts of £5 differ").not.toBe(cutAt(500, proBps));
 
-    // First entrant pays while the org is Pro (2%): £5 → 10p fee.
+    // First entrant pays while the org is Pro.
     const first = await seedRegistration(competition.id, division.id, settings);
     await resumeRegistrationCheckout(first.registration.id, first.access_token, "http://test.local");
-    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(10);
+    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(cutAt(500, proBps));
     await handleRegistrationCheckoutCompleted(fakeSession(first.registration.id, 500));
 
-    const [locked] = await sql<{ fee_percent: number | null }[]>`
-      select fee_percent from competitions where id = ${competition.id}`;
-    expect(locked.fee_percent).toBe(2);
+    // Both lock columns (V577 §3): bps, and the percent rounded down for the old app.
+    const [locked] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
+      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
+    expect(locked).toEqual({ fee_bps: proBps, fee_percent: Math.floor(proBps / 100) });
 
-    // The org drops to Community (8%) — exactly what a detach from a paid group
+    // The org drops to Community — exactly what a detach from a paid group
     // leaves behind once the comp lapses.
     await setOrgPlan(orgId, "community");
     stripeMock.checkoutCreate.mockClear();
 
-    // A LATER entrant is still charged 2%, not 8%: 10p, not 40p.
+    // A LATER entrant is still charged the locked Pro rate, not Community's.
     const second = await seedRegistration(competition.id, division.id, settings, {
       contactEmail: "second@test.local",
     });
     await resumeRegistrationCheckout(second.registration.id, second.access_token, "http://test.local");
-    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(10);
+    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(cutAt(500, proBps));
     // And the second registration froze the SAME rate it was charged at. Read
     // from the DB, not the returned row: createRegistrationCheckout stamps the
-    // cart AFTER the row was seeded/read (V364: fee_percent lives on the cart).
+    // cart AFTER the row was seeded/read (V364: the rate lives on the cart).
     const secondGroup = await loadWithGroup(second.registration.id);
-    expect(secondGroup.fee_percent).toBe(2);
+    expect({ fee_bps: secondGroup.fee_bps, fee_percent: secondGroup.fee_percent }).toEqual({
+      fee_bps: proBps,
+      fee_percent: Math.floor(proBps / 100),
+    });
   });
 
   it("keeps the rate live until the first entrant pays, so a pre-sales plan fix applies", async () => {
@@ -1968,11 +1980,13 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
 
     // An unpaid entry does NOT lock the rate.
     await seedRegistration(competition.id, division.id, settings);
-    const [before] = await sql<{ fee_percent: number | null }[]>`
-      select fee_percent from competitions where id = ${competition.id}`;
-    expect(before.fee_percent).toBeNull();
+    const [before] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
+      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
+    expect(before).toEqual({ fee_bps: null, fee_percent: null });
 
-    // Organiser corrects the plan up to Enterprise (1%) before anyone pays.
+    // Organiser corrects the plan up to Enterprise before anyone pays.
+    const entBps = await feeBpsOf("enterprise");
+    expect(entBps, "premise: Enterprise's rate differs from Pro's").not.toBe(await feeBpsOf("pro"));
     await setOrgPlan(orgId, "enterprise");
     stripeMock.checkoutCreate.mockClear();
 
@@ -1980,33 +1994,34 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
       contactEmail: "payer@test.local",
     });
     await resumeRegistrationCheckout(paid.registration.id, paid.access_token, "http://test.local");
-    // £5 at 1% → 5p, the corrected rate, not the old 2%.
-    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(5);
+    // £5 at the corrected rate, not the old Pro one.
+    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(cutAt(500, entBps));
     await handleRegistrationCheckoutCompleted(fakeSession(paid.registration.id, 500));
-    const [after] = await sql<{ fee_percent: number | null }[]>`
-      select fee_percent from competitions where id = ${competition.id}`;
-    expect(after.fee_percent).toBe(1);
+    const [after] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
+      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
+    expect(after).toEqual({ fee_bps: entBps, fee_percent: Math.floor(entBps / 100) });
   });
 
   it("locks the rate the PAID session was billed at, not a rate a re-mint overwrote", async () => {
-    // The stale-session hole: a checkout minted at 2% while the comp was on
-    // Pro, then the org drops to Community (8%) and the reg is re-minted (resume
-    // / reminder), overwriting reg.fee_percent to 8. The entrant completes the
-    // still-open ORIGINAL 2% session. The competition must lock at what that
-    // session charged (2%), not the overwritten reg.fee_percent (8%).
+    // The stale-session hole: a checkout minted at the Pro rate, then the org
+    // drops to Community and the reg is re-minted (resume / reminder),
+    // overwriting the cart's frozen rate. The entrant completes the still-open
+    // ORIGINAL session. The competition must lock at what that session charged,
+    // not the overwritten cart rate.
     const { orgId, competition, division, settings } = await stripeRig();
+    const proBps = await feeBpsOf("pro");
     const res = await seedRegistration(competition.id, division.id, settings);
-    // Simulate the plan drop + re-mint overwriting the reg's frozen rate
-    // (fee_percent lives on the cart now, V364).
+    // Simulate the plan drop + re-mint overwriting the cart's frozen rate, both
+    // columns as the new app writes them (V364: the rate lives on the cart).
     await setOrgPlan(orgId, "community");
-    await sql`update registration_groups set fee_percent = 8 where id = ${res.registration.group_id}`;
+    await sql`update registration_groups set fee_bps = 800, fee_percent = 8 where id = ${res.registration.group_id}`;
 
-    // Pay the ORIGINAL 2% session (its metadata still says 2).
-    await handleRegistrationCheckoutCompleted(fakeSession(res.registration.id, 500, 2));
+    // Pay the ORIGINAL session: its metadata carries the Pro rate, in bps and the legacy percent beside it.
+    await handleRegistrationCheckoutCompleted(fakeSession(res.registration.id, 500, Math.floor(proBps / 100), proBps));
 
-    const [c] = await sql<{ fee_percent: number | null }[]>`
-      select fee_percent from competitions where id = ${competition.id}`;
-    expect(c.fee_percent).toBe(2);
+    const [c] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
+      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
+    expect(c).toEqual({ fee_bps: proBps, fee_percent: Math.floor(proBps / 100) });
   });
 
   it("an offline paid entry does not lock the rate — no platform fee flowed", async () => {
@@ -2020,9 +2035,9 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     });
     const res = await seedRegistration(competition.id, division.id, settings);
     await markRegistrationPaidOffline(owner, res.registration.id);
-    const [c] = await sql<{ fee_percent: number | null }[]>`
-      select fee_percent from competitions where id = ${competition.id}`;
-    expect(c.fee_percent).toBeNull();
+    const [c] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
+      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
+    expect(c).toEqual({ fee_bps: null, fee_percent: null });
   });
 
   // "a failed checkout mint keeps the registration (pay from status page)"
@@ -5699,9 +5714,9 @@ describe.skipIf(!HAS_DB)("mintGroupCheckout — group-scoped Stripe session (RS0
         .map((li: { price_data: { unit_amount: number } }) => li.price_data.unit_amount)
         .sort(),
     ).toEqual([500, 700]);
-    // Pro plan (stripeRig seeds "pro") is 2% — over the SUM (1200), never
+    // The Pro plan's rate (stripeRig seeds "pro") — over the SUM (1200), never
     // either entry alone.
-    expect(args.payment_intent_data.application_fee_amount).toBe(applicationFeeCents(1200, 2));
+    expect(args.payment_intent_data.application_fee_amount).toBe(cutAt(1200, await feeBpsOf("pro")));
 
     expect(args.metadata.kind).toBe("registration_group");
     expect(args.metadata.registration_group_id).toBe(first.registration.group_id);
@@ -5891,10 +5906,12 @@ describe.skipIf(!HAS_DB)("mintGroupCheckout — per-currency matrix (RS003 W4)",
       expect(amounts).toEqual([733, 866]); // exact per-entry, no drift
       expect(amounts[0] + amounts[1]).toBe(1599); // exact summed total, no drift
 
-      // Pro plan (currencyRig seeds "pro") is 2% — over the SUM (1599),
-      // never one entry alone: applicationFeeCents(733,2)=15,
-      // applicationFeeCents(866,2)=17, neither equals the correct 32 below.
-      expect(args.payment_intent_data.application_fee_amount).toBe(applicationFeeCents(1599, 2));
+      // The Pro plan's rate (currencyRig seeds "pro") — over the SUM (1599),
+      // never one entry alone: neither entry's own cut equals the correct one.
+      const proBps = await feeBpsOf("pro");
+      expect(cutAt(733, proBps)).not.toBe(cutAt(1599, proBps));
+      expect(cutAt(866, proBps)).not.toBe(cutAt(1599, proBps));
+      expect(args.payment_intent_data.application_fee_amount).toBe(cutAt(1599, proBps));
       // Destination charge preserved: the org's connected account, not the
       // platform's own.
       expect(args.payment_intent_data.transfer_data.destination).toBe(stripeAccountId);

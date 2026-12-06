@@ -9,6 +9,7 @@ import { useConfirm } from "@/components/ui/confirm-provider";
 import { useNow } from "@/components/public-site/match-centre/use-now";
 import { hasLiveSubscription } from "@/lib/subscription-status";
 import { cardRemovalConsequence, type PaymentMethodRow } from "@/lib/billing-manage";
+import { FEE_BPS_KEY, formatFeePercent } from "@/lib/fee-rate";
 
 interface Plan {
   plan_key: string;
@@ -529,7 +530,12 @@ export function AdminPlanPanel({
                       {o.feature_key}
                     </td>
                     <td className="py-1.5 pr-3 text-slate-300">
-                      {o.bool_value != null ? String(o.bool_value) : (o.int_value ?? "—")}
+                      {/* The card fee is stored in basis points: 250 reads "2.5%", never "250" (plan 2026-12-06 I4d). */}
+                      {o.bool_value != null
+                        ? String(o.bool_value)
+                        : o.feature_key === FEE_BPS_KEY && o.int_value != null
+                          ? formatFeePercent(o.int_value, "en")
+                          : (o.int_value ?? "—")}
                     </td>
                     <td className="py-1.5 pr-3 text-xs text-slate-400">
                       {fmtDate(o.expires_at)}

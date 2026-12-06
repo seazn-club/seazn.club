@@ -32,7 +32,7 @@ export function regGroupCols(db: AnySql) {
     g.payment_intent_id, g.expires_at, g.reminded_at,
     g.refunded_cents as group_refunded_cents,
     g.refunded_at, g.disputed_at, g.dispute_id, g.offline_marked_paid_at,
-    g.offline_marked_paid_by, g.fee_percent, g.privacy_consent_at,
+    g.offline_marked_paid_by, g.fee_percent, g.fee_bps, g.privacy_consent_at,
     g.privacy_consent_version, g.media_consent_at, g.media_consent_version`;
 }
 

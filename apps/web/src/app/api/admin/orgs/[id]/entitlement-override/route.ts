@@ -1,6 +1,7 @@
 import { sql } from "@/lib/db";
 import { requireSuperadmin, logStaffAction } from "@/lib/admin";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { FEE_BPS_KEY, MAX_FEE_BPS } from "@/lib/fee-rate";
 import { handler, HttpError } from "@/lib/http";
 import { fireOrgRevalidate } from "@/server/public-site/revalidate";
 import { z } from "zod";
@@ -35,6 +36,15 @@ export async function POST(
     if (!org) throw new HttpError(404, "Organization not found");
     if (expires_at && new Date(expires_at).getTime() <= Date.now()) {
       throw new HttpError(400, "The expiry must be in the future.");
+    }
+    // The card fee (plan 2026-12-06 I4d): a rate in basis points, 1 to 10 000. A 0, a NULL, a missing value or one above the
+    // whole fee is a rate checkout refuses (`feeBpsFor`, fee_rate_unread), so it is refused here, where staff can still fix it,
+    // instead of at an entrant's pay page.
+    if (feature_key === FEE_BPS_KEY && (int_value == null || int_value < 1 || int_value > MAX_FEE_BPS)) {
+      throw new HttpError(
+        400,
+        `${FEE_BPS_KEY} is a rate in basis points: a whole number from 1 to ${MAX_FEE_BPS} (250 = 2.5%).`,
+      );
     }
 
     await sql`

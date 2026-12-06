@@ -547,8 +547,9 @@ export async function postSignedStripeWebhook(type: string, object: unknown, id?
 /** A PAID registration checkout session, in the shape createRegistrationCheckout
  *  stamps (usecases/registrations/checkout.ts's payment_intent_data / session metadata) and
  *  handleRegistrationCheckoutCompleted reads: `metadata.registration_ids`
- *  names which entries to confirm, `metadata.fee_percent` is the rate the
- *  paid transition stamps onto the competition, and `payment_status: "paid"`
+ *  names which entries to confirm, `metadata.fee_bps` is the rate the
+ *  paid transition stamps onto the competition (`fee_percent`, rounded down,
+ *  rides beside it for the old app; V577 §3), and `payment_status: "paid"`
  *  is what makes the handler run fulfilment at all. Mirrors postPaidPassWebhook
  *  above, one section up. */
 export async function postPaidRegistrationWebhook(args: {
@@ -557,6 +558,7 @@ export async function postPaidRegistrationWebhook(args: {
   orgId: string;
   currency: string;
   feePercent: number;
+  feeBps: number;
   paymentIntent: string;
 }): Promise<number> {
   return postSignedStripeWebhook("checkout.session.completed", {
@@ -573,6 +575,7 @@ export async function postPaidRegistrationWebhook(args: {
       registration_group_id: args.groupId,
       registration_ids: args.registrationIds.join(","),
       org_id: args.orgId,
+      fee_bps: String(args.feeBps),
       fee_percent: String(args.feePercent),
     },
   });
@@ -652,9 +655,9 @@ export async function payRealDestinationCharge(
     amount: amountCents,
     currency,
     // Any positive fee proves the pairing below; nothing downstream asserts
-    // this matches the app's own live fee_percent (a separate concern —
-    // chargedFeePercent only locks competitions.fee_percent, read from
-    // registration_groups.fee_percent, never from the Stripe side).
+    // this matches the app's own live rate (a separate concern — the paid
+    // transition locks competitions.fee_bps from the session metadata or the
+    // cart's registration_groups.fee_bps, never from the Stripe side).
     application_fee_amount: Math.max(1, Math.round(amountCents * 0.02)),
     transfer_data: { destination: account },
     payment_method: "pm_card_visa",
@@ -738,6 +741,7 @@ export async function seedRealRegistrationCart(
   groupId: string;
   currency: string;
   feePercent: number;
+  feeBps: number;
   sessionId: string;
   accessToken: string;
   previousHolderId: string | null;
@@ -840,14 +844,16 @@ export async function seedRealRegistrationCart(
   const readDb = smokeDb();
   let sessionId: string;
   let feePercent: number;
+  let feeBps: number;
   try {
-    const [group] = await readDb<{ checkout_session_id: string | null; fee_percent: number | null }[]>`
-      select checkout_session_id, fee_percent from registration_groups where id = ${out.group_id}`;
+    const [group] = await readDb<{ checkout_session_id: string | null; fee_percent: number | null; fee_bps: number | null }[]>`
+      select checkout_session_id, fee_percent, fee_bps from registration_groups where id = ${out.group_id}`;
     if (!group?.checkout_session_id) {
       throw new Error(`seedRealRegistrationCart(${label}): no checkout_session_id recorded after submit`);
     }
     sessionId = group.checkout_session_id;
     feePercent = group.fee_percent ?? 0;
+    feeBps = group.fee_bps ?? 0;
   } finally {
     await readDb.end();
   }
@@ -859,6 +865,7 @@ export async function seedRealRegistrationCart(
     groupId: out.group_id,
     currency: out.currency,
     feePercent,
+    feeBps,
     sessionId,
     accessToken: out.access_token,
     previousHolderId,

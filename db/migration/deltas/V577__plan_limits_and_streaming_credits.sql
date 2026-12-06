@@ -37,6 +37,7 @@
 --
 -- §1  The plan figures
 -- §2  The keys this programme introduces
+-- §3  Card fee rates in basis points, beside the percent key and columns
 -- =============================================================================
 
 create function pg_temp.v577_set_int(p_plan text, p_key text, p_value integer) returns void
@@ -115,3 +116,104 @@ begin
   perform pg_temp.v577_add('pro',       'online_chess.credits_per_16', null, 2);
 end
 $$;
+
+-- §3  Card fee rates in basis points (Task A2a; FP1: `plan_entitlements.int_value` and both lock columns are INTEGER percents,
+-- which cannot say the Event Pass's 2.5%).
+--
+-- EXPAND-ONLY, beside the percent key and columns. The running old app keeps reading and writing `registration.fee_percent`,
+-- `competitions.fee_percent` and `registration_groups.fee_percent` (all kept; PR 2, G1, drops them). The new app reads ONLY the
+-- bps key and columns, and writes BOTH lock columns (the percent rounded down, so a rollback never charges more than the bps
+-- rate). A competition that locked a rate keeps it, in bps: 2 reads 200 (Q3; the lock rule is unchanged).
+--
+-- The new app refuses a paid checkout whose bps rate is missing, NULL, 0 or below, or above 10 000 (`fee_rate_unread`): the
+-- admin platform default is no longer a silent fallback (FP16). So every plan that carries a percent row gets a bps row here.
+do $$
+declare
+  n integer;
+  missing text;
+begin
+  -- The plan figures (owner rulings 2026-12-06; design §2): Community 5%, Pro 3%, the Event Pass 2.5%.
+  perform pg_temp.v577_add('community',  'registration.fee_bps', null, 500);
+  perform pg_temp.v577_add('pro',        'registration.fee_bps', null, 300);
+  perform pg_temp.v577_add('event_pass', 'registration.fee_bps', null, 250);
+  -- The retired L rung is the Event Pass's twin on every key but its documented headroom caps (entitlements-sql-parity), and its
+  -- passes are repointed to `event_pass` by §4a: it charges what the Event Pass charges. A row here also means an L-pass
+  -- competition read before §4a cannot fall to the refusal above.
+  perform pg_temp.v577_add('event_pass_l', 'registration.fee_bps', null, 250);
+
+  -- Every OTHER plan carrying a percent row keeps today's rate, in bps (today, `enterprise`, retired by §8): a row here means it
+  -- cannot fall to the refusal above before §8 moves it, and §8's Enterprise-vs-Pro diff sees Enterprise's fee.
+  insert into plan_entitlements (plan_key, feature_key, bool_value, int_value)
+  select plan_key, 'registration.fee_bps', null, int_value * 100
+    from plan_entitlements
+   where feature_key = 'registration.fee_percent'
+     and plan_key not in ('community', 'pro', 'event_pass', 'event_pass_l');
+  get diagnostics n = row_count;
+  raise notice 'V577 §3: % other plan fee rows carried into basis points', n;
+
+  select string_agg(p.plan_key, ', ' order by p.plan_key) into missing
+    from plan_entitlements p
+   where p.feature_key = 'registration.fee_percent'
+     and not exists (select 1 from plan_entitlements b
+                      where b.plan_key = p.plan_key and b.feature_key = 'registration.fee_bps');
+  if missing is not null then
+    raise exception 'V577 §3: plans with a percent fee row but no bps row: %', missing;
+  end if;
+
+  -- A staff fee deal is a per-organisation override: each keeps its value (× 100), its expiry and its reason. NULL stays NULL,
+  -- which the new app refuses by name rather than charging an unknown rate (A0 census C7: prod holds none today).
+  insert into org_entitlement_overrides (org_id, feature_key, bool_value, int_value, expires_at, reason)
+  select org_id, 'registration.fee_bps', bool_value, int_value * 100, expires_at, reason
+    from org_entitlement_overrides
+   where feature_key = 'registration.fee_percent';
+  get diagnostics n = row_count;
+  raise notice 'V577 §3: % fee overrides carried into basis points', n;
+end
+$$;
+
+-- The lock columns: NULL until the first paid entry (V312), so NULL stays NULL.
+alter table competitions add column fee_bps integer;
+alter table registration_groups add column fee_bps integer;
+
+comment on column competitions.fee_bps is
+  'The card fee rate this competition locked at its first paid entry, in basis points (250 = 2.5%). NULL = not locked. '
+  'Replaces fee_percent (kept for the old app until the contract migration).';
+comment on column registration_groups.fee_bps is
+  'The card fee rate this cart''s checkout was minted at, in basis points. Replaces fee_percent (kept until the contract migration).';
+
+do $$
+declare
+  n integer;
+begin
+  update competitions set fee_bps = fee_percent * 100 where fee_percent is not null;
+  get diagnostics n = row_count;
+  raise notice 'V577 §3: % locked competitions carried into basis points', n;
+  update registration_groups set fee_bps = fee_percent * 100 where fee_percent is not null;
+  get diagnostics n = row_count;
+  raise notice 'V577 §3: % stamped carts carried into basis points', n;
+end
+$$;
+
+-- The old app writes only the percent columns, and it keeps running between this migration and the new app's deploy
+-- (prod.yml: migrate -> build -> deploy). A competition it locks, or a cart it stamps, in that window must not read as unlocked
+-- to the new app, which reads only bps: the new app would re-rate it at the live rate and then lock THAT (Q3). So a write that
+-- moves the percent and leaves bps where it was is carried into bps. The new app's own writes move both, and are left alone.
+-- Dropped with the percent columns by the contract migration.
+create function fee_bps_from_legacy_percent() returns trigger
+  language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.fee_bps is null and new.fee_percent is not null then
+      new.fee_bps := new.fee_percent * 100;
+    end if;
+  elsif new.fee_percent is distinct from old.fee_percent and new.fee_bps is not distinct from old.fee_bps then
+    new.fee_bps := new.fee_percent * 100;
+  end if;
+  return new;
+end
+$$;
+
+create trigger trg_competitions_fee_bps_from_percent before insert or update of fee_percent on competitions
+  for each row execute function fee_bps_from_legacy_percent();
+create trigger trg_registration_groups_fee_bps_from_percent before insert or update of fee_percent on registration_groups
+  for each row execute function fee_bps_from_legacy_percent();

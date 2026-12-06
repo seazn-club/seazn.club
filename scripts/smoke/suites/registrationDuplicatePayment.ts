@@ -110,6 +110,7 @@ export async function registrationDuplicatePaymentSuite(): Promise<void> {
       orgId: seeded.orgId,
       currency: seeded.currency,
       feePercent: seeded.feePercent,
+      feeBps: seeded.feeBps,
       paymentIntent: paymentIntentA,
     });
     check("reg duplicate: the FIRST real payment's webhook is accepted (200)", webhookA === 200);
@@ -144,6 +145,7 @@ export async function registrationDuplicatePaymentSuite(): Promise<void> {
       orgId: seeded.orgId,
       currency: seeded.currency,
       feePercent: seeded.feePercent,
+      feeBps: seeded.feeBps,
       paymentIntent: paymentIntentB,
     });
     check(

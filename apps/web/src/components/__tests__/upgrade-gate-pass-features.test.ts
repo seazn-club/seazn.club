@@ -52,6 +52,8 @@ afterAll(async () => {
  */
 const NOT_A_GATE = new Set([
   "registration.fee_percent",
+  // V577 §3: the same deduction rate in basis points (the pass's 2.5% against Free's 5%), read by `feeBpsFor` the same way.
+  "registration.fee_bps",
   "streaming.credits.monthly",
   "ai.credits.monthly",
   "streaming.own_channel_free",

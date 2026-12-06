@@ -1650,8 +1650,8 @@ export function markdownSection(markdown: string, heading: RegExp): string | nul
 
 // ── The entry-fee rate lock (V312, db/migration/deltas/V316__competition_fee_lock.sql)
 //
-// `effectiveFeePercentFor` (server/usecases/registrations/helpers.ts) reads
-// `competitions.fee_percent ?? feePercentFor(org)`: once a competition has taken
+// `effectiveFeeBpsFor` (server/usecases/registrations/helpers.ts) reads
+// `competitions.fee_bps ?? feeBpsFor(org)` (basis points since V577 §3): once a competition has taken
 // a paid entry its rate is STAMPED and every later entry pays that same rate,
 // immune to a plan change, a group detach, a downgrade — or an Event Pass
 // expiring. The help tree said the opposite, twice, in the two places a reader
@@ -1763,8 +1763,8 @@ export function unqualifiedFeeReversionFaults(label: string, markdown: string): 
  * CRITICAL 2, fix round 1 — a falsehood this task's own round-1 copy shipped.
  *
  * The locked rate is NOT a constant. `registrations/checkout-completion.ts` is the only writer of
- * `competitions.fee_percent`, its `where … and fee_percent is null` makes it
- * first-wins, and `lockRate = chargedFeePercent ?? reg.fee_percent` records what
+ * `competitions.fee_bps` (and the legacy `fee_percent` beside it, V577 §3), its `where … and fee_bps is null` makes it
+ * first-wins, and `lockBps = chargedFeeBps ?? reg.fee_bps` records what
  * the first paid CARD entry was actually billed (offline entries carry no rate
  * and leave the competition unlocked). So a competition that took a paid entry
  * BEFORE its pass was bought is locked at the pre-pass rate, and the pass cannot

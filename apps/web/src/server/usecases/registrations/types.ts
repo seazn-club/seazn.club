@@ -166,8 +166,12 @@ export interface RegistrationGroupRow {
   offline_marked_paid_by: string | null;
   /** The platform-fee rate this card charge used, frozen at checkout creation
    *  (V312). Null for offline registrations. Stamps the competition's locked
-   *  rate on the first paid entry. */
+   *  rate on the first paid entry. The legacy INTEGER percent, rounded down from
+   *  `fee_bps` (V577 §3): kept for the old app, read by nothing new. */
   fee_percent: number | null;
+  /** The same rate in basis points (V577 §3; 250 = 2.5%), the one the new app
+   *  reads. Null for offline registrations. */
+  fee_bps: number | null;
   privacy_consent_at: Date | null;
   privacy_consent_version: string | null;
   /** Optional, versioned the same way as privacy consent (RS006 §A) — never
@@ -276,7 +280,7 @@ export type RegistrationWithGroupRow = RegistrationRow &
     | "access_token_hash" | "currency" | "payment_method" | "checkout_session_id"
     | "payment_intent_id" | "expires_at" | "reminded_at"
     | "refunded_at" | "disputed_at" | "dispute_id" | "offline_marked_paid_at"
-    | "offline_marked_paid_by" | "fee_percent" | "privacy_consent_at"
+    | "offline_marked_paid_by" | "fee_percent" | "fee_bps" | "privacy_consent_at"
     | "privacy_consent_version" | "media_consent_at" | "media_consent_version"
   > & {
     /** The CART's accumulated refund total (`registration_groups.refunded_cents`,

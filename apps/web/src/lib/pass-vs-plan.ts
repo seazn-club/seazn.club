@@ -29,14 +29,16 @@ import { sql } from "@/lib/db";
  * Feature keys where a LOWER number is the better entitlement.
  *
  * Everything else in this table is a CAP, where higher is better and null means
- * unlimited. `registration.fee_percent` is the exception and it is the exception
- * that costs money: community 5%, Pro 2%, both pass rungs 4% (V398). Comparing
- * it with the cap rule would call the pass's 4% "better" than Pro's 2% and then,
- * once the resolver overlays it, charge a Pro organiser 4% on every entry fee
- * for their passed competition. A pass must never make an org worse off, and on
- * this one key "better" means smaller.
+ * unlimited. The card fee is the exception and it is the exception that costs
+ * money: under the cap rule a pass charging MORE than the org's plan would read
+ * as "better" and, once the resolver overlays it, bill a Pro organiser the
+ * pass's rate on every entry fee for their passed competition. A pass must never
+ * make an org worse off, and on the fee "better" means smaller. Both keys are
+ * listed: `registration.fee_bps` is the one charges read (V577 §3), and
+ * `registration.fee_percent` stays until the contract migration drops it (G2).
+ * No rate is written here; they live in `plan_entitlements`.
  */
-const LOWER_IS_BETTER = new Set(["registration.fee_percent"]);
+const LOWER_IS_BETTER = new Set(["registration.fee_percent", "registration.fee_bps"]);
 
 /**
  * The better of two `int_value`s for a feature, from the ORG's point of view.

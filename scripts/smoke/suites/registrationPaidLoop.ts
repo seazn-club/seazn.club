@@ -158,7 +158,7 @@ export async function registrationPaidLoopSuite(): Promise<void> {
     submitted.status === 201 && !!out?.checkout_url?.startsWith("https://checkout.stripe.com/"),
   );
 
-  // fee_percent isn't in the submit response (PublicRegisterGroupResponse has
+  // The fee rate isn't in the submit response (PublicRegisterGroupResponse has
   // no such field — createRegistrationCheckout stamps it straight onto the
   // cart) — read back what the mint actually charged, so the synthetic event
   // below carries the SAME rate a real Stripe webhook would echo, not a guess.
@@ -169,14 +169,16 @@ export async function registrationPaidLoopSuite(): Promise<void> {
     max: 1,
   });
   try {
-    const [group] = await db2<{ fee_percent: number | null }[]>`
-      select fee_percent from registration_groups where id = ${out.group_id}`;
+    const [group] = await db2<{ fee_percent: number | null; fee_bps: number | null }[]>`
+      select fee_percent, fee_bps from registration_groups where id = ${out.group_id}`;
+    check("reg checkout: the mint stamped a card fee rate in basis points on the cart", (group?.fee_bps ?? 0) > 0);
     const webhookStatus = await postPaidRegistrationWebhook({
       groupId: out.group_id,
       registrationIds: out.entries.map((e) => e.registration_id),
       orgId,
       currency: out.currency,
       feePercent: group?.fee_percent ?? 0,
+      feeBps: group?.fee_bps ?? 0,
       paymentIntent: `pi_smoke_${tag}_reg`,
     });
     check("reg checkout: webhook fulfilment accepted (200)", webhookStatus === 200);
@@ -186,6 +188,15 @@ export async function registrationPaidLoopSuite(): Promise<void> {
     check(
       "reg checkout: entry flips to paid/confirmed and materialises an entrant",
       (reg?.status === "paid" || reg?.status === "confirmed") && !!reg?.entrant_id,
+    );
+    // The first paid entry locks the competition at the rate this session was billed (V312), in both columns (V577 §3).
+    const [lock] = await db2<{ fee_bps: number | null; fee_percent: number | null }[]>`
+      select c.fee_bps, c.fee_percent from competitions c
+        join registration_groups g on g.competition_id = c.id
+       where g.id = ${out.group_id}`;
+    check(
+      "reg checkout: the first paid entry locks the competition at the billed rate (bps, and the percent rounded down)",
+      lock?.fee_bps === group?.fee_bps && lock?.fee_percent === Math.floor((group?.fee_bps ?? 0) / 100),
     );
   } finally {
     // Release this suite's own claim, then restore whoever held the fixture
