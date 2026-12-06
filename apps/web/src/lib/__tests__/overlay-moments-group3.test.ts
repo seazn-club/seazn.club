@@ -651,3 +651,94 @@ describe("boardgame's P17 (a) skip is an asserted refusal, not a comment (review
     expect(afterTie, "the tie-break phase accepts something after the result").toBeGreaterThan(0);
   });
 });
+
+// ── R58 / H5 rule 2: the twin stamp on a CORRECTED event (real chain: ledger → wireOf → momentsFor) ───────────────────────────────
+describe("a corrected carrom board stamps the id of its other-kind twin (R58, H5 rule 2)", () => {
+  const FOUR: [string, number][] = [[HOME, COINS_MAX], [AWAY, COINS_MAX], [HOME, COINS_MAX], [AWAY, 4]];
+  /** Four boards, then board 5 recorded as `fifth` (the queen is the knob: 18 + 4 + 3 = gameTo, so with it board 5 closes game 1). */
+  function withFifth(queenTo: string | null): { rig: LedgerRig; fifth: ReturnType<typeof bankBoard> } {
+    const rig = carromRig();
+    for (const [side, coins] of FOUR) bankBoard(rig, side as typeof HOME, coins);
+    return { rig, fifth: bankBoard(rig, HOME, 4, { queenTo: queenTo as typeof HOME | null }) };
+  }
+  const correct = (rig: LedgerRig, old: ReturnType<typeof bankBoard>, queenTo: string | null) => {
+    rig.voidOf(old);
+    return rig.add(old.type, { ...(old.payload as Record<string, unknown>), queenTo }, { replaces: old.id });
+  };
+  const closes = (m: readonly OverlayMoment[]) => ofKind(m, "gameWon").length === 1;
+
+  it("a PLAIN event (nobody's correction) carries no twin, whichever kind it raised: board, game and adjustment alike", () => {
+    let checked = 0;
+    for (const queenTo of [null, HOME]) {
+      const moments = momentsOf(withFifth(queenTo).rig);
+      const raised = moments.filter((m) => m.kind === "board" || m.kind === "gameWon");
+      expect(raised.length, `queenTo ${queenTo}: the board and (with the queen) the game raised`).toBeGreaterThan(0);
+      for (const m of raised) {
+        expect(m.twin, `${m.kind} ${momentIdOf(m)}`).toBeUndefined();
+        checked++;
+      }
+    }
+    const adj = carromRig();
+    adjust(adj, HOME, 2, { reason: "foul", offendingEntrantId: AWAY });
+    for (const m of momentsOf(adj)) {
+      expect(m.twin, "an adjustment").toBeUndefined();
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(6);
+  });
+
+  it("a closer corrected into a non-closer: the BOARD names the GAME id the ORIGINAL held (read off the pre-Correct wire, not rebuilt)", () => {
+    const { rig, fifth } = withFifth(HOME);
+    const before = momentsOf(rig);
+    expect(closes(before), "premise: with the queen board 5 closes game 1").toBe(true);
+    const originalGameId = momentIdOf(ofKind(before, "gameWon")[0]!);
+    const repl = correct(rig, fifth, null);
+    const after = momentsOf(rig);
+    expect(closes(after), "premise: the replacement no longer closes it").toBe(false);
+    const board = ofKind(after, "board").find((m) => m.seq === carromBoardKey(1, 5))!;
+    expect(board, "board 5 is now raised").toBeDefined();
+    expect(board.twin, "the twin is the id the original GAME slab had").toBe(originalGameId);
+    expect(repl.seq, "the original's seq is the root (not the replacement's)").not.toBe(fifth.seq);
+    expect(originalGameId).toBe(`${fifth.seq}:gameWon`);
+    // the twin is on THIS board only: boards 1-4 are plain
+    expect(ofKind(after, "board").filter((m) => m.twin !== undefined).map(momentIdOf)).toEqual([`${carromBoardKey(1, 5)}:board`]);
+  });
+
+  it("a non-closer corrected into a closer: the GAME names the BOARD id the ORIGINAL held; a drawn game carries it too", () => {
+    const { rig, fifth } = withFifth(null);
+    const before = momentsOf(rig);
+    expect(closes(before), "premise: without the queen board 5 leaves the game open").toBe(false);
+    const originalBoardId = momentIdOf(ofKind(before, "board").find((m) => m.seq === carromBoardKey(1, 5))!);
+    correct(rig, fifth, HOME);
+    const after = momentsOf(rig);
+    const game = ofKind(after, "gameWon")[0]!;
+    expect(game, "premise: the replacement closes the game").toBeDefined();
+    expect(game.twin, "the twin is the id the original BOARD slab had").toBe(originalBoardId);
+    expect(game.seq, "its id stays the ROOT's seq").toBe(fifth.seq);
+
+    // a DRAWN game (tieBoard draw, two boards a game) closed by a corrected board: the draw card names its board twin as well
+    const draw = carromRig({ tieBoard: "draw", maxBoards: 2, bestOf: 3 });
+    bankBoard(draw, HOME, 4);
+    const second = bankBoard(draw, AWAY, 4);
+    const drawBefore = momentsOf(draw);
+    expect(ofKind(drawBefore, "gameWon")[0]?.line, "premise: the second board draws game 1").toContain("overlay.moment.draw");
+    const drawnBoardId = `${carromBoardKey(1, 2)}:board`;
+    draw.voidOf(second);
+    draw.add(second.type, second.payload, { replaces: second.id });
+    const drawAfter = ofKind(momentsOf(draw), "gameWon")[0]!;
+    expect(drawAfter.twin, "a drawn game's card names the board that drew it").toBe(drawnBoardId);
+  });
+
+  it("an umpire adjustment that closes a game banks no board: its GAME card has no twin even when corrected", () => {
+    const rig = carromRig();
+    homeBoards(rig, 2);
+    const adj = adjust(rig, HOME, GAME_TO - 2 * COINS_MAX, { reason: "due_coins", offendingEntrantId: AWAY });
+    const closedByAdjust = ofKind(momentsOf(rig), "gameWon");
+    expect(closedByAdjust.length, "premise: the adjustment closes game 1 (the game card is the adjustment's)").toBe(1);
+    rig.voidOf(adj);
+    rig.add(adj.type, adj.payload, { replaces: adj.id });
+    const after = ofKind(momentsOf(rig), "gameWon");
+    expect(after.length, "premise: still a game card after the Correct").toBe(1);
+    expect(after[0]!.twin, "no board to be the twin of").toBeUndefined();
+  });
+});
