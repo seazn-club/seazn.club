@@ -344,16 +344,19 @@ describe("W7a T6b a Format change and a withdrawal cascade never interleave", ()
     const r = await rigOf(SPORTS[0]!, "americano");
     const boards = await boardCount(r.divisionId);
     expect(boards, "premise: a board to clear").toBeGreaterThan(0);
+    // The confirm's token, taken BEFORE the run holds its row: a replace without one always rolls back (the confirm is asked after
+    // the delete), so only a confirmed replace can witness "nothing cleared" - with the guard off it deletes the boards.
+    const { token } = await previewReplaceStages(r.auth, r.divisionId, bodyOf("americano"));
+    expect(token, "premise: the preview names boards to clear").not.toBeNull();
     const during = await withCascadeLock(r.auth.orgId, r.divisionId, r.ids[0]!, async () => ({
       preview: await outcome(previewReplaceStages(r.auth, r.divisionId, bodyOf("americano"))),
-      replace: await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano"))),
+      replace: await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano"), { clear: token! })),
     }));
-    expect(during).toEqual({ preview: "409 FORMAT_WITHDRAWAL_RUNNING", replace: "409 FORMAT_WITHDRAWAL_RUNNING" });
     expect(await boardCount(r.divisionId), "nothing cleared").toBe(boards);
-    // Once the run has let go, the change asks for its confirm and goes through with it, as before.
+    expect(during).toEqual({ preview: "409 FORMAT_WITHDRAWAL_RUNNING", replace: "409 FORMAT_WITHDRAWAL_RUNNING" });
+    // Once the run has let go, the change asks for its confirm and goes through with the same token, as before.
     expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano")))).toBe("409 FORMAT_CHANGE_CONFIRM");
-    const preview = await previewReplaceStages(r.auth, r.divisionId, bodyOf("americano"));
-    await replaceStages(r.auth, r.divisionId, bodyOf("americano"), { clear: preview.token! });
+    await replaceStages(r.auth, r.divisionId, bodyOf("americano"), { clear: token! });
     expect(await boardCount(r.divisionId), "cleared after the run").toBe(0);
   }, 60_000);
 
