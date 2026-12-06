@@ -743,7 +743,7 @@
   font-size: calc(78px * var(--cx-fit, 1));
   line-height: 84px;
   font-weight: 800;
-  letter-spacing: 4.5px;
+  letter-spacing: 0.0576923em;
   text-transform: uppercase;
   color: #f5f0e8;
 }
@@ -752,7 +752,7 @@
   font-size: calc(45px * var(--cx-fit, 1));
   line-height: 54px;
   font-weight: 700;
-  letter-spacing: 3px;
+  letter-spacing: 0.0666667em;
   text-transform: uppercase;
   color: #d8d1ef;
 }
@@ -778,12 +778,13 @@
   font-size: calc(42px * var(--cx-fit, 1));
   line-height: 48px;
   font-weight: 700;
-  letter-spacing: 4px;
+  letter-spacing: 0.0952381em;
   text-transform: uppercase;
   color: #d8d1ef;
 }
 
 /* Result and Stream ended: the headline (the scoreline on its measured ladder, or the plain word), the tie-break sentence, the facts, the sides. */
+/* Every Fit'd line on a match screen tracks its letters in `em`, not px: `Fit` scales the FONT SIZE (`--cx-fit`), and a fixed px tracking would not shrink with it, so the ladder's "fits at the floor" predicate (probe width x 0.75) read too optimistic by 25 % of the tracking and the line was ellipsised at the floor (a Spanish tie-break sentence, 1209 in 1200). At scale 1 every em value below is the px it replaced. */
 .ot-sc-headbox {
   position: relative;
   width: 100%;
@@ -792,7 +793,7 @@
 .ot-sc-title-probe {
   line-height: 84px;
   font-weight: 800;
-  letter-spacing: 3px;
+  letter-spacing: 0.0416667em;
   text-transform: uppercase;
 }
 .ot-sc-title {
@@ -805,7 +806,7 @@
 .ot-sc-sentence-probe {
   line-height: 48px;
   font-weight: 700;
-  letter-spacing: 3px;
+  letter-spacing: 0.0714286em;
   text-transform: uppercase;
 }
 .ot-sc-sentence {
@@ -833,19 +834,19 @@
   font-size: calc(60px * var(--cx-fit, 1));
   line-height: 66px;
   font-weight: 800;
-  letter-spacing: 6px;
+  letter-spacing: 0.08em; /* 4.8 px at the base size: the widest credited sentence (es, "NOR no se presentó - victoria para ASH") is 1209 in 1200 at the floor with 6 px */
   text-transform: uppercase;
 }
 .ot-sc-plain--big {
   font-size: calc(84px * var(--cx-fit, 1));
   line-height: 90px;
-  letter-spacing: 9px;
+  letter-spacing: 0.1071429em;
 }
 .ot-sc-plain--muted {
   font-size: calc(42px * var(--cx-fit, 1));
   line-height: 48px;
   font-weight: 700;
-  letter-spacing: 4.5px;
+  letter-spacing: 0.1071429em;
   color: #b7aede;
 }
 .ot-sc-kicker {
@@ -887,7 +888,7 @@
   font-size: calc(48px * var(--cx-fit, 1));
   line-height: 54px;
   font-weight: 700;
-  letter-spacing: 1.5px;
+  letter-spacing: 0.03125em;
   text-transform: uppercase;
   color: #f5f0e8;
 }
@@ -978,7 +979,7 @@
   font-size: calc(60px * var(--cx-fit, 1));
   line-height: 72px;
   font-weight: 800;
-  letter-spacing: 3px;
+  letter-spacing: 0.05em;
   text-transform: none;
 }
 .ot-sc-line {

@@ -58,6 +58,9 @@ function Head({ pill, fact, flag, msg }: { pill: string; fact: string | null; fl
   );
 }
 
+// Every Fit on a match screen is `exact`: it reads the FRACTIONAL widths, because `scrollWidth` / `clientWidth` are rounded integers and a line up to a pixel over its box reads as fitting - and the
+// browser, which compares the real fractions, then ellipsises its last letters with room left to shrink (a tie-break sentence read "...RAPID TIE-BRE..." at 0.016 px over). `exact` is for a box with no
+// padding or border of its own; the side name (`ot-sc-side-name`, padded) is the one Fit here that keeps the integer read.
 /** One rung of a ladder: the plain text the probe measures, and the node drawn when it is chosen. */
 interface Rung {
   text: string;
@@ -114,7 +117,7 @@ function Ladder({ rungs, ids, className }: { rungs: readonly Rung[]; ids: { box:
       data-result-ladder-settled={state.key === key && state.settled ? "true" : undefined}
       className="ot-sc-headbox"
     >
-      <Fit className={className} testId={ids.text}>
+      <Fit exact className={className} testId={ids.text}>
         {rungs[shown]!.node}
       </Fit>
       <span ref={probeRef} aria-hidden="true" data-testid={ids.probe} className={`${className}-probe`} />
@@ -138,7 +141,7 @@ function scoreRungs(headline: Extract<Headline, { kind: "score" }>): Rung[] {
 function Plain({ text, big = false, muted = false }: { text: string; big?: boolean; muted?: boolean }): ReactNode {
   return (
     <div data-testid="ot-sc-headline" className="ot-sc-headbox">
-      <Fit className={`ot-sc-plain${big ? " ot-sc-plain--big" : ""}${muted ? " ot-sc-plain--muted" : ""}`} testId="ot-sc-plain">
+      <Fit exact className={`ot-sc-plain${big ? " ot-sc-plain--big" : ""}${muted ? " ot-sc-plain--muted" : ""}`} testId="ot-sc-plain">
         {text}
       </Fit>
     </div>
@@ -154,7 +157,7 @@ function Facts({ view }: { view: ResultView }): ReactNode {
           <span data-testid="ot-sc-cell-label" className="ot-sc-cell-label">
             {c.label}
           </span>
-          <Fit className={`ot-sc-cell-value${c.accent === true ? " ot-sc-cell-value--accent" : ""}`} testId="ot-sc-cell-value">
+          <Fit exact className={`ot-sc-cell-value${c.accent === true ? " ot-sc-cell-value--accent" : ""}`} testId="ot-sc-cell-value">
             {c.value}
           </Fit>
         </div>
@@ -222,11 +225,11 @@ function Teams({ frame }: { frame: OverlayFrame }): ReactNode {
                     <Pawn />
                   </i>
                 )}
-                <Fit className="ot-sc-code" testId="ot-sc-code">
+                <Fit exact className="ot-sc-code" testId="ot-sc-code">
                   {labels[i]!}
                 </Fit>
               </div>
-              <Fit className="ot-sc-name" testId="ot-sc-name">
+              <Fit exact className="ot-sc-name" testId="ot-sc-name">
                 {sideName(side)}
               </Fit>
             </div>
@@ -255,7 +258,7 @@ function upcomingCard(frame: OverlayFrame): ReactNode {
         <div className="ot-sc-count">
           <Countdown scheduledAtMs={live.scheduledAtMs} msg={msg} />
           {label === null ? null : (
-            <Fit className="ot-sc-sched" testId="ot-sc-sched">
+            <Fit exact className="ot-sc-sched" testId="ot-sc-sched">
               {msg("overlay.scene.scheduled", { time: label })}
             </Fit>
           )}
@@ -339,7 +342,7 @@ function reconnectingCard(frame: OverlayFrame): ReactNode {
       <div className="ot-sc-rc">
         <span data-testid="ot-sc-lamp" className="ot-sc-lamp" aria-hidden="true" />
         <div className="ot-sc-rc-text">
-          <Fit className="ot-sc-pairing" testId="ot-sc-pairing">
+          <Fit exact className="ot-sc-pairing" testId="ot-sc-pairing">
             {`${sideName(model.sides[0]).toUpperCase()} ${msg("overlay.vs")} ${sideName(model.sides[1]).toUpperCase()}`}
           </Fit>
           <p data-testid="ot-sc-line" className="ot-sc-line">

@@ -146,6 +146,26 @@ describe("generic rows: the engine's own line, drawn as given", () => {
     expect([...lines].sort(), "the engine's lines across the ways").toEqual(["0", "1", "3", "L", "W"]);
   });
 
+  it("an award's walkover mark: the engine's W/O is drawn as the dictionary's own walkover tag in every locale (R62), and a disqualification's mark stays the engine's own letter", () => {
+    const walkover = newLedger("generic", { variant: "score" });
+    walkover.add("core.forfeit", { by: AWAY, reason: "walkover" });
+    expect(lineOf(walkover, 0), "premise: the engine marks the side handed the match W/O").toBe("W/O");
+    let differing = 0;
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      const rows = genericRowsOf(setFrame(walkover, { msg, status: "forfeited" }));
+      const word = msg("forfeit.tag.walkover").toUpperCase();
+      expect(rows[0].cells, `${locale}: the winner's row`).toEqual([{ kind: "result", value: word }]);
+      expect(rows[1].cells[0]!.value, `${locale}: the other row is the engine's own line, untouched`).toBe(lineOf(walkover, 1));
+      if (word !== "W/O") differing++;
+    }
+    expect(differing, "anti-vacuity: some locale words a walkover differently from English").toBeGreaterThan(0);
+    const retired = rigOf("score");
+    retired.add("core.forfeit", { by: AWAY, reason: "disqualified" });
+    expect(lineOf(retired, 0), "premise: the engine marks a disqualification's winner with a letter").toBe("W");
+    expect(genericRowsOf(setFrame(retired, { msg: msgOf("fr"), status: "forfeited" }))[0].cells, "a mark that is no dictionary word stays as given").toEqual([{ kind: "result", value: "W" }]);
+  });
+
   it("a drawn match: the engine's draw line on both rows, no tick, nobody is the winner (win_loss with draws on -> D, score -> the level figure)", () => {
     let checked = 0;
     const cases: [string, LedgerRig][] = [];
