@@ -536,7 +536,8 @@ test("americano renders the rotation grid", async ({ page, request }) => {
   await expect(grid.getByText(/✓ scored/).first()).toBeVisible({ timeout: 20_000 });
   await expect(grid.getByRole("heading", { name: "Personal points" })).toBeVisible();
   // the scored pair's players now carry 24 points on the leaderboard
-  await expect(grid.getByRole("cell", { name: "24", exact: true }).first()).toBeVisible();
+  // W7a (RB7-L1, owner pick 3 "B"): the standings are two-line rows, not a table, so the total is read off its own testid (no `cell` role).
+  await expect(grid.locator('[data-testid^="americano-total-"]').filter({ hasText: /^24$/ }).first()).toBeVisible();
 });
 
 // X-RR-6 (W5 app PR A Task 16, owner ruling 287): the three-leg format is deleted, not hidden. The picker never lists it, and a
