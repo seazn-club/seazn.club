@@ -1,7 +1,7 @@
 // Per-sport overlay group 3, H1 — the producer of DRAW: the one moment a sport's own LEVEL result raises, once per decision the
 // page did not mount into. `matchWonMoment`'s contract for `outcome.kind === "draw"` (review C1; groups review M14). Pure and
-// client-safe. Staged only for a design that lists `"matchDrawn"` in `outcomeMoments` (`stageIncoming`); no design is registered
-// with it until group 3's switches (H6-H8), each of which draws the slab.
+// client-safe. Staged only for a design that lists `"matchDrawn"` in `outcomeMoments` (`stageIncoming`): today carrom's and generic's (the other
+// design, `designs/other/other-design.tsx`, which draws the slab); chess lists none, and no group 1-2 design does.
 //
 // WHAT DECIDES IT: the wire's `outcome.kind` is `"draw"` AND the deciding event is a SPORT's own (its type is no `core.*`).
 //   - `sportDecisionSeq` (G3's test, shared with MATCH WON) refuses a departed side, an undecided frame and `core.forfeit`; it does
