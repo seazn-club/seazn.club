@@ -1959,6 +1959,7 @@ async function rp17(host: Host) {
   expectFullHold(o, minorId, SPONSOR_HOLD_MS_BY_SIZE.minor, "premise: a minor break's card");
   await proofOfPlay(r, lastData().sponsorPlan, minorId);
   const mark = o.log.length;
+  const heldBefore = heldIds(o);
 
   // 1. The same size: the board corrected to two coins — still a banked board, the game still open.
   const fix1 = await correct(r, small.event_id, "carrom.board.summary", board(2));
@@ -1983,8 +1984,16 @@ async function rp17(host: Host) {
   // The replacement closes game 1, so its root now raises GAME 1 WON at the original board's seq and the BOARD slab the original raised
   // is gated off by `carromGame` (C4). R58: the board already aired, GAME 1 WON is that SAME moment corrected into the other kind, so
   // the page airs nothing for it - the major's sponsor card is a break of its own (the planner's, keyed by kind) and holds once.
-  const gameWonIds = slabIdsAt("carrom", lastData(), small.seq);
-  expect(gameWonIds, "premise: the closed game raises exactly one slab, GAME 1 WON, at the original board's seq").toEqual([`${small.seq}:gameWon`]);
+  // What the page owes the event: the rules' moment, then the design's break card for the break the closed game OPENS (H9; `owedAt`'s own order).
+  // The card's kind is the engine's declared MAJOR (`naturalBreaks`, read above), and its id is kind-agnostic (`<root seq>:breakCard`, so it is the
+  // aired board_end card's TWIN, the same id): the board's card already held, so the corrected game's card re-airs nothing either (R52, R58).
+  const owed = owedAt("carrom", lastData(), small.seq);
+  const owedSlabs = owed.filter((m) => m.graphic !== "breakCard").map((m) => `${m.seq}:${m.slot ?? m.kind}`);
+  const owedCards = owed.filter((m) => m.graphic === "breakCard");
+  expect(owedSlabs, "premise: the closed game raises exactly one slab, GAME 1 WON, at the original board's seq").toEqual([`${small.seq}:gameWon`]);
+  expect(owedCards.map((m) => m.breakCard?.kind), "premise: and exactly one break card, the engine's declared MAJOR break the closed game opens").toEqual([MAJOR]);
+  expect(owedCards.map((m) => `${m.seq}:${m.slot ?? m.kind}`), "premise: the card's id is the aired board card's twin (kind-agnostic)").toEqual([`${small.seq}:breakCard`]);
+  expect(heldBefore, "premise: the board's own card held under that same id before the Correct").toContain(`${small.seq}:breakCard`);
   expect(heldIds(o, mark), "the major's card once; GAME 1 WON never (the aired board's twin, R58); the minor's never again").toEqual([majorId]);
   expectFullHold(o, majorId, SPONSOR_HOLD_MS_BY_SIZE.major, "a major break's card");
   const rows = await rowsOf();
