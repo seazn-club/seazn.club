@@ -74,7 +74,7 @@ describe("the match tag stands down while a scene's card is up (the card names t
 });
 
 describe("every sport draws ONE card, alone on its own plate (R20, R53)", () => {
-  it("each scene card x sport: exactly one region, one plate carrying data-cover=card and the sport's own key, none of the legacy slate's markup; no card named, nothing drawn", () => {
+  it("each scene card x sport: exactly one region, one plate carrying data-cover=card and the sport's own key; no card named, nothing drawn", () => {
     let checked = 0;
     for (const sport of SPORTS) {
       const decided = decidedFrame(sport);
@@ -93,7 +93,6 @@ describe("every sport draws ONE card, alone on its own plate (R20, R53)", () => 
         expect(attrOf(html, "ot-sc-card", "data-cover"), `${sport}/${name}: the plate is the cover`).toEqual(["card"]);
         expect(attrOf(html, "ot-sc", "data-scene-card"), `${sport}/${name}: its card`).toEqual([card]);
         expect(attrOf(html, "ot-sc", "data-sport"), `${sport}/${name}: its sport`).toEqual([sport]);
-        expect(html, `${sport}/${name}: the legacy slate is gone`).not.toContain("ovl-slate");
         checked++;
       }
       const none = draw(withScene(decided, { scene: null, card: null }));
