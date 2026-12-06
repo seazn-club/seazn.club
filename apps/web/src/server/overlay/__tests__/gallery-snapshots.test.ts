@@ -94,12 +94,24 @@ describe("gallerySnapshots — every sport, every kind, each showing the state i
   });
 
   it("live: a scoring sport has a running score; every sport carries both GALLERY_SIDES names", () => {
-    // The score-checked set is DERIVED from MOMENT_RULES: a sport with a moment rule scores as it goes.
-    const scoring = Object.entries(MOMENT_RULES)
+    // A sport with a moment rule scores as it goes, EXCEPT the sports named here, each with the measured reason its LIVE FRAME
+    // shows no number. The exclusion is itself witnessed below (the frame carries no digit): a sport whose frame starts to show
+    // one fails the witness, so a stale name is a finding, never a quiet pass.
+    const NO_NUMBER_ON_LIVE_FRAME: Readonly<Record<string, string>> = {
+      boardgame: "chess's moment rule is its RESULT (a win, a draw): the frame has no running number, its sides read blank until decided",
+      generic: "the seed-7 walk decides generic in ONE scoring event, so the longest undecided prefix is the bare start (no press yet)",
+    };
+    const ruled = Object.entries(MOMENT_RULES)
       .filter(([, rules]) => Object.keys(rules).length > 0)
       .map(([sport]) => sport);
+    expect(
+      Object.keys(NO_NUMBER_ON_LIVE_FRAME).filter((sport) => ruled.includes(sport)).sort(),
+      "every named exclusion is a sport the registry rules (a stale name is a finding)",
+    ).toEqual(Object.keys(NO_NUMBER_ON_LIVE_FRAME).sort());
+    const scoring = ruled.filter((sport) => NO_NUMBER_ON_LIVE_FRAME[sport] === undefined);
     let scoreChecked = 0;
     let nameChecked = 0;
+    let excludedWitnessed = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const live = snapshots[sport]!.live;
       expect(live.status, sport).toBe("in_play");
@@ -109,11 +121,17 @@ describe("gallerySnapshots — every sport, every kind, each showing the state i
         expect(scored, `${sport}: live shows ${model.sides.map((s) => s.big).join(" / ")}`).toBe(true);
         scoreChecked++;
       }
+      if (NO_NUMBER_ON_LIVE_FRAME[sport] !== undefined) {
+        // …and the reason holds: the frame shows no number at all, so the exclusion is a fact and not a dodge
+        expect(model.sides.some((s) => /[0-9]/.test(s.big)), `${sport}: ${NO_NUMBER_ON_LIVE_FRAME[sport]}`).toBe(false);
+        excludedWitnessed++;
+      }
       expect(model.sides.map((s) => s.name), sport).toEqual(GALLERY_SIDES.map((s) => s.name));
       nameChecked++;
     }
     console.log(`live samples score-checked: ${scoreChecked}, name-checked: ${nameChecked}`);
     expect(scoreChecked, "anti-vacuity").toBeGreaterThan(0);
+    expect(excludedWitnessed, "every named exclusion was witnessed").toBe(Object.keys(NO_NUMBER_ON_LIVE_FRAME).length);
     expect(nameChecked).toBe(11);
   });
 
