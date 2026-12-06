@@ -13,6 +13,19 @@
 > - The clock-start predicate is one SQL function, run on every append (C2).
 > - Changes from review findings I1–I15 and minors m1–m13, each at its task. I1, I2, I9 and m13 apply the coordinator's recommendations and are marked **"owner ruling 12-06 pending confirmation"**.
 
+> **Revision 4 (2026-12-06):** two coordinator amendments.
+> - The I1 grandfather rule is refined (still pending confirmation). An existing pass whose competition already has play starts its clock at deploy. One with no play waits for its first match, like a new pass. For both, the 90-day safety stop counts from deploy, not purchase (C2 §4b, test 10; census C9).
+> - Each minor m1–m13 was re-checked against the review's full text:
+>   - m2: no `event_pass` chess-rate row.
+>   - m5: the lock audit includes `start.ts:464`.
+>   - m6: a live-pass rollover test, a second mutation, and pre-V577 grants staying in `pack`.
+>   - m7: the C2 expectations come from the design's figures.
+>   - m8: the E1a seed key.
+>   - m9: the default-destination cite.
+>   - m10: the sources for the typed phrases.
+>   - m11: the mobile specs run once per UI batch gate.
+>   - m12: the deploy SELECTs cover every changed row.
+
 **Goal:** the plan figures change as follows.
 - Community gets tighter limits and more Seazn credits.
 - Pro and a single Event Pass get the 2026-12-06 figures.
@@ -72,7 +85,10 @@
 - **Event Pass clock:**
   - Starts at the first match: the first qualifying event in any division, scored or started.
   - Ends at `least(clock start + 30 days, safety stop)`. The safety stop is purchase + 90 days, so a first match on day 75 gets 15 days (Q2).
-  - Passes applying at deploy are grandfathered: their clock starts at deploy (I1, pending).
+  - Passes that exist at deploy are grandfathered (I1, refined, pending):
+    - with play already recorded, the clock starts at deploy
+    - with none, it starts at the first match, like a new pass
+    - their 90-day safety stop counts from deploy, not from purchase
 - **At expiry nothing stops mid-event:**
   - existing entrants stay, and nobody new is added above 32
   - the fee returns to 5% for unlocked competitions; a locked competition keeps its rate (Q3)
@@ -145,7 +161,7 @@
 - **All four test types where they apply:** unit, e2e, smoke, regression.
 - **e2e:** agents **never run Playwright locally**.
   - Each task lists its spec files, and the orchestrator dispatches them: `gh workflow run e2e.yml --ref feat/plan-limits-recut -f specs="<files>"`.
-  - "Every `e2e/mobile/*.spec.ts`" means listing all of them explicitly (19 at the pin, from `ls apps/web/e2e/mobile/*.spec.ts`). The gate checks that the run reports the same file count (m11).
+  - The 19 `e2e/mobile/*.spec.ts` files (`ls apps/web/e2e/mobile/*.spec.ts` at the pin) are dispatched **once per UI batch gate** (B, D, F), listed explicitly, and never from a task: `-f specs=` is never a sweep (AGENTS.md). The gate checks that the run reports the same file count (m11).
   - ONE full CI e2e runs before merge.
 - **No full local runs.** Never run the full vitest suite, full tsc or full e2e locally. Builds only go through `seazn-env`, never a bare `next build`.
 - **Copy:**
@@ -175,7 +191,7 @@
 | Q6 | An organisation over the new limits gets a staff override, so its existing events are untouched. New limits apply to new competitions. | A0 → A1 Step 0 → deploy step 2, with audit rows. |
 | Opus | Accepted as written: A2, C2, C3, C5, D1, D4, D5, E2 and the final review. Review I15 moves D5's seat to D2, adds E1a, and adds an Opus review at the Batch C gate. A2 is split; Opus sits on A2a. | **Agents and seats**. |
 | C1 | **Owner ruling 12-06 pending confirmation.** TWO PRs: PR 1 has an expand-only V577 with dual-write; PR 2 is the contract (batch G), shipped after prod runs PR 1. | Global Constraints; batch G. |
-| I1 | **Owner ruling 12-06 pending confirmation.** Grandfather: a pass that applies at deploy has its clock start at deploy. Consequence: a pass bought for an event more than 30 days after deploy ends before that event; census C9 counts them. | C2 §4b backfill; A0 C9. |
+| I1 | **Owner ruling 12-06 pending confirmation (refined 12-06).** Grandfather every pass that exists at V577 and applies today. If its competition already has a qualifying play event, the clock starts at deploy. If it has no play yet, the clock stays NULL and starts at the first match, the same as a new pass. For these passes the 90-day safety stop counts from deploy, not purchase, so an old purchase date cannot end a pass at once. A pass that does not apply today (competition completed, archived, or ended more than 7 days ago; `V343`) stays ended. | C2 §4b backfill, test 10; A0 C9. |
 | I2 | **Owner ruling 12-06 pending confirmation.** A competition leaves the active count only while its pass is live OR it has a started, unfinished division. This closes defect #347's permanent free slot. | C2; C4. |
 | I9 | **Owner ruling 12-06 pending confirmation.** The 80% line shows the saving over the REMAINING unpaid places only, and no figure when the fee is locked. Copy covers `max === null`. | B4. |
 | m13 | **Owner ruling 12-06 pending confirmation.** No code. Staff email the Pro payers about 2% → 3% before deploy. | **Deploy** step 3. |
@@ -193,8 +209,11 @@
    - Expected: every door refuses an off-sale id; a checkout whose live price ≠ the table is refused before a session exists; Stripe syncs only after the new app deploys.
    - *Pinned:* the A3 door sweep; the A4 drift guard and workflow-order test.
 3. **The pass clock started by something that is not a match.**
-   - Examples: a withdrawal's cascade forfeit or expunge arriving as event 1; a note before play that the `lastSeq === 0` gate missed; a pass with no match ever; a pass applying on deploy day.
-   - Expected: only a qualifying event starts the clock, on whichever append first carries one. No match ⇒ the safety stop ends it. A grandfathered pass runs 30 days from deploy.
+   - Examples: a withdrawal's cascade forfeit or expunge arriving as event 1; a note before play that the `lastSeq === 0` gate missed; a pass with no match ever; a pass that exists on deploy day.
+   - Expected: only a qualifying event starts the clock, on whichever append first carries one. No match ⇒ the safety stop ends it. On deploy day:
+     - an existing pass with play runs 30 days from deploy
+     - one without play waits for its first match
+     - no old purchase date stops either at once
    - *Pinned:* C2 tests 1, 4, 5, 10 and 11.
 4. **Concurrency counted across organisations on one bill**, or a court's outgoing session counted against its own next match.
    - Expected: the limit is per organisation, and a court link moving on is never refused at the limit.
@@ -404,7 +423,9 @@ Run on prod and stg, SELECT only. Record the counts in V577's header comment. Ke
 - [ ] **C6** `competition_passes` by `pass_key`; the `event_pass_l` count.
 - [ ] **C7** `org_addons` rows for `size_pack_32`; every `org_entitlement_overrides` row on `registration.fee_percent`, with its value (a 0 is a finding for A2a).
 - [ ] **C8** (information) per org, the most stream sessions open at once in the last 90 days, against the new 1 / 4 / 8.
-- [ ] **C9** (I1) passes that `pass_applies` today. Of those, the ones with no qualifying event yet whose competition starts more than 30 days from now: under grandfathering they end before their event.
+- [ ] **C9** (I1, refined) passes that `pass_applies` today:
+  - split by whether their competition already has a qualifying play event
+  - plus the subset with `purchased_at` more than 90 days ago. Without the deploy-based safety stop these would be stopped at once.
 - [ ] **C10** (I5) `pass_credit_redemptions` rows (`V335:22`): count, and the latest one still inside its refund window.
 - [ ] **C11** (I6) `division_online_packages` with `credits_paid > 0` whose division is not completed, by size and cameras.
 - [ ] **C12** (m13) the count of Pro organisations paying by subscription (`stripe_subscription_id is not null`): the email list for the deploy step.
@@ -433,7 +454,8 @@ Run on prod and stg, SELECT only. Record the counts in V577's header comment. Ke
 - Test: `apps/web/src/server/usecases/__tests__/plan-catalogue-v577.test.ts` (DB).
 
 **Interfaces (Produces):**
-- Rows on `community`, `pro` and `event_pass`: `streaming.own_channel_free` (bool), `streaming.courts_at_once.max` (int), `online_chess.credits_per_16` (int).
+- Rows on `community`, `pro` and `event_pass`: `streaming.own_channel_free` (bool), `streaming.courts_at_once.max` (int).
+- `online_chess.credits_per_16` (int) on `community` and `pro` only (m2). A missing pass key falls through to the org's plan. A pass row would also lose: `betterInt` takes the HIGHER value for any key outside `LOWER_IS_BETTER` (`lib/pass-vs-plan.ts:39,50-61`), which on a price is the worse one.
 - `ai.credits.monthly` on `event_pass`, read once at purchase (as `streaming.credits.monthly` is for a pass key, `stream-credits.ts:1071-1077`).
 
 **V577 §1–§2 (data, expand-only):** each write goes through a `pg_temp` helper that raises unless exactly one row is written.
@@ -445,7 +467,7 @@ Run on prod and stg, SELECT only. Record the counts in V577's header comment. Ke
 | event_pass | `entrants.per_division.max` / `divisions.per_competition.max` / `streaming.credits.monthly` / `ai.credits.monthly` (insert) | NULL / 25 / 10 / 10 |
 | community, pro, event_pass | `streaming.own_channel_free` (insert, bool) | false / false / true |
 | community, pro, event_pass | `streaming.courts_at_once.max` (insert, int) | 1 / 4 / 8 |
-| community, pro, event_pass | `online_chess.credits_per_16` (insert, int) | 2 / 2 / 2 |
+| community, pro | `online_chess.credits_per_16` (insert, int; no `event_pass` row, m2) | 2 / 2 |
 
 - [ ] **Step 0: staff override list from A0** (Q6). One row per organisation in C1–C4: org id, slug, `feature_key`, `int_value`, `expires_at`, and reason `"plan limits 2026-12: existing events kept"`.
   - Keys and values, each set to the org's current usage (never above the old figure):
@@ -464,7 +486,7 @@ Run on prod and stg, SELECT only. Record the counts in V577's header comment. Ke
     - The expected rate is a **direct SQL read** of the `community` row, not `streamMonthlyRate` (m7).
     - A second `ensureMonthlyStreamGrant` writes nothing.
   - `new keys resolve on every plan an org can hold`
-    - Community org, Pro org, passed competition × the three keys; never the no-row 0.
+    - Community org, Pro org, passed competition × the three keys; never the no-row 0. The passed competition's chess rate is its plan's (fall-through).
     - Prints `checked=9`; fewer fails.
 - [ ] **Step 2: run, expect FAIL.**
 - [ ] **Step 3: write V577 §1–§2.** The header carries the A0 counts and "expand-only; amended in-branch".
@@ -492,7 +514,7 @@ Run on prod and stg, SELECT only. Record the counts in V577's header comment. Ke
   - `server/usecases/registrations/helpers.ts:22-80`
   - `registrations/checkout.ts:321-352` (session metadata carries `fee_bps` AND `fee_percent`)
   - `registrations/checkout-completion.ts:160-170, 454-466` (read `fee_bps`, else legacy `fee_percent × 100`; dual-write both lock columns)
-  - `lib/pass-vs-plan.ts:39-50` (`LOWER_IS_BETTER` holds **both** fee keys while the percent rows exist; m2)
+  - `lib/pass-vs-plan.ts:39` (`LOWER_IS_BETTER` gains `registration.fee_bps` beside `registration.fee_percent`; G2 removes the percent key)
   - `app/api/admin/orgs/[id]/entitlement-override/route.ts:8-14` (range guard; I4d)
 - Test: `server/usecases/__tests__/registration-fee-bps.test.ts` (DB).
 
@@ -706,7 +728,7 @@ export function isRunningDivision(status: string): boolean;                     
   - `walkthrough/frozen-competition.spec.ts`
   - `walkthrough/settings-competition-gates.spec.ts`
   - `walkthrough/rs007-registration-journey.spec.ts`
-  - every `e2e/mobile/*.spec.ts`, listed
+  - (the mobile specs run at the Batch B gate, m11)
 - [ ] **Step 7: mutations, one at a time:**
   - `isRunningDivision` → false: test 3 reds.
   - Count registrations only: test 9 reds.
@@ -924,8 +946,12 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
   returns timestamptz stable ...   -- least(coalesce(p_clock_started_at + interval '720 hours', 'infinity'),
                                    --       coalesce(p_safety_stop_at, p_purchased_at + interval '2160 hours'))
   -- hour intervals: no DST drift (m1); a NULL safety stop (an old-app insert in the build window) = purchase + 90 days
--- backfill (I1 grandfather, pending): where pass_applies(...) today → clock_started_at = now(),
---   safety_stop_at = greatest(purchased_at + 2160 h, now() + 720 h); otherwise clock null, safety_stop_at = least(purchased_at + 2160 h, now())
+-- backfill (I1 grandfather, refined, pending), every existing row, after starts_pass_clock exists:
+--   pass_applies(...) today AND the competition has a score_events row (via its fixtures; re-pin the join)
+--     with starts_pass_clock(type, payload)  → clock_started_at = now(), safety_stop_at = now() + 2160 h
+--   pass_applies(...) today, no qualifying event yet → clock_started_at null, safety_stop_at = now() + 2160 h
+--   pass_applies(...) false today (V343)              → clock_started_at null, safety_stop_at = now()   (stays ended)
+-- the stop counts from deploy for every pass alive at V577, so no old purchase date ends one at once
 -- re-issue org_has_feature (V537 body, same signature; the pass arm reads pass_ends_at(...) > now())
 ```
 - **Stamp statement:** `update competition_passes … set clock_started_at = coalesce(clock_started_at, now()) where competition_id = <fixture's> and clock_started_at is null and starts_pass_clock($type, $payload)`. It is one primary-key read per append and a no-op once stamped.
@@ -933,7 +959,7 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
 
 **Interfaces:** `passStatus(competitionId)` → `none | waiting{stopsAt} | running{endsAt} | ended{endedAt}`, read from `pass_ends_at`.
 
-- [ ] **Step 1: failing tests.** Instants are forged; values come from `pass_ends_at`.
+- [ ] **Step 1: failing tests.** Instants are forged. Expected instants are computed in the test from the design's 30 and 90 days (one rulebook row, design §4), never from `pass_ends_at` (m7).
   1. `no qualifying event ever: applies until purchase + 90 days, not after`.
   2. `first match on day 5: applies on day 34, not day 36`.
   3. `first match on day 75: applies on day 89, not day 91 — 15 days` (Q2).
@@ -943,7 +969,12 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
   7. `a pass bought after play started: clock at purchase`.
   8. `TS hasFeature and SQL org_has_feature agree at day {0, 29, 31, 89, 91} × {no match, match on day 5}` (`checked=10`).
   9. **I2:** `a passed competition with a started, unfinished division stays out of the active count after expiry (nothing freezes mid-event); one whose pass ended with no started division counts again` (#347: the slot is not permanent).
-  10. **I1:** `a pass applying at migration: clock = migration time, ends 30 days later even if bought 80 days before`; `a pass not applying at migration stays ended` (harness).
+  10. **I1 (refined), through the harness:**
+      - a. `an existing pass whose competition has a qualifying event: clock = migration time; it applies 29 days later and not 31, even if bought 80 days before`.
+      - b. `an existing pass with no play: the clock stays NULL; a first match 10 days after migration starts it; it applies 29 days after that match and not 31`.
+      - c. `an existing pass bought 120 days before migration with no play: it applies the day after migration and on day 89 after it, not day 91` (the stop counts from deploy).
+      - d. `an existing pass whose only event is a withdrawal's cascade forfeit is treated as no play` (the backfill calls `starts_pass_clock`).
+      - e. `a pass on a completed competition stays ended`.
   11. **m1:** `pass_ends_at` is the same instant under `set timezone 'Europe/London'` across a DST change and under `'UTC'`.
   12. Parity:
       - every reason in `CASCADE_ONLY_FORFEIT_REASONS` → SQL false (count printed)
@@ -961,6 +992,8 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
   - Drop the cascade-forfeit exclusion: test 4 reds.
   - Reinstate the `lastSeq === 0` gate: test 5 reds.
   - Bare existence instead of the I2 bound: test 9 reds.
+  - Backfill the safety stop from `purchased_at`: test 10c reds.
+  - Backfill every applying pass with a clock: test 10b reds.
 - [ ] **Step 8: commit** `feat(event-pass): the clock starts at the first qualifying event; 30 days with a 90-day stop (V577)`.
 
 ---
@@ -991,6 +1024,7 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
 - A pass row missing (refunded or lost dispute) reads as ended.
 - **Spend order (m6):** soonest-expiring first between the monthly/grant bucket (period end) and pass buckets (`pass_ends_at`); ties go to monthly; then pack.
 - The same order applies to `planDebit`.
+- Pass stream credits granted before V577 stay in the `pack` bucket they were granted into (`grantPassStreamCredits`, `stream-credits.ts:1080`; the AI side through `recordPassGrant`, `lib/billing.ts:954`). No backfill moves them, so they never expire (m6).
 
 **Interfaces:** `grantPassCredits`, `expirePassCredits(tx, orgId, now)`, `expirePassAiCredits(tx, walletId, now)`. Expiry is lazy, at the existing rollover points, plus the refund and dispute handlers.
 
@@ -1005,10 +1039,14 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
   - **C3 review:** `lost dispute: the same`.
   - **C3 review:** `re-purchasing a pass for the same competition after a refund grants again` (new anchor).
   - `a pass row deleted out of band reads as ended at the next rollover`.
+  - **m6, the other direction:** `a rollover read while the pass is live expires nothing from the pass bucket`.
+  - `a pre-V577 pass grant in pack is untouched by expiry`.
 - [ ] **Step 2–4:** fail, implement, pass; plus `stream-credits*`, `online-package*`, `credits*`, `billing-events*`.
 - [ ] **Step 5: smoke.** `passGrants`: buying shows `pass` credits; a forged-expired pass shows them gone.
 - [ ] **Step 6: e2e:** `walkthrough/stream-credits.spec.ts`, `walkthrough/online-chess-credits.spec.ts`, `walkthrough/event-pass.spec.ts`.
-- [ ] **Step 7: mutation.** Spend pack before pass: the spend-order test reds.
+- [ ] **Step 7: mutations, one at a time:**
+  - Spend pack before pass: the spend-order test reds.
+  - Expire every pass bucket at rollover, ignoring `pass_ends_at`: the live-pass rollover test reds.
 - [ ] **Step 8: commit** `feat(event-pass): pass credits from the catalogue; unused ones expire with the pass or its refund (V577)`.
 
 ---
@@ -1134,7 +1172,7 @@ export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { 
 
 **Interfaces:** `COURT_HOLDING_STATES` (`ACTIVE_STATES` minus `ending`); `countCourtSessions(tx, orgId, exceptCourtLinkId)`; `AdmitInput.courts`.
 
-- [ ] **Step 0: lock-order audit (m5).** Write a table into the task report: every path that takes the `org:` lock or a stream-target/session lock, with file:line and order. This includes `apply.ts:101` (org, then row), `consumeForSession`, chess `planDebit` and `start.ts:444`. No path may take a target or row lock before the org lock.
+- [ ] **Step 0: lock-order audit (m5).** Write a table into the task report: every path that takes the `org:` lock or a stream-target/session lock, with file:line and order. This includes `apply.ts:101` (org, then row), `consumeForSession`, chess `planDebit`, `start.ts:444`, and the `fixture_stream_settings … for update` row lock at `start.ts:464` (taken on a court link's start; `setCourtStream` holds the same lock). No path may take a target or row lock before the org lock.
 - [ ] **Step 1: failing tests.**
   1. Community at the limit: the next start is refused 402.
   2. `ending` holds no court.
@@ -1173,7 +1211,7 @@ export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { 
 - `phone-tab-body.tsx:252-275`
 - `seazn-destination-card.tsx:181`
 - `app/o/[orgSlug]/streaming/page.tsx:32`
-- **m9:** `components/v2/match-day/court-stream-sheet.tsx:40,75`. Its destination radios show the cost when the org's default destination for auto starts would spend a credit.
+- **m9:** `components/v2/match-day/court-stream-sheet.tsx:40,75`. Court, auto and phone starts stream to the org's default destination when nothing was chosen (`server/usecases/stream-codes.ts:498-519`), so a credit is spent with no pick and no cost shown. The court switch is where that cost shows: its destination radios carry the cost line when the default would spend a credit.
 - Copy (4 locales):
   - `stream.cost.freeEventPass`, `stream.cost.oneCredit`
   - `streaming.seazn.cost`
@@ -1188,7 +1226,7 @@ export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { 
   - Off sale ⇒ the card is absent.
 - [ ] **Step 2–4:** fail, implement, pass.
 - [ ] **Step 5: smoke.** The fixture page HTML carries the costs (anchored on `="`).
-- [ ] **Step 6: e2e:** `walkthrough/capture-panel-pr2.spec.ts`, `walkthrough/streaming-destinations.spec.ts`, `walkthrough/seazn-hosted.spec.ts`, `walkthrough/court-stream.spec.ts`, and all 19 mobile specs, listed.
+- [ ] **Step 6: e2e:** `walkthrough/capture-panel-pr2.spec.ts`, `walkthrough/streaming-destinations.spec.ts`, `walkthrough/seazn-hosted.spec.ts`, `walkthrough/court-stream.spec.ts`. The mobile specs run at the Batch D gate (m11).
 - [ ] **Step 7: UI.** Two options; recommend; the owner picks; shots at 320 / 768 / 1280.
 - [ ] **Step 8: mutation.** Hard-code "1 Seazn credit": the passed-fixture test reds.
 - [ ] **Step 9: commit** `feat(streaming): every destination and the court switch show their cost; Seazn-hosted says when it is the better choice`.
@@ -1282,7 +1320,7 @@ export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { 
 
 **Interfaces:** `knownPlanKey(raw): PlanKey`; `isPaidPlan = knownPlanKey(k) === "pro"`; `ViewerPlan = "community" | "pro" | "unknown"`.
 
-- [ ] **Step 1: failing tests.**
+- [ ] **Step 1: failing tests.** Seed the unknown-key cases with `subscriptions.plan_key = 'event_pass'`. The FK (`V101__billing.sql:30`, `plan_key … REFERENCES plans(key)`) refuses a key with no `plans` row, and the `enterprise` row goes in G1 (m8).
   - `knownPlanKey` sweep (count printed).
   - `a cancelled Pro org's API key gets the free rate; a Pro org gets the Pro rate` (from `KEY_RATE`).
   - `an unknown plan key resolves Community everywhere`.
@@ -1408,6 +1446,11 @@ export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { 
 
 ## Batch F — every surface reads the data
 
+- **m10:** "Up to 3 hours" and "1 credit per match" are typed in 13 files (the review's count).
+  - Re-measure in F1 Step 0: `git grep -a -i -l -E '3 hours|1 (seazn )?credits? (per|a) match' -- apps/web`.
+  - Their sources are `MAX_DURATION_MINUTES` (`server/relay/config.ts:73`) and the `stream-cost.ts` table (`streamCost`).
+  - F1 and F2 interpolate both. F5's needles include both.
+
 All UI tasks:
 - Required reading: `frontend-design`. House theme; mobile-first.
 - Shots at 320 / 768 / 1280 (F3 at 1280).
@@ -1428,7 +1471,7 @@ All UI tasks:
 - `marketing.json` keys `:479,480,532,559,564,572,580,641,721,1408,1409,1422,1483,1484` (en lines). The "3 hours" lines `:480,564,580` interpolate from `MAX_DURATION_MINUTES / 60` (m10).
 - demos and screenshots
 
-- [ ] **Step 0: find the work** (once).
+- [ ] **Step 0: find the work** (once), including the m10 phrases (see the Batch F header).
 - [ ] **Step 1: failing tests.**
   - Every plan-card figure equals its catalogue cell (count printed).
   - The hero price equals `passPrice` per currency.
@@ -1455,7 +1498,7 @@ All UI tasks:
 - `emails.json` pass and plan mails
 - `feature-copy.ts`
 
-- [ ] **Step 0: find the work.**
+- [ ] **Step 0: find the work**, including the m10 phrases (see the Batch F header).
 - [ ] **Step 1: failing tests.**
   - Plural monthly note with `n` from the plan's rate.
   - Each `passStatus` kind renders.
@@ -1522,7 +1565,7 @@ All UI tasks:
 **Files:** `lib/__tests__/no-typed-figures.test.ts`. This is a positive single-source rule, not a removal guard.
 
 **The sweep:**
-- **Needles:** every pack and pass amount × currency, formatted as surfaces format money; plus the pack-size line from `STREAM_CREDIT_PACKS`; plus `MAX_DURATION_MINUTES / 60` + " hours".
+- **Needles:** every pack and pass amount × currency, formatted as surfaces format money; plus the pack-size line from `STREAM_CREDIT_PACKS`; plus `MAX_DURATION_MINUTES / 60` + " hours"; plus "{n} credit per match" for each `streamCost` value (m10).
 - **Scanned:** dictionaries ×4, `content/help`, `content/blog`, `app/[lang]/(marketing)/**`, email templates and the Stripe descriptions.
 - **Report:** prints `needles=N files=M hits=0`; N = 0 or M = 0 fails.
 
@@ -1627,9 +1670,11 @@ All UI tasks:
 2. Staff apply the overrides through `/admin` (each writes its `staff_audit_log` row), **before** the tag.
 3. (m13, pending) Staff email the Pro payers (census C12) that the card fee moves from 2% to 3%, before the tag.
 4. **The owner pushes the tag. This is the go.** `prod.yml` then runs on its own: Flyway migrate (V577, expand-only, so the running app is unaffected), build, `flyctl deploy`, then `stripe:sync` (live prices, after deploy; A4).
-5. (m12) Post-deploy prod SELECTs, all positive:
+5. (m12) Post-deploy prod SELECTs, all positive. With no pin tests, these are the only witness for a typo in a figure:
+   - every `plan_entitlements` row V577 inserted or changed (A1 §1–§2, A2a §3), compared by hand with the design's §2/§6 tables; print the number of rows compared
+   - the synced `event_pass` and pack amounts in `plans` and Stripe, compared with design §2/§6
    - every row with a `fee_percent` has `fee_bps = fee_percent × 100` (the counts match)
-   - the number of passes applying equals the pre-deploy C9 count
+   - existing passes match C9's split: with play, `clock_started_at` = the migration time; without, NULL; every live one has `safety_stop_at` = migration + 90 days
    - every former Enterprise org is on `pro` with its §8 overrides
    - every step-2 override is present
    - `plans.stripe_price_id_onetime` for `event_pass` is the newly synced id
@@ -1645,7 +1690,7 @@ All UI tasks:
 
 These rulings are pending the owner's confirmation; the coordinator is confirming them. They are applied in this plan as recommended:
 - C1 (two PRs)
-- I1 (grandfather; see census C9 for passes that would end before their event)
+- I1 (grandfather, refined: an existing pass with play starts at deploy; one without waits for its first match; the stop counts from deploy)
 - I2 (bounded exclusion)
 - I9 (saving on remaining unpaid places)
 - m13 (Pro fee email)
