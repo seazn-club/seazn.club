@@ -135,7 +135,8 @@ type Row = {
 };
 
 /** The competition's matches that count: not cancelled, in a division that is not archived. `courtId` narrows to one court;
- *  `placed` keeps only matches that sit on some court (the wall). */
+ *  `placed` keeps only matches that sit on some court (the wall). Both only NARROW the read (this door is polled by every TV): the
+ *  per-court grouping in `viewsOf` is what decides which match is on which court, so a read that dropped them would still be right. */
 async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: true } | { all: true }): Promise<Row[]> {
   const where =
     "courtId" in filter ? sql`and f.court_id = ${filter.courtId}` : "placed" in filter ? sql`and f.court_id is not null` : sql``;
@@ -349,6 +350,8 @@ async function viewsOf(
  *  reads its competition's matches whatever court they sit on. */
 export async function getCourtView(code: string, now: Date = new Date()): Promise<CourtView> {
   const link = await resolveTvCode(code);
+  // A wall row already has no court and no quick match (the table's `tv_links_shape` check), so `link.courtId === null` below would
+  // refuse it too; the kind is checked first so a future link kind that carries a court cannot open as one.
   if (link === null || link.kind !== "court") return UNAVAILABLE;
   const scope = await competitionOf(link);
   if (scope === null) return UNAVAILABLE;

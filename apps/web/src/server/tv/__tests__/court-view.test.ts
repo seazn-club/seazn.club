@@ -27,6 +27,7 @@ import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { scoreLevels } from "@/lib/score/levels";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { appendEvent } from "@/server/engine-db/append-event";
+import { servingSideOf } from "@/server/engine-db/serving";
 import { deleteCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
@@ -647,6 +648,23 @@ describe.skipIf(!HAS_DB)("getCourtView: who serves (f), what the score reads (le
     expect(reopenedView.match!.serving).toBeNull();
   });
 
+  it("a match whose serve cannot be folded (a side's entrant gone) still reads, serving null: one bad ledger never takes the screen down", async () => {
+    const plainK = [...GAME2_RALLY_ENDS].reverse().find((k) => engineSays(BWF.events.slice(0, k)).serving === "home")!;
+    const day = await seedDay();
+    const [fx] = await badmintonFixtures(day.auth, day.comp.id, day.courts.c1);
+    await place(day, fx!.id, 0, day.courts.c1);
+    await record(day.orgId, fx!, BWF.events.slice(0, plainK));
+    const link = await courtLink(day, day.courts.c1);
+    expect((await getCourtView(link.code, at(5))).match!.serving, "premise: with both sides seated the engine says who serves").toBe(0);
+    await sql`update fixtures set away_entrant_id = null where id = ${fx!.id}`;
+    // Premise: the serve reader itself refuses this ledger (so the guard under test is reached, not skipped).
+    await expect(sql.begin((tx) => servingSideOf(tx, fx!.id))).rejects.toThrow();
+    const view = await getCourtView(link.code, at(5));
+    expect(view.state).toBe("live");
+    expect(view.match!.serving).toBeNull();
+    expect(view.match!.sides[1]!.name).toBe("—");
+  });
+
   it("a sport with no serve reader reads null even in play: generic and football", async () => {
     const day = await seedDay();
     const { p1, p2 } = pairsOf(day);
@@ -961,6 +979,22 @@ describe.skipIf(!HAS_DB)("getWallView", () => {
       checked++;
     }
     expect(checked).toBe(2);
+  });
+
+  it("a wall link has no scoring QR of its own: even one created with the switch on offers no match to score on any cell, where a court link with it on does (the positive pair)", async () => {
+    const day = await seedDay();
+    const { p1, p2 } = pairsOf(day);
+    const f = between(day.comp, p1, p2);
+    await place(day, f.id, 0, day.courts.c1);
+    await start(day, f.id, 1);
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id, scoringQr: true });
+    expect(wall.scoringQr, "premise: the wall link's own flag is on").toBe(true);
+    const court = await courtLink(day, day.courts.c1, true);
+    expect((await getCourtView(court.code, at(2))).scoringQr).toEqual({ enabled: true, fixtureId: f.id });
+    const view = await getWallView(wall.code, at(2));
+    expect(view.courts.length).toBe(1);
+    expect(view.courts[0]!.state).toBe("live");
+    expect(view.courts.map((c) => c.scoringQr)).toEqual([{ enabled: false, fixtureId: null }]);
   });
 
   it("a competition with no court holding a match is a wall with no cells, not an error; a wall of many courts reads every one once", async () => {
