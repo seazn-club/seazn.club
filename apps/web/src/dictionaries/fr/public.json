@@ -881,7 +881,7 @@
   "overlay.moment.matchWon": "MATCH GAGNÉ",
   "overlay.moment.draw": "MATCH NUL",
   "overlay.moment.board": "PLATEAU {n}",
-  "overlay.moment.score": "POINTS",
+  "overlay.moment.score": "SCORE",
   "overlay.carrom.gameWon": "MANCHE {n} GAGNÉE",
   "overlay.carrom.reason.foul": "FAUTE",
   "overlay.carrom.reason.due_coins": "PIONS DUS",
