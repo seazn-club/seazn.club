@@ -60,7 +60,7 @@ export interface OverlayMoment extends W1OverlayMoment {
    * How this graphic renders. Default / absent = W2 moment slab.
    * `endOfOver` and `toss` are structured cards (2026-09-12 design).
    */
-  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard" | "breakCard" | "matchWon";
+  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard" | "breakCard" | "matchWon" | "matchDrawn";
   /** Per-item hold override (toss uses 8s). Absent → queue default (`OVERLAY_MOMENT_HOLD_MS`). */
   holdMs?: number;
   /** Payload for `graphic: "endOfOver"`. */

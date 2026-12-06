@@ -10,7 +10,6 @@
 // `TODAY` is what the unmodified code produced, read off a run and committed; H1 must leave every cell as it is (its own
 // producer only stages for a design that LISTS it, and no registered design lists it yet — group 3's H6-H8 do).
 import { describe, expect, it } from "vitest";
-import { newLedger } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import type { OutcomeMoment, SportDesign, SportKey } from "../designs/types";

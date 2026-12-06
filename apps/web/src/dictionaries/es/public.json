@@ -876,6 +876,7 @@
   "overlay.outcome.post": "PALO",
   "overlay.outcome.scored": "ANOTADO",
   "overlay.moment.matchWon": "PARTIDO GANADO",
+  "overlay.moment.draw": "EMPATE",
   "overlay.matchWon.pens": "{word} {home} – {away}",
   "overlay.break.half_time": "DESCANSO",
   "overlay.break.period_end": "FIN DEL PERIODO",

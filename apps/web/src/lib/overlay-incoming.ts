@@ -6,7 +6,8 @@
 //
 // The order is the stage's contract:
 //   1. score moments, behind the mount's tip;
-//   1a. groups 1-2 (G3): MATCH WON (only for a design that lists `"matchWon"` in `outcomeMoments`, C14) and the break cards
+//   1a. groups 1-2 (G3): MATCH WON (only for a design that lists `"matchWon"` in `outcomeMoments`, C14), group 3's DRAW (H1: only for
+//      a design that lists `"matchDrawn"`; the two never both answer one decision) and the break cards
 //      (only the kinds the design's `breakCards` names), both behind the mount's tip — a sport's decision and its breaks,
 //      ahead of the over card and the sponsors a break also raises;
 //   2. the end-of-over card, newer than the mount's closed over, so OUT precedes the over card;
@@ -39,6 +40,7 @@ import {
 } from "@/lib/overlay-end-of-over";
 import { breakCardMoment } from "@/lib/overlay-break-card";
 import { matchWonMoment, type DecisionFacts } from "@/lib/overlay-match-won";
+import { matchDrawnMoment } from "@/lib/overlay-match-drawn";
 import { tossMoment } from "@/lib/overlay-openers";
 import { TOSS_ABSENT, overlayTossOf, tossPositionOf, tossSourceOf } from "@/lib/overlay-toss";
 import {
@@ -288,9 +290,10 @@ export interface StageIncomingInput {
   /** Groups 1-2 (G3): the engine break kinds the design airs a card for (`SportDesign.breakCards`). `[]` stages no break card. */
   breakCards: readonly string[];
   /** Groups 1-2 (G3, C14): the outcome producers the design lets the core stage (`SportDesign.outcomeMoments`). MATCH WON is
-   *  staged only when this lists `"matchWon"`, so it airs on neither the legacy bug nor cricket, and group 3 opts in itself. */
+   *  staged only when this lists `"matchWon"` and DRAW (group 3, H1) only when it lists `"matchDrawn"`, so neither airs on the
+   *  legacy bug or cricket, and group 3's switches opt in themselves. */
   outcomeMoments: readonly OutcomeMoment[];
-  /** Groups 1-2 (G3): the PRESENTED snapshot's decision (`outcome`, `decidedSeq`, `decidedType`) — MATCH WON's input. Each
+  /** Groups 1-2 (G3): the PRESENTED snapshot's decision (`outcome`, `decidedSeq`, `decidedType`) — MATCH WON's and DRAW's input. Each
    *  field may be ABSENT on an unfolded frame. */
   decision: DecisionFacts;
   /** Groups 1-2 (G3, C9): a side has departed (`OverlaySideInput.departed`): MATCH WON airs nothing. */
@@ -317,6 +320,11 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
   const matchWon = i.outcomeMoments.includes("matchWon")
     ? matchWonMoment({ live: i.decision, baselineSeq: i.momentBaseline, departed: i.departed, msg: i.msg })
     : null;
+  // Group 3 (H1): DRAW, the level result's own slab, gated by the design the same way (a design that does not list `"matchDrawn"`
+  // never reaches the producer — none is registered with it until H6-H8 switch the designs).
+  const matchDrawn = i.outcomeMoments.includes("matchDrawn")
+    ? matchDrawnMoment({ live: i.decision, baselineSeq: i.momentBaseline, departed: i.departed, msg: i.msg })
+    : null;
   const breakCards = breakCardMoment({ recent: i.recent, baselineSeq: i.momentBaseline, breakCards: i.breakCards, msg: i.msg });
   const eoo =
     i.closedOverBaseline === null
@@ -339,7 +347,7 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
   const cards = i.read.known.plan
     ? sponsorMoments(i.sponsorPlan).filter((m) => sponsorAfterMount(m, i.momentBaseline, i.sponsorsAtMount))
     : EMPTY_MOMENTS;
-  const all = [...moments, ...(matchWon ? [matchWon] : []), ...breakCards, ...(eoo ?? []), ...(innings ? [innings] : []), ...(batter ? [batter] : []), ...(toss ? [toss] : []), ...cards];
+  const all = [...moments, ...(matchWon ? [matchWon] : []), ...(matchDrawn ? [matchDrawn] : []), ...breakCards, ...(eoo ?? []), ...(innings ? [innings] : []), ...(batter ? [batter] : []), ...(toss ? [toss] : []), ...cards];
   return all.filter((m) => i.draws.includes(onAirKindOf(m)));
 }
 

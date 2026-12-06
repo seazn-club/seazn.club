@@ -41,8 +41,8 @@ export type ClockDirection = "up" | "down";
  *  (`use-overlay-clock.ts`'s `clockReadingAt`). */
 export type ClockReading = { period: string; elapsed: number };
 
-/** The outcome producers a design lets the core stage (C14). Group 3's H1 adds `"matchDrawn"`. */
-export type OutcomeMoment = "matchWon";
+/** The outcome producers a design lets the core stage (C14): MATCH WON (groups 1-2, G3) and DRAW (group 3, H1). */
+export type OutcomeMoment = "matchWon" | "matchDrawn";
 
 export interface OverlayFrame {
   sportKey: SportKey;
@@ -89,7 +89,8 @@ export interface SportDesign {
   /** How the core spells `frame.clock.label`: `up` = elapsed, `down` = remaining in the period. */
   clock: ClockDirection;
   /** The outcome producers the core stages for this design (C14): the legacy bug and cricket declare none, so MATCH WON
-   *  airs on neither; a group 1/2 design declares `["matchWon"]`. */
+   *  airs on neither; a group 1/2 design declares `["matchWon"]`. A design lists `"matchDrawn"` only once it draws the DRAW slab
+   *  (group 3's switches, H6-H8): the producer is staged for no design that does not list it. */
   outcomeMoments: readonly OutcomeMoment[];
   overCard: { holdMs: number; beats: 1 | 2 };
   /** The box scene and match cards keep clear: the core's `cardRegionFor` input. */

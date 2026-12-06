@@ -216,11 +216,11 @@ const priorityOf = (moment: OverlayMoment): MomentPriority => moment.priority ??
 
 const isSponsor = (moment: OverlayMoment): boolean => priorityOf(moment) === "sponsor";
 
-/** G10 F1: a SCORE slab — a plain moment (a goal, a FOUR, a set won), not the toss, a batter card, a break item, a sponsor or MATCH WON
- *  (the decisive card is drawn in full and never skipped: review owner call 3). Only these compress and only these are skipped on a
- *  catch-up: every other item has its own dwell and its own rule. */
+/** G10 F1: a SCORE slab — a plain moment (a goal, a FOUR, a set won), not the toss, a batter card, a break item, a sponsor, MATCH WON or
+ *  DRAW (the decisive card is drawn in full and never skipped: review owner call 3; DRAW is the level result's card, H1). Only these
+ *  compress and only these are skipped on a catch-up: every other item has its own dwell and its own rule. */
 const isScoreSlab = (moment: OverlayMoment): boolean =>
-  onAirKindOf(moment) === "moment" && priorityOf(moment) === "score" && moment.graphic !== "matchWon";
+  onAirKindOf(moment) === "moment" && priorityOf(moment) === "score" && moment.graphic !== "matchWon" && moment.graphic !== "matchDrawn";
 
 /** G10 F1: how many OTHER events have a score slab waiting behind `current`. One event can raise several slabs on one `seq` (a
  *  cricket FOUR's two beats; a set-winning point's SET WON and the match point it opens): that is ONE tap, not a backlog, so
