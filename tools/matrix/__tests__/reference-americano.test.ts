@@ -356,11 +356,12 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
     expect(checked).toBe(4);
   });
 
-  it("X-MX-1 X-MX-2 X-MX-3 X-MX-4 RB7-M1–M4 B6 L6 the installed mexicano draw seats as the reference does — 200 rounds", () => {
+  it("X-MX-1 X-MX-2 X-MX-3 X-MX-4 RB7-M1–M4 B6 L6 the installed mexicano draw seats as the reference does — 200 rounds, histories with pairs partnered 2+ times (F2: cases 7 and 81)", () => {
     const rnd = prng(SEED);
     const int = (lo: number, hi: number): number => lo + Math.floor(rnd() * (hi - lo + 1));
     const disagreements: string[] = [];
-    const tally = { rounds: 0, round1Seeded: 0, withSitters: 0, withShared: 0, fallback: 0, splitReported: 0, multiCourt: 0 };
+    const tally = { rounds: 0, round1Seeded: 0, withSitters: 0, withShared: 0, fallback: 0, splitReported: 0, multiCourt: 0, twiceMet: 0 };
+    const countsDiffer: number[] = [];
     for (let k = 0; k < 200; k++) {
       const n = int(4, 14);
       const courtCount = int(1, 4);
@@ -391,18 +392,13 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
           const byes = int(0, 1) + floor;
           rows.push({ playerId: p, pointsWon: int(0, k % 2 === 0 ? 12 : 60), pointsConceded: int(0, 40), matchesWon: int(0, games), gamesPlayed: games, byes, rotation: byes });
         }
-        // Each earlier partnership at most once. A pair partnered TWICE before is where M4's "fewest repeats" is
-        // ambiguous (the shape's repeated partnerships, or their earlier occurrences?): the Task 3 report's finding
-        // F2, put to the owner — so this sweep does not judge it either way.
+        // Random earlier partnerships, a pair often more than once: M4 counts each shape's earlier OCCURRENCES
+        // (controller ruling, Task 3 F2). This is the stream that found F2 (cases 7 and 81).
         const hist = int(0, 2 * n);
-        const met = new Set<string>();
         for (let h = 0; h < hist; h++) {
           const a = players[int(0, n - 1)]!;
           const b = players[int(0, n - 1)]!;
-          if (a !== b && !met.has(pk(a, b))) {
-            met.add(pk(a, b));
-            history.push([a, b]);
-          }
+          if (a !== b) history.push([a, b]);
         }
         const ref = referenceOrder(rows.map((r) => ({ id: r.playerId, pointsWon: r.pointsWon, pointsConceded: r.pointsConceded, matchesWon: r.matchesWon, gamesPlayed: r.gamesPlayed, byes: r.byes })), credit);
         const byPlace = new Map<number, string[]>();
@@ -437,6 +433,19 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
         // M4: a court whose seating is not M3's p1+p4 v p2+p3 took a fallback shape
         const playing = matched.order.filter((p) => !sitting.has(p));
         if (matched.courts.some((c, i) => pk(...c.team1) !== pk(playing[4 * i]!, playing[4 * i + 3]!))) tally.fallback++;
+        // F2's witness: would counting DISTINCT repeated partnerships (0, 1, 2) have picked another shape on some court?
+        const occ = new Map<string, number>();
+        for (const [a, b] of history) occ.set(pk(a, b), (occ.get(pk(a, b)) ?? 0) + 1);
+        if (history.length !== occ.size) tally.twiceMet++;
+        const distinctPick = (q: string[]): string => {
+          const [p1, p2, p3, p4] = q as [string, string, string, string];
+          const shapes: [Pair, Pair][] = [[[p1, p4], [p2, p3]], [[p1, p3], [p2, p4]], [[p1, p2], [p3, p4]]];
+          const cost = ([x, y]: [Pair, Pair]): number => (occ.has(pk(...x)) ? 1 : 0) + (occ.has(pk(...y)) ? 1 : 0);
+          let best = shapes[0]!;
+          for (const sh of shapes) if (cost(sh) < cost(best)) best = sh;
+          return canonCourt(best[0], best[1]);
+        };
+        if (matched.courts.some((c, i) => distinctPick(playing.slice(4 * i, 4 * i + 4)) !== canonCourt(c.team1, c.team2))) countsDiffer.push(k);
       }
       tally.rounds++;
       if (got.byes.length > 0) tally.withSitters++;
@@ -450,6 +459,10 @@ describe("X-MX-1 X-MX-2 X-MX-3 X-MX-4 X-MX-5 RB7-M1–M4 B6 L6 E5 E6 the install
     expect(tally.splitReported, "X-MX-4 cases with a reported split").toBeGreaterThan(0);
     expect(tally.fallback, "M4 cases taking a fallback shape").toBeGreaterThan(0);
     expect(tally.multiCourt, "M2 cases with more than one court").toBeGreaterThan(0);
+    expect(tally.twiceMet, "rounds whose history holds a pair partnered 2+ times").toBeGreaterThan(0);
+    // F2: where occurrences and distinct partnerships pick different shapes, the model (occurrences) and the engine agree —
+    // cases 7 and 81 are the two Task 3 found
+    expect(countsDiffer, "rounds where the two counts pick different shapes").toEqual(expect.arrayContaining([7, 81]));
     expect(disagreements.join("\n")).toBe("");
   }, 300_000);
 });

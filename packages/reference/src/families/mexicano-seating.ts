@@ -10,8 +10,10 @@
 //   - M2 the players who play, in place order, fill court 1 with places 1–4, court 2 with 5–8, and so on.
 //   - M3 on a court of p1 < p2 < p3 < p4: p1+p4 v p2+p3.
 //   - M4 if that repeats a partnership from any earlier round, p1+p3 v p2+p4, then p1+p2 v p3+p4; if all three repeat,
-//     the fewest repeats, then the earliest shape in that order. A shape's repeats = how many of its two partnerships
-//     happened in an earlier round (0, 1 or 2) — the rulebook's words count partnerships that repeat, not how often.
+//     the fewest repeats, then the earliest shape in that order. A shape's repeats = the earlier OCCURRENCES of its two
+//     partnerships: a pair that partnered twice before costs 2 (controller ruling, W7a app PR B Task 3, F2 — M4 exists
+//     to minimise how often people re-partner; counting a twice-met pair as 1 would prefer a third partnering of the
+//     same two over two different once-met pairs). M4's words alone did not settle it.
 import type { Pair } from "./americano-rotation.ts";
 
 export type MexicanoRefusal = "mexicano_needs_four" | "americano_needs_court" | "duplicate_player" | "rotation_missing";
@@ -59,7 +61,8 @@ export function referenceMexicanoSeating(input: MexicanoSeatingInput): MexicanoS
   const sitters = places.filter((p) => sitting.has(p));
   const playing = places.filter((p) => !sitting.has(p));
 
-  const met = new Set(history.map(([a, b]) => key(a, b)));
+  const met = new Map<string, number>();
+  for (const [a, b] of history) met.set(key(a, b), (met.get(key(a, b)) ?? 0) + 1);
   const out: { team1: Pair; team2: Pair }[] = [];
   for (let c = 0; c < cStar; c++) {
     const [p1, p2, p3, p4] = playing.slice(4 * c, 4 * c + 4) as [string, string, string, string];
@@ -68,7 +71,7 @@ export function referenceMexicanoSeating(input: MexicanoSeatingInput): MexicanoS
       { team1: [p1, p3], team2: [p2, p4] },
       { team1: [p1, p2], team2: [p3, p4] },
     ];
-    const repeats = (s: { team1: Pair; team2: Pair }): number => (met.has(key(...s.team1)) ? 1 : 0) + (met.has(key(...s.team2)) ? 1 : 0);
+    const repeats = (s: { team1: Pair; team2: Pair }): number => (met.get(key(...s.team1)) ?? 0) + (met.get(key(...s.team2)) ?? 0);
     let best = shapes[0]!;
     for (const s of shapes) if (repeats(s) < repeats(best)) best = s;
     out.push(best);

@@ -82,6 +82,13 @@ describe("RB7-M4 model 4: the repeat-avoiding fallback", () => {
   it("RB7-M4 all three repeat equally → the earliest shape, 1+4 v 2+3", () => {
     expect(run([["r1", "r4"], ["r1", "r3"], ["r1", "r2"]])).toEqual({ team1: ["r1", "r4"], team2: ["r2", "r3"] });
   });
+  it("RB7-M4 repeats count earlier occurrences (controller ruling, F2): a twice-met pair costs 2, so 1+2 v 3+4 (cost 1) beats 1+4 v 2+3 (cost 2) — a count of distinct repeated partnerships (1 each) would take 1+4 v 2+3", () => {
+    // 1+4 met twice; 1+3 and 2+4 once each; 1+2 once. Shape costs by occurrences: S1 = 2 + 0, S2 = 1 + 1, S3 = 1 + 0.
+    expect(run([["r1", "r4"], ["r4", "r1"], ["r1", "r3"], ["r2", "r4"], ["r1", "r2"]])).toEqual({ team1: ["r1", "r2"], team2: ["r3", "r4"] });
+  });
+  it("RB7-M4 occurrences tie → the earliest shape: 1+4 twice (2) against 1+3 and 2+4 once each (2) and 1+2, 3+4 once each (2)", () => {
+    expect(run([["r1", "r4"], ["r1", "r4"], ["r1", "r3"], ["r2", "r4"], ["r1", "r2"], ["r3", "r4"]])).toEqual({ team1: ["r1", "r4"], team2: ["r2", "r3"] });
+  });
   it("RB7-M4 a partnership from another court's players does not count against this court", () => {
     expect(run([["r1", "r9"]])).toEqual({ team1: ["r1", "r4"], team2: ["r2", "r3"] });
   });
