@@ -251,6 +251,9 @@ const REST = [
   // "c", so both belong here rather than in C_GLOBBED; this gate reddened on them in the PR's CI (listed=92 vs 90).
   "src/server/public-site/__tests__/hub-division-title.test.ts",
   "src/server/public-site/__tests__/hub-division-title-db.test.ts",
+  // W7a americano/mexicano app PR A: the public americano table's totals and player names. Does not begin with "c", so it belongs
+  // here rather than in C_GLOBBED; this gate reddened on it in PR #1364's CI (listed=93 vs 92).
+  "src/server/public-site/__tests__/americano-public-table.test.tsx",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 
