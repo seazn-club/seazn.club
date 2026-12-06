@@ -22,7 +22,9 @@ import { makeEnvelope } from "@seazn/engine/testkit";
 import { DECISIVE_METHODS, DRAWN_METHODS } from "@seazn/engine/sports/boardgame";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_RECENT_WINDOW } from "@/lib/overlay-recent-types";
-import { CARROM_BOARD_KEY_STRIDE, MOMENT_RULES, carromBoardKey, momentsFor } from "@/lib/overlay-moments";
+import en from "@/dictionaries/en/public.json";
+import { t as dictT } from "@/lib/i18n-runtime";
+import { CARROM_BOARD_KEY_STRIDE, MOMENT_RULES, carromBoardKey, momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
 import { AWAY, HOME, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { adjust, bankBoard, carromRig, detailThrough, type CarromSide } from "@/server/overlay/__tests__/_carrom-rig";
 import type { FoldEnvelope } from "@/server/engine-db/fold";
@@ -1212,39 +1214,110 @@ describe.each(HOSTS)("carrom BOARD n H5u (R52, R55, R56, R58) — host=%s", (hos
     drove(host, row, "BN10 the two mechanisms agree");
   });
 
-  it("BN11: a kind-changing Correct across the two keyings (R58) — pinned as a KNOWN LIMIT: BOARD n (position id) and GAME n WON (ledger id) are two ids, so a closer corrected into a non-closer does not swap faces", async () => {
-    // premise: the queen answer is not a chip the pad offers
-    const probe = carromRig();
-    const pb = bank(probe, [HOME, 4, { queenTo: HOME }]);
-    const offered = padOffer(probe, pb, "queenTo", (_id, mutated) => mutated.queenTo === null);
-    if (offered === null) SKIPPED.set("carrom | BN11 queen answer Correct", "the carrom dock offers no chip that changes WHO covered the queen: the pad cannot produce this Correct; driven through the ledger below");
-    // a closing board that no longer closes: G1 to board 4, board 5 closes only on the queen (18 + 4 + 3 = 25)
-    const observed: Record<string, { gameWon: number; board5: number; newHolds: number }> = {};
-    for (const timing of ["finished", "on air"] as const) {
-      const { rig, page } = await carromPage(host);
-      const pre = bankAll(rig, [[HOME, COINS_MAX], [AWAY, COINS_MAX], [HOME, COINS_MAX], [AWAY, 4]]);
-      expect(pre.length).toBe(4);
-      const closer = bank(rig, [HOME, 4, { queenTo: HOME }]);
-      const wA = route(rig);
-      expect(closesGame(wA, closer.seq), `${timing}: premise: the queen carries board 5 over gameTo`).toBe(true);
-      const id = firstId("carrom", wA, closer.seq);
-      await page.read(wA);
-      if (timing === "finished") await page.idle();
-      else await page.until("GAME 1 WON is on hold", () => onHold(page, id));
-      const heldBefore = page.heldIds().length;
-      correct(rig, closer, { ...(closer.payload as Record<string, unknown>), queenTo: null });
-      const wB = route(rig);
-      expect(closesGame(wB, closer.seq), `${timing}: premise (from the fold): the corrected board no longer closes the game`).toBe(false);
-      await page.read(wB);
-      await page.idle();
-      observed[timing] = { gameWon: page.holds(id), board5: page.holds(bid(1, 5)), newHolds: page.heldIds().length - heldBefore };
-      pages.pop()!.unmount();
+  describe("BN11: a kind-changing Correct across the two keyings (R58) — GAME n WON (a ledger id) and BOARD n (a position id) are ONE moment", () => {
+    /** What the page DRAWS for a dictionary key (the stage's own `en` dictionary): the rules' `msg` here is the echo the driver uses, so a
+     *  face is compared in the words the page shows. The headline's key comes from the rules' own answer, never typed. */
+    const drawn = (key: string, vars?: Record<string, string | number>): string => dictT(en as Record<string, string>, key, vars);
+    const ruleMsgOf = (wire: OverlayLiveData, pick: (m: OverlayMoment) => boolean) => {
+      const m = momentsFor("carrom", wire.recent ?? [], 0, drawn, SIDE_SHORTS).find(pick);
+      if (m === undefined) throw new Error("premise: the rules raise no such moment");
+      return m;
+    };
+    /** The BOARD moment the rules raise for the id `id` over `wire`, worded as the page draws it. */
+    const boardMomentOf = (wire: OverlayLiveData, id: string) => ruleMsgOf(wire, (x) => momentIdOf(x) === id);
+    /** Four boards (HOME 18 after them): board 5 closes game 1 only with the queen's 3 (18 + 4 + 3 = 25 = gameTo) - the queen answer is the knob. */
+    const FOUR: BoardSpec[] = [[HOME, COINS_MAX], [AWAY, COINS_MAX], [HOME, COINS_MAX], [AWAY, 4]];
+
+    // direction A: a closing board whose queen answer is taken back no longer closes: GAME 1 WON becomes BOARD 5
+    for (const timing of ["finished", "on air", "queued"] as const) {
+      it(`A (${timing}): a closer Corrected into a non-closer — ${timing === "finished" ? "nothing airs; GAME 1 WON is not re-aired and no unannounced BOARD 5 slab follows" : timing === "on air" ? "GAME 1 WON's face swaps to BOARD 5 inside the SAME hold (no out, no second hold)" : "it airs once, as BOARD 5, in the slot GAME 1 WON had"}`, async () => {
+        const probe = carromRig();
+        const offered = padOffer(probe, bank(probe, [HOME, 4, { queenTo: HOME }]), "queenTo", (_id, mutated) => mutated.queenTo === null);
+        if (offered === null) SKIPPED.set("carrom | BN11 queen answer Correct", "the carrom dock offers no chip that changes WHO covered the queen: the pad cannot produce this Correct; driven through the ledger below");
+        const { rig, page } = await carromPage(host);
+        bankAll(rig, FOUR);
+        const closer = bank(rig, [HOME, 4, { queenTo: HOME }]);
+        const wA = route(rig);
+        expect(closesGame(wA, closer.seq), "premise: the queen carries board 5 over gameTo").toBe(true);
+        const id = firstId("carrom", wA, closer.seq);
+        await page.read(wA);
+        if (timing === "finished") await page.idle();
+        else if (timing === "on air") await page.until("GAME 1 WON is on hold", () => onHold(page, id));
+        else await page.until("board 1 is on hold (GAME 1 WON waits behind)", () => onHold(page, bid(1, 1)));
+        const heldBefore = page.heldIds().length;
+        const repl = correct(rig, closer, { ...(closer.payload as Record<string, unknown>), queenTo: null });
+        const wB = route(rig);
+        expect(wB.recent!.find((e) => e.seq === repl.seq)?.rootSeq, "premise: the replacement is in the window, rooted at the original's seq").toBe(closer.seq);
+        expect(closesGame(wB, repl.seq), "premise (from the fold): the corrected board no longer closes the game").toBe(false);
+        expect(wB.recent!.find((e) => e.seq === repl.seq)?.derived?.carromBoard?.board, "…and it is board 5 of game 1 (not a vacuous false)").toBe(5);
+        const board5 = boardMomentOf(wB, bid(1, 5));
+        await page.read(wB);
+        if (timing === "finished") {
+          await page.idle();
+          expect(page.heldIds().length, "nothing new airs").toBe(heldBefore);
+          expect(page.holds(bid(1, 5)), "no unannounced BOARD 5 slab, late").toBe(0);
+        } else if (timing === "on air") {
+          await page.watch(2 * 100);
+          expect(onHold(page, id), "never pulled: the same id, still in hold").toBe(true);
+          expect(faceOf(page), "the face swapped in place to the corrected board's").toMatchObject({ kind: "board", headline: board5.headline });
+          expect(page.log.filter((e) => e.id === id).map((e) => e.phase), "one in, one hold: never re-entered").toEqual(["in", "hold"]);
+          await page.idle();
+          expect(heldFor(page, id), "its FULL hold, from the one entry").toBeGreaterThanOrEqual(OVERLAY_MOMENT_HOLD_MS - TOLERANCE_MS);
+          expect(page.holds(bid(1, 5)), "no second slab under the position key").toBe(0);
+        } else {
+          await page.until("the queued item reaches its hold", () => onHold(page, id));
+          expect(faceOf(page), "it airs as the corrected board").toMatchObject({ kind: "board", headline: board5.headline });
+          await page.idle();
+          expect(page.holds(id), "once").toBe(1);
+          expect(page.holds(bid(1, 5)), "never ALSO as a position-keyed slab").toBe(0);
+        }
+        expect(page.holds(id), `${timing}: the one moment held exactly once`).toBe(1);
+        drove(host, row, `BN11 A ${timing}`);
+      });
     }
-    expect(observed, "pinned: GAME 1 WON is never re-aired, and the corrected board airs its own never-seen position key once, late, in BOTH timings").toEqual({
-      finished: { gameWon: 1, board5: 1, newHolds: 1 },
-      "on air": { gameWon: 1, board5: 1, newHolds: 1 },
-    });
-    drove(host, row, "BN11 kind-changing Correct pinned");
+
+    // direction B: a non-closing board corrected into a closer: BOARD 5 becomes GAME 1 WON
+    for (const timing of ["finished", "on air", "queued"] as const) {
+      it(`B (${timing}): a non-closer Corrected into a closer — ${timing === "finished" ? "nothing airs; BOARD 5 is not re-aired and no unannounced GAME 1 WON follows" : timing === "on air" ? "BOARD 5's face swaps to GAME 1 WON inside the SAME hold" : "it airs once, as GAME 1 WON"}`, async () => {
+        const { rig, page } = await carromPage(host);
+        bankAll(rig, FOUR);
+        const plain = bank(rig, [HOME, 4]);
+        const wA = route(rig);
+        expect(closesGame(wA, plain.seq), "premise: without the queen board 5 leaves the game open").toBe(false);
+        expect(boardIdsOf(wA).at(-1), "premise: it raises BOARD 5").toBe(bid(1, 5));
+        await page.read(wA);
+        if (timing === "finished") await page.idle();
+        else if (timing === "on air") await page.until("BOARD 5 is on hold", () => onHold(page, bid(1, 5)));
+        else await page.until("board 1 is on hold (BOARD 5 waits behind)", () => onHold(page, bid(1, 1)));
+        const heldBefore = page.heldIds().length;
+        const repl = correct(rig, plain, { ...(plain.payload as Record<string, unknown>), queenTo: HOME });
+        const wB = route(rig);
+        expect(wB.recent!.find((e) => e.seq === repl.seq)?.rootSeq, "premise: the replacement is in the window, rooted at the original's seq").toBe(plain.seq);
+        expect(closesGame(wB, repl.seq), "premise (from the fold): the corrected board closes the game").toBe(true);
+        const gameId = firstId("carrom", wB, plain.seq);
+        const game = ruleMsgOf(wB, (x) => x.kind === "gameWon");
+        await page.read(wB);
+        if (timing === "finished") {
+          await page.idle();
+          expect(page.heldIds().length, "nothing new airs").toBe(heldBefore);
+          expect(page.holds(gameId), "no unannounced GAME 1 WON, late").toBe(0);
+        } else if (timing === "on air") {
+          await page.watch(2 * 100);
+          expect(onHold(page, bid(1, 5)), "never pulled: the same id, still in hold").toBe(true);
+          expect(faceOf(page), "the face swapped in place to GAME 1 WON").toMatchObject({ kind: "gameWon", headline: game.headline });
+          expect(page.log.filter((e) => e.id === bid(1, 5)).map((e) => e.phase), "one in, one hold").toEqual(["in", "hold"]);
+          await page.idle();
+          expect(page.holds(gameId), "no second slab under the ledger key").toBe(0);
+        } else {
+          await page.until("the queued item reaches its hold", () => onHold(page, bid(1, 5)));
+          expect(faceOf(page), "it airs as GAME 1 WON").toMatchObject({ kind: "gameWon", headline: game.headline });
+          await page.idle();
+          expect(page.holds(gameId), "never ALSO as a ledger-keyed slab").toBe(0);
+        }
+        expect(page.holds(bid(1, 5)), `${timing}: the one moment held exactly once`).toBe(1);
+        drove(host, row, `BN11 B ${timing}`);
+      });
+    }
   });
 });
 

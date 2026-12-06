@@ -1870,7 +1870,8 @@ async function rp16(host: Host) {
 // RP17 — carrom's breaks under a Correct (T3 review m2, R60a). Engine 11.2.0 gives carrom two natural breaks; their kinds
 // and sizes are read off the module's declaration, never typed. Since group 3 (H5) carrom raises BOARD n / GAME n WON slabs of its own, so
 // the row reads them too: a Correct of a board at the same (game, board) is the SAME BOARD id and re-airs nothing (R52); a Correct that
-// CLOSES the game turns the board into GAME 1 WON, a different moment (a game closing is new news; BN11), which airs once.
+// CLOSES the game turns the board into GAME 1 WON, which is the SAME moment under its corrected kind (R58, BN11): the board already
+// aired, so nothing airs for the game (the rules still raise it - the page recognises it as the aired board's twin).
 // ---------------------------------------------------------------------------------------------------------------------
 const CARROM = builtinModules.find((m) => m.key === "carrom");
 /** The carrom kind of one size, off the declaration (exactly one each, or the row's premise is gone). */
@@ -1921,7 +1922,7 @@ async function proofOfPlay(r: Rig, plan: SponsorPlan | null | undefined, id: str
  *    2. the replacement corrected again to the maximum, which now CLOSES game 1 (`board_end` → `game_end`, minor → MAJOR)
  *       → a break that did not exist: its own card, at the ORIGINAL board's seq under the new kind, holds ONCE for the
  *       major's full hold; the aired `board_end` card never holds again and its row is KEPT — two rows at that seq, none at
- *       either replacement's. */
+ *       either replacement's. GAME 1 WON, the board's corrected kind (R58), airs nothing: the board already aired. */
 async function rp17(host: Host) {
   const variantKey = firstVariant("carrom");
   const cfg = CARROM!.configSchema.parse((CARROM!.variants as Record<string, unknown>)[variantKey]) as { gameTo: number; pointsPerCoin: number };
@@ -1979,11 +1980,12 @@ async function rp17(host: Host) {
   await o.until(`${majorId} holds`, () => isOnAir(o, majorId, "hold"));
   await o.idle();
   await o.watch(QUIET_MS);
-  // The replacement closes game 1, so its root now raises GAME 1 WON (a score moment, queued ahead of the sponsor card) - and the BOARD
-  // slab the original raised is gated off by `carromGame` (C4), its id already aired once.
+  // The replacement closes game 1, so its root now raises GAME 1 WON at the original board's seq and the BOARD slab the original raised
+  // is gated off by `carromGame` (C4). R58: the board already aired, GAME 1 WON is that SAME moment corrected into the other kind, so
+  // the page airs nothing for it - the major's sponsor card is a break of its own (the planner's, keyed by kind) and holds once.
   const gameWonIds = slabIdsAt("carrom", lastData(), small.seq);
   expect(gameWonIds, "premise: the closed game raises exactly one slab, GAME 1 WON, at the original board's seq").toEqual([`${small.seq}:gameWon`]);
-  expect(heldIds(o, mark), "GAME 1 WON once, the major's card once; the minor's never again").toEqual([...gameWonIds, majorId]);
+  expect(heldIds(o, mark), "the major's card once; GAME 1 WON never (the aired board's twin, R58); the minor's never again").toEqual([majorId]);
   expectFullHold(o, majorId, SPONSOR_HOLD_MS_BY_SIZE.major, "a major break's card");
   const rows = await rowsOf();
   expect(rows.map((x) => [x.seq, x.moment_id, x.break_kind]), "two rows at the original's seq: the aired minor KEPT, the major its own").toEqual(
@@ -3003,7 +3005,7 @@ const ROWS: { name: string; run: (host: Host) => Promise<void> }[] = [
   { name: "RP14 the over's closing ball corrected: neither the card nor the sponsor holds again, one assignment row (pair: undo + re-bowl → the card once more, then the sponsor)", run: rp14 },
   { name: "RP15 mounted between a wide and its Correct to a legal ball (T3 review I1, R60): the over card, then its sponsor, once each, one row (pair: a Correct opening nothing → nothing)", run: rp15 },
   { name: "RP16 a Correct, then an Undo of its replacement (T3 review m3): the OUT is pulled and never holds again; the re-recorded OUT once (pair: its replacement left alone → full hold)", run: rp16 },
-  { name: "RP17 carrom (T3 review m2, R60a): a banked board corrected at the same size holds nothing again; corrected again to close the game, GAME 1 WON and the game_end card hold once and the aired board_end row is kept", run: rp17 },
+  { name: "RP17 carrom (T3 review m2, R60a): a banked board corrected at the same size holds nothing again; corrected again to close the game, only the game_end card holds (GAME 1 WON is the aired board's twin, R58) and the aired board_end row is kept", run: rp17 },
 ];
 
 describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R40, R56)", () => {

@@ -114,6 +114,13 @@ export interface OverlayMoment extends W1OverlayMoment {
   value?: string;
   /** Group 3 (H5, K6): a carrom board whose queen counted. `true` or ABSENT, never `false`. */
   queen?: true;
+  /** Group 3 (H5 rule 2, R58): the id of the moment THIS EVENT would have raised in the other key space, stamped only on the replacement
+   *  of a corrected event (it carries a `rootSeq`) whose correction can change the moment's KIND across the two keyings — carrom's
+   *  BOARD n (a position id) and GAME n WON (a ledger id on the root's seq). A replaced event raises one OR the other, so a moment whose
+   *  twin the page already holds is the SAME moment under its corrected kind: it airs nothing new (finished), its face swaps in place
+   *  (on air), and it airs once as the new kind (queued). ABSENT on every other moment, and always on a plain event (a redo is a new
+   *  event, never a correction), so no id is ever aliased by accident. */
+  twin?: string;
 }
 
 /** The sponsor moment's kind prefix and queue-id test: the grammar's one authority is lib/sponsor-moment-id.ts. */
@@ -600,6 +607,11 @@ const chessResult: MomentRuleFn = (ev, ctx) => {
   return { kind: "result", headline, ...(who === undefined ? {} : { line: who }), tone: "led", seq: ev.seq };
 };
 
+/** The slots of carrom's two score moments (R58): the second half of their ids (`momentIdOf`), named once so a rule's `twin` can name the
+ *  OTHER one's id without a second copy of the string. */
+const CARROM_BOARD_SLOT = "board";
+const CARROM_GAME_SLOT = "gameWon";
+
 /** A group 3 sport's engine key space for BOARD n (R52, C14): the id `game × stride + board` — the over card's form (`endOfOverSeq`). */
 export const CARROM_BOARD_KEY_STRIDE = 1000;
 
@@ -647,6 +659,9 @@ const carromBoard: MomentRuleFn = (ev, ctx) => {
     seq: key,
     retractBy: "carromBoard",
     source: "window",
+    // R58 (H5 rule 2): a CORRECTED event stamps its root, so the page can tell this board from the game it used to close. GAME n WON's id
+    // is the ROOT event's seq (`ev.seq` is already the root's) in the game rule's slot.
+    ...(ev.rootSeq === undefined ? {} : { twin: `${ev.seq}:${CARROM_GAME_SLOT}` }),
   };
 };
 
@@ -682,8 +697,14 @@ const carromGame: MomentRuleFn = (ev, ctx) => {
   const g = ev.derived?.carromGame;
   if (g === undefined || g.matchOver) return null;
   const value = `${g.games[0]} \u2013 ${g.games[1]}`;
+  // R58: the BOARD n this event would have raised had it not closed the game (a CORRECTED event only - see `OverlayMoment.twin`). A board
+  // that closes a game is the last of that game's boards, so its position key is the closer's own (game, board). An umpire adjustment
+  // that closes a game banks no board, so it has no twin.
+  const b = ev.derived?.carromBoard;
+  const boardKey = ev.rootSeq === undefined || b === undefined ? null : carromBoardKey(b.game, b.board);
+  const twin = boardKey === null ? {} : { twin: `${boardKey}:${CARROM_BOARD_SLOT}` };
   if (g.result === "draw") {
-    return { kind: "gameWon", headline: ctx.msg("overlay.moment.gameWon", { n: g.game }), line: ctx.msg("overlay.moment.draw"), value, tone: "caution", seq: ev.seq };
+    return { kind: "gameWon", headline: ctx.msg("overlay.moment.gameWon", { n: g.game }), line: ctx.msg("overlay.moment.draw"), value, tone: "caution", seq: ev.seq, ...twin };
   }
   const who = sideLine(ctx, g.result);
   return {
@@ -693,6 +714,7 @@ const carromGame: MomentRuleFn = (ev, ctx) => {
     value,
     tone: "led",
     seq: ev.seq,
+    ...twin,
   };
 };
 
@@ -729,9 +751,9 @@ const PENALTY_KICK = momentRule("penaltyKick", penaltyKick);
 const SHOOTOUT_KICK = momentRule("shootoutKick", shootoutKick);
 const SET_PIECE = momentRule("setPiece", setPiece);
 const CHESS_RESULT = momentRule("result", chessResult);
-const CARROM_BOARD = momentRule("board", carromBoard);
+const CARROM_BOARD = momentRule(CARROM_BOARD_SLOT, carromBoard);
 const CARROM_ADJUST = momentRule("adjust", carromAdjust);
-const CARROM_GAME = momentRule("gameWon", carromGame);
+const CARROM_GAME = momentRule(CARROM_GAME_SLOT, carromGame);
 const GENERIC_SCORE = momentRule("score", genericScore);
 
 export const MOMENT_RULES: Readonly<Record<string, Readonly<Record<string, MomentRule>>>> = {
