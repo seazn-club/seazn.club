@@ -119,6 +119,8 @@ Shared base (small) → court board + wall → slideshow reuses the same designs
 - Slideshow bottom strip: sponsor lockup only, thin like the court board's. No chips, no QR.
 - Live match scene holds 10 s; other scenes default 9 s; seconds per scene configurable.
 - Slideshow link format: same `seazn.club/tv/{8-char code}`; needs its own link kind ('slideshow') on the same route, added in the slideshow's own plan (Task 1 builds court, wall and quick-match kinds only).
+- Several live matches: Live scene shows one per turn, N live = N turns ordered by start time, rail "Live 1 of N".
+- Empty scenes are skipped; rail lists only scenes with content. Bracket with unknown pairings is drawn with TBD slots. Before the event: one holding scene (name, start time, sponsor). After the last match: champion scene, with Table/Bracket/Results staying on the rail behind it.
 - Mocks: `~/seazn-artifacts/2026-12-06_hall-tv-court-screens/` and `.../2026-12-06_hall-tv-slideshow/`.
 
 ## 7. Found, not fixed (for a future PR body)
