@@ -48,7 +48,7 @@ import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
 import { formatLockedStageIds, putStageRules } from "../stage-rules";
 import { createStages, divisionFormatLocked, generateStageFixtures, previewReplaceStages, replaceStages } from "../stages";
-import { tableReinstateOwed, withdrawEntrantCascade } from "../withdrawal";
+import { tableReinstateOwed, withCascadeLock, withdrawEntrantCascade } from "../withdrawal";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -875,4 +875,32 @@ describe("knockout and swiss withdrawals before any play are unchanged", () => {
     }
     expect(checked).toBe(SPORTS.length);
   }, 120_000);
+});
+
+describe("the Format change's FORMAT_WITHDRAWAL_RUNNING refusal (W7a T6b, kind-blind) covers the league and group this fix opens", () => {
+  it.skipIf(!HAS_DB)("a Format change while a league or group withdrawal cascade still runs is refused by name and clears nothing", async () => {
+    // Before this fix a league/group cascade's first expunge locked the format (FORMAT_LOCKED), so nothing could clear the boards it
+    // was still settling. The unlock reopens that window for these kinds too; main's guard (`withdrawalCascadeRunning`, asked by
+    // replaceStages under `division:`) is kind-blind, so it closes it with no second guard. Held open here on the cascade's REAL row
+    // for a second entrant, after a first withdrawal already expunged (the doors' state mid-run). Differential: before this fix the
+    // answer was 409 FORMAT_LOCKED.
+    let checked = 0;
+    for (const { s, k } of CASES) {
+      const label = `${s.label} ${k.kind}`;
+      const r = await rigOf(s, k);
+      await withdrawBeforePlay(r, label);
+      const [{ n: boards }] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${r.stageId}`;
+      expect(boards, `${label}: premise, boards to clear`).toBeGreaterThan(0);
+      const during = await withCascadeLock(r.auth.orgId, r.divisionId, r.ids[1]!, async () => ({
+        preview: await outcome(previewReplaceStages(r.auth, r.divisionId, bodyOf(k))),
+        replace: await outcome(replaceStages(r.auth, r.divisionId, bodyOf(k))),
+      }));
+      expect(during, label).toEqual({ preview: "409 FORMAT_WITHDRAWAL_RUNNING", replace: "409 FORMAT_WITHDRAWAL_RUNNING" });
+      const [{ n: after }] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${r.stageId}`;
+      expect(after, `${label}: nothing cleared`).toBe(boards);
+      expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf(k))), `${label}: once the run lets go`).toBe("409 FORMAT_CHANGE_CONFIRM");
+      checked++;
+    }
+    expect(checked).toBe(CASES.length);
+  }, 240_000);
 });
