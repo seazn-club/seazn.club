@@ -1555,30 +1555,65 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     return row!.int_value;
   };
 
-  it("the Event Pass card quotes the live pass entrant cap, or says 'the format's maximum' where the cell is NULL", async () => {
-    const entrants = await liveEntrantsCell("event_pass");
+  /** The live matrix as rows, in the shape `cardBullets` reads (`liveCards` renders from the same read). */
+  const liveMatrix = async (): Promise<MatrixData> => {
+    const rows = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
+      select plan_key, feature_key, int_value from plan_entitlements
+      where feature_key = any(${Object.keys(FIXTURE_MATRIX)})`;
+    const live: MatrixData = {};
+    for (const r of rows) (live[r.feature_key] ??= {})[r.plan_key] = { bool_value: null, int_value: r.int_value };
+    return live;
+  };
+  const withEntrants = (m: MatrixData, plan: string, value: number | null): MatrixData => ({
+    ...m,
+    "entrants.per_division.max": { ...m["entrants.per_division.max"], [plan]: { bool_value: null, int_value: value } },
+  });
+  /** A figure no other cell on these cards uses, for the numeric branch when the live cell is NULL. */
+  const OTHER_ENTRANTS = 777;
+
+  /**
+   * Both states of a plan's entrants cell, whatever the data says today: the LIVE cell, and its opposite (a NULL becomes a
+   * number, a number becomes NULL). A legitimate data move (staff giving Pro a finite cap, or the pass a NULL) must move this test
+   * to the other branch rather than red it, and a premise that pinned today's cell would leave the other branch dead. The
+   * expected wording is read from the dictionary and the cell, never from `cardBullets`.
+   */
+  const entrantsStates = (live: number | null): (number | null)[] => [live, live === null ? OTHER_ENTRANTS : null];
+
+  it("the Event Pass card quotes the live pass entrant cap, or says 'the format's maximum' where the cell is NULL, and the opposite state too", async () => {
+    const matrix = await liveMatrix();
     const divisions = await capFor("divisions.per_competition.max", "event_pass");
-    const bullets = (await liveCards()).PASS_FEATURES!.join(" | ");
-    if (entrants === null) {
-      expect(bullets).toContain(EN["pricing.pass.f2.formatMax"]!.replace("{divisions}", String(divisions)));
-      expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\bentrants each\b/);
-    } else {
-      expect(bullets).toContain(`${entrants} entrants each`);
+    const branches = new Set<string>();
+    for (const value of entrantsStates(await liveEntrantsCell("event_pass"))) {
+      const bullets = renderCards(withEntrants(matrix, "event_pass", value)).PASS_FEATURES!.join(" | ");
+      if (value === null) {
+        expect(bullets).toContain(EN["pricing.pass.f2.formatMax"]!.replace("{divisions}", String(divisions)));
+        expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\bentrants each\b/);
+        branches.add("null");
+      } else {
+        expect(bullets).toContain(`${divisions} divisions, ${value} entrants each`);
+        expect(bullets, "a number is never reworded as the format's maximum").not.toContain(EN["pricing.pass.f2.formatMax"]!.split("{divisions}")[1]!);
+        branches.add("number");
+      }
     }
-    // Anti-vacuity: the live pass cell is the NULL one this task was written for. If a data change makes it a number, the
-    // else branch above carries the proof and this line says which branch ran.
-    expect(entrants, "premise (V577): the pass's entrants cell is NULL").toBeNull();
+    expect([...branches].sort(), "anti-vacuity: both branches ran, from the live cell and its opposite").toEqual(["null", "number"]);
   });
 
-  it("the Pro card quotes the live pro entrant cap, or says 'the format's maximum' where the cell is NULL", async () => {
-    const entrants = await liveEntrantsCell("pro");
-    const bullets = (await liveCards()).PRO_FEATURES!.join(" | ");
-    if (entrants === null) {
-      expect(bullets).toContain(EN["pricing.pro.f2.formatMax"]!);
-    } else {
-      expect(bullets).toContain(`${entrants} entrants per division`);
+  it("the Pro card quotes the live pro entrant cap, or says 'the format's maximum' where the cell is NULL, and the opposite state too", async () => {
+    const matrix = await liveMatrix();
+    const branches = new Set<string>();
+    for (const value of entrantsStates(await liveEntrantsCell("pro"))) {
+      const bullets = renderCards(withEntrants(matrix, "pro", value)).PRO_FEATURES!.join(" | ");
+      if (value === null) {
+        expect(bullets).toContain(EN["pricing.pro.f2.formatMax"]!);
+        expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\d+ entrants per division/);
+        branches.add("null");
+      } else {
+        expect(bullets).toContain(`${value} entrants per division`);
+        expect(bullets, "a number is never reworded as the format's maximum").not.toContain(EN["pricing.pro.f2.formatMax"]!);
+        branches.add("number");
+      }
     }
-    expect(entrants, "premise (V577): Pro's entrants cell is NULL").toBeNull();
+    expect([...branches].sort(), "anti-vacuity: both branches ran, from the live cell and its opposite").toEqual(["null", "number"]);
   });
 
   /**

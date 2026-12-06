@@ -41,7 +41,7 @@ import { onSale } from "@/lib/on-sale";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { ProPriceCard } from "@/components/pro-price-card";
 import { getDictionary, plural, t } from "@/lib/i18n";
-import { streamLengthHours } from "@/lib/stream-figures";
+import { streamLength } from "@/lib/stream-figures";
 import { hasLocale } from "@/lib/i18n-constants";
 import { contactHref } from "@/lib/contact";
 
@@ -261,9 +261,9 @@ export default async function PricingPage({
     caps: faqCaps ?? "",
   };
 
-  // The streams row's note ("... up to {hours} hours") reads the relay's own cap; every other note has no placeholder, and `t()`
+  // The streams row's note ("... up to {length}") reads the relay's own cap, with its unit and plural; every other note has no placeholder, and `t()`
   // leaves it untouched.
-  const noteVars = { hours: streamLengthHours(lang) };
+  const noteVars = { length: streamLength(d, lang) };
 
   // Most matrix cells are locale-free literals (numbers, ∞, ✓, —); only the
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).

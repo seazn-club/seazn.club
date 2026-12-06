@@ -1061,7 +1061,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // NULL entrants cell that means 'the format's maximum' (V577): `pricing.pass.f2.formatMax`, `pricing.pro.f2.formatMax`,
     // `pricing.faq.eventPass.caps`, `pricing.faq.eventPass.capsFormatMax` and `pricing.matrix.formatMax`. `pricing.pass.stub.capsUnlimited`
     // was renamed `capsFormatMax` (same count).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(344);
+    // 344 -> 360: F1 fix round 1 added the match-length unit words, `pricing.streams.matchHours.one/other` and
+    // `pricing.streams.matchMinutes.one/other` (4 keys x 4 locales), the plural forms of "3 hours" the pages used to type.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(360);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.

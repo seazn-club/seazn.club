@@ -252,6 +252,50 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
+    key: "pricing.streams.matchHours.one",
+    why: "the unit word for the match length a streaming credit covers, in the pricing note, the streaming page's ticket and FAQ and the home flow's price line. The NUMBER is `MAX_DURATION_MINUTES / 60` (server/relay/config.ts), formatted by `streamLength` in lib/stream-figures.ts, which also picks the plural with Intl.PluralRules for the locale (French takes the singular below 2: \"1,5 heure\"). The pin guards the unit: 'hour' where the figure is hours.",
+    text: {
+      en: "{count} hour",
+      es: "{count} hora",
+      fr: "{count} heure",
+      nl: "{count} uur",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.streams.matchHours.other",
+    why: "the unit word for the match length a streaming credit covers, in the pricing note, the streaming page's ticket and FAQ and the home flow's price line. The NUMBER is `MAX_DURATION_MINUTES / 60` (server/relay/config.ts), formatted by `streamLength` in lib/stream-figures.ts, which also picks the plural with Intl.PluralRules for the locale (French takes the singular below 2: \"1,5 heure\"). The pin guards the unit: 'hour' where the figure is hours.",
+    text: {
+      en: "{count} hours",
+      es: "{count} horas",
+      fr: "{count} heures",
+      nl: "{count} uur",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.streams.matchMinutes.one",
+    why: "the unit word for the same match length when the cap is not a whole number of tenths of an hour (100 minutes is never rounded to \"1.7 hours\"). Chosen by `streamLength` in lib/stream-figures.ts from `MAX_DURATION_MINUTES` (server/relay/config.ts). The pin guards the unit: 'minute' where the figure is minutes.",
+    text: {
+      en: "{count} minute",
+      es: "{count} minuto",
+      fr: "{count} minute",
+      nl: "{count} minuut",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.streams.matchMinutes.other",
+    why: "the unit word for the same match length when the cap is not a whole number of tenths of an hour (100 minutes is never rounded to \"1.7 hours\"). Chosen by `streamLength` in lib/stream-figures.ts from `MAX_DURATION_MINUTES` (server/relay/config.ts). The pin guards the unit: 'minute' where the figure is minutes.",
+    text: {
+      en: "{count} minutes",
+      es: "{count} minutos",
+      fr: "{count} minutes",
+      nl: "{count} minuten",
+    },
+  },
+  {
+    file: "marketing",
     key: "pricing.credits.perMonth",
     why: "the Community and Pro credit chips. The COUNT is interpolated live from ai.credits.monthly, so the pin guards the CADENCE around it — \"/ month\" is the claim, and re-wording it to a one-time top-up (or vice versa) makes the chip false while the number stays right. Source of truth: plan_entitlements ai.credits.monthly, rendered by pricing/page.tsx.",
     text: {

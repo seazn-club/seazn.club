@@ -131,6 +131,30 @@ const withCell = (plan: string, feature: string, int_value: number | null): type
   { plan_key: plan, feature_key: feature, bool_value: null, int_value },
 ];
 
+/** The markup of ONE element, found by an attribute on its opening tag and closed by counting nested `<div>`s. Scoping a copy
+ *  assertion to the element it is about stops a sentence the page prints ELSEWHERE (the card bullet says the same words as the
+ *  stub's caps line) from satisfying it. Throws when the element is absent, never returns the whole page. */
+const elementOf = (markup: string, attribute: string): string => {
+  const at = markup.indexOf(attribute);
+  if (at < 0) throw new Error(`no element carries ${attribute}`);
+  const open = markup.lastIndexOf("<div", at);
+  const tag = /<(\/?)div\b/g;
+  tag.lastIndex = open;
+  let depth = 0;
+  for (let m = tag.exec(markup); m; m = tag.exec(markup)) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) return markup.slice(open, tag.lastIndex + "</div>".length);
+  }
+  throw new Error(`element ${attribute} is never closed`);
+};
+const textOfMarkup = (html: string): string =>
+  html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, " ");
+
 const render = async (rows = LIVE, lang = "en") => {
   h.rows = rows;
   const markup = renderToStaticMarkup(await PricingPage({ params: Promise.resolve({ lang }) }));
@@ -178,13 +202,19 @@ describe("/pricing's box office board (R14)", () => {
 describe("/pricing's Event Pass ticket sells only the rung that is on sale", () => {
   it("the stub quotes the M rung's price, caps and one-time credits — never L's", async () => {
     const { markup, text, plain } = await render();
+    const stub = textOfMarkup(elementOf(markup, 'data-pass-stub="true"'));
     expect(markup, "the stub itself").toContain("data-pass-stub");
     expect(markup, 'the M slot').toContain('data-pass-stub-slot="m"');
     expect(text).toContain(M_PRICE);
     // The pass's entrants cell is NULL: each format has its own maximum, so the stub says that, never "unlimited" and never a
     // number borrowed from another plan's cell.
-    expect(plain).toContain(
+    // Read from the STUB element: the pass card's bullet prints the same words, so a page-wide match would be satisfied by the
+    // bullet while the stub line was broken or dropped.
+    expect(stub, "the stub's own caps line").toContain(
       enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
+    );
+    expect(plain, "and the card bullet says it too").toContain(
+      enMarketing["pricing.pass.f2.formatMax"].replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
     );
     expect(text).not.toMatch(/unlimited entrants/i);
     // The chip names the stream credits — Seazn credits (owner 2026-11-16, renamed 2026-11-23), at the pass's own one-off figure from the matrix.
@@ -217,10 +247,13 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     // Both directions: a NULL cell must not drop the caps line (it is the line that sells the pass), and a finite cell must
     // not keep the words (the data change that has to move the page).
     const divisions = cellOf("event_pass", "divisions.per_competition.max");
-    const nullCell = (await render(withCell("event_pass", "entrants.per_division.max", null))).plain;
-    expect(nullCell).toContain(enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)));
-    const finite = (await render(withCell("event_pass", "entrants.per_division.max", 99))).plain;
-    expect(finite).toContain(`${divisions} divisions × 99 entrants`);
+    const stubOf = async (rows: typeof LIVE) => textOfMarkup(elementOf((await render(rows)).markup, 'data-pass-stub="true"'));
+    const nullCell = await stubOf(withCell("event_pass", "entrants.per_division.max", null));
+    expect(nullCell, "the stub's own line").toContain(
+      enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)),
+    );
+    const finite = await stubOf(withCell("event_pass", "entrants.per_division.max", 99));
+    expect(finite, "the stub's own line").toContain(`${divisions} divisions × 99 entrants`);
     expect(finite).not.toContain(enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)));
   });
 
@@ -229,22 +262,24 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     // missing row read through `?? null` would advertise an UNLIMITED pass
     // for M's price. Absence must suppress, never embellish — and it must
     // not take the whole offer down with it.
-    const { plain } = await render(LIVE.filter((r) => r.plan_key !== "event_pass"));
+    const { markup, plain } = await render(LIVE.filter((r) => r.plan_key !== "event_pass"));
+    const stub = textOfMarkup(elementOf(markup, 'data-pass-stub="true"'));
     const divisions = cellOf("event_pass", "divisions.per_competition.max");
-    expect(plain, "no cap may be quoted from a row that isn't there").not.toContain(`${divisions} divisions ×`);
-    expect(plain, "no cap may be quoted from a row that isn't there").not.toContain(
+    expect(stub, "no cap may be quoted from a row that isn't there").not.toContain(`${divisions} divisions`);
+    expect(stub, "no cap may be quoted from a row that isn't there").not.toContain(
       enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)),
     );
     expect(plain, "the stub still sells").toContain(M_PRICE);
+    expect(stub, "the stub still sells").toContain(M_PRICE);
   });
 
   it("keeps selling when the HIDDEN rung's matrix rows are missing entirely", async () => {
     // The dormancy half: the stub must not consult a rung it does not
     // render. It reads `event_pass` alone, so `event_pass_l`'s rows going
     // missing must be invisible to it.
-    const { plain } = await render(LIVE.filter((r) => r.plan_key !== "event_pass_l"));
+    const { markup, plain } = await render(LIVE.filter((r) => r.plan_key !== "event_pass_l"));
     expect(plain).toContain(M_PRICE);
-    expect(plain).toContain(
+    expect(textOfMarkup(elementOf(markup, 'data-pass-stub="true"'))).toContain(
       enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
     );
   });
@@ -807,6 +842,33 @@ describe("/pricing reads every figure from its source", () => {
     expect(comps).not.toContain(words);
   });
 
+  it("a MISSING entrants row is a dash in the table and no bullet on the card, never 'Format maximum'", async () => {
+    // The other half of the NULL special case: only a PRESENT NULL cell is the format's own maximum. A row that is not there (a
+    // table that failed to load for Pro) says nothing about a ceiling, so the table prints a dash and the Pro card drops its bullet.
+    const rows = LIVE.filter((r) => !(r.plan_key === "pro" && r.feature_key === "entrants.per_division.max"));
+    expect(rows.length, "premise: exactly one row was dropped").toBe(LIVE.length - 1);
+    const { markup, plain } = await render(rows);
+    const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!;
+    const label = decode(enMarketing["pricing.matrix.entrants.per_division.max"]);
+    const row = table.split("<tr").find((r) => decode(r).includes(label));
+    expect(row, "the entrants row").toBeTruthy();
+    const cells = row!
+      .split("<td")
+      .slice(1)
+      .map((td) => decode(/^[^>]*>([\s\S]*?)<\/td>/.exec(td)![1]!.replace(/<[^>]*>/g, " ")).trim());
+    const columns = ["label", ...PRICING_PLAN_KEYS];
+    expect(cells.length, "one cell per column").toBe(columns.length);
+    const at = (plan: string) => cells[columns.indexOf(plan)]!;
+    expect(at("pro"), "Pro has no row").toBe("—");
+    expect(at("event_pass"), "the pass still has a present NULL cell").toBe(enMarketing["pricing.matrix.formatMax"]);
+    expect(at("community"), "Community's number is untouched").toBe(String(cellOf("community", "entrants.per_division.max")));
+    // The Pro card: no entrants bullet at all (neither the number nor the words), and the pass card still says them.
+    expect(plain, "no Pro entrants bullet").not.toContain(decode(enMarketing["pricing.pro.f2.formatMax"]));
+    expect(plain, "the pass card keeps its own").toContain(
+      decode(enMarketing["pricing.pass.f2.formatMax"]).replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
+    );
+  });
+
   it("the Event Pass FAQ names the pass's caps in every locale, the format-maximum wording for a NULL entrants cell", async () => {
     const DICT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
     const divisions = String(cellOf("event_pass", "divisions.per_competition.max"));
@@ -843,14 +905,23 @@ describe("/pricing reads every figure from its source", () => {
   it("the streams note reads the match length from the relay's cap, in the table and on the phone accordion", async () => {
     const real = await vi.importActual<{ MAX_DURATION_MINUTES: number }>("@/server/relay/config");
     expect(real.MAX_DURATION_MINUTES, "premise: the mocked cap is not the shipped one").not.toBe(MOCK_MATCH_MINUTES);
-    const { markup } = await render();
-    const note = decode(enMarketing["pricing.matrix.streaming.credits.monthly.note"]).replace("{hours}", String(MOCK_MATCH_MINUTES / 60));
-    expect(note).toContain("up to 4 hours");
-    const table = decode(/<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!);
-    const accordion = decode(/data-pricing-accordion[\s\S]*$/.exec(markup)![0]);
-    expect(table, "table note").toContain(note);
-    expect(accordion, "accordion note").toContain(note);
-    expect(decode(markup), "no placeholder reaches the page").not.toMatch(/\{hours\}/);
+    const DICT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const d = DICT[locale]!;
+      const { markup } = await render(LIVE, locale);
+      // 240 minutes is 4 hours, "other" in every locale: the unit word is the dictionary's plural, worked here by hand.
+      const length = d["pricing.streams.matchHours.other"]!.replace("{count}", String(MOCK_MATCH_MINUTES / 60));
+      const note = decode(d["pricing.matrix.streaming.credits.monthly.note"]!).replace("{length}", length);
+      expect(note, `${locale}: the expected note carries the number`).toContain("4");
+      const table = decode(/<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!);
+      const accordion = decode(/data-pricing-accordion[\s\S]*$/.exec(markup)![0]);
+      expect(table, `${locale}: table note`).toContain(note);
+      expect(accordion, `${locale}: accordion note`).toContain(note);
+      expect(decode(markup), `${locale}: no placeholder reaches the page`).not.toMatch(/\{(hours|length)\}/);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
   });
 });
 

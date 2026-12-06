@@ -18,7 +18,8 @@ const render = (lang: Locale) =>
   renderToStaticMarkup(<CompetitionFlow dict={DICTS[lang] as unknown as Dict} lang={lang} currency="usd" />);
 const decode = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const streamStep = (html: string) => html.slice(html.indexOf('id="flow-stream"'), html.indexOf('id="flow-winner"'));
-const hours = (lang: string) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(MOCK_MINUTES / 60);
+/** The mocked cap in the locale's words, worked from the dictionary's plural unit: 240 minutes is 4 hours, "other" in all four. */
+const lengthWords = (lang: Locale) => DICTS[lang]["pricing.streams.matchHours.other"]!.replace("{count}", String(MOCK_MINUTES / 60));
 
 describe("the home flow's streaming step reads the match length from the relay's cap", () => {
   it("premise: the mocked cap differs from the shipped one", async () => {
@@ -28,8 +29,8 @@ describe("the home flow's streaming step reads the match length from the relay's
 
   it.each(LOCALES.map((l) => [l]))("%s: the price line says the mocked length, with no placeholder left", (lang) => {
     const step = decode(streamStep(render(lang)));
-    const want = DICTS[lang]["home.flow.stream.offerDetail"]!.replace("{hours}", hours(lang));
-    expect(want, "the line must actually carry the number").toContain(hours(lang));
+    const want = DICTS[lang]["home.flow.stream.offerDetail"]!.replace("{length}", lengthWords(lang));
+    expect(want, "the line must actually carry the number").toContain(String(MOCK_MINUTES / 60));
     expect(step).toContain(want);
     expect(step).not.toMatch(/\{[a-zA-Z]+\}/);
   });
@@ -37,7 +38,7 @@ describe("the home flow's streaming step reads the match length from the relay's
   it("anti-vacuity: every locale's template has the placeholder to fill", () => {
     let checked = 0;
     for (const lang of LOCALES) {
-      expect(DICTS[lang]["home.flow.stream.offerDetail"], lang).toContain("{hours}");
+      expect(DICTS[lang]["home.flow.stream.offerDetail"], lang).toContain("{length}");
       checked += 1;
     }
     expect(checked).toBe(4);

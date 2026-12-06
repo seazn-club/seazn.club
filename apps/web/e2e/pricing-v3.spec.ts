@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import {
   apiJson,
@@ -22,6 +24,11 @@ import {
   proAnnualPerMonthLabel,
   passActiveMarker,
 } from "./price-kit";
+
+/** The English marketing dictionary: the page's own words for a NULL entrants cell are read from it, never typed here. */
+const enMarketing: Record<string, string> = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../src/dictionaries/en/marketing.json", import.meta.url)), "utf8"),
+);
 
 // PROMPT-36 (v3/07): pricing page renders three offers from plan_entitlements
 // with a working currency switcher and zero "Business"; the in-competition
@@ -81,11 +88,15 @@ test.describe("pricing page v3", () => {
        *  (UNLIMITED), and an em dash for no row at all. Three outcomes, because
        *  collapsing the last two lets "∞" satisfy a plan with no such grant.
        *  ONE exception: a null ENTRANTS cell is each format's own maximum, never
-       *  "unlimited", so that row prints the words "Format maximum" (V577). */
+       *  "unlimited", so that row prints the dictionary's words for it (V577). */
       const capText = async (feature: string, plan: string): Promise<string> => {
         let value = await planCapSql(feature, plan);
         if (value === undefined && isPassColumn(plan)) value = await planCapSql(feature, "community");
-        if (value === null && feature === "entrants.per_division.max") return "Format maximum";
+        if (value === null && feature === "entrants.per_division.max") {
+          const words = enMarketing["pricing.matrix.formatMax"];
+          if (!words) throw new Error("en/marketing.json has no pricing.matrix.formatMax");
+          return words;
+        }
         return value === undefined ? "—" : value === null ? "∞" : String(value);
       };
 

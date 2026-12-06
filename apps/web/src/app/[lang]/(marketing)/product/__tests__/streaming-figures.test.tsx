@@ -25,7 +25,8 @@ vi.mock("@/lib/stream-credit-packs", async (importOriginal) => {
 
 const DICTS: Record<string, Record<string, string>> = { en, fr, es, nl };
 const { default: Page } = await import("../streaming/page");
-const hours = (lang: string) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(MOCK_MINUTES / 60);
+/** The mocked cap in the locale's words, worked from the dictionary's plural unit: 240 minutes is 4 hours, "other" in all four. */
+const lengthWords = (lang: string) => DICTS[lang]!["pricing.streams.matchHours.other"]!.replace("{count}", String(MOCK_MINUTES / 60));
 
 describe("/product/streaming reads the match length and the pack sizes from their sources", () => {
   it("premise: the mocked figures differ from the shipped ones", async () => {
@@ -39,8 +40,8 @@ describe("/product/streaming reads the match length and the pack sizes from thei
   it.each(LOCALES.map((l) => [l]))("%s: the ticket's length row and the FAQ answer say the mocked length, and no placeholder is left", async (lang) => {
     const d = DICTS[lang]!;
     const text = textOf(await renderPage(Page, { lang }));
-    const lengthRow = d["product.streaming.ticket.lengthV"]!.replace("{hours}", hours(lang));
-    const faq = d["product.streaming.faq.3.a"]!.replace("{hours}", hours(lang));
+    const lengthRow = d["product.streaming.ticket.lengthV"]!.replace("{length}", lengthWords(lang));
+    const faq = d["product.streaming.faq.3.a"]!.replace("{length}", lengthWords(lang));
     expect(text, `${lang} length row`).toContain(lengthRow);
     expect(text, `${lang} faq`).toContain(faq);
     // The literal the page used to type: the real constant's hours, which are NOT the mocked ones.

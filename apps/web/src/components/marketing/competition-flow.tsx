@@ -3,7 +3,7 @@ import type { Dict, Locale } from "@/lib/i18n-constants";
 import type { Currency } from "@/lib/currency";
 import { msgFor } from "@/lib/messages-i18n";
 import { sportLabel } from "@/lib/scoring-vocab";
-import { streamLengthHours } from "@/lib/stream-figures";
+import { streamLength } from "@/lib/stream-figures";
 import { FlowProgress } from "./competition-flow-progress";
 import { FLOW_ID, FLOW_STEPS, type FlowStepKey } from "@/lib/marketing/flow-steps";
 
@@ -255,7 +255,7 @@ function StreamArt({ dict, lang }: ArtProps) {
             cap (lib/stream-figures.ts), likewise never typed. */}
         <div className="mkf-offer" data-testid="flow-stream-offer">
           <strong className="mk-cond">{t(dict, "home.flow.stream.offer")}</strong>
-          <span>{t(dict, "home.flow.stream.offerDetail", { hours: streamLengthHours(lang) })}</span>
+          <span>{t(dict, "home.flow.stream.offerDetail", { length: streamLength(dict, lang) })}</span>
         </div>
       </div>
     </div>

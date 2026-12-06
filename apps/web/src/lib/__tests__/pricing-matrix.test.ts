@@ -318,6 +318,35 @@ describe("buildPricingSections — the /pricing pivot", () => {
     for (const plan of ["event_pass", "pro"] as const) expect(entrants[plan], plan).not.toBe("∞");
   });
 
+  it("a MISSING entrants cell is a dash, never 'Format maximum': only a PRESENT NULL cell is the format's maximum", () => {
+    // The other half of the NULL special case. `cellAt` hands the formatter `undefined` for a plan with no row (and, for a pass
+    // column, only after its own row AND community's are both absent), and an absent row is a table that did not load or a plan
+    // that was never given the key: it says nothing about a ceiling, so it must NOT claim "the format's own maximum".
+    const entrantsOf = (cells: MatrixData) =>
+      buildPricingSections({ ...DATA, ...cells })
+        .flatMap((s) => s.rows)
+        .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
+    const without = <T extends object>(obj: T, key: string): T =>
+      Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key)) as T;
+    const withoutPro = without(DATA["entrants.per_division.max"]!, "pro");
+    // Pro's row gone: Pro is a dash, the pass (a PRESENT NULL cell) still says the words.
+    const noPro = entrantsOf({ "entrants.per_division.max": withoutPro });
+    expect(noPro.pro).toBe("—");
+    expect(noPro.event_pass).toBe("pricing.matrix.formatMax");
+    // A pass column with no row of its own reads community's cell (the resolver's fall-through), a number here, not the words.
+    const withoutPass = without(DATA["entrants.per_division.max"]!, "event_pass");
+    const noPass = entrantsOf({ "entrants.per_division.max": withoutPass });
+    expect(noPass.event_pass).toBe(fixtureCount("entrants.per_division.max", "community"));
+    // The whole feature gone (the table failed to load for this key): a dash in every column, the words in none.
+    const withoutFeature = without(DATA, "entrants.per_division.max");
+    const none = buildPricingSections(withoutFeature)
+      .flatMap((s) => s.rows)
+      .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
+    expect(none).toEqual({ community: "—", event_pass: "—", pro: "—" });
+    // Anti-vacuity: the same fixture, with the cell present, DOES say the words for Pro (so the dash above is the guard's doing).
+    expect(entrantsOf({}).pro).toBe("pricing.matrix.formatMax");
+  });
+
   it("reads 'Format maximum' only for entrants: every other NULL int stays ∞, and a finite entrant cap stays a number", () => {
     // The two directions of the special case. Without the first, the prose key would leak onto every NULL cap; without the
     // second, a staff-set finite cap on Pro would still print the words (the data change that must move the page).

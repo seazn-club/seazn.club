@@ -9,7 +9,7 @@ import { BALLS_PER_OVER } from "@/lib/marketing/cricket-chase-rules";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { marketingMeta } from "@/lib/seo-meta";
-import { streamLengthHours, streamPackLine } from "@/lib/stream-figures";
+import { streamLength, streamPackLine } from "@/lib/stream-figures";
 
 const PATH = "/product/streaming";
 const SIGNUP = "/login?tab=signup";
@@ -30,8 +30,8 @@ export default async function StreamingProductPage({ params }: { params: Promise
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
   const d = await getDictionary(lang, "marketing");
-  const hours = streamLengthHours(lang);
-  const s = (key: string) => t(d, `product.streaming.${key}`, { hours });
+  const length = streamLength(d, lang);
+  const s = (key: string) => t(d, `product.streaming.${key}`, { length });
   const shared = (key: string) => t(d, `product.shared.${key}`);
 
   return (
