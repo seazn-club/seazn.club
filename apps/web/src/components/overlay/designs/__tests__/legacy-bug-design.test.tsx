@@ -195,33 +195,6 @@ describe("R25 — the match timer sits in the bug header (moved from the corner 
     expect(clocked).not.toContain("ovl-bug-timer");
   });
 
-  it("reads the time since the match started — 12:34 here, off matchStartedAtMs and nothing else", () => {
-    const html = render({});
-    expect(timerOf(html)).toBe("12:34");
-    // One timer per picture: the reading is drawn once.
-    expect(html.split(">12:34<").length - 1, "the reading is drawn exactly once").toBe(1);
-    // A different start gives a different reading: the timer is not a constant.
-    expect(timerOf(render({ initial: live({ matchStartedAtMs: START + 60_000 }) }))).toBe("11:34");
-  });
-
-  it("shows no timer before the match starts, once it is over, or without a start — the bug header itself stays", () => {
-    const cases = [
-      live({ status: "scheduled", matchStartedAtMs: undefined }),
-      live({ status: "decided" }),
-      live({ status: "finalized" }),
-      live({ matchStartedAtMs: undefined }),
-    ];
-    let checked = 0;
-    for (const initial of cases) {
-      const html = render({ initial });
-      expect(html, initial.status).toContain('class="ovl-bug-header"');
-      expect(timerOf(html), initial.status).toBeNull();
-      expect(html, `${initial.status}: no timer anywhere`).not.toContain("ovl-bug-timer");
-      checked++;
-    }
-    expect(checked).toBe(cases.length);
-  });
-
   // G4b: the three clock sports left the legacy bug for the clock-and-goal design (the second switch), which draws its own clock
   // (`ovl-clock`) and has no corner or header timer at all. What stays pinned here is the CORE's half: a clock sport never gets
   // the elapsed timer (`useMatchElapsed`'s gate), and the stage draws the clock sport's own design, not the legacy header.

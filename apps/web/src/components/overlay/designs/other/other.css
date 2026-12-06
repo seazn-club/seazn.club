@@ -1,5 +1,5 @@
-/* Per-sport overlay group 3 H6/H7 - the "other" design (carrom, generic; chess in H8): the compact scorebug of mock `g3m06d1` with the HEADER STRIP the other
-   sports dropped - the board and the timer for carrom, LIVE for generic. House theme as the cricket, clock-and-goal and set designs: Barlow Condensed, indigo
+/* Per-sport overlay group 3 H6-H8 - the "other" design (carrom, generic, chess): the compact scorebug of mock `g3m06d1` with the HEADER STRIP the other
+   sports dropped - the board and the timer for carrom, LIVE for generic, the board and the time control (a label, never a clock) for chess. House theme as the cricket, clock-and-goal and set designs: Barlow Condensed, indigo
    #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede, orange #fb923c, ink #150b36 (layout reference only; the build uses the theme).
 
    Canvas px (1920 x 1080). OWNER RULING 2026-12-04 (the compact scorebug): EVERY text in the box is exactly 30 px - the names, the digits, the header strip - and a name
@@ -26,8 +26,9 @@
   --ot-name-max: 300px;
   --ot-game-w: 38px;
   --ot-live-w: 55px;
-  --ot-head-max: 900px;
+  --ot-head-max: 940px;
   --ot-head-h: 38px;
+  --ot-chip-h: 32px;
   --ot-row-h: 31px;
   --ot-div-h: 2px;
   --ot-head-tracking: 2px;
@@ -84,6 +85,23 @@
   flex: none;
   color: #f5f0e8;
 }
+/* Chess's TIE-BREAK chip: an orange block of ink text, `--ot-chip-h` high (3 px of strip above and below it), after the label. The strip's `gap` (45) sits between every two of its children, so the chip
+   takes the difference back to the mocks' 12 px beside the label, and an auto right margin keeps it beside the label (not at the strip's far end) when there is no timer. */
+.ot-head-chip {
+  flex: none;
+  display: block;
+  height: var(--ot-chip-h);
+  margin: 0 auto 0 calc(12px - 45px);
+  padding: 0 9px;
+  background: #fb923c;
+  color: #150b36;
+  font-size: 30px;
+  font-style: normal;
+  line-height: calc(var(--ot-chip-h) - 0.1em);
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  white-space: nowrap;
+}
 /* A row is a real box (`ovl-side-home|away`) that borrows the box's column tracks (the shell places it: `grid-column` and `grid-row` are inline), so the two rows'
    columns line up whatever the names' widths. A browser without subgrid lays the cells straight into the box's grid instead (the rows still align; only their own
    boxes - and the divider - are lost). */
@@ -136,6 +154,27 @@
   width: 16px;
   height: 16px;
 }
+/* Chess's colour tile, in the coin's place: white for the side playing White (ink pawn), black for Black (cream pawn on a violet ring). It stays on a decided game. */
+.ot-tile {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+.ot-tile svg {
+  width: 18px;
+  height: 18px;
+}
+.ot-tile--white {
+  background: #f5f0e8;
+  color: #150b36;
+}
+.ot-tile--black {
+  background: #0b0720;
+  color: #f5f0e8;
+  box-shadow: inset 0 0 0 2px #5a4aa8;
+}
 .ot-bar-cell {
   display: flex;
   align-items: center;
@@ -164,6 +203,10 @@
 }
 .ot-nm--win {
   color: #9ae600;
+}
+/* The loser of a decisive result (chess): dim, as the mocks' `.nm.lose`. */
+.ot-nm--lose {
+  color: #a99fd4;
 }
 
 /* ---- the columns: the finished games (bright where the side won, dim where it lost, plain level), the live cell in lime ---------- */
@@ -196,6 +239,10 @@
 }
 .ot-c--pop {
   animation: ot-pop 300ms ease-out;
+}
+/* Chess's cell: the engine's line on the box's own ink, never lime (the winner's is the result cell above); its brightness is the tone's, as a game column's. */
+.ot-c--line {
+  background: #150b36;
 }
 @keyframes ot-pop {
   0% {

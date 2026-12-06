@@ -21,7 +21,7 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../designs/set/set-design";
-import { OTHER_CARROM, OTHER_GENERIC } from "../designs/other/other-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "../designs/other/other-design";
 import type { SportDesign } from "../designs/types";
 
 /** Every sport the design table declares: each is rendered through its own design. */
@@ -83,9 +83,10 @@ const SPEC_PLACEMENT = new Map<SportDesign, Placement>([
   [SET_BADMINTON, { slotClass: "st-moment-slot" }],
   [SET_TABLETENNIS, { slotClass: "st-moment-slot" }],
   [SET_VOLLEYBALL, { slotClass: "st-moment-slot" }],
-  // Group 3 H6-H7: the other design's own slot (`.ot-moment-slot`, over the box in the bottom-left corner), one design per sport.
+  // Group 3 H6-H8: the other design's own slot (`.ot-moment-slot`, over the box in the bottom-left corner), one design per sport.
   [OTHER_CARROM, { slotClass: "ot-moment-slot" }],
   [OTHER_GENERIC, { slotClass: "ot-moment-slot" }],
+  [OTHER_CHESS, { slotClass: "ot-moment-slot" }],
 ]);
 const PINNED: OverlayMoment = { kind: "goal", headline: "GOAL", line: "Milton Keynes Rovers", tone: "led", seq: 9 };
 

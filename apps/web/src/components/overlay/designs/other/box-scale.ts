@@ -22,6 +22,9 @@ export const BOX_HEAD_H = STRIP_PX;
 export const BOX_ROW_H = ROW_PX;
 export const BOX_DIV_H = DIVIDER_PX;
 export const LOCKUP_H = STRIP_PX;
+/** Chess's TIE-BREAK chip: a block of its own inside the strip, 3 px of strip above and below it. 32 px, not the mock's 30: a 30 px line in a 30 px block leaves 3.6 px of ink room
+ *  above its capitals, under the house 4 px floor (`DIGIT_GAP_MIN`), and 32 leaves 4.6. */
+export const CHIP_H = BOX_HEAD_H - 6;
 
 /** The header strip's letter-spacing, px: option B of the mocks' HS1-HS8 (A is 3.95). */
 export const HEAD_TRACKING_PX = 2;
@@ -38,8 +41,8 @@ export const GAME_W = digitsW(2, BOX_TEXT_PX);
 export const LIVE_W = digitsW(3, BOX_TEXT_PX, 800);
 
 /** The coin / tick column, the kit bar's column, the name column's cap (the widest 12 capitals of the face and the name's padding fit it) and the header
- *  strip's cap (the widest label the strip can say, with its timer). */
+ *  strip's cap (the widest label the strip can say, with its timer or its chip: chess's Spanish and French delay-clock label with the armageddon chip is 926). */
 export const MARK_W = 30;
 export const KIT_COL = 6;
 export const NAME_MAX = 300;
-export const HEAD_MAX = 900;
+export const HEAD_MAX = 940;

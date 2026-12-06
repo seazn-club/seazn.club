@@ -7,7 +7,7 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../index";
 import { CRICKET_DESIGN } from "../cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../set/set-design";
-import { OTHER_CARROM, OTHER_GENERIC, otherDesign } from "../other/other-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC, otherDesign } from "../other/other-design";
 
 describe("designFor — the one lookup", () => {
   it("every engine sport resolves to a design, counted", () => {
@@ -21,9 +21,14 @@ describe("designFor — the one lookup", () => {
     expect(n).toBe(Object.keys(DESIGN_BY_SPORT).length);
   });
 
-  it("the one sport still on the bug (group 3's H8 switches it) is the legacy bug", () => {
-    expect(designFor("boardgame")).toBe(LEGACY_BUG_DESIGN);
-    expect(DESIGN_BY_SPORT.boardgame).toBe(LEGACY_BUG_DESIGN);
+  // Group 3 H8: the last switch. Chess (engine key `boardgame`) draws the "other" design, read by identity, naming only its own sport; no group 3 sport is left on the bug.
+  it("chess (boardgame) is the other design, its own row, memoised by the factory", () => {
+    expect(designFor("boardgame")).toBe(OTHER_CHESS);
+    expect(DESIGN_BY_SPORT.boardgame).toBe(OTHER_CHESS);
+    expect(OTHER_CHESS.sports).toEqual(["boardgame"]);
+    expect(otherDesign("boardgame"), "the factory is memoised: one object per sport").toBe(OTHER_CHESS);
+    expect(OTHER_CHESS, "its own object, not carrom's or generic's").not.toBe(OTHER_CARROM);
+    expect(OTHER_CHESS).not.toBe(OTHER_GENERIC);
   });
 
   // Group 3 H7 (R65): the fallback is the generic design, never the legacy bug and never null. T1's "unknown key -> legacy bug" row, REWRITTEN: a key the table lacks
@@ -66,7 +71,7 @@ describe("designFor — the one lookup", () => {
   });
 
   // Groups 1-2 G5b: the third switch. Tennis, badminton, table tennis and volleyball each draw the set design, read by identity (a row that
-  // pointed back at the bug, or at a copy, reds), each design naming only its own sport; the registry's bug rows are exactly what is left.
+  // pointed back at the bug, or at a copy, reds), each design naming only its own sport.
   it("tennis, badminton, tabletennis and volleyball are the set design, each its own row", () => {
     const rows: [string, unknown][] = [
       ["tennis", SET_TENNIS],
@@ -82,8 +87,6 @@ describe("designFor — the one lookup", () => {
       checked++;
     }
     expect(checked).toBe(4);
-    const onBug = Object.entries(DESIGN_BY_SPORT).filter(([, d]) => d === LEGACY_BUG_DESIGN).map(([k]) => k).sort();
-    expect(onBug, "the sport left on the legacy bug (group 3's deletion removes it)").toEqual(["boardgame"]);
   });
 
   // Groups 1-2 G4b: the second switch. Football, hockey and ice hockey each draw the clock-and-goal design, read by identity
