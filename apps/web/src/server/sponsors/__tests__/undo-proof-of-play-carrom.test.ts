@@ -518,12 +518,12 @@ describe.skipIf(!HAS_DB)("R40 carrom: undo and proof of play on the phone door, 
     const pNext = await opener(p);
     await readAndPoll(p);
     expect(await assignmentIds(p, [sponsorMomentId(pNext.seq, "game_end")]), "pair: without the forfeit the next board opens one").toEqual([sponsorMomentId(pNext.seq, "game_end")]);
-    ran.push("forfeit");
+    ran.push("forfeitOpensNoBreak");
   }, T);
 
   it("anti-vacuity: every row ran, per kind", () => {
     expect([...ran].sort()).toEqual(
-      ["premise", "forfeit", "reentry", ...KINDS.flatMap((k) => [`queued:${k}`, `onAir:${k}`, `finished:${k}`, `aired:${k}`])].sort(),
+      ["premise", "forfeitOpensNoBreak", "reentry", ...KINDS.flatMap((k) => [`queued:${k}`, `onAir:${k}`, `finished:${k}`, `aired:${k}`])].sort(),
     );
   });
 });
