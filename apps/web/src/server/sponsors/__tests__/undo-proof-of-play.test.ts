@@ -67,7 +67,7 @@ import { POST as airingsRoute } from "@/app/api/v1/public/fixtures/[id]/overlay/
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { incomingKey, nextBaselines, readKey, stageIncoming, stageRead, type MomentRead, type StageBaselines } from "@/lib/overlay-incoming";
-import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
+import { TWO_BEAT_OVER_DESIGN } from "@/components/overlay/__tests__/_two-beat-over-design";
 import { SPONSOR_HOLD_MS_BY_SIZE, sponsorMomentId, type SponsorFrequency, type SponsorPlan } from "@/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { INITIAL, momentQueueReducer, type MomentQueueState, type QueueAction } from "@/components/overlay/moment-queue";
@@ -361,15 +361,15 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     cricketLive: data.cricketLive,
     cricketInningsBreak: data.cricketInningsBreak,
     batterBaseline: mount.batter,
-    overCard: LEGACY_BUG_DESIGN.overCard,
-    draws: LEGACY_BUG_DESIGN.draws,
+    overCard: TWO_BEAT_OVER_DESIGN.overCard,
+    draws: TWO_BEAT_OVER_DESIGN.draws,
     read,
     msg,
     sideShorts: ["HAR", "RID"],
     sideNames: ["Harbour XI", "Ridge XI"],
     showMatchCard: false,
     awaitingDelay: false,
-    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the two-beat double, cricket), nothing decided.
     breakCards: [],
     outcomeMoments: [],
     decision: { outcome: null, decidedSeq: null, decidedType: null },
@@ -403,7 +403,7 @@ function composedPage(clock: () => number, advance: (ms: number) => void) {
       const now = clock();
       dispatch({ type: "sync", live: incoming, read, now, foldMs, holdMs });
       if (incoming.length > 0) {
-        dispatch({ type: "enqueue", moments: incoming, now, foldMs, holdMs, breakOrder: LEGACY_BUG_DESIGN.breakOrder });
+        dispatch({ type: "enqueue", moments: incoming, now, foldMs, holdMs, breakOrder: TWO_BEAT_OVER_DESIGN.breakOrder });
       }
       commit();
       return true;

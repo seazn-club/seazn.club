@@ -3,7 +3,7 @@
 // never a typed list, so a twelfth sport reds the count below until it is given a row.
 import { describe, expect, it } from "vitest";
 import { forEachSport } from "@seazn/engine/testkit";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../index";
+import { DESIGN_BY_SPORT, designFor } from "../index";
 import { CRICKET_DESIGN } from "../cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../set/set-design";
@@ -31,15 +31,14 @@ describe("designFor — the one lookup", () => {
     expect(OTHER_CHESS).not.toBe(OTHER_GENERIC);
   });
 
-  // Group 3 H7 (R65): the fallback is the generic design, never the legacy bug and never null. T1's "unknown key -> legacy bug" row, REWRITTEN: a key the table lacks
+  // Group 3 H7 (R65): the fallback is the generic design, never null. A key the table lacks
   // (junk, a sport added before its row) draws generic's box, and the known keys still resolve to their own designs (counted, so a fallback that swallowed every key reds).
-  it("an unknown key is the generic design (R65): never the legacy bug, never null; the known keys still resolve to their own rows", () => {
+  it("an unknown key is the generic design (R65), never null; the known keys still resolve to their own rows", () => {
     const unknown = ["no-such-sport", "", "Carrom", "chess", "tennis ", "constructor"];
     let checked = 0;
     for (const k of unknown) {
       expect(Object.hasOwn(DESIGN_BY_SPORT, k), `premise: ${JSON.stringify(k)} is no registered key`).toBe(false);
       expect(designFor(k), JSON.stringify(k)).toBe(OTHER_GENERIC);
-      expect(designFor(k), JSON.stringify(k)).not.toBe(LEGACY_BUG_DESIGN);
       checked++;
     }
     expect(checked, "unknown keys checked").toBe(unknown.length);

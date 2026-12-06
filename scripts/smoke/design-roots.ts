@@ -8,7 +8,6 @@
  *  Several constants may share ONE markup string: football, hockey and ice hockey draw the same clock-and-goal root, and the four set sports the same set root. */
 export const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
   CRICKET_DESIGN: 'data-testid="cricket-design"',
-  LEGACY_BUG_DESIGN: 'data-testid="ovl-template"',
   // Groups 1-2 G4b: football, hockey and ice hockey draw the clock-and-goal design (its root, `ovl-design-clock-goal`).
   CLOCK_GOAL_FOOTBALL: 'data-testid="ovl-design-clock-goal"',
   CLOCK_GOAL_HOCKEY: 'data-testid="ovl-design-clock-goal"',

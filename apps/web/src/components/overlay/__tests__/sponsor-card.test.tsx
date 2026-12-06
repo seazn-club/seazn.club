@@ -13,7 +13,7 @@ import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepa
 import { SCENE_CAROUSEL_MS, type SponsorCard } from "@/lib/sponsor-plan";
 import { SPONSOR_SHORT_CODE_ALPHABET, SPONSOR_SHORT_CODE_MAX_LENGTH } from "@/lib/sponsor-short-code";
 import { sponsorLinkHost } from "@/lib/sponsor-clicks";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import { DESIGN_BY_SPORT } from "../designs";
 import type { SportDesign } from "../designs/types";
 import type { SponsorStyle } from "@/lib/sponsor-plan";
 import { frameOf } from "../designs/__tests__/_frame";
@@ -22,7 +22,7 @@ import { designSheetsText } from "../designs/__tests__/_design-sheets";
 
 /** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
  *  the template registry onto the designs). */
-const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT)])];
 import { CAROUSEL_INITIAL, SponsorCardView, SponsorCarousel, carouselMemoryStore, carouselMomentId, trackCarousel, type CarouselState } from "../sponsor-card";
 import type { SponsorAiringEvent } from "@/lib/overlay-compositor";
 import { consoleSink } from "../sponsor-airing-sink";

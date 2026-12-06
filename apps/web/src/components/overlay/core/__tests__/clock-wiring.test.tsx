@@ -2,11 +2,11 @@
 // places (AGENTS.md failure class 1: the inert seam). `clock-direction.test.ts` proves `useOverlayClockReading` on its own;
 // no shipped design declares `clock: "down"` yet (G4a turns ice hockey's on), so THIS test drives the REAL core
 // (`OverlayStage` → `OverlayCore` → `buildFrame`) through a throwaway design registered for one sport, exactly as
-// `design-extensibility.test.ts` does, and reads what the design is handed (`frame.clock`) and what the legacy header is
+// `design-extensibility.test.ts` does, and reads what the design is handed (`frame.clock`) and what the pure model's header is
 // handed (`frame.model.header.clock`).
 //
 //   down design: frame.clock.label counts DOWN (the remainder), frame.clock.reading is the seconds INTO the period, and the
-//                pure model's header keeps the UP spelling (the legacy bug's header is unchanged whichever way a design counts);
+//                pure model's header keeps the UP spelling (the model's header is unchanged whichever way a design counts);
 //   up design:   all three agree on the up spelling;
 //   no clock:    the empty case — a null label and a null reading, never an invented zero.
 //
@@ -29,14 +29,15 @@ vi.mock("../../designs", async (importOriginal) => {
     H.frames.push(p.frame);
     return null;
   };
-  // Two throwaway designs, the legacy bug's boxes with a capturing component: ice hockey counts down, hockey up.
-  const down: SportDesign = { ...orig.LEGACY_BUG_DESIGN, sports: ["icehockey"], clock: "down", Component: capture };
-  const up: SportDesign = { ...orig.LEGACY_BUG_DESIGN, sports: ["hockey"], clock: "up", Component: capture };
+  // Two throwaway designs, the generic design's boxes with a capturing component: ice hockey counts down, hockey up.
+  const base = orig.designFor("generic");
+  const down: SportDesign = { ...base, sports: ["icehockey"], clock: "down", Component: capture };
+  const up: SportDesign = { ...base, sports: ["hockey"], clock: "up", Component: capture };
   const table: Readonly<Record<string, SportDesign>> = { ...orig.DESIGN_BY_SPORT, icehockey: down, hockey: up };
   return {
     ...orig,
     DESIGN_BY_SPORT: table,
-    designFor: (sportKey: string): SportDesign => (Object.hasOwn(table, sportKey) ? table[sportKey]! : orig.LEGACY_BUG_DESIGN),
+    designFor: (sportKey: string): SportDesign => (Object.hasOwn(table, sportKey) ? table[sportKey]! : base),
   };
 });
 
@@ -78,7 +79,7 @@ function frameFor(sportKey: string, initial: OverlayLiveData): OverlayFrame {
 }
 
 describe("the core wires the design's clock direction and both spellings", () => {
-  it("a DOWN design is handed the remainder and the reading; the legacy model header keeps the up spelling", () => {
+  it("a DOWN design is handed the remainder and the reading; the model's header keeps the up spelling", () => {
     const f = frameFor("icehockey", live({ clock: RUNNING }));
     expect(f.clock.label, "the design's cell counts down: 20:00 - 12:41 = 07:19").toBe(spell(LENGTH - ELAPSED));
     expect(f.clock.reading, "the reading is the seconds into the period, whichever way the design counts").toEqual({ period: "P1", elapsed: ELAPSED });

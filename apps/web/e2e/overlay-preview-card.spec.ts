@@ -16,30 +16,32 @@ import { fileURLToPath } from "node:url";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, seedRosteredFixture, withDb } from "./helpers";
 import { seedOverlayFixture, signInAs, type OverlayRig } from "./overlay-kit";
-import { LEGACY_BUG_DESIGN, designFor } from "../src/components/overlay/designs";
+import { designFor } from "../src/components/overlay/designs";
 import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../src/components/overlay/designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../src/components/overlay/designs/set/set-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "../src/components/overlay/designs/other/other-design";
 
 test.describe.configure({ mode: "serial" });
 
 /** The design a sport's frame DRAWS, from the engine's own table: cricket's own, the clock-and-goal design (football, hockey, ice hockey
- *  since groups 1-2 G4b), the set design (tennis, badminton, table tennis, volleyball since G5b), or the legacy bug. Not `data-design`: every design's id reads "default" (the registry is keyed by sport), so
+ *  since groups 1-2 G4b), the set design (tennis, badminton, table tennis, volleyball since G5b), or the "other" design (carrom, generic, chess since group 3 H6-H8). Not `data-design`: every design's id reads "default" (the registry is keyed by sport), so
  *  that attribute cannot tell them apart (overlay-gallery.spec.ts, same note). */
-type DrawnDesign = "bug" | "cricket" | "clock-goal" | "set";
+type DrawnDesign = "other" | "cricket" | "clock-goal" | "set";
 const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
 const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
+const OTHER_DESIGNS: readonly unknown[] = [OTHER_CARROM, OTHER_GENERIC, OTHER_CHESS];
 /** Every design is named by identity, and one added later falls to a REFUSAL, not to a wrong root, so its owner must name it here. */
 const drawnDesignOf = (sport: string): DrawnDesign => {
   const design = designFor(sport);
   if (design === CRICKET_DESIGN) return "cricket";
-  if (design === LEGACY_BUG_DESIGN) return "bug";
+  if (OTHER_DESIGNS.includes(design)) return "other";
   if (SET_DESIGNS.includes(design)) return "set";
   if (CLOCK_GOAL_DESIGNS.includes(design)) return "clock-goal";
   throw new Error(`overlay-preview-card.spec: ${sport}'s design is not one this spec names`);
 };
 /** Each design's own root, by testid. */
-const ROOT_OF: Readonly<Record<DrawnDesign, string>> = { bug: "ovl-template", cricket: "cricket-design", "clock-goal": "ovl-design-clock-goal", set: "ovl-design-set" };
+const ROOT_OF: Readonly<Record<DrawnDesign, string>> = { other: "ovl-design-other", cricket: "cricket-design", "clock-goal": "ovl-design-clock-goal", set: "ovl-design-set" };
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const EN_UI = JSON.parse(read("../src/dictionaries/en/ui.json")) as Record<string, string>;
@@ -270,8 +272,8 @@ test.describe("the Overlay preview card", () => {
         await expect(club.getByTestId("overlay-preview-chip-live"), "the new card opens on Live").toHaveAttribute("aria-checked", "true");
         const frame = club.getByTestId("overlay-preview-frame");
         await expect(frame.getByTestId("ovl-preview")).toHaveCount(1);
-        // The design that is DRAWN, by its own DOM (cricket's design root, or the bug's template wrapper), against what the engine's
-        // table says this sport draws — never `data-design`, which reads "default" for both.
+        // The design that is DRAWN, by its own DOM (each design's own root), against what the engine's
+        // table says this sport draws — never `data-design`, which reads "default" for every design.
         const sportKey = (await sport.getAttribute("data-testid"))!.replace("club-score-sport-", "");
         const expected = drawnDesignOf(sportKey);
         await expect(frame.getByTestId(ROOT_OF[expected]), `${sportKey}: draws ${expected}'s own design`).toHaveCount(1);

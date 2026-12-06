@@ -12,7 +12,7 @@ import { t } from "@/lib/i18n-runtime";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import { OVERLAY_SPORT_KEYS } from "../overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef } from "../overlay-scenes";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
 
 /** The designs a sport's cells are drawn in: exactly one, `designFor(sport)`. A list so each count below reads as
  *  "per design", the sweep it was when a sport had several templates. */
@@ -304,7 +304,7 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
     expect(extraChecked, "anti-vacuity: the other faces").toBeGreaterThan(0);
     expect(cells.filter((c) => c.sponsorSlot !== null)).toHaveLength(checked + extraChecked);
     // Round 2: the witness reaches EVERY template's EVERY slot (check 9 holds it cut on each).
-    const designs = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+    const designs = [...new Set([...Object.values(DESIGN_BY_SPORT)])];
     const everySlot = [...new Set(designs.flatMap((def) => Object.keys(def.sponsorSlots).map((slot) => `${def.id}|${slot}`)))];
     expect([...witnessTemplates].sort()).toEqual(everySlot.sort());
     // Premise (m3): the second gallery card IS the plain face — no logo, no short code.

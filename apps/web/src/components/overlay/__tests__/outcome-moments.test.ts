@@ -1,8 +1,7 @@
 // Per-sport overlay group 3, H1 — which outcome slabs (MATCH WON, DRAW) the core stages for a design.
 //
 // THE CHARACTERISATION ORACLE (H1 Step 1, review m18 — committed BEFORE any H1 change). For every registry sport on the design
-// the table hands it (`designFor`), and for the legacy bug on every registry sport (the fallback any sport key can draw), the
-// outcome moments `stageIncoming` stages on four cases:
+// the table hands it (`designFor`), the outcome moments `stageIncoming` stages on four cases:
 //   win     — a decided win reaching the page AFTER it mounted;
 //   atMount — the same decision, the page mounted on it (the mount tip is the deciding seq);
 //   draw    — a draw decided after mount, where the engine's own WALK reaches one (`null` = NOT MEASURED by the walk: either the engine
@@ -12,7 +11,7 @@
 // producer only stages for a design that LISTS it, and no registered design lists it yet — group 3's H6-H8 do).
 import { describe, expect, it } from "vitest";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
 import { OTHER_CHESS } from "../designs/other/other-design";
 import type { OutcomeMoment, SportDesign, SportKey } from "../designs/types";
 import { momentIdOf } from "../moment-queue";
@@ -58,7 +57,7 @@ export function drawingCfgsOf(sportKey: string): Record<string, unknown>[] {
 const UNMEASURED_BY_WALK: readonly string[] = ["carrom"];
 
 /** What the unmodified staging produced (4abc73bfd9), committed, moved by each group 3 switch. The clock-and-goal, set and (H6, H7) other designs list `matchWon`
- *  (groups C14), and the other designs also `matchDrawn`; cricket and the legacy bug list none. The `draw` column is the engine WALK's reach: a sport whose walk
+ *  (groups C14), and the other designs also `matchDrawn`; cricket and chess (which ends on its own rule) list none. The `draw` column is the engine WALK's reach: a sport whose walk
  *  draws is read there (generic's, DRAWN), one whose walk is silent by its own rows (carrom's, by play, in the I3 describe below). */
 export const TODAY: Readonly<Record<string, Row>> = {
   badminton: { win: WON, atMount: NONE, draw: null, voided: NONE },
@@ -153,20 +152,6 @@ describe("the characterisation oracle — what staging stages for each registere
     expect(checked, "designs that list matchWon").toBe(SPORTS.filter((k) => TODAY[k]!.win.length > 0).length);
     expect(checked).toBeGreaterThan(0);
   });
-
-  it("the legacy bug, the fallback any sport key can draw, stages no outcome moment on any case, on every registry sport", () => {
-    expect(LEGACY_BUG_DESIGN.outcomeMoments, "premise: it lists none").toEqual([]);
-    let cells = 0;
-    for (const sportKey of SPORTS) {
-      const got = casesOf(sportKey, LEGACY_BUG_DESIGN);
-      expect(got.win, `${sportKey} on the legacy bug`).toEqual([]);
-      expect(got.atMount).toEqual([]);
-      expect(got.draw ?? []).toEqual([]);
-      expect(got.voided).toEqual([]);
-      cells += 3 + (got.draw === null ? 0 : 1);
-    }
-    expect(cells, "cells compared").toBeGreaterThan(SPORTS.length * 3 - 1);
-  });
 });
 
 // ── H1: the producers are gated BY THE DESIGN's list, and the registered designs list no draw yet ──────────────────────────────
@@ -255,7 +240,7 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
     expect(cells).toBeGreaterThan(SPORTS.length * 2 - 1);
   });
 
-  it("only carrom (H6) and generic (H7) list a draw: chess (H8), every other registered design and the legacy bug list none", () => {
+  it("only carrom (H6) and generic (H7) list a draw: chess (H8) and every other registered design list none", () => {
     // The sports whose design lists DRAW, named: a design listing it without drawing the slab (H6-H8) is the inert seam this row guards. Chess (H8) lists none.
     const LISTING_DRAW = ["carrom", "generic"];
     const listing: string[] = [];
@@ -266,7 +251,6 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
     }
     expect(checked).toBe(SPORTS.length);
     expect(listing.sort(), "the designs listing matchDrawn").toEqual(LISTING_DRAW);
-    expect(LEGACY_BUG_DESIGN.outcomeMoments).toEqual([]);
   });
 
   it("chess draws its own design (H8) and lists no outcome producer: MATCH WON and DRAW stage none on it - win 0, draw 0 (the method slab and the DRAW slab are the chess RULE's, counted below)", () => {
@@ -290,13 +274,12 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
   });
 });
 
-// ── H5: the INTERIM end-moment counts, by name (review-3 I3) ───────────────────────────────────────────────────────────────────
-// Group 3 still maps to the legacy bug, whose `outcomeMoments` is `[]` (groups C14), so MATCH WON and DRAW never stage for it and only H5's
-// own rules stage an end: a chess result is its method slab (a win) or the DRAW slab (a draw); carrom's deciding board or adjustment and
-// generic's `generic.result` card raise nothing. H6 and H7 moved carrom and generic to exactly 1; H8 leaves chess at 1 (pinned); the interim
-// never ships on its own (one PR). The end moments are the staged moments of an END kind, plus the chess `result` slab, plus anything the
-// DECIDING event itself raised (its ROOT seq is the moment's `seq` for every rule here, R56).
-describe("H5: the interim end-moment counts, by name (legacy bug, group 3 sports, counted)", () => {
+// ── H5: the end-moment counts, by name (review-3 I3) ────────────────────────────────────────────────────────────────────────────
+// Chess lists no outcome producer, so MATCH WON and DRAW never stage for it and only its own rule stages an end: a chess result is its method slab
+// (a win) or the DRAW slab (a draw). Carrom (H6) and generic (H7) list the producers, so each stages exactly 1. The end moments are the staged
+// moments of an END kind, plus the chess `result` slab, plus anything the DECIDING event itself raised (its ROOT seq is the moment's `seq` for
+// every rule here, R56).
+describe("H5: the end-moment counts, by name (group 3 sports, counted)", () => {
   const ENDS = [...END_KINDS, "result"];
   const endsOf = (sportKey: string, wire: ReturnType<typeof wireOf>, baseline: number, decidingSeq: number) =>
     stagedAll(sportKey, designFor(sportKey as SportKey), wire, baseline).filter((m) => ENDS.includes(m.kind) || m.seq === decidingSeq);
@@ -412,7 +395,6 @@ describe("I3: a carrom draw by play stages the DRAW slab once; a shared abandon 
       expect(stagedEnd("carrom", listing, wire, deciding.seq), `${name}: mounted on the decision, nothing airs`).toEqual([]);
       expect(stagedEnd("carrom", withMoments(designFor("carrom"), []), wire, deciding.seq - 1), `${name}: a design not listing it stages none`).toEqual([]);
       expect(stagedEnd("carrom", withMoments(designFor("carrom"), ["matchWon"]), wire, deciding.seq - 1), `${name}: matchWon alone stages none for a draw`).toEqual([]);
-      expect(stagedEnd("carrom", LEGACY_BUG_DESIGN, wire, deciding.seq - 1), `${name}: the legacy bug stages none`).toEqual([]);
 
       rig.voidOf(deciding);
       expect(stagedEnd("carrom", listing, wireOf(rig), deciding.seq - 1), `${name}: the deciding board taken back stages none`).toEqual([]);

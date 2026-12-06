@@ -27,10 +27,10 @@ const H = vi.hoisted(() => ({
 
 vi.mock("../designs", async (importOriginal) => {
   const orig = await importOriginal<typeof DesignsModule>();
-  // A design T6+ would add: its own id and boxes, the legacy bug's drawing. The id is cast because T1's design ids are
+  // A design T6+ would add: its own id and boxes, the generic design's drawing. The id is cast because T1's design ids are
   // the one literal the shipped table uses.
   const probe: SportDesign = {
-    ...orig.LEGACY_BUG_DESIGN,
+    ...orig.designFor("generic"),
     id: "probe" as SportDesign["id"],
     sports: [H.sport],
     sceneCardSafeArea: H.probeBox,
@@ -43,7 +43,7 @@ vi.mock("../designs", async (importOriginal) => {
   return {
     ...orig,
     DESIGN_BY_SPORT: table,
-    designFor: (sportKey: string): SportDesign => (Object.hasOwn(table, sportKey) ? table[sportKey]! : orig.LEGACY_BUG_DESIGN),
+    designFor: (sportKey: string): SportDesign => (Object.hasOwn(table, sportKey) ? table[sportKey]! : orig.designFor("generic")),
   };
 });
 
@@ -153,7 +153,7 @@ describe("a throwaway design reaches every reader with no other edit", () => {
     const b = H.probeBox;
     const apart = r.x >= b.x + b.width || r.x + r.width <= b.x || r.y >= b.y + b.height || r.y + r.height <= b.y;
     expect(apart, `${JSON.stringify(r)} intersects ${JSON.stringify(b)}`).toBe(true);
-    expect(r, "the probe's region differs from the legacy bug's").not.toEqual(cardRegionFor(REAL.LEGACY_BUG_DESIGN.sceneCardSafeArea));
+    expect(r, "the probe's region differs from the shipped design's for that sport").not.toEqual(cardRegionFor(REAL.designFor(H.sport).sceneCardSafeArea));
 
     // The stage reads the box off `designFor(sportKey)` — the probe's sport gets the probe's region, another sport not.
     const { OverlayStage } = await import("../overlay-stage");

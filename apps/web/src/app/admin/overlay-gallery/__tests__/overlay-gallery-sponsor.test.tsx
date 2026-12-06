@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CanvasBox } from "@/components/overlay/canvas-geometry";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "@/components/overlay/designs";
+import { DESIGN_BY_SPORT, designFor } from "@/components/overlay/designs";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "@/components/overlay/designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "@/components/overlay/designs/set/set-design";
@@ -49,15 +49,14 @@ function figures(html: string): Map<string, string> {
 const slotStyle = (b: CanvasBox) =>
   `--ovl-sponsor-x:${b.x}px;--ovl-sponsor-y:${b.y}px;--ovl-sponsor-w:${b.width}px;--ovl-sponsor-h:${b.height}px`;
 
-/** How each design places a break card in its declared slot, as its markup shows it. The legacy bug writes the declared
+/** How each design places a break card in its declared slot, as its markup shows it. The shared designs write the declared
  *  box onto the slot (`slotStyle`). Cricket (since T6b's switch) draws each tier's own look, whose CSS box
  *  `cricket-sponsor-looks.test.tsx` pins at the declared slot: at the gallery's break (an over's end, a MINOR break)
  *  the banner is the gold banner, the lower third the silver look, the chip the partner chip (spec §6.5, R10 — the
  *  title banner is the MAJOR break's alone). */
 const PLACEMENT = new Map<SportDesign, (slot: SponsorStyle, box: CanvasBox) => string>([
-  [LEGACY_BUG_DESIGN, (_slot, box) => slotStyle(box)],
   [CRICKET_DESIGN, (slot) => `cx-sp-slot--${({ banner: "gold", lower_third: "silver", chip: "partner" } as const)[slot]}`],
-  // Groups 1-2 G4b: the clock-and-goal design draws T4's shared card in its declared slot, the legacy bug's way.
+  // Groups 1-2 G4b: the clock-and-goal design draws T4's shared card in its declared slot (`slotStyle`).
   [CLOCK_GOAL_FOOTBALL, (_slot, box) => slotStyle(box)],
   [CLOCK_GOAL_HOCKEY, (_slot, box) => slotStyle(box)],
   [CLOCK_GOAL_ICEHOCKEY, (_slot, box) => slotStyle(box)],

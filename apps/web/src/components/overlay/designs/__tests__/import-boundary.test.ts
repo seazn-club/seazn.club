@@ -79,7 +79,7 @@ describe("R50 — designs import nothing the frame does not carry", () => {
     const allowed = [
       "react",
       "../types",
-      "../../overlay-bug",
+      "../../overlay-slate",
       "../../sponsor-slot-vars",
       "../../moment-timing",
       "@/lib/overlay-model",

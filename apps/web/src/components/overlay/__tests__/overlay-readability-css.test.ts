@@ -130,14 +130,6 @@ describe("the card's type fits its boxes at the floor", () => {
     expect(lastOf(".ovl-slate-tile", "min-width")).toMatch(/^\d+px$/);
     expect(lastOf(".ovl-slate-tile-score", "white-space")).toBe("nowrap");
   });
-
-  // The crease band's ball glyphs: a one-character ball ("4", "W") is a circle, but at the floor a two-character extra
-  // ("wd", "nb", "lb") fills a 44 px circle edge to edge. The width is a floor, so the circle becomes a pill instead.
-  it(".ovl-ball-glyph grows with its text (a floor, not a fixed width)", () => {
-    expect(lastOf(".ovl-ball-glyph", "width"), "a fixed width crams a two-letter extra").toBeUndefined();
-    expect(lastOf(".ovl-ball-glyph", "min-width")).toMatch(/^\d+px$/);
-    expect(lastOf(".ovl-ball-glyph", "min-width")).toBe(lastOf(".ovl-ball-glyph", "height"));
-  });
 });
 
 // G10 F2: the stale marker (`core/stale-marker.tsx`) is a new overlay surface, so it owes its own CSS teeth: it is declared, its

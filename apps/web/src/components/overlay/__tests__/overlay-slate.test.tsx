@@ -110,7 +110,7 @@ describe("OverlayMatchCard — card-only layer (no nested scorebug)", () => {
     ["warming", { ...BASE_MODEL, live: false, decided: false, voided: false }],
     ["ended (decided)", { ...BASE_MODEL, live: false, decided: true, result: "Milton Keynes Rovers won by 44 runs" }],
     ["ended (voided, no verdict)", { ...BASE_MODEL, live: false, decided: false, voided: true }],
-  ])("%s: .ovl-slate and card mount — never ovl-bar / ovl-bug, and no brand mark of its own", (_label, model) => {
+  ])("%s: .ovl-slate and card mount — never an ovl-bar, and no brand mark of its own", (_label, model) => {
     const tree = render(model).tree();
     expect(tree.some((el) => classesOf(el) === "ovl-slate"), "root").toBe(true);
     // Owner, 2026-11-17: the slate carries no mark of its own; the core's watermark (R14) is the one on the picture.
@@ -120,10 +120,6 @@ describe("OverlayMatchCard — card-only layer (no nested scorebug)", () => {
     expect(
       tree.some((el) => classesOf(el).split(" ").includes("ovl-bar")),
       "no nested bar",
-    ).toBe(false);
-    expect(
-      tree.some((el) => classesOf(el).split(" ").includes("ovl-bug")),
-      "no nested bug",
     ).toBe(false);
   });
 

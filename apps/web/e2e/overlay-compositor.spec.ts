@@ -68,15 +68,16 @@ const FINAL_HOLD_MS = 10_000;
 type Phase = "waiting" | "live" | "frozen" | "reconnecting" | "final";
 type Card = "upcoming" | "result" | "reconnecting" | "ended" | null;
 /** The design a sport's page draws (T6b step 5): cricket its own, the set design (tennis, badminton, table tennis, volleyball: groups 1-2 G5b),
- *  every other sport the "bug" row's reads (the legacy bug, and the clock-and-goal design which `expectBugOnTop` finds by its own DOM). Read off the registry. */
-type DrawnDesign = "bug" | "cricket" | "set" | "clock-goal";
+ *  the clock-and-goal design (hockey, football, ice hockey), and every other sport the "other" design (carrom, generic, chess: group 3 H6-H8);
+ *  `expectBugOnTop` finds the scorebug by each design's own DOM. Read off the registry. */
+type DrawnDesign = "other" | "cricket" | "set" | "clock-goal";
 /** The design the DEFAULT rig draws: E1-E3 and E6-E9 run on the seeded hockey fixture, and hockey is on the clock-and-goal design (G4b), whose cards are the signed
- *  scene cards since G6 (the legacy slate is carrom / boardgame / generic's alone, and no rig here draws one). */
+ *  scene cards since G6 (the slate's Result card is the "other" design's interim one - carrom, chess, generic - and no rig here draws one). */
 const DEFAULT_RIG_DESIGN: DrawnDesign = "clock-goal";
 const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
 const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
 const drawnDesignOf = (sport: string): DrawnDesign =>
-  designFor(sport) === CRICKET_DESIGN ? "cricket" : SET_DESIGNS.includes(designFor(sport)) ? "set" : CLOCK_GOAL_DESIGNS.includes(designFor(sport)) ? "clock-goal" : "bug";
+  designFor(sport) === CRICKET_DESIGN ? "cricket" : SET_DESIGNS.includes(designFor(sport)) ? "set" : CLOCK_GOAL_DESIGNS.includes(designFor(sport)) ? "clock-goal" : "other";
 /** Groups 1-2 G6: the set and clock-and-goal designs draw the SAME signed scene cards (`designs/shared/scene-card.tsx`): `gs-scene` (the region) and
  *  `gs-scene-card` (the plate), the kind in `data-scene-card`. The legacy slate (`ovl-slate`) is now carrom / boardgame / generic's alone. */
 const drawsGroupCards = (design: DrawnDesign): boolean => design === "set" || design === "clock-goal";
@@ -377,8 +378,8 @@ async function cefBrowser(browser: Browser): Promise<Cef> {
     console.info = (...args: unknown[]) => {
       if (args[0] === "seazn:ready") {
         const root = document.querySelector('[data-testid="ovl-root"]');
-        // The design's own root: the legacy bug's template wrapper, the clock-and-goal design's (hockey, football, ice hockey) or the set design's.
-        const tpl = document.querySelector('[data-testid="ovl-template"], [data-testid="ovl-design-clock-goal"], [data-testid="ovl-design-set"]');
+        // The design's own root: the clock-and-goal design's (hockey, football, ice hockey), the set design's or the "other" design's.
+        const tpl = document.querySelector('[data-testid="ovl-design-other"], [data-testid="ovl-design-clock-goal"], [data-testid="ovl-design-set"]');
         (window as unknown as { __seaznReadyDom?: unknown }).__seaznReadyDom = {
           awaiting: root?.getAttribute("data-awaiting-delay") === "1",
           template: tpl ? tpl.children.length : 0,
@@ -446,7 +447,7 @@ async function expectCardFits(page: Page, step: string, design: DrawnDesign = DE
     if (card === null) return { lines: 0, cut: ["no card element"] };
     const cut: string[] = [];
     if (card.scrollHeight > card.clientHeight + 1) cut.push(`the card hides ${card.scrollHeight - card.clientHeight}px of content`);
-    if (design !== "bug") {
+    if (design !== "other") {
       // Cricket's card (T6b) - and, since G6, the set / clock-and-goal designs' (the same FIT discipline): no clamp anywhere (a name is one FIT line, an ellipsis after FIT_FLOOR), so a line is cut when a
       // plain box hides vertical content, a total is ellipsised, or a line is squeezed to a sliver of its own font — the
       // defect this check was written for (a long name squeezing the context pill to half its height). A `.cx-fit` box is
@@ -513,22 +514,24 @@ async function expectCardFits(page: Page, step: string, design: DrawnDesign = DE
 async function expectBugOnTop(page: Page, step: string, design: DrawnDesign = DEFAULT_RIG_DESIGN): Promise<void> {
   const plate = cardPlateOf(design);
   const r = await page.evaluate(([design, plate]) => {
-    // The bug's template, or — cricket (T6b) — its strip, or — the clock-and-goal design (G4b: hockey, football, ice hockey) — its bug:
+    // Cricket (T6b) — its strip, or — the clock-and-goal design (G4b: hockey, football, ice hockey) — its bug:
     // the design's scorebug, whose raised plate is part of it. The clock-and-goal bug is found by its own DOM, so a rig of any sport
     // reads the design it drew, not the one the caller named.
     const clockGoal = design !== "cricket" && document.querySelector('[data-testid="cg-bug"]') !== null;
     // The set design's scorebug (G5b: tennis, badminton, table tennis, volleyball) is its box, found the same way: by its own DOM.
     const setBox = design !== "cricket" && !clockGoal && document.querySelector('[data-testid="st-box"]') !== null;
-    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : clockGoal ? '[data-testid="cg-bug"]' : setBox ? '[data-testid="st-box"]' : '[data-testid="ovl-template"]');
+    // The "other" design's scorebug (group 3 H6-H8: carrom, generic, chess) is its box, found the same way.
+    const otherBox = design !== "cricket" && !clockGoal && !setBox && document.querySelector('[data-testid="ot-box"]') !== null;
+    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : clockGoal ? '[data-testid="cg-bug"]' : setBox ? '[data-testid="st-box"]' : '[data-testid="ot-box"]');
     if (!tpl) return { error: "no template" };
-    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : clockGoal || setBox ? [tpl] : [...tpl.children])
+    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : clockGoal || setBox || otherBox ? [tpl] : [...tpl.children])
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     if (boxes.length === 0) return { error: "the template painted nothing" };
     // Cricket's design root is `pointer-events: none` (`.cx`, inherited by everything in it), so a plain hit-test answers
     // the canvas for ANY point of it and proves nothing. Hit-test its PLATE (the opaque element at the strip's end — a
     // gap between batters is transparent), with pointer events switched on for the read alone: what is painted on top.
-    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : clockGoal || setBox ? (tpl as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
+    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : clockGoal || setBox || otherBox ? (tpl as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
     const cx = root.left + root.width / 2;
     const cy = root.top + root.height / 2;
     const pe = document.createElement("style");

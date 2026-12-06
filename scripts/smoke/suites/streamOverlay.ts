@@ -260,12 +260,12 @@ export async function streamOverlaySuite(): Promise<void> {
     fr.status === 200 && periodWord("fr") !== periodWord("en") && fr.body.includes(`>${periodWord("fr")}<`) && plain.body.includes(`>${periodWord("en")}<`),
   );
 
-  // Per-sport overlay T9 Step 3: a page of each sport that has left the legacy bug, over HTTP — 200, `data-design="default"` on the root, and
+  // Per-sport overlay T9 Step 3: a page of each sport's design family, over HTTP — 200, `data-design="default"` on the root, and
   // the design root the sport's DECLARED row draws (cricket its own; football and ice hockey the clock-and-goal design since G4b; tennis,
   // badminton, table tennis and volleyball the set design since groups 1-2 G5b; carrom, generic and chess the "other" design since group 3 H6, H7 and H8). Ten sports whose
   // DECLARED rows (constants) must all differ today, or the loop would pass on one design drawn twice; the four set sports share one root markup,
-  // so the row, not the markup, is what tells them apart. The negative half stays non-vacuous without a legacy witness: every design's root is
-  // absent from every other design's page. (Group 3's H6, H7 and H8 switched carrom, generic and chess off the legacy bug.)
+  // so the row, not the markup, is what tells them apart. The negative half stays non-vacuous: every design's root is
+  // absent from every other design's page.
   const drawn = new Set<string>();
   for (const sport of [
     { key: "cricket", variant: "t20" },
