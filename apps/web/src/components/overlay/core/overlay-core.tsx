@@ -335,6 +335,8 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // Its order and filters live in `stageIncoming` (lib/overlay-incoming.ts), which the sponsor seam test runs too.
   const sideShorts: [string, string] = [model.sides[0].short, model.sides[1].short];
   const sideNames: [string, string] = [model.sides[0].name, model.sides[1].name];
+  // Group 3 (H5, C7 / R44): what a slab needs to NAME a side as the designs do — the side's name, entrant kind and masking decision.
+  const sideLabels = [model.sides[0], model.sides[1]] as const;
   const incoming = stageIncoming({
     sportKey: props.sportKey,
     recent: data.recent,
@@ -362,6 +364,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     read,
     msg,
     sideShorts,
+    sideLabels,
     sideNames,
     showMatchCard,
     awaitingDelay,

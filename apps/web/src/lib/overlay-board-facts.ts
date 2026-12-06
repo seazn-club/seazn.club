@@ -85,6 +85,25 @@ export function timeControlText(chess: OverlayLiveData["chess"], msg: OverlayMsg
   return `${minutesText(base)}+${inc}`;
 }
 
+/**
+ * The words the chess design (H8) draws for the engine's CLOSED lists — each a literal, never templated (the dictionary gate would
+ * excuse a whole prefix from the orphan check): the cfg's `variant` enum, the tie-break `TIEBREAK_RUNGS`, and the tie-break's own word.
+ * Created with the rules that share their dictionary section (H5); the test holds each table against the engine's own list, so a variant
+ * or rung the engine grows is a missing key here, never an English word on a French broadcast. A method's word is `CHESS_METHOD_KEYS`
+ * (`lib/overlay-moments.ts`), the slab's.
+ */
+export const CHESS_VARIANT_KEYS: Readonly<Record<string, string>> = {
+  classical: "overlay.chess.variant.classical",
+  rapid: "overlay.chess.variant.rapid",
+  blitz: "overlay.chess.variant.blitz",
+};
+export const CHESS_RUNG_KEYS: Readonly<Record<string, string>> = {
+  rapid: "overlay.chess.rung.rapid",
+  blitz: "overlay.chess.rung.blitz",
+  armageddon: "overlay.chess.rung.armageddon",
+};
+export const CHESS_TIEBREAK_KEY = "overlay.chess.tiebreak";
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // Carrom (group 3 H3, R18, C11, K10). The engine's `summary().detail` — entrant ids, person ids already stripped (R38) — read once
 // instead of in every design.

@@ -14,7 +14,8 @@ import { wireOf } from "@/server/overlay/__tests__/_wire";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 import type { OutcomeMoment, SportDesign, SportKey } from "../designs/types";
 import { momentIdOf } from "../moment-queue";
-import { decidedLedger, stagedEnd } from "./_decided";
+import { END_KINDS, decidedLedger, stagedAll, stagedEnd } from "./_decided";
+import { AWAY, HOME, newLedger } from "@/server/overlay/__tests__/_ledgers";
 
 type Cell = readonly string[];
 interface Row {
@@ -222,7 +223,7 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
     expect(LEGACY_BUG_DESIGN.outcomeMoments).toEqual([]);
   });
 
-  it("chess, carrom and generic map to the legacy bug until H6-H8: the row RECORDS their end-moment counts by name — win 0, draw 0", () => {
+  it("chess, carrom and generic map to the legacy bug until H6-H8: the OUTCOME PRODUCERS stage none on them — win 0, draw 0 (H5's rule slabs are counted below)", () => {
     // Named and counted, never skipped (review-3 I3): H5 and each switch step moves these.
     const RECORDED = ["boardgame", "carrom", "generic"] as const;
     for (const sportKey of RECORDED) {
@@ -232,5 +233,62 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
       const draw = decidedLedger(sportKey, "draw");
       if (draw !== null) expect(stagedEnd(sportKey, designFor(sportKey), wireOf(draw.rig), draw.deciding.seq - 1).length, `${sportKey}: draw`).toBe(0);
     }
+  });
+});
+
+// ── H5: the INTERIM end-moment counts, by name (review-3 I3) ───────────────────────────────────────────────────────────────────
+// Group 3 still maps to the legacy bug, whose `outcomeMoments` is `[]` (groups C14), so MATCH WON and DRAW never stage for it and only H5's
+// own rules stage an end: a chess result is its method slab (a win) or the DRAW slab (a draw); carrom's deciding board or adjustment and
+// generic's `generic.result` card raise nothing. H6 and H7 move carrom and generic to exactly 1; H8 leaves chess at 1 (pinned); the interim
+// never ships on its own (one PR). The end moments are the staged moments of an END kind, plus the chess `result` slab, plus anything the
+// DECIDING event itself raised (its ROOT seq is the moment's `seq` for every rule here, R56).
+describe("H5: the interim end-moment counts, by name (legacy bug, group 3 sports, counted)", () => {
+  const ENDS = [...END_KINDS, "result"];
+  const endsOf = (sportKey: string, wire: ReturnType<typeof wireOf>, baseline: number, decidingSeq: number) =>
+    stagedAll(sportKey, designFor(sportKey as SportKey), wire, baseline).filter((m) => ENDS.includes(m.kind) || m.seq === decidingSeq);
+
+  it("a chess win stages the method slab (1); a chess draw the DRAW slab (1); a draw decided on the tie-break the DRAW slab ALONE (1)", () => {
+    const win = decidedLedger("boardgame", "win")!;
+    expect(win, "premise: the engine's walk decides a chess win").not.toBeNull();
+    const method = (win.deciding.payload as { method?: string }).method;
+    const wins = endsOf("boardgame", wireOf(win.rig), win.deciding.seq - 1, win.deciding.seq);
+    expect(wins.length, "a win: exactly one end moment").toBe(1);
+    expect(wins[0]!.kind).toBe("result");
+    expect(wins[0]!.headline, "the method's word (the engine's own method on the deciding event)").toBe(
+      method === undefined ? wireOf(win.rig).recent!.at(-1)!.derived!.resultHeadline : `overlay.chess.method.${method}`,
+    );
+    expect(method, "premise: the walk's win names a method, so the headline row is the method's word").toBeDefined();
+
+    const draw = decidedLedger("boardgame", "draw")!;
+    expect(draw, "premise: the engine's walk reaches a chess draw").not.toBeNull();
+    const draws = endsOf("boardgame", wireOf(draw.rig), draw.deciding.seq - 1, draw.deciding.seq);
+    expect(draws.map((m) => m.headline), "a draw: exactly the DRAW slab").toEqual(["overlay.moment.draw"]);
+
+    // The drawn game sent to the tie-break and DECIDED there: the result's DRAW slab stays one, the tie-break raises none.
+    const tie = newLedger("boardgame", { cfg: { variant: "classical", tiebreak: true } });
+    tie.add("core.start", {});
+    const result = tie.add("boardgame.result", { winner: null, method: "agreement" });
+    const tiebreak = tie.add("boardgame.tiebreak", { rung: "blitz", winner: HOME });
+    expect((tie.fold().outcome as { kind?: string } | null)?.kind, "premise: the tie-break decided the game").not.toBe("draw");
+    const tied = endsOf("boardgame", wireOf(tie), result.seq - 1, tiebreak.seq);
+    expect(tied.map((m) => m.headline), "the DRAW slab alone").toEqual(["overlay.moment.draw"]);
+    expect(tied[0]!.seq, "raised by the RESULT event, not the tie-break").toBe(result.seq);
+    void AWAY;
+  });
+
+  it("a carrom win and a generic win stage NOTHING (0): the deciding event raises no slab, and a carrom/generic draw the same where the walk reaches one", () => {
+    let checked = 0;
+    for (const sportKey of ["carrom", "generic"] as const) {
+      const win = decidedLedger(sportKey, "win")!;
+      expect(win, `premise: ${sportKey}'s walk decides a win`).not.toBeNull();
+      expect(endsOf(sportKey, wireOf(win.rig), win.deciding.seq - 1, win.deciding.seq), `${sportKey}: win`).toEqual([]);
+      checked++;
+      const draw = decidedLedger(sportKey, "draw");
+      if (draw !== null) {
+        expect(endsOf(sportKey, wireOf(draw.rig), draw.deciding.seq - 1, draw.deciding.seq), `${sportKey}: draw`).toEqual([]);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: both sports' wins were staged").toBeGreaterThanOrEqual(2);
   });
 });
