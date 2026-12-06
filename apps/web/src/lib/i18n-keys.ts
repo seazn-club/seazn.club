@@ -5513,7 +5513,6 @@ export type DictionaryKey =
   | "overlay.cricket.strikeRate"
   | "overlay.cricket.strikerMark"
   | "overlay.cricket.target"
-  | "overlay.cricket.thisOver"
   | "overlay.cricket.toWin"
   | "overlay.detail.card"
   | "overlay.detail.serving"
