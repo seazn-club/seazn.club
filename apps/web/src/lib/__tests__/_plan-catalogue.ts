@@ -44,3 +44,14 @@ export async function planFiniteInt(db: typeof Sql, plan: string, feature: strin
   if (n === null) throw new Error(`premise: ${plan} / ${feature} is finite (it is unlimited now)`);
   return n;
 }
+
+/** One `plan_entitlements` bool, read from the table (the bool twin of `planInt`): a missing row THROWS, because the resolver
+ *  answers `false` for it and a test that took `false` as the expectation would agree with a row that was never written. A
+ *  NULL `bool_value` is not a bool answer either, so it throws too. */
+export async function planBool(db: typeof Sql, plan: string, feature: string): Promise<boolean> {
+  const [row] = await db<{ bool_value: boolean | null }[]>`
+    select bool_value from plan_entitlements where plan_key = ${plan} and feature_key = ${feature}`;
+  if (!row) throw new Error(`premise: no plan_entitlements row ${plan} / ${feature}`);
+  if (row.bool_value === null) throw new Error(`premise: ${plan} / ${feature} carries no bool_value`);
+  return row.bool_value;
+}

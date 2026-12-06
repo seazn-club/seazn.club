@@ -8,15 +8,15 @@
 //   2. An organisation granted the OLD monthly Seazn-credit rate this period is topped up to the new one on its next read.
 //   3. The three keys V577 INSERTS resolve on every plan an organisation can hold (never the "no row" answer).
 //
-// Expected figures come from a DIRECT SQL read of `plan_entitlements` (m7), never from the function under test. The one
-// typed table is the design's rulebook for the three new keys (design §2, §6), written once, below.
+// Expected figures come from a DIRECT SQL read of `plan_entitlements` (m7), never from the function under test; the only
+// rules typed here are how a pass combines with a plan (the higher int, a bool that grants), taken from the design (§2, §6).
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { PaymentRequiredError } from "@/lib/errors";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
-import { planInt as planIntFrom } from "@/lib/__tests__/_plan-catalogue";
+import { planBool, planFiniteInt, planInt as planIntFrom } from "@/lib/__tests__/_plan-catalogue";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
@@ -129,7 +129,7 @@ describe.skipIf(!HAS_DB)("an org over the new limits, covered by a staff overrid
     // holding more than the plan's entrant figure. Both figures are read from the Community row.
     const planActive = (await planInt("community", "competitions.max_active"))!;
     const planEntrants = (await planInt("community", "entrants.per_division.max"))!;
-    const competitionsHeld = 3;
+    const competitionsHeld = planActive + 1;
     const divisionHeld = planEntrants + 6;
     const overrideEntrants = planEntrants + 8;
     expect(competitionsHeld, "premise: the org holds more competitions than the plan's figure").toBeGreaterThan(planActive);
@@ -230,16 +230,28 @@ describe.skipIf(!HAS_DB)("monthly Seazn credits after the figure is raised", () 
   });
 });
 
-// design §2 / §6 (the rulebook, written once): the three keys V577 inserts. A passed competition lifts its own competition
-// to the pass's row; `online_chess.credits_per_16` has NO pass row, so it falls through to the org's plan (m2).
-const RULEBOOK = {
-  community: { ownChannelFree: false, courtsAtOnce: 1, chessCreditsPer16: 2 },
-  pro: { ownChannelFree: false, courtsAtOnce: 4, chessCreditsPer16: 2 },
-  passed: { ownChannelFree: true, courtsAtOnce: 8, chessCreditsPer16: 2 },
-} as const;
 const OWN_CHANNEL_FREE = "streaming.own_channel_free";
 const COURTS_AT_ONCE = "streaming.courts_at_once.max";
 const CHESS_PER_16 = "online_chess.credits_per_16";
+
+/** What each subject must resolve to, READ from the plan rows (never typed), by the design's combination rules (§2, §6): a passed
+ *  competition takes the HIGHER int of the pass and the org's plan and a bool the pass grants; `online_chess.credits_per_16` has NO
+ *  pass row (a pass int takes the higher value, which on a price is the worse one), so it falls through to the org's plan. */
+async function expectedFor(plan: "community" | "pro" | "passed"): Promise<{ ownChannelFree: boolean; courtsAtOnce: number; chessCreditsPer16: number }> {
+  if (plan === "passed") {
+    const courts = Math.max((await planInt("event_pass", COURTS_AT_ONCE))!, (await planInt("community", COURTS_AT_ONCE))!);
+    return {
+      ownChannelFree: (await planBool(sql, "event_pass", OWN_CHANNEL_FREE)) || (await planBool(sql, "community", OWN_CHANNEL_FREE)),
+      courtsAtOnce: courts,
+      chessCreditsPer16: (await planInt("community", CHESS_PER_16))!,
+    };
+  }
+  return {
+    ownChannelFree: await planBool(sql, plan, OWN_CHANNEL_FREE),
+    courtsAtOnce: (await planInt(plan, COURTS_AT_ONCE))!,
+    chessCreditsPer16: (await planInt(plan, CHESS_PER_16))!,
+  };
+}
 
 describe.skipIf(!HAS_DB)("the keys V577 inserts", () => {
   it("new keys resolve on every plan an org can hold", async () => {
@@ -252,14 +264,21 @@ describe.skipIf(!HAS_DB)("the keys V577 inserts", () => {
     await sql`insert into competition_passes (competition_id, org_id, pass_key) values (${passed.id}, ${community.orgId}, 'event_pass')`;
     await invalidateOrgEntitlements(community.orgId);
 
+    const want = { community: await expectedFor("community"), pro: await expectedFor("pro"), passed: await expectedFor("passed") };
+    // Differential premises: the three subjects disagree on the keys that can tell them apart, so a resolver reading the wrong
+    // plan's row cannot pass by coincidence (a bool `false` is also what "no row" resolves to; a missing row throws in `planBool`).
+    expect(new Set([want.community.courtsAtOnce, want.pro.courtsAtOnce, want.passed.courtsAtOnce]).size, "courts differ per plan").toBe(3);
+    expect(want.community.ownChannelFree, "premise: the pass grants what Community denies").toBe(false);
+    expect(want.passed.ownChannelFree, "premise: the pass grants own-channel free").toBe(true);
+
     // Each subject names the plan row each key must come from, so a row that is missing cannot hide behind a resolver
-    // answer that happens to equal the default (a bool `false` is also what "no row" resolves to).
+    // answer that happens to equal the default.
     const subjects = [
-      { name: "a Community org", orgId: community.orgId, competitionId: undefined, want: RULEBOOK.community,
+      { name: "a Community org", orgId: community.orgId, competitionId: undefined, want: want.community,
         rows: { free: "community", courts: "community", chess: "community" } },
-      { name: "a Pro org", orgId: pro.orgId, competitionId: undefined, want: RULEBOOK.pro,
+      { name: "a Pro org", orgId: pro.orgId, competitionId: undefined, want: want.pro,
         rows: { free: "pro", courts: "pro", chess: "pro" } },
-      { name: "a passed competition", orgId: community.orgId, competitionId: passed.id, want: RULEBOOK.passed,
+      { name: "a passed competition", orgId: community.orgId, competitionId: passed.id, want: want.passed,
         rows: { free: "event_pass", courts: "event_pass", chess: "community" } },
     ] as const;
 
@@ -277,5 +296,42 @@ describe.skipIf(!HAS_DB)("the keys V577 inserts", () => {
     }
     console.log(`checked=${checked}`);
     expect(checked, "3 subjects x 3 keys").toBe(9);
+
+    // After the pass is voided (a refund or a lost dispute deletes the `competition_passes` row, billing.ts / disputes.ts): the
+    // passed competition resolves exactly as its org's plan does, on all three keys.
+    const intent = `pi_v577_${uniq()}`;
+    await sql`update competition_passes set stripe_payment_intent = ${intent} where competition_id = ${passed.id}`;
+    const [{ n: voided }] = await sql<{ n: number }[]>`
+      with d as (delete from competition_passes where stripe_payment_intent = ${intent} returning 1) select count(*)::int as n from d`;
+    expect(voided, "premise: the void removed the pass row").toBe(1);
+    await invalidateOrgEntitlements(community.orgId);
+    let afterVoid = 0;
+    expect(await hasFeature(community.orgId, OWN_CHANNEL_FREE, passed.id), "after void: own-channel free is Community's").toBe(want.community.ownChannelFree);
+    afterVoid++;
+    expect(await getLimit(community.orgId, COURTS_AT_ONCE, passed.id), "after void: courts at once is Community's").toBe(want.community.courtsAtOnce);
+    afterVoid++;
+    expect(await getLimit(community.orgId, CHESS_PER_16, passed.id), "after void: chess credits are Community's").toBe(want.community.chessCreditsPer16);
+    afterVoid++;
+    console.log(`after-void checked=${afterVoid}`);
+    expect(afterVoid, "3 keys").toBe(3);
+  });
+});
+
+// The readers this file takes every expected figure from, and the readers the other suites moved to in A1, hold a guard: a row that
+// is not there is a THROW, never an answer. The resolver answers 0 / false for a missing row, so a reader that returned the same
+// would let a test agree with a row V577 never wrote. These reach each guard with a row the migration deliberately does not have.
+describe.skipIf(!HAS_DB)("the catalogue readers refuse what is not there", () => {
+  it("a missing row, an unlimited figure where a finite one is needed and a bool-less row each throw; the rows that exist read back", async () => {
+    // No event_pass row for the chess price: deliberate (design §6), so the missing-row guard of both readers is reached.
+    await expect(planIntFrom(sql, "event_pass", CHESS_PER_16)).rejects.toThrow(/no plan_entitlements row event_pass/);
+    await expect(planBool(sql, "event_pass", CHESS_PER_16)).rejects.toThrow(/no plan_entitlements row event_pass/);
+    // Pro's per-division entrants are NULL (unlimited): a real answer for planInt, a refusal for planFiniteInt.
+    expect(await planIntFrom(sql, "pro", "entrants.per_division.max")).toBeNull();
+    await expect(planFiniteInt(sql, "pro", "entrants.per_division.max")).rejects.toThrow(/unlimited/);
+    // An int row has no bool answer.
+    await expect(planBool(sql, "community", COURTS_AT_ONCE)).rejects.toThrow(/no bool_value/);
+    // The positive pair: rows that exist read back.
+    expect(await planFiniteInt(sql, "community", "entrants.per_division.max")).toBeGreaterThan(0);
+    expect(typeof (await planBool(sql, "community", OWN_CHANNEL_FREE))).toBe("boolean");
   });
 });

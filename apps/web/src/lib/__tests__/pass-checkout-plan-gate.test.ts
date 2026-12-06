@@ -93,6 +93,8 @@ import { POST as passCheckoutPOST } from "@/app/api/billing/pass-checkout/route"
 import { maybeAlertPassRungMismatch, reconcilePassCheckout } from "@/lib/billing";
 import { passCheckoutErrorKey } from "@/lib/pass-ladder";
 import { PASS_END_GRACE_DAYS } from "@/lib/entitlements";
+import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
+import { planFiniteInt } from "./_plan-catalogue";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { balance, walletIdFor } from "@/lib/credits";
 import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
@@ -233,25 +235,46 @@ describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw p
     expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(1);
   });
 
-  it("still refuses an org on a genuinely live paid plan", async () => {
-    const { orgId, compId } = await seedOrgWithComp();
-    await givePrice();
-    await sql`with _owner as (
-      insert into users (email, display_name, email_verified)
-      values ('seedowner-' || gen_random_uuid() || '@test.local', 'Seed Owner', true)
-      returning id
-    ),
-    _seed_sub as (
-      insert into subscriptions (owner_user_id, plan_key, status, currency)
-      select coalesce(o.created_by, (select id from _owner)), 'pro', 'active', 'usd' from organizations o where o.id = ${orgId}
-      returning id
-    )
-    update organizations set subscription_id = (select id from _seed_sub) where id = ${orgId}`;
-    authState.orgId = orgId;
+  /** A temporary `plans` row whose `plan_entitlements` are a copy of the rung's own, so the plan covers the pass exactly: nothing the
+   *  rung adds is better than the plan's. The refusal witness, now that no seeded paid plan covers the one-rung pass (Pro is behind
+   *  it on divisions, courts, own-channel streaming and AI credits). Torn down by `withCoveringPlan`, never left for a sweep to see. */
+  const withCoveringPlan = async (passKey: string, run: (planKey: string) => Promise<void>): Promise<void> => {
+    const key = `tmp_cover_${randomUUID().slice(0, 8)}`;
+    await sql`insert into plans (key, name) values (${key}, ${"Temp " + key})`;
+    try {
+      const copied = await sql`
+        insert into plan_entitlements (plan_key, feature_key, bool_value, int_value)
+        select ${key}, feature_key, bool_value, int_value from plan_entitlements where plan_key = ${passKey}`;
+      expect(copied.count, "premise: the rung has rows to copy").toBeGreaterThan(10);
+      await run(key);
+    } finally {
+      await sql`update subscriptions set plan_key = 'community' where plan_key = ${key}`;
+      await sql`delete from plan_entitlements where plan_key = ${key}`;
+      await sql`delete from plans where key = ${key}`;
+    }
+  };
 
-    const res = await passCheckoutPOST(req(compId));
-    expect(res.status).toBe(400);
-    expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
+  it("still refuses an org on a genuinely live paid plan that covers the pass", async () => {
+    await withCoveringPlan("event_pass", async (planKey) => {
+      const { orgId, compId } = await seedOrgWithComp();
+      await givePrice();
+      await sql`with _owner as (
+        insert into users (email, display_name, email_verified)
+        values ('seedowner-' || gen_random_uuid() || '@test.local', 'Seed Owner', true)
+        returning id
+      ),
+      _seed_sub as (
+        insert into subscriptions (owner_user_id, plan_key, status, currency)
+        select coalesce(o.created_by, (select id from _owner)), ${planKey}, 'active', 'usd' from organizations o where o.id = ${orgId}
+        returning id
+      )
+      update organizations set subscription_id = (select id from _seed_sub) where id = ${orgId}`;
+      authState.orgId = orgId;
+
+      const res = await passCheckoutPOST(req(compId));
+      expect(res.status).toBe(400);
+      expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
+    });
   });
 
   // v17 gap #327 — the refusal above is now about COVERAGE, not about being
@@ -283,18 +306,32 @@ describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw p
     expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(1);
   });
 
-  it("still refuses a PRO org the M rung, which its plan does cover", async () => {
-    // The pair that makes the rule a rule rather than a special case for L: the
-    // same org, the same plan, refused on the rung that adds nothing (M gives
-    // 128 entrants against Pro's 256 and 10 divisions against Pro's uncapped).
+  it("sells a PRO org the M rung exactly when the rung beats the plan, and the one-rung pass does (design 2026-12-06 section 4)", async () => {
+    // The pair that makes the rule a rule rather than a special case for L. The expectation is the catalogue's, read from the
+    // real rows (never typed): the pass is behind Pro on nothing and ahead of it on divisions (25 against 15), courts at once,
+    // own-channel streaming and AI credits, so the gate that refused this org when M was the smaller rung now opens. The refusal
+    // side of the rule is the covering plan above.
+    const rowsOf = (plan: string) =>
+      sql<EntitlementRow[]>`select feature_key, bool_value, int_value from plan_entitlements where plan_key = ${plan}`;
+    const [passRows, proRows] = [await rowsOf("event_pass"), await rowsOf("pro")];
+    expect(passRows.length, "anti-vacuity: both rungs have rows").toBeGreaterThan(10);
+    expect(proRows.length).toBeGreaterThan(10);
+    const beats = passBeatsPlan(passRows, proRows);
+    // An independent witness of why, so a catalogue edit that closes the gap reds here rather than flipping the expectation.
+    expect(
+      await planFiniteInt(sql, "event_pass", "divisions.per_competition.max"),
+      "premise: the pass allows more divisions than Pro",
+    ).toBeGreaterThan(await planFiniteInt(sql, "pro", "divisions.per_competition.max"));
+    expect(beats, "premise: the one-rung pass beats Pro on at least one key").toBe(true);
+
     const { orgId, compId } = await seedOrgWithComp();
     await givePrice();
     await seedPaid(orgId, "pro");
     authState.orgId = orgId;
 
     const res = await passCheckoutPOST(req(compId, { pass_key: "event_pass" }));
-    expect(res.status).toBe(400);
-    expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
+    expect(res.status).toBe(beats ? 200 : 400);
+    expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(beats ? 1 : 0);
   });
 
   it("refuses ENTERPRISE even the L rung — that plan really is a superset", async () => {

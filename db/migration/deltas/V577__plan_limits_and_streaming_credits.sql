@@ -4,10 +4,13 @@
 -- docs/superpowers/plans/2026-12-06-plan-limits-and-streaming-credits.md).
 --
 -- EXPAND-ONLY; AMENDED IN-BRANCH. This file only ADDS rows, REPOINTS rows, widens CHECKs and re-issues functions with the
--- same signature. It drops and renames nothing, so the app version still running in prod keeps working against it while
--- the new one builds (prod.yml's migrate -> build -> deploy window). Later tasks of PR 1 append their sections below; the
--- contract migration that drops what this one replaced is PR 2's. The number is re-checked at build time; whichever branch
--- merges second renumbers.
+-- same signature. It drops and renames nothing, so it is expand-only for every money and quota path: the app version still
+-- running in prod keeps working against it while the new one builds (prod.yml's migrate -> build -> deploy window). The one
+-- accepted exception is the help pages: a page that renders the NULL per-division entrants token (Pro and Event Pass are now
+-- NULL) may error between migrate and deploy (server/help-tokens.ts refuses a token with no integer), until the new app is
+-- live. Owner ruling 2026-12-06: that risk is accepted for help pages only. Later tasks of PR 1 append their sections below;
+-- the contract migration that drops what this one replaced is PR 2's. The number is re-checked at build time; whichever
+-- branch merges second renumbers.
 --
 -- A0 CENSUS (read-only SELECTs on prod, 2026-12-06; counts only, the organisation ids stay in the orchestrator's ledger):
 --   C1  Community orgs holding more than the new active-competition figure ........ 1  (a platform system org, 3 live

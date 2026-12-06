@@ -67,7 +67,7 @@ describe.skipIf(!HAS_DB)("streaming on every plan (V426)", () => {
     expect(checked).toBe(plans.length);
   });
 
-  it(`carries ${MONTHLY} for EVERY plan as a numeric row (bool null, int ≥ 1) — the ai.credits.monthly storage shape — and the ladder the owner approved rises with the tier`, async () => {
+  it(`carries ${MONTHLY} for EVERY plan as a numeric row (bool null, int ≥ 1) — the ai.credits.monthly storage shape`, async () => {
     const rows = await sql<{ plan_key: string; bool_value: boolean | null; int_value: number | null }[]>`
       select plan_key, bool_value, int_value from plan_entitlements where feature_key = ${MONTHLY}`;
     const plans = (await declaredPlanKeys(sql)).map((key) => ({ key })); // never the raw table (_plan-catalogue.ts)
@@ -75,7 +75,6 @@ describe.skipIf(!HAS_DB)("streaming on every plan (V426)", () => {
     expect(rows.map((r) => r.plan_key).sort(), "one row per plan: a plan without one would grant nothing, silently").toEqual(
       plans.map((p) => p.key).sort(),
     );
-    const by = new Map(rows.map((r) => [r.plan_key, r]));
     let checked = 0;
     for (const row of rows) {
       expect(row.bool_value, `${row.plan_key}: a numeric key, like ai.credits.monthly`).toBeNull();
@@ -86,7 +85,6 @@ describe.skipIf(!HAS_DB)("streaming on every plan (V426)", () => {
     // The pass VALUES are pinned as literals where the pass grant is tested (billing-pass-stream-credits.test.ts); the
     // subscription plans' values are pinned in the next test. (V577 makes the Event Pass a single rung at 10, above the
     // retiring L rung's 5, so the old "L is never below M" ordering no longer holds and is not asserted.)
-    expect(by.size, "the row map covers every plan").toBe(plans.length);
   });
 
   // I-3 (lane-close review): the owner's monthly numbers, as LITERALS. Every other suite reads the expected grant from
