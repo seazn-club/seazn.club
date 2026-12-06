@@ -4328,6 +4328,8 @@
   "americano.score": "Puntuar",
   "americano.open": "Abrir",
   "americano.scoreLinkAria": "Puntuar pista {n}: {home} contra {away}",
+  "americano.openLinkAria": "Abrir pista {n}: {home} contra {away}",
+  "americano.openLinkResultAria": "Abrir pista {n}: {home} {a} a {b} {away}",
   "americano.saving": "Guardando…",
   "americano.err.MEXICANO_ROUND_OPEN.one": "La ronda {round} aún se está jugando en la pista {courts}. Sortea la siguiente ronda cuando esa pista haya terminado.",
   "americano.err.MEXICANO_ROUND_OPEN.many": "La ronda {round} aún se está jugando en las pistas {courts}. Sortea la siguiente ronda cuando esas pistas hayan terminado.",

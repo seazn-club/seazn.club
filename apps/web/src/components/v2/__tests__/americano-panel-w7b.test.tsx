@@ -94,14 +94,44 @@ describe("RB7-S1 a court row opens that fixture's scorer", () => {
     expect(decided).toContain(UI["americano.scored"]!);
   });
 
-  it("the link names the court and both pairs for a screen reader, in every locale", () => {
-    for (const [name, d] of [["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const) {
-      const t = (d as Record<string, string>)["americano.scoreLinkAria"];
-      expect(t, name).toContain("{n}");
-      expect(t, name).toContain("{home}");
-      expect(t, name).toContain("{away}");
+  it("the link's accessible name carries its visible chip word and the result, in every row state (WCAG 2.5.3)", () => {
+    const states: { status: string; canEdit: boolean; chip: "americano.score" | "americano.open"; result: boolean }[] = [
+      { status: "scheduled", canEdit: true, chip: "americano.score", result: false },
+      { status: "in_play", canEdit: true, chip: "americano.score", result: false },
+      { status: "decided", canEdit: true, chip: "americano.open", result: true },
+      { status: "forfeited", canEdit: true, chip: "americano.open", result: false },
+      { status: "abandoned", canEdit: true, chip: "americano.open", result: false },
+      { status: "scheduled", canEdit: false, chip: "americano.open", result: false },
+    ];
+    let checked = 0;
+    for (const st of states) {
+      const over = { status: st.status, ...(st.result ? { team1: side("e1", "Ana / Bo", 21), team2: side("e2", "Cy / Di", 15) } : {}) };
+      const out = row(court(over), st.canEdit);
+      const name = /<a[^>]*aria-label="([^"]*)"/.exec(out)?.[1];
+      expect(name, `${st.status} editor=${st.canEdit}: the link has a name`).toBeDefined();
+      const decoded = name!.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+      expect(out, `${st.status}: the chip the name must contain is the one on screen`).toContain(`>${UI[st.chip]}<`);
+      expect(decoded.toLowerCase(), `${st.status} editor=${st.canEdit}: the name contains the visible chip "${UI[st.chip]}"`).toContain(UI[st.chip]!.toLowerCase());
+      for (const piece of ["2", "Ana / Bo", "Cy / Di"]) expect(decoded, `${st.status}: names ${piece}`).toContain(piece);
+      if (st.result) for (const n of ["21", "15"]) expect(decoded, `${st.status}: reads the result ${n}`).toContain(n);
+      checked++;
     }
-    expect(row(court())).toContain(`aria-label="${UI["americano.scoreLinkAria"]!.replace("{n}", "2").replace("{home}", "Ana / Bo").replace("{away}", "Cy / Di")}"`);
+    expect(checked, "6 row states").toBe(6);
+  });
+
+  it("every locale's link names open with their chip word, and the result one carries the result", () => {
+    let checked = 0;
+    for (const [locale, d] of [["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const) {
+      const dict = d as Record<string, string>;
+      for (const [key, chip] of [["americano.scoreLinkAria", "americano.score"], ["americano.openLinkAria", "americano.open"], ["americano.openLinkResultAria", "americano.open"]] as const) {
+        const t = dict[key]!;
+        expect(t.toLowerCase(), `${locale} ${key} contains its chip "${dict[chip]}"`).toContain(dict[chip]!.toLowerCase());
+        for (const v of ["{n}", "{home}", "{away}"]) expect(t, `${locale} ${key} has ${v}`).toContain(v);
+        if (key === "americano.openLinkResultAria") for (const v of ["{a}", "{b}"]) expect(t, `${locale} ${key} has ${v}`).toContain(v);
+        checked++;
+      }
+    }
+    expect(checked, "3 names x 4 locales").toBe(12);
   });
 });
 

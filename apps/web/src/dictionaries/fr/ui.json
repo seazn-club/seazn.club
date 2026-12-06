@@ -4381,6 +4381,8 @@
   "americano.score": "Scorer",
   "americano.open": "Ouvrir",
   "americano.scoreLinkAria": "Scorer le court {n} : {home} contre {away}",
+  "americano.openLinkAria": "Ouvrir le court {n} : {home} contre {away}",
+  "americano.openLinkResultAria": "Ouvrir le court {n} : {home} {a} à {b} {away}",
   "americano.saving": "Enregistrement…",
   "americano.err.MEXICANO_ROUND_OPEN.one": "La manche {round} se joue encore sur le terrain {courts}. Tirez la manche suivante quand ce terrain aura terminé.",
   "americano.err.MEXICANO_ROUND_OPEN.many": "La manche {round} se joue encore sur les terrains {courts}. Tirez la manche suivante quand ces terrains auront terminé.",

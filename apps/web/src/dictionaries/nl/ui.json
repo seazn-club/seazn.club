@@ -4328,6 +4328,8 @@
   "americano.score": "Score",
   "americano.open": "Openen",
   "americano.scoreLinkAria": "Score invoeren baan {n}: {home} tegen {away}",
+  "americano.openLinkAria": "Openen baan {n}: {home} tegen {away}",
+  "americano.openLinkResultAria": "Openen baan {n}: {home} {a} tegen {b} {away}",
   "americano.saving": "Opslaan…",
   "americano.err.MEXICANO_ROUND_OPEN.one": "Ronde {round} wordt nog gespeeld op baan {courts}. Loot de volgende ronde zodra die baan klaar is.",
   "americano.err.MEXICANO_ROUND_OPEN.many": "Ronde {round} wordt nog gespeeld op banen {courts}. Loot de volgende ronde zodra die banen klaar zijn.",

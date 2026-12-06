@@ -148,6 +148,14 @@ export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit
   // A cancelled or expunged court is no match: no door. A court still to play (the no-show statuses, a walkover apart) says Score to an editor.
   const hasDoor = !match.expunged && match.status !== "cancelled";
   const chip = canEdit && NO_SHOW_STATUSES.has(match.status) && match.status !== "forfeited" ? msg("americano.score") : msg("americano.open");
+  // WCAG 2.5.3: the accessible name carries the visible chip word (Score or Open) and, where the row shows a result, the result.
+  const names = { n: match.court, home: match.team1.label, away: match.team2.label };
+  const linkName =
+    chip === msg("americano.score")
+      ? msg("americano.scoreLinkAria", names)
+      : match.team1.score !== null && match.team2.score !== null
+        ? msg("americano.openLinkResultAria", { ...names, a: match.team1.score, b: match.team2.score })
+        : msg("americano.openLinkAria", names);
   const pair = (team: Team) => (
     <span className="flex min-w-0 items-baseline justify-between gap-3">
       <span className="min-w-0 break-words font-medium text-slate-800">{team.label}</span>
@@ -175,7 +183,7 @@ export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit
         <a
           href={match.href}
           data-testid={`americano-score-${match.fixture_id}`}
-          aria-label={msg("americano.scoreLinkAria", { n: match.court, home: match.team1.label, away: match.team2.label })}
+          aria-label={linkName}
           className="flex min-h-11 min-w-0 items-stretch gap-3 rounded-md px-1 py-1 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600"
         >
           {body}

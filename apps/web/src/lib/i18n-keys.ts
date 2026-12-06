@@ -215,6 +215,8 @@ export type DictionaryKey =
   | "americano.noShow.recorded"
   | "americano.noShow.title"
   | "americano.open"
+  | "americano.openLinkAria"
+  | "americano.openLinkResultAria"
   | "americano.personalPoints"
   | "americano.player"
   | "americano.pts"
