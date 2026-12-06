@@ -2125,7 +2125,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
           // it owes one of the pair, every other surface both.
           const drawn = new Set(fit[surface].map((f) => f.code));
           if (surface === "strip") expect(codes.some((code) => drawn.has(code)), `premise: strip drew one of ${codes.join("/")} at ${at} (drew ${[...drawn].join(", ")})`).toBe(true);
-          else for (const code of codes) expect(drawn.has(code), `premise: ${surface} drew "${code}" at ${at} (drew ${[...drawn].join(", ")})`).toBe(true);
+          else {
+            // The tiles are the other design's: each side's box label is its WHOLE name up to `NAME_MAX_CHARS` (the owner's 12, R49), else its code - so "St Ives Town" (12) airs whole
+            // beside "ST. IVES", where cricket's scene tiles (the 8-character rule) draw the pair's `codes`. Derived from the constant and the pair, never typed.
+            const owed = surface === "tiles" ? [name, away].map((n, i) => (Array.from(n).length <= NAME_MAX_CHARS ? n.toUpperCase() : codes[i]!)) : codes;
+            for (const code of owed) expect(drawn.has(code), `premise: ${surface} drew "${code}" at ${at} (drew ${[...drawn].join(", ")})`).toBe(true);
+          }
           const misfit = fit[surface]
             .filter((f) => f.ink > f.room + 0.5 || f.inCard === false)
             .map((f) => `${f.where}: "${f.code}" ${f.ink.toFixed(1)}px in ${f.room.toFixed(1)}px${f.inCard === false ? ", tile out of its card" : ""}`);
