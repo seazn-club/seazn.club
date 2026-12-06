@@ -55,13 +55,14 @@ function drawOther(frame: OverlayFrame, sport: OtherSport, reader: OtherReader, 
       {otherSceneCard(frame)}
       <div className="ot-stack">
         <BoxShell sport={sport} header={reader.header(frame)} rows={reader.rows(frame)} decided={frame.model.decided} />
-        {/* R10 / section 6.5: the title sponsor's "presented by" lockup is ALWAYS on, attached under the box. Draws only - not an airing. */}
-        {titleSponsor !== null ? (
-          <div data-testid="ovl-lockup-slot" className="ovl-lockup-slot ot-lockup-slot" style={{ left: LOCKUP_BOX.x, top: LOCKUP_BOX.y, width: LOCKUP_BOX.width, height: LOCKUP_BOX.height }}>
-            <TitleLockup card={titleSponsor} msg={msg} />
-          </div>
-        ) : null}
       </div>
+      {/* R10 / section 6.5: the title sponsor's "presented by" lockup is ALWAYS on, attached under the box. Draws only - not an airing. It is a CHILD OF THE ROOT, not of the stack:
+          `LOCKUP_BOX` is a canvas box, and `.ot-stack` is positioned (top: 901px), so a slot nested in it would land 901 px lower, off the picture (`other-lockup.test.tsx`). */}
+      {titleSponsor !== null ? (
+        <div data-testid="ovl-lockup-slot" className="ovl-lockup-slot ot-lockup-slot" style={{ left: LOCKUP_BOX.x, top: LOCKUP_BOX.y, width: LOCKUP_BOX.width, height: LOCKUP_BOX.height }}>
+          <TitleLockup card={titleSponsor} msg={msg} />
+        </div>
+      ) : null}
       <OtherMatchTag frame={frame} />
       <OtherMomentSlot frame={frame} slabOf={reader.slab} />
       <OtherToss frame={frame} drawsToss={drawsToss} />
