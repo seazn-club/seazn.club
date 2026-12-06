@@ -1,6 +1,7 @@
 // W7a app PR A, Task 6 (RB7-B4, RB7-T1; owner rulings 309, 312): an americano or mexicano session's settings — the bye credit and the round
 // format (stored `matchLength`, pre-flight F1) — opened at their defaults by every create door, carried across a Format re-apply, changed by
-// `PATCH /stages/{id}` until a fixture of the stage starts and locked from then on; `timed` refused at every door until app PR B.
+// `PATCH /stages/{id}` until a fixture of the stage starts and locked from then on. App PR B Task 9: `timed` is accepted with its round
+// minutes at every door and refused AMERICANO_ROUND_MINUTES_REQUIRED without them; the lock reads a fixture's first event (a note too).
 //
 // EXPECTED VALUES. The defaults are quoted from the rulebook (B4 "Own average (default)"; T1 "Play the game out" — the only round format PR A
 // plays), never imported from `lib/americano-settings.ts`. The codes are the brief's literals. "Started" is the product's own predicate
@@ -174,22 +175,26 @@ describe("RB7-B4 the organiser changes the settings until round 1 starts", () =>
   it.skipIf(!HAS_DB)("RB7-B4 a withdrawal before round 1 leaves the settings open (only a start locks them)", async () => {
     let checked = 0;
     for (const s of SPORTS) {
-      const r = await rigOf(s);
-      await withdrawEntrantCascade(r.auth, r.ids[0]!);
-      // Premise: the cascade DID write to the stage — it expunges the withdrawn player's unplayed matches through the scoring ledger
-      // (`core.abandon {expunge: true}`), an event the product's started predicate reads as evidence. differential: before the exclusion,
-      // this PATCH was 409 AMERICANO_SETTINGS_LOCKED with no match played.
-      const [{ n }] = await sql<{ n: number }[]>`
-        select count(*)::int as n from fixtures f where f.stage_id = ${r.stageId} and f.status = 'abandoned'
-           and exists (select 1 from score_events e where e.fixture_id = f.id and e.type = 'core.abandon')`;
-      expect(n, `${s.label}: premise, the withdrawal expunged a match`).toBeGreaterThan(0);
-      expect((await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" })).settings.byeCredit, s.label).toBe("none");
-      checked++;
+      for (const mode of ["americano", "mexicano"] as const) {
+        const r = await rigOf(s, { mode });
+        await withdrawEntrantCascade(r.auth, r.ids[0]!);
+        // Premise: the cascade DID write to the stage. App PR B Task 8 (RB7-O8): an americano redraws its unstarted rounds without the
+        // player (rows moved, no ledger event); fix round 1 (I3): a mexicano's open round 1 is drawn again without her, the same way - no
+        // score event at all, so nothing the started predicate could read as a start.
+        const [{ n, seated }] = await sql<{ n: number; seated: number }[]>`
+          select (select count(*)::int from fixtures f where f.stage_id = ${r.stageId} and f.status = 'abandoned'
+                    and exists (select 1 from score_events e where e.fixture_id = f.id and e.type = 'core.abandon')) as n,
+                 (select count(*)::int from fixtures f join entrant_members em on em.entrant_id in (f.home_entrant_id, f.away_entrant_id)
+                   where f.stage_id = ${r.stageId} and f.status = 'scheduled' and em.person_id = ${r.persons[0]!}) as seated`;
+        expect([n, seated], `${s.label} ${mode}: premise, the withdrawal redrew her out, nothing expunged`).toEqual([0, 0]);
+        expect((await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" })).settings.byeCredit, `${s.label} ${mode}`).toBe("none");
+        checked++;
+      }
     }
-    expect(checked).toBe(SPORTS.length);
+    expect(checked).toBe(SPORTS.length * 2);
 
     // The other direction (class 13): a withdrawal AFTER a match of round 1 started does not reopen them. The started match is the
-    // withdrawn player's own, so the cascade expunges it too - it keeps its core.start, and that is still a start.
+    // withdrawn player's own, so the cascade abandons it (game-out) - it keeps its core.start, and that is still a start.
     const r = await rigOf(SPORTS[0]!);
     const first = (await fixturesOf(r.stageId)).find((f) => f.round_no === 1)!;
     await scoreEvent(r.auth, first.id, { expected_seq: 0, type: "core.start", payload: {} });
@@ -198,7 +203,7 @@ describe("RB7-B4 the organiser changes the settings until round 1 starts", () =>
        where e.division_id = ${r.divisionId} and e.kind = 'individual' and em.person_id = ${first.people[0]!}`;
     await withdrawEntrantCascade(r.auth, entrant);
     const [{ status }] = await sql<{ status: string }[]>`select status from fixtures where id = ${first.id}`;
-    expect(status, "premise: the started match was expunged by the withdrawal").toBe("abandoned");
+    expect(status, "premise: the started match was abandoned by the withdrawal (game-out since Task 8)").toBe("abandoned");
     expect((await refusal(patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" }))).code).toBe("AMERICANO_SETTINGS_LOCKED");
   });
 
@@ -240,67 +245,106 @@ describe("RB7-B4 the route", () => {
   });
 });
 
-describe("RB7-T1 timed rounds are refused at every door until app PR B", () => {
-  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at PATCH", async () => {
-    let checked = 0;
-    for (const s of SPORTS) {
-      const r = await rigOf(s);
-      const before = await configOf(r.stageId);
-      for (const body of [{ matchLength: "timed" as const }, { matchLength: "timed" as const, roundMinutes: 12 }]) {
-        const e = await refusal(patchAmericanoStage(r.auth, r.stageId, body));
-        expect([e.status, e.code], `${s.label} ${JSON.stringify(body)}`).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
-        checked++;
-      }
-      // and through the route
-      const res = await call(r.stageId, r.auth, { matchLength: "timed", roundMinutes: 12 });
-      expect([res.status, res.json.error?.code], s.label).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
-      expect(await configOf(r.stageId), `${s.label}: nothing written`).toEqual(before);
-    }
-    expect(checked).toBe(SPORTS.length * 2);
-  });
+describe("RB7-T1 timed rounds need their minutes at every door (app PR B Task 9)", () => {
+  // R24 pick 3: a timed round's length, 5-120 minutes; the chips open at 12. Typed from the pick, never imported.
+  const TIMED = { matchLength: "timed" as const, roundMinutes: 12 };
+  const REFUSED = [422, "AMERICANO_ROUND_MINUTES_REQUIRED"];
 
-  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at createStages", async () => {
+  it.skipIf(!HAS_DB)("RB7-T1 timed with minutes is accepted and without minutes is refused at each of the four doors", async () => {
+    // differential: on the base every timed body was refused AMERICANO_TIMED_NOT_YET at all four doors, minutes or none.
+    const s = SPORTS[0]!;
     let checked = 0;
-    for (const s of SPORTS) {
-      for (const mode of ["americano", "mexicano"] as const) {
-        const r = await rigOf(s, { generate: false, start: false });
-        const e = await refusal(createStages(r.auth, r.divisionId, { ...AMERICANO_BODY(mode, { matchLength: "timed", roundMinutes: 12 }), seq: 2 }));
-        expect([e.status, e.code], `${s.label} ${mode}`).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
-        expect((await stagesOf(r.divisionId)).map((x) => x.seq), "nothing written").toEqual([1]);
-        checked++;
-      }
-    }
-    expect(checked).toBe(SPORTS.length * 2);
-  });
 
-  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at replaceStages", async () => {
-    let checked = 0;
-    for (const s of SPORTS) {
+    // 1. PATCH (the route, so the 422 is the wire's).
+    {
+      const without = await rigOf(s);
+      const before = await configOf(without.stageId);
+      const no = await call(without.stageId, without.auth, { matchLength: "timed" });
+      expect([no.status, no.json.error?.code], "PATCH without minutes").toEqual(REFUSED);
+      expect(await configOf(without.stageId), "PATCH: nothing written").toEqual(before);
+      checked++;
+      const withMin = await rigOf(s);
+      const yes = await call(withMin.stageId, withMin.auth, TIMED);
+      expect([yes.status, yes.json.data], JSON.stringify(yes.json.error)).toEqual([200, { stage_id: withMin.stageId, settings: { byeCredit: "average", ...TIMED } }]);
+      expect(settingsKeys(await configOf(withMin.stageId)), "PATCH with minutes: stored").toEqual({ byeCredit: "average", ...TIMED });
+      checked++;
+      // The minutes may already be stored: the door reads the config the PATCH leaves, not the body alone.
+      const stored = await rigOf(s);
+      await patchAmericanoStage(stored.auth, stored.stageId, { roundMinutes: 20 });
+      expect((await patchAmericanoStage(stored.auth, stored.stageId, { matchLength: "timed" })).settings).toEqual({ byeCredit: "average", matchLength: "timed", roundMinutes: 20 });
+    }
+
+    // 2. createStages.
+    {
+      const r = await rigOf(s, { generate: false, start: false });
+      const e = await refusal(createStages(r.auth, r.divisionId, { ...AMERICANO_BODY("mexicano", { matchLength: "timed" }), seq: 2 }));
+      expect([e.status, e.code], "createStages without minutes").toEqual(REFUSED);
+      expect((await stagesOf(r.divisionId)).map((x) => x.seq), "createStages: nothing written").toEqual([1]);
+      checked++;
+      const [made] = await createStages(r.auth, r.divisionId, { ...AMERICANO_BODY("mexicano", TIMED), seq: 2 });
+      expect(settingsKeys(made!.config as Record<string, unknown>), "createStages with minutes").toEqual({ byeCredit: "average", ...TIMED });
+      checked++;
+    }
+
+    // 3. replaceStages (the Format dialog's Apply).
+    {
       const r = await rigOf(s, { generate: false, start: false });
       const before = await stagesOf(r.divisionId);
       const e = await refusal(replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano", { matchLength: "timed" })]));
-      expect([e.status, e.code], s.label).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
-      expect(await stagesOf(r.divisionId), `${s.label}: the stage stands`).toEqual(before);
+      expect([e.status, e.code], "replaceStages without minutes").toEqual(REFUSED);
+      expect(await stagesOf(r.divisionId), "replaceStages: the stage stands").toEqual(before);
+      checked++;
+      await replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano", TIMED)]);
+      const [after] = await stagesOf(r.divisionId);
+      expect(settingsKeys(after!.config), "replaceStages with minutes").toEqual({ byeCredit: "average", ...TIMED });
+      checked++;
+    }
+
+    // 4. createFromTemplate: no catalog template asks for timed rounds, so its instantiation (createFromTemplate's body after the catalog
+    //    lookup) is driven with the catalog's americano template, its stage asking for timed rounds with and without minutes.
+    {
+      const r = await rigOf(s, { generate: false, start: false });
+      const night = (await import("@/server/templates/catalog")).getTemplate("americano-night")!;
+      expect(night, "premise: the catalog holds americano-night").toBeDefined();
+      const asking = (extra: Record<string, unknown>): CompetitionTemplate =>
+        ({
+          ...night,
+          divisions: night.divisions.map((d) => ({ ...d, stages: d.stages.map((st) => ({ ...st, config: { ...(st.config ?? {}), ...extra } })) })),
+        }) as CompetitionTemplate;
+      const count = async () => (await sql<{ n: number }[]>`select count(*)::int as n from competitions where org_id = ${r.auth.orgId}`)[0]!.n;
+      const before = await count();
+      const e = await refusal(instantiateTemplate(r.auth, asking({ matchLength: "timed" }), { name: "Timed " + randomUUID().slice(0, 6), ends_on: "2030-12-31" }));
+      expect([e.status, e.code], "createFromTemplate without minutes").toEqual(REFUSED);
+      expect(await count(), "createFromTemplate: no competition created").toBe(before);
+      checked++;
+      const made = await instantiateTemplate(r.auth, asking(TIMED), { name: "Timed " + randomUUID().slice(0, 6), ends_on: "2030-12-31" });
+      const [st] = await sql<{ config: Record<string, unknown> }[]>`
+        select s.config from stages s join divisions d on d.id = s.division_id where d.competition_id = ${made.competitionId}`;
+      expect(settingsKeys(st!.config), "createFromTemplate with minutes").toEqual({ byeCredit: "average", ...TIMED });
+      checked++;
+    }
+    expect(checked, "four doors, with and without minutes").toBe(8);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-T1 a note on a scheduled fixture locks the settings", async () => {
+    // M11: the lock is the fixture's first event of ANY kind (its config_snapshot is frozen then), not only a core.start - a cfg the
+    // match already folds under must not move under it. The note is written through the real scorer; the fixture stays scheduled.
+    let checked = 0;
+    for (const s of SPORTS) {
+      const r = await rigOf(s);
+      const first = (await fixturesOf(r.stageId)).find((f) => f.round_no === 1)!;
+      // Premise (the other direction): before the note the settings are open.
+      expect((await patchAmericanoStage(r.auth, r.stageId, { roundMinutes: 15 })).settings.roundMinutes, s.label).toBe(15);
+      await scoreEvent(r.auth, first.id, { expected_seq: 0, type: "core.note", payload: { text: "court 1 delayed" } });
+      const [f] = await sql<{ status: string; frozen: boolean }[]>`select status, config_snapshot is not null as frozen from fixtures where id = ${first.id}`;
+      expect([f!.status, f!.frozen], `${s.label}: premise, a scheduled fixture with its cfg frozen`).toEqual(["scheduled", true]);
+      const before = await configOf(r.stageId);
+      const e = await refusal(patchAmericanoStage(r.auth, r.stageId, TIMED));
+      expect([e.status, e.code], s.label).toEqual([409, "AMERICANO_SETTINGS_LOCKED"]);
+      expect(await configOf(r.stageId), `${s.label}: config unchanged`).toEqual(before);
       checked++;
     }
     expect(checked).toBe(SPORTS.length);
-  });
-
-  it.skipIf(!HAS_DB)("RB7-T1 timed rounds are refused AMERICANO_TIMED_NOT_YET at createFromTemplate", async () => {
-    // No catalog template asks for timed rounds, so the template's instantiation (createFromTemplate's own body after the catalog
-    // lookup) is driven with the catalog's americano template, its stage asking for timed rounds.
-    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
-    const night = (await import("@/server/templates/catalog")).getTemplate("americano-night")!;
-    expect(night, "premise: the catalog holds americano-night").toBeDefined();
-    const timed: CompetitionTemplate = {
-      ...night,
-      divisions: night.divisions.map((d) => ({ ...d, stages: d.stages.map((st) => ({ ...st, config: { ...(st.config ?? {}), matchLength: "timed", roundMinutes: 12 } })) })),
-    } as CompetitionTemplate;
-    const count = async () => (await sql<{ n: number }[]>`select count(*)::int as n from competitions where org_id = ${r.auth.orgId}`)[0]!.n;
-    const before = await count();
-    const e = await refusal(instantiateTemplate(r.auth, timed, { name: "Timed " + randomUUID().slice(0, 6), ends_on: "2030-12-31" }));
-    expect([e.status, e.code]).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
-    expect(await count(), "no competition created").toBe(before);
   });
 });
 

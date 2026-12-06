@@ -16,6 +16,7 @@
 import type { MessageKey } from "@/lib/messages";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import { AMERICANO_NO_COURTS, AMERICANO_TOO_FEW_PLAYERS, MEXICANO_NOT_DRAWN } from "@/lib/americano-door";
+import { ROUND_MINUTES } from "@/lib/americano-settings";
 import { TIME_CALLED_NOT_OFFERED_REASONS } from "@/lib/time-called-policy";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 
@@ -32,8 +33,9 @@ export const AMERICANO_ERROR_CODES = [
   "AMERICANO_ADHOC_REFUSED",
   // Task 6: the session settings.
   "AMERICANO_SETTINGS_LOCKED",
-  "AMERICANO_TIMED_NOT_YET",
   "STAGE_NOT_AMERICANO",
+  // App PR B Task 9 (RB7-T1): timed rounds with no round length (PR A's AMERICANO_TIMED_NOT_YET is retired: timed rounds are played).
+  "AMERICANO_ROUND_MINUTES_REQUIRED",
   // Task 7: the no-show.
   "NO_SHOW_NOT_AMERICANO",
   "NO_SHOW_ALREADY_SETTLED",
@@ -72,7 +74,6 @@ const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
   MEXICANO_WITHDRAWAL_RUNNING: "americano.err.MEXICANO_WITHDRAWAL_RUNNING",
   STAGE_NOT_MEXICANO: "americano.err.STAGE_NOT_MEXICANO",
   AMERICANO_SETTINGS_LOCKED: "americano.err.AMERICANO_SETTINGS_LOCKED",
-  AMERICANO_TIMED_NOT_YET: "americano.err.AMERICANO_TIMED_NOT_YET",
   STAGE_NOT_AMERICANO: "americano.err.STAGE_NOT_AMERICANO",
   NO_SHOW_NOT_AMERICANO: "americano.err.NO_SHOW_NOT_AMERICANO",
   NO_SHOW_ALREADY_SETTLED: "americano.err.NO_SHOW_ALREADY_SETTLED",
@@ -129,6 +130,12 @@ export function americanoErrorText(err: unknown, msg: Msg): string | null {
     }
     case "AMERICANO_ADHOC_REFUSED":
       return msg(extra.mode === "mexicano" ? "americano.err.AMERICANO_ADHOC_REFUSED.mexicano" : "americano.err.AMERICANO_ADHOC_REFUSED.americano");
+    case "AMERICANO_ROUND_MINUTES_REQUIRED":
+      // The range is the settings module's (`ROUND_MINUTES`); the wire's `min`/`max` are read first, so the sentence and the refusal agree.
+      return msg("americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", {
+        min: isCount(extra.min) && extra.min > 0 ? extra.min : ROUND_MINUTES.min,
+        max: isCount(extra.max) && extra.max > 0 ? extra.max : ROUND_MINUTES.max,
+      });
     case "AMERICANO_FIELD_CAP":
       // The cap is the engine's (`AMERICANO_MAX_PLAYERS`); the wire's `max` is read first, so the sentence and the refusal agree.
       return msg("americano.err.AMERICANO_FIELD_CAP", { max: isCount(extra.max) && extra.max > 0 ? extra.max : AMERICANO_MAX_PLAYERS });

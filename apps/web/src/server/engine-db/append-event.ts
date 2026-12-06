@@ -613,10 +613,11 @@ export async function appendEventInTx(
   // W2b — the append guards that need what only the server knows: who is writing, the stored status, the feed graph.
   assertW2bWriteGuards(fixture, stageKind, candidate, input.writer);
   // App PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T5): the app's own Time guard, BEFORE the fold - the engine admits a Time on any timed
-  // match of a sport with an americano points entry, and the app offers one only on an in-play fixture of a timed americano/mexicano
-  // session (`timeCallRefusalReason`; every fixture is refused until app PR B Task 9 opens timed rounds).
+  // match of a sport with an americano points entry, and the app offers one only on a fixture of an americano/mexicano stage whose cfg
+  // is timed, once it is under way (`timeCallRefusalReason`, app PR B Task 9: the engine's `timeCallAdmitted` over THIS cfg, the one the
+  // fold reads and the pad asks).
   if (candidate.type === TIME_CALLED_EVENT) {
-    const reason = timeCallRefusalReason({ stageKind, stageConfig: stage?.config ?? null, fixtureStatus: fixture.status });
+    const reason = timeCallRefusalReason({ stageKind, module: sportModule, cfg, fixtureStatus: fixture.status });
     if (reason !== null) throw timeCalledNotOffered(fixtureId, reason);
   }
   // W2a (spec §5.4.3). The settle and finalize guards read the ledger BEFORE the candidate, so they run ahead of
@@ -634,6 +635,9 @@ export async function appendEventInTx(
     // (shared points, a leader's win) does not.
     if (!forbidsLevelResult(stageKind)) {
       const before = foldMatchWithStoppage(sportModule, cfg, lineups, prior, { strictFromSeq: candidate.seq });
+      // App PR B Task 9 (X-AM-11, RB7-T2; design §10 call 26): Time is final - a settle after it is the engine's `time_called_final`,
+      // said as the app's `time_called`, never this guard's "a draw here is a result" (the settle never reaches the fold to be refused).
+      if (before.timeCall !== null) throw timeCalledNotOffered(fixtureId, "time_called");
       const activeAbandons = resolveVoids(prior).filter((e) => e.type === "core.abandon");
       const facts = {
         outcome: outcomeOf(sportModule, before),
@@ -794,7 +798,10 @@ export async function appendEventInTx(
           reason: LEVEL_RESULT_REASON.genericDraw,
         });
       }
-    } else if (stage !== undefined && !sportModule.supportsDraws(cfg as never, stage.kind as StageKind)) {
+    } else if (stage !== undefined && folded.timeCall === null && !sportModule.supportsDraws(cfg as never, stage.kind as StageKind)) {
+      // App PR B Task 9 (X-AM-11, X-DR-1; RB7-T3): a level score at Time is a draw in every sport that can hold a Time, never
+      // DRAW_NOT_ALLOWED - exempted by the FOLD's active Time (`timeCall`), never by the event type: a note, the finalize or any later
+      // write over a time-called draw is the same draw. A level result without a Time is still the sport's `supportsDraws` to refuse.
       throw new EngineError(
         "DRAW_NOT_ALLOWED",
         "this stage cannot end level — decide it by extra time or a shootout",

@@ -16,7 +16,7 @@ import "server-only";
 // `division:` → stage seats → `fixture:` → `division-config:`; this holder takes no seat or fixture lock after it.
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { americanoSettingsOf, americanoSettingsRefusal, refuseTimedUntilPrB, type AmericanoSettings } from "@/lib/americano-settings";
+import { americanoSettingsOf, americanoSettingsRefusal, refuseTimedWithoutMinutes, type AmericanoSettings } from "@/lib/americano-settings";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { PatchAmericanoStage } from "@/server/api-v1/schemas";
 import { expungedBeforePlaySql, fixtureStartedSql } from "../fixture-started-sql";
@@ -43,15 +43,20 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
     const [stage] = await tx<{ kind: string; config: Record<string, unknown> | null }[]>`select kind, config from stages where id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
     if (stage.kind !== "americano") throw americanoSettingsRefusal("STAGE_NOT_AMERICANO", { stageId, kind: stage.kind });
-    refuseTimedUntilPrB(patch);
+    const before = stage.config ?? {};
+    const after = { ...before, ...patch };
+    // App PR B Task 9 (RB7-T1): timed rounds need a round length - asked of the settings as they WILL stand (a `{ matchLength: "timed" }`
+    // on a stage that already holds its minutes is whole).
+    refuseTimedWithoutMinutes(after);
+    // "Round 1 starts" includes a match's FIRST EVENT of any kind (a note, a lineup): it freezes the match's cfg (`config_snapshot`, the
+    // started predicate's evidence arm), and since app PR B Task 9 that cfg carries the round format (`timed`, fixture-cfg.ts), so a
+    // setting that moved after it would leave a frozen match and its session disagreeing.
     const [started] = await tx`
       select 1 from fixtures f
        where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${expungedBeforePlaySql(tx, "f")}
        limit 1`;
     if (started !== undefined) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
 
-    const before = stage.config ?? {};
-    const after = { ...before, ...patch };
     const changed = Object.keys(patch).some((k) => before[k] !== patch[k]);
     // A visible literal of the three setting keys (an absent one is undefined, which JSON drops): the tie-break writers' source scan
     // (table-writers-source.test.ts) can prove this write carries no tie-break order, as it does for patchSwissStage.

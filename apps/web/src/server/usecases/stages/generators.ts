@@ -51,8 +51,9 @@ export { drawsRootField, knockoutDraws, knockoutDrawOrder };
  * batch — an americano stage references dozens of pairs per generate, so a
  * per-pair lookup/insert is a round-trip storm over a pooled connection.
  * Returns a map keyed by the sorted person ids joined with "," → entrant id.
+ * W7a app PR B Task 8: exported for the americano redraw (`americano-redraw.ts`), which seats its redrawn rounds through the same pairs.
  */
-async function pairEntrantsFor(
+export async function pairEntrantsFor(
   tx: Tx,
   divisionId: string,
   pairs: [string, string][],
@@ -129,6 +130,13 @@ export async function americanoGen(
   // a division with no individual kind, a generic division recording only a winner); this backstop refuses a stage stored
   // before those refusals, before a single pair is written. `cfg` is the stage's own config (a stage-scoped result mode).
   await refusePairFormat(tx, divisionId, ["americano"], cfg);
+  // App PR B Task 8 (RB7-O9; FX-G12): an americano draws its rounds ONCE, at the Generate over a stage holding no round. After that its
+  // rounds change only through the redraw (`redrawAmericanoRemaining`: a late join, an early leave), so a later Generate draws nothing -
+  // never the fresh draw of today's field, whose keys a redraw left unstored (a court the joiners filled) would land in rounds already
+  // played and seat a player twice. Asked before the field's own refusals: nothing is refused retroactively (E13).
+  const drawnAmericano =
+    cfg.mode !== "mexicano" && (await tx<{ drawn: boolean }[]>`select exists (select 1 from fixtures where stage_id = ${stageId}) as drawn`)[0]!.drawn;
+  if (drawnAmericano) return { gen: [], splitByDrawSeed: null };
   // players = the PERSONS behind the individual entrants
   const entrantIds = entrants.map((e) => e.id);
   // NOT the `pair` entrants: the division's active field also holds the pairs an earlier round minted
@@ -176,10 +184,9 @@ export async function americanoGen(
     // Engine 12.0.0: every refusal of the draw (a field past the cap, no court, no round) is said in the app's words, never the
     // engine's CONFIG_INVALID English (`americanoEngineRefusal`).
     planned = drawOrRefuse(() => generateAmericano(players, { courtCount, rounds, drawSeed }));
-    // App PR B Task 7 (RB7-B7, V577): this draw seats round 1 when the stage holds no round yet (the first Generate; Rebuild refuses an
-    // americano): its field is written as round 1's. A Generate over rounds already stored draws nothing new and keeps their field.
-    const [{ drawn }] = await tx<{ drawn: boolean }[]>`select exists (select 1 from fixtures where stage_id = ${stageId}) as drawn`;
-    if (!drawn) await writeRoundOneField(tx, stageId, players);
+    // App PR B Task 7 (RB7-B7, V577): this draw seats round 1 - the stage holds no round yet (a drawn americano returned above; Rebuild
+    // refuses an americano): its field is written as round 1's.
+    await writeRoundOneField(tx, stageId, players);
   } else {
     // W7a Task 9 (RB7-O4, E7, E15, M5; FX-G11): the next round is drawn once every court of the HIGHEST round is terminal - the one set
     // (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`: decided, finalized, forfeited, abandoned, cancelled), the same the open count

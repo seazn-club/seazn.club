@@ -200,6 +200,13 @@ async function v1Inner<T>(
     }
     return NextResponse.json({ ok: true, data: result, requestId }, { headers: rate });
   } catch (err: unknown) {
+    // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count or rounds under one is refused by NAME at create - the 422 the
+    // draw answers for the same input (lib/americano-engine-refusal.ts), so the organiser reads one sentence in their language.
+    // Task 8 fix (I6): decided HERE, before the ZodError branch, so that branch keeps the house invariant "every answer is 400".
+    const americano = americanoSetupRefusalOf(err);
+    if (americano !== null) {
+      return errorResponse(requestId, 422, americano.code, americano.message, { field: americano.field, issues: americano.issues });
+    }
     if (err instanceof ZodError) {
       // W2c Task 13 (Task 12 re-review M-6): a top-level stage decider is refused by name, saying where it goes — zod's
       // own "Invalid input" left the useful sentence in `issues[].message` (behind a union, for POST /stages).
@@ -220,12 +227,6 @@ async function v1Inner<T>(
       if (country !== null) {
         const row = KNOCKOUT_REFUSALS.COUNTRY_SEPARATION_NOT_OFFERED;
         return errorResponse(requestId, row.status, "COUNTRY_SEPARATION_NOT_OFFERED", row.en, { field: country.field, issues: err.issues });
-      }
-      // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count or rounds under one is refused by NAME at create - the 422 the
-      // draw answers for the same input (lib/americano-engine-refusal.ts), so the organiser reads one sentence in their language.
-      const americano = americanoSetupOf(err.issues);
-      if (americano !== null) {
-        return errorResponse(requestId, 422, americano.code, americano.message, { field: americano.field, issues: err.issues });
       }
       return errorResponse(requestId, 400, "VALIDATION", "Invalid input", {
         issues: err.issues,
@@ -470,6 +471,14 @@ export function americanoSetupOf(issues: readonly IssueLike[]): { code: string; 
     if (path !== null) return { code, message, field: pathText(path) };
   }
   return null;
+}
+
+/** I6: the americano setup refusal carried by a thrown value - a ZodError whose issues name one (`americanoSetupOf`) - with
+ *  those issues; null for anything else. Read ahead of the ZodError branch, which answers only 400. */
+function americanoSetupRefusalOf(err: unknown): { code: string; message: string; field: string; issues: ZodError["issues"] } | null {
+  if (!(err instanceof ZodError)) return null;
+  const found = americanoSetupOf(err.issues);
+  return found === null ? null : { ...found, issues: err.issues };
 }
 
 /** The full body path of the first issue (union arms walked) whose message is exactly `message`; null when none is. A

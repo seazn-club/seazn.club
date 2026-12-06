@@ -23,12 +23,20 @@ import { builtinModules } from "@seazn/engine/sports";
  * T7 (X-AM-1; RB7-A4, A9): Generate a generic americano of 8 on 2 courts for 7 rounds: `GET /stages/{id}/americano` shows 14 matches
  * (min(courts, players / 4) x rounds), 28 distinct partnerships (C(8, 2)) and nobody sitting out.
  *
+ * T8 (X-AM-7; RB7-O5, O6): on a started generic americano of 8 on 2 courts for 5 rounds, round 1 played, a 9th player added through
+ * `POST /divisions/{id}/entrants` is seated by a redraw of rounds 2-5 (`late_entry`: americano, joined before round 2, rounds 2-5 redrawn):
+ * round 1 is the same two courts, and rounds 2-5 hold 9 distinct persons, 8 seated a round.
+ *
+ * T9 (X-AM-11; RB7-T1, T2, T5): a generic americano of eight set to timed rounds through `PATCH /stages/{id}` (`matchLength: "timed"`,
+ * `roundMinutes: 12`) answers 200; on its in-play court 2 (5-3 on the tally) a Time (`core.time_called`) answers 201 `decided`, the
+ * leading pair the winner; a Time on a game-out americano's in-play court is 422 TIME_CALLED_NOT_OFFERED `game_out`.
+ *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoB runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoBSuite(): Promise<void> {
-  // T2: 4. T4: 1. T6: 1. T7: 1.
-  const EXPECTED_CHECKS = 7;
+  // T2: 4. T4: 1. T6: 1. T7: 1. T8: 2 (fix round 1, I1: the Undo barrier). T9: 3.
+  const EXPECTED_CHECKS = 12;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -231,6 +239,142 @@ export async function w7AmericanoBSuite(): Promise<void> {
       `W7a-B T7 X-AM-1 RB7-A4: Generate an americano of ${PLAYERS} on ${COURTS} courts for ${ROUNDS} rounds draws ${want} matches, 28 distinct partnerships, no sit-out` +
         (ok ? "" : ` — entrants ${entrants?.status}, generate ${generated?.status}, rounds ${rounds.length}, matches ${matches.length}, pairs ${pairs.length}/${new Set(pairs).size}, sits ${JSON.stringify(sits)}`),
       ok,
+    );
+  }
+
+  // T8 / X-AM-7 RB7-O6: a 9th player added after round 1 is seated by a redraw of rounds 2-5; round 1 stands.
+  {
+    const compId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7 Americano B T8 ${tag}`, visibility: "private" }),
+    )?.id;
+    const divId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${compId}/divisions`, "POST", {
+        name: "W7 B late", sport_key: "generic", variant_key: "score",
+        config: { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false },
+      }),
+    )?.id;
+    const person = async (i: number) => v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7b T8 ${i} ${tag}`, consent: {} }))?.id;
+    const players: unknown[] = [];
+    for (let i = 1; i <= 8; i++) players.push({ kind: "individual", display_name: `Player ${i}`, seed: i, members: [{ person_id: await person(i), is_captain: false, roles: [] }] });
+    const entrants = divId ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players) : undefined;
+    const stageId = divId
+      ? v1data<{ id: string } | undefined>(
+          await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "americano", name: "Americano", config: { mode: "americano", courtCount: 2, rounds: 5 } }),
+        )?.id
+      : undefined;
+    const generated = stageId ? await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST") : undefined;
+    const started = divId ? await v1(owner, `/api/v1/divisions/${divId}/start`, "POST") : undefined;
+    type Side = { players: { person_id: string }[] };
+    type View = { rounds?: { round_no: number; matches?: { fixture_id: string; team1: Side; team2: Side }[] }[] };
+    const view = async () => (stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${stageId}/americano`)) : undefined);
+    const round1 = ((await view())?.rounds ?? []).find((r) => r.round_no === 1)?.matches ?? [];
+    let played = 0;
+    for (const m of round1) {
+      const s = await v1(owner, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+      const r = await v1(owner, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 1, type: "generic.result", payload: { p1Score: 21, p2Score: 15 } });
+      if (s.status === 201 && r.status === 201) played++;
+    }
+    const round1Played = JSON.stringify(((await view())?.rounds ?? []).find((r) => r.round_no === 1)?.matches ?? []);
+    const ninthPerson = await person(9);
+    const added = divId
+      ? await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", { kind: "individual", display_name: "Player 9", members: [{ person_id: ninthPerson, is_captain: false, roles: [] }] })
+      : undefined;
+    const late = added ? v1data<{ late_entry?: { format?: string; joined_before_round?: number; redrawn?: { from_round: number; to_round: number } | null } } | undefined>(added)?.late_entry : undefined;
+    const rounds = (await view())?.rounds ?? [];
+    const seatedIn = (n: number) => (rounds.find((r) => r.round_no === n)?.matches ?? []).flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id));
+    const later = [2, 3, 4, 5].map(seatedIn);
+    const distinct = new Set(later.flat());
+    const sameRound1 = round1.length === 2 && JSON.stringify(rounds.find((r) => r.round_no === 1)?.matches ?? []) === round1Played;
+    const ok =
+      entrants?.status === 201 && (generated?.status ?? 500) < 300 && (started?.status ?? 500) < 300 && played === 2 && added?.status === 201 &&
+      late?.format === "americano" && late.joined_before_round === 2 && late.redrawn?.from_round === 2 && late.redrawn.to_round === 5 &&
+      sameRound1 && later.every((s) => s.length === 8 && new Set(s).size === 8) && distinct.size === 9 && distinct.has(ninthPerson ?? "");
+    w7Check(
+      "W7a-B T8 X-AM-7 RB7-O6: a 9th player added after round 1 is seated by a redraw of rounds 2-5 (9 distinct persons, 8 a round); round 1 stands" +
+        (ok ? "" : ` — entrants ${entrants?.status}, generate ${generated?.status}, start ${started?.status}, played ${played}, add ${added?.status}, late ${JSON.stringify(late)}, round 1 kept ${sameRound1}, later ${JSON.stringify(later.map((s) => s.length))}, distinct ${distinct.size}`),
+      ok,
+    );
+    // Fix round 1 (I1): the redraw is an undo barrier - Undo is refused 409 AMERICANO_REDRAW_NOT_UNDOABLE and moves nothing.
+    const undone = divId ? await v1(owner, `/api/v1/divisions/${divId}/undo`, "POST", {}) : undefined;
+    const roundsAfter = JSON.stringify((await view())?.rounds ?? []);
+    const refusedOk = undone?.status === 409 && undone.json.error?.code === "AMERICANO_REDRAW_NOT_UNDOABLE" && roundsAfter === JSON.stringify(rounds);
+    w7Check(
+      "W7a-B T8 fix round 1 I1: Undo after the late add's redraw is refused 409 AMERICANO_REDRAW_NOT_UNDOABLE and moves nothing" +
+        (refusedOk ? "" : ` — undo ${undone?.status} ${undone?.json.error?.code}, rounds unchanged ${roundsAfter === JSON.stringify(rounds)}`),
+      refusedOk,
+    );
+  }
+
+  // T9 / X-AM-11 RB7-T1, T2, T5: timed rounds open at the PATCH door; Time ends an in-play timed court; a game-out court refuses it.
+  {
+    const GENERIC = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+    /** A generic americano of eight on 2 courts for 2 rounds (drawn, not started); its stage and division ids. */
+    const session = async (label: string) => {
+      const compId = v1data<{ id: string } | undefined>(
+        await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7 Americano B T9 ${label} ${tag}`, visibility: "private" }),
+      )?.id;
+      const divId = v1data<{ id: string } | undefined>(
+        await v1(owner, `/api/v1/competitions/${compId}/divisions`, "POST", { name: `W7 B ${label}`, sport_key: "generic", variant_key: "score", config: GENERIC }),
+      )?.id;
+      const players: unknown[] = [];
+      for (let i = 1; i <= 8; i++) {
+        const personId = v1data<{ id: string } | undefined>(await v1(owner, "/api/v1/persons", "POST", { full_name: `W7b T9 ${label} ${i} ${tag}`, consent: {} }))?.id;
+        players.push({ kind: "individual", display_name: `Player ${i}`, seed: i, members: [{ person_id: personId, is_captain: false, roles: [] }] });
+      }
+      if (divId) await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST", players);
+      const stageId = divId
+        ? v1data<{ id: string } | undefined>(
+            await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "americano", name: "Americano", config: { mode: "americano", courtCount: 2, rounds: 2 } }),
+          )?.id
+        : undefined;
+      return { divId, stageId };
+    };
+    type Side = { entrant_id: string };
+    type View = { rounds?: { round_no: number; matches?: { fixture_id: string; court: number; team1: Side; team2: Side }[] }[] };
+    /** Draw and start the session, start its round-1 court `court`, and post `events` after the start; the court and the last seq. */
+    const inPlay = async (divId: string | undefined, stageId: string | undefined, court: number, tally: [number, number]) => {
+      if (stageId) await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
+      if (divId) await v1(owner, `/api/v1/divisions/${divId}/start`, "POST");
+      const m = (stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${stageId}/americano`)) : undefined)?.rounds
+        ?.find((r) => r.round_no === 1)?.matches?.find((x) => x.court === court);
+      let seq = 0;
+      const events = [
+        { type: "core.start", payload: {} },
+        ...(m ? [{ type: "generic.score", payload: { by: m.team1.entrant_id, points: tally[0] } }, { type: "generic.score", payload: { by: m.team2.entrant_id, points: tally[1] } }] : []),
+      ];
+      for (const ev of events) {
+        const res = m ? await v1(owner, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: seq, ...ev }) : undefined;
+        if (res?.status !== 201) break;
+        seq = v1data<{ seq: number }>(res).seq;
+      }
+      return { m, seq };
+    };
+
+    const timed = await session("timed");
+    const patched = timed.stageId ? await v1(owner, `/api/v1/stages/${timed.stageId}`, "PATCH", { matchLength: "timed", roundMinutes: 12 }) : undefined;
+    const settings = patched ? v1data<{ settings?: { matchLength?: string; roundMinutes?: number } } | undefined>(patched)?.settings : undefined;
+    w7Check(
+      "W7a-B T9 RB7-T1: PATCH /stages/{id} { matchLength: timed, roundMinutes: 12 } on a generic americano answers 200 and stores timed rounds of 12 minutes" +
+        (patched?.status === 200 ? "" : ` — ${patched?.status} ${patched?.json.error?.code}`),
+      patched?.status === 200 && settings?.matchLength === "timed" && settings.roundMinutes === 12,
+    );
+    const court = await inPlay(timed.divId, timed.stageId, 2, [5, 3]);
+    const time = court.m ? await v1(owner, `/api/v1/fixtures/${court.m.fixture_id}/events`, "POST", { expected_seq: court.seq, type: "core.time_called", payload: {} }) : undefined;
+    const answered = time?.status === 201 ? v1data<{ status: string; outcome: { winner?: string } | null }>(time) : undefined;
+    w7Check(
+      "W7a-B T9 X-AM-11 RB7-T2: Time on an in-play timed generic americano court (5-3) answers 201 decided, the leading pair the winner" +
+        (answered ? "" : ` — seq ${court.seq}, ${time?.status} ${time?.json.error?.code}`),
+      court.seq === 3 && answered?.status === "decided" && answered.outcome?.winner === court.m?.team1.entrant_id,
+    );
+
+    const gameOut = await session("game-out");
+    const other = await inPlay(gameOut.divId, gameOut.stageId, 1, [2, 1]);
+    const refusedTime = other.m ? await v1(owner, `/api/v1/fixtures/${other.m.fixture_id}/events`, "POST", { expected_seq: other.seq, type: "core.time_called", payload: {} }) : undefined;
+    const refusal: { code?: string; reason?: string } | undefined = refusedTime?.json.error;
+    w7Check(
+      "W7a-B T9 RB7-T5: Time on an in-play game-out americano court is 422 TIME_CALLED_NOT_OFFERED game_out" +
+        (refusedTime?.status === 422 ? "" : ` — seq ${other.seq}, ${refusedTime?.status} ${refusal?.code}`),
+      other.seq === 3 && refusedTime?.status === 422 && refusal?.code === "TIME_CALLED_NOT_OFFERED" && refusal.reason === "game_out",
     );
   }
 

@@ -279,16 +279,19 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
     OBS["6"] = out;
     ran++;
     expect(beforeA, "premise: five rounds of two courts").toBe(10);
-    expect(afterA.length, "OBSERVED americano: nothing is redrawn").toBe(beforeA);
-    expect(seatedA.length, "OBSERVED americano: the 9th is never seated").toBe(0);
+    // App PR B Task 8 (X-AM-7, RB7-O6) answered this observation: the add itself redraws rounds 2-5 (in place: still two courts each), the
+    // 9th is seated there and never in round 1, and the Generate after it draws nothing (a drawn americano's rounds move only by a redraw).
+    expect(afterA.length, "americano: rounds 2-5 are redrawn in place").toBe(beforeA);
+    expect(seatedA.length > 0 && seatedA.every((f) => f.round_no >= 2), "americano: the 9th is seated, from round 2 only").toBe(true);
+    expect(genA.ok, "americano: the Generate after it draws nothing and is not refused").toBe(true);
     expect(genM.ok, "premise: the mexicano's round 2 is drawn").toBe(true);
-    // OBSERVED mexicano: nine players, two courts, so round 2 seats eight and one sits - and it is the late joiner who sits. This
-    // does not say the 9th is excluded by lateness (a sit-out is the draw's own, FX-G9); the redraw task owns that question.
+    // Mexicano: nine players, two courts, so round 2 seats eight and one sits - the draw's own sitter (FX-G9), the 9th in the field from
+    // round 2 at the present minimum (B9, Task 8's presence row). Who sits is the draw's; at most one round holds the 9th.
     expect(afterM.filter((f) => f.round_no === 2).length, "premise: round 2 holds both courts").toBe(2);
-    expect(seatedM.length, "OBSERVED mexicano: the 9th is not seated in round 2").toBe(0);
+    expect(seatedM.length, "mexicano: the 9th plays round 2 or sits it").toBeLessThanOrEqual(1);
   });
 
-  it.skipIf(!HAS_DB)("OBSERVED 7: a withdrawal after round 1 (americano and mexicano): what the cascade expunges", async () => {
+  it.skipIf(!HAS_DB)("OBSERVED 7: a withdrawal after round 1 (americano and mexicano): what the cascade writes", async () => {
     const out: Record<string, unknown> = {};
     for (const mode of ["americano", "mexicano"] as const) {
       const r = await truthRig({ mode, players: 8, rounds: 4 });
@@ -312,21 +315,19 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
       };
       expect(before.length, `premise: ${mode} has matches drawn`).toBeGreaterThan(0);
       expect(mine.length, `premise: the leaver sits in at least one match`).toBeGreaterThan(0);
-      // OBSERVED today (one leaver, eight players, two courts: everyone sits every round): the cascade EXPUNGES the leaver's unplayed
-      // courts and nothing else; round 1 stays decided; no other court changes. Expected counts are this test's own arithmetic:
-      // americano 4 rounds -> 3 unplayed leaver courts; mexicano 2 rounds drawn -> 1.
-      const unplayed = mode === "americano" ? 3 : 1;
-      expect({ policy: cascade.policy, walkovers: cascade.walkovers, voided: cascade.voided }, `OBSERVED ${mode}: expunge, no walkover`).toEqual({ policy: "expunge", walkovers: 0, voided: unplayed });
-      expect(mine.map((f) => [f.round_no, f.status]), `OBSERVED ${mode}: round 1 decided, the rest abandoned`).toEqual(
-        Array.from({ length: unplayed + 1 }, (_, i) => [i + 1, i === 0 ? "decided" : "abandoned"]),
-      );
-      expect(events.map((e) => [e.type, (e.payload as { expunge?: boolean }).expunge]), `OBSERVED ${mode}: one expunging abandon per voided court`).toEqual(
-        Array.from({ length: unplayed }, () => ["core.abandon", true]),
-      );
-      expect(others.reduce<Record<string, number>>((acc, f) => ((acc[f.status] = (acc[f.status] ?? 0) + 1), acc), {}), `OBSERVED ${mode}: no other court changes`).toEqual(
-        mode === "americano" ? { decided: 1, scheduled: 3 } : { decided: 1, scheduled: 1 },
-      );
-      expect(after.length, "nothing is redrawn or added").toBe(before.length);
+      // App PR B Task 8 (RB7-O8) replaced what this observed for an americano (an expunge of the leaver's unplayed courts): it redraws
+      // rounds 2-4 without her (seven present: one court a round), nothing settled or expunged. A mexicano's round 2 is drawn with nothing
+      // of it started, so she leaves after round 1, and since fix round 1 (I2; designer's call 314) that open round is drawn again without
+      // her - seven present, one court - nothing expunged, so the three she would have played with play or sit it.
+      const expected =
+        mode === "americano"
+          ? { cascade: { policy: "none", walkovers: 0, voided: 0 }, mine: [[1, "decided"]], events: [], others: { decided: 1, scheduled: 3 }, after: 2 + 3 }
+          : { cascade: { policy: "none", walkovers: 0, voided: 0 }, mine: [[1, "decided"]], events: [], others: { decided: 1, scheduled: 1 }, after: 2 + 1 };
+      expect({ policy: cascade.policy, walkovers: cascade.walkovers, voided: cascade.voided }, `${mode}: the cascade's report`).toEqual(expected.cascade);
+      expect(mine.map((f) => [f.round_no, f.status]), `${mode}: the leaver's courts`).toEqual(expected.mine);
+      expect(events.map((e) => [e.type, (e.payload as { expunge?: boolean }).expunge]), `${mode}: the abandons written`).toEqual(expected.events);
+      expect(others.reduce<Record<string, number>>((acc, f) => ((acc[f.status] = (acc[f.status] ?? 0) + 1), acc), {}), `${mode}: the other courts`).toEqual(expected.others);
+      expect(after.length, `${mode}: the courts after`).toBe(expected.after);
     }
     OBS["7"] = out;
     ran++;

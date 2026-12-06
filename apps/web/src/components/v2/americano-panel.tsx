@@ -263,7 +263,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 /**
  * The session settings (RB7-B4; owner pick 2 "A"): a card above the round grid - the bye credit and the round format. A new stage reads its
  * defaults (own average, play the game out). Editable until round 1 starts; then read-only with the reason (class 19: pin what it opens at).
- * Timed rounds are not offered until app PR B (the server refuses them: AMERICANO_TIMED_NOT_YET), so that option shows disabled.
+ * Timed rounds: the server plays them since app PR B Task 9 (a timed stage needs its minutes, AMERICANO_ROUND_MINUTES_REQUIRED); this card
+ * still shows the option disabled until app PR B Task 10 brings its minutes control (R24 pick 3).
  */
 export function SettingsCard({
   stageId,

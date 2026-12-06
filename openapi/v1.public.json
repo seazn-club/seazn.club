@@ -10713,7 +10713,7 @@
         ]
       },
       "post": {
-        "summary": "Register entrant(s) — object or bulk array. After Start a division whose Swiss is running takes a late player (W3, ruling 250): the reply's late_entry says whether the unstarted round was re-paired (a), the newcomer plays the round's bye holder (b), or joins the next round (c); with the last round started it is 409 SWISS_NO_ROUND_LEFT (details.canAddRound, and details.stageId — the Swiss to `POST /stages/{id}/swiss/add-round` on), and a finished Swiss is 422 SWISS_OVER. A division whose entry stage is a drawn knockout takes a late player into round 1 (W4, ruling 263): late_entry.format 'knockout', case 'bye' (the newcomer plays the lowest-seeded holder's bye) or 'withdrawn_slot' (a withdrawn entrant's seat, the withdrawal's walkover reversed); with neither open and nothing in the stage started, the player is KEPT and waits (201, late_entry case 'rebuild_offered', reason KO_LATE_ENTRY_NO_SLOT; no line moves and no undo barrier is written; the desk's 'Waiting to join the bracket' strip lists them and Rebuild fixtures draws the field again with them in it, RB4-L6); once any match has started it is 409 KO_LATE_ENTRY_NO_SLOT (details.can_rebuild: false) and nothing is written. A late player is never seated beyond round 1, and the add is an undo barrier (409 KO_LATE_ENTRY_NOT_UNDOABLE: withdraw instead). A started division none of whose stages takes a late player (a root Swiss, a root knockout or double elimination, a root league or group, a ladder and an americano do; a bracket whose field was carried over from earlier stages, or any other started format, does not) is 422 ENTRANT_LIST_LOCKED, nothing written. A division whose entry stage is a running league or group takes a late player as catch-up lines (W5); an add that would take the division's active field past the format's max entrants is 422 FORMAT_TOO_MANY_ENTRANTS (details.max, details.entrants: the field the add would make) and nothing of the batch is written (B4 re-review N-3: late entry is exempt from the plan's entrant limit, never from the format's max). A pair or team entrant in a chess division is 422 CHESS_INDIVIDUAL_ONLY (chess takes individual players only). A multipart CSV/XLSX upload is the division-pinned import preview; its plan lists a blocking CHESS_INDIVIDUAL_ONLY issue for each row that would enter a team into a chess division. A person already on another entrant of the division (in the field) is 409 PERSON_ON_OTHER_TEAM, its error.conflicts naming each person and the entrant that holds them, and nothing of the batch is written: one person, one entrant per division (an americano division's rotation pairs excepted). A division with a running ladder stage adds the new entrant to the BOTTOM of the ladder in the same transaction (`stage.config.ladder_order`; the engine declares no ladder entry rule, so a newcomer is the youngest seed), so they can issue and receive challenges at once; an import commit, a confirmed registration and a reinstatement (PATCH status) do the same for an entrant the order does not already hold. An online chess division holds at most 256 entrants on every plan (a capacity limit, not a plan one): the 257th is 422 ONLINE_DIVISION_FULL (details.limit); over-the-board chess and every other sport keep the plan's per-division limit. The size the organiser chose (Online Chess credits) is a third line, below that cap: past it is 422 ONLINE_SIZE_FULL (details.size, details.nextSize), judged by the same count.",
+        "summary": "Register entrant(s) — object or bulk array. After Start a division whose Swiss is running takes a late player (W3, ruling 250): the reply's late_entry says whether the unstarted round was re-paired (a), the newcomer plays the round's bye holder (b), or joins the next round (c); with the last round started it is 409 SWISS_NO_ROUND_LEFT (details.canAddRound, and details.stageId — the Swiss to `POST /stages/{id}/swiss/add-round` on), and a finished Swiss is 422 SWISS_OVER. A division whose entry stage is a drawn knockout takes a late player into round 1 (W4, ruling 263): late_entry.format 'knockout', case 'bye' (the newcomer plays the lowest-seeded holder's bye) or 'withdrawn_slot' (a withdrawn entrant's seat, the withdrawal's walkover reversed); with neither open and nothing in the stage started, the player is KEPT and waits (201, late_entry case 'rebuild_offered', reason KO_LATE_ENTRY_NO_SLOT; no line moves and no undo barrier is written; the desk's 'Waiting to join the bracket' strip lists them and Rebuild fixtures draws the field again with them in it, RB4-L6); once any match has started it is 409 KO_LATE_ENTRY_NO_SLOT (details.can_rebuild: false) and nothing is written. A late player is never seated beyond round 1, and the add is an undo barrier (409 KO_LATE_ENTRY_NOT_UNDOABLE: withdraw instead). A started division none of whose stages takes a late player (a root Swiss, a root knockout or double elimination, a root league or group, a ladder and an americano do; a bracket whose field was carried over from earlier stages, or any other started format, does not) is 422 ENTRANT_LIST_LOCKED, nothing written. A division whose americano or mexicano session is drawn takes a late player into its field (W7a, RB7-O5–O7): late_entry.format 'americano' with `mode`, `joined_before_round` (the rounds before it are missed: neither a bye nor a credit), `sit_out_baseline` (the present field's fewest sit-outs) and `redrawn` — an americano redraws its rounds with no started match to seat them (`from_round`–`to_round`; earlier rounds stay as they are), a mexicano draws them in at its next round (`redrawn` null); a 33rd player in the session is 422 AMERICANO_FIELD_CAP (details.players, details.max) and nothing is written. A division whose entry stage is a running league or group takes a late player as catch-up lines (W5); an add that would take the division's active field past the format's max entrants is 422 FORMAT_TOO_MANY_ENTRANTS (details.max, details.entrants: the field the add would make) and nothing of the batch is written (B4 re-review N-3: late entry is exempt from the plan's entrant limit, never from the format's max). A pair or team entrant in a chess division is 422 CHESS_INDIVIDUAL_ONLY (chess takes individual players only). A multipart CSV/XLSX upload is the division-pinned import preview; its plan lists a blocking CHESS_INDIVIDUAL_ONLY issue for each row that would enter a team into a chess division. A person already on another entrant of the division (in the field) is 409 PERSON_ON_OTHER_TEAM, its error.conflicts naming each person and the entrant that holds them, and nothing of the batch is written: one person, one entrant per division (an americano division's rotation pairs excepted). A division with a running ladder stage adds the new entrant to the BOTTOM of the ladder in the same transaction (`stage.config.ladder_order`; the engine declares no ladder entry rule, so a newcomer is the youngest seed), so they can issue and receive challenges at once; an import commit, a confirmed registration and a reinstatement (PATCH status) do the same for an entrant the order does not already hold. An online chess division holds at most 256 entrants on every plan (a capacity limit, not a plan one): the 257th is 422 ONLINE_DIVISION_FULL (details.limit); over-the-board chess and every other sport keep the plan's per-division limit. The size the organiser chose (Online Chess credits) is a third line, below that cap: past it is 422 ONLINE_SIZE_FULL (details.size, details.nextSize), judged by the same count.",
         "tags": [
           "entrants"
         ],
@@ -11599,6 +11599,79 @@
                                     "source"
                                   ],
                                   "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "format": {
+                                      "type": "string",
+                                      "const": "americano"
+                                    },
+                                    "entrant_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "stage_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "mode": {
+                                      "type": "string",
+                                      "enum": [
+                                        "americano",
+                                        "mexicano"
+                                      ]
+                                    },
+                                    "joined_before_round": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "sit_out_baseline": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "redrawn": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "from_round": {
+                                              "type": "integer",
+                                              "minimum": 1,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "to_round": {
+                                              "type": "integer",
+                                              "minimum": 1,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "from_round",
+                                            "to_round"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "format",
+                                    "entrant_id",
+                                    "stage_id",
+                                    "mode",
+                                    "joined_before_round",
+                                    "sit_out_baseline",
+                                    "redrawn"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               ]
                             }
@@ -11948,6 +12021,79 @@
                                       "stage_id",
                                       "case",
                                       "source"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "format": {
+                                        "type": "string",
+                                        "const": "americano"
+                                      },
+                                      "entrant_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "stage_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "americano",
+                                          "mexicano"
+                                        ]
+                                      },
+                                      "joined_before_round": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "sit_out_baseline": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "redrawn": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "from_round": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "to_round": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "from_round",
+                                              "to_round"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "format",
+                                      "entrant_id",
+                                      "stage_id",
+                                      "mode",
+                                      "joined_before_round",
+                                      "sit_out_baseline",
+                                      "redrawn"
                                     ],
                                     "additionalProperties": false
                                   }
@@ -13116,6 +13262,79 @@
                                 "source"
                               ],
                               "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "format": {
+                                  "type": "string",
+                                  "const": "americano"
+                                },
+                                "entrant_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "stage_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "americano",
+                                    "mexicano"
+                                  ]
+                                },
+                                "joined_before_round": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                },
+                                "sit_out_baseline": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "redrawn": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "from_round": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "to_round": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": [
+                                        "from_round",
+                                        "to_round"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "format",
+                                "entrant_id",
+                                "stage_id",
+                                "mode",
+                                "joined_before_round",
+                                "sit_out_baseline",
+                                "redrawn"
+                              ],
+                              "additionalProperties": false
                             }
                           ]
                         },
@@ -13699,7 +13918,7 @@
     },
     "/api/v1/entrants/{id}/withdraw": {
       "post": {
-        "summary": "Withdraw with fixture surgery (spec 05 §5): tables expunge (<50% played) or walk over remaining; brackets walk over; a ladder awards the player's open challenges (issued or received) to the other player as walkovers; an americano or mexicano voids the player's matches not yet finished (scheduled or in play) and keeps the points they earned (`policy` 'expunge', `voided` counts them; a reinstatement does not restore them). A qualifier holding a round-1 seat of a knockout fed by a knockout source's rank cut, whose line has not started (a score, live play, a result or a Match Day call), is replaced by a LUCKY LOSER instead (W4, RB4-V2): the source's best loser below the cut — latest knock-out round first, then seed, then a lot drawn with the destination's own seed; a walkover, withdrawal or disqualification loser is never eligible — and the reply's `lucky_loser` names them and the line; with nobody eligible, or the line started, the opponent walks over and `lucky_loser` is null",
+        "summary": "Withdraw with fixture surgery (spec 05 §5): tables expunge (<50% played) or walk over remaining; brackets walk over; a ladder awards the player's open challenges (issued or received) to the other player as walkovers; an americano or mexicano records the leave by round and keeps the points they earned (W7a, RB7-O8): an americano's rounds with no started match are redrawn without them (below four players present they are cancelled, so the stage can be completed), and in the rounds they stayed for their court not yet started is a no-show (`walkovers`, `policy` 'walkover'), their court in play is abandoned (`voided`), and a settled court stands; a mexicano's drawn round with no started match is drawn again without them, and its next round too; a reinstatement re-joins them from the next round with no started match, keeping the byes they sat before leaving. An americano or mexicano redraw is an undo barrier: Undo past it is 409 AMERICANO_REDRAW_NOT_UNDOABLE. A qualifier holding a round-1 seat of a knockout fed by a knockout source's rank cut, whose line has not started (a score, live play, a result or a Match Day call), is replaced by a LUCKY LOSER instead (W4, RB4-V2): the source's best loser below the cut — latest knock-out round first, then seed, then a lot drawn with the destination's own seed; a walkover, withdrawal or disqualification loser is never eligible — and the reply's `lucky_loser` names them and the line; with nobody eligible, or the line started, the opponent walks over and `lucky_loser` is null",
         "tags": [
           "entrants"
         ],
@@ -18624,7 +18843,7 @@
                             ]
                           },
                           "matchLength": {
-                            "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts.",
+                            "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (each match ends at its target or when the scorer calls Time, whichever comes first; needs `roundMinutes`, else 422 AMERICANO_ROUND_MINUTES_REQUIRED). Locked once a fixture of the stage starts (its first event).",
                             "type": "string",
                             "enum": [
                               "game_out",
@@ -18632,7 +18851,7 @@
                             ]
                           },
                           "roundMinutes": {
-                            "description": "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`.",
+                            "description": "Americano / mexicano: a timed round's length in minutes (5-120), shown to the scorer (no clock ends a match). Required with `matchLength: \"timed\"`; read only then.",
                             "type": "integer",
                             "minimum": 5,
                             "maximum": 120
@@ -19137,7 +19356,7 @@
                               ]
                             },
                             "matchLength": {
-                              "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts.",
+                              "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (each match ends at its target or when the scorer calls Time, whichever comes first; needs `roundMinutes`, else 422 AMERICANO_ROUND_MINUTES_REQUIRED). Locked once a fixture of the stage starts (its first event).",
                               "type": "string",
                               "enum": [
                                 "game_out",
@@ -19145,7 +19364,7 @@
                               ]
                             },
                             "roundMinutes": {
-                              "description": "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`.",
+                              "description": "Americano / mexicano: a timed round's length in minutes (5-120), shown to the scorer (no clock ends a match). Required with `matchLength: \"timed\"`; read only then.",
                               "type": "integer",
                               "minimum": 5,
                               "maximum": 120
@@ -20186,7 +20405,7 @@
                             ]
                           },
                           "matchLength": {
-                            "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts.",
+                            "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (each match ends at its target or when the scorer calls Time, whichever comes first; needs `roundMinutes`, else 422 AMERICANO_ROUND_MINUTES_REQUIRED). Locked once a fixture of the stage starts (its first event).",
                             "type": "string",
                             "enum": [
                               "game_out",
@@ -20194,7 +20413,7 @@
                             ]
                           },
                           "roundMinutes": {
-                            "description": "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`.",
+                            "description": "Americano / mexicano: a timed round's length in minutes (5-120), shown to the scorer (no clock ends a match). Required with `matchLength: \"timed\"`; read only then.",
                             "type": "integer",
                             "minimum": 5,
                             "maximum": 120
@@ -20699,7 +20918,7 @@
                               ]
                             },
                             "matchLength": {
-                              "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts.",
+                              "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (each match ends at its target or when the scorer calls Time, whichever comes first; needs `roundMinutes`, else 422 AMERICANO_ROUND_MINUTES_REQUIRED). Locked once a fixture of the stage starts (its first event).",
                               "type": "string",
                               "enum": [
                                 "game_out",
@@ -20707,7 +20926,7 @@
                               ]
                             },
                             "roundMinutes": {
-                              "description": "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`.",
+                              "description": "Americano / mexicano: a timed round's length in minutes (5-120), shown to the scorer (no clock ends a match). Required with `matchLength: \"timed\"`; read only then.",
                               "type": "integer",
                               "minimum": 5,
                               "maximum": 120
@@ -21600,7 +21819,7 @@
     },
     "/api/v1/stages/{id}/generate": {
       "post": {
-        "summary": "Generate fixtures (idempotent, returns diff). Optional body `{pairing}` — Swiss only, ROUND 1 only (422 SWISS_PAIRING_ROUND_ONE_ONLY / SWISS_PAIRING_NOT_SWISS otherwise); never stored. An americano or mexicano stage stored where it cannot be played is refused before a pair is minted: 422 CHESS_INDIVIDUAL_ONLY (chess), PAIR_FORMAT_NEEDS_INDIVIDUALS (no individual players), PAIR_FORMAT_NEEDS_SCORE (results record only a winner), PAIR_FORMAT_NO_POINTS_UNIT (the sport has no entry in the engine's per-sport points table). A Swiss whose rounds exceed the hard maximum of the field being paired (n − 1 for an even field, n for an odd one) is refused SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish}` — 422 as sent (the first Generate, or any before Start); in a running Swiss whose field shrank, only a round beyond the shrunk field's hard maximum is refused, 409 `canFinish: true`, and a round still within it is paired with `swiss_rounds` (verdict shrunk, `{rounds, field, hardMax, canFinish}` — canFinish false for round 1, where nothing is played); above the safe maximum ⌊n/2⌋ it goes through with `swiss_rounds` (verdict warn). A Swiss round with no legal pairing is refused by name, never seated empty (W3 app-B, X-SW-3): SWISS_NO_LEGAL_PAIRING `{round, reason, field, finishAfter, canFinish}` — `reason` is rematch, colour, no_bye_candidate or search_limit (a field under two players is refused STAGE_NOT_READY first); `finishAfter` is the round `POST /stages/{id}/swiss/finish` ends the Swiss after, and `canFinish` is true only when that call goes through from here — 409 when `canFinish` (Finish after round `finishAfter` is the way out), else 422. The refusal is raised before any shell is reshaped or seated, so nothing is written. The first Generate of a Swiss stage of an Online Chess division, whose package has not frozen yet, is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX when the Swiss rounds the division declares are over the size's included rounds, and mints nothing. A double elimination with fewer than 2 entrants is 422 DE_TOO_FEW_ENTRANTS. An americano or mexicano under 4 active players (0 included: never an empty draw) is 422 STAGE_NOT_READY `{reason: americano_too_few_players, players}`, one stored with no court `{reason: americano_no_courts}`, and one holding a team entrant of several players 422 AMERICANO_TEAM_ENTRANT `{entrant_ids}`. Before Start, an americano or mexicano of more than 32 players (the engine's `AMERICANO_MAX_PLAYERS`; the pair entrants a draw minted are not players) is 422 FORMAT_TOO_MANY_ENTRANTS `{max, entrants}` before the draw is reached; the draw's own refusals are said in the app's words: 422 AMERICANO_FIELD_CAP `{players, max}` (a started session's later draw past 32), AMERICANO_NEEDS_COURT, AMERICANO_ROUNDS_INVALID, and 500 INTERNAL for an input only the app builds (`reason`: `sit_outs_invalid`, `duplicate_player`, `row_invalid`, `draw_seed_invalid`). The Generate that draws round 1 records round 1's field as the session's presence (a second Generate draws nothing new and writes none). A mexicano's later rounds are drawn by `POST /stages/{id}/next-round` (here an open round answers `created: 0`).",
+        "summary": "Generate fixtures (idempotent, returns diff). Optional body `{pairing}` — Swiss only, ROUND 1 only (422 SWISS_PAIRING_ROUND_ONE_ONLY / SWISS_PAIRING_NOT_SWISS otherwise); never stored. An americano or mexicano stage stored where it cannot be played is refused before a pair is minted: 422 CHESS_INDIVIDUAL_ONLY (chess), PAIR_FORMAT_NEEDS_INDIVIDUALS (no individual players), PAIR_FORMAT_NEEDS_SCORE (results record only a winner), PAIR_FORMAT_NO_POINTS_UNIT (the sport has no entry in the engine's per-sport points table). A Swiss whose rounds exceed the hard maximum of the field being paired (n − 1 for an even field, n for an odd one) is refused SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish}` — 422 as sent (the first Generate, or any before Start); in a running Swiss whose field shrank, only a round beyond the shrunk field's hard maximum is refused, 409 `canFinish: true`, and a round still within it is paired with `swiss_rounds` (verdict shrunk, `{rounds, field, hardMax, canFinish}` — canFinish false for round 1, where nothing is played); above the safe maximum ⌊n/2⌋ it goes through with `swiss_rounds` (verdict warn). A Swiss round with no legal pairing is refused by name, never seated empty (W3 app-B, X-SW-3): SWISS_NO_LEGAL_PAIRING `{round, reason, field, finishAfter, canFinish}` — `reason` is rematch, colour, no_bye_candidate or search_limit (a field under two players is refused STAGE_NOT_READY first); `finishAfter` is the round `POST /stages/{id}/swiss/finish` ends the Swiss after, and `canFinish` is true only when that call goes through from here — 409 when `canFinish` (Finish after round `finishAfter` is the way out), else 422. The refusal is raised before any shell is reshaped or seated, so nothing is written. The first Generate of a Swiss stage of an Online Chess division, whose package has not frozen yet, is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX when the Swiss rounds the division declares are over the size's included rounds, and mints nothing. A double elimination with fewer than 2 entrants is 422 DE_TOO_FEW_ENTRANTS. An americano or mexicano under 4 active players (0 included: never an empty draw) is 422 STAGE_NOT_READY `{reason: americano_too_few_players, players}`, one stored with no court `{reason: americano_no_courts}`, and one holding a team entrant of several players 422 AMERICANO_TEAM_ENTRANT `{entrant_ids}`. Before Start, an americano or mexicano of more than 32 players (the engine's `AMERICANO_MAX_PLAYERS`; the pair entrants a draw minted are not players) is 422 FORMAT_TOO_MANY_ENTRANTS `{max, entrants}` before the draw is reached; the draw's own refusals are said in the app's words: 422 AMERICANO_FIELD_CAP `{players, max}` (a started session's later draw past 32), AMERICANO_NEEDS_COURT, AMERICANO_ROUNDS_INVALID, and 500 INTERNAL for an input only the app builds (`reason`: `sit_outs_invalid`, `duplicate_player`, `row_invalid`, `draw_seed_invalid`). The Generate that draws round 1 records round 1's field as the session's presence (a second Generate draws nothing new and writes none); a drawn americano's Generate draws nothing at all (its rounds change only by a late join's or a leave's redraw). A mexicano's later rounds are drawn by `POST /stages/{id}/next-round` (here an open round answers `created: 0`).",
         "tags": [
           "stages"
         ],
@@ -28713,7 +28932,7 @@
         ]
       },
       "patch": {
-        "summary": "W7a app PR A T6 (RB7-B4, RB7-T1; rulings 309, 312): `{ byeCredit?, matchLength?, roundMinutes? }` (any of them) sets an AMERICANO or MEXICANO stage's session settings — the bye credit (`average`: a player who sits a round out is credited their own average points per game; `none`), the round format (`game_out`: each match is played out; `timed` is not available yet, 422 AMERICANO_TIMED_NOT_YET) and a timed round's minutes (5-120). A new americano or mexicano stage is stored `byeCredit: \"average\"`, `matchLength: \"game_out\"`; a stage stored before that reads the same defaults. Only the keys sent change; the same values again write nothing. The answer is the settings as they stand (`settings`, a key never set reading its default, minutes null). Refused, nothing written: 422 STAGE_NOT_AMERICANO (any other kind of stage); 409 AMERICANO_SETTINGS_LOCKED once a fixture of the stage has started (a score, live play, a result, an online game or a Match Day call; a division Start alone is not one, nor a withdrawal that voided a match nobody played); an empty body is 400. W6 app PR B T9 (X-DE-9; rulings 293, 305(a), 306(a)): `{ bracketReset: boolean }` sets a DOUBLE ELIMINATION stage's grand-final reset — `true` \"Reset if needed\" (a second grand final is played when the losers' champion wins the first), `false` \"Single match\" (whoever wins the grand final is champion). A double elimination created with no value is stored `true`; a stage stored before that default has no value and stays a single match (the default is written on create, never applied on read). One transaction under the division lock: before Generate only the config changes (`reset_fixture_id: null`); on a drawn stage a flip ON inserts the unplayed `gf-reset` row (scheduled, unscheduled, unseated) and wires the grand final's two edges to it (`reset_fixture_id`), and a flip OFF deletes it, clears the edges and releases the time or court it held, reported once (`released_slot: {fixture_id}`) — turning it back on does not restore that slot. The same value again writes nothing (`changed: false`). It writes no ledger row and is no Undo step: flipping back is the undo; every Undo, Redo and save-point restore afterwards keeps the stored rows in agreement with the setting. Refused, nothing written: 422 STAGE_NOT_DOUBLE_ELIM (any other kind of stage); 422 RESET_SETTING_LOCKED once the FIRST grand final has a result (played, a walkover, joint winners, a vacant title; the stage complete), whatever value is sent; 422 SCHEDULE_LOCKED when the division's timetable is frozen and the flip would add or remove a line. A `{ thirdPlace }` body on a double elimination is 422 STAGE_NOT_KNOCKOUT; a body mixing keys, an unknown key or a non-boolean value is 400. The other edits of this route follow. W4 B4 T9 (X-TP-1/2/6/7): `{ thirdPlace: \"shared\" | \"playoff\" }` sets a KNOCKOUT stage's third place (Shared: the two semi-final losers share 3rd; Play-off match: they play a third-place match). Editable until the stage STARTS (a result, a decided line, a Match Day call; a division Start alone is not one); a stage already holding lines is drawn again (a root bracket) or has its third-place line added or removed in place (a fed stage whose lines are seated keeps its draw) (`regenerated`), the same field twice writes nothing. Refused: 422 STAGE_NOT_KNOCKOUT (a Swiss body on a knockout is 422 STAGE_NOT_SWISS); 409 THIRD_PLACE_LOCKED once play in the stage has started; 422 KO_THIRD_PLACE_TOO_FEW `{entrants, stageId?}` for a play-off on a field under 4 (use Shared); 422 KO_CUT_NOT_WHOLE_ROUND when a later stage's rank cut from this one would stop being a whole round; 409 KO_REDRAW_WOULD_CLEAR_SETUP when redrawing for a play-off would clear match setup (Shared never refuses over setup: before play starts it removes the third-place line in place, freeing its slot, and keeps every other line). The Swiss edit: W3 T12 (SW-M10, #838; X-SW-17, BG-SW-1) — a Swiss stage's round count (`rounds`) and chess colours (`chess`), editable until the stage's FIRST START (a result or any recorded data, an online game, a decided board other than the bye; a bye alone and a device link are not a start). At least one key; unknown keys 400, and `requestedByes` (a requested half-point or zero-point bye, deferred — RB3-7(c)) is 400 SWISS_REQUESTED_BYES_DEFERRED with the way out: record a walkover on the player's board. Before that start: rounds above the new count lose their shells (`shells.removed`, and `slots_freed` of them held a laid-out slot), rounds added are minted for each round's own field once the stage holds shells (`shells.added`), and a moved count appends `swiss_rounds_changed` (an undo barrier: Undo across it is 422 SWISS_ROUNDS_CHANGE_NOT_UNDOABLE); the same count again writes nothing. `swiss_rounds` judges the count against the field its next Pair seats (verdict ok or warn above the safe maximum ⌊n/2⌋; null when `rounds` is not sent or there is no pairable field). Refused, nothing written: 422 STAGE_NOT_SWISS; 422 SCHEDULE_LOCKED (frozen timetable); 422 SWISS_CHESS_ALWAYS_ON for `chess: false` on a chess (boardgame) division, before or after the first start (a chess Swiss always balances colours: a stage stored off earlier still pairs in colour until its round 1 is paired, keeps what round 1 was paired with after that, and `chess: true` still switches it on); 409 SWISS_ROUNDS_LOCKED `{canFinish, canAddRound}` after the first start when `rounds` is sent (Finish the Swiss, or `POST /stages/{id}/swiss/add-round`), and 422 SWISS_OVER `{canFinish: false, canAddRound: false}` instead once the stage is complete or a later stage is under way; 422 SWISS_CHESS_LOCKED after the first start for a body that sends `chess` alone (the colours never move once play starts); 422 SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish: false}` above the field's hard maximum (n − 1 even, n odd); 409 SWISS_ROUNDS_BELOW_SEATED below a paired round (Unpair it first); 409 FIXTURE_HAS_OWN_FORMAT for a removed shell carrying its own format; in an Online Chess division, a rounds change that takes the division's declared Swiss rounds over the package's size is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX until a round has opened (a re-send of the same count is never asked)",
+        "summary": "W7a app PR A T6 (RB7-B4, RB7-T1; rulings 309, 312): `{ byeCredit?, matchLength?, roundMinutes? }` (any of them) sets an AMERICANO or MEXICANO stage's session settings — the bye credit (`average`: a player who sits a round out is credited their own average points per game; `none`), the round format (`game_out`: each match is played out; `timed`, app PR B Task 9: each match ends at its target or when the scorer calls Time, whichever comes first - the stage's fixtures play under `timed: true` and a scorer may record `core.time_called` once a match is in play) and a timed round's minutes (5-120, shown to the scorer; no clock ends a match). A timed stage needs its minutes: `timed` with none sent or stored is 422 AMERICANO_ROUND_MINUTES_REQUIRED `{min, max}`, at this door and at every create door (stages POST/PUT, from-template). A new americano or mexicano stage is stored `byeCredit: \"average\"`, `matchLength: \"game_out\"`; a stage stored before that reads the same defaults. Only the keys sent change; the same values again write nothing. The answer is the settings as they stand (`settings`, a key never set reading its default, minutes null). Refused, nothing written: 422 STAGE_NOT_AMERICANO (any other kind of stage); 409 AMERICANO_SETTINGS_LOCKED once a fixture of the stage has started (its first event of any kind - a note included -, a score, live play, a result, an online game or a Match Day call; a division Start alone is not one, nor a withdrawal that voided a match nobody played); an empty body is 400. W6 app PR B T9 (X-DE-9; rulings 293, 305(a), 306(a)): `{ bracketReset: boolean }` sets a DOUBLE ELIMINATION stage's grand-final reset — `true` \"Reset if needed\" (a second grand final is played when the losers' champion wins the first), `false` \"Single match\" (whoever wins the grand final is champion). A double elimination created with no value is stored `true`; a stage stored before that default has no value and stays a single match (the default is written on create, never applied on read). One transaction under the division lock: before Generate only the config changes (`reset_fixture_id: null`); on a drawn stage a flip ON inserts the unplayed `gf-reset` row (scheduled, unscheduled, unseated) and wires the grand final's two edges to it (`reset_fixture_id`), and a flip OFF deletes it, clears the edges and releases the time or court it held, reported once (`released_slot: {fixture_id}`) — turning it back on does not restore that slot. The same value again writes nothing (`changed: false`). It writes no ledger row and is no Undo step: flipping back is the undo; every Undo, Redo and save-point restore afterwards keeps the stored rows in agreement with the setting. Refused, nothing written: 422 STAGE_NOT_DOUBLE_ELIM (any other kind of stage); 422 RESET_SETTING_LOCKED once the FIRST grand final has a result (played, a walkover, joint winners, a vacant title; the stage complete), whatever value is sent; 422 SCHEDULE_LOCKED when the division's timetable is frozen and the flip would add or remove a line. A `{ thirdPlace }` body on a double elimination is 422 STAGE_NOT_KNOCKOUT; a body mixing keys, an unknown key or a non-boolean value is 400. The other edits of this route follow. W4 B4 T9 (X-TP-1/2/6/7): `{ thirdPlace: \"shared\" | \"playoff\" }` sets a KNOCKOUT stage's third place (Shared: the two semi-final losers share 3rd; Play-off match: they play a third-place match). Editable until the stage STARTS (a result, a decided line, a Match Day call; a division Start alone is not one); a stage already holding lines is drawn again (a root bracket) or has its third-place line added or removed in place (a fed stage whose lines are seated keeps its draw) (`regenerated`), the same field twice writes nothing. Refused: 422 STAGE_NOT_KNOCKOUT (a Swiss body on a knockout is 422 STAGE_NOT_SWISS); 409 THIRD_PLACE_LOCKED once play in the stage has started; 422 KO_THIRD_PLACE_TOO_FEW `{entrants, stageId?}` for a play-off on a field under 4 (use Shared); 422 KO_CUT_NOT_WHOLE_ROUND when a later stage's rank cut from this one would stop being a whole round; 409 KO_REDRAW_WOULD_CLEAR_SETUP when redrawing for a play-off would clear match setup (Shared never refuses over setup: before play starts it removes the third-place line in place, freeing its slot, and keeps every other line). The Swiss edit: W3 T12 (SW-M10, #838; X-SW-17, BG-SW-1) — a Swiss stage's round count (`rounds`) and chess colours (`chess`), editable until the stage's FIRST START (a result or any recorded data, an online game, a decided board other than the bye; a bye alone and a device link are not a start). At least one key; unknown keys 400, and `requestedByes` (a requested half-point or zero-point bye, deferred — RB3-7(c)) is 400 SWISS_REQUESTED_BYES_DEFERRED with the way out: record a walkover on the player's board. Before that start: rounds above the new count lose their shells (`shells.removed`, and `slots_freed` of them held a laid-out slot), rounds added are minted for each round's own field once the stage holds shells (`shells.added`), and a moved count appends `swiss_rounds_changed` (an undo barrier: Undo across it is 422 SWISS_ROUNDS_CHANGE_NOT_UNDOABLE); the same count again writes nothing. `swiss_rounds` judges the count against the field its next Pair seats (verdict ok or warn above the safe maximum ⌊n/2⌋; null when `rounds` is not sent or there is no pairable field). Refused, nothing written: 422 STAGE_NOT_SWISS; 422 SCHEDULE_LOCKED (frozen timetable); 422 SWISS_CHESS_ALWAYS_ON for `chess: false` on a chess (boardgame) division, before or after the first start (a chess Swiss always balances colours: a stage stored off earlier still pairs in colour until its round 1 is paired, keeps what round 1 was paired with after that, and `chess: true` still switches it on); 409 SWISS_ROUNDS_LOCKED `{canFinish, canAddRound}` after the first start when `rounds` is sent (Finish the Swiss, or `POST /stages/{id}/swiss/add-round`), and 422 SWISS_OVER `{canFinish: false, canAddRound: false}` instead once the stage is complete or a later stage is under way; 422 SWISS_CHESS_LOCKED after the first start for a body that sends `chess` alone (the colours never move once play starts); 422 SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish: false}` above the field's hard maximum (n − 1 even, n odd); 409 SWISS_ROUNDS_BELOW_SEATED below a paired round (Unpair it first); 409 FIXTURE_HAS_OWN_FORMAT for a removed shell carrying its own format; in an Online Chess division, a rounds change that takes the division's declared Swiss rounds over the package's size is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX until a round has opened (a re-send of the same count is never asked)",
         "tags": [
           "stages"
         ],
@@ -48048,7 +48267,7 @@
     },
     "/api/v1/fixtures/{id}/events": {
       "post": {
-        "summary": "Append a score event (THE scoring endpoint). 403 RESULT_CARRIED_FORWARD: a device link writing to a fixture whose settled result has already moved the competition on (its winner or loser feed seated, the next Swiss round paired, or its stage complete), or an API key below `manage` voiding an event there — corrections are then the organiser's. A keyed retry of a write the ledger already holds still gets its original answer. 403 FORBIDDEN for an API key whose scope is below the EVENT's: core.finalize, core.settle, core.forfeit and core.abandon need the `manage` scope (a `score` key may still record the forfeit that ends a side's match-ending sanction, recorded right after it), and a core.void needs the scope of the event it undoes; nothing was written. 409 FIXTURE_RULES_CHANGED (W2c X-SR-7): the request sent a `rules_version` that is not the match's — its format was corrected since; nothing was written, and the error carries the match's `rules_version` and `format` (its rules line, en: the format, how a tied match ends, an abandon policy the stage changed; null when none). Checked only when sent, and before `expected_seq`. Every 201 carries the match's `rules_version`. 422 RESET_OWED_NEEDS_A_RESULT (W6, ruling 298): a `core.abandon` of a double elimination's grand-final reset the losers-lane finalist earned (the first grand final won from the losers' lane) that would leave it abandoned with no result — it has to be decided: record its result or a walkover instead; nothing was written. (An abandon the match rules turn into a result, such as a leader's win under the 'Result stands' policy, is accepted: it decides the reset.) 422 GRAND_FINAL_WINNER_LOCKED (W6, RB6-G9): a correction or a void that would change the winner of the first grand final once its reset has started — void the reset first (a same-winner score fix is accepted); nothing was written, and the error carries the reset as `next_match`. 422 GRAND_FINAL_WINNER_LOCKED_JOINT (W6, X-CH-10): the same lock when the reset was settled by joint winners - a ruled reset holds no event to void, so the way back is Undo joint winners (DELETE /fixtures/{id}/joint-winners); nothing was written, and the error carries the reset as `next_match`. 426 ENGINE_OUTDATED: the request carries an engine_epoch lower than the minimum epoch the server accepts for the fixture's sport now (normally its fold epoch) — update the client; nothing was written and the idempotency key is not consumed (an absent or higher engine_epoch is accepted; a retry of an already-accepted key answers its original event even after the epoch has moved). This 426 carries no Upgrade header (it is not a protocol upgrade): key on error.code ENGINE_OUTDATED, never on the status alone",
+        "summary": "Append a score event (THE scoring endpoint). 403 RESULT_CARRIED_FORWARD: a device link writing to a fixture whose settled result has already moved the competition on (its winner or loser feed seated, the next Swiss round paired, or its stage complete), or an API key below `manage` voiding an event there — corrections are then the organiser's. A keyed retry of a write the ledger already holds still gets its original answer. 403 FORBIDDEN for an API key whose scope is below the EVENT's: core.finalize, core.settle, core.forfeit and core.abandon need the `manage` scope (a `score` key may still record the forfeit that ends a side's match-ending sanction, recorded right after it), and a core.void needs the scope of the event it undoes; nothing was written. 409 FIXTURE_RULES_CHANGED (W2c X-SR-7): the request sent a `rules_version` that is not the match's — its format was corrected since; nothing was written, and the error carries the match's `rules_version` and `format` (its rules line, en: the format, how a tied match ends, an abandon policy the stage changed; null when none). Checked only when sent, and before `expected_seq`. Every 201 carries the match's `rules_version`. 422 RESET_OWED_NEEDS_A_RESULT (W6, ruling 298): a `core.abandon` of a double elimination's grand-final reset the losers-lane finalist earned (the first grand final won from the losers' lane) that would leave it abandoned with no result — it has to be decided: record its result or a walkover instead; nothing was written. (An abandon the match rules turn into a result, such as a leader's win under the 'Result stands' policy, is accepted: it decides the reset.) 422 GRAND_FINAL_WINNER_LOCKED (W6, RB6-G9): a correction or a void that would change the winner of the first grand final once its reset has started — void the reset first (a same-winner score fix is accepted); nothing was written, and the error carries the reset as `next_match`. 422 GRAND_FINAL_WINNER_LOCKED_JOINT (W6, X-CH-10): the same lock when the reset was settled by joint winners - a ruled reset holds no event to void, so the way back is Undo joint winners (DELETE /fixtures/{id}/joint-winners); nothing was written, and the error carries the reset as `next_match`. 422 TIME_CALLED_NOT_OFFERED `{fixtureId, reason}` (W7a app PR B, X-AM-11, RB7-T2/T5/T7): a `core.time_called` (Time: the score as recorded stands, the side ahead wins, a level score is a draw - never DRAW_NOT_ALLOWED) is written only on a match under way in a timed americano or mexicano session - `not_americano` (any other stage), `game_out` (a session that plays each game out), `not_in_play` (not started, or abandoned), `already_decided` (the match reached its target first), `not_timed`; after a Time only a `core.note`, the `core.finalize` or a `core.void` of that Time is written, anything else is `time_called`; nothing was written. 426 ENGINE_OUTDATED: the request carries an engine_epoch lower than the minimum epoch the server accepts for the fixture's sport now (normally its fold epoch) — update the client; nothing was written and the idempotency key is not consumed (an absent or higher engine_epoch is accepted; a retry of an already-accepted key answers its original event even after the epoch has moved). This 426 carries no Upgrade header (it is not a protocol upgrade): key on error.code ENGINE_OUTDATED, never on the status alone",
         "tags": [
           "scoring"
         ],
@@ -99565,7 +99784,7 @@
     },
     "/api/v1/stages/{id}/americano": {
       "get": {
-        "summary": "Americano / mexicano rotation grid and session table (Jul3/08 §3; W7a). `settings` is the session's bye credit and round format (`byeCredit`, `matchLength`, `roundMinutes`). Each court of `rounds[].matches[]` carries `fixture_no` (the fixture's number in its division) and `href` (the address of the sport's own scorer for it, `/o/{org}/c/{competition}/d/{division}/f/{fixture_no}`): the panel scores nowhere else (W7a app PR B). `leaderboard` is the table in display order, every player on the roster (all at 0 before anything counts): `person_id`, `name`, `place` (1 + the players strictly better; `shared` when another player holds it too), `points` (counted: decided or finalized), `credit` (byes and off-script credits × own average, one decimal), `total` (points + credit, the ranked value), `pointsTenths` / `creditTenths` (the total and the credit in whole tenths, as the engine's order ranks them: 26.25 and 26.2857 are both 263 and share a place), `diff`, `won`, `drawn` (level results), `games`, `byes` (rounds sat), `credits` (walkover and abandon credits), `split` (a mexicano's newest draw split this still-shared place by the stage's draw seed). Ordered by the engine's one order - total, then diff, then matches won - the order the mexicano draw seats by; a full tie shares the place and is shown by name. The stage's stored table (`GET /stages/{id}/standings`, the public tables, the Standings export) is this table, one row per player's individual entrant: `rank` the place, `points` the total, `metrics` `for`/`against`/`diff`",
+        "summary": "Americano / mexicano rotation grid and session table (Jul3/08 §3; W7a). `settings` is the session's bye credit and round format (`byeCredit`, `matchLength`, `roundMinutes`). Each court of `rounds[].matches[]` carries `fixture_no` (the fixture's number in its division) and `href` (the address of the sport's own scorer for it, `/o/{org}/c/{competition}/d/{division}/f/{fixture_no}`): the panel scores nowhere else (W7a app PR B). `leaderboard` is the table in display order, every player on the roster (all at 0 before anything counts): `person_id`, `name`, `place` (1 + the players strictly better; `shared` when another player holds it too), `points` (counted: decided or finalized), `credit` (byes and off-script credits × own average, one decimal), `total` (points + credit, the ranked value), `pointsTenths` / `creditTenths` (the total and the credit in whole tenths, as the engine's order ranks them: 26.25 and 26.2857 are both 263 and share a place), `diff`, `won`, `drawn` (level results), `games`, `byes` (rounds sat), `credits` (walkover and abandon credits), `split` (a mexicano's newest draw split this still-shared place by the stage's draw seed). Ordered by the engine's one order - total, then diff, then matches won - the order the mexicano draw seats by; a full tie shares the place and is shown by name. The stage's stored table (`GET /stages/{id}/standings`, the public tables, the Standings export) is this table, one row per player's individual entrant: `rank` the place, `points` the total, `metrics` `for`/`against`/`diff`. `late_join_round` (W7a, RB7-O5–O7): the round a player added now joins before - an americano redraws rounds `late_join_round` to its last round to seat them and keeps the rounds before it; a mexicano draws them in at that round. `field_changes`: each player who joined late (`joined_before_round` above 1) or left early (`left_after_round`, the last round they were in the field for), and `returned_before_round` - a leaver reinstated, in the field again from that round (null otherwise; the rounds between were missed, a bye sat before leaving stands)",
         "tags": [
           "stages"
         ],

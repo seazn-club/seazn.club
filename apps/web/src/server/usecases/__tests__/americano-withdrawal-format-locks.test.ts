@@ -90,13 +90,28 @@ async function ledgerOf(stageId: string): Promise<{ expunged: number; starts: nu
   return row!;
 }
 
-/** Withdraw the first player before anything is played; the premise is the defect's own shape (expunges, no start). */
+/** Withdraw the first player before anything is played. App PR B Task 8 (RB7-O8): an americano REDRAWS its rounds without her, and since
+ *  fix round 1 (I3) a mexicano draws its open round 1 again without her - no expunge, nothing written to the scoring ledger. */
 async function withdrawBeforeRoundOne(r: TruthRig, label: string): Promise<void> {
   await withdrawEntrantCascade(r.auth, r.ids[0]!);
   const ledger = await ledgerOf(r.stageId);
-  expect(ledger.expunged, `${label}: premise, the withdrawal expunged a match`).toBeGreaterThan(0);
+  expect(ledger.expunged, `${label}: premise, the withdrawal redrew instead of expunging`).toBe(0);
+  expect((await fixturesOf(r.stageId)).some((f) => f.people.includes(r.persons[0]!)), `${label}: premise, she is redrawn out`).toBe(false);
   expect(ledger.starts, `${label}: premise, nothing was started`).toBe(0);
 }
+
+/** The expunged-before-play shape itself. Since fix round 1 (I2/I3) no withdrawal writes it on an americano or mexicano (both redraw); a
+ *  session the 2026-11-18 cascade wrote still holds it, so it is written here as that cascade wrote it - `core.abandon {reason: "withdrew",
+ *  expunge: true}` under the cascade's own writer, through the real scorer - on the first player's round-1 court, nothing started. */
+async function expungeBeforePlay(r: TruthRig, label: string): Promise<void> {
+  const own = (await fixturesOf(r.stageId)).find((x) => x.round_no === 1 && x.people.includes(r.persons[0]!))!;
+  await scoreEvent(r.auth, own.id, { expected_seq: 0, type: "core.abandon", payload: { reason: "withdrew", expunge: true } }, { writer: "withdrawal_cascade", autoAdvance: false });
+  const ledger = await ledgerOf(r.stageId);
+  expect(ledger.expunged, `${label}: premise, an expunged match`).toBeGreaterThan(0);
+  expect(ledger.starts, `${label}: premise, nothing was started`).toBe(0);
+}
+/** The cases whose subject is an expunged match (`expungeBeforePlay`): both modes. */
+const EXPUNGE_CASES = CASES;
 
 /** A round-1 match that does not hold the withdrawn player (still scheduled), started through the real scorer. */
 async function startAnotherRoundOneMatch(r: TruthRig): Promise<string> {
@@ -210,7 +225,7 @@ describe("a rules save after an americano withdrawal before round 1 re-freezes t
     for (const mode of MODES) {
       const label = `${s.label} ${mode}`;
       const r = await rigOf(s, mode);
-      await withdrawBeforeRoundOne(r, label);
+      await expungeBeforePlay(r, label);
       const expunged = async () =>
         sql<{ id: string; status: string; outcome: unknown; s: unknown }[]>`
           select f.id, f.status, f.outcome, f.config_snapshot as s from fixtures f
@@ -275,10 +290,10 @@ describe("W7a T6b after a real start every lock holds exactly as before", () => 
     };
     let checked = 0;
     for (const [arm, write] of Object.entries(ARMS)) {
-      for (const { s, mode } of CASES) {
+      for (const { s, mode } of EXPUNGE_CASES) {
         const label = `${arm}: ${s.label} ${mode}`;
         const r = await rigOf(s, mode);
-        await withdrawBeforeRoundOne(r, label);
+        await expungeBeforePlay(r, label);
         const [expunged] = await sql<{ id: string }[]>`
           select f.id from fixtures f where f.stage_id = ${r.stageId} and f.status = 'abandoned' order by f.round_no, f.seq_in_round limit 1`;
         await write(r, expunged!.id);
@@ -286,7 +301,7 @@ describe("W7a T6b after a real start every lock holds exactly as before", () => 
         checked++;
       }
     }
-    expect(checked).toBe(Object.keys(ARMS).length * SPORTS.length * MODES.length);
+    expect(checked).toBe(Object.keys(ARMS).length * EXPUNGE_CASES.length);
   }, 180_000);
 });
 
@@ -425,10 +440,11 @@ describe("W7a T15 fix wave: expungedBeforePlaySql reads only a TRUE expunge, and
     // ledger below is SQL-seeded - the shape a raw or imported ledger can hold. The key-less abandon is "an event of another type than
     // the expunge" and must keep the lock: before the fix `e.payload -> 'expunge' = 'true'` was NULL for it, `not NULL` skipped it,
     // and the match read as expunged-before-play.
-    const r = await rigOf(SPORTS[0]!, "americano");
-    await withdrawBeforeRoundOne(r, "generic americano");
-    const open = await locksOf(r, SPORTS[0]!, "americano");
-    expect([open.putStageRules, open.replaceStages], "premise: the withdrawal alone leaves the doors open").toEqual(["ok", "409 FORMAT_CHANGE_CONFIRM"]);
+    // Since fix round 1 (I3) no withdrawal writes the expunge (both modes redraw): the stored shape (`expungeBeforePlay`).
+    const r = await rigOf(SPORTS[0]!, "mexicano");
+    await expungeBeforePlay(r, "generic mexicano");
+    const open = await locksOf(r, SPORTS[0]!, "mexicano");
+    expect([open.putStageRules, open.replaceStages], "premise: the expunge alone leaves the doors open").toEqual(["ok", "409 FORMAT_CHANGE_CONFIRM"]);
     const [target] = await sql<{ id: string; seq: number }[]>`
       select f.id, (select max(e.seq)::int from score_events e where e.fixture_id = f.id) as seq
         from fixtures f where f.stage_id = ${r.stageId} and f.status = 'abandoned' order by f.round_no, f.seq_in_round limit 1`;
@@ -441,7 +457,7 @@ describe("W7a T15 fix wave: expungedBeforePlaySql reads only a TRUE expunge, and
     expect(keyless, "premise: one abandon carries no expunge key").toBe(1);
     // differential: before the fix, "ok" and "409 FORMAT_CHANGE_CONFIRM".
     expect(await outcome(putStageRules(r.auth, r.stageId, { rules: {} })), "the stage's rules").toBe(LOCKED.putStageRules);
-    expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf("americano"))), "the division's format").toBe(LOCKED.replaceStages);
+    expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf("mexicano"))), "the division's format").toBe(LOCKED.replaceStages);
   }, 120_000);
 
   it.skipIf(!HAS_DB)("W7a T15 m5, revised by the league/group fix: a LEAGUE withdrawal before any play leaves the stage rules and the format open", async () => {

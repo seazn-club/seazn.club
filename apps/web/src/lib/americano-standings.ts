@@ -10,6 +10,9 @@
 //  - off-script, per seated person (O1, O3, B10, E15): a walkover — the persons its absence rows name, or with none the forfeiting pair
 //    (all four for "both"), get nothing, the rest one credit; an ordinary abandon (game-out) — all four one credit; cancelled — nobody;
 //    expunged — nobody, not counted.
+//  - abandoned in a TIMED session (O2, app PR B Task 9): the score as recorded stands - a court abandoned after play began (`played`) is
+//    COUNTED at its recorded points, the side ahead wins and a level score is no win (T3); one abandoned before any play has no score to
+//    stand and credits all four, as a game-out abandon does. A leaver's in-play court the withdrawal cascade abandons is such an abandon.
 //  - bye (B7, F13): a terminal round the person was in the field for and not seated in. In the field = from `joined_before_round` on
 //    (app PR B Task 7: by round, off V577 `americano_presence`), not after a recorded `left_after_round`, and not yet left (`left_at`,
 //    and `left_before_round` when the leave is known by round); a withdrawn player keeps the byes sat before leaving.
@@ -43,9 +46,13 @@ export interface StandingsFixture {
   /** The standing walkover's absence rows (`standingAbsences`, Task 7); empty when none are recorded. */
   absent: readonly string[];
   /** Fix round 1 (m2): the decided result's winning side, from the engine's fold (`fixtures.outcome`) — what "matches won" reads, so a
-   *  sport whose points PR A cannot read yet (score null) still credits its winner, and a decided winner that is not the larger score (PR B's rally-point
-   *  matches) credits the side the fold named. An americano abandon takes no settle (SETTLE_NOT_APPLICABLE). Null for a level result (T3: at Time). Read only on a counted fixture. */
+   *  decided winner that is not the larger score (PR B's rally-point matches) credits the side the fold named. An americano abandon takes
+   *  no settle (SETTLE_NOT_APPLICABLE), so an abandoned fixture carries none: a counted timed abandon's winner is its recorded lead (O2).
+   *  Null for a level result (T3: at Time). Read only on a counted fixture. */
   winner: "home" | "away" | null;
+  /** App PR B Task 9 (RB7-O2): whether play began before the abandon - the engine's `playRecorded` over the fixture's ledger (a bare
+   *  Start is not play, ruling 112). Read only for an abandoned fixture of a TIMED session, where it is required; absent elsewhere. */
+  played?: boolean;
 }
 
 export interface StandingsPerson {
@@ -66,6 +73,18 @@ export interface StandingsPerson {
   /** App PR B Task 7 (V577): the last round the person was in the field for, when their presence row records the leave (Task 8's writer);
    *  absent or null while it records none. A round after it was not theirs to sit. */
   left_after_round?: number | null;
+  /** Task 8 fix round 1 (I5, V577): a leaver reinstated is in the field again from this round; absent or null otherwise. */
+  returned_before_round?: number | null;
+}
+
+/** I5: whether a person is in the field for `round` by their presence - [joined, left] u [returned, ...). THE clause: the table's bye
+ *  (`americanoStandings`), the redraw's field (`americanoFieldAt`) and the panel read it. */
+export function inFieldByPresence(p: { joined_before_round: number; left_after_round?: number | null; returned_before_round?: number | null }, round: number): boolean {
+  if (round < p.joined_before_round) return false;
+  const left = p.left_after_round ?? null;
+  if (left === null || round <= left) return true;
+  const back = p.returned_before_round ?? null;
+  return back !== null && round >= back;
 }
 
 export interface StandingsRow {
@@ -180,26 +199,45 @@ function readingOf(f: StandingsFixture, settings: AmericanoSettings): Reading {
     case "void":
       // E15 (OWNER 327): a cancelled court credits no one.
       if (f.status === "cancelled") return { kind: "nothing" };
-      // O3: an ordinary abandon in game-out mode credits all four. O2 (timed: the recorded score stands) arrives with app PR B, which
-      // lifts AMERICANO_TIMED_NOT_YET; until then no stage can be stored timed, so meeting one here is a broken assumption.
-      if (settings.matchLength !== "game_out") refuse(f, "an abandon in timed mode is RB7-O2's, which arrives with app PR B");
-      return { kind: "credit", to: new Set(seated) };
+      // O3: an ordinary abandon in game-out mode credits all four.
+      if (settings.matchLength === "game_out") return { kind: "credit", to: new Set(seated) };
+      // O2 (app PR B Task 9): in a timed session the score as recorded stands - counted once play began; with nothing played there is
+      // no score to stand, and the four are credited as O3 credits them. The loader reads `played` for every abandon it hands over.
+      if (f.played === undefined) refuse(f, "an abandon in a timed session carries no played fact (RB7-O2 reads whether play began)");
+      return f.played ? { kind: "counted" } : { kind: "credit", to: new Set(seated) };
     default:
       // scheduled, in_play, the held needs_decision: not played yet.
       return { kind: "nothing" };
   }
 }
 
-/** A counted side's points: a whole, non-negative number. Both missing reads 0–0 on points and its winner still wins (`winner`); the
- *  loader never hands one over since app PR B Task 4 (it reads every counted fixture's points from its folded state, and refuses a
- *  counted fixture with no state by name). One missing is a broken read. */
+/**
+ * App PR B Task 9: whether a fixture's points COUNT (RB7-L3, O2) - THE predicate, asked by the loader before it reads a fixture's points
+ * (`server/usecases/americano.ts`) and by the table below, so the two can never widen apart: decided or finalized with no standing
+ * walkover and not expunged, or, in a timed session, abandoned after play began. Throws on the shapes the table refuses.
+ */
+export function countsPoints(f: StandingsFixture, settings: AmericanoSettings): boolean {
+  return readingOf(f, settings).kind === "counted";
+}
+
+/** A counted side's points: a whole, non-negative number. Task 4 review M2 (app PR B Task 9): a counted fixture with no points is a
+ *  broken read, refused by name - never a silent 0–0 (the loader reads every counted fixture's points from its folded state, through
+ *  `countsPoints`, and refuses one with no state). */
 function countedScores(f: StandingsFixture): readonly [number, number] {
   const h = f.home.score;
   const a = f.away.score;
-  if (h === null && a === null) return [0, 0];
+  if (h === null && a === null) refuse(f, "a counted match with no points read (a counted fixture's points come from its folded state)");
   if (h === null || a === null) refuse(f, "a counted match with one side's score missing");
   for (const s of [h, a]) if (!Number.isInteger(s) || s < 0) refuse(f, `the recorded points ${s} are not a whole non-negative number`);
   return [h, a];
+}
+
+/** The winner of a counted fixture: the fold's (`winner`); for a timed abandon counted at its recorded points (O2), which carries none
+ *  (an americano abandon is never settled), the side ahead - level is no win (T3). An abandon naming a winner is a broken read. */
+function countedWinner(f: StandingsFixture, h: number, a: number): "home" | "away" | null {
+  if (f.status !== "abandoned") return f.winner;
+  if (f.winner !== null) refuse(f, "an abandoned fixture names a winner (an americano abandon is never settled)");
+  return h > a ? "home" : a > h ? "away" : null;
 }
 
 interface Tally {
@@ -308,6 +346,7 @@ export function americanoStandings(
     const reading = readingOf(f, settings);
     if (reading.kind === "counted") {
       const [h, a] = countedScores(f);
+      const winner = countedWinner(f, h, a);
       for (const [side, own, other] of [[f.home, h, a], [f.away, a, h]] as const) {
         for (const p of side.persons) {
           const t = of(f, p);
@@ -315,8 +354,8 @@ export function americanoStandings(
           t.conceded += other;
           t.games += 1;
           // m2: the decided result's winner wins — a null winner is a level result, neither a win nor a loss (T3).
-          if (f.winner !== null && side === f[f.winner]) t.won += 1;
-          if (f.winner === null) t.drawn += 1;
+          if (winner !== null && side === f[winner]) t.won += 1;
+          if (winner === null) t.drawn += 1;
         }
       }
     } else if (reading.kind === "credit") {
@@ -331,9 +370,16 @@ export function americanoStandings(
     // App PR B Task 7 (V577): the field by round - a whole round from 1, and a recorded leave a whole round from 0 not before the join.
     const j = p.joined_before_round;
     if (!Number.isInteger(j) || j < 1) throw new Error(`americanoStandings: person ${p.person_id}'s joined_before_round ${j} is not a round`);
+    // App PR B Task 8 (Task 7 review m-2): the same range as V577's `americano_presence_leave_after_join` CHECK - a leave no earlier than the
+    // round before joining (a joiner who leaves before playing left after round j - 1) - so no row the table accepts is refused here.
     const l = p.left_after_round ?? null;
     if (l !== null && (!Number.isInteger(l) || l < 0 || l < j - 1)) {
-      throw new Error(`americanoStandings: person ${p.person_id}'s left_after_round ${l} is not a round at or after joining (round ${j})`);
+      throw new Error(`americanoStandings: person ${p.person_id}'s left_after_round ${l} is before the round before joining (round ${j - 1})`);
+    }
+    // I5: V577's `americano_presence_return_after_leave` - a return only after a recorded leave, and after its round.
+    const back = p.returned_before_round ?? null;
+    if (back !== null && (!Number.isInteger(back) || l === null || back <= l)) {
+      throw new Error(`americanoStandings: person ${p.person_id}'s returned_before_round ${back} is not after a recorded leave (left after round ${l})`);
     }
     const r = p.left_before_round ?? null;
     // I1: a leave by round is a positive whole round, and only a person who has left (a leave time, not active) carries one.
@@ -349,9 +395,9 @@ export function americanoStandings(
       // B7 (app PR B Task 7, V577): a round before the person joined the field was missed, not sat - read by ROUND off their presence
       // (`joined_before_round`), never off a time: a redraw updates rows in place, so a draw time no longer says when the field was fixed.
       if (roundNo < t.person.joined_before_round) continue;
-      // A recorded leave (V577): a round after the last one in the field was not theirs to sit.
-      const leftAfter = t.person.left_after_round ?? null;
-      if (leftAfter !== null && roundNo > leftAfter) continue;
+      // A recorded leave (V577): a round after the last one in the field was not theirs to sit - until a recorded return (I5): the field
+      // is [joined, left] u [returned, ...), so the gap is missed and a bye sat before leaving stands.
+      if (!inFieldByPresence(t.person, roundNo)) continue;
       const leftAt = left.get(id)!;
       // F13: once left, no further byes — the byes sat before leaving stand. Left AT the draw instant = gone before the draw read the
       // field (in the field ⇔ joined ≤ draw < left), so no bye. With no leave time, an inactive entrant was never in the field.

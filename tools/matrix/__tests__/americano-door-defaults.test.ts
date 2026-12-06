@@ -10,9 +10,10 @@ const WEB = resolve(import.meta.dirname, "../../../apps/web/src");
 
 describe("AMERICANO_DOOR_DEFAULTS", () => {
   it("equals AMERICANO_SETTINGS_DEFAULT's byeCredit and matchLength in the app's own source", () => {
-    const src = readFileSync(resolve(WEB, "lib/americano-settings.ts"), "utf8");
+    // App PR B Task 9: the reader moved verbatim to its import-free module (re-exported by americano-settings.ts).
+    const src = readFileSync(resolve(WEB, "lib/americano-settings-of.ts"), "utf8");
     const m = /export const AMERICANO_SETTINGS_DEFAULT: AmericanoSettings = \{ byeCredit: "(\w+)", matchLength: "(\w+)"/.exec(src);
-    expect(m, "the default literal was found in americano-settings.ts").not.toBeNull();
+    expect(m, "the default literal was found in americano-settings-of.ts").not.toBeNull();
     expect({ byeCredit: m![1], matchLength: m![2] }).toEqual(AMERICANO_DOOR_DEFAULTS);
   });
   it("the create door applies those defaults to an americano stage only", () => {

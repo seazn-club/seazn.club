@@ -31,8 +31,9 @@ const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   STAGE_NOT_MEXICANO: { code: "STAGE_NOT_MEXICANO", extra: { stage_id: "s", kind: "americano" }, key: "americano.err.STAGE_NOT_MEXICANO" },
   AMERICANO_ADHOC_REFUSED: { code: "AMERICANO_ADHOC_REFUSED", extra: { mode: "mexicano" }, key: "americano.err.AMERICANO_ADHOC_REFUSED.mexicano" },
   AMERICANO_SETTINGS_LOCKED: { code: "AMERICANO_SETTINGS_LOCKED", extra: { stageId: "s" }, key: "americano.err.AMERICANO_SETTINGS_LOCKED" },
-  AMERICANO_TIMED_NOT_YET: { code: "AMERICANO_TIMED_NOT_YET", extra: {}, key: "americano.err.AMERICANO_TIMED_NOT_YET" },
   STAGE_NOT_AMERICANO: { code: "STAGE_NOT_AMERICANO", extra: { stageId: "s", kind: "league" }, key: "americano.err.STAGE_NOT_AMERICANO" },
+  // App PR B Task 9 (RB7-T1, R24 pick 3): timed rounds with no round length; the door sends the range (Other: 5-120).
+  AMERICANO_ROUND_MINUTES_REQUIRED: { code: "AMERICANO_ROUND_MINUTES_REQUIRED", extra: { min: 5, max: 120 }, key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 } },
   NO_SHOW_NOT_AMERICANO: { code: "NO_SHOW_NOT_AMERICANO", extra: { fixtureId: "f", kind: "league" }, key: "americano.err.NO_SHOW_NOT_AMERICANO" },
   NO_SHOW_ALREADY_SETTLED: { code: "NO_SHOW_ALREADY_SETTLED", extra: { fixtureId: "f", status: "decided" }, key: "americano.err.NO_SHOW_ALREADY_SETTLED" },
   NO_SHOW_PERSON_NOT_SEATED: { code: "NO_SHOW_PERSON_NOT_SEATED", extra: { fixtureId: "f", notSeated: ["p"] }, key: "americano.err.NO_SHOW_PERSON_NOT_SEATED" },
@@ -70,6 +71,8 @@ const SHAPES: readonly Case[] = [
   { code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", extra: { takes: "pairs" }, key: "divset.err.pairFormatNeedsIndividuals.pairs" },
   // App PR B Task 2: a Time refused with a reason the reader does not know names nothing it cannot say.
   { code: "TIME_CALLED_NOT_OFFERED", extra: { fixtureId: "f", reason: "a_future_reason" }, key: "americano.err.TIME_CALLED_NOT_OFFERED.unnamed" },
+  // App PR B Task 9: a minutes refusal whose payload names no range still says R24 pick 3's 5-120 (typed from the pick).
+  { code: "AMERICANO_ROUND_MINUTES_REQUIRED", extra: {}, key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 } },
 ];
 
 /** A refusal as the client holds it (`ApiV1Error`'s shape: an Error carrying `code` and `extra`). */
@@ -95,9 +98,9 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
       }
     }
     // 21 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED; Task 4
-    // PAIR_FORMAT_NO_POINTS_UNIT) + 13 shapes, × 4 locales.
+    // PAIR_FORMAT_NO_POINTS_UNIT; Task 9 swaps AMERICANO_TIMED_NOT_YET for AMERICANO_ROUND_MINUTES_REQUIRED) + 14 shapes (Task 9 +1), × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(136);
+    expect(checked).toBe(140);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {
@@ -147,7 +150,7 @@ describe("RB7-R4 each screen's reader says its americano refusal in the reader's
       { name: "stage card: team entrant", key: "americano.err.AMERICANO_TEAM_ENTRANT", say: (m, l) => classifyActError(api("AMERICANO_TEAM_ENTRANT", { entrant_ids: ["e"] }), m, l).text },
       // The settings forms (the session settings' PATCH, the builder and the Format dialog's saves).
       { name: "settings: locked", key: "americano.err.AMERICANO_SETTINGS_LOCKED", say: (m) => settingsSaveErrorText(api("AMERICANO_SETTINGS_LOCKED", { stageId: "s" }, 409), m, "fallback") },
-      { name: "settings: timed", key: "americano.err.AMERICANO_TIMED_NOT_YET", say: (m) => settingsSaveErrorText(api("AMERICANO_TIMED_NOT_YET", {}), m, "fallback") },
+      { name: "settings: timed without minutes", key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 }, say: (m) => settingsSaveErrorText(api("AMERICANO_ROUND_MINUTES_REQUIRED", { min: 5, max: 120 }), m, "fallback") },
       { name: "settings: chess (F5, Task 3 deferral)", key: "divset.err.chessIndividualOnly", say: (m) => settingsSaveErrorText(api("CHESS_INDIVIDUAL_ONLY", {}), m, "fallback") },
       // The stage rules editor: a stage's own share, refused at save (CONFIG_INVALID on the field).
       { name: "rules editor: share", key: "rules.err.pairRoundShare", say: (m) => rulesWriteErrorText(api("CONFIG_INVALID", { issues: [{ path: ["abandonPolicy"], message: PAIR_ROUND_SHARE_REFUSED }] }), m) },

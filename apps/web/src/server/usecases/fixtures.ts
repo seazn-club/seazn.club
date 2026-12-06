@@ -4,6 +4,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
+import { americanoSettingsOf } from "@/lib/americano-settings";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { PatchFixture, PutLineup, ScheduleConflict } from "@/server/api-v1/schemas";
@@ -133,11 +134,25 @@ export async function fixtureFeedsNextMatch(auth: AuthCtx, fixtureId: string): P
 export async function loadFixturePadCfg(
   auth: AuthCtx,
   fixtureId: string,
-): Promise<{ cfg: unknown; stageKind: string | null; rulesVersion: number; forfeitAward?: ForfeitAward }> {
-  const { cfg, stageKind, rulesVersion, forfeitAward } = await readPadRules(auth, fixtureId);
+): Promise<{ cfg: unknown; stageKind: string | null; rulesVersion: number; forfeitAward?: ForfeitAward; americanoTiming: AmericanoTiming | null }> {
+  const { cfg, stageKind, rulesVersion, forfeitAward, stageConfig } = await readPadRules(auth, fixtureId);
   // W2c Task 16b (X-WO-1 B): the stage points rule's walkover award rides beside the cfg (it is not part of it), so the
   // console's forfeit dialog previews the number the table will carry. Absent: the stage has none that reaches this sport.
-  return { cfg, stageKind, rulesVersion, ...(forfeitAward === undefined ? {} : { forfeitAward }) };
+  return { cfg, stageKind, rulesVersion, ...(forfeitAward === undefined ? {} : { forfeitAward }), americanoTiming: americanoTimingOf(stageKind, stageConfig) };
+}
+
+/** App PR B Task 9 (RB7-T6, ruling 321: no product clock or horn, the round length is shown and the scorer calls Time): a timed americano
+ *  or mexicano round's length, for the pad to SHOW. Display only - nothing times or ends a match by it. */
+export interface AmericanoTiming {
+  roundMinutes: number;
+}
+
+/** The round length of a fixture's timed americano/mexicano session; null for any other fixture (a game-out session, another kind, no
+ *  stage) and for a timed session with no stored length (every door refuses one: AMERICANO_ROUND_MINUTES_REQUIRED). */
+function americanoTimingOf(stageKind: string | null, stageConfig: Record<string, unknown> | null): AmericanoTiming | null {
+  if (stageKind !== "americano") return null;
+  const settings = americanoSettingsOf(stageConfig);
+  return settings.matchLength === "timed" && settings.roundMinutes !== null ? { roundMinutes: settings.roundMinutes } : null;
 }
 
 /**
@@ -188,6 +203,7 @@ async function readPadRules(auth: AuthCtx, fixtureId: string) {
       cfg,
       forfeitAward: stageForfeitAward(stage, sportModule),
       stageKind: row.stage_kind,
+      stageConfig: row.stage_config,
       rulesVersion: row.rules_version,
       sportKey: row.sport_key,
       sportModule,

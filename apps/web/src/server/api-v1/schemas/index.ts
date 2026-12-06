@@ -91,7 +91,7 @@ export {
 export {
   PersonLane, EntrantMemberInput, NewPersonMemberInput, CreateEntrantMemberInput, CreateEntrant, CreateEntrants,
   CreateTeam, SetTeamSquad, SyncEntrantRoster, PatchEntrant, Entrant, WithdrawCascadeReport, SwissLateEntryResult,
-  KnockoutLateEntryResult, TableLateEntryResult, LateEntryResult, PlaceLateEntrantInput, PlacedLateEntrantResult, PatchedEntrant,
+  KnockoutLateEntryResult, TableLateEntryResult, AmericanoLateEntryResult, LateEntryResult, PlaceLateEntrantInput, PlacedLateEntrantResult, PatchedEntrant,
   CreatedEntrant,
 } from "./entrants.ts";
 export {

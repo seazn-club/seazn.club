@@ -57,7 +57,7 @@ import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "./forma
 import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
 import { refusePairFormatOf, type PairFormatDivision, type PairFormatStage } from "@/lib/pair-format-refusal";
 import { validatedStageConfig } from "./stage-defaults";
-import { refuseTimedUntilPrB } from "@/lib/americano-settings";
+import { refuseTimedWithoutMinutes } from "@/lib/americano-settings";
 import { refuseConfigWriteIssues } from "./stage-rules-merge";
 import { refuseCascadeForSport, refuseNewStageTable, refuseStrayPointsMapKeys } from "./table-rule-guards";
 import { validateStageProgression } from "./stage-seeding";
@@ -149,12 +149,12 @@ export async function instantiateTemplate(
   // kinds it narrows to). One short tenant read (sport_variants is RLS-scoped: a system preset or this org's own), before
   // the pooled gate reads, never inside them.
   await refuseTemplatePairFormats(auth, template);
-  // W7a app PR A Task 6 (RB7-T1): a template stage asking for timed rounds - a round format app PR A cannot play - is refused by name, after
-  // the pair-format refusal and before the plan gates below, as `createStages` refuses it (stages/stage-graph.ts assertStageBatchGates). Asked of
-  // the config each stage WILL store (`effectiveStageConfig`). The defaults a template stage opens at are written by the shared create door
-  // (`validatedStageConfig`, stage-defaults.ts).
+  // W7a app PR B Task 9 (RB7-T1): a template stage asking for timed rounds with no playable round length (5-120 minutes) is refused by
+  // name, after the pair-format refusal and before the plan gates below, as `createStages` refuses it (stages/stage-graph.ts
+  // assertStageBatchGates). Asked of the config each stage WILL store (`effectiveStageConfig`). The defaults a template stage opens at are
+  // written by the shared create door (`validatedStageConfig`, stage-defaults.ts).
   for (const division of template.divisions) {
-    for (const stage of division.stages) refuseTimedUntilPrB(effectiveStageConfig(stage));
+    for (const stage of division.stages) refuseTimedWithoutMinutes(effectiveStageConfig(stage));
   }
 
   // Entitlement gates BEFORE any insert (doc 10 §1 pattern createStages

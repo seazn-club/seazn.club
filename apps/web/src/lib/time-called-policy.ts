@@ -2,17 +2,16 @@
 // reaches the reader.
 //
 // Engine 12.0.0 admits `core.time_called` on a timed match of a sport with an americano points entry (badminton, carrom, generic,
-// table tennis, tennis). The app does not offer timed rounds yet (PR A refuses `matchLength: "timed"`, AMERICANO_TIMED_NOT_YET), so
-// a Time on any fixture is a power the engine has and the app does not police - until this module. Two separate guards (brief I2):
-//  1. `timeCallRefusalReason`: the app's own answer, asked BEFORE the fold (engine-db/append-event.ts). In this commit it refuses every
-//     fixture (`TIMED_ROUNDS_OPEN` is false); app PR B Task 9 opens it for an in-play fixture of a timed americano/mexicano stage.
+// table tennis, tennis). Two separate guards (brief I2):
+//  1. `timeCallRefusalReason`: the app's own answer, asked BEFORE the fold (engine-db/append-event.ts) and by the pad (one predicate,
+//     app PR B Task 9): a Time is offered on a fixture of an americano/mexicano stage whose cfg the engine reads as timed
+//     (`timeCallAdmitted`; the stage layer writes `timed: true` for a timed session, engine-db/fixture-cfg.ts) once the match is in play.
 //  2. `timeCalledRefusal`: the engine's own refusals of a Time, and of anything after one, translated to one coded 422 - so the reader
 //     never sees the engine's English or a bare INVALID_EVENT.
 // Both answer 422 TIME_CALLED_NOT_OFFERED `{ fixtureId, reason }`; `lib/americano-error.ts` says each reason in four locales.
 //
 // No `server-only`: pure, so the pad and the tests read the same predicate the server asks.
-import { EngineError } from "@seazn/engine/core";
-import { americanoSettingsOf } from "@/lib/americano-settings";
+import { EngineError, timeCallAdmitted } from "@seazn/engine/core";
 import { HttpError } from "@/lib/errors";
 import { TIME_CALLED_NOT_OFFERED, type TimeCalledReason } from "@/lib/time-called-reason";
 
@@ -31,26 +30,30 @@ const EN: Readonly<Record<TimeCalledReason, string>> = {
   time_called: "Time has been called on this match; undo it to keep scoring.",
 };
 
-/** App PR B Task 9 flips this when timed rounds open (with the settings door's AMERICANO_TIMED_NOT_YET). Until then no stage plays
- *  timed rounds, so every americano/mexicano stage reads as playing its games out - and no fixture is offered a Time. */
-export const TIMED_ROUNDS_OPEN = false;
-
-/** The facts the app guard reads, all from rows the append already holds (the stage and the fixture). */
+/** The facts the app guard reads, all from rows the append already holds (the stage, the fixture) and the cfg it folds under. */
 export interface TimeCallContext {
   readonly stageKind: string | null;
-  readonly stageConfig: Readonly<Record<string, unknown>> | null;
+  /** The fixture's sport module (its `americano` points entry is what the engine admits a Time on). */
+  readonly module: Parameters<typeof timeCallAdmitted>[0];
+  /** The fixture's resolved cfg (`resolveFixtureCfg`: its frozen snapshot once it has an event), the one the fold reads. */
+  readonly cfg: unknown;
   readonly fixtureStatus: string;
 }
 
 /**
- * The app's reason to refuse a Time on this fixture, or null when it offers one (the engine then judges the sport and the cfg):
- * not an americano/mexicano stage → `not_americano`; a session that plays its games out (every one while `TIMED_ROUNDS_OPEN` is false)
- * → `game_out`; a fixture that is not in play → `not_in_play`.
+ * The app's reason to refuse a Time on this fixture, or null when it offers one (app PR B Task 9; RB7-T1, T2, T5):
+ *  - not an americano/mexicano stage → `not_americano`;
+ *  - a session that plays its games out → `game_out`: the engine's own predicate over the fixture's cfg (`timeCallAdmitted`), which
+ *    the stage layer flags `timed` only for a timed session - so the server, the pad and the fold can never disagree;
+ *  - a match not yet under way (`scheduled`) → `not_in_play`.
+ * A match past play (decided, by its target or by an earlier Time; abandoned; forfeited) is the ENGINE's to refuse, in its own named
+ * reasons, translated by `timeCalledRefusal` below: `already_decided` (the match reached its target first, RB7-T7), `time_called` (a
+ * second Time), `not_in_play` (an abandon). The guard does not pre-empt them with a blanket `not_in_play`.
  */
 export function timeCallRefusalReason(ctx: TimeCallContext): TimeCalledReason | null {
   if (ctx.stageKind !== "americano") return "not_americano";
-  if (!TIMED_ROUNDS_OPEN || americanoSettingsOf(ctx.stageConfig).matchLength !== "timed") return "game_out";
-  if (ctx.fixtureStatus !== "in_play") return "not_in_play";
+  if (!timeCallAdmitted(ctx.module, ctx.cfg)) return "game_out";
+  if (ctx.fixtureStatus === "scheduled") return "not_in_play";
   return null;
 }
 

@@ -7,20 +7,26 @@
 --                        credit, it earns 0. Round 1's field is written at Generate (`writeRoundOneField`) with 1.
 --   sit_out_baseline     the sit-outs a late joiner starts with (RB7-B9, `joinerSitOutBaseline`): added to the player's rotation, never
 --                        to the byes the credit is paid on. 0 for round 1's field.
---   left_after_round     the last round the person was in the field for (an early leaver, RB7-O5..O9); null while present.
+--   left_after_round     the last round the person was in the field for (an early leaver, RB7-O5..O9); null while never left. Never
+--                        before joined_before_round - 1 (`americano_presence_leave_after_join`).
+--   returned_before_round  Task 8 fix round 1 (I5): a leaver reinstated is in the field again from this round; null otherwise. The
+--                        original join stays, so the field reads [joined_before_round, left_after_round] u [returned_before_round, ...):
+--                        a bye sat before leaving stays a bye (B7: only rounds before JOINING are missed), the gap is missed. Only after
+--                        a recorded leave, and after its round (`americano_presence_return_after_leave`).
 -- THE reader is `readPresence` / the table's one read (apps/web/src/server/usecases/americano-presence.ts, americano.ts): a person
 -- with no row reads joined_before_round 1, baseline 0, never left - so a stage with no rows reads {1, 0, null} for everyone.
 --
 -- Writers: Generate (Task 7: round 1's field, written whole when round 1 is drawn on a stage holding no round); the late
--- join and the early leave (Task 8). A re-join replaces the person's row (an upsert on the key), so `updated_at` is the last write.
+-- join, the early leave and the return (Task 8). A return keeps the original join and sets returned_before_round; `updated_at` is the
+-- last write.
 --
 -- Cleanup: on delete cascade from the stage (a stage delete, a Format re-apply), the person and the org.
 --
 -- Tenancy: the writers run on the TENANT pool (`withTenant`, role app_user), so app_user gets select, insert, update and delete, each
 -- under its own org-scoped policy (`current_org_id()`, V560's and V576's idiom). The insert and update checks also ask that the stage and
 -- the person are visible to the caller (both tables are org-scoped under RLS), so a row can never name another org's stage or person
--- under the caller's own org id. Unlike fixture_absences, a row is edited in place (a leave sets left_after_round; a re-join moves
--- joined_before_round and the baseline), hence the update grant and its policy.
+-- under the caller's own org id. Unlike fixture_absences, a row is edited in place (a leave sets left_after_round; a return sets
+-- returned_before_round and may raise the baseline), hence the update grant and its policy.
 --
 -- Data changes: V578, a new, empty table; no backfill.
 
@@ -31,8 +37,17 @@ create table americano_presence (
   joined_before_round int  not null check (joined_before_round >= 1),
   sit_out_baseline    int  not null default 0 check (sit_out_baseline >= 0),
   left_after_round    int  null check (left_after_round >= 0),
+  returned_before_round int null,
   updated_at          timestamptz not null default now(),
-  primary key (stage_id, person_id)
+  primary key (stage_id, person_id),
+  -- Task 8 (Task 7 review m-2): a leave is never before the round before joining - a joiner who leaves before playing a round left
+  -- after round joined_before_round - 1. The table's reader (`americanoStandings`) refuses the same range by name, so a row the DB
+  -- accepts can never take the whole table down.
+  constraint americano_presence_leave_after_join check (left_after_round is null or left_after_round >= joined_before_round - 1),
+  -- Fix round 1 (I5): a return is only after a recorded leave, and after the round she left after (the gap may be empty: back before the
+  -- very next round). The reader refuses the same range by name.
+  constraint americano_presence_return_after_leave check (
+    returned_before_round is null or (left_after_round is not null and returned_before_round > left_after_round))
 );
 -- The foreign keys' own lookups: a person delete and an org delete cascade by these columns (the key's prefix serves the stage).
 create index americano_presence_person_idx on americano_presence (person_id);

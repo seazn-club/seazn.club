@@ -5,10 +5,10 @@
 // name per-round PAIR entrants minted from the individuals (`pairEntrantsFor`, stages/generators.ts), so the cascade's
 // "a fixture whose home or away IS the entrant" never matched a person withdrawn from the field.
 //
-// The rule (controller's PO call, 2026-11-18; the engine declares no americano withdrawal policy of its own - its
-// `withdrawTableEntrant` is league/group/swiss and `withdrawBracketEntrant` is the brackets): the withdrawn player's
-// UNPLAYED matches are voided - the pairs involving them do not play - and their PLAYED results stand, so the personal
-// points they earned stay on the leaderboard. A match is theirs when either of its pairs holds their person.
+// The rule (controller's PO call 2026-11-18, REPLACED by W7a app PR B Task 8 - RB7-O8, designer's call 314): the leave is recorded by
+// round (`americano_presence.left_after_round`), the rounds with no started match are REDRAWN without them (never expunged), their court
+// not started in a round they stayed for is a no-show, their court in play is abandoned (game-out), and their PLAYED results stand, so
+// the personal points they earned stay on the leaderboard. A match is theirs when either of its pairs holds their person.
 //
 // Single sport (generic): the americano generator and the cascade read persons and pair entrants, never a sport module.
 import { afterAll, describe, expect, it } from "vitest";
@@ -121,43 +121,37 @@ async function playRound(r: Rig, n: number): Promise<number> {
   return round.length;
 }
 
-/** The cascade's void is an EXPUNGED abandon: fixture status `abandoned` plus one `core.abandon{expunge:true}` ledger row,
- *  written by `withdrawal_cascade` with reason `withdrew` - never a recorded (scorer) abandon, never a cancel. */
+/** The `core.abandon` rows on a fixture: since Task 8 the cascade writes one on the leaver's court in play (game-out, reason `withdrew`, no
+ *  expunge) and, on a mexicano, on her court in a round with no started match (expunged); a redrawn court carries none. */
 async function abandonRows(fixtureId: string): Promise<{ reason: unknown; expunge: unknown }[]> {
   const rows = await sql<{ payload: { reason?: unknown; expunge?: unknown } }[]>`
     select payload from score_events where fixture_id = ${fixtureId} and type = 'core.abandon' order by seq`;
   return rows.map((r) => ({ reason: r.payload.reason, expunge: r.payload.expunge }));
 }
-const EXPUNGED = [{ reason: "withdrew", expunge: true }];
 
 describe.skipIf(!HAS_DB)("withdrawing an individual from an americano", () => {
-  it("voids their unplayed matches, leaves every other match and their played results alone", async () => {
+  it("RB7-O8 redraws their unstarted rounds without them, expunges nothing, and leaves every played round alone", async () => {
     const r = await rig();
     const played = await playRound(r, 1);
     expect(played, "premise: round 1 has matches and they are decided").toBeGreaterThan(0);
     const before = await fixtures(r.stageId);
     const person = r.persons[0]!;
-    const theirs = before.filter((f) => f.people.includes(person));
-    const theirUnplayed = theirs.filter((f) => f.status === "scheduled");
-    // Anti-vacuity: the premise of the defect - the player has both a played and several unplayed matches.
-    expect(theirs.some((f) => f.status === "decided"), "premise: they played round 1").toBe(true);
-    expect(theirUnplayed.length, "premise: they have unplayed matches to lose").toBeGreaterThan(1);
-    expect(before.some((f) => f.status === "scheduled" && !f.people.includes(person)), "premise: others' matches exist").toBe(true);
+    // Anti-vacuity: the premise of the 2026-11-18 defect - the player has both a played and several unplayed matches.
+    expect(before.some((f) => f.status === "decided" && f.people.includes(person)), "premise: they played round 1").toBe(true);
+    expect(before.filter((f) => f.status === "scheduled" && f.people.includes(person)).length, "premise: they have unplayed matches").toBeGreaterThan(1);
 
     const out = await withdrawEntrantCascade(r.auth, r.ids[0]!);
 
-    expect(out).toMatchObject({ status: "withdrawn", policy: "expunge", walkovers: 0, voided: theirUnplayed.length, skipped_cancelled: 0 });
+    expect(out).toMatchObject({ status: "withdrawn", policy: "none", walkovers: 0, voided: 0, skipped_cancelled: 0 });
     const after = await fixtures(r.stageId);
-    for (const f of after) {
-      const was = before.find((b) => b.id === f.id)!;
-      if (theirUnplayed.some((u) => u.id === f.id)) {
-        expect(f.status, `their unplayed match ${f.id} is abandoned (was ${was.status})`).toBe("abandoned");
-        expect(await abandonRows(f.id), `match ${f.id} carries exactly one expunging cascade abandon`).toEqual(EXPUNGED);
-      } else {
-        expect(f.status, `match ${f.id} is not theirs to lose and keeps its status`).toBe(was.status);
-        expect(await abandonRows(f.id), `match ${f.id} was not touched`).toEqual([]);
-      }
+    expect(after.filter((f) => f.round_no === 1), "round 1 stands as played").toEqual(before.filter((f) => f.round_no === 1));
+    let later = 0;
+    for (const f of after.filter((x) => x.round_no > 1)) {
+      expect(f.people, `round ${f.round_no}: the leaver is redrawn out`).not.toContain(person);
+      expect([f.status, await abandonRows(f.id)], `round ${f.round_no}: scheduled, never expunged`).toEqual(["scheduled", []]);
+      later++;
     }
+    expect(later, "seven present fill one court in each of rounds 2-5").toBe(4);
   });
 
   it("their played results stand: the leaderboard keeps what they earned and nobody else's points move", async () => {
@@ -203,45 +197,33 @@ describe.skipIf(!HAS_DB)("withdrawing an individual from an americano", () => {
     expect([row.points, row.games], "their played points stand").toEqual([earned, 1]);
   });
 
-  it("a second withdrawal voids only their own matches; a match holding both withdrawn players is voided once", async () => {
-    const r = await rig();
+  it("RB7-O8 a second withdrawal redraws again: neither leaver is seated in an unstarted round, nothing is expunged", async () => {
+    const r = await rig({ players: 9 });
     await playRound(r, 1);
-    const before = await fixtures(r.stageId);
-    // The second leaver is a player who SHARES an unplayed match with the first (partner or opponent) - found from the
-    // generated rotation, never assumed.
-    const firstPerson = r.persons[0]!;
-    const unplayedWithFirst = before.filter((f) => f.status === "scheduled" && f.people.includes(firstPerson));
-    const secondIdx = r.persons.findIndex((p, i) => i !== 0 && unplayedWithFirst.some((f) => f.people.includes(p)));
-    expect(secondIdx, "premise: some player shares an unplayed match with the first leaver").toBeGreaterThan(0);
-    const secondPerson = r.persons[secondIdx]!;
-    const shared = unplayedWithFirst.filter((f) => f.people.includes(secondPerson));
-    expect(shared.length, "premise: at least one match holds both").toBeGreaterThan(0);
-    const secondOnly = before.filter((f) => f.status === "scheduled" && f.people.includes(secondPerson) && !f.people.includes(firstPerson));
-    expect(secondOnly.length, "premise: the second player has matches the first did not touch").toBeGreaterThan(0);
-
     const first = await withdrawEntrantCascade(r.auth, r.ids[0]!);
-    expect(first.voided).toBe(unplayedWithFirst.length);
-    for (const f of shared) expect(await abandonRows(f.id), "the shared match is voided by the first withdrawal").toEqual(EXPUNGED);
-
-    const second = await withdrawEntrantCascade(r.auth, r.ids[secondIdx]!);
-    expect(second.voided, "only the second player's OWN remaining matches: the shared one is already void").toBe(secondOnly.length);
-    for (const f of shared) expect(await abandonRows(f.id), "the shared match is voided ONCE, not again").toEqual(EXPUNGED);
-    for (const f of secondOnly) expect(await abandonRows(f.id)).toEqual(EXPUNGED);
+    const second = await withdrawEntrantCascade(r.auth, r.ids[1]!);
+    for (const out of [first, second]) expect(out).toMatchObject({ policy: "none", walkovers: 0, voided: 0 });
     const after = await fixtures(r.stageId);
-    expect(after.filter((f) => f.status === "scheduled" && (f.people.includes(secondPerson) || f.people.includes(firstPerson)))).toEqual([]);
+    let later = 0;
+    for (const f of after.filter((x) => x.round_no > 1)) {
+      expect(f.people.filter((p) => p === r.persons[0] || p === r.persons[1]), `round ${f.round_no}`).toEqual([]);
+      expect(await abandonRows(f.id)).toEqual([]);
+      later++;
+    }
+    expect(later, "seven present fill one court in each of rounds 2-5").toBe(4);
   });
 
-  it("a match already in play is not yet finished, so it is voided too (the same pending rule every format's withdrawal uses)", async () => {
+  it("RB7-O8 their match already in play is abandoned (game-out, never an expunge) and counted as voided", async () => {
     const r = await rig();
     await playRound(r, 1);
-    const live = (await fixtures(r.stageId)).find((f) => f.status === "scheduled" && f.people.includes(r.persons[0]!))!;
+    const live = (await fixtures(r.stageId)).find((f) => f.round_no === 2 && f.people.includes(r.persons[0]!))!;
     await scoreEvent(r.auth, live.id, { expected_seq: 0, type: "core.start", payload: {} });
     expect((await fixtures(r.stageId)).find((f) => f.id === live.id)!.status, "premise: the match is in play").toBe("in_play");
 
     const out = await withdrawEntrantCascade(r.auth, r.ids[0]!);
-    expect(out.voided).toBeGreaterThan(1);
+    expect(out).toMatchObject({ voided: 1, walkovers: 0 });
     expect((await fixtures(r.stageId)).find((f) => f.id === live.id)!.status).toBe("abandoned");
-    expect(await abandonRows(live.id)).toEqual(EXPUNGED);
+    expect(await abandonRows(live.id)).toEqual([{ reason: "withdrew", expunge: undefined }]);
   });
 
   it("withdrawing the same player twice is refused 409 and voids nothing more", async () => {
@@ -266,45 +248,46 @@ describe.skipIf(!HAS_DB)("withdrawing an individual from an americano", () => {
     expect((await fixtures(r.stageId)).every((f) => f.status === "decided")).toBe(true);
   });
 
-  it("before Start there is nothing to settle: a plain status flip", async () => {
+  it("RB7-O8 before Start a drawn americano is redrawn from round 1 without them, nothing settled", async () => {
     const r = await rig({ start: false });
-    const before = await fixtures(r.stageId);
     const out = await withdrawEntrantCascade(r.auth, r.ids[0]!);
-    expect(out).toMatchObject({ policy: "none", voided: 0 });
-    expect(await fixtures(r.stageId)).toEqual(before);
+    expect(out).toMatchObject({ policy: "none", voided: 0, walkovers: 0 });
+    const after = await fixtures(r.stageId);
+    expect(after.map((f) => f.round_no), "seven present: one court in each of the five rounds").toEqual([1, 2, 3, 4, 5]);
+    for (const f of after) expect([f.status, f.people.includes(r.persons[0]!)]).toEqual(["scheduled", false]);
   });
 
-  it("a reinstatement flips the status back and does not un-void: the matches stay voided", async () => {
+  it("RB7-O5 a reinstatement re-joins: the rounds with no started match are redrawn with them again", async () => {
     const r = await rig();
     await playRound(r, 1);
-    const out = await withdrawEntrantCascade(r.auth, r.ids[0]!);
-    expect(out.voided, "premise: something was voided").toBeGreaterThan(0);
-    const voided = await fixtures(r.stageId);
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
     await patchEntrant(r.auth, r.ids[0]!, { status: "registered" });
     const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${r.ids[0]!}`;
     expect(e!.status).toBe("registered");
-    expect(await fixtures(r.stageId), "reinstating does not touch the ledger").toEqual(voided);
+    const after = await fixtures(r.stageId);
+    expect(after.filter((f) => f.round_no > 1).length, "eight present again: two courts in each of rounds 2-5").toBe(8);
+    expect(after.some((f) => f.round_no > 1 && f.people.includes(r.persons[0]!)), "seated again").toBe(true);
   });
 
   it("a disqualification settles an americano exactly as a withdrawal does", async () => {
     const r = await rig();
     await playRound(r, 1);
-    const theirs = (await fixtures(r.stageId)).filter((f) => f.status === "scheduled" && f.people.includes(r.persons[2]!));
-    expect(theirs.length, "premise").toBeGreaterThan(0);
     const out = await patchEntrant(r.auth, r.ids[2]!, { status: "disqualified" });
-    expect((out as { cascade?: { voided: number; policy: string } }).cascade).toMatchObject({ policy: "expunge", voided: theirs.length });
+    expect((out as { cascade?: { voided: number; policy: string } }).cascade).toMatchObject({ policy: "none", voided: 0 });
+    expect((await fixtures(r.stageId)).some((f) => f.round_no > 1 && f.people.includes(r.persons[2]!))).toBe(false);
   });
 
-  it("the pairs of an ordinary player are untouched: another player's unplayed matches keep playing", async () => {
+  it("the played rounds of every other player are untouched", async () => {
     const r = await rig();
     await playRound(r, 1);
     const before = await fixtures(r.stageId);
     await withdrawEntrantCascade(r.auth, r.ids[0]!);
     const after = await fixtures(r.stageId);
     const bystander = r.persons[7]!;
-    const kept = after.filter((f) => f.people.includes(bystander) && !f.people.includes(r.persons[0]!));
-    expect(kept.length, "premise: the bystander has matches without the leaver").toBeGreaterThan(0);
-    for (const f of kept) expect(f.status).toBe(before.find((b) => b.id === f.id)!.status);
+    const kept = before.filter((f) => f.round_no === 1 && f.people.includes(bystander));
+    expect(kept.length, "premise: the bystander played round 1").toBe(1);
+    for (const f of kept) expect(after.find((a) => a.id === f.id)).toEqual(f);
+    expect(after.some((f) => f.round_no > 1 && f.people.includes(bystander)), "and plays on in the redrawn rounds").toBe(true);
   });
 });
 
@@ -316,16 +299,25 @@ describe.skipIf(!HAS_DB)("withdrawing an individual from a mexicano", () => {
     expect((await fixtures(r.stageId)).filter((f) => f.round_no === 2).length).toBeGreaterThan(0);
   });
 
-  it("voids their match this round and the next round still pairs the remaining field", async () => {
+  it("RB7-O8 a round with no started match is drawn again without them, and the next round still pairs the remaining field", async () => {
+    // App PR B Task 8 fix round 1 (I2/I3; designer's call 314, RB7-O1, O9): a mexicano round nothing of which has started is drawn again,
+    // whole, without the leaver - never expunged, so the three she would have played with are not left with nothing. She leaves after
+    // the round before it. differential: before the fix her court was expunged (`core.abandon {expunge: true}`, policy "expunge").
     const r = await rig({ mode: "mexicano", rounds: 3 });
     const round1 = (await fixtures(r.stageId)).filter((f) => f.round_no === 1);
     expect(round1.length, "premise: mexicano generates round 1 only").toBeGreaterThan(0);
     const theirs = round1.find((f) => f.people.includes(r.persons[0]!))!;
     const out = await withdrawEntrantCascade(r.auth, r.ids[0]!);
-    expect(out).toMatchObject({ policy: "expunge", voided: 1 });
-    expect(await abandonRows(theirs.id), "their round-1 match is expunged").toEqual(EXPUNGED);
-    // play the rest of round 1
-    for (const f of round1.filter((x) => x.id !== theirs.id)) await play(r.auth, f.id, 24, 18);
+    expect(out).toMatchObject({ policy: "none", walkovers: 0, voided: 0 });
+    expect(await abandonRows(theirs.id), "nothing expunged").toEqual([]);
+    const redrawn = (await fixtures(r.stageId)).filter((f) => f.round_no === 1);
+    expect(redrawn.some((f) => f.people.includes(r.persons[0]!)), "she is in no row of round 1").toBe(false);
+    expect(redrawn.length, "seven present: floor(7/4) courts").toBe(Math.floor(7 / 4));
+    const [presence] = await sql<{ left_after_round: number }[]>`
+      select left_after_round from americano_presence where stage_id = ${r.stageId} and person_id = ${r.persons[0]!}`;
+    expect(presence?.left_after_round, "she left after round 0: round 1 had not started").toBe(0);
+    // play round 1
+    for (const f of redrawn) await play(r.auth, f.id, 24, 18);
 
     await generateStageFixtures(r.auth, r.stageId);
     const after = await fixtures(r.stageId);

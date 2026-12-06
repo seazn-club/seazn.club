@@ -5,6 +5,7 @@ import { z } from "zod";
 import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../lib/swiss-refusals.ts";
 // T19 (D12): the Open round vocabulary — one list, shared with the organiser control.
 import { OPEN_ROUND_REFUSALS, OPEN_ROUND_SKIP_REASONS } from "../../../lib/open-round.ts";
+import { ROUND_MINUTES } from "../../../lib/round-minutes.ts";
 import { Uuid } from "./common.ts";
 import { Fixture } from "./scoring.ts";
 import { Stage } from "./stages.ts";
@@ -141,14 +142,15 @@ export const PatchDoubleElimStage = z.object({ bracketReset: z.boolean() }).stri
 export type PatchDoubleElimStage = z.infer<typeof PatchDoubleElimStage>;
 
 /** PATCH /stages/{id} (W7a app PR A Task 6; RB7-B4, RB7-T1, owner rulings 309, 312) - an americano or mexicano session's settings: the bye
- *  credit, the round format (`matchLength`; `timed` is refused 422 AMERICANO_TIMED_NOT_YET until app PR B) and a timed round's minutes. Any
+ *  credit, the round format (`matchLength`; `timed` needs its minutes, app PR B Task 9: 422 AMERICANO_ROUND_MINUTES_REQUIRED) and a timed
+ *  round's minutes (`ROUND_MINUTES`, 5-120). Any
  *  of the three; an unknown key is refused (strict). No `.refine` for "at least one key" (pre-flight F16(b)): the route's dispatcher refuses
  *  an empty body itself, 400, before any arm is asked — this arm alone would otherwise take `{}`. Editable until a fixture of the stage starts. */
 export const PatchAmericanoStage = z
   .object({
     byeCredit: z.enum(["average", "none"]).optional(),
     matchLength: z.enum(["game_out", "timed"]).optional(),
-    roundMinutes: z.number().int().min(5).max(120).optional(),
+    roundMinutes: z.number().int().min(ROUND_MINUTES.min).max(ROUND_MINUTES.max).optional(),
   })
   .strict()
   // Documentation only (a `.refine` would change the arm's parse, pre-flight F16(b)): the contract says at least one key, as the dispatcher enforces.

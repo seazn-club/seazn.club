@@ -149,6 +149,9 @@ export function lateEntryNotice(
       for (const line of knockoutLines(r, nameOf)) push(line);
       continue;
     }
+    // W7a (B4 batch-fix): an americano or mexicano answer (`joined_before_round`, `redrawn`) has no `case` and is never read as a Swiss
+    // one. It says nothing here: its late-join notice is said by the americano panel (app PR B Task 10), not this Swiss/bracket/table one.
+    if (r.format === "americano") continue;
     const name = nameOf(r.entrant_id);
     switch (r.case) {
       case "a": {

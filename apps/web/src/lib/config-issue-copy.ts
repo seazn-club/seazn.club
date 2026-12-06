@@ -98,8 +98,9 @@ export function settingsSaveErrorText(err: unknown, msg: Msg, fallback: string):
   const pairFormat = pairFormatRefusalText(err, msg);
   if (pairFormat !== null) return pairFormat;
   // W7a Task 10 (RB7-R4; Task 3 m-deferral, F5): every other americano/mexicano refusal a save can meet - chess's individual-only rule
-  // (CHESS_INDIVIDUAL_ONLY, now said at every save surface, not only the strip's own branch), the session settings' lock and the timed
-  // round format not yet offered (AMERICANO_SETTINGS_LOCKED, AMERICANO_TIMED_NOT_YET, STAGE_NOT_AMERICANO) - off its code, by the one map.
+  // (CHESS_INDIVIDUAL_ONLY, now said at every save surface, not only the strip's own branch), the session settings' lock and a timed
+  // round format with no round length (AMERICANO_SETTINGS_LOCKED, AMERICANO_ROUND_MINUTES_REQUIRED, STAGE_NOT_AMERICANO) - off its code,
+  // by the one map.
   const americano = americanoErrorText(err, msg);
   if (americano !== null) return americano;
   // W2c Task 19: a rule-lock refusal (a walkover that no longer fits the format, a locked stage or match...) is said in the

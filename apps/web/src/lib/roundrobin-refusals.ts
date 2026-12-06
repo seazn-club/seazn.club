@@ -22,6 +22,9 @@ export type RoundRobinRefusalCode =
   | "RR_LATE_ENTRY_STAGE_COMPLETE"
   | "RR_LATE_ENTRY_NOTHING_TO_ADD"
   | "RR_LATE_ENTRY_NOT_UNDOABLE"
+  // W7a app PR B Task 8 fix round 1 (I1): an americano or mexicano whose unplayed rounds were drawn again for a player who joined or
+  // left. Kept without the RR_ prefix: a pair-rotation session is not a round robin, but it is a table stage's roster barrier.
+  | "AMERICANO_REDRAW_NOT_UNDOABLE"
   | "RR_LATE_ENTRY_NOT_WAITING"
   | "RR_LATE_ENTRY_ALREADY_PLACED"
   | "RR_LATE_ENTRY_UNKNOWN_POOL"
@@ -94,6 +97,11 @@ export const ROUND_ROBIN_REFUSALS: Record<RoundRobinRefusalCode, RoundRobinRefus
     status: 409,
     en: "Adding a late player can't be undone. Withdraw the player instead.",
     key: "roundrobin.refusal.RR_LATE_ENTRY_NOT_UNDOABLE",
+  },
+  AMERICANO_REDRAW_NOT_UNDOABLE: {
+    status: 409,
+    en: "The remaining rounds were drawn again when a player joined or left, so this can't be undone. Withdraw or reinstate the player instead.",
+    key: "roundrobin.refusal.AMERICANO_REDRAW_NOT_UNDOABLE",
   },
   RR_LATE_ENTRY_NOT_WAITING: {
     status: 409,

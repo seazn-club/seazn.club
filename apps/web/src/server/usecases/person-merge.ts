@@ -988,8 +988,12 @@ async function repointAmericanoPresence(tx: Tx, survivorId: string, absorbedId: 
     update americano_presence s
        set joined_before_round = least(s.joined_before_round, a.joined_before_round),
            sit_out_baseline = least(s.sit_out_baseline, a.sit_out_baseline),
-           left_after_round = case when s.left_after_round is null or a.left_after_round is null then null
+           -- Task 8 fix round 1 (I5): a row back in the field (returned_before_round set) is present, as one that never left: either
+           -- present, the wider field never left (no leave, no return); both gone, the later leave and no return.
+           left_after_round = case when s.left_after_round is null or s.returned_before_round is not null
+                                     or a.left_after_round is null or a.returned_before_round is not null then null
                                    else greatest(s.left_after_round, a.left_after_round) end,
+           returned_before_round = null,
            updated_at = now()
       from americano_presence a
      where s.person_id = ${survivorId} and a.person_id = ${absorbedId} and a.stage_id = s.stage_id`;

@@ -25,6 +25,7 @@ import { AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID_EN } from "../../../
 // with the create door). RELATIVE with `.ts`; the module's only imports are the bare engine packages, which load under
 // strip-types as the engine imports above do.
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../lib/top-level-stage-deciders.ts";
+import { ROUND_MINUTES } from "../../../lib/round-minutes.ts";
 import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug } from "./common.ts";
 import { checkDateOrder, PublicQuotaDegraded } from "./competitions.ts";
 import { TiebreakerKeyS } from "./divisions.ts";
@@ -276,26 +277,19 @@ export const StageConfig = z
     // Americano / Mexicano.
     mode: z.enum(["americano", "mexicano"]).optional(),
     // W7a app PR B Task 7 (RB7-E3): fewer than one court is refused by NAME (`http.ts` reads this sentence as 422 AMERICANO_NEEDS_COURT).
-    courtCount: z
-      .number()
-      .int()
-      .min(1, { error: AMERICANO_NEEDS_COURT_EN })
-      .optional()
+    courtCount: z.number().int().min(1, { error: AMERICANO_NEEDS_COURT_EN }).optional()
       .meta({ description: "Americano / mexicano: the courts in play, a whole number of at least 1. Fewer is refused 422 AMERICANO_NEEDS_COURT." }),
     // W7a Task 6 (RB7-B4, RB7-T1): the session settings. A new americano or mexicano stage created with none is stored `byeCredit: "average"`,
     // `matchLength: "game_out"` (`usecases/stage-defaults.ts`); a stage stored before that reads the same defaults (`lib/americano-settings.ts`).
-    // `timed` is refused by name at every door until app PR B (422 AMERICANO_TIMED_NOT_YET). Changed later with `PATCH /stages/{id}`.
+    // App PR B Task 9: `timed` needs its round length (`roundMinutes`, here or already stored on the slot), else 422
+    // AMERICANO_ROUND_MINUTES_REQUIRED at every door. Changed later with `PATCH /stages/{id}`.
     byeCredit: z.enum(["average", "none"]).optional().meta({ description: "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts." }),
-    matchLength: z.enum(["game_out", "timed"]).optional().meta({ description: "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts." }),
-    roundMinutes: z.number().int().min(5).max(120).optional().meta({ description: "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`." }),
+    matchLength: z.enum(["game_out", "timed"]).optional().meta({ description: "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (each match ends at its target or when the scorer calls Time, whichever comes first; needs `roundMinutes`, else 422 AMERICANO_ROUND_MINUTES_REQUIRED). Locked once a fixture of the stage starts (its first event)." }),
+    roundMinutes: z.number().int().min(ROUND_MINUTES.min).max(ROUND_MINUTES.max).optional().meta({ description: "Americano / mexicano: a timed round's length in minutes (5-120), shown to the scorer (no clock ends a match). Required with `matchLength: \"timed\"`; read only then." }),
     // Swiss (also `rounds`). Floor from FORMAT_BOUNDS (Match Day D1); no ceiling here, because Americano's `rounds`
     // is this same key and is not bounded by the Swiss rounds field. W7a app PR B Task 7 (RB7-E8): on an americano stage a count under one
     // is refused by NAME too (`CreateStage`'s check below, 422 AMERICANO_ROUNDS_INVALID); a Swiss keeps the plain floor.
-    rounds: z
-      .number()
-      .int()
-      .min(FORMAT_BOUNDS.swissRounds.min)
-      .optional()
+    rounds: z.number().int().min(FORMAT_BOUNDS.swissRounds.min).optional()
       .meta({ description: "Swiss: the rounds (at least 1). Americano: the rotation's rounds, a whole number of at least 1 - fewer is refused 422 AMERICANO_ROUNDS_INVALID." }),
     chess: z.boolean().optional(),
     // W3 T18 (RB3-7(c), signed 252; X-SW-18): a requested half-point or zero-point bye is DEFERRED — no path, and the one

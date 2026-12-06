@@ -2,7 +2,10 @@ import "server-only";
 import { forfeitAwardOffer, parseStoredPointsRule } from "@seazn/engine/competition";
 import type { ForfeitAward } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
-import { liveStageCfg, type DeciderOffSource } from "@/lib/stage-decider-off";
+// Import-free reader (not `@/lib/americano-settings`, whose refusals load `HttpError`): scripts/w2d/post-deploy-pin.ts loads this file under
+// strip-only node.
+import { americanoSettingsOf } from "@/lib/americano-settings-of";
+import { liveStageCfg, PAIR_ROUND_KIND, type DeciderOffSource } from "@/lib/stage-decider-off";
 
 /** The fixture's stage, as every caller already reads it: its kind (the overlay's switch) and its config (the
  *  stage-scoped overlay `stageScopedCfg` applies). Null/undefined = no stage row (a fixture outside any stage). */
@@ -225,7 +228,22 @@ export function mergeRulesOverride(decided: Record<string, unknown>, ov: unknown
 export function liveCfg(divisionCfg: unknown, stage: FixtureStageSource | null | undefined, module: DeciderSource): unknown {
   // The composition is lib/stage-decider-off.ts `liveStageCfg` (fix round 2, review M-3): the format-matrix harness folds
   // under the same code, never a copy.
-  return liveStageCfg(divisionCfg, stage, module);
+  return withTimedFlag(liveStageCfg(divisionCfg, stage, module), stage);
+}
+
+/**
+ * W7a app PR B Task 9 (X-AM-11; RB7-T1, T2, T5; designer's call I7): the stage layer's `timed` flag - `timed: true` on the cfg of a fixture
+ * whose stage is an americano or mexicano (`PAIR_ROUND_KIND`) playing timed rounds (`matchLength: "timed"`, the session setting), so the
+ * engine admits a Time on it (`timeCallAdmitted`: the sport declares a points entry and the cfg is timed) and the app's guard and the pad
+ * ask the same cfg. Every other cfg comes back AS IT WAS, the same object: a game-out session, a league, a knockout, a stage whose config
+ * holds a stray `matchLength`, a cfg that is not an object (the JSON-null division). The flag rides the freeze like every key of the live
+ * resolution (`config_snapshot`, the first event), and the session's settings lock at that same first event (`patchAmericanoStage`), so no
+ * frozen match disagrees with its session. `timed` is not a rule key (no stage rule or match override can set or clear it).
+ */
+function withTimedFlag(cfg: unknown, stage: FixtureStageSource | null | undefined): unknown {
+  if (stage?.kind !== PAIR_ROUND_KIND || americanoSettingsOf(stage.config ?? null).matchLength !== "timed") return cfg;
+  if (!isCfgObject(cfg)) return cfg;
+  return { ...cfg, timed: true };
 }
 
 /**

@@ -48,6 +48,7 @@ import type { LateEntryResult } from "@/server/api-v1/schemas";
 import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from "./swiss-late-entry";
 // W4 T9: and while its root knockout is drawn (X-LE-1).
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry } from "./americano-roster"; // W7a app PR B T8
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
@@ -566,17 +567,17 @@ export async function createEntrants(
         actorId: auth.userId,
         context: "roster_add",
       });
-      // W3 T9 (ruling 250): an organiser's "Add late player", one entrant at a time in creation order and each before
-      // the next is inserted — a re-pair (case (a)) reads the active field, and a batch-mate not yet admitted must not
-      // be seated in it as if from round 1. Null before Start or with no running Swiss; a refusal rolls the batch back.
-      // W4 T10: or its drawn root knockout — the bye, a withdrawn slot, or no slot (X-LE-3…X-LE-6): unstarted, the entrant is
-      // kept waiting and the answer is `rebuild_offered` (RB4-L6); started, KO_LATE_ENTRY_NO_SLOT refuses. A division's
-      // entry stage is one or the other, so at most one of the two answers.
-      // W5 T5: or its running root league or group — catch-up fixtures, Rebuild offered (or done, `prefer_rebuild`), or a named
-      // refusal that rolls the batch back (the entrant row with it). Its answer also carries what the after-commit publishes.
+      // W3 T9 (ruling 250): an organiser's "Add late player", one entrant at a time in creation order and each before the next is inserted — a
+      // re-pair (case (a)) reads the active field, and a batch-mate not yet admitted must not be seated in it as if from round 1. Null before
+      // Start or with no running Swiss; a refusal rolls the batch back. W4 T10: or its drawn root knockout — the bye, a withdrawn slot, or no
+      // slot (X-LE-3…X-LE-6): unstarted, the entrant is kept waiting and the answer is `rebuild_offered` (RB4-L6); started, KO_LATE_ENTRY_NO_SLOT
+      // refuses. W7a app PR B T8: or its drawn americano/mexicano (RB7-O5..O7, E14). A division's entry stage is one of them, so at most one
+      // answers. W5 T5: or its running root league or group — catch-up fixtures, Rebuild offered (or done, `prefer_rebuild`), or a named refusal
+      // that rolls the batch back (the entrant row with it). Its answer also carries what the after-commit publishes.
       let late: LateEntryResult | null =
         (await admitSwissLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
-        (await admitKnockoutLateEntrant(tx, auth, divisionId, row.id, "organiser"));
+        (await admitKnockoutLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
+        (await admitAmericanoLateEntrant(tx, divisionId, row.id));
       if (late === null) {
         const table = await admitTableLateEntrant(tx, auth, divisionId, row.id, "organiser", {
           poolKey: input.late_entry_pool,
@@ -601,16 +602,14 @@ export async function createEntrants(
     return { rows, competitionId: division.competition_id, tableAdmissions };
   }, onlineChessOn === false ? {} : { privilegedPrelude: readLinkStates });
   // A new entrant sits in no fixture yet; its name joins the division's lists.
-  refreshEntrantPublicPages(
-    { divisionId, competitionId, fixtureIds: [] },
-    { division: divisionId, created: rows.length },
-  );
+  refreshEntrantPublicPages({ divisionId, competitionId, fixtureIds: [] }, { division: divisionId, created: rows.length });
   // A late player who re-paired a round or took its bye moved seats: the push and the table refold run after commit.
   await afterSwissLateEntry(auth.orgId, divisionId, competitionId, rows.map((r) => r.late_entry));
   // W4 T10: a late player seated in the knockout moved a line (and the next line's seat): told as a schedule write.
   await afterKnockoutLateEntry(auth.orgId, divisionId, competitionId, rows.map((r) => r.late_entry));
   // W5 T5: a late player's catch-up lines are told as a schedule write and the table refolds; a rebuild publishes as Rebuild does.
   await afterTableLateEntry(auth, divisionId, competitionId, tableAdmissions);
+  await afterAmericanoLateEntry(auth.orgId, rows.map((r) => r.late_entry)); // W7a app PR B T8: a seated late americano player's row
   return rows;
 }
 
@@ -1239,21 +1238,21 @@ export async function writeEntrantPatch(
     // An automatic arrival (case (c) only, never a refusal): the rounds they were away for are missed and score 0
     // (ruling 251), and they rejoin at the next round's Pair. Null before Start or with no running Swiss.
     if (reinstating && !DEPARTED_STATUSES.has(row.status)) {
-      // W4 T11 (K13): into a started root knockout the reinstated entrant WAITS — their walked-over seat is not given back
-      // by the flip; the organiser's tap reverses their own walkover (`placeWaitingKnockoutEntrant`).
+      // W4 T11 (K13): into a started root knockout the reinstated entrant WAITS — their walked-over seat is not given back by the flip; the
+      // organiser's tap reverses their own walkover (`placeWaitingKnockoutEntrant`).
       //
-      // W4 B5a T11 (X-CH-3, plan Decision 3): the ONE exception - a finalist of a final the departures left VACANT. Their
-      // seat was never taken, so the reinstate reverses the departure write itself (`reviveVacantFinal`) and nobody waits.
-      // A running ladder: a reinstated entrant who held no rung (out of the field at its first challenge) joins the bottom;
-      // one who held a rung finds it kept and nothing is written.
+      // W4 B5a T11 (X-CH-3, plan Decision 3): the ONE exception - a finalist of a final the departures left VACANT. Their seat was never taken,
+      // so the reinstate reverses the departure write itself (`reviveVacantFinal`) and nobody waits. A running ladder: a reinstated entrant who
+      // held no rung (out of the field at its first challenge) joins the bottom; one who held a rung finds it kept and nothing is written.
       await appendToLadderOrder(tx, row.division_id);
       const revived = await reviveVacantFinal(tx, id);
       late = revived
         ? null
         : (await admitSwissLateEntrant(tx, auth, row.division_id, id, "reinstate")) ??
           (await admitKnockoutLateEntrant(tx, auth, row.division_id, id, "reinstate")) ??
-          // W5 T6 (X-CU-8): a running root league or group — a reinstated entrant whose lines still exist keeps them and
-          // never waits; one with no fixture in the stage waits for the organiser's tap. Never refused.
+          (await admitAmericanoLateEntrant(tx, row.division_id, id)) ?? // W7a app PR B T8: a re-join returns (RB7-O5; fix round 1 I5)
+          // W5 T6 (X-CU-8): a running root league or group — a reinstated entrant whose lines still exist keeps them and never
+          // waits; one with no fixture in the stage waits for the organiser's tap. Never refused.
           ((await admitTableLateEntrant(tx, auth, row.division_id, id, "reinstate"))?.result ?? null);
       if (late) [row] = await tx<EntrantRow[]>`select ${tx(COLS)} from entrants where id = ${id}`;
     }
@@ -1327,6 +1326,7 @@ export async function writeEntrantPatch(
   // seed, status or badge edit) reached the public pages only when their 30s
   // cache ran out.
   refreshEntrantPublicPages(refresh, { entrantId: id });
+  await afterAmericanoLateEntry(auth.orgId, [out.late_entry]);
   // W5 T13 fix round 1: a table whose pin went with her reads its pins again (the stored snapshot still holds her pinned place).
   // Best-effort: the status write has committed, and the next result recomputes it anyway.
   for (const stageId of pinsDroppedIn) {

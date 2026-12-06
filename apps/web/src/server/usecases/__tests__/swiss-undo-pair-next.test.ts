@@ -83,6 +83,8 @@ const PLAN_BARRIERS = {
   knockout_late_entry: "KO_LATE_ENTRY_NOT_UNDOABLE",
   // W5 app-A Task 5 (X-CU-13): the round-robin late entry's, a round-robin code (roundrobin-late-entry.test.ts drives it).
   roundrobin_late_entry: "RR_LATE_ENTRY_NOT_UNDOABLE",
+  // W7a app PR B Task 8 fix round 1 (I1): an americano/mexicano redraw (americano-redraw-db.test.ts drives it).
+  americano_redraw: "AMERICANO_REDRAW_NOT_UNDOABLE",
 } as const;
 
 /** The refusal a test expects, with the status the refusal table declares for it. */
@@ -191,8 +193,8 @@ describe("barrierOfRefusedStep — the barrier a results-refused Undo or Redo wo
       expect(barrierOfRefusedStep("redo", ledger, 0), `redo, ${type}`).toBe(PLAN_BARRIERS[type]);
       checked += 2;
     }
-    expect(checked, "anti-vacuity: five barrier types × two directions").toBe(Object.keys(PLAN_BARRIERS).length * 2);
-    expect(checked).toBe(10);
+    expect(checked, "anti-vacuity: six barrier types × two directions").toBe(Object.keys(PLAN_BARRIERS).length * 2);
+    expect(checked).toBe(12);
   });
 
   it("answers null — the caller then gives the engine's own refusal — when the engine has no step, or the step crosses nothing", () => {

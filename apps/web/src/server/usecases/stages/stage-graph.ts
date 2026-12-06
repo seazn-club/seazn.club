@@ -7,7 +7,7 @@ import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { isChessSport } from "@/lib/chess-individual-only";
 import { refusePairFormatOf, type PairFormatDivision } from "@/lib/pair-format-refusal";
-import { refuseTimedUntilPrB } from "@/lib/americano-settings";
+import { refuseTimedWithoutMinutes } from "@/lib/americano-settings";
 import { assertWithinLimit, getLimit, requireFeature } from "@/lib/entitlements";
 import { assertNotFrozen, frozenCompetitionIds } from "../entitlement-freeze";
 import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "../format-gates";
@@ -259,8 +259,9 @@ export async function assertStageBatchGates(
   auth: AuthCtx,
   divComp: ({ competition_id: string } & PairFormatDivision) | undefined,
   inputs: readonly StageInput[],
-  /** `replaceStages`' slots as they stand (`seq:kind` -> stored rules): what a body that names no rules will carry. */
-  carriedRules?: ReadonlyMap<string, { rules: Record<string, unknown> }>,
+  /** `replaceStages`' slots as they stand (`seq:kind` -> stored rules, and an americano slot's stored round format and minutes): what a
+   *  body that names none of them will carry. */
+  carriedRules?: ReadonlyMap<string, { rules: Record<string, unknown>; matchLength?: unknown; roundMinutes?: unknown }>,
 ): Promise<number | null> {
   // A division's sport never changes after create (PatchDivision carries no sport_key), so the caller's read decides it.
   // The read is not an org check: `createStages` reads through the pooled `sql`, which bypasses RLS, so another org's
@@ -271,10 +272,19 @@ export async function assertStageBatchGates(
   // result mode each stage will record under. Asked again under the division lock (`insertStageBatch`), where a division save
   // that committed after this unlocked read is seen.
   if (divComp !== undefined) refusePairFormatOf(divComp, pairFormatStagesOf(inputs, carriedRules));
-  // W7a app PR A Task 6 (RB7-T1): timed rounds are stored vocabulary app PR A cannot play (no Time call, no timed draw), so a stage that asks
-  // for them is refused by name, the whole batch, at both writers - after the pair-format refusal (a format the division cannot play at all
-  // answers first) and before any plan gate. The template door and `PATCH /stages/{id}` ask the same function.
-  for (const s of inputs) refuseTimedUntilPrB((s.config ?? {}) as Record<string, unknown>);
+  // W7a app PR B Task 9 (RB7-T1): a stage asking for timed rounds with no playable round length (5-120 minutes) is refused by name, the
+  // whole batch, at both writers - after the pair-format refusal (a format the division cannot play at all answers first) and before any
+  // plan gate. Asked of the settings the stage WILL store: the body's keys over its replaced slot's (`stageConfigsAtCreate` carries each
+  // key the body does not send), so a re-Apply naming `timed` keeps the slot's minutes. The template door and `PATCH /stages/{id}` ask the
+  // same function.
+  for (const s of inputs) {
+    const sent = (s.config ?? {}) as Record<string, unknown>;
+    const slot = carriedRules?.get(`${s.seq}:${s.kind}`);
+    refuseTimedWithoutMinutes({
+      matchLength: sent.matchLength !== undefined ? sent.matchLength : slot?.matchLength,
+      roundMinutes: sent.roundMinutes !== undefined ? sent.roundMinutes : slot?.roundMinutes,
+    });
+  }
   // W4 T16 (X-SP-6 / RB4-S6, ruling 269): a stepladder or page playoff that names no progression has no table to seed
   // from — refused by name, the whole batch, before any plan gate (a format the product refuses is never an upgrade
   // prompt). Both writers ask it here: the create, and the Format dialog's replace, the one write that can take a stage's
@@ -657,12 +667,21 @@ async function runReplaceStages(
     if (!head) throw new HttpError(404, "division not found");
     await assertFormatUnlocked(tx, divisionId);
     // The slots' stored rules, for the pair-format question (what a body that names none will carry; asked again under the lock).
-    const standing = await tx<{ seq: number; kind: string; rules: unknown }[]>`
-      select seq, kind, config -> 'rules' as rules from stages where division_id = ${divisionId}`;
+    // W7a app PR B Task 9: and an americano slot's round format and minutes, for the timed-minutes question (what the slot carries).
+    const standing = await tx<{ seq: number; kind: string; rules: unknown; match_length: unknown; round_minutes: unknown }[]>`
+      select seq, kind, config -> 'rules' as rules, config -> 'matchLength' as match_length, config -> 'roundMinutes' as round_minutes
+        from stages where division_id = ${divisionId}`;
     return { head, standing };
   });
-  const standingRules = new Map<string, { rules: Record<string, unknown> }>(
-    standing.map((r) => [`${r.seq}:${r.kind}`, { rules: r.rules !== null && typeof r.rules === "object" && !Array.isArray(r.rules) ? (r.rules as Record<string, unknown>) : {} }]),
+  const standingRules = new Map<string, { rules: Record<string, unknown>; matchLength?: unknown; roundMinutes?: unknown }>(
+    standing.map((r) => [
+      `${r.seq}:${r.kind}`,
+      {
+        rules: r.rules !== null && typeof r.rules === "object" && !Array.isArray(r.rules) ? (r.rules as Record<string, unknown>) : {},
+        ...(r.kind === "americano" && r.match_length !== null ? { matchLength: r.match_length } : {}),
+        ...(r.kind === "americano" && r.round_minutes !== null ? { roundMinutes: r.round_minutes } : {}),
+      },
+    ]),
   );
   // R-T13-2: every gate `createStages` asks of the batch. Pooled reads, so between the two transactions, never in one.
   const stageCap = await assertStageBatchGates(auth, divComp, inputs, standingRules);

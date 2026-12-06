@@ -173,8 +173,9 @@ test.describe("W7a T6 settings", () => {
     const changed = await apiJson<{ stage_id: string; settings: Record<string, unknown> }>(request, `/api/v1/stages/${stageId}`, "PATCH", { byeCredit: "none" });
     expect(changed.status, JSON.stringify(changed.error)).toBe(200);
     expect(changed.data!.settings).toEqual({ byeCredit: "none", matchLength: "game_out", roundMinutes: null });
-    const timed = await apiJson(request, `/api/v1/stages/${stageId}`, "PATCH", { matchLength: "timed", roundMinutes: 12 });
-    expect([timed.status, timed.error?.code]).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+    // App PR B Task 9 (RB7-T1): timed rounds need their minutes - refused by name without them (and nothing moves).
+    const timed = await apiJson(request, `/api/v1/stages/${stageId}`, "PATCH", { matchLength: "timed" });
+    expect([timed.status, timed.error?.code]).toEqual([422, "AMERICANO_ROUND_MINUTES_REQUIRED"]);
 
     // Round 1 starts: the scorer's first event on a round-1 match.
     const first = gen.data!.fixtures.find((f) => f.round_no === 1)!;

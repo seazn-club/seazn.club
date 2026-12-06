@@ -117,6 +117,15 @@ async function addPlayer(r: TruthRig, name: string, seed: number): Promise<{ per
   return { person: p!.id, entrant: e!.id };
 }
 
+/** A player in the field written by SQL, past every door (none of the add door's seating or presence). */
+async function insertPlayer(r: TruthRig, name: string, seed: number): Promise<{ person: string; entrant: string }> {
+  const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, ${name}, ${sql.json({})}) returning id`;
+  const [e] = await sql<{ id: string }[]>`
+    insert into entrants (org_id, division_id, kind, display_name, seed, status) values (${r.auth.orgId}, ${r.divisionId}, 'individual', ${name}, ${seed}, 'registered') returning id`;
+  await sql`insert into entrant_members (entrant_id, person_id, org_id) values (${e!.id}, ${p!.id}, ${r.auth.orgId})`;
+  return { person: p!.id, entrant: e!.id };
+}
+
 describe("W7a-B T7: Generate draws the engine-12 americano and records round 1's field (V577)", () => {
   it.skipIf(!HAS_DB)("RB7-E1 Generate on 0 players writes no presence row and answers STAGE_NOT_READY", async () => {
     const r = await truthRig({ players: 0, generate: false, start: false });
@@ -217,14 +226,15 @@ describe("W7a-B T7: Generate draws the engine-12 americano and records round 1's
 
 describe("W7a-B T7: the field by round (RB7-B7, B9) - the table and the mexicano draw read V577", () => {
   it.skipIf(!HAS_DB)("RB7-B7 a person absent from round 1 has no bye before joined_before_round", async () => {
-    // 8 players, 2 courts, 3 rounds, all drawn at Generate (one instant). After Start, Ida and Jon are added (the open-window add) and
-    // seated in no round. Ida's presence row says she is in the field from round 3 (Task 8 writes it); Jon has no row.
+    // 8 players, 2 courts, 3 rounds, all drawn at Generate (one instant). After Start, Ida and Jon are written into the field by SQL and
+    // seated in no round (app PR B Task 8: the add door now seats a late player by a redraw and writes their row, americano-redraw-db;
+    // this pins the READER over rows the door does not write). Ida's presence row says she is in the field from round 3; Jon has none.
     // Ida: rounds 1-2 missed (neither a bye nor a credit), round 3 sat ⇒ 1 bye.
     // Jon: no row ⇒ read by time (PR A's reading): he joined after every round's draw ⇒ in the field from round 4 ⇒ 0 byes.
     // differential: by time alone Ida reads 0 byes, as Jon does.
     const r = await truthRig({ players: 8, rounds: 3 });
-    const ida = await addPlayer(r, "Ida", 9);
-    const jon = await addPlayer(r, "Jon", 10);
+    const ida = await insertPlayer(r, "Ida", 9);
+    const jon = await insertPlayer(r, "Jon", 10);
     await sql`
       insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline)
       values (${r.stageId}, ${ida.person}, ${r.auth.orgId}, 3, 0)`;

@@ -4,6 +4,7 @@ import "server-only";
 import { admitKnockoutLateEntrant } from "../knockout-late-entry";
 import { admitTableLateEntrant } from "../roundrobin-late-entry";
 import { admitSwissLateEntrant } from "../swiss-late-entry";
+import { admitAmericanoLateEntrant } from "../americano-roster";
 import { appendToLadderOrder } from "../ladder-late-entry";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { logOnlineCapBreach } from "@/server/external-play/online-entrant-cap";
@@ -237,6 +238,9 @@ export async function materialise(
     (await admitSwissLateEntrant(tx, null, reg.division_id, entrant.id, arrival)) ??
     (await admitKnockoutLateEntrant(tx, null, reg.division_id, entrant.id, arrival));
   if (late === null) await admitTableLateEntrant(tx, null, reg.division_id, entrant.id, arrival);
+  // W7a app PR B Task 8 fix round 1 (I4; RB7-O5, B9): or its drawn americano/mexicano session - seated from the late-join round with the
+  // field's fewest sit-outs (an americano redraws its unstarted rounds). Never refused: past 32 the arrival is logged and not seated.
+  if (late === null) await admitAmericanoLateEntrant(tx, reg.division_id, entrant.id, { overCap: "skip" });
   // A running ladder takes the confirmed entry at the bottom of its order (a no-op for any other format).
   await appendToLadderOrder(tx, reg.division_id);
   await tx`

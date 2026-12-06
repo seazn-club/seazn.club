@@ -1,26 +1,46 @@
-// W7a app PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T5): engine 12.0.0 admits `core.time_called` on a timed match of every sport with an
-// americano points entry; the app does not offer timed rounds yet, so its own Time guard (engine-db/append-event.ts,
-// `timeCallRefusalReason`) refuses a Time on EVERY fixture - before the fold, so nothing is written - until app PR B Task 9 opens it.
+// W7a app PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T5), widened by Task 9: the app's own Time guard (engine-db/append-event.ts,
+// `timeCallRefusalReason`, BEFORE the fold, so nothing is written) offers a Time only on a fixture of an americano or mexicano stage
+// whose cfg the ENGINE admits a Time on (`timeCallAdmitted`: the stage layer flags a timed session's cfg `timed`, fixture-cfg.ts), once the
+// match is under way. Its reasons: `not_americano` (any other stage), `game_out` (a session that plays each game out), `not_in_play` (not
+// started); a match past play is the engine's to refuse, translated (`time_called` for a second Time).
 //
-// The offered set is DERIVED from the engine's declarations (R26: `americano` declared), never typed. Per sport, a league fixture and an
-// americano fixture, both in play (a real `core.start` through the scoring door), are sent a Time through the same door: each is refused
-// 422 TIME_CALLED_NOT_OFFERED with the APP's reason (`not_americano`, `game_out`) - never the engine's `not_timed` (which is what answers
-// if the app guard is gone: the stage cfg is not flagged timed) - and the ledger holds exactly the start.
+// The offered set is DERIVED from the engine's declarations (R26: `americano` declared), never typed. Per sport, a league fixture, a
+// game-out americano fixture, a scheduled timed fixture and a time-called one are each sent a Time through the real scoring door.
 //
-// The translation (append-event's fold catch, `timeCalledRefusal`): a Time no door can write yet is rigged by SQL into a timed badminton
-// ledger (the engine admits it there), and the next rally - which the engine refuses ALREADY_DECIDED `time_called_final` - answers the app's
-// 422 TIME_CALLED_NOT_OFFERED `time_called`, never the engine's refusal.
-import { afterAll, describe, expect, it } from "vitest";
+// The translation (append-event's fold catch, `timeCalledRefusal`): with the app guard bypassed (a toggled `vi.mock` of the policy
+// module - the only way past it), the engine's own refusal of a Time on an unflagged match still reaches the organiser as the app's 422
+// in their language (RB7-R4); and a Time rigged by SQL into a timed league ledger makes the next rally answer `time_called`.
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+
+const guard = vi.hoisted(() => ({ bypass: false }));
+vi.mock("@/lib/time-called-policy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/time-called-policy")>();
+  return { ...actual, timeCallRefusalReason: (ctx: Parameters<typeof actual.timeCallRefusalReason>[0]) => (guard.bypass ? null : actual.timeCallRefusalReason(ctx)) };
+});
+
 import { builtinModules } from "@seazn/engine/sports";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { LOCALES, type Dict, type Locale } from "@/lib/i18n-constants";
+import { t } from "@/lib/i18n-runtime";
+import type { MessageKey } from "@/lib/messages";
+import { scoringErrorText } from "@/lib/scoring-vocab";
 import { randomUUID } from "node:crypto";
+import { log } from "@/server/logger";
 import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
-import { TIME_CALLED_EVENT, TIME_CALLED_NOT_OFFERED } from "@/lib/time-called-policy";
+import { TIME_CALLED_EVENT, TIME_CALLED_NOT_OFFERED, timeCallRefusalReason } from "@/lib/time-called-policy";
 import { scoreEvent } from "../scoring";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
+afterEach(() => {
+  guard.bypass = false;
+  vi.restoreAllMocks();
+});
 afterAll(async () => {
   if (!HAS_DB) return;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
@@ -30,6 +50,8 @@ afterAll(async () => {
 });
 
 const OFFERED = builtinModules.filter((m) => m.americano !== undefined).map((m) => m.key);
+const DICTS: Record<Locale, Dict> = { en, es, fr, nl } as Record<Locale, Dict>;
+const SERVER = "SERVER ENGLISH SENTENCE that must never reach the organiser";
 
 /** The sport's variant a stage of `kind` can play: generic's americano needs its score mode (RB7-S5); every other sport its first. */
 const variantOf = (sport: string): string =>
@@ -42,41 +64,118 @@ async function statusOf(fixtureId: string): Promise<string> {
   const [f] = await sql<{ status: string }[]>`select status from fixtures where id = ${fixtureId}`;
   return f!.status;
 }
+async function refusalOf(p: Promise<unknown>): Promise<HttpError> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof HttpError) return e;
+    throw e;
+  }
+  throw new Error("the Time was accepted");
+}
+const AMERICANO = (timed: boolean) => ({
+  entrants: 8,
+  stageConfig: { mode: "americano", courtCount: 2, rounds: 3, ...(timed ? { matchLength: "timed", roundMinutes: 12 } : {}) },
+});
 
-describe.skipIf(!HAS_DB)("RB7-T5 the app's Time guard", () => {
-  it("RB7-T5 core.time_called is refused TIME_CALLED_NOT_OFFERED on every offered sport's fixture until timed americano opens", async () => {
-    expect(OFFERED.length, "anti-vacuity: the sports 12.0.0 lets hold a Time").toBe(5);
+describe("RB7-T5 the app's Time guard (pure)", () => {
+  // A module and a cfg are the engine's own: badminton's declared points entry, with and without the stage layer's flag.
+  const badminton = builtinModules.find((m) => m.key === "badminton")!;
+  const cfg = { ...(badminton.variants as Record<string, Record<string, unknown>>)[Object.keys(badminton.variants)[0]!]! };
+  const ctx = (over: Partial<Parameters<typeof timeCallRefusalReason>[0]>) =>
+    timeCallRefusalReason({ stageKind: "americano", module: badminton as never, cfg: { ...cfg, timed: true }, fixtureStatus: "in_play", ...over });
+
+  it("RB7-T5 each clause answers its own reason, in order; an in-play timed americano match is offered a Time", () => {
+    const cases: [string, Parameters<typeof ctx>[0], string | null][] = [
+      ["offered", {}, null],
+      ["a league", { stageKind: "league" }, "not_americano"],
+      ["no stage", { stageKind: null }, "not_americano"],
+      ["a game-out cfg (no flag)", { cfg }, "game_out"],
+      ["a flag the engine does not read as timed", { cfg: { ...cfg, timed: "yes" } }, "game_out"],
+      ["scheduled", { fixtureStatus: "scheduled" }, "not_in_play"],
+      // a match past play is the engine's (its named reason, translated): the guard waves it through
+      ["decided", { fixtureStatus: "decided" }, null],
+      ["abandoned", { fixtureStatus: "abandoned" }, null],
+      // order: the stage first, then the round format, then the match's phase
+      ["a scheduled league", { stageKind: "league", fixtureStatus: "scheduled", cfg }, "not_americano"],
+      ["a scheduled game-out match", { fixtureStatus: "scheduled", cfg }, "game_out"],
+    ];
     let checked = 0;
-    for (const sport of OFFERED) {
-      for (const [stageKind, reason, more] of [
-        ["league", "not_americano", { entrants: 4 }],
-        ["americano", "game_out", { entrants: 8, stageConfig: { mode: "americano", courtCount: 2, rounds: 3 } }],
-      ] as const) {
-        const at = `${sport} ${stageKind}`;
-        const s = await seedBracket({ sport, variant: variantOf(sport), stageKind, ...more });
-        const fixtureId = s.fixtureIds[0]!;
-        await scoreEvent(s.auth, fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
-        expect(await statusOf(fixtureId), `${at}: premise: in play`).toBe("in_play");
-        let refused: unknown = null;
-        try {
-          await scoreEvent(s.auth, fixtureId, { expected_seq: 1, type: TIME_CALLED_EVENT, payload: {} });
-        } catch (e) {
-          refused = e;
-        }
-        expect(refused, `${at}: the Time was accepted`).toBeInstanceOf(HttpError);
-        const err = refused as HttpError;
-        expect([err.status, err.code, err.extra], at).toEqual([422, TIME_CALLED_NOT_OFFERED, { fixtureId, reason }]);
-        expect(await rowsOf(fixtureId), `${at}: score_events unchanged`).toEqual(["core.start"]);
-        expect(await statusOf(fixtureId), `${at}: still in play`).toBe("in_play");
-        checked++;
-      }
+    for (const [name, over, want] of cases) {
+      expect(ctx(over), name).toBe(want);
+      checked++;
     }
-    expect(checked, "a league and an americano fixture per offered sport").toBe(10);
+    expect(checked).toBe(10);
   });
 });
 
-describe.skipIf(!HAS_DB)("RB7-T5 the app's Time translation", () => {
-  it("RB7-T5 on a cfg the engine reads as timed, the app guard still refuses the Time, and a write after a stored Time answers TIME_CALLED_NOT_OFFERED time_called", async () => {
+describe("RB7-T5 the app's Time guard", () => {
+  it.skipIf(!HAS_DB)("RB7-T5 core.time_called is refused TIME_CALLED_NOT_OFFERED outside a timed americano", async () => {
+    expect(OFFERED.length, "anti-vacuity: the sports 12.0.0 lets hold a Time").toBe(5);
+    let checked = 0;
+    for (const sport of OFFERED) {
+      const variant = variantOf(sport);
+      const league = await seedBracket({ sport, variant, stageKind: "league", entrants: 4 });
+      const gameOut = await seedBracket({ sport, variant, stageKind: "americano", ...AMERICANO(false) });
+      const timed = await seedBracket({ sport, variant, stageKind: "americano", ...AMERICANO(true) });
+      // [what, its auth, fixture, the events before the Time, the reason]
+      const cases = [
+        ["league", league.auth, league.fixtureIds[0]!, ["core.start"], "not_americano"],
+        ["game-out americano", gameOut.auth, gameOut.fixtureIds[0]!, ["core.start"], "game_out"],
+        ["scheduled timed americano", timed.auth, timed.fixtureIds[0]!, [], "not_in_play"],
+        ["a second Time", timed.auth, timed.fixtureIds[1]!, ["core.start", TIME_CALLED_EVENT], "time_called"],
+      ] as const;
+      for (const [what, auth, fixtureId, before, reason] of cases) {
+        const at = `${sport} ${what}`;
+        let seq = 0;
+        for (const type of before) seq = (await scoreEvent(auth, fixtureId, { expected_seq: seq, type, payload: {} })).seq;
+        const status = await statusOf(fixtureId);
+        const warn = vi.spyOn(log, "warn");
+        const err = await refusalOf(scoreEvent(auth, fixtureId, { expected_seq: seq, type: TIME_CALLED_EVENT, payload: {} }));
+        expect([err.status, err.code, err.extra], at).toEqual([422, TIME_CALLED_NOT_OFFERED, { fixtureId, reason }]);
+        // Who refused: the app guard (before the fold, nothing folded) for its three reasons; the engine's fold for a second Time.
+        const byFold = warn.mock.calls.some(([, msg]) => msg === "scoring event refused");
+        warn.mockRestore();
+        expect(byFold, `${at}: refused by the ${reason === "time_called" ? "fold" : "app guard, before the fold"}`).toBe(reason === "time_called");
+        expect(await rowsOf(fixtureId), `${at}: score_events unchanged`).toEqual([...before]);
+        expect(await statusOf(fixtureId), `${at}: status unchanged`).toBe(status);
+        checked++;
+      }
+    }
+    expect(checked, "four cases x five sports").toBe(20);
+  }, 600_000);
+
+  it.skipIf(!HAS_DB)("RB7-T5 RB7-R4 with the app guard bypassed, the engine's refusal on an unflagged match still reaches the organiser translated", async () => {
+    // The engine refuses a Time on a cfg it does not read as timed (INVALID_EVENT `time_called_not_timed`); the fold's catch says it as
+    // the app's 422 TIME_CALLED_NOT_OFFERED `not_timed`, and every locale's surface reads it from the code, never the server's English.
+    // The log spy proves the refusal came from the FOLD (the guard, bypassed, said nothing).
+    let checked = 0;
+    for (const sport of OFFERED) {
+      const s = await seedBracket({ sport, variant: variantOf(sport), stageKind: "americano", ...AMERICANO(false) });
+      const fixtureId = s.fixtureIds[0]!;
+      await scoreEvent(s.auth, fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
+      guard.bypass = true;
+      const warn = vi.spyOn(log, "warn");
+      const err = await refusalOf(scoreEvent(s.auth, fixtureId, { expected_seq: 1, type: TIME_CALLED_EVENT, payload: {} }));
+      guard.bypass = false;
+      expect([err.status, err.code, err.extra], sport).toEqual([422, TIME_CALLED_NOT_OFFERED, { fixtureId, reason: "not_timed" }]);
+      expect(warn.mock.calls.some(([, msg]) => msg === "scoring event refused"), `${sport}: refused by the fold`).toBe(true);
+      expect(await rowsOf(fixtureId), `${sport}: nothing written`).toEqual(["core.start"]);
+      for (const locale of LOCALES) {
+        const m = (key: MessageKey, vars?: Record<string, string | number>) => t(DICTS[locale], key, vars);
+        const said = scoringErrorText(err.code, SERVER, m, "scorepad.rejection.fallback", err.extra ?? null, locale);
+        expect(said, `${sport} ${locale}`).toBe(t(DICTS[locale], "americano.err.TIME_CALLED_NOT_OFFERED.not_timed" as MessageKey));
+        expect(said, `${sport} ${locale}: echoed the server`).not.toContain(SERVER);
+      }
+      warn.mockRestore();
+      checked++;
+    }
+    expect(checked).toBe(5);
+  }, 600_000);
+});
+
+describe("RB7-T5 the app's Time translation", () => {
+  it.skipIf(!HAS_DB)("RB7-T5 on a cfg the engine reads as timed, the app guard still refuses the Time, and a write after a stored Time answers TIME_CALLED_NOT_OFFERED time_called", async () => {
     const s = await seedBracket({ sport: "badminton", variant: variantOf("badminton"), stageKind: "league", entrants: 2, divisionConfig: { timed: true } });
     const fixtureId = s.fixtureIds[0]!;
     const [fx] = await sql<{ home: string; away: string }[]>`select home_entrant_id as home, away_entrant_id as away from fixtures where id = ${fixtureId}`;

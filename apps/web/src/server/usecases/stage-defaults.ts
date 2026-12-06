@@ -77,8 +77,8 @@ const withDoubleElimResetDefault = (kind: StageKind, config: Record<string, unkn
  *  stored with its session settings at their defaults (`AMERICANO_SETTINGS_DEFAULT`: own average, game out) for each key the create sends
  *  none of (a key sent, or carried by `replaceStages`, is kept). No minutes are stored: a game-out round has none. Beside the two above, for
  *  the same reason: the one door every create path shares, so one default, never one per door. A stage stored before Task 6 keeps no keys and
- *  reads the same defaults (`americanoSettingsOf`; no backfill, Task 0 census). No other kind gains a key. `timed` is refused before this,
- *  by each door (`refuseTimedUntilPrB`). */
+ *  reads the same defaults (`americanoSettingsOf`; no backfill, Task 0 census). No other kind gains a key. A `timed` config without its
+ *  round length is refused before this, by each door (`refuseTimedWithoutMinutes`, app PR B Task 9). */
 const withAmericanoSettingsDefault = (kind: StageKind, config: Record<string, unknown>): Record<string, unknown> =>
   kind === "americano"
     ? {

@@ -13,6 +13,7 @@ import type { AmericanoSettings } from "@/lib/americano-settings";
 import {
   TIE_LINE_KEY,
   americanoStandings,
+  countsPoints,
   joinedBeforeRoundByTime,
   roundIsTerminal,
   type StandingsFixture,
@@ -22,6 +23,8 @@ import {
 
 const AVERAGE: AmericanoSettings = { byeCredit: "average", matchLength: "game_out", roundMinutes: null };
 const NONE: AmericanoSettings = { byeCredit: "none", matchLength: "game_out", roundMinutes: null };
+/** App PR B Task 9 (RB7-T1): a timed session (R24 pick 3 opens the minutes at 12). */
+const TIMED: AmericanoSettings = { byeCredit: "average", matchLength: "timed", roundMinutes: 12 };
 
 /** Round r is drawn at 10:00 + 5r minutes; every player below is in the field from round 1 unless the case says otherwise (app PR B Task 7:
  *  by round, `joined_before_round`, off V577 `americano_presence`). */
@@ -515,6 +518,18 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
     expect([stayed.byes, stayed.total], "premise: without the leave she sits round 3 too").toEqual([2, 45]);
   });
 
+  it("RB7-O5 a joiner who leaves before playing (left_after_round = joined_before_round - 1, V577's floor) is read, never refused", () => {
+    // App PR B Task 8 (Task 7 review m-2): Eve joins before round 3 and leaves before it starts - the row V577's CHECK admits at its floor
+    // (left 2 = join 3 - 1). She was in the field for no round: no bye in r1, r2 (missed, B7) nor r3 (gone), 0 points, and the table is
+    // read whole. One below the floor (left 1) is the refusal the L3 list pins.
+    const persons = five().map((p) => (p.person_id === "e" ? { ...p, joined_before_round: 3, left_after_round: 2 } : p));
+    const fixtures = [court(1, ["a", "b"], ["c", "d"], [21, 15]), court(2, ["a", "c"], ["b", "d"], [21, 15]), court(3, ["a", "d"], ["b", "c"], [21, 15])];
+    const rows = americanoStandings(persons, fixtures, AVERAGE);
+    expect(rows.length, "the whole table is read").toBe(5);
+    const eve = byName(rows).get("Eve")!;
+    expect([eve.byes, eve.points, eve.games, eve.total]).toEqual([0, 0, 0, 0]);
+  });
+
   it("RB7-B10 a credit is not a game in the average", () => {
     // r1: Ann, Bob 21–15 Cat, Dan (Eve sits); r2: Ann, Cat v Bob, Eve abandoned in game-out mode at 4–2 (Dan sits) ⇒ all four credited;
     // r3: Bob, Cat 21–10 Dan, Eve (Ann sits).
@@ -646,12 +661,21 @@ describe("americanoStandings — assumptions are guards", () => {
     { name: "a counted match with one score missing", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [21, null])], message: /one side's score missing/ },
     { name: "a counted score that is not a whole number of points", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [21.5, 15])], message: /recorded points 21\.5 are not a whole non-negative number/ },
     { name: "a negative counted score", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [-1, 15])], message: /recorded points -1 are not a whole non-negative number/ },
+    // App PR B Task 9 (RB7-O2): a timed session's abandon is counted or credited by whether play began - a fact the loader must hand over.
     {
-      name: "an abandon in timed mode (RB7-O2 arrives with app PR B)",
+      name: "an abandon in a timed session with no played fact",
       fixtures: () => [court(1, ["a", "b"], ["c", "d"], [3, 1], "abandoned")],
-      settings: { byeCredit: "average", matchLength: "timed", roundMinutes: 12 },
-      message: /abandon in timed mode is RB7-O2's/,
+      settings: TIMED,
+      message: /abandon in a timed session carries no played fact/,
     },
+    {
+      name: "a counted timed abandon that names a winner (an americano abandon is never settled)",
+      fixtures: () => [court(1, ["a", "b"], ["c", "d"], [3, 1], "abandoned", { played: true, winner: "home" })],
+      settings: TIMED,
+      message: /abandoned fixture names a winner/,
+    },
+    // Task 4 review M2 (app PR B Task 9): a counted match with no points read is refused, never banked 0–0.
+    { name: "a counted match with no points read", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [null, null], "decided", { winner: "home" })], message: /counted match with no points read/ },
     { name: "a fixture time that is not a time", fixtures: () => [{ ...base(), created_at: "yesterday" }], message: /created_at "yesterday" is not a time/ },
     {
       name: "a join round that is not a round",
@@ -663,7 +687,7 @@ describe("americanoStandings — assumptions are guards", () => {
       name: "a recorded leave before the person joined",
       persons: four().map((p) => (p.person_id === "a" ? { ...p, joined_before_round: 3, left_after_round: 1 } : p)),
       fixtures: () => [base()],
-      message: /left_after_round 1 is not a round at or after joining \(round 3\)/,
+      message: /left_after_round 1 is before the round before joining \(round 2\)/,
     },
     {
       name: "a leave time that is not a time",
@@ -699,20 +723,45 @@ describe("americanoStandings — assumptions are guards", () => {
       expect(() => americanoStandings(c.persons ?? four(), c.fixtures(), c.settings ?? AVERAGE), c.name).toThrow(c.message);
       checked++;
     }
-    expect(checked).toBe(20);
+    expect(checked).toBe(22);
   });
 
-  it("RB7-L3 interim (PR B flips): a decided match with no recorded score is 0–0 on points, and its decided winner still wins", () => {
-    // PR A reads `state.score` only, which a badminton, tennis, table tennis or carrom fold does not carry: the match counts as the game
-    // it was at 0–0 on points (app PR B reads the sport's points unit, spec §5.1, and flips this pin). "Matches won" reads the fold's
-    // winner, so Ann, Bob (the decided winners) have won 1 now; Cat, Dan 0. A level result (no winner) is T3's, at Time only.
-    const rows = byName(americanoStandings(four(), [court(1, ["a", "b"], ["c", "d"], [null, null], "decided", { winner: "home" })], AVERAGE));
-    expect(["Ann", "Bob", "Cat", "Dan"].map((n) => [n, rows.get(n)!.points, rows.get(n)!.diff, rows.get(n)!.won, rows.get(n)!.games])).toEqual([
-      ["Ann", 0, 0, 1, 1],
-      ["Bob", 0, 0, 1, 1],
-      ["Cat", 0, 0, 0, 1],
-      ["Dan", 0, 0, 0, 1],
+  it("RB7-O2 RB7-O3 an abandon in a timed session counts its recorded points once play began; before play, and in game out, all four are credited", () => {
+    // RB7-O2 "Abandoned, timed mode: the score as recorded stands" - the side ahead wins (RB7-L1 matches won), a level score is no win
+    // (RB7-T3); RB7-O3 "Abandoned, game-out mode: all four players get the bye credit". Expected values are this test's own arithmetic.
+    // differential: on the base, every timed abandon threw ("an abandon in timed mode is RB7-O2's") and took the whole table down.
+    const tally = (rows: StandingsRow[]) => ["Ann", "Bob", "Cat", "Dan"].map((n) => {
+      const r = byName(rows).get(n)!;
+      return [n, r.points, r.diff, r.won, r.drawn, r.games, r.credits];
+    });
+    const ahead = court(1, ["a", "b"], ["c", "d"], [9, 4], "abandoned", { played: true, winner: null });
+    expect(tally(americanoStandings(four(), [ahead], TIMED)), "timed, played, home ahead 9-4").toEqual([
+      ["Ann", 9, 5, 1, 0, 1, 0],
+      ["Bob", 9, 5, 1, 0, 1, 0],
+      ["Cat", 4, -5, 0, 0, 1, 0],
+      ["Dan", 4, -5, 0, 0, 1, 0],
     ]);
+    const behind = court(1, ["a", "b"], ["c", "d"], [2, 6], "abandoned", { played: true, winner: null });
+    expect(tally(americanoStandings(four(), [behind], TIMED)).map((r) => r[3]), "the AWAY side ahead wins").toEqual([0, 0, 1, 1]);
+    const level = court(1, ["a", "b"], ["c", "d"], [5, 5], "abandoned", { played: true, winner: null });
+    expect(tally(americanoStandings(four(), [level], TIMED)), "timed, played, level 5-5: counted, no win").toEqual([
+      ["Ann", 5, 0, 0, 1, 1, 0],
+      ["Bob", 5, 0, 0, 1, 1, 0],
+      ["Cat", 5, 0, 0, 1, 1, 0],
+      ["Dan", 5, 0, 0, 1, 1, 0],
+    ]);
+    const unplayed = court(1, ["a", "b"], ["c", "d"], [null, null], "abandoned", { played: false, winner: null });
+    expect(tally(americanoStandings(four(), [unplayed], TIMED)), "timed, abandoned before play: a credit each, no game").toEqual(
+      ["Ann", "Bob", "Cat", "Dan"].map((n) => [n, 0, 0, 0, 0, 0, 1]),
+    );
+    // Game out: the played fact is not read - all four credited whatever was recorded (O3).
+    expect(tally(americanoStandings(four(), [{ ...ahead }], AVERAGE)), "game out, played: a credit each").toEqual(
+      ["Ann", "Bob", "Cat", "Dan"].map((n) => [n, 0, 0, 0, 0, 0, 1]),
+    );
+    // The one predicate the loader asks before it reads points (`countsPoints`) agrees with the table, case by case.
+    expect([ahead, level, unplayed].map((f) => countsPoints(f, TIMED))).toEqual([true, true, false]);
+    expect(countsPoints(ahead, AVERAGE)).toBe(false);
+    expect(countsPoints({ ...ahead, expunged: true }, TIMED), "an expunge is nobody's, timed or not").toBe(false);
   });
 
   it("RB7-L1 matches won reads the decided winner, not the larger recorded score (a winner that is not the larger score)", () => {
@@ -840,7 +889,8 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
       const int = (k: number) => Math.floor(r() * k);
       const n = 4 + int(9);
       const rounds = 1 + int(6);
-      const settings = r() < 0.5 ? AVERAGE : NONE;
+      // App PR B Task 9: a timed session too (RB7-O2), where an abandon after play counts.
+      const settings: AmericanoSettings = { ...(r() < 0.5 ? AVERAGE : NONE), ...(r() < 0.5 ? { matchLength: "timed", roundMinutes: 12 } : {}) };
       const persons: StandingsPerson[] = Array.from({ length: n }, (_, i) => {
         const late = r() < 0.2 && rounds > 1;
         const leaves = r() < 0.2;
@@ -869,14 +919,15 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
           const kind = int(11);
           const score: [number, number] = [int(22), int(22)];
           if (kind <= 2) fixtures.push(court(rd, home, away, score, kind === 2 ? "finalized" : "decided"));
-          else if (kind === 3) fixtures.push(court(rd, home, away, [null, null], "decided", { winner: r() < 0.5 ? "home" : "away" }));
+          // A decided court whose fold names its winner apart from the larger score (a rally-point match; never unscored since Task 9 M2).
+          else if (kind === 3) fixtures.push(court(rd, home, away, score, "decided", { winner: r() < 0.5 ? "home" : "away" }));
           else if (kind === 4) fixtures.push(court(rd, home, away, [null, null], ["scheduled", "in_play", "needs_decision"][int(3)]!));
           else if (kind <= 6) {
             const by = (["home", "away", "both"] as const)[int(3)];
             const side = by === "both" ? [...home, ...away] : by === "home" ? [...home] : [...away];
             const absent = r() < 0.5 ? [] : side.filter(() => r() < 0.6);
             fixtures.push(walkover(rd, home, away, by, absent, kind === 6 ? "finalized" : "forfeited"));
-          } else if (kind <= 8) fixtures.push(court(rd, home, away, score, "abandoned", { expunged: kind === 8 }));
+          } else if (kind <= 8) fixtures.push(court(rd, home, away, score, "abandoned", { expunged: kind === 8, winner: null, played: r() < 0.5 }));
           else fixtures.push(court(rd, home, away, [null, null], "cancelled"));
         }
       }
@@ -884,7 +935,7 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
     };
 
     let sessions = 0;
-    const reached = { byes: 0, credits: 0, creditValue: 0, shared: 0, joinOrLeave: 0 };
+    const reached = { byes: 0, credits: 0, creditValue: 0, shared: 0, joinOrLeave: 0, timedAbandon: 0 };
     fc.assert(
       fc.property(fc.integer(), (seed) => {
         const { persons, fixtures, settings } = build(seed);
@@ -915,7 +966,12 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
         for (const f of fixtures) {
           if (f.expunged) continue;
           if (f.forfeit_by !== null) credits += 4 - (f.absent.length > 0 ? f.absent.length : f.forfeit_by === "both" ? 4 : 2);
-          else if (f.status === "abandoned") credits += 4;
+          else if (f.status === "abandoned" && settings.matchLength === "timed" && f.played === true) {
+            // O2: counted at its recorded points; the side ahead wins, level is no win.
+            counted++;
+            if (f.home.score !== f.away.score) withWinner++;
+            reached.timedAbandon++;
+          } else if (f.status === "abandoned") credits += 4;
           else if (f.status === "decided" || f.status === "finalized") {
             counted++;
             if (f.winner !== null) withWinner++;

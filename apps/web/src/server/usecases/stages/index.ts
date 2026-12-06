@@ -28,6 +28,7 @@ import "server-only";
 //   ad-hoc.ts          ladder challenges and ad-hoc single fixtures (writes outside bulk generation)
 //   reset-setting.ts   the double elimination's grand-final reset setting: PATCH usecase, and the rows-agree-with-setting call every history step makes
 //   americano-settings.ts  an americano or mexicano session's settings (bye credit, round format): PATCH usecase, locked once a fixture starts
+//   americano-redraw.ts    an americano's late join / early leave: the unstarted rounds redrawn in place for the present field, below four cancelled
 
 export { FIXTURE_COLS, BOARD_FIXTURE_COLS, REAL_TABLE_KINDS, BRACKET_KINDS } from "./types";
 export type {
@@ -53,6 +54,8 @@ export {
   knockoutDrawOrder,
   readStageDrawSeed,
   americanoDrawSeed,
+  // W7a app PR B Task 8: the pairs a round seats, minted or found (the americano redraw seats through them too).
+  pairEntrantsFor,
   snakeDistribute,
   POOL_KEYS,
   poolCount,
@@ -98,6 +101,7 @@ export { patchKnockoutStage } from "./third-place";
 export type { PatchKnockoutStageResult } from "./third-place";
 export { patchDoubleElimStage, applyResetSetting } from "./reset-setting";
 export { patchAmericanoStage } from "./americano-settings";
+export { AMERICANO_REDRAW_REASON, lockAmericanoSession, redrawAmericanoRemaining, redrawMexicanoOpenRound } from "./americano-redraw";
 export type { PatchAmericanoStageResult } from "./americano-settings";
 export type { PatchDoubleElimStageResult, ApplyResetSettingResult } from "./reset-setting";
 export { previewDivisionFixtures, previewStageDraw } from "./preview";

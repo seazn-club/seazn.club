@@ -15,9 +15,9 @@ import { builderAtFormat, say, shot, startedSession } from "./support/w7-america
 // SERIAL OR NOT. No describe shares module state: every test builds its own competition and division over the v1 API, so the file runs in
 // the default parallel project and no describe is serial.
 
-// T2 (RB7-T5): engine 12.0.0 admits `core.time_called` on a timed match of every americano sport; the app does not offer timed rounds yet, so
-// its own Time guard refuses a Time on every fixture - by name, before the fold, with the app's reason and never the engine's message - and
-// nothing is written.
+// T2 (RB7-T5): engine 12.0.0 admits `core.time_called` on a timed match of every americano sport; the app's own Time guard refuses a Time on
+// any fixture outside a timed americano or mexicano session (Task 9 opens those, below) - by name, before the fold, with the app's reason and
+// never the engine's message - and nothing is written.
 test.describe("W7a-B T2 bump", () => {
   test("core.time_called on a badminton league fixture in play is 422 TIME_CALLED_NOT_OFFERED (not_americano), with no engine message, and nothing is written", async ({ request }) => {
     const badminton = builtinModules.find((m) => m.key === "badminton")!;
@@ -301,5 +301,169 @@ test.describe("W7a-B T7 builder cap", () => {
     } finally {
       await apiJson(request, `/api/v1/competitions/${compId}`, "PATCH", { status: "archived", visibility: "private" });
     }
+  });
+});
+
+// T8 (X-AM-7; RB7-O5, O6, O8): a late arrival into a started americano is seated by redrawing the rounds with no started match, and an
+// early leaver is redrawn out of them; the rounds already played stand. Driven over the organiser's own routes; the screen then shows the
+// redrawn session's courts. (The late-join notice before saving, R24 pick 6, is Task 10's panel.)
+test.describe("W7a-B T8 late and early", () => {
+  test("a 9th after round 1 is seated in rounds 2-5; a leaver after round 2 is redrawn out of rounds 3-5; played rounds stand", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const session = await startedSession(request, { mode: "americano", name: "W7B T8", tag: TAG, players: 8, courtCount: 2, rounds: 5 });
+    type Side = { players: { person_id: string }[] };
+    type View = {
+      rounds: { round_no: number; matches: { fixture_id: string; team1: Side; team2: Side }[] }[];
+      late_join_round: number;
+      field_changes: { person_id: string; joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[];
+    };
+    const view = async () => (await apiJson<View>(request, `/api/v1/stages/${session.stageId}/americano`)).data!;
+    const seatedIn = (v: View, n: number) => (v.rounds.find((r) => r.round_no === n)?.matches ?? []).flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id));
+    const playRound = async (n: number) => {
+      for (const m of (await view()).rounds.find((r) => r.round_no === n)!.matches) {
+        expect((await apiJson(request, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} })).status).toBe(201);
+        expect((await apiJson(request, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 1, type: "generic.result", payload: { p1Score: 21, p2Score: 15 } })).status).toBe(201);
+      }
+    };
+    await playRound(1);
+    const v1 = await view();
+    expect(v1.late_join_round, "the notice's X: the first round with no started match").toBe(2);
+    const round1 = JSON.stringify(v1.rounds.find((r) => r.round_no === 1));
+
+    const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `W7B T8 late ${TAG}`, consent: {} });
+    const added = await apiJson<{ id: string; late_entry?: { format: string; joined_before_round: number; redrawn: { from_round: number; to_round: number } | null } }>(
+      request, `/api/v1/divisions/${session.divisionId}/entrants`, "POST",
+      { kind: "individual", display_name: `W7B T8 late ${TAG}`, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] },
+    );
+    expect(added.status, JSON.stringify(added.error)).toBe(201);
+    expect(added.data!.late_entry).toMatchObject({ format: "americano", joined_before_round: 2, redrawn: { from_round: 2, to_round: 5 } });
+    const v2 = await view();
+    expect(JSON.stringify(v2.rounds.find((r) => r.round_no === 1)), "round 1 stands").toBe(round1);
+    const later = [2, 3, 4, 5].map((n) => seatedIn(v2, n));
+    for (const s of later) expect(new Set(s).size, "two courts of four distinct players").toBe(8);
+    expect(new Set(later.flat()).size, "rounds 2-5 hold all nine").toBe(9);
+    expect(v2.field_changes).toContainEqual({ person_id: p.data!.id, joined_before_round: 2, left_after_round: null, returned_before_round: null });
+    // Fix round 1 (I1): the redraw is an undo barrier - Undo is refused by name and moves nothing.
+    const undo = await apiJson(request, `/api/v1/divisions/${session.divisionId}/undo`, "POST", {});
+    expect([undo.status, undo.error?.code]).toEqual([409, "AMERICANO_REDRAW_NOT_UNDOABLE"]);
+    expect(JSON.stringify((await view()).rounds), "the refused Undo moved nothing").toBe(JSON.stringify(v2.rounds));
+
+    await playRound(2);
+    const played = JSON.stringify((await view()).rounds.filter((r) => r.round_no <= 2));
+    // The leaver: the session's first player, found by name in the entrant list and on the table.
+    const entrants = (await apiJson<{ id: string; display_name: string }[]>(request, `/api/v1/divisions/${session.divisionId}/entrants`)).data!;
+    const leaver = entrants.find((e) => e.display_name === session.names[0])!;
+    const leaverPerson = (await apiJson<{ leaderboard: { person_id: string; name: string }[] }>(request, `/api/v1/stages/${session.stageId}/americano`)).data!.leaderboard.find((l) => l.name === session.names[0])!.person_id;
+    expect((await apiJson(request, `/api/v1/entrants/${leaver.id}/withdraw`, "POST")).status).toBeLessThan(300);
+    const v3 = await view();
+    expect(JSON.stringify(v3.rounds.filter((r) => r.round_no <= 2)), "rounds 1-2 stand").toBe(played);
+    for (const n of [3, 4, 5]) expect(seatedIn(v3, n), `round ${n}`).not.toContain(leaverPerson);
+    expect(v3.field_changes).toContainEqual({ person_id: leaverPerson, joined_before_round: 1, left_after_round: 2, returned_before_round: null });
+
+    // The screen: the organiser's rotation shows every redrawn court with its scorer link.
+    const courts = v3.rounds.flatMap((r) => r.matches).length;
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await expect(page.locator('[data-testid^="americano-score-"]')).toHaveCount(courts, { timeout: 20_000 });
+  });
+
+  test("fix round 1 (I2): a mexicano leaver's open round is drawn again without her - nothing expunged, the screen shows the one court", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const session = await startedSession(request, { mode: "mexicano", name: "W7B T8 mx", tag: TAG, players: 8, courtCount: 2, rounds: 5 });
+    type Side = { players: { person_id: string }[] };
+    type View = { rounds: { round_no: number; matches: { fixture_id: string; team1: Side; team2: Side }[] }[]; leaderboard: { person_id: string; name: string }[] };
+    const view = async () => (await apiJson<View>(request, `/api/v1/stages/${session.stageId}/americano`)).data!;
+    for (const m of (await view()).rounds.find((r) => r.round_no === 1)!.matches) {
+      expect((await apiJson(request, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} })).status).toBe(201);
+      expect((await apiJson(request, `/api/v1/fixtures/${m.fixture_id}/events`, "POST", { expected_seq: 1, type: "generic.result", payload: { p1Score: 21, p2Score: 15 } })).status).toBe(201);
+    }
+    expect((await apiJson(request, `/api/v1/stages/${session.stageId}/generate`, "POST")).status).toBeLessThan(300);
+    const entrants = (await apiJson<{ id: string; display_name: string }[]>(request, `/api/v1/divisions/${session.divisionId}/entrants`)).data!;
+    const leaver = entrants.find((e) => e.display_name === session.names[0])!;
+    const leaverPerson = (await view()).leaderboard.find((l) => l.name === session.names[0])!.person_id;
+    expect((await apiJson(request, `/api/v1/entrants/${leaver.id}/withdraw`, "POST")).status).toBeLessThan(300);
+    const round2 = (await view()).rounds.find((r) => r.round_no === 2)!.matches;
+    // Seven present on two courts: the engine seats min(2, floor(7/4)) = 1 court, and she is on none.
+    expect(round2.length).toBe(Math.min(2, Math.floor(7 / 4)));
+    expect(round2.flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id))).not.toContain(leaverPerson);
+    const courts = (await view()).rounds.flatMap((r) => r.matches).length;
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await expect(page.locator('[data-testid^="americano-score-"]')).toHaveCount(courts, { timeout: 20_000 });
+  });
+});
+
+// T9 (X-AM-11; RB7-T1, T2, T5): timed rounds. The session setting opens at the PATCH door (timed, with its minutes); on an in-play court of a
+// timed generic americano a Time ends the match at the score played - decided, the leading pair the winner; on a game-out session's court a
+// Time is refused by name. Over the v1 routes with the organiser's session.
+test.describe("W7a-B T9 timed", () => {
+  const GENERIC = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+  type Side = { entrant_id: string };
+  type View = { rounds: { round_no: number; matches: { fixture_id: string; court: number; team1: Side; team2: Side }[] }[] };
+
+  /** A generic americano of eight on 2 courts for 2 rounds, drawn but not started. */
+  async function session(request: import("@playwright/test").APIRequestContext, label: string) {
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7a-B T9 ${label} ${TAG}`, visibility: "private" });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: `Generic ${label}`, sport_key: "generic", variant_key: "score", config: GENERIC });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    const entrants = [];
+    for (let i = 1; i <= 8; i++) {
+      const p = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: `W7a-B T9 ${label} ${i} ${TAG}`, consent: {} });
+      expect(p.status, JSON.stringify(p.error)).toBe(201);
+      entrants.push({ kind: "individual", display_name: `W7a-B T9 ${label} ${i} ${TAG}`, seed: i, members: [{ person_id: p.data!.id, is_captain: false, roles: [] }] });
+    }
+    expect((await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", entrants)).status).toBe(201);
+    const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", {
+      seq: 1,
+      kind: "americano",
+      name: "Americano",
+      config: { mode: "americano", courtCount: 2, rounds: 2 },
+    });
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    return { divisionId, stageId: stage.data!.id };
+  }
+  /** Draw and start the session, then start round 1's first court and put `home`-`away` on its tally; the court and the next seq. */
+  async function inPlay(request: import("@playwright/test").APIRequestContext, s: { divisionId: string; stageId: string }, home: number, away: number) {
+    expect((await apiJson(request, `/api/v1/stages/${s.stageId}/generate`, "POST")).status).toBeLessThan(300);
+    expect((await apiJson(request, `/api/v1/divisions/${s.divisionId}/start`, "POST")).status).toBeLessThan(300);
+    const court = (await apiJson<View>(request, `/api/v1/stages/${s.stageId}/americano`)).data!.rounds.find((r) => r.round_no === 1)!.matches[0]!;
+    let seq = 0;
+    for (const ev of [
+      { type: "core.start", payload: {} },
+      { type: "generic.score", payload: { by: court.team1.entrant_id, points: home } },
+      { type: "generic.score", payload: { by: court.team2.entrant_id, points: away } },
+    ]) {
+      const res = await apiJson<{ seq: number }>(request, `/api/v1/fixtures/${court.fixture_id}/events`, "POST", { expected_seq: seq, ...ev });
+      expect(res.status, `${ev.type} at ${seq}: ${JSON.stringify(res.error)}`).toBe(201);
+      seq = res.data!.seq;
+    }
+    return { court, seq };
+  }
+
+  test("PATCH /stages/{id} sets timed rounds of 12 minutes: 200, stored", async ({ request }) => {
+    const s = await session(request, "patch");
+    const res = await apiJson<{ settings: { matchLength: string; roundMinutes: number | null } }>(request, `/api/v1/stages/${s.stageId}`, "PATCH", { matchLength: "timed", roundMinutes: 12 });
+    expect(res.status, JSON.stringify(res.error)).toBe(200);
+    expect(res.data!.settings).toMatchObject({ matchLength: "timed", roundMinutes: 12 });
+  });
+
+  test("Time on an in-play timed generic americano court answers 201 decided, the leading pair the winner", async ({ request }) => {
+    const s = await session(request, "time");
+    expect((await apiJson(request, `/api/v1/stages/${s.stageId}`, "PATCH", { matchLength: "timed", roundMinutes: 12 })).status).toBe(200);
+    const { court, seq } = await inPlay(request, s, 5, 3);
+    const time = await apiJson<{ status: string; outcome: { winner?: string } | null }>(request, `/api/v1/fixtures/${court.fixture_id}/events`, "POST", { expected_seq: seq, type: TIME_CALLED_EVENT, payload: {} });
+    expect(time.status, JSON.stringify(time.error)).toBe(201);
+    expect([time.data!.status, time.data!.outcome?.winner]).toEqual(["decided", court.team1.entrant_id]);
+  });
+
+  test("Time on an in-play game-out americano court is 422 TIME_CALLED_NOT_OFFERED (game_out), and nothing is written", async ({ request }) => {
+    const s = await session(request, "game-out");
+    const { court, seq } = await inPlay(request, s, 2, 1);
+    const time = await apiJson(request, `/api/v1/fixtures/${court.fixture_id}/events`, "POST", { expected_seq: seq, type: TIME_CALLED_EVENT, payload: {} });
+    expect([time.status, time.error?.code, (time.error as { reason?: unknown } | undefined)?.reason]).toEqual([422, TIME_CALLED_NOT_OFFERED, "game_out"]);
+    const events = await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${court.fixture_id}/events`);
+    expect(events.data?.map((e) => e.type), "nothing written").toEqual(["core.start", "generic.score", "generic.score"]);
   });
 });

@@ -478,7 +478,11 @@ describe("W6 late entry into a double elimination", () => {
       const settled = await Promise.allSettled([mk("A"), mk("B")]);
       const cases: string[] = [];
       for (const s of settled) {
-        if (s.status === "fulfilled") cases.push(s.value[0]!.late_entry?.case ?? "none");
+        if (s.status === "fulfilled") {
+          // `late_entry` is a union over the formats (W7a added americano, which has no `case`): a bracket's answer is a knockout one.
+          const late = s.value[0]!.late_entry;
+          cases.push(late === undefined ? "none" : late.format === "knockout" ? late.case : `not a knockout answer: ${late.format}`);
+        }
         else {
           expect((s.reason as { code?: string }).code, "a refusal is a named code, never a deadlock").not.toBe("40P01");
           expect(s.reason, "a refusal is by name").toBeInstanceOf(HttpError);

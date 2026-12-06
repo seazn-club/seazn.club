@@ -128,7 +128,14 @@ interface Written {
  * NO_SHOW_WITHDRAWAL_RUNNING; 422 NO_SHOW_PERSON_NOT_SEATED; the engine's own refusal of the forfeit (WRONG_PHASE before the division's
  * Start, FORFEIT_REASON_WRONG_PHASE once play is recorded).
  */
-export async function recordAmericanoNoShow(auth: AuthCtx, fixtureId: string, absentPersonIds: readonly string[]): Promise<NoShowResult> {
+export async function recordAmericanoNoShow(
+  auth: AuthCtx,
+  fixtureId: string,
+  absentPersonIds: readonly string[],
+  /** App PR B Task 8 (designer's call 314): the withdrawal cascade records its leaver's unstarted court as a no-show - it IS the running
+   *  withdrawal this writer otherwise waits out (NO_SHOW_WITHDRAWAL_RUNNING), so it alone skips that refusal. */
+  opts: { byCascade?: true } = {},
+): Promise<NoShowResult> {
   const { absent } = NoShowRequest.parse({ absent: [...absentPersonIds] });
   let written: Written;
   try {
@@ -146,7 +153,7 @@ export async function recordAmericanoNoShow(auth: AuthCtx, fixtureId: string, ab
       if (f.status === "forfeited" && standing?.reason !== "walkover") {
         throw noShowRefusal("NO_SHOW_ALREADY_SETTLED", { fixtureId, status: f.status, reason: standing?.reason ?? null });
       }
-      if (await withdrawalCascadeRunning(tx, f.division_id)) throw noShowRefusal("NO_SHOW_WITHDRAWAL_RUNNING", { divisionId: f.division_id });
+      if (opts.byCascade !== true && (await withdrawalCascadeRunning(tx, f.division_id))) throw noShowRefusal("NO_SHOW_WITHDRAWAL_RUNNING", { divisionId: f.division_id });
       if (f.home_entrant_id === null || f.away_entrant_id === null) {
         throw noShowRefusal("NO_SHOW_PERSON_NOT_SEATED", { fixtureId, notSeated: absent });
       }

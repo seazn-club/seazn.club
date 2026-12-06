@@ -1,0 +1,177 @@
+import "server-only";
+// W7a app PR B Task 8 (X-AM-7; RB7-O5–O10, B7, B9, E13, E14; owner rulings 314, 321): a drawn americano or mexicano session's field
+// changing while it runs - a late arrival (an organiser's add, a Reinstate) and an early leaver (the withdrawal cascade).
+//
+//  - JOIN (O5, O7, B9): the player is in the field from the round a late joiner joins before (`lateJoinRound`: an americano's first round
+//    with no started fixture from there on, a mexicano's next draw), with the present field's fewest sit-outs as their baseline
+//    (`joinerSitOutBaseline` over the present players' rotations, B9). A re-join RETURNS (fix round 1, I5: `writeJoin` keeps the original
+//    join and its earned byes, `returned_before_round` marks the way back). An americano then redraws
+//    its unstarted rounds to seat them (`redrawAmericanoRemaining`, O6); a mexicano draws them in at its next round (O7). More than 32
+//    present is refused by name before anything is written (E14: AMERICANO_FIELD_CAP, the setup's guidance).
+//  - LEAVE (O8, O9, E13): the last round the player was in the field for is recorded (`writeLeave`): an americano's last round holding a
+//    started fixture (its later rounds are redrawn without them; below four present they are cancelled), a mexicano's highest drawn round
+//    once a match of it has started, else the round before it - and that open round is drawn again without her (fix round 1, I2/I3:
+//    `redrawMexicanoOpenRound`, designer's call 314; before Start too). The cascade then settles their courts in the rounds they stayed for
+//    (withdrawal.ts).
+//
+// Both run in the caller's transaction, under the `division:` lock, so the field read, the row and the redraw are one atomic step.
+import { joinerSitOutBaseline, AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
+import type { Tx } from "@/lib/db";
+import { HttpError } from "@/lib/errors";
+import { log } from "@/server/logger";
+import { lateJoinRound } from "@/lib/americano-redraw";
+import { AMERICANO_ENGINE_REFUSAL_EN, AMERICANO_FIELD_CAP } from "@/lib/americano-engine-refusal";
+import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
+import { americanoFieldAt, americanoFieldEntrantSql } from "./americano";
+import { writeJoin, writeLeave } from "./americano-presence";
+import { fixtureStartedSql } from "./fixture-started-sql";
+import { lockAmericanoSession, redrawAmericanoRemaining, redrawMexicanoOpenRound, refoldStageTable } from "./stages";
+
+interface DrawnStage {
+  id: string;
+  division_id: string;
+  mode: "americano" | "mexicano";
+  rounds: number | null;
+}
+
+/** The division's americano/mexicano stages that hold a drawn round and are not complete: the sessions a field change reaches. */
+async function drawnSessions(tx: Tx, divisionId: string): Promise<DrawnStage[]> {
+  const rows = await tx<{ id: string; division_id: string; config: Record<string, unknown> | null }[]>`
+    select s.id, s.division_id, s.config from stages s
+     where s.division_id = ${divisionId} and s.kind = 'americano' and s.status <> 'complete'
+       and exists (select 1 from fixtures f where f.stage_id = s.id)
+     order by s.seq`;
+  return rows.map((s) => ({
+    id: s.id,
+    division_id: s.division_id,
+    mode: s.config?.mode === "mexicano" ? "mexicano" : "americano",
+    rounds: typeof s.config?.rounds === "number" ? s.config.rounds : null,
+  }));
+}
+
+/** The drawn sessions, read again under `division:` - taken only when an unlocked read finds one, so an add or a withdrawal in a division
+ *  with no drawn americano never queues on its division lock (swiss-late-entry's review m7). A session drawn between the two reads is
+ *  drawn by Generate under that same lock, which reads the field this transaction has not committed yet: it is not this writer's. */
+async function lockedSessions(tx: Tx, divisionId: string): Promise<DrawnStage[]> {
+  if ((await drawnSessions(tx, divisionId)).length === 0) return [];
+  await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
+  return drawnSessions(tx, divisionId);
+}
+
+/** The one person behind a field entrant (`americanoFieldEntrantSql`: not a minted pair, exactly one member); null for any other entrant
+ *  (a real team of several is refused at Generate by name, and seats nobody here). */
+async function fieldPersonOf(tx: Tx, entrantId: string): Promise<string | null> {
+  const [row] = await tx<{ person_id: string }[]>`
+    select em.person_id from entrants e join entrant_members em on em.entrant_id = e.id
+     where e.id = ${entrantId} and ${americanoFieldEntrantSql(tx, "e")}`;
+  return row?.person_id ?? null;
+}
+
+async function roundsOf(tx: Tx, stageId: string): Promise<{ round_no: number; started: boolean }[]> {
+  return tx<{ round_no: number; started: boolean }[]>`
+    select f.round_no, ${fixtureStartedSql(tx, "f")} as started from fixtures f where f.stage_id = ${stageId} and f.round_no is not null`;
+}
+
+/**
+ * A late arrival into the division's drawn americano/mexicano session: `entrantId` has just entered the field, in the caller's transaction.
+ * Every door calls it (fix round 1, I4; O5 is door-agnostic): an organiser's add, a Reinstate, a registration confirm and an import commit.
+ * Null when the division has no drawn session open or the entrant is not one player.
+ *
+ * E14 at 33 present: `overCap: "refuse"` (the organiser's doors and the import - one transaction, nothing written) refuses by name;
+ * `"skip"` (a registration confirm: a payment that has moved cannot be un-taken by a 422, and a webhook that throws is redelivered for
+ * ever) seats them nowhere, logged - the session's draws refuse a 33rd by name until someone leaves.
+ */
+export async function admitAmericanoLateEntrant(
+  tx: Tx,
+  divisionId: string,
+  entrantId: string,
+  opts: { overCap?: "refuse" | "skip" } = {},
+): Promise<AmericanoLateEntryResult | null> {
+  const sessions = await lockedSessions(tx, divisionId);
+  if (sessions.length === 0) return null;
+  const person = await fieldPersonOf(tx, entrantId);
+  if (person === null) return null;
+  let answer: AmericanoLateEntryResult | null = null;
+  for (const stage of sessions) {
+    const rows = await roundsOf(tx, stage.id);
+    const joinedBeforeRound = lateJoinRound(stage.mode, rows);
+    // B9: the field the joiner joins, without them - their own earlier rotation (a re-join) never sets their baseline.
+    const field = await americanoFieldAt(tx, stage.id, joinedBeforeRound);
+    const others = field.present.filter((p) => p !== person);
+    // E14 (OWNER 321): the session takes at most 32 players; the 33rd is refused by name, before any row is written.
+    if (others.length + 1 > AMERICANO_MAX_PLAYERS) {
+      if (opts.overCap === "skip") {
+        log.warn({ divisionId, stageId: stage.id, entrantId, players: others.length + 1 }, "americano late entry past the 32 cap: not seated");
+        continue;
+      }
+      throw new HttpError(422, AMERICANO_ENGINE_REFUSAL_EN[AMERICANO_FIELD_CAP], AMERICANO_FIELD_CAP, { players: others.length + 1, max: AMERICANO_MAX_PLAYERS });
+    }
+    const baseline = joinerSitOutBaseline(new Map(others.map((p) => [p, field.rotation.get(p) ?? 0])));
+    // I5: a returning leaver keeps their join and earned sit-outs; the baseline tops their rotation up to the field's fewest only.
+    await writeJoin(tx, stage.id, person, joinedBeforeRound, baseline, field.rotation.get(person) ?? 0);
+    const plan = stage.mode === "americano" ? await redrawAmericanoRemaining(tx, stage.id) : { kind: "noop" as const };
+    const lastRound = stage.rounds ?? Math.max(0, ...rows.map((r) => r.round_no));
+    answer ??= {
+      format: "americano",
+      entrant_id: entrantId,
+      stage_id: stage.id,
+      mode: stage.mode,
+      joined_before_round: joinedBeforeRound,
+      sit_out_baseline: baseline,
+      redrawn: plan.kind === "patch" ? { from_round: plan.fromRound, to_round: lastRound } : null,
+    };
+  }
+  return answer;
+}
+
+/** What `markAmericanoLeave` recorded on one session: the last round the leaver was in the field for. Every later round was drawn again
+ *  without her (an americano's unstarted rounds; a mexicano's open round), so the cascade settles only the rounds up to it. */
+export interface AmericanoLeave {
+  stageId: string;
+  personId: string;
+  leftAfterRound: number;
+}
+
+/**
+ * An early leave from the division's drawn americano/mexicano sessions: `entrantId` is leaving the field (the withdrawal cascade, before it
+ * writes her status), in the caller's transaction. Records the leave and, on an americano, redraws its unstarted rounds without her (O8,
+ * O9) - below four present, cancels them (E13). One answer per session; none when the entrant is not one player, or when another active
+ * entrant of the division still holds her person (she is still in the field).
+ */
+export async function markAmericanoLeave(tx: Tx, divisionId: string, entrantId: string): Promise<AmericanoLeave[]> {
+  const sessions = await lockedSessions(tx, divisionId);
+  if (sessions.length === 0) return [];
+  const person = await fieldPersonOf(tx, entrantId);
+  if (person === null) return [];
+  const [stays] = await tx`
+    select 1 from entrants e join entrant_members em on em.entrant_id = e.id
+     where e.division_id = ${divisionId} and e.id <> ${entrantId} and em.person_id = ${person}
+       and e.status in ('registered', 'confirmed') and ${americanoFieldEntrantSql(tx, "e")}
+     limit 1`;
+  if (stays !== undefined) return [];
+  const out: AmericanoLeave[] = [];
+  for (const stage of sessions) {
+    // Fix round 1 (I2): the session's locks before its started read, so no match can start between the read and the redraw it decides.
+    await lockAmericanoSession(tx, stage.id, stage.division_id);
+    const rows = await roundsOf(tx, stage.id);
+    // An americano: the round before the first redrawn round; a mexicano: the round drawn last (its next draw is the join round).
+    // A mexicano's drawn round with no started match is one she does not stay for: she leaves after the round before it.
+    const highest = Math.max(0, ...rows.map((r) => r.round_no));
+    const openRound = stage.mode === "mexicano" && highest > 0 && !rows.some((r) => r.round_no === highest && r.started) ? highest : null;
+    const after = openRound !== null ? openRound - 1 : lateJoinRound(stage.mode, rows) - 1;
+    const field = await americanoFieldAt(tx, stage.id, Math.max(1, after));
+    // A person with no presence row is read as the table reads them, never later than the round after the leave (a row's own floor).
+    const leftAfterRound = await writeLeave(tx, stage.id, person, after, Math.min(field.joined.get(person) ?? 1, after + 1));
+    if (stage.mode === "americano") await redrawAmericanoRemaining(tx, stage.id);
+    else if (openRound !== null && leftAfterRound < openRound) await redrawMexicanoOpenRound(tx, stage.id, openRound);
+    out.push({ stageId: stage.id, personId: person, leftAfterRound });
+  }
+  return out;
+}
+
+/** After the add's or the Reinstate's commit: each americano/mexicano session a late arrival changed refolds its stored table (the new
+ *  player's row at 0; a redraw moved nobody's points, so nothing else moves). Best-effort, as every after-commit refold is. */
+export async function afterAmericanoLateEntry(orgId: string, lates: readonly ({ format: string; stage_id?: string } | undefined)[]): Promise<void> {
+  const stages = new Set(lates.flatMap((l) => (l?.format === "americano" && l.stage_id !== undefined ? [l.stage_id] : [])));
+  for (const id of stages) await refoldStageTable(orgId, { id, kind: "americano" }, "skip");
+}

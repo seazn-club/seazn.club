@@ -33,6 +33,10 @@ export const UNDO_BARRIER_TYPES = {
   // stage redrawn with them in it). Only an organiser's add writes the row, so every row is a barrier; the refusal points to
   // Withdraw.
   roundrobin_late_entry: "RR_LATE_ENTRY_NOT_UNDOABLE",
+  // W7a app PR B Task 8 fix round 1 (I1): an americano's or mexicano's unplayed rounds drawn again for a player who joined or left
+  // (`stages/americano-redraw.ts`). The redraw updates rows IN PLACE, which no step records, so an Undo of its cleared/generated rows
+  // would seat one person twice in a round. Every door that redraws writes the row - organiser or automatic - so every row is a barrier.
+  americano_redraw: "AMERICANO_REDRAW_NOT_UNDOABLE",
 } as const satisfies Record<string, UndoRefusalCode>;
 
 export type UndoBarrierType = keyof typeof UNDO_BARRIER_TYPES;

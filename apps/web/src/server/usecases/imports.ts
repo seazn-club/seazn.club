@@ -20,7 +20,7 @@ import { bulkImportRowsReason } from "@/lib/feature-copy";
 import { assertWithinLimit, getLimit, hasFeature, withinLimit } from "@/lib/entitlements";
 import { cacheGet, cacheSet } from "@/lib/cache";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import type { EligibilityOverride } from "@/server/api-v1/schemas";
+import type { AmericanoLateEntryResult, EligibilityOverride } from "@/server/api-v1/schemas";
 import {
   CHESS_INDIVIDUAL_ONLY,
   CHESS_INDIVIDUAL_ONLY_MESSAGE,
@@ -46,6 +46,7 @@ import { admitKnockoutLateEntrant } from "./knockout-late-entry";
 import { admitTableLateEntrant } from "./roundrobin-late-entry";
 import { admitSwissLateEntrant } from "./swiss-late-entry";
 import { appendToLadderOrder } from "./ladder-late-entry";
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry } from "./americano-roster";
 import { heldMemberships, personOnOtherTeamError, startedPair, type HeldMembershipRow } from "./entrants";
 import { roundRobinRefusal } from "./roundrobin-refusal";
 
@@ -413,6 +414,7 @@ export async function commitImport(
   // The plan's entrant cap for the competitions the file fills, asked here for the same reason as the entitlements above.
   const entrantCaps = await importEntrantCaps(auth.orgId, id);
 
+  const americanoLates: AmericanoLateEntryResult[] = [];
   const result = await withTenant(auth.orgId, async (tx) => {
     // One import commit at a time per org — serialises the club/team upsert
     // keys without relying on constraint races.
@@ -589,7 +591,7 @@ export async function commitImport(
     for (const op of plan.ops) if (op.kind === "entrant.create") addedPerDivision.set(op.divisionId, (addedPerDivision.get(op.divisionId) ?? 0) + 1);
     await assertImportEntrantRoom(tx, addedPerDivision, entrantCaps);
 
-    const divisionIds = await executePlan(tx, auth, plan.ops);
+    const divisionIds = await executePlan(tx, auth, plan.ops, americanoLates);
 
     // Ledger + audit (Jul3/01 §6): one division_events row per touched
     // division (hash-chained by trigger), one competition_events row per
@@ -621,6 +623,8 @@ export async function commitImport(
       where id = ${id}`;
     return { importId: id, stats: plan.stats, divisionIds };
   }, seatGate.tenant);
+  // I4: each americano/mexicano session an imported late player joined refolds its stored table (their row at 0), after the commit.
+  await afterAmericanoLateEntry(auth.orgId, americanoLates);
 
   if (idemKey) await cacheSet(idemKey, result, IDEM_TTL_SECONDS);
   return result;
@@ -703,7 +707,7 @@ async function assertImportRostersKeepStartedPairs(tx: Tx, candidates: readonly 
 
 // Execute ops in bucket order (clubs → teams → persons → entrants → rosters,
 // Jul3/01 §9), resolving each op's synthetic ref to the uuid it minted.
-async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[]): Promise<string[]> {
+async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[], americanoLates: AmericanoLateEntryResult[] = []): Promise<string[]> {
   const ids = new Map<string, string>();
   const resolve = (t: ImportTarget): string => {
     if ("id" in t) return t.id;
@@ -713,6 +717,7 @@ async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[]): Promise<stri
   };
   const divisionIds = new Set<string>();
   const rosterEntrantIds = new Set<string>();
+  const createdEntrants: { id: string; divisionId: string }[] = [];
 
   for (const op of ops) {
     switch (op.kind) {
@@ -756,6 +761,7 @@ async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[]): Promise<stri
           returning id`;
         ids.set(op.ref, row!.id);
         divisionIds.add(op.divisionId);
+        createdEntrants.push({ id: row!.id, divisionId: op.divisionId });
         // W3 T9 (X-SW-13): into a running Swiss an import is an automatic arrival — case (c), never a refusal.
         // W4 T11 (X-LE-10, K7): into a started root knockout it waits for the organiser's tap, never placed by the import.
         // W5 T6 (X-CU-8): into a running root league or group it waits the same way (`table_waiting_stage_id`).
@@ -793,6 +799,12 @@ async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[]): Promise<stri
         break;
       }
     }
+  }
+  // W7a app PR B Task 8 fix round 1 (I4; RB7-O5, B9, E14): an entrant this import created into a drawn americano/mexicano session is a late
+  // arrival, admitted once its roster is written (its one member arrives in a later `roster.add`). Past 32 the commit is refused by name.
+  for (const e of createdEntrants) {
+    const late = await admitAmericanoLateEntrant(tx, e.divisionId, e.id);
+    if (late !== null) americanoLates.push(late);
   }
   // rosters added onto pre-existing entrants also touch their division
   const existingEntrantIds = [...rosterEntrantIds].filter(

@@ -2,7 +2,8 @@ import "server-only";
 // W7a app PR B Task 7 (RB7-B7, B9, O5, A9; X-AM-1..5; V577 `americano_presence`): who is in an americano or mexicano session's field,
 // by ROUND. A row says the first round the person is in the field for (`joined_before_round`: a round before it was missed, B7 - neither
 // a bye nor a credit), the sit-outs a late joiner starts with (`sit_out_baseline`, B9: rotation only), and the last round they were in the
-// field for when they left (`left_after_round`).
+// field for when they left (`left_after_round`), and - for a leaver reinstated - the round they are back from (`returned_before_round`,
+// Task 8 fix round 1, I5): the field is [joined, left] u [returned, ...), so a bye earned before leaving stays one.
 //
 // THE reading: a person with no row reads {1, 0, null} - in the field from round 1, no baseline, never left - so a stage with no rows
 // reads that for everyone. One mapping (`presenceOf`) serves `readPresence` and the table's own one-statement read (`americano.ts`), so
@@ -16,14 +17,19 @@ export interface Presence {
   joined_before_round: number;
   sit_out_baseline: number;
   left_after_round: number | null;
+  /** I5: a leaver reinstated is in the field again from this round; null otherwise (V577 `americano_presence_return_after_leave`). */
+  returned_before_round: number | null;
 }
 
 /** The reading of a person with no row (and of every person on a stage with none). */
-export const NO_PRESENCE_ROW: Presence = Object.freeze({ joined_before_round: 1, sit_out_baseline: 0, left_after_round: null });
+export const NO_PRESENCE_ROW: Presence = Object.freeze({ joined_before_round: 1, sit_out_baseline: 0, left_after_round: null, returned_before_round: null });
+
 
 /** A stored row as read (the column names, as SQL and `json_build_object` give them). */
-export interface PresenceRow extends Presence {
+export interface PresenceRow extends Omit<Presence, "returned_before_round"> {
   person_id: string;
+  /** Absent in a row built before fix round 1's column (a test literal); read as null. */
+  returned_before_round?: number | null;
 }
 
 const whole = (v: unknown, min: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min;
@@ -33,10 +39,16 @@ const whole = (v: unknown, min: number): v is number => typeof v === "number" &&
 export function presenceOf(stageId: string, rows: readonly PresenceRow[]): Map<string, Presence> {
   const out = new Map<string, Presence>();
   for (const r of rows) {
-    if (!whole(r.joined_before_round, 1) || !whole(r.sit_out_baseline, 0) || !(r.left_after_round === null || whole(r.left_after_round, 0))) {
+    const back = r.returned_before_round ?? null;
+    if (
+      !whole(r.joined_before_round, 1) ||
+      !whole(r.sit_out_baseline, 0) ||
+      !(r.left_after_round === null || whole(r.left_after_round, 0)) ||
+      !(back === null || (r.left_after_round !== null && whole(back, r.left_after_round + 1)))
+    ) {
       throw new Error(`americano presence: stage ${stageId}'s row for person ${r.person_id} is out of range (${JSON.stringify(r)})`);
     }
-    out.set(r.person_id, { joined_before_round: r.joined_before_round, sit_out_baseline: r.sit_out_baseline, left_after_round: r.left_after_round });
+    out.set(r.person_id, { joined_before_round: r.joined_before_round, sit_out_baseline: r.sit_out_baseline, left_after_round: r.left_after_round, returned_before_round: back });
   }
   return out;
 }
@@ -44,7 +56,7 @@ export function presenceOf(stageId: string, rows: readonly PresenceRow[]): Map<s
 /** The stage's presence rows, by person. A person with no row is not in the map: the caller reads `NO_PRESENCE_ROW` for them. */
 export async function readPresence(tx: Tx, stageId: string): Promise<Map<string, Presence>> {
   const rows = await tx<PresenceRow[]>`
-    select person_id, joined_before_round, sit_out_baseline, left_after_round from americano_presence where stage_id = ${stageId}`;
+    select person_id, joined_before_round, sit_out_baseline, left_after_round, returned_before_round from americano_presence where stage_id = ${stageId}`;
   return presenceOf(stageId, rows);
 }
 
@@ -64,8 +76,76 @@ export async function writeRoundOneField(tx: Tx, stageId: string, personIds: rea
         from stages s cross join unnest(${ids}::uuid[]) as p(person_id)
        where s.id = ${stageId}
       on conflict (stage_id, person_id) do update
-        set joined_before_round = 1, sit_out_baseline = 0, left_after_round = null, updated_at = now()
+        set joined_before_round = 1, sit_out_baseline = 0, left_after_round = null, returned_before_round = null, updated_at = now()
       returning person_id
     )
     delete from americano_presence where stage_id = ${stageId} and not (person_id = any(${ids}::uuid[]))`;
+}
+
+/**
+ * App PR B Task 8 (RB7-O5, B9): a late join, in the field from `joinedBeforeRound` with `baseline` sit-outs. The org is the stage's own
+ * (as `writeRoundOneField`).
+ *
+ * Fix round 1 (I5; controller ruling, overruling the plan's "a re-join replaces the row"): a person who already holds a row RETURNS. The
+ * original join stays (B7: only rounds before JOINING are missed, so a bye sat before leaving stays a bye and keeps its credit), the gap
+ * after the leave is missed, and the field reads again from `joinedBeforeRound` (`returned_before_round`). Back before a round after the
+ * leave was played (`joinedBeforeRound <= left + 1`, or a row that never left) is no gap at all: the leave is cleared. The baseline only
+ * rises - to `baseline - ownSitOuts` above the stored one, so their rotation reaches the present field's fewest (B9) without paying twice
+ * for the sit-outs they earned.
+ */
+export async function writeJoin(tx: Tx, stageId: string, personId: string, joinedBeforeRound: number, baseline: number, ownRotation = 0): Promise<void> {
+  const [row] = await tx<{ joined_before_round: number; sit_out_baseline: number; left_after_round: number | null }[]>`
+    select joined_before_round, sit_out_baseline, left_after_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
+  if (row === undefined) {
+    await tx`
+      insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
+      select s.id, ${personId}, s.org_id, ${joinedBeforeRound}, ${baseline}, null, now() from stages s where s.id = ${stageId}`;
+    return;
+  }
+  const raised = row.sit_out_baseline + Math.max(0, baseline - ownRotation);
+  const noGap = row.left_after_round === null || joinedBeforeRound <= row.left_after_round + 1;
+  await tx`
+    update americano_presence
+       set sit_out_baseline = ${raised},
+           left_after_round = ${noGap ? null : row.left_after_round},
+           returned_before_round = ${noGap ? null : joinedBeforeRound},
+           updated_at = now()
+     where stage_id = ${stageId} and person_id = ${personId}`;
+}
+
+/**
+ * App PR B Task 8 (RB7-O8): an early leave - the last round the person was in the field for. A person with no row (a stage drawn before
+ * V577) gets one, in the field from `joinedIfNew` (the table's own reading of them), so the leave is recorded by round. A leave already
+ * recorded stands (a cascade resumed after a cut-off run records nothing new) and is answered; a re-join (`writeJoin`) clears it. The range is the
+ * table's CHECK (`americano_presence_leave_after_join`: never before the round before joining), refused here by name before the write.
+ */
+export async function writeLeave(tx: Tx, stageId: string, personId: string, leftAfterRound: number, joinedIfNew: number): Promise<number> {
+  const [row] = await tx<{ joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[]>`
+    select joined_before_round, left_after_round, returned_before_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
+  // I5: a returned leaver leaving again. Gone before a round of the return was played: the return is undone, the first leave stands
+  // exactly. Otherwise one row holds one gap, so the second stint is kept and the first stint's rows are read as missed (the row reads
+  // from the return) - the stint she is leaving is the one the redraw and the table still read.
+  if (row !== undefined && row.returned_before_round !== null) {
+    if (leftAfterRound < row.returned_before_round) {
+      await tx`update americano_presence set returned_before_round = null, updated_at = now() where stage_id = ${stageId} and person_id = ${personId}`;
+      return row.left_after_round!;
+    }
+    await tx`
+      update americano_presence set joined_before_round = ${row.returned_before_round}, left_after_round = ${leftAfterRound}, returned_before_round = null,
+                                    updated_at = now()
+       where stage_id = ${stageId} and person_id = ${personId}`;
+    return leftAfterRound;
+  }
+  const joined = row?.joined_before_round ?? joinedIfNew;
+  if (!Number.isInteger(leftAfterRound) || leftAfterRound < joined - 1) {
+    throw new Error(`americano presence: person ${personId} cannot leave stage ${stageId} after round ${leftAfterRound}, before the round before joining (${joined - 1})`);
+  }
+  const [stored] = await tx<{ left_after_round: number }[]>`
+    insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
+    select s.id, ${personId}, s.org_id, ${joined}, 0, ${leftAfterRound}, now() from stages s where s.id = ${stageId}
+    on conflict (stage_id, person_id) do update
+      set left_after_round = coalesce(americano_presence.left_after_round, excluded.left_after_round), updated_at = now()
+    returning left_after_round`;
+  if (!stored) throw new Error(`americano presence: stage ${stageId} not found`);
+  return stored.left_after_round;
 }
