@@ -145,7 +145,11 @@ describe.skipIf(!HAS_DB)("fixture generation round-trip budget", () => {
     expect(created).toBe(6); // 2 courts × 3 rounds
     // Per-pair lookup/insert used to cost up to 5 statements for each of the
     // ~12 pairs; the batched resolver does it in 4 regardless of pair count.
-    expect(used).toBeLessThanOrEqual(40);
+    // W7a (review I1): the after-commit standings recompute now reads the ONE americano table (`americanoStoredTable`: the stage, the
+    // division's tie-break row, its absence events, the fixtures, the pair members' people - 14 statements with their transaction),
+    // where the league fold it replaced read fewer. A fixed cost per call, not per pair: 54 measured, and per-pair resolution would add
+    // ~60 on top of that, so 60 still tells the two apart.
+    expect(used).toBeLessThanOrEqual(60);
   });
 
   // T26c (I1): the page playoff size gate (PAGE_PLAYOFF_TOO_FEW) runs at a NON-knockout root's Generate only where the
