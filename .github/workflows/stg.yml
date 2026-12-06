@@ -198,6 +198,8 @@ jobs:
       # going live and this step (minutes) the Event Pass and Seazn-credit pack checkouts refuse a live price that differs
       # from the table (502 `checkout_unavailable`: lib/pass-price-guard.ts, lib/relay-checkout.ts), and a sellable that has no
       # price id yet answers 503. Neither charges an amount nobody quoted.
+      # Only the Event Pass and Seazn-credit pack checkouts have that guard: Pro, AI packs, seats and add-ons have none, so a
+      # future price change there is charged at the old price until this step runs.
       # Skips with a notice until the STAGING_STRIPE_SECRET_KEY secret (test-mode key) exists — a missing secret must not brick every
       # main deploy.
       - name: Sync Stripe products/prices

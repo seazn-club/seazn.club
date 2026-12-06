@@ -23,6 +23,7 @@ export function passPriceDriftAlertEmail(opts: PassPriceDriftAlertEmail): { subj
     `The live Stripe price ${opts.priceId} for ${opts.lookupKey} does not charge what ` +
     `apps/web/src/config/stripe-plans.json says (${opts.drift}). Every checkout for this Event Pass is refused ` +
     `until they agree, so no buyer is charged a price the page did not quote. ` +
+    `This alert is expected for the few minutes between a deploy and its Stripe sync: check the deploy run before syncing by hand. ` +
     `To fix: run stripe:sync or fix the table.`;
   const html = renderEmail({
     subject,

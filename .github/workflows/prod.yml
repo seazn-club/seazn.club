@@ -197,12 +197,17 @@ jobs:
       # going live and this step (minutes) the Event Pass and Seazn-credit pack checkouts refuse a live price that differs
       # from the table (502 `checkout_unavailable`: lib/pass-price-guard.ts, lib/relay-checkout.ts), and a sellable that has no
       # price id yet answers 503. Neither charges an amount nobody quoted.
+      # Only the Event Pass and Seazn-credit pack checkouts have that guard: Pro, AI packs, seats and add-ons have none, so a
+      # future price change there is charged at the old price until this step runs.
       # It sits before the Cloudflare purge below: the purge fails the job on purpose when its secret is missing, and a failed
-      # step skips every step after it.
+      # step skips every step after it. For the same reason a failed sync must not skip the purge and the sitemap step after a good
+      # deploy: this step is `continue-on-error` (its `outcome` stays "failure") and the job's last step fails the job when it did.
       # Skips with a notice until the PROD_STRIPE_SECRET_KEY secret (live key) exists — a missing secret must not brick every
       # production deploy.
       - name: Sync Stripe products/prices
+        id: stripe_sync
         if: env.PROD_STRIPE_SECRET_KEY != ''
+        continue-on-error: true
         run: npm run stripe:sync
         env:
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
@@ -255,6 +260,14 @@ jobs:
         run: flyctl status --app "${{ steps.flycfg.outputs.app }}" || true
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_TOKEN }}
+
+      # The last step: the sync above is `continue-on-error` so the purge and the sitemap step still run after a good deploy, and
+      # this step is what turns its failure into a red job.
+      - name: Fail the release when the Stripe sync failed
+        if: steps.stripe_sync.outcome == 'failure'
+        run: |
+          echo "::error::The Stripe sync failed after the deploy went live. Event Pass and Seazn-credit pack checkouts stay refused until 'npm run stripe:sync' succeeds against production. The cache purge and the sitemap step ran."
+          exit 1
 
   deploy-cron-worker-prod:
     name: Deploy cron Worker (production)

@@ -22,6 +22,9 @@ describe("Event Pass price drift alert", () => {
       expect(body).toContain(base.drift);
       expect(body).toMatch(/refused/i);
       expect(mail.text).toContain("run stripe:sync or fix the table");
+      // Expected right after a deploy: say so, and say to look at the deploy run before syncing by hand.
+      expect(mail.text).toContain("expected for the few minutes between a deploy and its Stripe sync");
+      expect(mail.text).toContain("check the deploy run before syncing by hand");
       expect(body).toContain("apps/web/src/config/stripe-plans.json");
       checked++;
     }
