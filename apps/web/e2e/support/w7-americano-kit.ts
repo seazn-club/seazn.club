@@ -4,7 +4,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { TAG, apiJson } from "../helpers";
+import { TAG, activeOrg, apiJson, pickBuilderSport, showAllFormats } from "../helpers";
+import { dismissCookieBanner } from "../scorepad-a11y-kit";
 
 const EN = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
 
@@ -83,4 +84,24 @@ export async function scoreGenericCourt(page: Page, request: APIRequestContext, 
   const res = await apiJson(request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: seq, type: "generic.result", payload: { p1Score: home, p2Score: away } });
   expect(res.status, JSON.stringify(res.error)).toBeLessThan(300);
   await page.reload();
+}
+
+/** App PR B Task 7 (RB7-E14): the division builder open at its Format step for a generic division (individuals, the score variant: Americano
+ *  and Mexicano playable) in a competition of its own, with every card shown (Show more opened) and the plan's field set to `entrants`.
+ *  Returns the competition's id, so the caller archives it. */
+export async function builderAtFormat(page: Page, request: APIRequestContext, label: string, entrants: number): Promise<string> {
+  const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${label} ${TAG}`, visibility: "private" });
+  expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+  const org = await activeOrg(page);
+  await page.goto(`/o/${org.slug}/c/${comp.data!.slug}/d/new`);
+  await dismissCookieBanner(page);
+  const name = page.getByTestId("division-builder-name");
+  await expect(name).toBeVisible({ timeout: 20_000 });
+  await name.fill(`${label} ${TAG}`);
+  await pickBuilderSport(page, "generic");
+  await page.getByTestId("division-builder-step-format").click();
+  await expect(page.getByTestId("division-builder")).toHaveAttribute("data-step", "format");
+  await page.getByTestId("division-builder-plan-entrants").fill(String(entrants));
+  await showAllFormats(page);
+  return comp.data!.id;
 }

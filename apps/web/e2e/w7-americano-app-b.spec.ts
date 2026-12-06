@@ -1,9 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { builtinModules } from "@seazn/engine/sports";
 import { TIME_CALLED_EVENT, TIME_CALLED_NOT_OFFERED } from "../src/lib/time-called-policy";
-import { TAG, apiJson, divisionPath, enclosingStageCard, openStagePanel } from "./helpers";
+import { TAG, apiJson, divisionPath, enclosingStageCard, expectNoHorizontalScroll, openStagePanel } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { startedSession } from "./support/w7-americano-kit";
+import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
+import { builderAtFormat, say, shot, startedSession } from "./support/w7-americano-kit";
 
 // W7a americano and mexicano, app PR B (spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md; rulebook-W7-americano-mexicano-ladder.md).
 // One describe per task that owes a browser-session proof, each driven over the real routes with the organiser's own session.
@@ -268,4 +269,37 @@ test.describe("W7a-B T7 generate", () => {
       await expect(page.locator('[data-testid^="americano-score-"]')).toHaveCount(want, { timeout: 20_000 });
     });
   }
+});
+
+// T7 (RB7-E14, A11): the builder stops Americano and Mexicano at the engine's 32 players. Past it each card is greyed, cannot be picked, and
+// says the field cap's guidance (the en dictionary's sentence, max from the engine); at 32 neither is gated. Desktop here; the phone widths in
+// e2e/mobile/w7-americano.spec.ts.
+test.describe("W7a-B T7 builder cap", () => {
+  test("33 players: Americano and Mexicano are gated with the field-cap guidance; 32: they are not", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const compId = await builderAtFormat(page, request, "W7B T7 cap", AMERICANO_MAX_PLAYERS + 1);
+    try {
+      for (const key of ["americano", "mexicano"]) {
+        const card = page.locator(`label[data-template="${key}"]`);
+        await expect(card, `${key} stays on the picker`).toBeVisible();
+        await expect(card).toHaveAttribute("data-max-gated", "");
+        await expect(card).toHaveAttribute("aria-disabled", "true");
+        await expect(card.locator("input"), `${key} cannot be picked`).toBeDisabled();
+        await expect(page.getByTestId(`division-builder-max-reason-${key}`)).toHaveText(say("americano.err.AMERICANO_FIELD_CAP", { max: AMERICANO_MAX_PLAYERS }));
+      }
+      // Only the two rotation cards are gated by a max at this field.
+      await expect(page.locator("label[data-max-gated]")).toHaveCount(2);
+      await expectNoHorizontalScroll(page);
+      await page.locator('label[data-template="americano"]').scrollIntoViewIfNeeded();
+      await shot(page, "t7-builder-cap-33");
+      await page.getByTestId("division-builder-plan-entrants").fill(String(AMERICANO_MAX_PLAYERS));
+      for (const key of ["americano", "mexicano"]) {
+        await expect(page.locator(`label[data-template="${key}"]`)).not.toHaveAttribute("data-max-gated", /.*/);
+        await expect(page.getByTestId(`division-builder-max-reason-${key}`)).toHaveCount(0);
+      }
+    } finally {
+      await apiJson(request, `/api/v1/competitions/${compId}`, "PATCH", { status: "archived", visibility: "private" });
+    }
+  });
 });

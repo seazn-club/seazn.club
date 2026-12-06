@@ -15,10 +15,11 @@
 //
 // No describe is serial: each test builds its own competition over the API, tagged with the project (`projectTag`).
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { TAG, divisionPath, expectNoHorizontalScroll, openStagePanel, stageCardOf } from "../helpers";
+import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, openStagePanel, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { classifyOverflow } from "../support/overflow-kinds";
-import { fixturesOf, say, scoreGenericCourt, shot, startedSession } from "../support/w7-americano-kit";
+import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
+import { builderAtFormat, fixturesOf, say, scoreGenericCourt, shot, startedSession } from "../support/w7-americano-kit";
 import { projectTag } from "./_shared";
 
 const STEP_MS = 20_000;
@@ -208,5 +209,25 @@ test.describe("W7a americano and mexicano at this width", () => {
     await expect(bestOf, "the editor offers Best of on an americano stage").toBeAttached({ timeout: STEP_MS });
     await expectWhole(page, bestOf, "Best of");
     await expectNoHorizontalScroll(page);
+  });
+
+  test("W7a-B T7: past 32 players the builder's Americano and Mexicano cards are greyed with the field cap's guidance, whole at this width", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const compId = await builderAtFormat(page, request, `W7B T7 cap ${projectTag()}`, AMERICANO_MAX_PLAYERS + 1);
+    try {
+      for (const key of ["americano", "mexicano"]) {
+        const card = page.locator(`label[data-template="${key}"]`);
+        await expect(card).toHaveAttribute("data-max-gated", "");
+        await expect(card.locator("input")).toBeDisabled();
+        const reason = page.getByTestId(`division-builder-max-reason-${key}`);
+        await expect(reason).toHaveText(say("americano.err.AMERICANO_FIELD_CAP", { max: AMERICANO_MAX_PLAYERS }));
+        await expectWhole(page, reason, `${key}'s cap reason`);
+      }
+      await expectNoHorizontalScroll(page);
+      await page.locator('label[data-template="americano"]').scrollIntoViewIfNeeded();
+      await shot(page, `t7-builder-cap-${projectTag()}`);
+    } finally {
+      await apiJson(request, `/api/v1/competitions/${compId}`, "PATCH", { status: "archived", visibility: "private" });
+    }
   });
 });
