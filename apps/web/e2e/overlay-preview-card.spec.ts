@@ -206,7 +206,7 @@ test.describe("the Overlay preview card", () => {
       await expect(marker).toHaveAttribute("data-stale", "score");
       await expect(marker).toHaveAttribute("role", "status");
       await expect(marker, "Reconnecting shows the score line").toHaveText(dict(EN_PUBLIC, "overlay.scene.reconnecting.scoreLine"));
-      await expect(card.getByTestId("overlay-preview-frame").locator('[data-testid="gs-scene-card"], [data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"]'), "no centred card over the live picture").toHaveCount(0);
+      await expect(card.getByTestId("overlay-preview-frame").locator('[data-testid="gs-scene-card"], [data-testid="ot-sc-card"], [data-testid="cricket-scene-card"]'), "no centred card over the live picture").toHaveCount(0);
       // Break draws the org's own sponsor — the first on-stream card that is not the title — in its tier's card.
       await card.getByTestId("overlay-preview-chip-break").click();
       await expect(card.getByTestId("overlay-preview-frame").getByTestId("ovl-sponsor-card").filter({ hasText: goldName }), "Break draws the gold sponsor, not the title").toBeVisible({ timeout: 30_000 });

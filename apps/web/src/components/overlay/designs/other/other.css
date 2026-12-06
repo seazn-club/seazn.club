@@ -599,6 +599,403 @@
   animation: none;
 }
 
+/* ---- the match screens (H11; signed mock g3m06d1, house theme): Starting soon, Result, Stream ended, Reconnecting ------------------------------------------------------------ */
+/* R20 + R53: `.ot-sc` is the core's card region (`--ovl-card-x/y/w/h`, written on the canvas) and paints NOTHING; `.ot-sc-card` is the only painted box, so a host that keeps its camera shows
+   the video everywhere the card is not. R59 f: the plate is centred in the region and hung from its TOP (never vertically centred: the same top on every screen). It stands UNDER the box, a
+   slab and the toss card (z-index 2 < 3). D9: every text is 30 px or more, a FIT box's base too (`--cx-fit`, floor 75 %: a base of 40 floors at 30). */
+.ot-sc {
+  position: absolute;
+  left: var(--ovl-card-x);
+  top: var(--ovl-card-y);
+  width: var(--ovl-card-w);
+  height: var(--ovl-card-h);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  z-index: 2;
+  pointer-events: none;
+}
+.ot-sc-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(1296px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  padding: 18px 48px 24px;
+  background: rgba(21, 11, 54, 0.92);
+  border-top: 9px solid #9ae600;
+  filter: drop-shadow(0 12px 21px rgba(0, 0, 0, 0.35));
+  text-align: center;
+  color: #f5f0e8;
+  animation: ot-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.ot-sc-card > * + * {
+  margin-top: 15px;
+}
+/* A child never gives up height to its neighbours (the plate may clip at its region, it never does by construction: `scenes-geometry.test.ts` sums every child against the region). */
+.ot-sc-card > * {
+  flex-shrink: 0;
+}
+/* Starting soon shares the picture with the sponsor carousel: the core narrows its region to `cardRegionBeside`. The card is laid out to fit THAT region at its natural size - the
+   countdown's digits at the R23 rung (the FIT floor of their 108 px: 81 px) - and the geometry test sums the children against it. */
+.ot-sc-card--upcoming {
+  padding: 12px 48px 18px;
+}
+.ot-sc-card--upcoming > * + * {
+  margin-top: 12px;
+}
+.ot-sc-card--upcoming .cx-reel,
+.ot-sc-card--upcoming .cx-count-colon {
+  font-size: 81px;
+}
+
+/* The header bar: the stage pill (RESULT, the competition, the stage) at the left, the sport's fact or the DRAW flag at the right. */
+.ot-sc-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  width: 100%;
+  height: 48px;
+  padding: 0 21px;
+  background: #150b36;
+  border-left: 9px solid #fb923c;
+  text-align: left;
+}
+.ot-sc-pill {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 34px;
+  line-height: 42px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #b7aede;
+}
+.ot-sc-fact {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 34px;
+  line-height: 42px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.ot-sc-flag {
+  flex: none;
+  padding: 0 21px;
+  font-size: 34px;
+  line-height: 42px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  background: #fb923c;
+  color: #150b36;
+}
+
+/* Starting soon: two sides as a tile (the box label, R49 / R51) over the full name (R37), a "v" between them. */
+.ot-sc-teams {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 30px;
+  width: 100%;
+}
+.ot-sc-team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 510px;
+  min-width: 0;
+}
+.ot-sc-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 21px;
+  width: 100%;
+  height: 96px;
+  padding: 0 21px;
+  background: rgba(10, 5, 30, 0.55);
+  border-top: 9px solid #9ae600;
+}
+.ot-sc-tile .ot-sc-mark {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 6px;
+}
+.ot-sc-tile .ot-sc-mark svg {
+  width: 44px;
+  height: 44px;
+}
+.ot-sc-code {
+  min-width: 0;
+  font-size: calc(78px * var(--cx-fit, 1));
+  line-height: 84px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.ot-sc-name {
+  width: 100%;
+  font-size: calc(45px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+/* The "v" sits between the tiles, level with the tile; the connector keeps the dictionary's case ("v", "vs", "contre", "tegen"). */
+.ot-sc-vs {
+  align-self: flex-start;
+  font-size: 60px;
+  line-height: 105px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: none;
+  color: #fb923c;
+}
+.ot-sc-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+}
+.ot-sc-sched {
+  max-width: 100%;
+  font-size: calc(42px * var(--cx-fit, 1));
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+
+/* Result and Stream ended: the headline (the scoreline on its measured ladder, or the plain word), the tie-break sentence, the facts, the sides. */
+.ot-sc-headbox {
+  position: relative;
+  width: 100%;
+}
+.ot-sc-title,
+.ot-sc-title-probe {
+  line-height: 84px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.ot-sc-title {
+  font-size: calc(72px * var(--cx-fit, 1));
+}
+.ot-sc-title b {
+  color: #9ae600;
+}
+.ot-sc-sentence,
+.ot-sc-sentence-probe {
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.ot-sc-sentence {
+  font-size: calc(42px * var(--cx-fit, 1));
+  color: #fb923c;
+}
+/* The ladder's hidden probes: one unwrapped line in the headline's own face, never painted (the base size, so the measure is the unshrunk width). */
+.ot-sc-title-probe,
+.ot-sc-sentence-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-block;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ot-sc-title-probe {
+  font-size: 72px;
+}
+.ot-sc-sentence-probe {
+  font-size: 42px;
+}
+.ot-sc-plain {
+  font-size: calc(60px * var(--cx-fit, 1));
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+}
+.ot-sc-plain--big {
+  font-size: calc(84px * var(--cx-fit, 1));
+  line-height: 90px;
+  letter-spacing: 9px;
+}
+.ot-sc-plain--muted {
+  font-size: calc(42px * var(--cx-fit, 1));
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 4.5px;
+  color: #b7aede;
+}
+.ot-sc-kicker {
+  display: block;
+  font-size: 42px;
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 9px;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+/* The facts under the headline: a label over its value, a rule between the cells. */
+.ot-sc-cells {
+  display: flex;
+  width: 100%;
+  background: rgba(10, 5, 30, 0.55);
+  border-top: 1.5px solid #3a2a6e;
+}
+.ot-sc-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 21px 12px;
+  border-right: 1.5px solid #3a2a6e;
+}
+.ot-sc-cell:last-child {
+  border-right: 0;
+}
+.ot-sc-cell-label {
+  display: block;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #b7aede;
+}
+.ot-sc-cell-value {
+  margin-top: 3px;
+  font-size: calc(48px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.ot-sc-cell-value--accent {
+  color: #9ae600;
+}
+/* The two sides as named rows with their figures (the undecided / abandoned card): nobody leads. */
+.ot-sc-sides {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+}
+.ot-sc-side {
+  display: flex;
+  align-items: center;
+  height: 78px;
+  background: rgba(10, 5, 30, 0.55);
+  border-left: 12px solid #3a2a6e;
+}
+.ot-sc-side[data-led="true"] {
+  border-left-color: #9ae600;
+}
+.ot-sc-side-name {
+  flex: 1;
+  padding: 0 27px;
+  text-align: left;
+  font-size: calc(48px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.ot-sc-figure {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 15px;
+  min-width: 195px;
+  padding-right: 30px;
+  font-size: 66px;
+  line-height: 72px;
+  font-weight: 800;
+  color: #d8d1ef;
+}
+.ot-sc-figure small {
+  font-size: 36px;
+  font-weight: 600;
+  color: #b7aede;
+}
+/* Reconnecting (the compositor's): a calm lamp, who is playing, the one line naming what dropped. */
+.ot-sc-rc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  width: 100%;
+  min-width: 0;
+}
+.ot-sc-rc-text {
+  min-width: 0;
+  text-align: left;
+}
+.ot-sc-lamp {
+  flex: none;
+  width: 51px;
+  height: 51px;
+  border-radius: 50%;
+  background: #9ae600;
+  box-shadow: 0 0 0 11px rgba(154, 230, 0, 0.22);
+  animation: ot-lamp 3.6s ease-in-out infinite;
+}
+@keyframes ot-lamp {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ot-sc-pairing {
+  max-width: 100%;
+  font-size: calc(60px * var(--cx-fit, 1));
+  line-height: 72px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: none;
+}
+.ot-sc-line {
+  margin: 0;
+  font-size: 48px;
+  line-height: 54px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  color: #d8d1ef;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ot-sc-card,
+  .ot-sc-lamp {
+    animation: none;
+  }
+}
+
 /* ---- reduced motion: the LAST rule, two classes so it outranks every one-class animated selector above ---------------------------- */
 /* The countdown on a match screen keeps counting (its digits are a number the viewer reads, not a flourish): three classes stay out. */
 .ot.ot-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly) {

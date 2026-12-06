@@ -73,7 +73,7 @@ function Coin({ colour }: { colour: "white" | "black" }): ReactNode {
 }
 
 /** The chess colour tile's piece: a pawn, drawn in the tile's ink. Decorative: the row says which colour it plays in `data-mark`. */
-function Pawn(): ReactNode {
+export function Pawn(): ReactNode {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="12" cy="6.6" r="3.7" fill="currentColor" />

@@ -79,10 +79,10 @@ const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_
 const drawnDesignOf = (sport: string): DrawnDesign =>
   designFor(sport) === CRICKET_DESIGN ? "cricket" : SET_DESIGNS.includes(designFor(sport)) ? "set" : CLOCK_GOAL_DESIGNS.includes(designFor(sport)) ? "clock-goal" : "other";
 /** Groups 1-2 G6: the set and clock-and-goal designs draw the SAME signed scene cards (`designs/shared/scene-card.tsx`): `gs-scene` (the region) and
- *  `gs-scene-card` (the plate), the kind in `data-scene-card`. The legacy slate (`ovl-slate`) is now carrom / boardgame / generic's alone. */
+ *  `gs-scene-card` (the plate), the kind in `data-scene-card`. The "other" design (carrom / boardgame / generic, group 3 H11) draws its own: `ot-sc` and `ot-sc-card`. */
 const drawsGroupCards = (design: DrawnDesign): boolean => design === "set" || design === "clock-goal";
 /** The plate's selector per drawn design. */
-const cardPlateOf = (design: DrawnDesign): string => (design === "cricket" ? '[data-testid="cricket-scene-card"]' : drawsGroupCards(design) ? '[data-testid="gs-scene-card"]' : '[data-testid="ovl-slate-card"]');
+const cardPlateOf = (design: DrawnDesign): string => (design === "cricket" ? '[data-testid="cricket-scene-card"]' : drawsGroupCards(design) ? '[data-testid="gs-scene-card"]' : '[data-testid="ot-sc-card"]');
 type Slate = "warming" | "live" | "ended";
 /** The brief's A1 table (spec §4.2), per phase and slate: the scene on screen and the card on it. */
 const A1: Record<Phase, Record<Slate, { scene: string | null; card: Card }>> = {
@@ -411,14 +411,11 @@ const withoutHost = (u: URL) => {
 // What is on screen.
 // ---------------------------------------------------------------------------------------------------------------------
 function cardLocator(page: Page, card: Exclude<Card, null>, design: DrawnDesign = DEFAULT_RIG_DESIGN) {
-  // Cricket's scene cards are its own (`cricket-scene`, `designs/cricket/scenes.tsx`): the kind IS the attribute — upcoming,
-  // reconnecting, ended (STREAM ENDED), result — where the bug's slate says it by `data-card` and `data-slate-state`.
+  // Cricket's scene cards are its own (`cricket-scene`, `designs/cricket/scenes.tsx`): the kind IS the attribute - upcoming, reconnecting, ended (STREAM ENDED), result -
+  // and the clock-and-goal / set designs' and the other design's say it the same way (`data-scene-card`).
   if (design === "cricket") return page.locator(`[data-testid="cricket-scene"][data-scene-card="${card}"]`);
   if (drawsGroupCards(design)) return page.locator(`[data-testid="gs-scene"][data-scene-card="${card}"]`);
-  if (card === "reconnecting" || card === "ended") return page.locator(`[data-testid="ovl-slate"][data-card="${card}"]`);
-  // The card layer's own two cards carry no `data-card`: `data-slate-state` names them (warming = upcoming).
-  const state = card === "upcoming" ? "warming" : "ended";
-  return page.locator(`[data-testid="ovl-slate"][data-slate-state="${state}"]:not([data-card])`);
+  return page.locator(`[data-testid="ot-sc"][data-scene-card="${card}"]`);
 }
 
 async function expectScene(page: Page, want: { scene: string | null; card: Card }, step: string, design: DrawnDesign = DEFAULT_RIG_DESIGN): Promise<void> {
@@ -427,7 +424,7 @@ async function expectScene(page: Page, want: { scene: string | null; card: Card 
   const scene = page.getByTestId("ovl-scene");
   if (want.scene === null) await expect(scene, `${step}: no scene`).toHaveCount(0);
   else await expect(scene, `${step}: scene ${want.scene}`).toHaveAttribute("data-scene", want.scene);
-  const cardTestId = design === "cricket" ? "cricket-scene" : drawsGroupCards(design) ? "gs-scene" : "ovl-slate";
+  const cardTestId = design === "cricket" ? "cricket-scene" : drawsGroupCards(design) ? "gs-scene" : "ot-sc";
   if (want.card === null) await expect(page.getByTestId(cardTestId), `${step}: no card`).toHaveCount(0);
   else {
     await expect(cardLocator(page, want.card, design), `${step}: the ${want.card} card`).toBeVisible();
@@ -436,19 +433,19 @@ async function expectScene(page: Page, want: { scene: string | null; card: Card 
   await expectBugOnTop(page, step, design);
 }
 
-/** The card on screen fits its region by LAYOUT, never by clipping (`.ovl-slate-card` is `overflow: hidden`, max-height
+/** The card on screen fits its region by LAYOUT, never by clipping (every plate is `overflow: hidden`, max-height
  *  100%): it hides none of its content, and no line in it — the context pill, the headline, the status — is cut
  *  short vertically. A seed's long entrant names (E4's cricket teams are 38 characters) are what reach this: a
  *  three-line headline once squeezed the context pill to half its height. Every line read is counted. */
 async function expectCardFits(page: Page, step: string, design: DrawnDesign = DEFAULT_RIG_DESIGN): Promise<void> {
   const plate = cardPlateOf(design);
-  const fit = await page.evaluate(([design, plate]) => {
+  const fit = await page.evaluate(([, plate]) => {
     const card = document.querySelector<HTMLElement>(plate);
     if (card === null) return { lines: 0, cut: ["no card element"] };
     const cut: string[] = [];
     if (card.scrollHeight > card.clientHeight + 1) cut.push(`the card hides ${card.scrollHeight - card.clientHeight}px of content`);
-    if (design !== "other") {
-      // Cricket's card (T6b) - and, since G6, the set / clock-and-goal designs' (the same FIT discipline): no clamp anywhere (a name is one FIT line, an ellipsis after FIT_FLOOR), so a line is cut when a
+    {
+      // Cricket's card (T6b) - and, since G6 and H11, the set / clock-and-goal designs' and the other design's (the same FIT discipline): no clamp anywhere (a name is one FIT line, an ellipsis after FIT_FLOOR), so a line is cut when a
       // plain box hides vertical content, a total is ellipsised, or a line is squeezed to a sliver of its own font — the
       // defect this check was written for (a long name squeezing the context pill to half its height). A `.cx-fit` box is
       // `overflow: hidden` with a 1.1 line-height, so its glyph box overhangs by a pixel or two: not a cut.
@@ -481,28 +478,6 @@ async function expectCardFits(page: Page, step: string, design: DrawnDesign = DE
       }
       return { lines, cut };
     }
-    // The card's KIND from its own attributes, never from the class under test: an "A vs B" card is the Upcoming one
-    // (`data-slate-state="warming"`) or the Reconnecting scene card.
-    const slate = card.closest('[data-testid="ovl-slate"]');
-    const pairingCard = slate?.getAttribute("data-card") === "reconnecting" || (!slate?.hasAttribute("data-card") && slate?.getAttribute("data-slate-state") === "warming");
-    let lines = 0;
-    for (const el of card.querySelectorAll<HTMLElement>("*")) {
-      const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
-      if (!own) continue;
-      lines++;
-      const cs = getComputedStyle(el);
-      // Review round 1, item 2: ONE clamp is a fit — the headline of an "A vs B" card, the yield that card is built
-      // around, with its own ellipsis. Any other clamped box is a cut, hiding text or not: a Result headline is the
-      // outcome sentence and is never clamped, whatever class it carries.
-      const clamp = (cs as CSSStyleDeclaration & { webkitLineClamp?: string }).webkitLineClamp;
-      const clamped = clamp !== undefined && clamp !== "" && clamp !== "none";
-      if (clamped && pairingCard && el.getAttribute("data-testid") === "ovl-slate-headline") continue;
-      if (clamped) cut.push(`"${(el.textContent ?? "").slice(0, 32)}" is line-clamped (${clamp}), and only the pairing may be`);
-      else if (el.scrollHeight > el.clientHeight + 1 && cs.overflowY !== "visible") {
-        cut.push(`"${(el.textContent ?? "").slice(0, 32)}" is cut to ${el.clientHeight}px of ${el.scrollHeight}px`);
-      }
-    }
-    return { lines, cut };
   }, [design, plate] as const);
   expect(fit.lines, `${step}: anti-vacuity — the card's text lines read`).toBeGreaterThan(0);
   expect(fit.cut, `${step}: the card fits by layout, not by clipping`).toEqual([]);
@@ -959,7 +934,7 @@ test("E7 moments by scene: Reconnecting airs the slab after the delay, Starting 
       el.style.pointerEvents = "auto";
       const hit = document.elementFromPoint(slab.left + slab.width / 2, slab.top + slab.height / 2);
       [slot.style.pointerEvents, el.style.pointerEvents] = saved as [string, string];
-      const card = document.querySelector('[data-testid="ovl-slate-card"], [data-testid="gs-scene-card"]')?.getBoundingClientRect() ?? null;
+      const card = document.querySelector('[data-testid="ot-sc-card"], [data-testid="gs-scene-card"]')?.getBoundingClientRect() ?? null;
       return {
         on: hit !== null && el.contains(hit),
         hit: hit ? `${hit.tagName}.${(hit as HTMLElement).className}` : "nothing",
