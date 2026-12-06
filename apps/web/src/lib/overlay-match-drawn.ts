@@ -19,10 +19,12 @@
 // append moves.
 //
 // A Correct that changes the KIND (a win corrected into a draw, or the reverse) keeps the root's seq, so the two producers give two
-// DIFFERENT ids on it (`<seq>:matchWon:<winner>` / `<seq>:matchDrawn`): the old card is pulled by the queue (its id left the list)
-// and the corrected verdict airs, as a winner flip does (owner 2026-12-02). A draw corrected into a win and back to the draw names an
-// id the page already holds in `seen`, so it stays quiet — recorded as a known limit (the queue's winner-supersede rule
-// `withoutSupersededWinners` covers MATCH WON ids only).
+// DIFFERENT ids on it (`<seq>:matchWon:<winner>` / `<seq>:matchDrawn`): the old card is pulled by the queue (its id left the list) and
+// the corrected verdict AIRS, as a winner flip does (owner 2026-12-02). Flipping BACK (win -> draw -> win, draw -> win -> draw) airs
+// again too: accepting an outcome card forgets the OTHER outcome ids of that decision, across the whole family
+// (`withoutSupersededWinners`, `OUTCOME_KINDS_OF_A_DECISION` in `components/overlay/moment-queue.ts`), so the viewer's last card never
+// names the wrong verdict. EXTENDING the 12-02 winner-flip ruling to DRAW is the orchestrator's recommendation and is pending the
+// owner's word; the plan's R58 text (a kind change never re-airs once finished) says the opposite for this one pair.
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import { MATCH_WON_HOLD_MS, sportDecisionSeq, type DecisionFacts } from "@/lib/overlay-match-won";
