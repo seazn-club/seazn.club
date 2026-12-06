@@ -891,14 +891,22 @@ describe("the Format change's FORMAT_WITHDRAWAL_RUNNING refusal (W7a T6b, kind-b
       await withdrawBeforePlay(r, label);
       const [{ n: boards }] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${r.stageId}`;
       expect(boards, `${label}: premise, boards to clear`).toBeGreaterThan(0);
+      // The confirm's token, taken BEFORE the run holds its row: a replace without one always rolls back (the confirm is asked after
+      // the delete), so only a confirmed replace can witness "nothing cleared" - with the guard off it deletes the boards.
+      const { token } = await previewReplaceStages(r.auth, r.divisionId, bodyOf(k));
+      expect(token, `${label}: premise, the preview names boards to clear`).not.toBeNull();
       const during = await withCascadeLock(r.auth.orgId, r.divisionId, r.ids[1]!, async () => ({
         preview: await outcome(previewReplaceStages(r.auth, r.divisionId, bodyOf(k))),
-        replace: await outcome(replaceStages(r.auth, r.divisionId, bodyOf(k))),
+        replace: await outcome(replaceStages(r.auth, r.divisionId, bodyOf(k), { clear: token! })),
       }));
-      expect(during, label).toEqual({ preview: "409 FORMAT_WITHDRAWAL_RUNNING", replace: "409 FORMAT_WITHDRAWAL_RUNNING" });
       const [{ n: after }] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${r.stageId}`;
       expect(after, `${label}: nothing cleared`).toBe(boards);
+      expect(during, label).toEqual({ preview: "409 FORMAT_WITHDRAWAL_RUNNING", replace: "409 FORMAT_WITHDRAWAL_RUNNING" });
+      // Once the run has let go: without the token the confirm is asked, and the same token then clears.
       expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf(k))), `${label}: once the run lets go`).toBe("409 FORMAT_CHANGE_CONFIRM");
+      expect(await outcome(replaceStages(r.auth, r.divisionId, bodyOf(k), { clear: token! })), `${label}: confirmed`).toBe("ok");
+      const [{ n: cleared }] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${r.stageId}`;
+      expect(cleared, `${label}: cleared after the run`).toBe(0);
       checked++;
     }
     expect(checked).toBe(CASES.length);

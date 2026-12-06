@@ -106,6 +106,26 @@ function refuseExpungeAlias(on: string): void {
   if (EXPUNGE_SQL_ALIASES.includes(on)) throw new Error(`expungedBeforePlaySql: "${on}" is an alias its subqueries own`);
 }
 
+/** A withdrawal's expunge (`core.abandon {expunge: true}`) as SQL over the score_events row `a`. Two-valued on purpose (W7a T15
+ *  fix wave, review m1; found again here by the parity test): an abandon whose payload has no `expunge` key compares NULL, and
+ *  `not NULL` would drop that row from the ledger half's "any other event" scan, reading an organiser's plain abandon as an
+ *  expunge. `is true` makes it false. */
+function expungeSql(tx: Tx, a: string) {
+  return tx`(${tx(a)}.type = 'core.abandon' and (${tx(a)}.payload -> 'expunge' = 'true'::jsonb) is true)`;
+}
+
+/**
+ * The LEDGER half of `expungedBeforePlaySql`, over the fixtures row `on`: no event on its ledger is anything but a withdrawal's
+ * expunge or a void OF one (an empty ledger holds too). The SQL twin of append-event.ts `ledgerCountsNothing`, which engine-db
+ * keeps in JS for the append path; the two are pinned to agree shape by shape (fix round 2, table-withdrawal-format-locks.test.ts).
+ */
+export function ledgerCountsNothingSql(tx: Tx, on = "f") {
+  refuseExpungeAlias(on);
+  const f = tx(on);
+  const voidOfExpunge = tx`(e.voids_event_id is not null and exists (
+    select 1 from score_events ev where ev.id = e.voids_event_id and ev.fixture_id = e.fixture_id and ${expungeSql(tx, "ev")}))`;
+  return tx`not exists (select 1 from score_events e where e.fixture_id = ${f}.id and not ${expungeSql(tx, "e")} and not ${voidOfExpunge})`;
+}
 
 /**
  * W7a T6b [critical] (owner ruling 2026-12-04), widened to league and group by the separate fix PR (owner decision 2026-12-04,
@@ -141,27 +161,6 @@ function refuseExpungeAlias(on: string): void {
  * the right answer, not a leak: once the only sign the match was under way is gone, it is again a match nobody played. A
  * `core.start` is never deleted from a match that still exists (a void appends), so a started match never comes back here.
  */
-/** A withdrawal's expunge (`core.abandon {expunge: true}`) as SQL over the score_events row `a`. Two-valued on purpose (W7a T15
- *  fix wave, review m1; found again here by the parity test): an abandon whose payload has no `expunge` key compares NULL, and
- *  `not NULL` would drop that row from the ledger half's "any other event" scan, reading an organiser's plain abandon as an
- *  expunge. `is true` makes it false. */
-function expungeSql(tx: Tx, a: string) {
-  return tx`(${tx(a)}.type = 'core.abandon' and (${tx(a)}.payload -> 'expunge' = 'true'::jsonb) is true)`;
-}
-
-/**
- * The LEDGER half of `expungedBeforePlaySql`, over the fixtures row `on`: no event on its ledger is anything but a withdrawal's
- * expunge or a void OF one (an empty ledger holds too). The SQL twin of append-event.ts `ledgerCountsNothing`, which engine-db
- * keeps in JS for the append path; the two are pinned to agree shape by shape (fix round 2, table-withdrawal-format-locks.test.ts).
- */
-export function ledgerCountsNothingSql(tx: Tx, on = "f") {
-  refuseExpungeAlias(on);
-  const f = tx(on);
-  const voidOfExpunge = tx`(e.voids_event_id is not null and exists (
-    select 1 from score_events ev where ev.id = e.voids_event_id and ev.fixture_id = e.fixture_id and ${expungeSql(tx, "ev")}))`;
-  return tx`not exists (select 1 from score_events e where e.fixture_id = ${f}.id and not ${expungeSql(tx, "e")} and not ${voidOfExpunge})`;
-}
-
 export function expungedBeforePlaySql(tx: Tx, on = "f") {
   refuseExpungeAlias(on);
   const f = tx(on);
