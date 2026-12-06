@@ -40,18 +40,17 @@ function offeredAmericano(): string[] {
 }
 
 describe("held posts #22 and #23: tripwires that go red when the product defect they wait on is fixed", () => {
-  it("D1: americano score entry still posts generic.result, which only the catch-all sport declares", () => {
+  // W7a app PR B Task 5 (RB7-S6; M9): D1 is fixed - the panel no longer posts the catch-all sport's `generic.result` to every sport; a court
+  // row opens the sport's own scorer. The tripwire it was (held posts #22/#23 wait on it) is retired here; the header text and the hand-off
+  // of the posts are Task 13's. What stands is the cause's absence: the panel names no event type of its own.
+  it("RB7-S6 the americano panel posts no scoring event of its own", () => {
     const offered = offeredAmericano();
-    expect(offered, "anti-vacuity: americano is offered in the catch-all sport").toContain("generic");
-    const others = offered.filter((k) => k !== "generic");
-    expect(others.length, "anti-vacuity: americano is offered in sports other than the catch-all").toBeGreaterThan(0);
-    const declares = (key: string) => "generic.result" in (builtinModules.find((m) => m.key === key)!.eventSchemas ?? {});
-    expect(declares("generic"), "the catch-all sport declares the event the boxes post").toBe(true);
+    expect(offered, "anti-vacuity: americano is offered in the catch-all sport and in others").toContain("generic");
+    expect(offered.length, "the offered set is the five that declare a points entry").toBe(5);
     const source = readFileSync(PANEL, "utf8");
-    const posts = (source.match(/type:\s*"generic\.result"/g) ?? []).length;
-    const fixed = posts === 0 || others.some(declares);
-    expect(fixed, "W7 fixed americano score entry: release held posts #22/#23").toBe(false);
-    expect(posts, "the panel posts generic.result once").toBe(1);
+    expect(source.length, "anti-vacuity: the panel source was read").toBeGreaterThan(5000);
+    expect(source.match(/type:\s*"/g) ?? [], "zero `type: \"` literals in the panel").toEqual([]);
+    expect(source).not.toContain("generic.result");
   });
 
   it("the two held slugs are planned (so related: links to them resolve) and are not published posts", () => {

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { builtinModules } from "@seazn/engine/sports";
 import { StageKind } from "@/server/api-v1/schemas";
 import { TEMPLATE_CATALOG, getTemplate } from "../catalog";
 import { resolveTemplate } from "../resolve";
@@ -184,24 +185,41 @@ describe("template catalog", () => {
     });
   });
 
-  // D2a, review 2026-09-18 — `TemplateStage.config` is an untyped record that
-  // `effectiveStageConfig` spreads verbatim into `stages.config`, so a `rules`
-  // key declared here would reach the column with no sport gate, no allowlist
-  // and no merged parse, for any sport. `effectiveStageConfig` now refuses one
-  // at runtime; this is the half that fails in CI instead of in production,
-  // where a catalog author would otherwise ship a template that 400s on every
-  // instantiation. Per-stage rules are set through PUT /stages/{id}/rules.
-  it("declares no per-stage match rules on any template stage", () => {
+  // D2a, review 2026-09-18 - `TemplateStage.config` is an untyped record that `effectiveStageConfig` spreads verbatim into
+  // `stages.config`, so a `rules` key declared here reaches the column; `createFromTemplate` runs it through `validatedStageConfig` (the
+  // sport's allowlist and the merged parse), so a bad one 400s on every instantiation. This is the half that fails in CI instead of in
+  // production. W7a app PR B Task 5 (ruling 329): americano-night is the one template that declares stage rules - its one short set.
+  const RULES_DECLARED_BY = ["americano-night"];
+  it("RB7-S4 only the named templates declare per-stage match rules", () => {
     const offenders: string[] = [];
     for (const template of TEMPLATE_CATALOG)
       for (const division of template.divisions)
         for (const [i, stage] of division.stages.entries())
-          if (stage.config && "rules" in stage.config)
+          if (stage.config && "rules" in stage.config && !RULES_DECLARED_BY.includes(template.key))
             offenders.push(`${template.key}/${division.i18nNameKey}/stage[${i}]`);
     expect(offenders).toEqual([]);
-    // Non-vacuous: the catalog really does have stages to scan.
-    expect(TEMPLATE_CATALOG.flatMap((t) => t.divisions.flatMap((d) => d.stages)).length)
-      .toBeGreaterThan(0);
+    // Non-vacuous: the catalog really does have stages to scan, and the named template really declares them.
+    expect(TEMPLATE_CATALOG.flatMap((t) => t.divisions.flatMap((d) => d.stages)).length).toBeGreaterThan(0);
+    const declaring = TEMPLATE_CATALOG.filter((t) => t.divisions.some((d) => d.stages.some((st) => st.config && "rules" in st.config)));
+    expect(declaring.map((t) => t.key)).toEqual(RULES_DECLARED_BY);
+  });
+
+  it("RB7-S4 ruling 329 americano-night keeps doubles-noad-mtb10 and carries one short set in its stage rules, 3 courts, 7 rounds, 25-minute slots", () => {
+    const tennis = builtinModules.find((m) => m.key === "tennis")!;
+    const variants = tennis.variants as unknown as Record<string, { set?: unknown }>;
+    const division = getTemplate("americano-night")!.divisions[0]!;
+    expect(division.variantKey, "ruling 329: no new variant, the variant stands").toBe("doubles-noad-mtb10");
+    expect(division.stages).toHaveLength(1);
+    const stage = division.stages[0]!;
+    const rules = (stage.config as { rules?: Record<string, unknown> }).rules;
+    // The short set is the engine's own declaration (`short-sets`), never typed here.
+    expect(rules?.set).toEqual(variants["short-sets"]!.set);
+    expect(rules?.bestOf).toBe(1);
+    // Task 1 row 10 / repin finding 3: best-of-1 beside the variant's match tie-break is refused (TN-CF-1), so the stage replaces the
+    // variant's finalSet with "same" - the 4-4 case then plays the set's own tie-break, never a 10-point match tie-break.
+    expect(rules?.finalSet).toBe("same");
+    expect(stage.config).toMatchObject({ courtCount: 3, rounds: 7 });
+    expect(stage.scheduleDefaults?.matchMinutes).toBe(25);
   });
 
   describe("league-playoff — league table into a page_playoff", () => {

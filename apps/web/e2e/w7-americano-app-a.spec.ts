@@ -5,7 +5,7 @@ import { CHESS_SPORT_KEY } from "../src/lib/chess-individual-only-rule";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../src/lib/pair-format-rule";
 import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { fixturesOf, say, shot, startedSession } from "./support/w7-americano-kit";
+import { fixturesOf, say, scoreGenericCourt, shot, startedSession } from "./support/w7-americano-kit";
 
 // W7a americano and mexicano, app PR A (spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md; rulebook-W7-americano-mexicano-ladder.md).
 // One describe per task that owes a browser-session proof (global constraints, "E2E"), each driven over the real routes with the organiser's own
@@ -415,10 +415,7 @@ test.describe("W7a T11 screens", () => {
     const round1 = panel.locator("section", { has: page.getByRole("heading", { name: say("schedule.round", { n: 1 }), exact: true }) });
     for (let i = 0; i < 2; i++) {
       const li = round1.locator("li").nth(i);
-      const boxes = li.locator('input[type="number"]');
-      await boxes.nth(0).fill("21");
-      await boxes.nth(1).fill("15");
-      await li.getByRole("button", { name: say("americano.saveScore") }).click();
+      await scoreGenericCourt(page, request, li, 21, 15);
       await expect(li.getByText(say("americano.scored"))).toBeVisible({ timeout: 20_000 });
     }
     // M5: every court terminal - the door is open, one tap draws round 2.

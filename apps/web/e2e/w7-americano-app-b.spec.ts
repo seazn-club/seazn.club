@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { builtinModules } from "@seazn/engine/sports";
 import { TIME_CALLED_EVENT, TIME_CALLED_NOT_OFFERED } from "../src/lib/time-called-policy";
-import { TAG, apiJson } from "./helpers";
+import { TAG, apiJson, divisionPath, enclosingStageCard, openStagePanel } from "./helpers";
+import { dismissCookieBanner } from "./scorepad-a11y-kit";
+import { startedSession } from "./support/w7-americano-kit";
 
 // W7a americano and mexicano, app PR B (spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md; rulebook-W7-americano-mexicano-ladder.md).
 // One describe per task that owes a browser-session proof, each driven over the real routes with the organiser's own session.
@@ -116,5 +118,75 @@ test.describe("W7a-B T4 per-sport points", () => {
     for (const p of scored.team1.players) expect([by.get(p.person_id)?.points, by.get(p.person_id)?.diff], "home player").toEqual([target, target - LOSER]);
     for (const p of scored.team2.players) expect([by.get(p.person_id)?.points, by.get(p.person_id)?.diff], "away player").toEqual([LOSER, LOSER - target]);
     expect(scored.team1.players.length + scored.team2.players.length, "anti-vacuity: four players checked").toBe(4);
+  });
+});
+
+// T5 (RB7-S1, S4, S6; ruling 329; R24 pick 1): the americano panel opens the SPORT'S OWN scorer, and the match length is the stage's rules. A badminton
+// americano of eight: Best of 1 is set in the stage's editor (`stage-format-editor`), court 1's link opens the badminton pad at that fixture, one
+// 21-15 game decides the court, and the table shows 21 and 15. The panel itself posts nothing - the pad's own Set score sheet does.
+test.describe("W7a-B T5 panel and stage rules", () => {
+  test("a badminton americano of 8 set to Best of 1: court 1's link opens the badminton pad, 21-15 decides it after one game, and the table shows 21 / 15", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const STEP_MS = 20_000;
+    const badminton = builtinModules.find((m) => m.key === "badminton")!;
+    expect(badminton.americano, "premise: badminton declares a points entry").toBeDefined();
+    const session = await startedSession(request, { mode: "americano", name: "W7B T5", tag: TAG, sport: "badminton", variant: "bwf", start: false });
+
+    // 1-2. Best of 1 in the stage's own rules, through the editor.
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const row = page.getByTestId(`stage-format-row-${session.stageId}`);
+    await expect(row).toBeVisible({ timeout: STEP_MS });
+    await openStagePanel(enclosingStageCard(row), "format");
+    await expect(row.getByTestId("stage-format-editor")).toBeVisible({ timeout: STEP_MS });
+    await row.getByTestId("stage-rule-field-bestOf").getByRole("combobox").selectOption("1");
+    await row.getByTestId("stage-format-save").click();
+    await expect
+      .poll(async () => (await apiJson<{ config: { rules?: { bestOf?: number } } }>(request, `/api/v1/stages/${session.stageId}`)).data?.config.rules?.bestOf, { timeout: STEP_MS })
+      .toBe(1);
+    expect((await apiJson(request, `/api/v1/divisions/${session.divisionId}/start`, "POST")).status).toBeLessThan(300);
+
+    // 3. Court 1's control is a link to the scorer at that fixture; follow it.
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const link = page.locator('[data-testid^="americano-score-"]').first();
+    await expect(link).toBeVisible({ timeout: STEP_MS });
+    const fixtureId = (await link.getAttribute("data-testid"))!.slice("americano-score-".length);
+    await expect(page.locator("input[type=number]"), "the panel has no score boxes").toHaveCount(0);
+    await link.click();
+    await expect(page).toHaveURL(/\/f\/\d+$/, { timeout: STEP_MS });
+    const started = await apiJson<{ seq: number }>(request, `/api/v1/fixtures/${fixtureId}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+    expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
+    await page.reload();
+
+    // 4. The badminton pad: one game, 21-15 (the Set score sheet: a step per side).
+    const pad = page.locator('[data-testid="score-pad"]');
+    const tile = pad.locator('[data-tile-id="setScore"]');
+    await expect(tile, "the badminton pad offers the Set score tile").toBeVisible({ timeout: STEP_MS });
+    await tile.click();
+    const sheet = pad.locator('[data-role="v3-sheet"]');
+    await expect(sheet).toBeVisible({ timeout: STEP_MS });
+    for (const value of ["21", "15"]) {
+      const field = sheet.getByRole("spinbutton");
+      await expect(async () => {
+        await field.fill(value);
+        await expect(field).toHaveValue(value, { timeout: 1_000 });
+      }).toPass({ timeout: STEP_MS });
+      await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
+    }
+    await expect
+      .poll(async () => (await apiJson<{ status: string }>(request, `/api/v1/fixtures/${fixtureId}/state`)).data?.status, { timeout: STEP_MS, message: "one game decides the court under Best of 1" })
+      .toBe("decided");
+    const events = (await apiJson<{ type: string; payload: { home?: number; away?: number } }[]>(request, `/api/v1/fixtures/${fixtureId}/events?since_seq=0`)).data!;
+    expect(events.find((e) => e.type === "badminton.game.summary")?.payload).toMatchObject({ home: 21, away: 15 });
+
+    // 5. The table shows 21 and 15 (the court's own read, and each player's total).
+    const view = (await apiJson<{ rounds: { matches: { fixture_id: string; team1: { score: number | null }; team2: { score: number | null } }[] }[] }>(request, `/api/v1/stages/${session.stageId}/americano`)).data!;
+    const court = view.rounds.flatMap((r) => r.matches).find((m) => m.fixture_id === fixtureId)!;
+    expect([court.team1.score, court.team2.score]).toEqual([21, 15]);
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    const totals = page.locator('[data-testid^="americano-total-"]');
+    await expect(totals.filter({ hasText: /^21$/ }), "the home pair's two players bank 21").toHaveCount(2, { timeout: STEP_MS });
+    await expect(totals.filter({ hasText: /^15$/ }), "the away pair's two players bank 15").toHaveCount(2);
   });
 });

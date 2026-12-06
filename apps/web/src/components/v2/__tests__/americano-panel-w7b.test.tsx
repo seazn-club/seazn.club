@@ -1,0 +1,127 @@
+// W7a app PR B Task 5 (RB7-S1, S6, R4; R24 pick 1 "A", owner 332): the americano panel opens the SPORT'S OWN scorer. A court row is a link to the
+// fixture's page by its number, with a "Score" chip ("Open" once settled); the panel posts no event and shows no score input. Class-free render
+// (renderToStaticMarkup, and the hook harness for the mounted panel). Expected sentences come from the dictionary the screen reads, never typed.
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderIsland } from "@/components/__tests__/_hook-harness";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
+import { ApiV1Error } from "@/lib/client-v1";
+
+const h = vi.hoisted(() => ({ calls: [] as { url: string; method?: string }[], throws: null as unknown, view: null as unknown }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+vi.mock("@/lib/client-v1", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/client-v1")>();
+  return {
+    ...actual,
+    apiV1: async (url: string, options?: { method?: string }) => {
+      h.calls.push({ url, method: options?.method });
+      if (h.throws !== null) throw h.throws;
+      return h.view;
+    },
+  };
+});
+
+import { AmericanoPanel, MatchRow } from "../americano-panel";
+
+const UI = en as Record<string, string>;
+const flush = () => new Promise((r) => setTimeout(r, 5));
+const side = (id: string, label: string, score: number | null = null) => ({ entrant_id: id, label, score, players: [{ person_id: id + "a", name: label }] });
+const court = (over: Record<string, unknown> = {}) => ({
+  fixture_id: "fx1", fixture_no: 14, href: "/o/club/c/night/d/main/f/14", expunged: false, court: 2, status: "scheduled",
+  team1: side("e1", "Ana / Bo"), team2: side("e2", "Cy / Di"), ...over,
+});
+const row = (match: ReturnType<typeof court>, canEdit = true) =>
+  renderToStaticMarkup(<MatchRow match={match as never} canEdit={canEdit} onRecorded={async () => {}} />);
+
+describe("RB7-S6 the americano panel scores nothing itself", () => {
+  it("RB7-S6 the panel posts no generic.result and shows no score inputs", async () => {
+    h.calls.length = 0;
+    h.throws = null;
+    h.view = {
+      stage_id: "s1", mode: "americano", settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: null }, leaderboard: [],
+      rounds: [{ round_no: 1, matches: [court(), court({ fixture_id: "fx2", fixture_no: 15, court: 1, status: "in_play" })] }],
+    };
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    await flush();
+    const rendered = renderToStaticMarkup(<MatchRow match={court() as never} canEdit onRecorded={async () => {}} />);
+    expect(rendered).not.toContain('type="number"');
+    expect(rendered).not.toContain("<input");
+    expect(rendered, "no Save score button").not.toMatch(/<button[^>]*>[^<]*Save score/);
+    expect(h.calls.filter((c) => c.method === "POST"), "mounting posts nothing").toEqual([]);
+    island.unmount?.();
+  });
+});
+
+describe("RB7-S1 a court row opens that fixture's scorer", () => {
+  it("RB7-S1 a court row opens that fixture's scorer at its fixture number", () => {
+    const out = row(court());
+    expect(out).toContain('data-testid="americano-score-fx1"');
+    expect(out, "the link is the fixture's own address, by its number").toMatch(/<a[^>]*href="\/o\/club\/c\/night\/d\/main\/f\/14"/);
+    expect(out).toContain(`>${UI["americano.score"]}<`);
+    // A second court has its own number: the link follows the row, not the first court.
+    expect(row(court({ fixture_id: "fx9", fixture_no: 21, href: "/o/club/c/night/d/main/f/21" }))).toContain('href="/o/club/c/night/d/main/f/21"');
+  });
+
+  it("RB7-S1 the chip says Score on a court still to play and Open once it is settled, a forfeit, or for a reader who cannot edit", () => {
+    let checked = 0;
+    for (const [status, canEdit, chip] of [
+      ["scheduled", true, "americano.score"], ["in_play", true, "americano.score"],
+      ["decided", true, "americano.open"], ["finalized", true, "americano.open"], ["forfeited", true, "americano.open"], ["abandoned", true, "americano.open"],
+      ["scheduled", false, "americano.open"], ["in_play", false, "americano.open"],
+    ] as const) {
+      const out = row(court({ status }), canEdit);
+      expect(out, `${status} editor=${canEdit}`).toContain(`>${UI[chip]}<`);
+      expect(out, `${status}: the other word is not on the row`).not.toContain(`>${UI[chip === "americano.score" ? "americano.open" : "americano.score"]}<`);
+      expect(out).toContain('href="/o/club/c/night/d/main/f/14"');
+      checked++;
+    }
+    expect(checked).toBe(8);
+  });
+
+  it("R27 a cancelled or expunged court has no door; the court's points show", () => {
+    for (const over of [{ status: "cancelled" }, { expunged: true, status: "abandoned" }]) {
+      const out = row(court(over));
+      expect(out, JSON.stringify(over)).not.toContain("americano-score-");
+      expect(out).not.toContain("<a ");
+      expect(out).not.toContain("no-show");
+    }
+    const decided = row(court({ status: "decided", team1: side("e1", "Ana / Bo", 21), team2: side("e2", "Cy / Di", 15) }));
+    expect(decided).toMatch(/>21</);
+    expect(decided).toMatch(/>15</);
+    expect(decided).toContain(UI["americano.scored"]!);
+  });
+
+  it("the link names the court and both pairs for a screen reader, in every locale", () => {
+    for (const [name, d] of [["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const) {
+      const t = (d as Record<string, string>)["americano.scoreLinkAria"];
+      expect(t, name).toContain("{n}");
+      expect(t, name).toContain("{home}");
+      expect(t, name).toContain("{away}");
+    }
+    expect(row(court())).toContain(`aria-label="${UI["americano.scoreLinkAria"]!.replace("{n}", "2").replace("{home}", "Ana / Bo").replace("{away}", "Cy / Di")}"`);
+  });
+});
+
+describe("RB7-R4 a failed load says its sentence in the reader's language", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    h.view = null;
+  });
+  it("RB7-R4 a failed load shows the localised sentence", async () => {
+    const serverEnglish = "stage boom";
+    h.throws = new ApiV1Error(serverEnglish, 409, "NO_SHOW_ALREADY_SETTLED", {});
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    await flush();
+    expect(island.text()).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
+    expect(island.text()).not.toContain(serverEnglish);
+    // An uncoded failure with no message of its own says the fallback.
+    h.throws = "nope";
+    island.rerender?.({ stageId: "s1", canEdit: true, revision: "r2" });
+    await flush();
+    expect(island.text()).toContain(UI["americano.failedLoad"]!);
+    h.throws = null;
+  });
+});

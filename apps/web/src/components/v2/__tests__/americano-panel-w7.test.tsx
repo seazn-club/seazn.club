@@ -128,7 +128,7 @@ describe("SettingsCard - the session settings (owner pick 2)", () => {
 
 describe("NoShowControl - the court row's checklist (owner pick 4)", () => {
   const match = {
-    fixture_id: "f1", court: 2, status: "scheduled",
+    fixture_id: "f1", fixture_no: 3, href: "/o/o/c/c/d/d/f/3", expunged: false, court: 2, status: "scheduled",
     team1: { entrant_id: "e1", label: "Ana / Bo", score: null, players: [{ person_id: "pa", name: "Ana" }, { person_id: "pb", name: "Bo" }] },
     team2: { entrant_id: "e2", label: "Cy / Di", score: null, players: [{ person_id: "pc", name: "Cy" }, { person_id: "pd", name: "Di" }] },
   };
@@ -196,7 +196,7 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
     h.refreshes = 0;
     h.view = {
       stage_id: "s1", mode: "mexicano", settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: null }, leaderboard: [],
-      rounds: [{ round_no: 1, matches: [{ fixture_id: "f1", court: 1, status: "scheduled", team1: side("e1", "Ana / Bo", [{ person_id: "pa", name: "Ana" }, { person_id: "pb", name: "Bo" }]), team2: side("e2", "Cy / Di", [{ person_id: "pc", name: "Cy" }, { person_id: "pd", name: "Di" }]) }] }],
+      rounds: [{ round_no: 1, matches: [{ fixture_id: "f1", fixture_no: 1, href: "/o/o/c/c/d/d/f/1", expunged: false, court: 1, status: "scheduled", team1: side("e1", "Ana / Bo", [{ person_id: "pa", name: "Ana" }, { person_id: "pb", name: "Bo" }]), team2: side("e2", "Cy / Di", [{ person_id: "pc", name: "Cy" }, { person_id: "pd", name: "Di" }]) }] }],
     };
   });
 
@@ -229,12 +229,12 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
     expect(h.calls.filter((c) => c.url.endsWith("/americano")).length, "mount + the change's own reload").toBe(2);
   });
 
-  it("RB7-R4 (panel) a coded refusal on a score POST shows the localised sentence, not the server's English", async () => {
+  it("RB7-R4 (panel) a coded refusal on the view's read shows the localised sentence, not the server's English", async () => {
     const serverEnglish = "This match is already settled, so a no-show cannot be recorded on it.";
-    const { island, row } = court();
+    const { island } = court();
     await flush();
     h.throws = new ApiV1Error(serverEnglish, 409, "NO_SHOW_ALREADY_SETTLED", {});
-    await (propsOf(row()).onSave as (a: number, b: number) => Promise<void>)(21, 15);
+    island.rerender?.({ stageId: "s1", canEdit: true, revision: "f1:in_play" });
     await flush();
     const shown = island.text();
     expect(shown).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
@@ -243,10 +243,10 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
   });
 
   it("a good read after a failure clears the alert", async () => {
-    const { island, row } = court();
+    const { island } = court();
     await flush();
     h.throws = new ApiV1Error("boom", 409, "NO_SHOW_ALREADY_SETTLED", {});
-    await (propsOf(row()).onSave as (a: number, b: number) => Promise<void>)(21, 15);
+    island.rerender?.({ stageId: "s1", canEdit: true, revision: "f1:in_play" });
     await flush();
     expect(island.text()).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
     h.throws = null;
@@ -260,12 +260,12 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
 describe("MatchRow - who is offered a no-show (RB7-O13: not yet played out, and an editor)", () => {
   const p = (id: string) => ({ person_id: id, name: id });
   const base = {
-    fixture_id: "fx", court: 1, status: "scheduled",
+    fixture_id: "fx", fixture_no: 7, href: "/o/o/c/c/d/d/f/7", expunged: false, court: 1, status: "scheduled",
     team1: { entrant_id: "e1", label: "A / B", score: null, players: [p("a"), p("b")] },
     team2: { entrant_id: "e2", label: "C / D", score: null, players: [p("c"), p("d")] },
   };
   const hasControl = (status: string, canEdit: boolean) =>
-    renderIsland(MatchRow, { match: { ...base, status }, canEdit, saving: false, onSave: () => {}, onRecorded: async () => {} })
+    renderIsland(MatchRow, { match: { ...base, status }, canEdit, onRecorded: async () => {} })
       .tree().some((e) => e.type === NoShowControl);
 
   it("offered for scheduled, in_play and forfeited, and only to an editor; never for a settled court (counted)", () => {

@@ -1,14 +1,15 @@
 "use client";
 
-// Americano / Mexicano console (Jul3/08 §3): rotation grid with inline score
-// entry + a live personal-points leaderboard. Padel scoring is per-point, not
-// win/loss — you enter each pair's points; the running total is who's winning
-// the night. Courtside entry is the whole workflow, so scores go in-grid
-// rather than through the separate fixture console.
+// Americano / Mexicano console (Jul3/08 §3): the rotation grid, each court a door to its scorer, and a live personal-points leaderboard.
 //
 // W7a app PR A Task 11 (RB7-L4a, L7, B4, B8, O1 action, R4; OWNER 330 picks 2-4): the session settings card above the round grid (pick 2),
 // the standings as two-line rows at every width with the tie line under them (pick 3), and the court row's no-show checklist (pick 4).
-// Every refusal is said off its code through `americanoErrorText` (RB7-R4), never the server's English. `scoreMatch` is untouched.
+// Every refusal is said off its code through `americanoErrorText` (RB7-R4), never the server's English.
+//
+// W7a app PR B Task 5 (RB7-S1, S6; R24 pick 1 "A", owner 332): the panel scores NOTHING itself. A court row is a link to the sport's own scorer
+// (the fixture's page, by its number) with a "Score" chip - "Open" once the court is settled - so every point goes through the sport's own
+// events and the one table reads them (RB7-S2). The old in-grid score boxes, which posted the catch-all sport's result card to every sport,
+// are gone.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
@@ -36,6 +37,11 @@ interface Team {
 }
 interface Match {
   fixture_id: string;
+  /** The fixture's number in its division, and the address of the sport's own scorer for it (the view builds it). */
+  fixture_no: number;
+  href: string;
+  /** Voided with a withdrawal's expunge: the court is no match any more, so it has no door. */
+  expunged: boolean;
   court: number;
   status: string;
   team1: Team;
@@ -58,7 +64,6 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
   const router = useRouter();
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<Failure | null>(null);
-  const [savingId, setSavingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -122,19 +127,6 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
                   match={m}
                   canEdit={canEdit}
                   onRecorded={changed}
-                  saving={savingId === m.fixture_id}
-                  onSave={async (s1, s2) => {
-                    setError(null);
-                    setSavingId(m.fixture_id);
-                    try {
-                      await scoreMatch(m.fixture_id, s1, s2);
-                      await changed();
-                    } catch (err) {
-                      setError(failureOf(err, "americano.saveFailed"));
-                    } finally {
-                      setSavingId(null);
-                    }
-                  }}
                 />
               ))}
             </ul>
@@ -145,95 +137,53 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
   );
 }
 
-// Post the score: start the fixture (idempotent-ish — skip if already past
-// scheduled) then the generic.result. Uses the live seq so re-runs are safe.
-async function scoreMatch(fixtureId: string, s1: number, s2: number): Promise<void> {
-  const state = await apiV1<{ status: string; last_seq: number | null }>(
-    `/api/v1/fixtures/${fixtureId}/state`,
-  );
-  let seq = state.last_seq ?? 0;
-  if (state.status === "scheduled") {
-    await apiV1(`/api/v1/fixtures/${fixtureId}/events`, {
-      method: "POST",
-      json: { expected_seq: seq, type: "core.start", payload: {} },
-    });
-    seq += 1;
-  }
-  await apiV1(`/api/v1/fixtures/${fixtureId}/events`, {
-    method: "POST",
-    json: { expected_seq: seq, type: "generic.result", payload: { p1Score: s1, p2Score: s2 } },
-  });
-}
-
-export function MatchRow({
-  match,
-  canEdit,
-  saving,
-  onSave,
-  onRecorded,
-}: {
-  match: Match;
-  canEdit: boolean;
-  saving: boolean;
-  onSave: (s1: number, s2: number) => void;
-  onRecorded: () => Promise<void>;
-}) {
+/**
+ * One court of a round (RB7-S1; R24 pick 1 "A"): the whole score area is a link to the sport's own scorer at this fixture's number, with a
+ * "Score" chip - "Open" for a settled court and for a reader who cannot edit. A cancelled or expunged court is no match and has no door.
+ * Both pairs sit one above the other so the row holds at 320px with a long pair name; the points are the table's own read of the court.
+ */
+export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit: boolean; onRecorded: () => Promise<void> }) {
   const msg = useMsg();
   const decided = match.status === "decided" || match.status === "finalized";
-  const [s1, setS1] = useState(match.team1.score?.toString() ?? "");
-  const [s2, setS2] = useState(match.team2.score?.toString() ?? "");
+  // A cancelled or expunged court is no match: no door. A court still to play (the no-show statuses, a walkover apart) says Score to an editor.
+  const hasDoor = !match.expunged && match.status !== "cancelled";
+  const chip = canEdit && NO_SHOW_STATUSES.has(match.status) && match.status !== "forfeited" ? msg("americano.score") : msg("americano.open");
+  const pair = (team: Team) => (
+    <span className="flex min-w-0 items-baseline justify-between gap-3">
+      <span className="min-w-0 break-words font-medium text-slate-800">{team.label}</span>
+      <span className="w-8 shrink-0 text-right font-semibold tabular-nums text-slate-700">{team.score ?? "–"}</span>
+    </span>
+  );
+  const body = (
+    <>
+      <span className="min-w-0 flex-1 space-y-1 text-sm">
+        {pair(match.team1)}
+        {pair(match.team2)}
+      </span>
+      {hasDoor && <span className="chip shrink-0 self-center">{chip}</span>}
+    </>
+  );
 
   return (
-    <li className="min-w-0 rounded-md border border-slate-100 p-2">
+    <li className="min-w-0 rounded-md border border-slate-100 p-2" data-fixture-no={match.fixture_no}>
       <div className="mb-1 flex items-center gap-2 text-xs text-slate-400">
         {msg("americano.court", { n: match.court })}
         {decided && <span className="text-emerald-600">{msg("americano.scored")}</span>}
         {match.status === "forfeited" && <span className="text-amber-700">{msg("americano.walkover")}</span>}
       </div>
-      <div className="flex items-center gap-2 text-sm">
-        <span className="min-w-0 flex-1 break-words font-medium text-slate-800">{match.team1.label}</span>
-        {canEdit && !decided ? (
-          <input
-            aria-label={msg("americano.scoreAria", { label: match.team1.label })}
-            type="number"
-            min={0}
-            // `.input`'s own padding loses to `px-2 py-1 text-xs` under
-            // Tailwind's utilities layer (S13/#422 W11). `min-h-11` survives it.
-            className="input min-h-11 w-14 px-2 py-1 text-right text-xs"
-            value={s1}
-            onChange={(e) => setS1(e.target.value)}
-          />
-        ) : (
-          <span className="w-14 text-right font-semibold text-slate-700">{match.team1.score ?? "–"}</span>
-        )}
-        <span className="text-slate-300">·</span>
-        {canEdit && !decided ? (
-          <input
-            aria-label={msg("americano.scoreAria", { label: match.team2.label })}
-            type="number"
-            min={0}
-            className="input min-h-11 w-14 px-2 py-1 text-xs"
-            value={s2}
-            onChange={(e) => setS2(e.target.value)}
-          />
-        ) : (
-          <span className="w-14 font-semibold text-slate-700">{match.team2.score ?? "–"}</span>
-        )}
-        <span className="min-w-0 flex-1 break-words font-medium text-slate-800">{match.team2.label}</span>
-      </div>
-      {canEdit && !decided && (
-        <div className="mt-2 text-right">
-          <button
-            type="button"
-            className="btn btn-primary px-3 py-1 text-xs"
-            disabled={saving || s1 === "" || s2 === ""}
-            onClick={() => onSave(Number(s1), Number(s2))}
-          >
-            {saving ? msg("americano.saving") : msg("americano.saveScore")}
-          </button>
-        </div>
+      {hasDoor ? (
+        <a
+          href={match.href}
+          data-testid={`americano-score-${match.fixture_id}`}
+          aria-label={msg("americano.scoreLinkAria", { n: match.court, home: match.team1.label, away: match.team2.label })}
+          className="flex min-h-11 min-w-0 items-stretch gap-3 rounded-md px-1 py-1 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600"
+        >
+          {body}
+        </a>
+      ) : (
+        <div className="flex min-w-0 items-stretch gap-3 px-1 py-1">{body}</div>
       )}
-      {canEdit && NO_SHOW_STATUSES.has(match.status) && <NoShowControl match={match} onRecorded={onRecorded} />}
+      {canEdit && NO_SHOW_STATUSES.has(match.status) && !match.expunged && <NoShowControl match={match} onRecorded={onRecorded} />}
     </li>
   );
 }

@@ -3,7 +3,7 @@
 // (the organiser's own session) and reads the product's dictionary, so a spec never types a sentence.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { TAG, apiJson } from "../helpers";
 
 const EN = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
@@ -65,4 +65,22 @@ export async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.W7A_EVIDENCE;
   if (dir === undefined || dir === "") return;
   await page.screenshot({ path: `${dir}/${name}-${page.viewportSize()?.width ?? 0}.png`, fullPage: false });
+}
+
+/** Score one generic court the way the sport's own scorer does (W7a app PR B Task 5, RB7-S1/S6): the panel has no score boxes, its court row is a link to
+ *  the scorer. This follows that link's testid to the fixture, checks the href is the fixture's own address, and posts the scorer's own events
+ *  (`core.start`, then the catch-all sport's `generic.result` - what its result card posts), then reloads so the panel reads the court again. */
+export async function scoreGenericCourt(page: Page, request: APIRequestContext, li: Locator, home: number, away: number): Promise<void> {
+  const link = li.locator('[data-testid^="americano-score-"]');
+  await expect(link, "the court row is a link to the scorer").toHaveAttribute("href", /\/f\/\d+$/);
+  const id = (await link.getAttribute("data-testid"))!.slice("americano-score-".length);
+  const state = await apiJson<{ status: string; last_seq: number | null }>(request, `/api/v1/fixtures/${id}/state`);
+  let seq = state.data!.last_seq ?? 0;
+  if (state.data!.status === "scheduled") {
+    expect((await apiJson(request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: seq, type: "core.start", payload: {} })).status).toBeLessThan(300);
+    seq += 1;
+  }
+  const res = await apiJson(request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: seq, type: "generic.result", payload: { p1Score: home, p2Score: away } });
+  expect(res.status, JSON.stringify(res.error)).toBeLessThan(300);
+  await page.reload();
 }

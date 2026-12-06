@@ -15,10 +15,10 @@
 //
 // No describe is serial: each test builds its own competition over the API, tagged with the project (`projectTag`).
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { TAG, divisionPath, expectNoHorizontalScroll, stageCardOf } from "../helpers";
+import { TAG, divisionPath, expectNoHorizontalScroll, openStagePanel, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { classifyOverflow } from "../support/overflow-kinds";
-import { fixturesOf, say, shot, startedSession } from "../support/w7-americano-kit";
+import { fixturesOf, say, scoreGenericCourt, shot, startedSession } from "../support/w7-americano-kit";
 import { projectTag } from "./_shared";
 
 const STEP_MS = 20_000;
@@ -113,17 +113,12 @@ test.describe("W7a americano and mexicano at this width", () => {
     await expectHit(settings.locator('input[value="none"]'), "the bye credit choice");
     await shot(page, "t11-settings-editable");
 
-    // Score round 1 in the panel - every score box and Save is a real tap.
+    // Score round 1 in the panel - each court's link to the scorer is a real tap.
     const round1 = panel.locator("section", { has: page.getByRole("heading", { name: say("schedule.round", { n: 1 }), exact: true }) });
     for (let i = 0; i < 2; i++) {
       const li = round1.locator("li").nth(i);
-      const boxes = li.locator('input[type="number"]');
-      await expectHit(boxes.nth(0), `court ${i + 1}'s first score box`);
-      await boxes.nth(0).fill("21");
-      await boxes.nth(1).fill("15");
-      const save = li.getByRole("button", { name: say("americano.saveScore") });
-      await expectHit(save, `court ${i + 1}'s Save score`);
-      await save.click();
+      await expectHit(li.locator('[data-testid^="americano-score-"]'), `court ${i + 1}'s link to the scorer`);
+      await scoreGenericCourt(page, request, li, 21, 15);
       await expect(li.getByText(say("americano.scored"))).toBeVisible({ timeout: STEP_MS });
     }
     // Shared places read "1=" and "5=" (four winners level, four losers level), whole at this width.
@@ -184,6 +179,34 @@ test.describe("W7a americano and mexicano at this width", () => {
     await expect(draw).toHaveAttribute("aria-disabled", "true");
     await expectHit(draw, "Draw next round (badminton, disabled)");
     await closeRail(page, opened);
+    await expectNoHorizontalScroll(page);
+  });
+
+  // W7a app PR B Task 5 (RB7-S1, S4; R24 pick 1): each court row is a link to the sport's scorer, and the stage's match length is set in the
+  // stage's own editor - both whole and tappable at this width, with the folded panel opened first (class 22: a folded control is not visible).
+  test("W7a-B T5 badminton: a court row is a whole, tappable link to the scorer and the stage's Best of is reachable", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const session = await startedSession(request, { mode: "americano", name: "W7B T5 mobile", tag: projectTag(), sport: "badminton", variant: "bwf", start: false });
+    const fixtures = await fixturesOf(request, session.divisionId);
+    expect(fixtures.length, "premise: the rotation drew courts").toBeGreaterThan(0);
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const panel = page.getByLabel(say("americano.rotationAria"), { exact: true });
+    await expect(panel).toBeVisible({ timeout: STEP_MS });
+    const links = panel.locator('[data-testid^="americano-score-"]');
+    await expect(links, "one link per drawn court").toHaveCount(fixtures.length, { timeout: STEP_MS });
+    await expect(panel.locator("input[type=number]"), "no score boxes").toHaveCount(0);
+    for (let i = 0; i < 2; i++) {
+      await expectWhole(page, links.nth(i), `court ${i + 1}'s link`);
+      await expectHit(links.nth(i), `court ${i + 1}'s link`);
+      await expect(links.nth(i)).toHaveAttribute("href", /\/f\/\d+$/);
+    }
+    // The match length is the stage's rules: the editor opens from the (folded) stage tools and offers Best of.
+    const card = stageCardOf(page, session.stageId);
+    await openStagePanel(card, "format");
+    const bestOf = page.getByTestId("stage-rule-field-bestOf");
+    await expect(bestOf, "the editor offers Best of on an americano stage").toBeAttached({ timeout: STEP_MS });
+    await expectWhole(page, bestOf, "Best of");
     await expectNoHorizontalScroll(page);
   });
 });

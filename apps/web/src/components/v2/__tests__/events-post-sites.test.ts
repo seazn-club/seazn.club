@@ -19,7 +19,7 @@ const SITES: Readonly<Record<string, Kind>> = {
   "src/components/v2/scorepad/transport.ts": "pad-built",
   "src/components/v2/device-score-pad.tsx": "pad-literal",
   "src/components/v2/fixture-console.tsx": "other", // console chrome: start/void/settle/forfeit/abandon/finalize
-  "src/components/v2/americano-panel.tsx": "other", // two sites
+  // americano-panel.tsx posted two sites until W7a app PR B Task 5 (RB7-S6): it scores nothing itself now, a court row opens the sport's scorer.
 };
 const PATTERN = "/api/v1/fixtures/\\$\\{[^}]+\\}/events`";
 const WINDOW = 15;
@@ -43,10 +43,10 @@ const windowAt = (s: { file: string; line: number }) =>
   readFileSync(s.file, "utf8").split("\n").slice(s.line - 1, s.line - 1 + WINDOW).join("\n");
 
 describe("P-1 events POST sites", () => {
-  it("every site is classified, and the scan finds exactly the known five", () => {
+  it("every site is classified, and the scan finds exactly the known three", () => {
     const found = sites();
     for (const s of found) expect(SITES[s.file], `${s.file}:${s.line} is not classified`).toBeDefined();
-    expect(found).toHaveLength(5);
+    expect(found).toHaveLength(3);
     expect(new Set(found.map((s) => s.file))).toEqual(new Set(Object.keys(SITES)));
   });
 
@@ -64,7 +64,7 @@ describe("P-1 events POST sites", () => {
       }
       checked++;
     }
-    expect(checked).toBe(5);
+    expect(checked).toBe(3);
   });
 
   it("the built body carries the version the queued event captured (pipeline.ts's builder)", () => {

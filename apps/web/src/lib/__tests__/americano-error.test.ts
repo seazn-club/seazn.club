@@ -186,7 +186,7 @@ describe("RB7-R4 each screen's reader says its americano refusal in the reader's
 const SAME_AS_EN_ON_PURPOSE: Readonly<Record<Exclude<Locale, "en">, Readonly<Record<string, string>>>> = {
   es: { "americano.pts": "Pts - the es points abbreviation (puntos)" },
   fr: { "americano.pts": "Pts - the fr points abbreviation (points)", "americano.rotation": "Rotation - the fr word" },
-  nl: { "americano.games": "Games - the nl padel word for games", "americano.scoreAria": "{label} score - score is the nl word" },
+  nl: { "americano.games": "Games - the nl padel word for games", "americano.score": "Score - the nl word" },
 };
 
 describe("W7a T15 m10 every americano.* word is translated", () => {

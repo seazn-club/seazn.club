@@ -11,6 +11,7 @@ import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, 
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { engineFixtureStatus } from "@/lib/fixture-engine-status";
+import { routes } from "@/lib/routes";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { pairPointsOf } from "@/server/engine-db/americano-points";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
@@ -21,6 +22,12 @@ import { standingAbsencesSql } from "./americano-off-script";
 
 export interface AmericanoMatch {
   fixture_id: string;
+  /** The fixture's number in its division and the address of the sport's own scorer for it (app PR B Task 5, RB7-S1, R24 pick 1): the court
+   *  row is a link there - the panel posts no score of its own. */
+  fixture_no: number;
+  href: string;
+  /** Voided with a withdrawal's expunge: no match any more, so the panel gives the court no door (R27). */
+  expunged: boolean;
   court: number;
   status: string;
   team1: AmericanoSide;
@@ -362,6 +369,7 @@ export async function mexicanoDrawInput(
 
 interface FxRow {
   id: string;
+  fixture_no: number | null;
   round_no: number | null;
   seq_in_round: number | null;
   home_entrant_id: string | null;
@@ -373,14 +381,16 @@ interface FxRow {
 
 export async function americanoView(auth: AuthCtx, stageId: string): Promise<AmericanoView> {
   return withTenant(auth.orgId, async (tx) => {
-    const [stage] = await tx<{ kind: string; config: Record<string, unknown> }[]>`
-      select kind, config from stages where id = ${stageId}`;
+    const [stage] = await tx<{ kind: string; config: Record<string, unknown>; org_slug: string; comp_slug: string; div_slug: string }[]>`
+      select s.kind, s.config, o.slug as org_slug, c.slug as comp_slug, d.slug as div_slug
+        from stages s join divisions d on d.id = s.division_id join competitions c on c.id = d.competition_id join organizations o on o.id = c.org_id
+       where s.id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
     if (stage.kind !== "americano") throw new HttpError(422, "not an americano stage");
     const mode = stage.config.mode === "mexicano" ? "mexicano" : "americano";
 
     const fixtures = await tx<FxRow[]>`
-      select f.id, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id, f.status,
+      select f.id, f.fixture_no, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id, f.status,
              eh.display_name as home_label, ea.display_name as away_label
       from fixtures f
       left join entrants eh on eh.id = f.home_entrant_id
@@ -405,8 +415,13 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       const own = counted.get(f.id);
       const round = f.round_no ?? 0;
       const list = roundMap.get(round) ?? [];
+      // A fixture of a drawn stage always has its number (the division's ordinal); one without is a broken read, refused by name.
+      if (f.fixture_no === null) throw new Error(`americanoView: fixture ${f.id} has no fixture number`);
       list.push({
         fixture_id: f.id,
+        fixture_no: f.fixture_no,
+        href: routes.fixture(stage.org_slug, stage.comp_slug, stage.div_slug, f.fixture_no),
+        expunged: own?.expunged ?? false,
         court: f.seq_in_round ?? 1,
         status: f.status,
         team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: own?.home.score ?? null, players: playersOf(f.home_entrant_id) },
