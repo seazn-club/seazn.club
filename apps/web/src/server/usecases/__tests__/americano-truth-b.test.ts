@@ -5,6 +5,8 @@
 // Expected values: a count taken from the field's own arithmetic (n players -> n*(n-1)/2 partner pairs, 4*courts seats a round),
 // never from the code under test. The rest are OBSERVATIONS, said so in each title and comment.
 //
+// The panel's path mirrors `components/v2/americano-panel.tsx` scoreMatch: core.start with expected_seq = last_seq (:158-160), then
+// `generic.result` {p1Score, p2Score} with the next seq (:164) - the same type and payload `panelScore` sends below.
 // The last test asserts exactly TEN observations ran (anti-vacuity).
 import { writeFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
@@ -118,7 +120,8 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
     ran++;
     expect(out.start.ok, "the panel's start is accepted").toBe(true);
     expect(out.result.ok, "OBSERVED: generic.result on a badminton court is refused today").toBe(false);
-    expect(out.result.code).toBeTruthy();
+    expect([out.result.status, out.result.code], "OBSERVED: a 422 INVALID_EVENT").toEqual([422, "INVALID_EVENT"]);
+    expect(out.result.message, "OBSERVED: the event type is unknown to the sport").toContain("unknown event type");
     expect(fx!.status, "the court stays started, undecided").not.toBe("decided");
   });
 
@@ -277,6 +280,21 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
       };
       expect(before.length, `premise: ${mode} has matches drawn`).toBeGreaterThan(0);
       expect(mine.length, `premise: the leaver sits in at least one match`).toBeGreaterThan(0);
+      // OBSERVED today (one leaver, eight players, two courts: everyone sits every round): the cascade EXPUNGES the leaver's unplayed
+      // courts and nothing else; round 1 stays decided; no other court changes. Expected counts are this test's own arithmetic:
+      // americano 4 rounds -> 3 unplayed leaver courts; mexicano 2 rounds drawn -> 1.
+      const unplayed = mode === "americano" ? 3 : 1;
+      expect({ policy: cascade.policy, walkovers: cascade.walkovers, voided: cascade.voided }, `OBSERVED ${mode}: expunge, no walkover`).toEqual({ policy: "expunge", walkovers: 0, voided: unplayed });
+      expect(mine.map((f) => [f.round_no, f.status]), `OBSERVED ${mode}: round 1 decided, the rest abandoned`).toEqual(
+        Array.from({ length: unplayed + 1 }, (_, i) => [i + 1, i === 0 ? "decided" : "abandoned"]),
+      );
+      expect(events.map((e) => [e.type, (e.payload as { expunge?: boolean }).expunge]), `OBSERVED ${mode}: one expunging abandon per voided court`).toEqual(
+        Array.from({ length: unplayed }, () => ["core.abandon", true]),
+      );
+      expect(others.reduce<Record<string, number>>((acc, f) => ((acc[f.status] = (acc[f.status] ?? 0) + 1), acc), {}), `OBSERVED ${mode}: no other court changes`).toEqual(
+        mode === "americano" ? { decided: 1, scheduled: 3 } : { decided: 1, scheduled: 1 },
+      );
+      expect(after.length, "nothing is redrawn or added").toBe(before.length);
     }
     OBS["7"] = out;
     ran++;
@@ -313,7 +331,8 @@ describe("W7a PR B Task 1: the truth run before the 12.0.0 bump", () => {
     expect(gen.ok, "premise: the template's stage draws").toBe(true);
     expect(out.start.ok, "the panel's start is accepted").toBe(true);
     expect(out.result.ok, "OBSERVED: the panel cannot score the shipped template").toBe(false);
-    expect(out.result.code).toBeTruthy();
+    expect([out.result.status, out.result.code], "OBSERVED: a 422 INVALID_EVENT").toEqual([422, "INVALID_EVENT"]);
+    expect(out.result.message, "OBSERVED: the event type is unknown to the sport").toContain("unknown event type");
   });
 
   it.skipIf(!HAS_DB)("OBSERVED 9 (329): the stage-rules editor and PUT {bestOf: 1} for every offered sport x {americano, mexicano} (10 cells)", async () => {
