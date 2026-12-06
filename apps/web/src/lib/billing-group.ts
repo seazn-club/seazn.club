@@ -71,13 +71,15 @@ export async function activeOrgCount(subscriptionId: string): Promise<number> {
 /**
  * Seats to BUY at checkout: `max(active_org_count, quantity_paid)`.
  *
- * Note this is not the same number as the live subscription's item quantity,
- * which syncGroupQuantity keeps on the plain active count (Stripe cuts renewal
- * invoices from that item, so a quantity we never lower is a quantity that never
- * comes down). The two differ only inside a period where a slot has been paid
- * for and freed, and the difference is deliberate: a re-add costs nothing, but a
- * NEW subscription cannot inherit the old one's paid slots, so a re-buy quotes
- * the higher of the two and `quantity_paid` is reset when a subscription dies.
+ * Note this is not the same number as the live subscription's plan item
+ * quantity, which syncGroupQuantity keeps on `billablePlanQuantity` (Stripe cuts
+ * renewal invoices from that item, so a quantity we never lower is a quantity
+ * that never comes down). Apart from organisations on paid rider places, which
+ * only a live subscription carries, the two differ only inside a period where a
+ * slot has been paid for and freed, and the difference is deliberate: a re-add
+ * costs nothing, but a NEW subscription cannot inherit the old one's paid slots,
+ * so a re-buy quotes the higher of the two and `quantity_paid` is reset when a
+ * subscription dies.
  *
  * Direction of travel is where the money is; see syncGroupQuantity for the
  * proration rules that keep add/remove cycling from ever producing a credit.
@@ -142,10 +144,11 @@ export async function assertGroupMayHoldAnotherOrg(subscriptionId: string): Prom
  * suspended one only if that is all there is.
  *
  * Extracted so there is exactly ONE statement of "which org answers for the
- * group's cap". `groupOrgLimit` resolves the cap through it; `extraOrgsInUse`
- * (server/usecases/extra-orgs.ts) reads that org's `org_entitlement_overrides`
- * row through it. A second copy of this pick would let the purchase floor and
- * the admission cap silently disagree about which override applies.
+ * group's cap". `groupOrgLimit` resolves the cap through it; `capacityBasis`
+ * (the usage floor of a staff change of places, server/usecases/extra-orgs.ts)
+ * reads that org's `org_entitlement_overrides` row through it. A second copy of
+ * this pick would let the floor and the admission cap silently disagree about
+ * which override applies.
  */
 export async function groupCapResolvingOrg(
   subscriptionId: string,
@@ -221,19 +224,15 @@ export async function groupOrgLimit(subscriptionId: string): Promise<number | nu
 }
 
 /**
- * Self-serve bound on the extra-organisation RIDER (v17 gap #293). The group's
- * own plan cap (10 on Pro Plus today) is far smaller than this; a request for
- * hundreds is a bug or abuse, not a real purchase. Deliberately NOT the point
- * at which a human gets involved — that is `ORG_ALLOWANCE_ALERT_THRESHOLD`
- * (server/usecases/extra-orgs.ts), which alerts without ever refusing. This one
- * refuses.
+ * Bound on a staff change of the extra-organisation RIDER (v17 gap #293; staff
+ * only). The group's own plan cap (5 on Pro)
+ * is far smaller than this; a count in the hundreds is a slip, not a real
+ * arrangement, and the usecase refuses it (422).
  *
  * It lives HERE, beside the capacity arithmetic, rather than in the usecase
- * that enforces it: the Add-ons tab renders it as the control's `max`, and
- * importing it from `server/usecases/extra-orgs` dragged that module's Stripe
- * client and email sender into a view model's graph for the sake of one
- * integer. `setExtraOrgs` re-exports it, so its existing importers are
- * unaffected.
+ * that enforces it, so a page can read it without pulling that module's Stripe
+ * client and email sender into its graph. `server/usecases/extra-orgs`
+ * re-exports it (the /admin panel's `max` reads it from there).
  */
 export const MAX_EXTRA_ORGS = 50;
 
@@ -241,8 +240,8 @@ export const MAX_EXTRA_ORGS = 50;
  * The raw ingredients of a group's capacity for ONE cap, read WITHOUT the
  * entitlement resolver (v17 gap #293, Task 6).
  *
- * Lifted out of `extraOrgsInUse` (server/usecases/extra-orgs.ts) so the
- * purchase refusal and the Add-ons tab compute from ONE read instead of two
+ * Lifted out of the usage floor (server/usecases/extra-orgs.ts) so the floor's
+ * refusal and the Add-ons tab compute from ONE read instead of two
  * hand-written copies — `entitlements-duplicate-resolvers.test.ts` exists
  * because three places once re-implemented resolution in raw SQL and drifted.
  * It lives here rather than in the usecase because a usecase that reaches
@@ -436,28 +435,125 @@ export function ridersInUse(basis: CapacityBasis, purchased: number): number {
   return Math.max(0, Math.min(standingOnRiders, purchased));
 }
 
+/**
+ * Extra-organisation places the group PAYS for on the Stripe rider item:
+ * every counting add-on minus the ones staff GRANTED for free. Clamped at 0,
+ * because granted places are a subset of the total and a negative count would
+ * raise the plan item above the group's limit.
+ */
+export function paidRiderPlaces(basis: CapacityBasis): number {
+  return Math.max(0, basis.totalBonus - basis.grantedBonus);
+}
+
+/**
+ * How many organisations stand on PAID rider places right now: the organisations above the group's limit-without-paid-places, capped
+ * at the paid places it holds.
+ *
+ *     min(paidRiderPlaces, max(0, activeOrgs − (limit − paidRiderPlaces)))
+ *
+ * `limit − paidRiderPlaces` is the base (plan row or staff override) plus the
+ * free `granted` places, so an organisation inside it is billed on the plan
+ * item and only the overflow can be on a paid place. A paid place bought and
+ * not yet used counts nothing (the inner `max(0, …)`), and a group over its cap
+ * with no paid places (an override that expired, a plan downgrade — caps are
+ * admission-only) has nobody on a rider, so every organisation stays billed on
+ * the plan item.
+ *
+ * The one count both consumers share: `billablePlanQuantity` takes it off the
+ * plan item, and the monthly AI-credit grant (`grantMonthlyForAllWallets`)
+ * adds it back on top of `quantity_paid`, so an organisation on a paid place
+ * is charged once and granted once.
+ *
+ * 0 when there is no cap to stand outside of: no member org, an unreadable base
+ * or an unlimited one.
+ *
+ * Pure, like `ridersInUse`, so the money rule is testable without a database.
+ */
+export function paidRiderPlacesInUse(activeOrgs: number, basis: CapacityBasis): number {
+  if (!basis.repOrgId || basis.baseUnknown || basis.base === null) return 0;
+  const paid = paidRiderPlaces(basis);
+  const limit = basis.base + basis.totalBonus;
+  return Math.min(paid, Math.max(0, activeOrgs - (limit - paid)));
+}
+
+/**
+ * Would the NEXT organisation to join stand on a PAID extra-organisation place
+ * — one the payer already pays for on the rider item — rather than on the plan
+ * item? True exactly when the places in use would rise by one. The attach then
+ * leaves the plan item where it is and charges nothing (`billablePlanQuantity`
+ * does not move), which is what lets the attach dialog say "no extra charge"
+ * before the click, and agree with the remove dialog that freed the place.
+ */
+export function nextAttachOnPaidPlace(activeOrgs: number, basis: CapacityBasis): boolean {
+  return paidRiderPlacesInUse(activeOrgs + 1, basis) > paidRiderPlacesInUse(activeOrgs, basis);
+}
+
+/**
+ * The quantity the group's PLAN item bills: the live
+ * organisations minus the ones standing on PAID rider places.
+ *
+ *     max(1, activeOrgs − paidRiderPlacesInUse(activeOrgs, basis))
+ *
+ * An organisation standing on a PAID place is billed by the rider item, so it
+ * leaves the plan count; billing it on both is the double charge this exists
+ * to stop. A staff override (it replaces the base, as in `capacityBasis`) and a
+ * free `granted` place stay IN the limit, so the organisations on them are
+ * charged at the plan's tier-2 rate as before (owner ruling Q2 = B, 2026-11-22).
+ * A group over its cap with no paid places keeps every organisation on the
+ * plan item, as before.
+ *
+ * Every organisation is billed when there is no cap to subtract from: no member
+ * org to resolve through, an unreadable base (no plan row and no override), or
+ * an unlimited one. Never 0: Stripe rejects a zero quantity, and a live group
+ * with no organisations is cancelled, not synced (`syncGroupQuantity`).
+ *
+ * Pure, like `ridersInUse`, so the money rule is testable without a database.
+ */
+export function billablePlanQuantity(activeOrgs: number, basis: CapacityBasis): number {
+  if (!basis.repOrgId || basis.baseUnknown || basis.base === null) return activeOrgs;
+  return Math.max(1, activeOrgs - paidRiderPlacesInUse(activeOrgs, basis));
+}
+
+/**
+ * Can an organisation leaving this group keep its plan to the period end (a
+ * `ride_out`)? The one rule `detachOrgFromGroup` applies and
+ * `GET /api/billing/groups` publishes as `ride_out_available`, so the remove
+ * dialog offers the choice only where the server will honour it.
+ *
+ *  - Only a PAYING group (`active` or `trialing`) hands on a paid-through
+ *    period. A past_due or never-paid (`incomplete`) group is mid-dunning, and a
+ *    comp would hand the leaver exactly the entitlement the dunning withdraws.
+ *  - Not while any organisation stands on a PAID extra-organisation place. Those orgs are billed on the rider item, not the
+ *    plan item, so a leaver lowers no plan-item count and spends no seat: it
+ *    would leave with a comp AND leave a paid place free to reuse — the
+ *    combination `DetachMode` exists to rule out.
+ *
+ * Either way the detach degrades to `release`: Community now, and the payer
+ * keeps what they paid for.
+ *
+ * @param activeOrgs live organisations in the group, the leaver included.
+ */
+export function rideOutAvailable(
+  status: string | null,
+  activeOrgs: number,
+  basis: CapacityBasis,
+): boolean {
+  const paying = status === "active" || status === "trialing";
+  return paying && paidRiderPlacesInUse(activeOrgs, basis) === 0;
+}
+
 /** Apply a limit resolved by groupOrgLimit to a count read under the lock.
  *  Pure, so it is safe to call from inside a transaction.
  *
- *  `addonAvailable` (v17 gap #293): can the refused plan buy its way past the
- *  cap? Resolved by the caller BEFORE the transaction — same reason `limit`
- *  itself is — so the refusal can point at a real purchase instead of a
- *  dead-end "upgrade". Keeping it a plain argument is what keeps this function
- *  pure and transaction-safe; do not turn it into a lookup here. Defaults to
- *  false (no offer) for the one caller that cannot cheaply know
- *  (assertGroupMayHoldAnotherOrg, which has no production caller left). */
-export function assertWithinGroupCap(
-  currentOrgCount: number,
-  limit: number | null,
-  addonAvailable = false,
-): void {
+ *  The refusal carries no purchase offer: extra organisation places are
+ *  arranged by our team,
+ *  so a full group's 402 is the plain `orgs.max_owned` one whatever its plan,
+ *  and the reason beside it (`FEATURE_REASONS`) names contacting us. */
+export function assertWithinGroupCap(currentOrgCount: number, limit: number | null): void {
   // null is UNLIMITED; 0 means the plan has no row for the key at all, and both
   // that and a real 1 correctly refuse a group that already holds one org.
   if (limit === null) return;
   if (currentOrgCount + 1 > limit) {
-    throw new PaymentRequiredError(
-      "orgs.max_owned",
-      addonAvailable ? { offer: "extra_org" } : undefined,
-    );
+    throw new PaymentRequiredError("orgs.max_owned");
   }
 }

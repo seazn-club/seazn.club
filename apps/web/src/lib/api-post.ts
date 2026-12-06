@@ -4,7 +4,7 @@
 // `new Error(payload.reason || payload.error || ...)`. Two things die there:
 //
 //  1. THE STATUS. Our routes distinguish their refusals by status, not by
-//     prose — `setExtraOrgs` alone answers 400 (reselect an organisation), 409
+//     prose — the extra-organisation route alone answered 400 (reselect an organisation), 409
 //     (change plan), 422 (choose another number) and 423 (move an organisation
 //     out), four different ACTIONS. A caller holding only a sentence can either
 //     render the server's hardcoded English into a four-locale surface or say
@@ -12,9 +12,10 @@
 //     is a pure `status -> DictionaryKey` map (`passCheckoutErrorKey` is the
 //     reference), and that needs the status.
 //  2. THE REST OF THE BODY. `handler`'s 402 branch spreads `...err.extra` next
-//     to `feature_key`/`reason`, which is how `{ offer: "extra_org" }` reaches
-//     the client (Task 5). `api()` reads `reason` and drops `offer` on the
-//     floor, so a caller cannot tell "upgrade your plan" from "buy a rider".
+//     to `feature_key`/`reason`, so a refusal's machine-readable hints reach the
+//     client; `api()` reads `reason` and drops the rest on the floor. (The
+//     `{ offer: "extra_org" }` hint this was first written for went with the
+//     customer's purchase of extra organisation places: no 402 carries an offer today.)
 //
 // Deliberately a NEW seam rather than a widening of `api()`. `api()` has many
 // callers that depend on it throwing, and on it preferring `reason` over

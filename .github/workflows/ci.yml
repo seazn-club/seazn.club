@@ -1289,16 +1289,28 @@ jobs:
       # CI-safe live suites: billing-tiers (self-contained) + billing-proration
       # (needs synced prices) + stream-pack-checkout (stream-credit pack prices,
       # checkout session, and a real charge.refunded claw-back through the signed
-      # webhook route). Deliberately EXCLUDED: billing-automatic-tax (needs
-      # a Stripe tax registration this account lacks) and schedule-ai-effort-ab
-      # (issues real model calls). These files self-skip in the src/server+src/lib
-      # step above (no BILLING_LIVE); here they run live. Skips cleanly on fork PRs,
-      # where STRIPE_SECRET_KEY is withheld.
+      # webhook route) + billing-group-attach-decline (a yearly attach charges the
+      # previewed figure; a declined one is refused, applies nothing, and emits
+      # no invoice.payment_failed that would start dunning the bill — mints its
+      # own price, customer and subscription) + billing-groups (every billing-group
+      # money case — attach, staff places, remove, cancel, interval switch, ride-out,
+      # decline, over-cap netting — on the synced catalog prices; reads what Stripe
+      # invoiced) + extra-org-addon (the extra-organisation rider on a real
+      # subscription through the real writers: the metadata stamp across a price
+      # re-mint, quantity restated on a re-price, a yearly rider on a yearly bill;
+      # mints and archives its own throwaway prices). Deliberately EXCLUDED:
+      # billing-automatic-tax (needs a Stripe tax registration this account
+      # lacks) and schedule-ai-effort-ab (issues real model calls). These files self-skip in the src/server+src/lib
+      # step above (no BILLING_LIVE); here they run live, and under BILLING_LIVE=1
+      # the three usecases files REFUSE rather than skip when a prerequisite is
+      # missing, accepting only this job's own (localhost) database
+      # (usecases/__tests__/billing-live-gate.ts). On fork PRs, where
+      # STRIPE_SECRET_KEY is withheld, the step's `if` skips it whole.
       - name: Live-Stripe integration tests (sk_test, real Postgres)
         if: env.STRIPE_SECRET_KEY != '' && needs.changes.outputs.content != 'true'
         run: |
           npm run stripe:sync
-          BILLING_LIVE=1 npm test --workspace apps/web -- src/lib/__tests__/billing-tiers.live.test.ts src/lib/__tests__/billing-proration.live.test.ts src/lib/__tests__/stream-pack-checkout.live.test.ts
+          BILLING_LIVE=1 npm test --workspace apps/web -- src/lib/__tests__/billing-tiers.live.test.ts src/lib/__tests__/billing-proration.live.test.ts src/lib/__tests__/stream-pack-checkout.live.test.ts src/server/usecases/__tests__/billing-group-attach-decline.live.test.ts src/server/usecases/__tests__/billing-groups.live.test.ts src/server/usecases/__tests__/extra-org-addon.live.test.ts
 
       # Per-file timing for the NEXT boundary move (see the header above this
       # job: the current letters came from file counts, because no run had kept

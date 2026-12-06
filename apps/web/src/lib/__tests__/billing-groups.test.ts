@@ -43,11 +43,18 @@ import {
   activeOrgCount,
   assertGroupMayHoldAnotherOrg,
   assertWithinGroupCap,
+  billablePlanQuantity,
+  capacityBasis,
   groupIdsOwnedBy,
   groupOrgLimit,
+  nextAttachOnPaidPlace,
+  paidRiderPlaces,
+  paidRiderPlacesInUse,
+  type CapacityBasis,
 } from "@/lib/billing-group";
 import { PaymentRequiredError } from "@/lib/errors";
 import { featureReason } from "@/lib/feature-copy";
+import { groupAcceptsOrgs } from "@/lib/subscription-status";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -128,64 +135,282 @@ afterAll(async () => {
 });
 
 // Pure — no DB, deliberately NOT skipIf(!HAS_DB), so CI's no-database unit job
-// runs the offer contract too.
-describe("assertWithinGroupCap — purchase offer (v17 gap #293)", () => {
-  it("carries { offer: 'extra_org' } when the caller says the plan can buy one", () => {
-    let caught: unknown;
+// runs it too. Extra organisation places are staff-only: a full group's refusal offers no purchase.
+describe("assertWithinGroupCap — a full group is refused with no purchase offer", () => {
+  const refusal = (count: number, limit: number | null): unknown => {
     try {
-      assertWithinGroupCap(5, 5, true);
+      assertWithinGroupCap(count, limit);
     } catch (err) {
-      caught = err;
+      return err;
     }
-    expect(caught).toBeInstanceOf(PaymentRequiredError);
-    expect((caught as InstanceType<typeof PaymentRequiredError>).extra).toEqual({ offer: "extra_org" });
-  });
+    return null;
+  };
 
-  it("carries no offer when the plan cannot buy one", () => {
-    let caught: unknown;
-    try {
-      assertWithinGroupCap(1, 1, false);
-    } catch (err) {
-      caught = err;
-    }
-    // The absence is only meaningful next to a positive discriminator: the
-    // refusal itself must still be the SAME 402 on the SAME key, or "no offer"
-    // could just as well mean "no refusal happened at all".
+  it("a full group's refusal is the orgs.max_owned 402 and carries no offer", () => {
+    const caught = refusal(5, 5);
+    // The absence is only meaningful next to the positive: the refusal itself
+    // must still be the SAME 402 on the SAME key, or "no offer" could just as
+    // well mean "no refusal happened at all".
     expect(caught).toBeInstanceOf(PaymentRequiredError);
     expect((caught as InstanceType<typeof PaymentRequiredError>).featureKey).toBe("orgs.max_owned");
     expect((caught as InstanceType<typeof PaymentRequiredError>).extra).toBeUndefined();
   });
 
-  it("defaults to no offer when the third argument is omitted (back-compat)", () => {
-    let caught: unknown;
-    try {
-      assertWithinGroupCap(5, 5);
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(PaymentRequiredError);
-    expect((caught as InstanceType<typeof PaymentRequiredError>).featureKey).toBe("orgs.max_owned");
-    expect((caught as InstanceType<typeof PaymentRequiredError>).extra).toBeUndefined();
+  it("the reason shipped beside it sends the payer to contact us, not to Add-ons", () => {
+    const err = refusal(5, 5) as InstanceType<typeof PaymentRequiredError>;
+    expect(err).toBeInstanceOf(PaymentRequiredError);
+    expect(featureReason(err.featureKey)).toMatch(/contact us/i);
+    expect(featureReason(err.featureKey)).not.toMatch(/Add-ons/);
   });
 
-  it("still admits a count under the cap, offer flag or not", () => {
-    expect(() => assertWithinGroupCap(4, 5, true)).not.toThrow();
-    expect(() => assertWithinGroupCap(99, null, true)).not.toThrow();
+  it("still admits a count under the cap, and any count on an unlimited plan", () => {
+    expect(refusal(4, 5)).toBeNull();
+    expect(refusal(99, null)).toBeNull();
+    // The boundary: one past the last admitted count is refused.
+    expect(refusal(5, 5)).toBeInstanceOf(PaymentRequiredError);
+  });
+});
+
+// Pure — no DB, so CI's no-database unit job runs it.
+// A bill takes another organisation only if it is Community or has a LIVE Stripe
+// subscription. A paid plan with no Stripe subscription — a ride-out a detach
+// minted, a staff comp, a staff trial grant — is closed, Enterprise included
+// (owner, 2026-11-22). past_due, cancelling and inactive are NOT this rule's
+// business: their own gates run first in attachOrgToGroup, which is why a
+// past_due or `incomplete` row answers `true` here.
+//
+// No exceptions, and deliberately no override input: an `orgs.max_owned` override does not reopen a closed bill,
+// because a ride-out and a comp are the same columns. The regression pair that
+// pins it lives where the override can exist: billing-group-move.test.ts (the
+// gate) and app/api/billing/groups/route.test.ts (the flag).
+describe("groupAcceptsOrgs — ride-out and comp bills take no new organisations", () => {
+  // One row per DISTINCT input (preflight R8). A ride-out and a staff comp write
+  // the same three columns (BG detachOrgFromGroup; admin-plan.ts compToPro), so
+  // they are ONE case here, named for both; a win-back comp on a departed org
+  // keeps its dead id and its cancelled status, which is the "cancelled Pro" row.
+  const cases = [
+    // The degenerate row first: no status at all (a legacy or hand-edited row —
+    // the column has no CHECK) degrades closed, never open.
+    ["no status, id present (legacy row)", { plan_key: "pro", stripe_subscription_id: "sub_1", status: null }, false],
+    ["community, no subscription", { plan_key: "community", stripe_subscription_id: null, status: "active" }, true],
+    ["community, dead id kept (its inactive gate refuses it first)", { plan_key: "community", stripe_subscription_id: "sub_old", status: "canceled" }, true],
+    ["live Pro", { plan_key: "pro", stripe_subscription_id: "sub_1", status: "active" }, true],
+    ["trialing Pro on Stripe", { plan_key: "pro", stripe_subscription_id: "sub_1", status: "trialing" }, true],
+    ["past_due Pro (live; refused by its own gate)", { plan_key: "pro", stripe_subscription_id: "sub_1", status: "past_due" }, true],
+    ["incomplete Pro (live; refused by the inactive gate)", { plan_key: "pro", stripe_subscription_id: "sub_1", status: "incomplete" }, true],
+    ["ride-out or staff comp: paid plan, no Stripe", { plan_key: "pro", stripe_subscription_id: null, status: "active" }, false],
+    ["staff trial grant: paid plan trialing, no Stripe", { plan_key: "pro", stripe_subscription_id: null, status: "trialing" }, false],
+    ["Enterprise, no Stripe (owner 2026-11-22: closed too)", { plan_key: "enterprise", stripe_subscription_id: null, status: "active" }, false],
+    ["cancelled Pro (dead id kept; also a win-back comp)", { plan_key: "pro", stripe_subscription_id: "sub_1", status: "canceled" }, false],
+  ] as const;
+
+  it.each(cases)("%s", (_n, g, want) => expect(groupAcceptsOrgs(g)).toBe(want));
+
+  it("checked every case, and every case is a DISTINCT input", () => {
+    // Anti-vacuity, counted over unique inputs: two rows with the same columns
+    // would inflate this count without testing anything more.
+    const distinct = new Set(cases.map(([, g]) => JSON.stringify(g)));
+    expect(distinct.size).toBe(cases.length);
+    expect(cases.length).toBe(11);
+    // Both answers are represented, so neither a `return true` nor a
+    // `return false` mutant can pass the table.
+    expect(cases.filter(([, , w]) => w).length).toBeGreaterThan(0);
+    expect(cases.filter(([, , w]) => !w).length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// One charge per extra organisation
+// ---------------------------------------------------------------------------
+//
+// The plan item bills min(live orgs, the group's limit WITHOUT its paid rider
+// places). An organisation standing on a PAID extra-organisation place is paid
+// for by the rider item only; one on a staff override or a free `granted` place
+// stays on the plan item at the tier-2 rate.
+//
+// P is Pro's `orgs.max_owned`, READ from plan_entitlements, never typed: it has
+// moved before (V393), and a typed 5 would keep every row green on a matrix that
+// no longer says 5. Every expected value below is written per row from P and
+// the row's own numbers, never as `Math.min(orgs, P)`, which would restate the
+// formula under test.
+
+/** A capacity basis built by hand. `base` is required: every row must say what
+ *  the plan (or a staff override) allows before any add-on. */
+function basisFor(over: Partial<CapacityBasis> & { base: number | null }): CapacityBasis {
+  return {
+    repOrgId: "00000000-0000-0000-0000-00000000b11d",
+    baseUnknown: false,
+    grantedBonus: 0,
+    totalBonus: 0,
+    liveOrgs: 1,
+    ...over,
+  };
+}
+
+// Pure — no DB, so CI's no-database unit job runs it too.
+describe("paidRiderPlaces — the places Stripe bills on the rider item", () => {
+  const rows = [
+    ["no add-on at all", { total: 0, granted: 0 }, 0],
+    ["3 places, 1 of them granted", { total: 3, granted: 1 }, 2],
+    ["2 granted places, nothing paid", { total: 2, granted: 2 }, 0],
+    // Incoherent (granted is a subset of total), so clamped: a negative count
+    // of paid places would RAISE the plan item above the limit.
+    ["granted reported above total", { total: 1, granted: 2 }, 0],
+  ] as const;
+  // `base` plays no part in this count; null keeps a typed plan cap out of it.
+  it.each(rows)("%s", (_n, r, want) =>
+    expect(
+      paidRiderPlaces(basisFor({ base: null, totalBonus: r.total, grantedBonus: r.granted })),
+    ).toBe(want),
+  );
+});
+
+// Pure. The attach dialog's "no extra charge" body: the NEXT organisation to join stands on a PAID extra place
+// exactly when the places in use would rise by one — the place the payer
+// already pays for on the rider item, so the plan item does not move. Expected
+// values follow from the place counts in each row's name, not the formula: a
+// granted place is billed on the plan item (SPEC-3), a paid one on the rider.
+// `base` is a literal here because the function takes it as an argument; no
+// plan constant is being asserted.
+describe("nextAttachOnPaidPlace — would the next organisation stand on a paid place", () => {
+  const rows: { name: string; orgs: number; base: number | null; granted: number; paid: number; want: boolean; repOrgId?: null }[] = [
+    { name: "3 of 3 on the plan, 1 paid place unused: the next stands on it", orgs: 3, base: 3, granted: 0, paid: 1, want: true },
+    { name: "2 of 3, 1 paid place: the next fits the plan", orgs: 2, base: 3, granted: 0, paid: 1, want: false },
+    { name: "4 orgs, the 1 paid place in use: none left", orgs: 4, base: 3, granted: 0, paid: 1, want: false },
+    { name: "4 orgs, 2 paid places, 1 in use: the next takes the second", orgs: 4, base: 3, granted: 0, paid: 2, want: true },
+    { name: "3 orgs, 1 GRANTED place: the next is billed on the plan item", orgs: 3, base: 3, granted: 1, paid: 0, want: false },
+    { name: "4 orgs, 1 granted (in use) + 1 paid: the next takes the paid one", orgs: 4, base: 3, granted: 1, paid: 1, want: true },
+    { name: "3 of 3, nothing bought", orgs: 3, base: 3, granted: 0, paid: 0, want: false },
+    { name: "unlimited base: every org is on the plan", orgs: 3, base: null, granted: 0, paid: 1, want: false },
+    { name: "no organisation to resolve the cap through", orgs: 0, base: 3, granted: 0, paid: 1, want: false, repOrgId: null },
+  ];
+  let checked = 0;
+  it.each(rows)("$name", (r) => {
+    const basis = basisFor({
+      base: r.base,
+      grantedBonus: r.granted,
+      totalBonus: r.granted + r.paid,
+      liveOrgs: r.orgs,
+      ...(r.repOrgId === null ? { repOrgId: null } : {}),
+    });
+    expect(nextAttachOnPaidPlace(r.orgs, basis)).toBe(r.want);
+    checked++;
+  });
+  it("checked every row, with both answers", () => {
+    expect(checked).toBe(rows.length);
+    expect(rows.filter((r) => r.want).length).toBeGreaterThanOrEqual(3);
+    expect(rows.filter((r) => !r.want).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe.skipIf(!HAS_DB)("billablePlanQuantity — the plan item leaves orgs on paid rider places out", () => {
+  let P = 0;
+  let checked = 0;
+
+  beforeAll(async () => {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+    expect(row?.int_value, "no pro orgs.max_owned row").toBeTypeOf("number");
+    P = row!.int_value!;
+    // Premise: the P + 1 rows are a witness only if min() can tell P + 1 orgs
+    // from P, and the 1-org row is distinct from "at the cap" only when P > 1.
+    expect(P).toBeGreaterThan(1);
   });
 
-  it("the offer it stamps and the reason shipped beside it name ONE remedy", () => {
-    // Both halves of the 402 body come from different files, and only a comment
-    // held them together. This is the machine-checked half of that pairing —
-    // feature-copy.test.ts pins the sentence's own contract.
-    let caught: unknown;
-    try {
-      assertWithinGroupCap(5, 5, true);
-    } catch (err) {
-      caught = err;
-    }
-    const err = caught as InstanceType<typeof PaymentRequiredError>;
-    expect((err.extra as { offer?: string }).offer).toBe("extra_org");
-    expect(featureReason(err.featureKey)).toMatch(/extra organisation/i);
+  // orgs, base and want are functions of P because P is only known once the
+  // table above has been read. `granted` and `paid` are place counts; the
+  // basis's totalBonus is their sum, as capacityBasis computes it. `inUse` is
+  // how many orgs stand on a PAID place — the count the AI-credit grant adds
+  // back (`paidRiderPlacesInUse`), written per row like `want`.
+  interface Row {
+    name: string;
+    orgs: (p: number) => number;
+    base: (p: number) => number | null;
+    granted: number;
+    paid: number;
+    inUse: number;
+    want: (p: number) => number;
+  }
+  const rows: Row[] = [
+    { name: "1 org, nothing bought", orgs: () => 1, base: (p) => p, granted: 0, paid: 0, inUse: 0, want: () => 1 },
+    { name: "P orgs, at the plan's own cap", orgs: (p) => p, base: (p) => p, granted: 0, paid: 0, inUse: 0, want: (p) => p },
+    { name: "P + 1 orgs, 1 PAID rider place", orgs: (p) => p + 1, base: (p) => p, granted: 0, paid: 1, inUse: 1, want: (p) => p },
+    { name: "P + 2 orgs, 1 PAID rider place (one org over the cap stays on the plan item)", orgs: (p) => p + 2, base: (p) => p, granted: 0, paid: 1, inUse: 1, want: (p) => p + 1 },
+    { name: "P + 3 orgs, 3 PAID rider places", orgs: (p) => p + 3, base: (p) => p, granted: 0, paid: 3, inUse: 3, want: (p) => p },
+    { name: "P orgs, 1 PAID place bought and unused", orgs: (p) => p, base: (p) => p, granted: 0, paid: 1, inUse: 0, want: (p) => p },
+    { name: "2 orgs, 1 paid place bought and unused", orgs: () => 2, base: (p) => p, granted: 0, paid: 1, inUse: 0, want: () => 2 },
+    { name: "P + 2 orgs over the cap with NO rider places (an expired override) bills every org", orgs: (p) => p + 2, base: (p) => p, granted: 0, paid: 0, inUse: 0, want: (p) => p + 2 },
+    { name: "P + 1 orgs, 1 GRANTED place (stays on the plan item)", orgs: (p) => p + 1, base: (p) => p, granted: 1, paid: 0, inUse: 0, want: (p) => p + 1 },
+    { name: "P + 2 orgs, 1 granted + 1 paid place", orgs: (p) => p + 2, base: (p) => p, granted: 1, paid: 1, inUse: 1, want: (p) => p + 1 },
+    { name: "P + 3 orgs on a staff override of P + 3", orgs: (p) => p + 3, base: (p) => p + 3, granted: 0, paid: 0, inUse: 0, want: (p) => p + 3 },
+    { name: "P + 4 orgs, override P + 3 plus 1 paid place", orgs: (p) => p + 4, base: (p) => p + 3, granted: 0, paid: 1, inUse: 1, want: (p) => p + 3 },
+    { name: "unlimited base bills every org", orgs: () => 12, base: () => null, granted: 0, paid: 2, inUse: 0, want: () => 12 },
+    { name: "a base of 0 still bills 1, never 0", orgs: () => 1, base: () => 0, granted: 0, paid: 0, inUse: 0, want: () => 1 },
+  ];
+
+  it.each(rows)("$name", (r) => {
+    const orgs = r.orgs(P);
+    const basis = basisFor({
+      base: r.base(P),
+      grantedBonus: r.granted,
+      totalBonus: r.granted + r.paid,
+      liveOrgs: orgs,
+    });
+    expect(billablePlanQuantity(orgs, basis)).toBe(r.want(P));
+    expect(paidRiderPlacesInUse(orgs, basis)).toBe(r.inUse);
+    checked++;
+  });
+
+  it("checked every row, and the table can tell the formula from the org count", () => {
+    expect(checked).toBe(rows.length);
+    expect(rows.length).toBe(14);
+    // Over the cap with no paid place: the org count is the answer, and a
+    // `min(orgs, limit − paid)` cap would wrongly drop those orgs from the bill.
+    expect(rows.filter((r) => r.paid === 0 && r.base(P) !== null && r.orgs(P) > r.base(P)! + r.granted).length).toBeGreaterThanOrEqual(1);
+    // A paid place held but not (fully) used: nobody stands on it.
+    expect(rows.filter((r) => r.paid > r.inUse).length).toBeGreaterThanOrEqual(3);
+    // Rows where the right answer is NOT the org count, today's wrong constant.
+    // Without them an identity mutant (`return activeOrgs`) passes the table.
+    expect(rows.filter((r) => r.want(P) !== r.orgs(P)).length).toBeGreaterThanOrEqual(3);
+    // Rows where a granted place must still be billed: without them, counting
+    // granted places as paid passes the table.
+    expect(rows.filter((r) => r.granted > 0).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("an unreadable base (no plan row, no override) bills every org", () => {
+    const basis = basisFor({ base: null, baseUnknown: true, totalBonus: 2 });
+    expect(billablePlanQuantity(7, basis)).toBe(7);
+    expect(paidRiderPlacesInUse(7, basis)).toBe(0);
+  });
+
+  it("a group with no organisation to resolve through bills its count", () => {
+    const basis = basisFor({ base: P, repOrgId: null, totalBonus: 1 });
+    expect(billablePlanQuantity(3, basis)).toBe(3);
+    expect(paidRiderPlacesInUse(3, basis)).toBe(0);
+  });
+
+  it("reads a REAL basis: an active rider row leaves the plan count, a granted row stays on it", async () => {
+    // The seam: capacityBasis (the producer) over real org_addons rows, folded
+    // through the formula. The rows are fixtures standing in for the webhook,
+    // the single writer of org_addons in production (extra-orgs.ts).
+    const paid = await seedGroup("pro", P + 1);
+    await sql`
+      insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+      values (${paid.subId}, null, 'orgs.max_owned', 1, 1, 'active')`;
+    const paidBasis = await capacityBasis(paid.subId, "pro", "orgs.max_owned");
+    expect(paidBasis.liveOrgs).toBe(P + 1);
+    expect(paidRiderPlaces(paidBasis)).toBe(1);
+    expect(billablePlanQuantity(P + 1, paidBasis)).toBe(P);
+
+    const granted = await seedGroup("pro", P + 1);
+    await sql`
+      insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+      values (${granted.subId}, null, 'orgs.max_owned', 1, 1, 'granted')`;
+    const grantedBasis = await capacityBasis(granted.subId, "pro", "orgs.max_owned");
+    expect(grantedBasis.grantedBonus).toBe(1);
+    expect(paidRiderPlaces(grantedBasis)).toBe(0);
+    expect(billablePlanQuantity(P + 1, grantedBasis)).toBe(P + 1);
   });
 });
 
@@ -329,7 +554,7 @@ describe.skipIf(!HAS_DB)("the per-user cap and the per-group cap are different g
     );
   });
 
-  it("the person-cap refusal offers a purchase when an owned org's plan can buy one (v17 gap #293)", async () => {
+  it("a Pro payer at the person cap is refused orgs.max_owned with no purchase offer", async () => {
     const s = uniq();
     const [{ id: userId }] = await sql<{ id: string }[]>`
       insert into users (email, display_name, email_verified)
@@ -347,7 +572,10 @@ describe.skipIf(!HAS_DB)("the per-user cap and the per-group cap are different g
     const { assertMayOwnAnotherOrg } = await import("@/lib/auth");
     const err = await assertMayOwnAnotherOrg(userId).then(() => null, (e) => e);
     expect(err).toBeInstanceOf(PaymentRequiredError);
-    expect((err as InstanceType<typeof PaymentRequiredError>).extra).toEqual({ offer: "extra_org" });
+    // A plan that HAS a rider, held by its payer: before places became staff-only this was the one
+    // shape that carried `{ offer: "extra_org" }`. Places are staff-only now.
+    expect((err as InstanceType<typeof PaymentRequiredError>).featureKey).toBe("orgs.max_owned");
+    expect((err as InstanceType<typeof PaymentRequiredError>).extra).toBeUndefined();
   });
 
   it("carries no offer for a community-only spread (nothing to buy)", async () => {
@@ -372,14 +600,12 @@ describe.skipIf(!HAS_DB)("the per-user cap and the per-group cap are different g
     expect((err as InstanceType<typeof PaymentRequiredError>).extra).toBeUndefined();
   });
 
-  it("carries no offer to an org owner who is not the group's PAYER (v17 gap #293)", async () => {
+  it("carries no offer to an org owner who is not the group's PAYER, nor to the payer (v17 gap #293)", async () => {
     // Reachable via transferGroup, which moves subscriptions.owner_user_id and
     // leaves org_members alone: A owns five organisations on a Pro group that B
-    // now pays for. The cap still bites A (it bounds a PERSON), but the
-    // purchase route would 403 A — requireBillingOwner tests owner_user_id, not
-    // org ownership — so offering A the rider just moves the dead end one
-    // screen later. The plan here is a perfectly buyable 'pro': the ONLY thing
-    // withholding the offer is who pays.
+    // now pays for. The cap still bites A (it bounds a PERSON). The plan here
+    // has a rider, so before places became staff-only the payer half below
+    // WAS offered one; places are staff-only now, so neither is.
     const s = uniq();
     const [{ id: ownerId }] = await sql<{ id: string }[]>`
       insert into users (email, display_name, email_verified)
@@ -403,16 +629,15 @@ describe.skipIf(!HAS_DB)("the per-user cap and the per-group cap are different g
     expect((err as InstanceType<typeof PaymentRequiredError>).featureKey).toBe("orgs.max_owned");
     expect((err as InstanceType<typeof PaymentRequiredError>).extra).toBeUndefined();
 
-    // The payer, on the SAME group, IS offered one — so the assertion above is
-    // pinning the payer gate and not merely a fixture that offers nobody.
+    // The payer, on the SAME group, is refused the same way: no
+    // one is offered a purchase, whoever pays.
     await sql`insert into org_members (org_id, user_id, role)
               select id, ${payerId}, 'owner' from organizations
                where subscription_id = ${subId}`;
     const payerErr = await assertMayOwnAnotherOrg(payerId).then(() => null, (e) => e);
     expect(payerErr).toBeInstanceOf(PaymentRequiredError);
-    expect((payerErr as InstanceType<typeof PaymentRequiredError>).extra).toEqual({
-      offer: "extra_org",
-    });
+    expect((payerErr as InstanceType<typeof PaymentRequiredError>).featureKey).toBe("orgs.max_owned");
+    expect((payerErr as InstanceType<typeof PaymentRequiredError>).extra).toBeUndefined();
   });
 
   it("carries no offer on a plan that has DEGRADED past its grace (v17 gap #293)", async () => {

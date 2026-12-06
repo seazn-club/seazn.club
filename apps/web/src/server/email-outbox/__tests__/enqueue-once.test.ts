@@ -98,7 +98,6 @@ const SPEC_LEGEND: Record<string, [to: "account" | "literal" | "staff", transact
   staff_stream_pack_price_drift: ["staff", true],
   staff_ai_run_cost: ["staff", true],
   staff_earn_grant_volume: ["staff", true],
-  staff_extra_org_allowance: ["staff", true],
   // Sponsor deals Task 23 (plan 2026-11-07-sponsor-deals, D13): the owner's "a sponsor has paid" notice, to the owner's ACCOUNT, not
   // transactional (a sponsor and money mail, like the sponsor kinds of wave 2).
   sponsor_deal_paid: ["account", false],
@@ -123,6 +122,15 @@ const SPEC_LEGEND: Record<string, [to: "account" | "literal" | "staff", transact
   renewal_paid: ["account", true],
   subscription_changed: ["account", true],
   renewal_action_required: ["account", true],
+  // The contact page: the inbox mail to a fixed literal address, transactional; the
+  // sender's acknowledgement to the typed address, not transactional; the staff alert for a request whose mails were not queued.
+  contact_request: ["literal", true],
+  contact_request_ack: ["literal", false],
+  staff_contact_request_unqueued: ["staff", true],
+  // Staff-set places (2026-11-23): the payer's notice of a staff change of extra-organisation places, to the payer's
+  // account and transactional (about the payer's own money, like the billing lifecycle mails); the unrecorded-raise staff alert.
+  extra_org_places_changed: ["account", true],
+  staff_billing_raise_unrecorded: ["staff", true],
 };
 
 /** A `db` that records the statements it is handed and answers like postgres.js does for an insert: a row list carrying the
@@ -185,8 +193,10 @@ describe("the kind facts guard (no database)", () => {
     }
     // The spec's Counts: "With `magic_link` and `chess_invite` that is 51." Sponsor deals Task 23 adds sponsor_deal_paid: 52. Polish
     // waves P2 and P5 add the seven registrant lifecycle mails: 59. And the quick match design's two (§7.6, C2): 61. Registration
-    // walk-fix F16 adds registration_promotion_skipped: 62. The billing lifecycle mails (2026-11-15) add seven: 69.
-    expect(checked, "every kind of the legend was compared").toBe(69);
+    // walk-fix F16 adds registration_promotion_skipped: 62. The billing lifecycle mails (2026-11-15) add seven: 69. The contact page
+    // adds three: 72. Staff-set places add two: 74. Removing the self-serve purchase retires the extra-organisation
+    // allowance alert (its one producer, the self-serve purchase, is gone): 73.
+    expect(checked, "every kind of the legend was compared").toBe(73);
     // The other direction: the code declares no kind the legend does not.
     expect(Object.keys(OUTBOX_KIND_FACTS).sort()).toEqual(Object.keys(SPEC_LEGEND).sort());
   });
@@ -205,11 +215,13 @@ describe("the kind facts guard (no database)", () => {
         checked++;
       }
     }
-    // (30 literal + 16 staff) x 2 writers = 92: the spec's legend has 20 L kinds (magic_link, the five wave-1 kinds, wave 2's three
+    // (32 literal + 17 staff) x 2 writers = 98: the spec's legend has 20 L kinds (magic_link, the five wave-1 kinds, wave 2's three
     // sponsor mails, wave 3's eight, wave 4's two official notices and wave 5's funnel reminder), polish waves P2 and P5's seven
     // registrant lifecycle mails, registration walk-fix F16's registration_promotion_skipped, the quick match design's two (its link
-    // mail and reminder go to the address the guest typed) and 16 S kinds (wave 5's staff alerts).
-    expect(checked, "46 kinds not addressed to an account x 2 writers").toBe(92);
+    // mail and reminder go to the address the guest typed), the contact page's two (the inbox and the typed address) and
+    // 17 S kinds (wave 5's sixteen staff alerts less the allowance alert retired with the self-serve purchase, the contact page's one
+    // and the unrecorded-raise alert).
+    expect(checked, "49 kinds not addressed to an account x 2 writers").toBe(98);
   });
 
   it("the refusal names the kind and ref type and carries neither the address, the user id nor the body", async () => {

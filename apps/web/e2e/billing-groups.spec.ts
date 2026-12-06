@@ -5,6 +5,7 @@ import {
   expectNoHorizontalScroll,
   joinOrgToGroupSql,
   orgGroupIdSql,
+  planCapSql,
   setEntitlementOverrideSql,
   setGroupSeatsPaidSql,
   setOrgPlanBySql,
@@ -30,6 +31,10 @@ import {
 // stripe_subscription_id, therefore `has_live_subscription: false`. Where a
 // case needs the live variant of a message it forces the id directly.
 //
+// And the baseline bill is COMMUNITY with `orgs.max_owned` lifted on A: a paid plan with no live subscription is the staff-comp
+// shape and takes no new organisation, so a Pro bill built here would offer no
+// move at all. Community is the one open bill with no Stripe.
+//
 // ORG BUDGET: owned orgs are a SHARED, run-wide budget — the cap and the
 // reasoning live in e2e/auth.setup.ts, "ORG BUDGET". This file mints THREE and
 // reuses them across every case rather than one per test.
@@ -54,11 +59,14 @@ test.describe.serial("billing groups", () => {
     return res.data!.id;
   }
 
-  /** Put the group back to A+B on a paid Pro plan, seats matching orgs. The
-   *  cases below each bend one thing off this baseline. */
+  /** Put the group back to A+B on an OPEN bill (Community, A's org cap lifted
+   *  to 50; see the header), seats matching orgs. The cases below each bend one
+   *  thing off this baseline. groupOrgLimit resolves through the OLDEST org in
+   *  the group, so the lift goes on A. */
   async function baseline(): Promise<void> {
     await joinOrgToGroupSql(orgB, groupA);
-    await setOrgPlanBySql({ orgId: orgA }, "pro");
+    await setOrgPlanBySql({ orgId: orgA }, "community");
+    await setEntitlementOverrideSql(orgA, "orgs.max_owned", 50);
     await setGroupSeatsPaidSql(groupA, 2);
   }
 
@@ -243,9 +251,62 @@ test.describe.serial("billing groups", () => {
     }
   });
 
-  test("moving an organisation in states the price first", async ({ page }) => {
-    // C sits in its own group, so it is a candidate for A's bill. Seats are
-    // full, so this move costs money and the dialog has to say so.
+  test("past-due group's remove dialog offers only Community", async ({ page }) => {
+    // A past_due bill is live but not paying, and the
+    // server hands out no paid period from it: a ride_out lands the org on
+    // Community now (detachOrgFromGroup's `paying`). So the dialog states that
+    // one outcome with Community's live fee, and offers no ride-out. Same
+    // fixture convention as the live case above: the id is forced, then
+    // cleared; Escape cancels before any confirm, so Stripe is never called.
+    const fee = await planCapSql("registration.fee_percent", "community");
+    expect(fee, "premise: Community sets its own entry-fee rate").toBeGreaterThan(0);
+    await baseline();
+    try {
+      await setOrgSubscriptionSql(orgA, {
+        plan_key: "pro",
+        status: "past_due",
+        stripe_subscription_id: "sub_e2e_detach_past_due",
+      });
+      await activate(page, orgA);
+      await page.goto("/settings/billing");
+      const panel = panelOf(page);
+      await expect(panel).toBeVisible({ timeout: 20_000 });
+
+      const row = panel.locator("li").filter({ hasText: `Group B ${TAG}` });
+      await row.getByRole("button", { name: "Remove from this bill" }).click();
+
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(
+        `Group B ${TAG} has an unpaid invoice on this bill, so it moves to Community now.`,
+      );
+      // The fee line, with the rate read from plan_entitlements above.
+      await expect(dialog).toContainText(`New competitions there use Community's ${fee}% fee.`);
+      // Nothing to choose, and not the promise the server would break.
+      await expect(dialog.getByRole("radio")).toHaveCount(0);
+      await expect(dialog).not.toContainText("Keep its plan until the period ends");
+      await expect(dialog).not.toContainText("How should");
+
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(panel.getByText(`Group B ${TAG}`)).toBeVisible();
+    } finally {
+      await setOrgSubscriptionSql(orgA, {
+        plan_key: "pro",
+        status: "active",
+        stripe_subscription_id: null,
+      });
+    }
+  });
+
+  test("moving an organisation onto a bill that bills nothing says nothing about money", async ({ page }) => {
+    // C sits in its own group, so it is a candidate for A's bill. A's bill is
+    // the baseline Community bill with no Stripe subscription: the attach never
+    // reaches Stripe, so the dialog states no charge at all. It used to say "your bill goes up by … added to your next
+    // invoice" here. The charged bodies, monthly ("added to your next
+    // invoice") and yearly ("charged to your card now"), need a priced Stripe
+    // preview and are covered where Stripe is mocked
+    // (components/__tests__/billing-group-attach-dialog.test.tsx).
     await baseline();
     await setGroupSeatsPaidSql(groupA, 2);
     await activate(page, orgA);
@@ -256,34 +317,55 @@ test.describe.serial("billing groups", () => {
     await panel.getByRole("button", { name: `Group C ${TAG}` }).click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("your bill goes up by no more than half the base rate");
-    // The TIMING, not "charged now" — attach prorates onto the next invoice
-    // (syncGroupQuantity's create_prorations); nothing hits the card here.
-    await expect(dialog).toContainText("added to your next invoice");
+    await expect(dialog).toContainText(`Group C ${TAG} moves onto this plan straight away.`);
+    await expect(dialog).not.toContainText("your bill goes up by");
+    await expect(dialog).not.toContainText("invoice");
+    await expect(dialog).not.toContainText("charged");
     await page.keyboard.press("Escape");
   });
 
   test("moving into a slot already paid for says it is free", async ({ page }) => {
+    // A LIVE Pro bill (the id forced, header convention): the freed-slot body
+    // is the server's "nothing to pay" on a bill that does bill — a Community
+    // bill reads the no-bill body instead. No Stripe
+    // call follows: with 4 seats paid and 2 organisations, previewAttachCharge
+    // returns null before Stripe (`raised <= quantity_paid`), and Escape
+    // cancels before any attach. A's org cap stays lifted by the baseline.
     await baseline();
     await setGroupSeatsPaidSql(groupA, 4);
-    await activate(page, orgA);
-    await page.goto("/settings/billing");
-    const panel = panelOf(page);
-    await expect(panel).toBeVisible({ timeout: 20_000 });
+    await setOrgSubscriptionSql(orgA, {
+      plan_key: "pro",
+      status: "active",
+      stripe_subscription_id: "sub_e2e_freed",
+    });
+    try {
+      await activate(page, orgA);
+      await page.goto("/settings/billing");
+      const panel = panelOf(page);
+      await expect(panel).toBeVisible({ timeout: 20_000 });
 
-    await panel.getByRole("button", { name: `Group C ${TAG}` }).click();
-    const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("there is nothing to pay now");
-    // The attach bodies must never be confusable — this is the pair the
-    // customer reads immediately before spending money. Asserted against the
-    // phrase unique to the CHARGED body. NOT "added to your next invoice":
-    // the free body now says "nothing is added to your next invoice" (the
-    // renewal bound, #299 round 4) and CONTAINS that substring, so the
-    // negative would have failed on true copy. And not "charged now", which
-    // left the product entirely and made the negative vacuous.
-    await expect(dialog).not.toContainText("your bill goes up by");
-    await page.keyboard.press("Escape");
+      await panel.getByRole("button", { name: `Group C ${TAG}` }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText("there is nothing to pay now");
+      // The attach bodies must never be confusable — this is the pair the
+      // customer reads immediately before spending money. Asserted against the
+      // phrase unique to the CHARGED bodies. NOT "added to your next invoice":
+      // the free body says "nothing is added to your next invoice" (the
+      // renewal bound, #299 round 4) and CONTAINS that substring, so the
+      // negative would fail on true copy. Nor "charged to your card now" alone:
+      // "your bill goes up by" is in every charged body but the yearly
+      // figure's, which needs a priced preview and so cannot open here.
+      await expect(dialog).not.toContainText("your bill goes up by");
+      await expect(dialog).not.toContainText("charged to your card now");
+      await page.keyboard.press("Escape");
+    } finally {
+      await setOrgSubscriptionSql(orgA, {
+        plan_key: "pro",
+        status: "active",
+        stripe_subscription_id: null,
+      });
+    }
   });
 
   test("a trialing payer is not told their bill goes up", async ({ page }) => {
@@ -302,26 +384,40 @@ test.describe.serial("billing groups", () => {
     // group whose trial ended over a day ago to community, which would take the
     // panel somewhere else entirely.
     const trialEnd = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    // A trial ON STRIPE, so the id is forced (header convention). A trialing Pro
+    // bill with no subscription is a staff trial grant, which takes no new
+    // organisation and so offers no move to price. No
+    // Stripe call follows: the dialog's preview returns before Stripe for a
+    // trialing bill (previewAttachCharge), and Escape cancels before any attach.
     await setOrgSubscriptionSql(orgA, {
       plan_key: "pro",
       status: "trialing",
       trial_end: trialEnd,
+      stripe_subscription_id: "sub_e2e_trialing",
     });
-    await activate(page, orgA);
-    await page.goto("/settings/billing");
-    const panel = panelOf(page);
-    await expect(panel).toBeVisible({ timeout: 20_000 });
+    try {
+      await activate(page, orgA);
+      await page.goto("/settings/billing");
+      const panel = panelOf(page);
+      await expect(panel).toBeVisible({ timeout: 20_000 });
 
-    await panel.getByRole("button", { name: `Group C ${TAG}` }).click();
-    const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("rides your free trial");
-    // Same discriminator the free case uses, and for the same reason: the trial
-    // body contains "nothing is added to a bill now", so a negative on "added to"
-    // would fail on true copy. "your bill goes up by" is the phrase that appears
-    // in BOTH charged bodies and in neither of the other two.
-    await expect(dialog).not.toContainText("your bill goes up by");
-    await page.keyboard.press("Escape");
+      await panel.getByRole("button", { name: `Group C ${TAG}` }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText("rides your free trial");
+      // Same discriminator the free case uses, and for the same reason: the trial
+      // body contains "nothing is added to a bill now", so a negative on "added to"
+      // would fail on true copy. "your bill goes up by" is the phrase that appears
+      // in BOTH charged bodies and in neither of the other two.
+      await expect(dialog).not.toContainText("your bill goes up by");
+      await page.keyboard.press("Escape");
+    } finally {
+      await setOrgSubscriptionSql(orgA, {
+        plan_key: "pro",
+        status: "active",
+        stripe_subscription_id: null,
+      });
+    }
   });
 
   test("a full plan says so instead of offering a move it would refuse", async ({ page }) => {

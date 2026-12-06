@@ -1,55 +1,57 @@
 import { z } from "zod";
+import { requireSuperadmin } from "@/lib/admin";
 import { handler } from "@/lib/http";
 import { HttpError } from "@/lib/errors";
-import { setExtraOrgs } from "@/server/usecases/extra-orgs";
+import { requestOrgId } from "@/server/usecases/billing-manage";
+import { staffSetExtraOrgPlaces } from "@/server/usecases/extra-orgs";
 
-// Shape only. The numeric bound lives in setExtraOrgs (MAX_EXTRA_ORGS) and is
-// NOT restated here: two copies of the edge could disagree, and a Zod failure
-// would answer with a different status from the usecase's own refusal.
-const schema = z.object({ count: z.number() }).strict();
+// Shape only. The numeric bound lives in the usecase (MAX_EXTRA_ORGS) and is NOT
+// restated here: two copies of the edge could disagree, and a Zod failure would
+// answer with a different status from the usecase's own refusal. The reason is
+// the /admin route's (`/api/admin/orgs/[id]/extra-org-places`): it lands in the
+// audit row and the org's Adjustments log.
+const schema = z
+  .object({
+    count: z.number(),
+    reason: z.string().trim().min(3).max(500),
+  })
+  .strict();
 
 /**
- * POST /api/billing/extra-orgs — add / adjust / remove the recurring
- * extra-organisation add-on (+1 orgs.max_owned each, GROUP-WIDE) for the
- * caller's billing group (v17 gap #293).
+ * POST /api/billing/extra-orgs — set the extra organisation places (+1
+ * orgs.max_owned each, GROUP-WIDE) on the bill the ACTIVE organisation bills
+ * through. `count` is the TOTAL the bill should hold, not a delta; 0 removes them.
  *
- * Sold on `pro` only: config/stripe-plans.json's `org_addons` holds exactly one
- * entry since entitlements v18 (V393) retired `pro_plus`. The rate lives in
- * that file and is deliberately not quoted here — the "$9/mo Pro, $19/mo Pro
- * Plus" this comment used to carry was stale on both counts. Any other plan is
- * refused 409 inside setExtraOrgs.
+ * STAFF ONLY: extra
+ * organisation places are arranged by our team, so the customer's self-serve
+ * purchase is gone. A superadmin's change, with a reason, through the same
+ * usecase as /admin (`staffSetExtraOrgPlaces`: its audit row, the payer's
+ * email, the paid mark). Every other caller — the bill's own payer included —
+ * is refused 401 (`handler` maps requireSuperadmin's AuthError to 401) BEFORE
+ * the body is read and before any Stripe call.
  *
- * `count` is the TOTAL the group should hold, not a delta; 0 removes the
- * add-on. Group-payer gated inside setExtraOrgs (requireBillingOwner) — a
- * non-payer gets 403 before any Stripe call. The org_addons row is written by
- * the customer.subscription.updated webhook, never here.
- *
- * The client must map STATUS to a localised message — see setExtraOrgs' doc
- * comment for the full table. The `error` string in the body is hardcoded
- * English for logs and must not be rendered into the four-locale UI.
+ * WHICH organisation: the one the request names (`x-seazn-org`), else the
+ * `seazn_org` cookie's (`requestOrgId`, v17 gap #334) — 400 when neither names
+ * a known one, and 400 means that and nothing else here. A body this route
+ * cannot take is 422, never 400. The usecase refuses what it must (404 no org,
+ * 409 not live / no rider / card declined, 422 count, 423 floor).
  */
 export async function POST(req: Request) {
   return handler(async () => {
-    let count: number;
+    const staff = await requireSuperadmin();
+    let body: z.infer<typeof schema>;
     try {
-      ({ count } = schema.parse(await req.json()));
+      body = schema.parse(await req.json());
     } catch {
-      // ANY failure in this block is a malformed request body, and there are
-      // two distinct ways to get one: `schema.parse` throws ZodError for a
-      // wrong-typed or unknown field, and `req.json()` throws SyntaxError for
-      // a truncated or non-JSON body. Testing for ZodError alone let the
-      // SyntaxError through to `handler`'s unknown branch — a 500 plus a
-      // Sentry capture, i.e. a client sending junk could page someone.
-      //
-      // Catching everything is safe *because* this block does nothing but
-      // parse input: no DB, no Stripe, no business logic whose genuine failure
-      // could be swallowed here.
-      //
-      // 422 rather than 400 because `handler` maps a raw ZodError to 400, and
-      // on this endpoint 400 is reserved for "reselect an organisation" — this
-      // keeps the promise that a 400 from here ALWAYS means org state.
-      throw new HttpError(422, "extra organisations must be a number.");
+      // ANY failure in this block is a malformed request body: `schema.parse`
+      // throws ZodError for a wrong-typed, missing or unknown field, and
+      // `req.json()` throws SyntaxError for a truncated or non-JSON body.
+      // Catching everything is safe because this block does nothing but parse
+      // input. 422 rather than `handler`'s 400 for a ZodError, because on this
+      // endpoint 400 is reserved for "reselect an organisation".
+      throw new HttpError(422, "The body must be { count: number, reason: string (3-500 characters) }.");
     }
-    return setExtraOrgs(count);
+    const orgId = await requestOrgId();
+    return staffSetExtraOrgPlaces({ staffUserId: staff.id, orgId, count: body.count, reason: body.reason });
   });
 }

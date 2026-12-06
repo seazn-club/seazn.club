@@ -247,6 +247,25 @@ describe.skipIf(!HAS_DB)("adjustmentsForOrg (SPEC-3 §3)", () => {
     expect(byAction.discovery_unblock!.reversible).toBe(false);
   });
 
+  it("surfaces a staff change of extra organisation places as an add-on adjustment, reversible, with its reason", async () => {
+    // The shape staffSetExtraOrgPlaces (extra-orgs.ts) writes; extra-org-addon.test.ts drives the real writer into this read.
+    const staff = await makeUser("staffer");
+    const orgId = await makeOrg();
+    const id = await log(
+      staff.id,
+      "extra_org_places_set",
+      "org",
+      orgId,
+      { subscription_id: randomUUID(), previous: 0, next: 2, interval: "month", price_minor: 699, currency: "usd", charged: true, reason: "agreed on a call" },
+      t(1),
+    );
+
+    const entries = await adjustmentsForOrg(orgId);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id, action: "extra_org_places_set", category: "addon", reversible: true, reason: "agreed on a call" });
+    expect(ADJUSTMENT_LABELS.extra_org_places_set).toBe("Extra organisation places set");
+  });
+
   it("ADJUSTMENT_ACTIONS excludes non-per-org catalog/view actions", () => {
     expect(ADJUSTMENT_ACTIONS).toContain("credit_adjust");
     expect(ADJUSTMENT_ACTIONS).not.toContain("impersonate_start");

@@ -24,10 +24,15 @@ The dialog also says that competitions which have already taken a payment keep t
 
 On a paid bill the dialog asks, for example, "How should Oakridge Hockey leave this bill?" and you choose one:
 
-- **Keep its plan until the period ends.** The organisation keeps the plan until the period you have already paid for runs out, then drops to Community. The paid seat leaves with it, so adding another organisation now costs a new seat.
+- **Keep its plan until the period ends.** The organisation keeps the plan until the period you have already paid for runs out, then drops to Community. The paid seat leaves with it, so adding another organisation now costs a new seat. While the organisation keeps the plan, its own bill takes no other organisation.
 - **Free up the seat now.** The organisation drops to Community straight away. Outside a free trial, you keep the seat you paid for, and the panel says, for example, "Paid slots free until renewal: 1. Moving an organisation into one costs nothing." Another organisation can move into that seat at no extra charge until the bill renews. During a free trial there is no paid seat to keep.
 
-One seat cannot do both. If the bill has an unpaid invoice, the organisation moves to Community straight away, whichever you choose.
+One seat cannot do both.
+
+On a paid bill, in two cases the dialog offers no choice, and the organisation moves to Community straight away:
+
+- **The bill has an unpaid invoice.** The dialog says, for example, "Oakridge Hockey has an unpaid invoice on this bill, so it moves to Community now. New competitions there use Community's {{plan:registration.fee_percent:community}}% fee."
+- **An organisation on the bill stands on a paid extra organisation place.** **Keep its plan** is not offered while any does. The dialog says, for example, "This bill is using its extra organisations, so Oakridge Hockey moves to Community now. The extra organisation you pay for stays on this bill, and you can add another organisation onto it at no extra charge. New competitions there use Community's {{plan:registration.fee_percent:community}}% fee."
 
 Taking off the last organisation on the bill ends the subscription at once. Nothing is refunded and no seat is left to reuse. You cannot take off the last one if you own it.
 

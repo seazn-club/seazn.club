@@ -6,6 +6,7 @@ import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { getDictionary, t } from "@/lib/i18n";
 import { toLocale } from "@/lib/i18n-constants";
 import { revshareEnabled } from "@/lib/revshare-shared";
+import { CONTACT_PATH } from "@/lib/contact";
 
 type FooterLink = { key: string; href: string; requiresRevshare?: boolean };
 const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
@@ -45,6 +46,8 @@ const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
       { key: "footer.link.cookiePolicy", href: "/legal/cookie-policy" },
       { key: "footer.link.dpa", href: "/legal/dpa" },
       { key: "footer.link.subProcessors", href: "/legal/sub-processors" },
+      // The contact page, no topic chosen: last, the column's sixth link.
+      { key: "footer.link.contact", href: CONTACT_PATH },
     ],
   },
 ];

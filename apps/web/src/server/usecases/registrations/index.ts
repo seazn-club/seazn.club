@@ -58,6 +58,7 @@ export type {
 export {
   REGISTRATION_TOKEN_PREFIX,
   feePercentFor,
+  planFeePercent,
   effectiveFeePercentFor,
   applicationFeeCents,
   hashRegistrationToken,

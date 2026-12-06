@@ -154,6 +154,9 @@ export const createOrgSchema = z.object({
   /** Opt in to sharing a bill at creation (#212): attach the new org onto this
    *  billing group the actor pays for. Absent = its own bill (the default). */
   attachToGroupId: z.string().uuid().optional(),
+  /** The attach preview's `proration_date`, echoed so a charged attach bills
+   *  the figure the button stated (bounded server-side). */
+  attachProrationDate: z.number().int().positive().optional(),
 }).strict();
 
 export const renameOrgSchema = z.object({

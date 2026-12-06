@@ -37,4 +37,5 @@ export const ADJUSTMENT_LABELS: Record<AdjustmentAction, string> = {
   stream_credit_grant: "Seazn credits granted",
   stream_credit_refund: "Seazn credits refunded",
   stream_credit_revoke: "Seazn credits revoked",
+  extra_org_places_set: "Extra organisation places set",
 };

@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { HELP_SECTIONS, helpNav } from "@/server/help-content";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
+import { contactHref } from "@/lib/contact";
 import { HelpSearch } from "@/components/help/help-search";
 import { JsonLd } from "@/components/seo/json-ld";
 import { HELP_DESCRIPTION, helpCollectionLd } from "@/lib/help-seo";
@@ -106,10 +107,10 @@ export default function HelpIndexPage() {
       </div>
 
       <p className="mt-10 rounded-2xl bg-purple-50/60 p-5 text-sm text-slate-600">
-        Can&apos;t find it? Email{" "}
-        <a href="mailto:support@seazn.club" className="font-medium text-purple-700 underline">
-          support@seazn.club
-        </a>{" "}
+        Can&apos;t find it?{" "}
+        <Link href={contactHref("help")} className="font-medium text-purple-700 underline">
+          Contact us
+        </Link>{" "}
         — real answers from the people who build this.
       </p>
     </main>

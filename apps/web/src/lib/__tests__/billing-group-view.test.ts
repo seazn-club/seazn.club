@@ -13,7 +13,10 @@ import {
   type ViewGroup,
   type ViewGroupOrg,
   type ViewOffer,
+  attachRefusalKey,
 } from "@/lib/billing-group-view";
+import { AUTHENTICATION_REQUIRED, CARD_DECLINED } from "@/lib/subscription-items";
+import { BILLED_NOT_ADDED, CHARGED_NOT_ADDED, PREVIEW_EXPIRED } from "@/server/usecases/billing-groups";
 import { planSellsExtraOrg } from "@/lib/org-addon-plans";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
@@ -46,6 +49,9 @@ function group(over: Partial<ViewGroup> = {}): ViewGroup {
     quantity_paid: over.quantity_paid ?? 1,
     max_orgs: over.max_orgs === undefined ? null : over.max_orgs,
     has_live_subscription: over.has_live_subscription ?? true,
+    accepts_orgs: over.accepts_orgs ?? true,
+    ride_out_available: over.ride_out_available ?? true,
+    next_attach_on_paid_place: over.next_attach_on_paid_place ?? false,
     orgs: over.orgs ?? [org()],
   };
 }
@@ -162,6 +168,82 @@ describe("the cap", () => {
   });
 });
 
+// A ride-out or comped bill (a paid plan with no Stripe
+// subscription) takes no new organisation — the server refuses every attach
+// into it with a 409. The panel must not offer a move it would refuse, and it
+// must say WHY in the bill's own terms: "This plan covers 1 organisations ...
+// Upgrade" would be false twice over for a Pro ride-out.
+describe("a bill closed to attach (ride-out or comp)", () => {
+  // Another of the payer's groups holds an org that could otherwise move here.
+  const elsewhere = group({
+    id: "grp-2",
+    plan_key: "community",
+    has_live_subscription: false,
+    max_orgs: 1,
+    orgs: [org({ id: "loose", name: "Loose Club" })],
+  });
+
+  it("is at cap and reads the courtesy-period sentence, whatever its cap says", () => {
+    // max_orgs null on purpose: the closure must come from the server's flag,
+    // not from the cap arithmetic happening to line up.
+    const v = view([
+      group({ plan_key: "pro", has_live_subscription: false, accepts_orgs: false, max_orgs: null }),
+      elsewhere,
+    ])!;
+    // Premise: there IS a candidate to withhold, so atCap is what stops it.
+    expect(v.candidates.map((o) => o.id)).toEqual(["loose"]);
+    expect(v.atCap).toBe(true);
+    expect(v.atCapKey).toBe("billing.group.closed");
+    // Still rendered: the payer owns an org they cannot move here, and silence
+    // would read as a bug.
+    expect(v.hidden).toBe(false);
+  });
+
+  it("the same bill with the flag open offers the move", () => {
+    const v = view([
+      group({ plan_key: "pro", has_live_subscription: true, accepts_orgs: true, max_orgs: 5 }),
+      elsewhere,
+    ])!;
+    expect(v.atCap).toBe(false);
+    expect(v.atCapKey).not.toBe("billing.group.closed");
+  });
+
+  // A comp over a group that once paid for three seats keeps quantity_paid 3
+  // with one org left. The freed-slot line reads "Moving an organisation into
+  // one costs nothing" — on a closed bill nothing can move in at all, so it
+  // must not be offered. The seat count itself stays (it is a fact).
+  it("a closed bill with seats paid ahead offers no free slot, and still shows its seats", () => {
+    const paidAhead = { plan_key: "pro", has_live_subscription: false, quantity_paid: 3, max_orgs: 1 };
+    const closed = view([group({ ...paidAhead, accepts_orgs: false }), elsewhere])!;
+    expect(closed.seatsPaid).toBe(3);
+    expect(closed.onBill).toBe(1);
+    expect(closed.freeSlots).toBe(0);
+    // Positive pair: the same seats on an OPEN bill are two free slots.
+    const open = view([group({ ...paidAhead, accepts_orgs: true, max_orgs: 5 }), elsewhere])!;
+    expect(open.freeSlots).toBe(2);
+  });
+
+  it("names no count and no remedy it cannot keep, in all four locales", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const text = (DICTS[locale] as Record<string, string>)["billing.group.closed"];
+      expect(text, locale).toBeTypeOf("string");
+      expect(text.length, locale).toBeGreaterThan(0);
+      // No {max}: a closed bill's "cap" is its own count, and quoting it as the
+      // plan's coverage is the falsehood this key replaces.
+      expect(text, locale).not.toMatch(/\{max\}/);
+      // A staff comp can cover several organisations (admin-plan.ts `group_org_count`), so the sentence cannot say the bill is
+      // for one organisation.
+      expect(text, locale).not.toMatch(/one organisation|una organización|une organisation|één organisatie|courtesy|cortesía|courtoisie|coulance/i);
+      checked++;
+    }
+    expect(checked).toBe(4);
+    expect((DICTS.en as Record<string, string>)["billing.group.closed"]).toBe(
+      "This bill has no card subscription, so it can't take another organisation.",
+    );
+  });
+});
+
 // WHICH remedy a full bill is told to take (v17 gap #293). One sentence used to
 // serve every plan — "Upgrade to cover more" — and the extra-organisation rider
 // made it wrong for the plans that sell one: it sends a paying customer to
@@ -228,12 +310,42 @@ describe("the cap copy quotes no price", () => {
           /[$£€]\s?\d|\d+\s?(?:%|USD|EUR|GBP)|half|mitad|moitié|helft/i,
         );
       }
-      // ...and the add-on sentence must actually SAY monthly, which is the one
-      // claim that is true in every (plan × currency) cell.
-      expect(dict["billing.group.atCapAddOn"], locale).toMatch(
-        /monthly|mes\b|mois|mensuel|maandelijks/i,
-      );
     }
+  });
+
+  // The extra place bills on the SAME cycle as the plan —
+  // monthly on a monthly bill, yearly on a yearly one. The copy cannot know
+  // which (the view has no interval), so it must state the rule, and a fixed
+  // cadence is false for one of the two. Checked per cadence: neither copy may
+  // name the OTHER one's period, so the old "billed monthly" reds the yearly
+  // case. The tip on the Add-ons page makes the same claim and is held to it.
+  it("names the plan's own cycle for the extra place, true on a monthly AND a yearly bill", () => {
+    const SAME_CYCLE: Record<string, RegExp> = {
+      en: /same billing cycle as your plan/,
+      es: /mismo ciclo de facturación que tu plan/,
+      fr: /au même rythme que votre (formule|forfait)/,
+      nl: /dezelfde factuurcyclus als je abonnement/,
+    };
+    const NAMES_PERIOD: Record<"month" | "year", RegExp> = {
+      month: /month|\bmes\b|mensual|mois|mensuel|maand/i,
+      year: /year|annual|\baño\b|anual|annuel|jaar/i,
+    };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = DICTS[locale] as Record<string, string>;
+      for (const key of ["billing.group.atCapAddOn", "tips.billing.addons.extra-org.body"]) {
+        const copy = dict[key]!;
+        expect(copy, `${locale}/${key} states the plan's cycle`).toMatch(SAME_CYCLE[locale]!);
+        for (const cadence of ["month", "year"] as const) {
+          const other = cadence === "month" ? "year" : "month";
+          expect(copy, `${locale}/${key} on a ${cadence}ly bill names a ${other}ly charge`).not.toMatch(
+            NAMES_PERIOD[other],
+          );
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(4 * 2 * 2);
   });
 
   // Two e2e specs (billing-groups.spec.ts and billing-groups-journey.spec.ts)
@@ -256,6 +368,33 @@ describe("the cap copy quotes no price", () => {
         `${dict["settings.nav.title"]} \u2192 ${dict["settings.nav.addOns"]}`,
       );
     }
+  });
+
+  // Extra organisation places are staff-only:
+  // the full-bill line and the tip name our team and sell nothing, in every
+  // locale. Checked per locale against that locale's own purchase verb — an
+  // English-only regex would pass a Spanish "compra" untouched.
+  it("sells no extra organisation, in any locale (staff-only)", () => {
+    const BUY: Record<string, RegExp> = {
+      en: /\bbuy\b|\bpurchase/i,
+      es: /\bcompr/i,
+      fr: /\bachet/i,
+      nl: /\bkoop\b|\bkopen\b/i,
+    };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = DICTS[locale] as Record<string, string>;
+      for (const key of [
+        "billing.group.atCapAddOn",
+        "tips.billing.addons.extra-org.title",
+        "tips.billing.addons.extra-org.body",
+      ]) {
+        expect(dict[key], `${locale}/${key}`).toBeTruthy();
+        expect(dict[key], `${locale}/${key} sells a place`).not.toMatch(BUY[locale]!);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4 * 3);
   });
 
   it("keeps the clause the e2e specs match, in BOTH English variants", () => {
@@ -657,5 +796,52 @@ describe("the panel renders the key this module chose", () => {
     // matter what groupView decided. Comments are exempt (the panel explains
     // the split in one), so only a QUOTED occurrence counts.
     expect(src).not.toMatch(/["'`]billing\.group\.atCap/);
+  });
+});
+
+// The attach refusals whose machine code the payer reads in their own language
+// (the dialog and the create-org form both go through attachRefusalKey). The
+// codes are the SERVER's constants, so a renamed code reds here instead of
+// silently falling back to the server's English.
+describe("attachRefusalKey", () => {
+  const rows: [code: string, key: string][] = [
+    [CARD_DECLINED, "billing.cardDeclined"],
+    [AUTHENTICATION_REQUIRED, "billing.authenticationRequired"],
+    [PREVIEW_EXPIRED, "billing.group.attach.previewExpired"],
+    [CHARGED_NOT_ADDED, "billing.group.attach.chargedNotAdded"],
+    [BILLED_NOT_ADDED, "billing.group.attach.billedNotAdded"],
+  ];
+  it("maps every server code to its sentence, in all four locales", () => {
+    let checked = 0;
+    for (const [code, key] of rows) {
+      expect(attachRefusalKey(code), code).toBe(key);
+      for (const [locale, dict] of [["en", uiEn], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const) {
+        const text = (dict as Record<string, string>)[key];
+        expect(text, `${locale} ${key}`).toBeTruthy();
+        if (locale !== "en") expect(text, `${locale} ${key} is translated`).not.toBe((uiEn as Record<string, string>)[key]);
+      }
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(new Set(rows.map((r) => r[0])).size).toBe(rows.length);
+  });
+  it("leaves every other code, and none, to the server's own reason", () => {
+    for (const code of [undefined, "", "toString", "constructor", "something_else", "CARD_DECLINED"])
+      expect(attachRefusalKey(code), String(code)).toBeNull();
+  });
+  it("a bank asking to confirm the payment is not called a declined card (D9-3)", () => {
+    const en = uiEn as Record<string, string>;
+    expect(en["billing.authenticationRequired"]).toBe(
+      "Your bank asked to confirm this payment. Nothing was charged and the organisation was not added. Confirm payments are possible from this device, or use another card, then try again.",
+    );
+    expect(en["billing.authenticationRequired"]).not.toMatch(/declined/i);
+  });
+  it("the charged sentence says the card was charged and a re-add is free; the monthly one names the invoice and not a card", () => {
+    const en = uiEn as Record<string, string>;
+    expect(en["billing.group.attach.chargedNotAdded"]).toBe(
+      "Your card was charged, but the organisation was not added. Add it again: there is no further charge.",
+    );
+    expect(en["billing.group.attach.billedNotAdded"]).toMatch(/next invoice/);
+    expect(en["billing.group.attach.billedNotAdded"]).not.toMatch(/card/i);
   });
 });

@@ -207,6 +207,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // The player payment page's card path: chase mail -> /r/pay/<token> -> hosted Checkout -> "Paid", and a second Pay reusing
   // the same session. Opt-in on the same secrets as registration-connect.spec.ts.
   "registration-pay-page-card.spec.ts",
+  // Staff set an extra organisation place on a real sandbox subscription; Stripe's webhook records it on org_addons; the payer then
+  // attaches the (P+1)th organisation onto the paid place at no charge. Skips without a test-mode key and a synced catalog.
+  "admin-extra-org-places.spec.ts",
 
   // Registration — the entrant-facing journeys.
   "rs007-registration-journey.spec.ts",

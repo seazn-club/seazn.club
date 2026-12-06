@@ -4,8 +4,13 @@
 // these tests drive it against real Postgres and assert on the resolver
 // (getLimit / groupOrgLimit), mirroring extra-seat-addon.test.ts.
 //
-// Task 3 adds the other half: the PURCHASE usecase (setExtraOrgs), which
-// mutates Stripe ONLY, plus the >= 25 total-allowance staff alert.
+// The other half was the PURCHASE usecase (setExtraOrgs), which
+// mutated Stripe ONLY, plus a >= 25 total-allowance staff alert. Extra
+// organisation places are now STAFF-ONLY: the
+// customer's purchase is gone, and every test that drove it now drives the one
+// path left, `staffSetExtraOrgPlaces` (through `setPlaces` below), which runs
+// the same core (`applyExtraOrgPlaces`). The allowance alert went with the
+// purchase (its one producer); its outbox kind leaves the CHECK by migration.
 //
 // Entitlements v18 (V393) deleted the `pro_plus` plan from both `plans` and
 // `plan_entitlements` — `PlanKey` is now community|pro|enterprise, and
@@ -23,7 +28,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
-import type { EmailContent, ExtraOrgAllowanceAlertEmail, ExtraOrgRepriceFailedAlertEmail } from "@/lib/email";
+import type { EmailContent, ExtraOrgRepriceFailedAlertEmail, UnrecordedRaiseAlertEmail } from "@/lib/email";
+import type { ExtraOrgPlacesChangedArgs } from "@/lib/email-templates";
 
 // getLimit reads through resolve()'s entitlement cache; disable it so a
 // just-written add-on row is seen on the very next read (same mock as
@@ -36,21 +42,21 @@ vi.mock("@/lib/cache", () => ({
   incrWindow: async () => ({ count: 1, ttlMs: 60_000 }),
 }));
 
-// Purchase-route tests (Task 3): stub the group-payer gate so a non-payer can
-// be proven refused BEFORE any Stripe call, spy on Stripe to assert exactly
-// which mutation fired, and spy on the staff alerts' builders (call-through:
+// Spy on Stripe to assert exactly which mutation fired, and spy on the staff alerts' builders (call-through:
 // the outbox queues what they render) so what each alert says is observable.
 const {
   retrieveSpy,
+  subUpdateSpy,
   itemCreateSpy,
   itemUpdateSpy,
   itemDelSpy,
   pricesListSpy,
-  requireBillingOwnerMock,
-  allowanceAlertSpy,
   itemRetrieveSpy,
   repriceAlertSpy,
   realBuilders,
+  placesEmailSpy,
+  raiseAlertSpy,
+  invoiceItemsListSpy,
 } = vi.hoisted(() => ({
   retrieveSpy: vi.fn(),
   itemCreateSpy: vi.fn(),
@@ -65,7 +71,6 @@ const {
   repriceAlertSpy: vi.fn<(opts: ExtraOrgRepriceFailedAlertEmail) => EmailContent>(),
   realBuilders: {} as {
     reprice?: (opts: ExtraOrgRepriceFailedAlertEmail) => EmailContent;
-    allowance?: (opts: ExtraOrgAllowanceAlertEmail) => EmailContent;
   },
   // Typed with the resolver's args so a test can answer PER LOOKUP KEY (Task
   // 4b's `describe` block resolves every lookup key to its own live price id,
@@ -73,15 +78,22 @@ const {
   pricesListSpy: vi.fn<
     (args: { lookup_keys: string[]; limit?: number }) => Promise<{ data: { id: string }[] }>
   >(async () => ({ data: [{ id: "price_org_addon" }] })),
-  requireBillingOwnerMock: vi.fn(),
-  // The >= 25 allowance alert's BUILDER, a call-through spy like the re-price
-  // one: the factory below sets it to the real builder, and the purchase-time
-  // describe restores it before every test.
-  allowanceAlertSpy: vi.fn<(opts: ExtraOrgAllowanceAlertEmail) => EmailContent>(),
+  // The plan item's quantity sync (`subscriptions.update`), which a staff change of the places runs when organisations move onto or
+  // off paid places. statefulStripe answers it.
+  subUpdateSpy: vi.fn(),
+  // The payer's notice of a staff change and the staff alert for a raise that did not commit: call-through spies, so a test reads what
+  // each was asked to say (the invoice's total, both items of a combined raise) and what it rendered.
+  placesEmailSpy: vi.fn<(args: Omit<ExtraOrgPlacesChangedArgs, "locale">, locale: string) => Promise<EmailContent>>(),
+  raiseAlertSpy: vi.fn<(opts: UnrecordedRaiseAlertEmail) => EmailContent>(),
+  // The customer's pending invoice items (`invoiceItems.list`), read around a monthly raise over the cap to tell what its one update left
+  // for the next invoice. statefulStripe answers it from the lines it booked; an unanswered one lists nothing.
+  invoiceItemsListSpy: vi.fn<(params: { customer: string; pending?: boolean }) => AsyncIterable<{ id: string; amount: number }>>(
+    () => ({ async *[Symbol.asyncIterator]() {} }),
+  ),
 }));
 vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
-    subscriptions: { retrieve: retrieveSpy },
+    subscriptions: { retrieve: retrieveSpy, update: subUpdateSpy },
     subscriptionItems: {
       create: itemCreateSpy,
       update: itemUpdateSpy,
@@ -89,28 +101,26 @@ vi.mock("@/lib/stripe", () => ({
       retrieve: itemRetrieveSpy,
     },
     prices: { list: pricesListSpy },
+    invoiceItems: { list: invoiceItemsListSpy },
   }),
 }));
-vi.mock("@/server/usecases/billing-manage", () => ({
-  requireBillingOwner: requireBillingOwnerMock,
-}));
 // Partial mock: billing-events/ imports a dozen other builders from this
-// module, so only the ones under test are replaced. The re-price alert and
-// the allowance alert are queued on the email outbox (phase 3 wave 5, kinds
-// `staff_extra_org_reprice_failed`, once per rider per UTC day, and
-// `staff_extra_org_allowance`, once per group and count), so their builders
-// are call-through spies and the tests read their rows; Sentry's issue
+// module, so only the ones under test are replaced. The re-price alert is
+// queued on the email outbox (phase 3 wave 5, kind
+// `staff_extra_org_reprice_failed`, once per rider per UTC day), so its builder
+// is a call-through spy and the tests read its rows; Sentry's issue
 // capture is observed (call-through) so a test can tell a drop apart.
 vi.mock("@/lib/email", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email")>();
   realBuilders.reprice = actual.extraOrgRepriceFailedAlertEmail;
   repriceAlertSpy.mockImplementation(actual.extraOrgRepriceFailedAlertEmail);
-  realBuilders.allowance = actual.extraOrgAllowanceAlertEmail;
-  allowanceAlertSpy.mockImplementation(actual.extraOrgAllowanceAlertEmail);
+  placesEmailSpy.mockImplementation(actual.extraOrgPlacesChangedEmail as never);
+  raiseAlertSpy.mockImplementation(actual.unrecordedRaiseAlertEmail);
   return {
     ...actual,
-    extraOrgAllowanceAlertEmail: allowanceAlertSpy,
     extraOrgRepriceFailedAlertEmail: repriceAlertSpy,
+    extraOrgPlacesChangedEmail: placesEmailSpy,
+    unrecordedRaiseAlertEmail: raiseAlertSpy,
   };
 });
 vi.mock("@/lib/sentry", async (importOriginal) => {
@@ -118,34 +128,33 @@ vi.mock("@/lib/sentry", async (importOriginal) => {
   return { ...actual, captureError: vi.fn(actual.captureError) };
 });
 
-import { sql, statementCount } from "@/lib/db";
+import { sql } from "@/lib/db";
 import { createOrgForUser } from "@/lib/auth";
 import { walletIdFor } from "@/lib/credits";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
-import { groupOrgLimit } from "@/lib/billing-group";
+import { capacityBasis, groupOrgLimit, ridersInUse } from "@/lib/billing-group";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
 import { staffAlertDrops, staffRows } from "./_money-fixtures";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
-import { ORG_ADDONS } from "@/lib/org-addons";
+import { ORG_ADDON_FEATURE_KEY, ORG_ADDONS } from "@/lib/org-addons";
 import {
   convergeOrgAddonPrices,
   maybeAlertOrgRepriceFailed,
   processStripeEvent,
+  runEvent,
   syncOrgAddonsForSubscription,
   syncSeatAddonsForSubscription,
 } from "../billing-events";
-import { detachOrgFromGroup } from "../billing-groups";
-import { POST } from "@/app/api/billing/extra-orgs/route";
+import { detachOrgFromGroup, syncGroupQuantity } from "../billing-groups";
 import {
   MAX_EXTRA_ORGS,
-  ORG_ALLOWANCE_ALERT_THRESHOLD,
-  extraOrgsInUse,
-  maybeAlertOrgAllowance,
-  setExtraOrgs,
-  shouldAlertOnOrgAllowance,
+  placesPaidThisPeriod,
+  staffSetExtraOrgPlaces,
 } from "../extra-orgs";
+import stripePlansSeed from "@/config/stripe-plans.json";
+import { adjustmentsForOrg } from "../admin-adjustments-log";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -176,7 +185,7 @@ async function makeGroupOrg(
 }
 
 /** A group that looks BILLED: a live Stripe subscription id on the group row,
- *  and the payer gate stubbed to hand setExtraOrgs this exact group. */
+ *  and remembered as the group `setPlaces` changes. */
 async function makeBilledGroupOrg(
   planKey: "pro",
 ): Promise<{ orgId: string; walletId: string; stripeSubId: string }> {
@@ -184,8 +193,27 @@ async function makeBilledGroupOrg(
   const stripeSubId = `sub_stripe_${uniq()}`;
   await sql`
     update subscriptions set stripe_subscription_id = ${stripeSubId} where id = ${walletId}`;
-  requireBillingOwnerMock.mockResolvedValue({ orgId, subscriptionId: walletId });
+  billedOrgId = orgId;
   return { orgId, walletId, stripeSubId };
+}
+
+/** The organisation `setPlaces` changes: the group `makeBilledGroupOrg` billed last (what the payer gate's stub used to hand the
+ *  removed self-serve purchase). */
+let billedOrgId: string | undefined;
+let placesStaffId: string | undefined;
+
+/** A staff change of the places on the last billed group: `staffSetExtraOrgPlaces`, the one path that changes them now that
+ *  they are staff-only. Everything the shared core (`applyExtraOrgPlaces`) does — the read, the
+ *  floor, the reconcile, the rider SKU — is driven through it. */
+async function setPlaces(count: number) {
+  if (!billedOrgId) throw new Error("setPlaces needs a billed group first (makeBilledGroupOrg)");
+  placesStaffId ??= await makeUser();
+  return staffSetExtraOrgPlaces({ staffUserId: placesStaffId, orgId: billedOrgId, count, reason: REASON });
+}
+
+/** The usage floor a reduction may not go below, as the staff path computes it (`ridersInUse` on the group's capacity basis). */
+async function inUse(walletId: string, planKey: string, purchased: number): Promise<number> {
+  return ridersInUse(await capacityBasis(walletId, planKey, ORG_ADDON_FEATURE_KEY), purchased);
 }
 
 /** Pad a billing group out to a given size. Bare rows on purpose: the usage
@@ -198,18 +226,6 @@ async function addFillerOrgs(walletId: string, n: number): Promise<void> {
     await sql`
       insert into organizations (name, slug, subscription_id)
       values (${`Filler ${uniq()}`}, ${`filler-${uniq()}-${i}`}, ${walletId})`;
-  }
-}
-
-/** Give the deferred() tail work room to run. Outside a Next request scope
- *  deferred() falls back to inline fire-and-forget, so the alert (an env
- *  check, one query, one send) settles on its own after setExtraOrgs resolves.
- *  Three real DB round trips of slack — the POSITIVE assertions use
- *  vi.waitFor and never depend on this; only the "did NOT alert" ones do. */
-async function flushDeferred(): Promise<void> {
-  for (let i = 0; i < 3; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    await sql`select 1 as ok`;
   }
 }
 
@@ -243,11 +259,55 @@ function subWith(items: Stripe.SubscriptionItem[]): Stripe.Subscription {
   return { id: `sub_${uniq()}`, items: { data: items } } as unknown as Stripe.Subscription;
 }
 
+/** Billing periods, as Stripe stamps them on an item (`current_period_start`, unix seconds) and on an invoice line (`period.start`):
+ *  the one every fixture is in unless a test turns it over, the next one, and one a cadence switch or a new checkout starts. */
+const PERIOD_1 = 1_798_761_600; // 2027-01-01T00:00:00Z
+const PERIOD_2 = 1_801_440_000; // 2027-02-01T00:00:00Z
+const PERIOD_SWITCH = 1_799_971_200; // 2027-01-15T00:00:00Z
+
+/** The PLAN item every live subscription carries, on a cadence. Its
+ *  `price.recurring` is what picks the rider SKU (the
+ *  rider bills on the plan's cycle), and Stripe always sends it. */
+function planItemOn(interval: "month" | "year" = "month", periodStart: number | null = PERIOD_1): Stripe.SubscriptionItem {
+  return {
+    id: "si_plan",
+    quantity: 1,
+    ...(periodStart === null ? {} : { current_period_start: periodStart }),
+    price: {
+      id: `price_plan_${interval}`,
+      lookup_key: interval === "year" ? "seazn_plan_annual" : "seazn_plan_monthly",
+      recurring: { interval, interval_count: 1 },
+    },
+  } as unknown as Stripe.SubscriptionItem;
+}
+
+/** A live subscription as `subscriptions.retrieve` returns it to a change of places:
+ *  the plan item on `interval`, then `items` (riders, seats). */
+function liveSub(id: string, items: unknown[], interval: "month" | "year" = "month") {
+  return { id, items: { data: [planItemOn(interval), ...items] } };
+}
+
+/** Stripe's write endpoints answer as Stripe does — the created item's id, the updated item, a deletion — and every queued one-off
+ *  answer an earlier test left unconsumed is dropped. The payer's purchase read nothing back, so these suites ran on bare `vi.fn()`s;
+ *  the staff path records the item it created, so a bare `undefined` would fail its commit. */
+function answerWrites(): void {
+  for (const spy of [retrieveSpy, subUpdateSpy, itemCreateSpy, itemUpdateSpy, itemDelSpy]) spy.mockReset();
+  itemCreateSpy.mockImplementation(async () => ({ id: `si_created_${uniq()}` }));
+  itemUpdateSpy.mockImplementation(async (id: string, p: Record<string, unknown>) => ({ id, ...p }));
+  itemDelSpy.mockImplementation(async (id: string) => ({ id, deleted: true }));
+}
+
+/** The (item, params) of every call to a Stripe write, without the request options (idempotency key) the staff path adds. */
+const argsOf = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => [c[0], c[1]]);
+
 let proBase: number;
 /** What the resolver DEGRADES to — dunning, an incomplete first payment and a
  *  suspended org all read this plan. The floor must never. */
 let communityBase: number;
-const proEntry = ORG_ADDONS.find((e) => e.planKey === "pro")!;
+/** The MONTHLY Pro rider — the SKU a monthly bill (every fixture below that
+ *  does not name a cadence) is billed on. Picked by its key, not by being
+ *  the first `pro` entry: the catalog holds a yearly one too. */
+const proEntry = ORG_ADDONS.find((e) => e.lookupKey === "seazn_extra_org_pro_monthly")!;
 
 /**
  * A price id that carries a REAL, recognised org-addon `lookup_key`
@@ -270,14 +330,14 @@ const STALE_PRICE_ID = "price_stale_superseded_rate";
  * through its METADATA stamp, not its `lookup_key` — the same shape
  * `transfer_lookup_key` leaves behind (see the "stamps an item that T2 still
  * recognises" test below). Used where the mismatch has to be invisible to a
- * LOOKUP-KEY comparison specifically: `setExtraOrgs`'s `survivor` search
+ * LOOKUP-KEY comparison specifically: the change of places' `survivor` search
  * (`extra-orgs.ts`) matches on `item.price?.lookup_key === addon.lookupKey`,
  * not on price id, so a stale item with a real (matching) lookup_key would
  * be found as the survivor and merely quantity-updated — never replaced.
  * With only one priced tier left there is no second real lookup_key to
  * mismatch against, so a null lookup_key plus the metadata fallback is what
  * stands in for "this item predates the plan's current price" everywhere a
- * test needs `setExtraOrgs` to delete-and-recreate rather than update.
+ * test needs a change of places to delete-and-recreate rather than update.
  */
 function staleOrgAddonItem(
   id: string,
@@ -500,109 +560,74 @@ describe.skipIf(!HAS_DB)("extra-org add-on — never sweeps another add-on famil
 });
 
 // ---------------------------------------------------------------------------
-// Task 3 — the PURCHASE usecase. setExtraOrgs mutates STRIPE ONLY; the webhook
-// above stays the single writer of org_addons.
+// The PURCHASE usecase's core, now driven by the staff path:
+// a change of places mutates STRIPE ONLY; the webhook above stays the single
+// writer of org_addons.
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!HAS_DB)("extra-org purchase — setExtraOrgs mutates Stripe only", () => {
+describe.skipIf(!HAS_DB)("extra-org places — a change of places mutates Stripe only", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    answerWrites();
     vi.unstubAllEnvs();
   });
 
-  // 422, NOT 400. requireBillingOwner raises 400 for "No active organization"
-  // and "No billing account for the selected organization", both reachable
-  // from a stale org cookie — so a shared 400 would tell someone to fix a
-  // number when the real remedy is reselecting an organisation.
-  it("refuses a count outside 0..MAX with 422, before the payer gate or Stripe", async () => {
-    await expect(setExtraOrgs(MAX_EXTRA_ORGS + 1)).rejects.toMatchObject({ status: 422 });
-    await expect(setExtraOrgs(-1)).rejects.toMatchObject({ status: 422 });
-    await expect(setExtraOrgs(1.5)).rejects.toMatchObject({ status: 422 });
-    expect(requireBillingOwnerMock).not.toHaveBeenCalled();
-    expect(retrieveSpy).not.toHaveBeenCalled();
-  });
-
-  it("refuses a community group (no live subscription) with 409, before any Stripe call", async () => {
-    const org = await createOrgForUser(await makeUser(), `Org Addon Community ${uniq()}`);
-    const walletId = await walletIdFor(org.id);
-    requireBillingOwnerMock.mockResolvedValue({ orgId: org.id, subscriptionId: walletId });
-
-    await expect(setExtraOrgs(1)).rejects.toMatchObject({ status: 409 });
-    expect(retrieveSpy).not.toHaveBeenCalled();
-  });
-
-  it("refuses with 409 when the group's plan has no add-on SKU, distinct from a bad count", async () => {
-    // A LIVE Stripe subscription whose plan simply cannot buy extra orgs.
-    const { orgId, walletId } = await makeGroupOrg("pro");
-    await sql`
-      update subscriptions
-         set stripe_subscription_id = ${`sub_stripe_${uniq()}`}, plan_key = 'community'
-       where id = ${walletId}`;
-    requireBillingOwnerMock.mockResolvedValue({ orgId, subscriptionId: walletId });
-
-    await expect(setExtraOrgs(1)).rejects.toMatchObject({ status: 409 });
-    expect(retrieveSpy).not.toHaveBeenCalled();
-  });
-
+  // The refusals before Stripe (422 a count out of range, 404 no such org, 409 a group with no live subscription or no rider) are
+  // the staff path's own and are pinned in its describe below ("refuses before Stripe").
   it("creates a subscription item on the PLAN-SPECIFIC price, group-wide metadata only", async () => {
     const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, []));
 
-    const result = await setExtraOrgs(2);
+    const result = await setPlaces(2);
 
-    expect(result).toEqual({ subscriptionId: walletId, extraOrgs: 2 });
+    expect(result).toMatchObject({ subscriptionId: walletId, extraOrgs: 2 });
     expect(retrieveSpy).toHaveBeenCalledWith(stripeSubId);
     expect(pricesListSpy).toHaveBeenCalledWith(
       expect.objectContaining({ lookup_keys: [proEntry.lookupKey] }),
     );
-    expect(itemCreateSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        subscription: stripeSubId,
-        price: "price_org_addon",
-        quantity: 2,
-        proration_behavior: "create_prorations",
-        // Group-wide: NO target_org_id (unlike a seat item).
-        metadata: { feature_key: "orgs.max_owned" },
-      }),
-    );
+    expect(itemCreateSpy).toHaveBeenCalledTimes(1);
+    expect(itemCreateSpy.mock.calls[0]![0]).toMatchObject({
+      subscription: stripeSubId,
+      price: "price_org_addon",
+      quantity: 2,
+      proration_behavior: "create_prorations",
+      // Group-wide: NO target_org_id (unlike a seat item).
+      metadata: { feature_key: "orgs.max_owned" },
+    });
   });
 
   it("raising an existing item prorates now; lowering waits for renewal", async () => {
     const { stripeSubId } = await makeBilledGroupOrg("pro");
     const existing = { id: "si_existing", quantity: 2, price: { lookup_key: proEntry.lookupKey } };
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [existing] } });
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, [existing]));
 
-    await setExtraOrgs(5);
-    expect(itemUpdateSpy).toHaveBeenCalledWith("si_existing", {
-      quantity: 5,
-      proration_behavior: "create_prorations",
-    });
+    await setPlaces(5);
+    expect(argsOf(itemUpdateSpy)).toEqual([
+      ["si_existing", expect.objectContaining({ quantity: 5, proration_behavior: "create_prorations" })],
+    ]);
 
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [existing] } });
-    await setExtraOrgs(1);
-    expect(itemUpdateSpy).toHaveBeenCalledWith("si_existing", {
-      quantity: 1,
-      proration_behavior: "none",
-    });
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, [existing]));
+    await setPlaces(1);
+    expect(argsOf(itemUpdateSpy).at(-1)).toEqual(["si_existing", { quantity: 1, proration_behavior: "none" }]);
     expect(itemCreateSpy).not.toHaveBeenCalled();
   });
 
   it("removal is a Stripe DELETE, proration_behavior none", async () => {
     const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
     const existing = { id: "si_existing", quantity: 3, price: { lookup_key: proEntry.lookupKey } };
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [existing] } });
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, [existing]));
 
-    const result = await setExtraOrgs(0);
+    const result = await setPlaces(0);
 
-    expect(result).toEqual({ subscriptionId: walletId, extraOrgs: 0 });
+    expect(result).toMatchObject({ subscriptionId: walletId, extraOrgs: 0 });
     expect(itemDelSpy).toHaveBeenCalledWith("si_existing", { proration_behavior: "none" });
   });
 
   it("removing when there is no item is a no-op, not a Stripe DELETE", async () => {
     const { stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, []));
 
-    await expect(setExtraOrgs(0)).resolves.toMatchObject({ extraOrgs: 0 });
+    await expect(setPlaces(0)).resolves.toMatchObject({ extraOrgs: 0 });
     expect(itemDelSpy).not.toHaveBeenCalled();
   });
 
@@ -610,7 +635,7 @@ describe.skipIf(!HAS_DB)("extra-org purchase — setExtraOrgs mutates Stripe onl
   // price.lookup_key — but a drift replacement moves the key with Stripe's
   // `transfer_lookup_key`, so an item ALREADY riding a live subscription
   // starts reporting `price.lookup_key: null` and recognition falls entirely
-  // to the metadata setExtraOrgs stamped at create time. T2's sweep cancels
+  // to the metadata a change of places stamped at create time. The org-addon sweep cancels
   // every org-addon row whose item it no longer sees, so an unstamped item is
   // silently cancelled and a paying customer loses the cap.
   //
@@ -620,8 +645,8 @@ describe.skipIf(!HAS_DB)("extra-org purchase — setExtraOrgs mutates Stripe onl
   // rather than leaving it asserting a copy of itself.
   it("stamps an item that T2 still recognises after transfer_lookup_key nulls its lookup_key", async () => {
     const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
-    await setExtraOrgs(2);
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, []));
+    await setPlaces(2);
 
     const created = itemCreateSpy.mock.calls[0]?.[0] as {
       quantity: number;
@@ -677,11 +702,94 @@ describe.skipIf(!HAS_DB)("extra-org purchase — setExtraOrgs mutates Stripe onl
     expect(row?.status).toBe("canceled");
   });
 
-  it("writes NO org_addons row — the webhook is the single writer", async () => {
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+  // The rider bills on the plan's cycle, so the PLAN
+  // item's cadence picks the SKU. Lookup keys are the spec's.
+  it("on a YEARLY bill the rider is created on the yearly SKU", async () => {
+    const { stripeSubId } = await makeBilledGroupOrg("pro");
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, [], "year"));
+    pricesListSpy.mockImplementationOnce(async (args) => ({
+      data: [{ id: `price_live_${args.lookup_keys[0]}` }],
+    }));
+
+    await setPlaces(1);
+
+    expect(pricesListSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lookup_keys: ["seazn_extra_org_pro_annual"] }),
+    );
+    expect(itemCreateSpy.mock.calls[0]![0]).toMatchObject({
+      subscription: stripeSubId,
+      price: "price_live_seazn_extra_org_pro_annual",
+      quantity: 1,
+    });
+  });
+
+  it("a yearly bill still holding the MONTHLY rider has it replaced by the yearly one, not resized", async () => {
+    // The monthly item is NOT this bill's survivor: resizing it would keep a
+    // monthly charge on a yearly bill.
+    const { stripeSubId } = await makeBilledGroupOrg("pro");
+    const monthly = {
+      id: "si_monthly_rider",
+      quantity: 1,
+      price: { id: "price_live_seazn_extra_org_pro_monthly", lookup_key: "seazn_extra_org_pro_monthly" },
+      metadata: { feature_key: "orgs.max_owned" },
+    };
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, [monthly], "year"));
+    pricesListSpy.mockImplementationOnce(async (args) => ({
+      data: [{ id: `price_live_${args.lookup_keys[0]}` }],
+    }));
+
+    await setPlaces(2);
+
+    // Never resized: the monthly item is deleted, and nothing writes to it again.
+    expect(argsOf(itemUpdateSpy).filter(([id]) => id === "si_monthly_rider")).toEqual([]);
+    expect(itemDelSpy).toHaveBeenCalledWith("si_monthly_rider", expect.anything());
+    // Its replacement is the YEARLY rider. The staff path restates the place it credited (1) on it first, so the swap's credit is
+    // never turned into a free place, then raises it to the count asked for.
+    expect(itemCreateSpy).toHaveBeenCalledTimes(1);
+    expect(itemCreateSpy.mock.calls[0]![0]).toMatchObject({ price: "price_live_seazn_extra_org_pro_annual", quantity: 1 });
+    const created = ((await itemCreateSpy.mock.results[0]!.value) as { id: string }).id;
+    expect(argsOf(itemUpdateSpy)).toEqual([[created, expect.objectContaining({ quantity: 2 })]]);
+  });
+
+  it("a subscription with no plan item is refused before ANY Stripe write — its cadence is never guessed", async () => {
+    const { stripeSubId } = await makeBilledGroupOrg("pro");
     retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
 
-    await setExtraOrgs(3);
+    await expect(setPlaces(1)).rejects.toMatchObject({ status: 500 });
+    expect(pricesListSpy).not.toHaveBeenCalled();
+    expect(itemCreateSpy).not.toHaveBeenCalled();
+    expect(itemUpdateSpy).not.toHaveBeenCalled();
+    expect(itemDelSpy).not.toHaveBeenCalled();
+  });
+
+  it("a plan that sells the rider on one cycle only refuses a bill on the OTHER cycle (409), with nothing written", async () => {
+    // Unreachable with today's seed (Pro sells both), so the catalog's yearly
+    // entry is taken out for this test: a plan that HAS a rider, on a bill whose
+    // cycle has none, must be refused by name — never fall through to a
+    // TypeError, never priced on the other cycle's SKU.
+    const yearly = ORG_ADDONS.findIndex((e) => e.planKey === "pro" && e.interval === "year");
+    expect(yearly, "premise: the seed sells a yearly Pro rider").toBeGreaterThanOrEqual(0);
+    const [removed] = ORG_ADDONS.splice(yearly, 1);
+    try {
+      const { stripeSubId } = await makeBilledGroupOrg("pro");
+      retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, [], "year"));
+
+      await expect(setPlaces(1)).rejects.toMatchObject({ status: 409 });
+      expect(pricesListSpy).not.toHaveBeenCalled();
+      expect(itemCreateSpy).not.toHaveBeenCalled();
+      expect(itemUpdateSpy).not.toHaveBeenCalled();
+      expect(itemDelSpy).not.toHaveBeenCalled();
+    } finally {
+      ORG_ADDONS.splice(yearly, 0, removed!);
+    }
+    expect(ORG_ADDONS.some((e) => e.planKey === "pro" && e.interval === "year")).toBe(true);
+  });
+
+  it("writes NO org_addons row — the webhook is the single writer", async () => {
+    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    retrieveSpy.mockResolvedValueOnce(liveSub(stripeSubId, []));
+
+    await setPlaces(3);
 
     const [row] = await sql<{ n: number }[]>`
       select count(*)::int as n from org_addons where wallet_id = ${walletId}`;
@@ -689,296 +797,8 @@ describe.skipIf(!HAS_DB)("extra-org purchase — setExtraOrgs mutates Stripe onl
   });
 });
 
-// ---------------------------------------------------------------------------
-// Task 3 (owner-approved addition) — the >= 25 total-allowance staff alert.
-// MAX_EXTRA_ORGS stays the self-serve cap: a purchase below it is NEVER
-// blocked. Crossing 25 total organisations starts a SALES conversation while
-// the customer is actively expanding, honouring V314:244-245's recorded intent
-// ("an eleventh org becomes an enterprise conversation rather than a silent
-// reseller") by ALERTING rather than BLOCKING.
-// ---------------------------------------------------------------------------
-
-describe("extra-org allowance alert — the pure trigger", () => {
-  it("fires only when a PURCHASE lands the total allowance at or above the threshold", () => {
-    const t = ORG_ALLOWANCE_ALERT_THRESHOLD;
-    expect(t).toBe(25);
-    // pro base 5 + 20 extras = 25.
-    expect(shouldAlertOnOrgAllowance({ baseCap: 5, extraOrgs: 20, previousExtraOrgs: 19 })).toBe(true);
-    expect(shouldAlertOnOrgAllowance({ baseCap: 5, extraOrgs: 19, previousExtraOrgs: 18 })).toBe(false);
-    // pro_plus base 10 + 15 = 25: the threshold is on the TOTAL, so a bigger
-    // base trips it with FEWER extras. A rule written against `extraOrgs`
-    // alone would answer the same for both and is what this pins against.
-    expect(shouldAlertOnOrgAllowance({ baseCap: 10, extraOrgs: 15, previousExtraOrgs: 0 })).toBe(true);
-    expect(shouldAlertOnOrgAllowance({ baseCap: 10, extraOrgs: 14, previousExtraOrgs: 0 })).toBe(false);
-  });
-
-  it("never fires on a reduction or a no-op, even far above the threshold", () => {
-    expect(shouldAlertOnOrgAllowance({ baseCap: 5, extraOrgs: 40, previousExtraOrgs: 45 })).toBe(false);
-    expect(shouldAlertOnOrgAllowance({ baseCap: 5, extraOrgs: 40, previousExtraOrgs: 40 })).toBe(false);
-    expect(shouldAlertOnOrgAllowance({ baseCap: 5, extraOrgs: 0, previousExtraOrgs: 40 })).toBe(false);
-  });
-
-  it("stays silent on an unlimited plan — there is no total to reach", () => {
-    expect(shouldAlertOnOrgAllowance({ baseCap: null, extraOrgs: 50, previousExtraOrgs: 0 })).toBe(false);
-  });
-});
-
-describe.skipIf(!HAS_DB)("extra-org allowance alert — at purchase time", () => {
-  // Queued on the email outbox (kind `staff_extra_org_allowance`, P-W5-16),
-  // once per billing group and count: `<group>:<extraOrgs>`. A later purchase
-  // is a new count, so a new key.
-  const RUN = `eoa-al-${uniq()}`;
-  const KIND = "staff_extra_org_allowance";
-  let staff = "";
-  let errors: ReturnType<typeof vi.spyOn>;
-  /** What the writer's never-throws catch left (I2): an alert that was queued or deduplicated left nothing. */
-  const drops = () => staffAlertDrops(errors, vi.mocked(captureError));
-  /** One queued allowance alert to this test's address. The subject is the builder's inline English, typed from its source. */
-  const allowanceRow = (groupId: string, extraOrgs: number, total: number) => ({
-    ref_id: `${groupId}:${extraOrgs}`,
-    dedupe_key: `${groupId}:${extraOrgs}`,
-    status: "queued",
-    recipient: staff,
-    subject: `Large billing group: ${total} organisations (group ${groupId})`,
-  });
-  /** The deferred alert's rows for a group, once it has queued `n` of them (the purchase does not wait for it). */
-  const rowsOnceQueued = async (groupId: string, n: number) => {
-    await vi.waitFor(async () => expect(await staffRows(KIND, "subscription", groupId)).toHaveLength(n));
-    return staffRows(KIND, "subscription", groupId);
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.unstubAllEnvs();
-    // `clearAllMocks` keeps an implementation a test replaced (a throwing
-    // render), so the real builder is put back before every test.
-    allowanceAlertSpy.mockImplementation(realBuilders.allowance!);
-    errors = vi.spyOn(log, "error");
-    // This test's own staff address: CI sets none, and the database is shared.
-    staff = `staff-${RUN}-${uniq()}@x.test`;
-    vi.stubEnv("STAFF_ALERT_EMAIL", staff);
-  });
-
-  afterEach(() => {
-    errors.mockRestore();
-    vi.unstubAllEnvs();
-  });
-
-  afterAll(async () => {
-    await sql`delete from email_outbox where kind = ${KIND} and lower(recipient) like ${`staff-${RUN}-%`}`;
-  });
-
-  it("a purchase that crosses the threshold pages once", async () => {
-    // The base is READ from plan_entitlements (beforeAll), never assumed; the
-    // threshold is the rule's 25.
-    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
-    const extras = 25 - proBase;
-
-    await setExtraOrgs(extras);
-
-    expect(await rowsOnceQueued(walletId, 1)).toEqual([allowanceRow(walletId, extras, 25)]);
-    expect(allowanceAlertSpy, "what the alert says").toHaveBeenCalledTimes(1);
-    expect(allowanceAlertSpy).toHaveBeenCalledWith({
-      subscriptionId: walletId,
-      orgId,
-      planKey: "pro",
-      baseCap: proBase,
-      extraOrgs: extras,
-      previousExtraOrgs: 0,
-      totalAllowance: 25,
-      threshold: 25,
-    });
-    expect(drops(), "the alert was queued, not dropped").toEqual({ logged: 0, issues: 0 });
-  });
-
-  it("the same count again pages nothing more", async () => {
-    // A double-submitted purchase: both requests read Stripe before either
-    // wrote, so both take the group from 0 to the same count and both reach
-    // the alert. The group and the count are the key, so staff hear once.
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy
-      .mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } })
-      .mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
-    const extras = 25 - proBase;
-
-    await setExtraOrgs(extras);
-    await setExtraOrgs(extras);
-
-    await vi.waitFor(() => expect(allowanceAlertSpy, "premise: both purchases reached the alert").toHaveBeenCalledTimes(2));
-    // The alert having been CALLED twice does not mean its row has landed:
-    // the insert runs deferred after the call. Wait for the first row (the
-    // positive), THEN let the second get its chance to duplicate it.
-    expect(await rowsOnceQueued(walletId, 1)).toEqual([allowanceRow(walletId, extras, 25)]);
-    await flushDeferred();
-    expect(await staffRows(KIND, "subscription", walletId)).toEqual([allowanceRow(walletId, extras, 25)]);
-    expect(drops(), "deduplicated, not dropped").toEqual({ logged: 0, issues: 0 });
-  });
-
-  it("a later purchase to a higher count pages again", async () => {
-    // The positive pair of "the same count again": a group that keeps adding
-    // organisations is exactly the one to keep hearing about.
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    const extras = 25 - proBase;
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
-
-    await setExtraOrgs(extras);
-    await rowsOnceQueued(walletId, 1);
-    retrieveSpy.mockResolvedValueOnce({
-      id: stripeSubId,
-      items: { data: [{ id: "si_more", quantity: extras, price: { lookup_key: proEntry.lookupKey } }] },
-    });
-    await setExtraOrgs(extras + 1);
-
-    expect(await rowsOnceQueued(walletId, 2)).toEqual([
-      allowanceRow(walletId, extras, 25),
-      allowanceRow(walletId, extras + 1, 26),
-    ]);
-    expect(drops(), "both queued, nothing dropped").toEqual({ logged: 0, issues: 0 });
-  });
-
-  // "alerts a pro_plus group at FEWER extras" (a second, higher-base tier
-  // reaching the threshold with fewer purchased riders) is DELETED, not
-  // repointed: entitlements v18 left `pro` as the only priced org-addon tier
-  // (`enterprise` has no self-serve price and `shouldAlertOnOrgAllowance`
-  // stays silent on its unlimited NULL cap — see "stays silent on an
-  // unlimited plan" above), so there is no second FINITE base left to
-  // discriminate against. The property itself — "the threshold is on the
-  // TOTAL, not the extras count" — is still fully pinned as a pure-function
-  // case above ("fires only when a PURCHASE lands the total allowance...",
-  // baseCap 5 vs 10), and the sibling integration test right above this one
-  // already proves setExtraOrgs' alert reads a REAL baseCap from
-  // plan_entitlements; a second integration case with no second real base
-  // would only repeat that with the same number.
-
-  it("a purchase below the threshold pages nothing", async () => {
-    // One organisation short, and the purchase is never blocked either. The
-    // positive pair is "a purchase that crosses the threshold pages once".
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
-
-    const result = await setExtraOrgs(25 - proBase - 1);
-
-    expect(result.extraOrgs).toBe(25 - proBase - 1);
-    await flushDeferred();
-    expect(allowanceAlertSpy).not.toHaveBeenCalled();
-    expect(await staffRows(KIND, "subscription", walletId)).toEqual([]);
-  });
-
-  it("stays silent when STAFF_ALERT_EMAIL is unset, however large the purchase", async () => {
-    vi.stubEnv("STAFF_ALERT_EMAIL", "");
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
-
-    await setExtraOrgs(MAX_EXTRA_ORGS);
-
-    await flushDeferred();
-    expect(allowanceAlertSpy).not.toHaveBeenCalled();
-    expect(await staffRows(KIND, "subscription", walletId)).toEqual([]);
-  });
-
-  it("unset: the plan's cap is never read", async () => {
-    // Cheap guards FIRST: with no address (the normal case) the purchase's
-    // tail work pays for no query. Called directly so the count is the
-    // alert's own, not the purchase's.
-    vi.stubEnv("STAFF_ALERT_EMAIL", "");
-    const { orgId, walletId } = await makeGroupOrg("pro");
-    const args = { subscriptionId: walletId, orgId, planKey: "pro", extraOrgs: MAX_EXTRA_ORGS, previousExtraOrgs: 0 };
-
-    const before = statementCount();
-    expect(await maybeAlertOrgAllowance(args)).toBeNull();
-    expect(statementCount() - before, "no statement at all: neither the plan read nor an insert").toBe(0);
-
-    // The positive pair: the same call with the address set reads the cap and queues the alert.
-    vi.stubEnv("STAFF_ALERT_EMAIL", staff);
-    const set = statementCount();
-    expect(await maybeAlertOrgAllowance(args)).toEqual(expect.any(String));
-    expect(statementCount() - set, "the plan read and the insert").toBeGreaterThanOrEqual(2);
-  });
-
-  it("stays silent when the change LOWERS the count, even above the threshold", async () => {
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({
-      id: stripeSubId,
-      items: { data: [{ id: "si_big", quantity: 40, price: { lookup_key: proEntry.lookupKey } }] },
-    });
-
-    await setExtraOrgs(30); // total 35, still far above 25 — but a REDUCTION.
-
-    await flushDeferred();
-    expect(allowanceAlertSpy).not.toHaveBeenCalled();
-    expect(await staffRows(KIND, "subscription", walletId)).toEqual([]);
-  });
-
-  it("still buys the organisations when the alert cannot be queued — MAX_EXTRA_ORGS is the only bound", async () => {
-    allowanceAlertSpy.mockImplementation(() => {
-      throw new Error("render failed");
-    });
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValueOnce({ id: stripeSubId, items: { data: [] } });
-
-    const result = await setExtraOrgs(MAX_EXTRA_ORGS);
-
-    expect(result.extraOrgs).toBe(MAX_EXTRA_ORGS);
-    expect(itemCreateSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ quantity: MAX_EXTRA_ORGS }),
-    );
-    await vi.waitFor(() => expect(drops(), "the drop is logged once and raised to Sentry once").toEqual({ logged: 1, issues: 1 }));
-    expect(await staffRows(KIND, "subscription", walletId)).toEqual([]);
-  });
-
-  it("maybeAlertOrgAllowance resolves rather than throwing when the alert cannot be queued", async () => {
-    allowanceAlertSpy.mockImplementation(() => {
-      throw new Error("render failed");
-    });
-    const { orgId, walletId } = await makeGroupOrg("pro");
-
-    // Called directly, NOT through deferred()'s swallow: this is what proves
-    // the alert itself is wrapped, rather than only its caller.
-    await expect(
-      maybeAlertOrgAllowance({
-        subscriptionId: walletId,
-        orgId,
-        planKey: "pro",
-        extraOrgs: MAX_EXTRA_ORGS,
-        previousExtraOrgs: 0,
-      }),
-    ).resolves.toBeNull();
-    expect(allowanceAlertSpy).toHaveBeenCalled();
-    expect(drops()).toEqual({ logged: 1, issues: 1 });
-    expect(await staffRows(KIND, "subscription", walletId)).toEqual([]);
-  });
-
-  it("maybeAlertOrgAllowance resolves when the base-cap lookup finds no plan row", async () => {
-    const { orgId, walletId } = await makeGroupOrg("pro");
-
-    await expect(
-      maybeAlertOrgAllowance({
-        subscriptionId: walletId,
-        orgId,
-        planKey: `no_such_plan_${uniq()}`,
-        extraOrgs: MAX_EXTRA_ORGS,
-        previousExtraOrgs: 0,
-      }),
-    ).resolves.toBeNull();
-    await flushDeferred();
-    expect(allowanceAlertSpy).not.toHaveBeenCalled();
-    expect(await staffRows(KIND, "subscription", walletId)).toEqual([]);
-  });
-});
-
-describe("extra-org route auth (IDOR)", () => {
-  it("a non-payer is refused 403 before any Stripe call", async () => {
-    vi.clearAllMocks();
-    requireBillingOwnerMock.mockRejectedValueOnce(
-      new HttpError(403, "Only the person who pays for this billing group can manage its subscription."),
-    );
-
-    await expect(setExtraOrgs(1)).rejects.toMatchObject({ status: 403 });
-    expect(retrieveSpy).not.toHaveBeenCalled();
-    expect(itemCreateSpy).not.toHaveBeenCalled();
-  });
-});
+// The route's auth (a payer, support staff or nobody signed in is refused 401 before any Stripe call) is pinned against the real
+// route in app/api/billing/extra-orgs/__tests__/group-scope.test.ts.
 
 // ---------------------------------------------------------------------------
 // Task 3 (owner-approved addition) — the usage floor.
@@ -1003,6 +823,7 @@ describe("extra-org route auth (IDOR)", () => {
 describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you are using", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    answerWrites();
     vi.unstubAllEnvs();
   });
 
@@ -1045,7 +866,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
       price: { id: "price_addon", lookup_key: proEntry.lookupKey },
     };
     // items.data[0] is the PLAN item, as it is in production — syncGroupQuantity
-    // reads that one, setExtraOrgs finds the add-on by lookup_key.
+    // reads that one, a change of places finds the add-on by lookup_key.
     retrieveSpy.mockResolvedValue({
       id: stripeSubId,
       items: {
@@ -1053,7 +874,14 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
           {
             id: "si_plan",
             quantity: total,
-            price: { id: "price_plan", billing_scheme: "tiered", lookup_key: "seazn_pro_monthly" },
+            current_period_start: PERIOD_1,
+            price: {
+              id: "price_plan",
+              billing_scheme: "tiered",
+              recurring: { interval: "month",
+              interval_count: 1 },
+              lookup_key: "seazn_pro_monthly",
+            },
           },
           ...(extras > 0 ? [addonItem] : []),
         ],
@@ -1066,9 +894,9 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
     // proBase + 1 live orgs: exactly one org is standing on the rider, and
     // that rider is an ACTIVE org_addons row, as it is in production.
     const { walletId } = await groupInUse(proBase + 1, 1);
-    expect(await extraOrgsInUse(walletId, "pro", 1)).toBe(1);
+    expect(await inUse(walletId, "pro", 1)).toBe(1);
 
-    await expect(setExtraOrgs(0)).rejects.toMatchObject({ status: 423 });
+    await expect(setPlaces(0)).rejects.toMatchObject({ status: 423 });
 
     // The add-on is untouched — the leak is that this DELETE used to go through.
     expect(itemDelSpy).not.toHaveBeenCalled();
@@ -1087,30 +915,27 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
       select qty, status from org_addons
        where wallet_id = ${walletId} and feature_key = 'orgs.max_owned'`;
     expect(row).toMatchObject({ qty: 1, status: "active" });
-    expect(await extraOrgsInUse(walletId, "pro", 1)).toBe(1);
+    expect(await inUse(walletId, "pro", 1)).toBe(1);
   });
 
   it("allows a reduction to exactly what is in use (the boundary, not one past it)", async () => {
     const { walletId, addonItemId } = await groupInUse(proBase + 1, 2);
-    expect(await extraOrgsInUse(walletId, "pro", 2)).toBe(1);
+    expect(await inUse(walletId, "pro", 2)).toBe(1);
 
-    const result = await setExtraOrgs(1);
+    const result = await setPlaces(1);
 
     expect(result.extraOrgs).toBe(1);
-    expect(itemUpdateSpy).toHaveBeenCalledWith(addonItemId, {
-      quantity: 1,
-      proration_behavior: "none",
-    });
+    expect(argsOf(itemUpdateSpy)).toEqual([[addonItemId, { quantity: 1, proration_behavior: "none" }]]);
   });
 
   it("increases are never refused, however many organisations the group holds", async () => {
     const { addonItemId } = await groupInUse(proBase + 1, 1);
 
-    await expect(setExtraOrgs(5)).resolves.toMatchObject({ extraOrgs: 5 });
-    expect(itemUpdateSpy).toHaveBeenCalledWith(addonItemId, {
-      quantity: 5,
-      proration_behavior: "create_prorations",
-    });
+    await expect(setPlaces(5)).resolves.toMatchObject({ extraOrgs: 5 });
+    expect(argsOf(itemUpdateSpy)).toContainEqual([
+      addonItemId,
+      expect.objectContaining({ quantity: 5, proration_behavior: "create_prorations" }),
+    ]);
   });
 
   it("DETACH THEN REDUCE: the real exit works, so nobody is trapped paying for ever", async () => {
@@ -1120,15 +945,15 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
     const leaverOwner = await makeUser();
     const leaver = await createOrgForUser(leaverOwner, `Org Addon Leaver ${uniq()}`);
     await sql`update organizations set subscription_id = ${walletId} where id = ${leaver.id}`;
-    expect(await extraOrgsInUse(walletId, "pro", 1)).toBe(1);
-    await expect(setExtraOrgs(0)).rejects.toMatchObject({ status: 423 });
+    expect(await inUse(walletId, "pro", 1)).toBe(1);
+    await expect(setPlaces(0)).rejects.toMatchObject({ status: 423 });
 
     // The documented way out — the real usecase, not a hand-written UPDATE.
     await detachOrgFromGroup({ actorUserId: leaverOwner, orgId: leaver.id, mode: "release" });
 
     // The group is back inside its plan's own cap, so the rider is now
     // genuinely optional and cancelling it is allowed.
-    expect(await extraOrgsInUse(walletId, "pro", 1)).toBe(0);
+    expect(await inUse(walletId, "pro", 1)).toBe(0);
     retrieveSpy.mockResolvedValue({
       id: stripeSubId,
       items: {
@@ -1136,14 +961,20 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
           {
             id: "si_plan",
             quantity: proBase,
-            price: { id: "price_plan", billing_scheme: "tiered", lookup_key: "seazn_pro_monthly" },
+            price: {
+              id: "price_plan",
+              billing_scheme: "tiered",
+              recurring: { interval: "month",
+              interval_count: 1 },
+              lookup_key: "seazn_pro_monthly",
+            },
           },
           { id: addonItemId, quantity: 1, price: { id: "price_addon", lookup_key: proEntry.lookupKey } },
         ],
       },
     });
 
-    await expect(setExtraOrgs(0)).resolves.toMatchObject({ extraOrgs: 0 });
+    await expect(setPlaces(0)).resolves.toMatchObject({ extraOrgs: 0 });
     expect(itemDelSpy).toHaveBeenCalledWith(addonItemId, { proration_behavior: "none" });
   });
 
@@ -1160,8 +991,8 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
       values (${walletId}, null, 'orgs.max_owned', 1, 1, 'granted')`;
 
     // Without the comp this is 1; the comp is the only reason it is 0.
-    expect(await extraOrgsInUse(walletId, "pro", 1)).toBe(0);
-    await expect(setExtraOrgs(0)).resolves.toMatchObject({ extraOrgs: 0 });
+    expect(await inUse(walletId, "pro", 1)).toBe(0);
+    await expect(setPlaces(0)).resolves.toMatchObject({ extraOrgs: 0 });
     expect(itemDelSpy).toHaveBeenCalledWith(addonItemId, { proration_behavior: "none" });
   });
 
@@ -1169,7 +1000,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
     // Unknown base => no floor. Refusing on the basis of a cap we cannot read
     // would be the one unrecoverable outcome, so this fails OPEN.
     const { walletId } = await groupInUse(proBase + 1, 1);
-    expect(await extraOrgsInUse(walletId, `no_such_plan_${uniq()}`, 1)).toBe(0);
+    expect(await inUse(walletId, `no_such_plan_${uniq()}`, 1)).toBe(0);
   });
 });
 
@@ -1181,13 +1012,21 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
 describe.skipIf(!HAS_DB)("extra-org item reconciliation — tier changes and duplicates", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    answerWrites();
     vi.unstubAllEnvs();
   });
 
   const planItem = {
     id: "si_plan",
     quantity: 1,
-    price: { id: "price_plan", billing_scheme: "tiered", lookup_key: "seazn_plan_monthly" },
+    current_period_start: PERIOD_1,
+    price: {
+      id: "price_plan",
+      billing_scheme: "tiered",
+      recurring: { interval: "month",
+      interval_count: 1 },
+      lookup_key: "seazn_plan_monthly",
+    },
   };
   const addonItem = (id: string, lookupKey: string, quantity: number) => ({
     id,
@@ -1203,7 +1042,7 @@ describe.skipIf(!HAS_DB)("extra-org item reconciliation — tier changes and dup
   //
   // Entitlements v18 deleted `pro_plus`, so there is no second real tier left
   // to drive a genuine cross-tier mismatch with (see STALE_PRICE_ID's doc
-  // comment). `setExtraOrgs`'s `survivor` search matches on
+  // comment). the change of places' `survivor` search matches on
   // `item.price?.lookup_key === addon.lookupKey` (extra-orgs.ts), not on
   // price id, so the stand-in has to be `staleOrgAddonItem` — a real
   // recognised org-addon (via its metadata stamp) whose `lookup_key` is null,
@@ -1219,7 +1058,7 @@ describe.skipIf(!HAS_DB)("extra-org item reconciliation — tier changes and dup
       items: { data: [planItem, staleOrgAddonItem("si_old_rate", 2)] },
     });
 
-    await setExtraOrgs(3);
+    await setPlaces(3);
 
     expect(itemDelSpy).toHaveBeenCalledWith("si_old_rate", {
       proration_behavior: "create_prorations",
@@ -1227,9 +1066,14 @@ describe.skipIf(!HAS_DB)("extra-org item reconciliation — tier changes and dup
     expect(pricesListSpy).toHaveBeenCalledWith(
       expect.objectContaining({ lookup_keys: [proEntry.lookupKey] }),
     );
-    expect(itemCreateSpy).toHaveBeenCalledWith(expect.objectContaining({ quantity: 3 }));
-    // The bug was that this branch ran instead, keeping the old rate for ever.
-    expect(itemUpdateSpy).not.toHaveBeenCalled();
+    // Replaced: the 2 places the swap credited are restated on a NEW item at the current price (never turned into free places),
+    // which is then raised to 3.
+    expect(itemCreateSpy).toHaveBeenCalledTimes(1);
+    expect(itemCreateSpy.mock.calls[0]![0]).toMatchObject({ price: "price_org_addon", quantity: 2 });
+    const created = ((await itemCreateSpy.mock.results[0]!.value) as { id: string }).id;
+    expect(argsOf(itemUpdateSpy)).toEqual([[created, expect.objectContaining({ quantity: 3 })]]);
+    // The bug was that the stale item was resized instead, keeping the old rate for ever.
+    expect(argsOf(itemUpdateSpy).filter(([id]) => id === "si_old_rate")).toEqual([]);
   });
 
   it("leaves a correctly-priced item alone — re-pricing must not churn the normal case", async () => {
@@ -1239,12 +1083,11 @@ describe.skipIf(!HAS_DB)("extra-org item reconciliation — tier changes and dup
       items: { data: [planItem, addonItem("si_ok", proEntry.lookupKey, 1)] },
     });
 
-    await setExtraOrgs(2);
+    await setPlaces(2);
 
-    expect(itemUpdateSpy).toHaveBeenCalledWith("si_ok", {
-      quantity: 2,
-      proration_behavior: "create_prorations",
-    });
+    expect(argsOf(itemUpdateSpy)).toEqual([
+      ["si_ok", expect.objectContaining({ quantity: 2, proration_behavior: "create_prorations" })],
+    ]);
     expect(itemDelSpy).not.toHaveBeenCalled();
     expect(itemCreateSpy).not.toHaveBeenCalled();
   });
@@ -1264,7 +1107,7 @@ describe.skipIf(!HAS_DB)("extra-org item reconciliation — tier changes and dup
       },
     });
 
-    await expect(setExtraOrgs(0)).resolves.toMatchObject({ extraOrgs: 0 });
+    await expect(setPlaces(0)).resolves.toMatchObject({ extraOrgs: 0 });
 
     expect(itemDelSpy).toHaveBeenCalledWith("si_dup_a", { proration_behavior: "none" });
     expect(itemDelSpy).toHaveBeenCalledWith("si_dup_b", { proration_behavior: "none" });
@@ -1284,88 +1127,24 @@ describe.skipIf(!HAS_DB)("extra-org item reconciliation — tier changes and dup
       },
     });
 
-    await setExtraOrgs(4);
+    await setPlaces(4);
 
     expect(itemDelSpy).toHaveBeenCalledWith("si_dup_b", {
       proration_behavior: "create_prorations",
     });
-    // 5 were billed, 4 are wanted: a reduction from the customer's side, so no
-    // mid-cycle charge on the survivor.
-    expect(itemUpdateSpy).toHaveBeenCalledWith("si_dup_a", {
-      quantity: 4,
-      proration_behavior: "none",
-    });
+    // 5 were billed, 4 are wanted. The swap credited the deleted duplicate's 3, so the staff path first restates the 5 billed on
+    // the survivor (prorated, so the credit is never turned into free places), then lowers it to 4 with no mid-cycle charge.
+    expect(argsOf(itemUpdateSpy)).toEqual([
+      ["si_dup_a", expect.objectContaining({ quantity: 5, proration_behavior: "create_prorations" })],
+      ["si_dup_a", { quantity: 4, proration_behavior: "none" }],
+    ]);
     expect(itemCreateSpy).not.toHaveBeenCalled();
   });
 
-  it("counts duplicates TOGETHER, so the >= 25 alert cannot be dodged by a stranded item", async () => {
-    // This test's own staff address (the alert is queued on the shared outbox), cleared below.
-    const staff = `staff-eoa-dup-${uniq()}@x.test`;
-    vi.stubEnv("STAFF_ALERT_EMAIL", staff);
-    allowanceAlertSpy.mockImplementation(realBuilders.allowance!);
-    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
-    retrieveSpy.mockResolvedValue({
-      id: stripeSubId,
-      items: {
-        data: [
-          planItem,
-          addonItem("si_dup_a", proEntry.lookupKey, 10),
-          addonItem("si_dup_b", proEntry.lookupKey, 9),
-        ],
-      },
-    });
-
-    await setExtraOrgs(20);
-
-    await vi.waitFor(() => expect(allowanceAlertSpy).toHaveBeenCalledTimes(1));
-    expect(allowanceAlertSpy).toHaveBeenCalledWith(
-      // 19 previously billed across two items, not the 10 a `find` would see.
-      expect.objectContaining({ previousExtraOrgs: 19, extraOrgs: 20, totalAllowance: proBase + 20 }),
-    );
-    await vi.waitFor(async () =>
-      expect((await staffRows("staff_extra_org_allowance", "subscription", walletId)).map((r) => r.ref_id)).toEqual([`${walletId}:20`]),
-    );
-    await sql`delete from email_outbox where kind = 'staff_extra_org_allowance' and lower(recipient) = ${staff}`;
-  });
 });
 
-// ---------------------------------------------------------------------------
-// Review finding C — 400 is reserved for org/session state, so the route must
-// never emit one for a malformed body.
-// ---------------------------------------------------------------------------
-
-describe("extra-org route — a 400 from this endpoint always means org state", () => {
-  const post = (body: unknown) =>
-    POST(
-      new Request("http://localhost/api/billing/extra-orgs", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    );
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("answers 422, not 400, when count is the wrong type", async () => {
-    expect((await post({ count: "three" })).status).toBe(422);
-  });
-
-  it("answers 422, not 400, for an unknown field (strict schema)", async () => {
-    expect((await post({ count: 1, orgId: "sneaky" })).status).toBe(422);
-  });
-
-  it("answers 422 for a count past MAX_EXTRA_ORGS, with the bound owned by the usecase", async () => {
-    expect((await post({ count: MAX_EXTRA_ORGS + 1 })).status).toBe(422);
-    expect(requireBillingOwnerMock).not.toHaveBeenCalled();
-  });
-
-  it("still surfaces the payer gate's own 403", async () => {
-    requireBillingOwnerMock.mockRejectedValueOnce(new HttpError(403, "nope"));
-    expect((await post({ count: 1 })).status).toBe(403);
-  });
-});
+// Review finding C (400 means org state, never a malformed body) and re-review RF3 (junk input answers 422, never 500) are pinned
+// against the real, staff-only route in app/api/billing/extra-orgs/__tests__/group-scope.test.ts.
 
 // ---------------------------------------------------------------------------
 // Re-review RF1 — a staff override REPLACES the plan base (resolve() returns
@@ -1380,6 +1159,7 @@ describe("extra-org route — a 400 from this endpoint always means org state", 
 describe.skipIf(!HAS_DB)("extra-org usage floor — a staff override is the base", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    answerWrites();
     vi.unstubAllEnvs();
   });
 
@@ -1394,19 +1174,19 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — a staff override is the base
 
     // 50 covers all 20 organisations, so NOTHING is standing on a rider.
     // Against plan_entitlements this read 20 - 5 = 15 and refused.
-    expect(await extraOrgsInUse(walletId, "pro", 3)).toBe(0);
+    expect(await inUse(walletId, "pro", 3)).toBe(0);
 
     retrieveSpy.mockResolvedValue({
       id: stripeSubId,
       items: {
         data: [
-          { id: "si_plan", quantity: 20, price: { id: "price_plan", billing_scheme: "tiered" } },
+          { id: "si_plan", quantity: 20, price: { id: "price_plan", billing_scheme: "tiered", recurring: { interval: "month", interval_count: 1 } } },
           { id: "si_addon", quantity: 3, price: { id: "price_addon", lookup_key: proEntry.lookupKey } },
         ],
       },
     });
 
-    await expect(setExtraOrgs(0)).resolves.toMatchObject({ extraOrgs: 0 });
+    await expect(setPlaces(0)).resolves.toMatchObject({ extraOrgs: 0 });
     expect(itemDelSpy).toHaveBeenCalledWith("si_addon", { proration_behavior: "none" });
   });
 
@@ -1425,19 +1205,19 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — a staff override is the base
       insert into org_entitlement_overrides (org_id, feature_key, int_value)
       values (${orgId}, 'orgs.max_owned', 6)`;
 
-    expect(await extraOrgsInUse(walletId, "pro", 4)).toBe(2);
+    expect(await inUse(walletId, "pro", 4)).toBe(2);
 
     retrieveSpy.mockResolvedValue({
       id: stripeSubId,
       items: {
         data: [
-          { id: "si_plan", quantity: 8, price: { id: "price_plan", billing_scheme: "tiered" } },
+          { id: "si_plan", quantity: 8, price: { id: "price_plan", billing_scheme: "tiered", recurring: { interval: "month", interval_count: 1 } } },
           { id: "si_addon", quantity: 4, price: { id: "price_addon", lookup_key: proEntry.lookupKey } },
         ],
       },
     });
 
-    await expect(setExtraOrgs(1)).rejects.toMatchObject({ status: 423 });
+    await expect(setPlaces(1)).rejects.toMatchObject({ status: 423 });
     expect(itemUpdateSpy).not.toHaveBeenCalled();
   });
 
@@ -1456,7 +1236,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — a staff override is the base
 
     // Expired => dead, exactly as resolve() treats it. Back to the plan base of
     // 5: 8 orgs - 5 = 3 riders genuinely in use.
-    expect(await extraOrgsInUse(walletId, "pro", 5)).toBe(3);
+    expect(await inUse(walletId, "pro", 5)).toBe(3);
 
     // The one and only change: push the SAME row's expiry into the future.
     await sql`
@@ -1464,7 +1244,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — a staff override is the base
        where org_id = ${orgId} and feature_key = 'orgs.max_owned'`;
 
     // 50 now covers all 8, so nothing stands on a rider.
-    expect(await extraOrgsInUse(walletId, "pro", 5)).toBe(0);
+    expect(await inUse(walletId, "pro", 5)).toBe(0);
   });
 });
 
@@ -1483,6 +1263,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — a staff override is the base
 describe.skipIf(!HAS_DB)("extra-org usage floor — dunning must not invent riders", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    answerWrites();
     vi.unstubAllEnvs();
   });
 
@@ -1501,7 +1282,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — dunning must not invent ride
       id: stripeSubId,
       items: {
         data: [
-          { id: "si_plan", quantity: liveOrgs, price: { id: "price_plan", billing_scheme: "tiered" } },
+          { id: "si_plan", quantity: liveOrgs, price: { id: "price_plan", billing_scheme: "tiered", recurring: { interval: "month", interval_count: 1 } } },
           ...(riders > 0
             ? [
                 {
@@ -1534,7 +1315,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — dunning must not invent ride
 
     // Nothing stands on a rider: 5 organisations, a base of 5. Round 4 read the
     // degraded cap and answered 4 — four riders that were never purchased.
-    expect(await extraOrgsInUse(walletId, "pro", 2)).toBe(0);
+    expect(await inUse(walletId, "pro", 2)).toBe(0);
   });
 
   it("an INCOMPLETE subscription — a first payment that never landed — does not raise it either", async () => {
@@ -1544,7 +1325,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — dunning must not invent ride
     await invalidateOrgEntitlements(orgId);
 
     expect(await groupOrgLimit(walletId)).toBe(communityBase + 2);
-    expect(await extraOrgsInUse(walletId, "pro", 2)).toBe(0);
+    expect(await inUse(walletId, "pro", 2)).toBe(0);
   });
 
   it("a group in dunning can still CANCEL the rider it can no longer afford", async () => {
@@ -1557,7 +1338,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — dunning must not invent ride
        where id = ${walletId}`;
     await invalidateOrgEntitlements(orgId);
 
-    await expect(setExtraOrgs(0)).resolves.toMatchObject({ extraOrgs: 0 });
+    await expect(setPlaces(0)).resolves.toMatchObject({ extraOrgs: 0 });
     expect(itemDelSpy).toHaveBeenCalledWith("si_addon", { proration_behavior: "none" });
   });
 
@@ -1592,7 +1373,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — it can never quote unpurchas
       id: stripeSubId,
       items: {
         data: [
-          { id: "si_plan", quantity: liveOrgs, price: { id: "price_plan", billing_scheme: "tiered" } },
+          { id: "si_plan", quantity: liveOrgs, price: { id: "price_plan", billing_scheme: "tiered", recurring: { interval: "month", interval_count: 1 } } },
           ...(riders > 0
             ? [
                 {
@@ -1612,12 +1393,12 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — it can never quote unpurchas
     // 9 organisations on a Pro base of 5 with a single rider — total capacity
     // 6, so three organisations are over-cap. The raw arithmetic says 4.
     const { walletId } = await overCapProGroup(proBase + 4, 1);
-    expect(await extraOrgsInUse(walletId, "pro", 1)).toBe(1);
+    expect(await inUse(walletId, "pro", 1)).toBe(1);
   });
 
   it("a group that purchased NOTHING has no floor, whatever its overhang", async () => {
     const { walletId } = await overCapProGroup(proBase + 4, 0);
-    expect(await extraOrgsInUse(walletId, "pro", 0)).toBe(0);
+    expect(await inUse(walletId, "pro", 0)).toBe(0);
   });
 });
 
@@ -1649,19 +1430,19 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — comps count only where they 
 
   it("baseline: no comp, so the plan base alone sets the floor", async () => {
     const { walletId } = await group8();
-    expect(await extraOrgsInUse(walletId, "pro", 5)).toBe(3);
+    expect(await inUse(walletId, "pro", 5)).toBe(3);
   });
 
   it("a GROUP-WIDE comp lowers the floor", async () => {
     const { walletId } = await group8();
     await grant(walletId, null, null, 2);
-    expect(await extraOrgsInUse(walletId, "pro", 5)).toBe(1);
+    expect(await inUse(walletId, "pro", 5)).toBe(1);
   });
 
   it("a comp targeted AT the representative org lowers it too (the `or =` half)", async () => {
     const { orgId, walletId } = await group8();
     await grant(walletId, orgId, null, 2);
-    expect(await extraOrgsInUse(walletId, "pro", 5)).toBe(1);
+    expect(await inUse(walletId, "pro", 5)).toBe(1);
   });
 
   it("a comp granted to ANOTHER organisation does not lower this group's floor", async () => {
@@ -1669,13 +1450,13 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — comps count only where they 
     const { orgId: strangerId } = await makeGroupOrg("pro");
     await grant(walletId, strangerId, null, 2);
     // Still 3. Without the target_org_id predicate this read 1.
-    expect(await extraOrgsInUse(walletId, "pro", 5)).toBe(3);
+    expect(await inUse(walletId, "pro", 5)).toBe(3);
   });
 
   it("a COMPETITION-scoped comp does not lower an org-level cap", async () => {
     const { walletId } = await group8();
     await grant(walletId, null, randomUUID(), 2);
-    expect(await extraOrgsInUse(walletId, "pro", 5)).toBe(3);
+    expect(await inUse(walletId, "pro", 5)).toBe(3);
   });
 });
 
@@ -1689,16 +1470,22 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — comps count only where they 
 // green. This is that red: when the items[] rewrite lands,
 // `subscriptionItems.del` stops being called and this test fails, which is
 // exactly the signal the follow-up needs.
+//
+// The one path left is the staff one, whose
+// failure handling (`staffPlacesFailure`) puts the places back after any Stripe
+// write it could not finish: the window still opens (delete, then a create that
+// fails), but the group no longer leaves it without its rider.
 // ---------------------------------------------------------------------------
 
 describe.skipIf(!HAS_DB)("extra-org tier swap — today's non-atomic window", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    answerWrites();
     vi.unstubAllEnvs();
     pricesListSpy.mockResolvedValue({ data: [{ id: "price_org_addon" }] });
   });
 
-  it("a create that fails AFTER the delete leaves the group with no rider (follow-up: items[])", async () => {
+  it("a create that fails AFTER the delete is answered 502, never left as a 500 (follow-up: items[])", async () => {
     const { stripeSubId } = await makeBilledGroupOrg("pro");
     // Group still carrying a rider stranded on a superseded rate: a swap, not
     // an update. See STALE_PRICE_ID's doc comment — entitlements v18 left no
@@ -1707,18 +1494,21 @@ describe.skipIf(!HAS_DB)("extra-org tier swap — today's non-atomic window", ()
       id: stripeSubId,
       items: {
         data: [
-          { id: "si_plan", quantity: 1, price: { id: "price_plan", billing_scheme: "tiered" } },
+          { id: "si_plan", quantity: 1, current_period_start: PERIOD_1, price: { id: "price_plan", billing_scheme: "tiered", recurring: { interval: "month", interval_count: 1 } } },
           staleOrgAddonItem("si_old_pro", 2, "price_old"),
         ],
       },
     });
     itemCreateSpy.mockRejectedValueOnce(new Error("stripe_down"));
 
-    await expect(setExtraOrgs(2)).rejects.toThrow(/stripe_down/);
+    // A CHANGE (2 -> 3): a staff re-save of the count Stripe already holds writes nothing at all, so it never reaches the swap.
+    await expect(setPlaces(3)).rejects.toMatchObject({ status: 502, message: expect.stringMatching(/put back/) });
 
-    // TODAY'S BEHAVIOUR, not the desired one: the working rider is already
-    // gone, its replacement never landed, and the error reaches the caller as a
-    // 500. The customer has lost capacity they were paying for until they retry.
+    // TODAY'S BEHAVIOUR: the working rider is deleted first and its replacement
+    // fails — the window. What the put-back then writes is not visible here
+    // (this fixture's `retrieve` still answers the pre-delete items, so the
+    // restore reads nothing missing); the put-back after a failed write is
+    // pinned against a Stripe that remembers in the staff describe below.
     expect(itemDelSpy).toHaveBeenCalledWith("si_old_pro", {
       proration_behavior: "create_prorations",
     });
@@ -1735,6 +1525,7 @@ describe.skipIf(!HAS_DB)("extra-org tier swap — today's non-atomic window", ()
 describe.skipIf(!HAS_DB)("extra-org tier change — an unsynced catalog must not destroy the rider", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    answerWrites();
     vi.unstubAllEnvs();
     pricesListSpy.mockResolvedValue({ data: [{ id: "price_org_addon" }] });
   });
@@ -1748,14 +1539,15 @@ describe.skipIf(!HAS_DB)("extra-org tier change — an unsynced catalog must not
       id: stripeSubId,
       items: {
         data: [
-          { id: "si_plan", quantity: 1, price: { id: "price_plan", billing_scheme: "tiered" } },
+          { id: "si_plan", quantity: 1, current_period_start: PERIOD_1, price: { id: "price_plan", billing_scheme: "tiered", recurring: { interval: "month", interval_count: 1 } } },
           staleOrgAddonItem("si_old_pro", 2, "price_old"),
         ],
       },
     });
     pricesListSpy.mockResolvedValue({ data: [] });
 
-    await expect(setExtraOrgs(2)).rejects.toMatchObject({ status: 503 });
+    // A CHANGE (2 -> 3): a staff re-save of the count Stripe already holds writes nothing at all, so it never reaches the swap.
+    await expect(setPlaces(3)).rejects.toMatchObject({ status: 503 });
 
     // The whole point: the customer still has the rider that worked.
     expect(itemDelSpy).not.toHaveBeenCalled();
@@ -1768,13 +1560,13 @@ describe.skipIf(!HAS_DB)("extra-org tier change — an unsynced catalog must not
       id: stripeSubId,
       items: {
         data: [
-          { id: "si_plan", quantity: 1, price: { id: "price_plan", billing_scheme: "tiered" } },
+          { id: "si_plan", quantity: 1, current_period_start: PERIOD_1, price: { id: "price_plan", billing_scheme: "tiered", recurring: { interval: "month", interval_count: 1 } } },
           staleOrgAddonItem("si_old_pro", 2, "price_old"),
         ],
       },
     });
 
-    await setExtraOrgs(2);
+    await setPlaces(3);
 
     expect(pricesListSpy.mock.invocationCallOrder[0]).toBeLessThan(
       itemDelSpy.mock.invocationCallOrder[0]!,
@@ -1786,43 +1578,9 @@ describe.skipIf(!HAS_DB)("extra-org tier change — an unsynced catalog must not
 });
 
 // ---------------------------------------------------------------------------
-// Re-review RF3 — `await req.json()` throws SyntaxError on a truncated body,
-// which failed the `instanceof ZodError` test and reached handler's unknown
-// branch: a 500 plus a Sentry capture, i.e. junk input could page someone.
-// ---------------------------------------------------------------------------
-
-describe("extra-org route — junk input must never page anyone", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  const rawPost = (body: string) =>
-    POST(
-      new Request("http://localhost/api/billing/extra-orgs", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body,
-      }),
-    );
-
-  it("answers 422, not 500, for a truncated JSON body", async () => {
-    const res = await rawPost('{"count": 1');
-    expect(res.status).toBe(422);
-  });
-
-  it("answers 422, not 500, for a body that is not JSON at all", async () => {
-    expect((await rawPost("not json")).status).toBe(422);
-  });
-
-  it("answers 422, not 500, for an empty body", async () => {
-    expect((await rawPost("")).status).toBe(422);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Task 4b — the PASSIVE half of re-pricing. Task 3 made a PURCHASE re-price;
 // a plan change is not a purchase. A group that upgrades pro -> pro_plus never
-// calls setExtraOrgs, and syncOrgAddonsForSubscription reconciles ROWS only —
+// calls a change of places, and syncOrgAddonsForSubscription reconciles ROWS only —
 // it never looks at an item's price. So the rider stayed on the old rate for
 // ever: an upgraded Pro Plus group kept paying $9/rider (the arbitrage the two
 // rates exist to close) and a downgraded Pro group kept paying $19.
@@ -1875,6 +1633,13 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
     // LIVE Stripe by default agrees with whatever the payload said — tests that
     // care about staleness override this per test.
     itemRetrieveSpy.mockImplementation(async (id: string) => liveItems[id] ?? null);
+    // The subscription as Stripe holds it NOW, item for item the same as `subscriptionItems.retrieve` answers: the webhook reads it
+    // again before it re-syncs the plan item, so a stale payload is never what the places are written from.
+    retrieveSpy.mockImplementation(async (id: string) => ({
+      id,
+      currency: "usd",
+      items: { data: [planItemOn("month"), ...Object.values(liveItems)] },
+    }));
     liveItems = {};
     // `clearAllMocks` keeps an implementation a test replaced (a throwing
     // render), so the real builder is put back before every test.
@@ -1943,11 +1708,7 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
     return item as unknown as Stripe.SubscriptionItem;
   };
 
-  const planItem = {
-    id: "si_plan",
-    quantity: 1,
-    price: { id: "price_plan", lookup_key: "seazn_plan_monthly" },
-  } as unknown as Stripe.SubscriptionItem;
+  const planItem = planItemOn("month");
 
   const subFor = (stripeSubId: string, items: Stripe.SubscriptionItem[]) =>
     ({ id: stripeSubId, items: { data: items } }) as unknown as Stripe.Subscription;
@@ -1956,14 +1717,16 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
    *  converge vs row-sync is exercised through the real handler rather than
    *  asserted on a function called in isolation. No `org_id`: that would drag
    *  the pass-credit usecase in, which this behaviour has nothing to do with.
-   *  The plan item deliberately carries NO price, so syncSubscriptionForGroup
+   *  The plan item deliberately carries NO price ID, so syncSubscriptionForGroup
    *  keeps the plan already on the row (its documented unknown-price rule) —
    *  which is exactly the post-plan-change state: row on the new tier, rider
-   *  item still on the old tier's price. */
+   *  item still on the old tier's price. It does carry the price's cadence,
+   *  as every real payload does, because that is what picks the rider SKU. */
   const updatedEvent = (
     stripeSubId: string,
     walletId: string,
     items: Stripe.SubscriptionItem[],
+    planInterval: "month" | "year" = "month",
   ): Stripe.Event =>
     ({
       id: `evt_${uniq()}`,
@@ -1976,10 +1739,118 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
           trial_end: null,
           cancel_at_period_end: false,
           metadata: { subscription_id: walletId },
-          items: { data: [{ id: "si_plan", quantity: 1 }, ...items] },
+          items: {
+            data: [
+              {
+                id: "si_plan",
+                quantity: 1,
+                price: { recurring: { interval: planInterval, interval_count: 1 } },
+              },
+              ...items,
+            ],
+          },
         },
       },
     }) as unknown as Stripe.Event;
+
+  // A rider bills on its plan's cycle, so a plan that
+  // moves monthly ↔ yearly (in-app, Dashboard or Portal alike) moves the rider
+  // onto the other cadence's SKU. Lookup keys are the spec's.
+  const MONTHLY_RIDER_KEY = "seazn_extra_org_pro_monthly";
+  const YEARLY_RIDER_KEY = "seazn_extra_org_pro_annual";
+
+  it("a yearly plan item with a monthly rider is moved onto the annual rider price, quantity restated", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    // Converged on the MONTHLY rider: the plan has just gone yearly under it.
+    const rider = riderItem(riderId, MONTHLY_RIDER_KEY, 3);
+    await processStripeEvent(updatedEvent(stripeSubId, walletId, [rider], "year"));
+
+    expect(pricesListSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lookup_keys: [YEARLY_RIDER_KEY] }),
+    );
+    expect(itemUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(itemUpdateSpy).toHaveBeenCalledWith(riderId, {
+      price: livePriceFor(YEARLY_RIDER_KEY),
+      // Restated: a price change resets quantity to 1 unless it is sent.
+      quantity: 3,
+      // A yearly bill's raise is charged now, and a payment Stripe cannot
+      // collect rejects the update (raiseParams) — not deferred to a
+      // renewal up to a year away.
+      proration_behavior: "always_invoice",
+      payment_behavior: "error_if_incomplete",
+    });
+    // A cadence change is a RATE change, never a capacity change.
+    expect(await getLimit(orgId, "orgs.max_owned")).toBe(proBase + 3);
+  });
+
+  it("a converged yearly rider makes no write", async () => {
+    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const logged = vi.spyOn(log, "error").mockImplementation(() => {});
+    await convergeOrgAddonPrices(
+      subFor(stripeSubId, [planItemOn("year"), riderItem(riderId, YEARLY_RIDER_KEY, 2)]),
+      walletId,
+    );
+    expect(itemUpdateSpy).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it("yearly → monthly moves it back: the monthly plan item takes the rider off the annual price", async () => {
+    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    // Month → year first, as the in-app switch would…
+    await convergeOrgAddonPrices(
+      subFor(stripeSubId, [planItemOn("year"), riderItem(riderId, MONTHLY_RIDER_KEY, 2)]),
+      walletId,
+    );
+    expect(itemUpdateSpy).toHaveBeenCalledWith(riderId, {
+      price: livePriceFor(YEARLY_RIDER_KEY),
+      quantity: 2,
+      proration_behavior: "always_invoice",
+      payment_behavior: "error_if_incomplete",
+    });
+    itemUpdateSpy.mockClear();
+
+    // …then back. Stripe now holds the rider on the annual price.
+    await convergeOrgAddonPrices(
+      subFor(stripeSubId, [planItemOn("month"), riderItem(riderId, YEARLY_RIDER_KEY, 2)]),
+      walletId,
+    );
+    expect(itemUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(itemUpdateSpy).toHaveBeenCalledWith(riderId, {
+      price: livePriceFor(MONTHLY_RIDER_KEY),
+      quantity: 2,
+      // The positive pair: a monthly bill's re-price is booked onto the next
+      // invoice, and no payment_behavior is sent.
+      proration_behavior: "create_prorations",
+    });
+  });
+
+  it("a plan item whose cadence it cannot read is ALERTED, never priced by a guess", async () => {
+    // Every three months is "month" by name and is not a monthly bill. The
+    // webhook never throws, so the refusal is a log + a staff alert, and no
+    // rider price is resolved or written.
+    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const day = pinnedDay();
+    const quarterly = {
+      id: "si_plan",
+      quantity: 1,
+      price: { id: "price_plan_q", recurring: { interval: "month", interval_count: 3 } },
+    } as unknown as Stripe.SubscriptionItem;
+    const logged = vi.spyOn(log, "error").mockImplementation(() => {});
+
+    await convergeOrgAddonPrices(
+      subFor(stripeSubId, [quarterly, riderItem(riderId, MONTHLY_RIDER_KEY, 1)]),
+      walletId,
+    );
+
+    expect(itemUpdateSpy).not.toHaveBeenCalled();
+    expect(pricesListSpy).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+    expect(await staffRows(REPRICE_KIND, "subscription", walletId)).toEqual([
+      repriceRow(walletId, "plan", day),
+    ]);
+  });
 
   // Originally two tests (Pro -> Pro Plus and the mirror Pro Plus -> Pro,
   // each asserting the OTHER tier's real price as the target). Entitlements
@@ -2180,7 +2051,7 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
     expect(itemUpdateSpy.mock.calls[0]![0]).toBe(riderId);
   });
 
-  it("claims the target price once: a duplicate rider is left for setExtraOrgs to consolidate", async () => {
+  it("claims the target price once: a duplicate rider is left for the next change of places to consolidate", async () => {
     // Duplicates are reachable (two concurrent creates), and Stripe will not
     // hold two items on one subscription at the same price — so re-pricing BOTH
     // would fail the second call for nothing. Tidying the shape is the purchase
@@ -2317,7 +2188,7 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
   it("STALE EVENT: a rider already converged by a newer delivery is left alone — AND the row follows Stripe", async () => {
     // Driven through processStripeEvent, not convergeOrgAddonPrices directly:
     // calling converge alone never runs the row sync, and the row is exactly
-    // where this branch used to go wrong. `setExtraOrgs` sells AND re-prices in
+    // where this branch used to go wrong. a change of places sells AND re-prices in
     // one go (Task 3), so "someone got there first" means Stripe holds a NEW
     // quantity as well as the new price — and the event still says the old one.
     const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
@@ -2751,5 +2622,1893 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
     expect(repriceAlertSpy).not.toHaveBeenCalled();
     expect(logged).not.toHaveBeenCalled();
     logged.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Staff-set extra-organisation places
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The Pro rider on a cadence, as the SEED declares it (config/stripe-plans.json), never as the code under test reads it: its lookup
+ *  key is what a created item carries, and its unit amount is the price the audit row and the email must state. */
+function seedRider(interval: "month" | "year") {
+  const e = stripePlansSeed.org_addons.find((r) => r.plan_key === "pro" && r.price.interval === interval);
+  if (!e) throw new Error(`the seed has no ${interval} Pro rider`);
+  return e;
+}
+
+/** How the next keyed rider write goes wrong on the wire (`statefulStripe(...).fail`):
+ *  - `drop`: Stripe runs it and keeps its answer under the key, and the connection drops before the answer arrives ("apply, then drop
+ *    the answer");
+ *  - `late`: the first send is still running at Stripe when the SDK's re-send is answered 409; it lands when the test calls `land()`;
+ *  - `lost`: it never reached Stripe — nothing ran, nothing is kept under the key. */
+type WireFault = "drop" | "late" | "lost";
+
+const connectionDropped = () => Object.assign(new Error("socket hang up"), { type: "StripeConnectionError" });
+const resendInProgress = () =>
+  Object.assign(new Error("A request with this key is in progress."), { type: "StripeIdempotencyError", statusCode: 409 });
+
+/** A stand-in for the group's Stripe subscription that REMEMBERS: `retrieve` answers what the writes before it left, so a sequence of
+ *  staff changes reads each one's result, as Stripe would. Riders are recognised by the cadence's seed lookup key.
+ *
+ *  Keyed writes behave as Stripe's idempotency does: a key seen before is answered from the store with nothing run again (a different
+ *  body under it is refused 400), and a key whose first send is still running is answered 409. `charges()` lists every raise that RAN
+ *  and billed (a proration other than `none`, upwards) — what the payer was charged, however many sends carried it. */
+function statefulStripe(
+  stripeSubId: string,
+  interval: "month" | "year",
+  riders: { id: string; quantity: number }[] = [],
+  periodStart: number | null = PERIOD_1,
+  /** How many organisations the PLAN item bills. */
+  planQuantity = 1,
+  /** The plan price's scheme: tiered, as every group's is, or a legacy per-unit one that cannot bill more than one organisation. */
+  planScheme: "tiered" | "per_unit" = "tiered",
+) {
+  let planQty = planQuantity;
+  const planNow = () => {
+    const base = planItemOn(interval, periodStart) as unknown as { price: Record<string, unknown> };
+    return { ...base, quantity: planQty, price: { ...base.price, billing_scheme: planScheme } } as unknown as Stripe.SubscriptionItem;
+  };
+  const items = new Map<string, Stripe.SubscriptionItem>();
+  const key = seedRider(interval).price.lookup_key;
+  for (const r of riders) items.set(r.id, orgAddonItem(r.id, key, r.quantity, { feature_key: "orgs.max_owned" }));
+  let n = 0;
+  const held = () => [...items.values()].reduce((s, it) => s + (it.quantity ?? 0), 0);
+  const charges: { from: number; to: number; proration: unknown; key: string | undefined }[] = [];
+  // What Stripe bills, line by line (`invoices()`, `pending()`): an `always_invoice` write is invoiced at once together with every
+  // pending line; `create_prorations` leaves its lines pending for the next invoice; `none` bills nothing. A line is an item and how
+  // far it moved — a negative one on the plan item is the credit for the seats it gave up.
+  type Line = { item: "plan" | "rider"; delta: number };
+  // What one organisation costs on each item over the rest of the period, in minor units: the same by default (a place is priced as
+  // the marginal plan seat), so a combined raise's invoice nets to nothing. A test sets its own (`priceUnits`).
+  let units = { plan: 1000, rider: 1000 };
+  const totalOf = (lines: Line[]) => lines.reduce((n, l) => n + l.delta * units[l.item], 0);
+  const invoices: Line[][] = [];
+  let pending: Line[] = [];
+  // The same pending lines as the customer's invoice items, each with an id and the amount it will bill (`invoiceItems.list`).
+  let pendingItems: { id: string; amount: number }[] = [];
+  let itemSeq = 0;
+  const bill = (proration: unknown, lines: Line[]) => {
+    const moved = lines.filter((l) => l.delta !== 0);
+    if (moved.length === 0 || proration === undefined || proration === "none") return;
+    if (proration === "always_invoice") {
+      invoices.push([...pending, ...moved]);
+      pending = [];
+      pendingItems = [];
+    } else {
+      pending.push(...moved);
+      for (const l of moved) pendingItems.push({ id: `ii_${++itemSeq}`, amount: l.delta * units[l.item] });
+    }
+  };
+  const kept = new Map<string, { body: string; answer: unknown }>();
+  let running: { key: string; land: () => void } | null = null;
+  const faults: WireFault[] = [];
+  /** Runs one rider write as Stripe would, with its key and any fault queued for it. */
+  const wire = (
+    body: Record<string, unknown>,
+    opts: { idempotencyKey?: string } | undefined,
+    run: () => unknown,
+  ): unknown => {
+    const k = opts?.idempotencyKey;
+    const text = JSON.stringify(body);
+    if (k && running?.key === k) throw resendInProgress();
+    if (k && kept.has(k)) {
+      const prior = kept.get(k)!;
+      if (prior.body !== text) {
+        throw Object.assign(new Error("Keys for idempotent requests can only be used with the same parameters."), {
+          type: "StripeIdempotencyError",
+          statusCode: 400,
+        });
+      }
+      return prior.answer;
+    }
+    const billed = () => {
+      const before = held();
+      const answer = run();
+      const p = body.proration_behavior;
+      if (p !== undefined && p !== "none" && held() > before) charges.push({ from: before, to: held(), proration: p, key: k });
+      if (k) kept.set(k, { body: text, answer });
+      return answer;
+    };
+    const fault = k ? faults.shift() : undefined;
+    if (fault === "lost") throw connectionDropped();
+    if (fault === "late") {
+      running = {
+        key: k!,
+        land: () => {
+          running = null;
+          billed();
+        },
+      };
+      throw resendInProgress();
+    }
+    const answer = billed();
+    if (fault === "drop") throw connectionDropped();
+    return answer;
+  };
+  retrieveSpy.mockImplementation(async () => ({
+    id: stripeSubId,
+    currency: "usd",
+    customer: "cus_stateful",
+    items: { data: [planNow(), ...items.values()] },
+  }));
+  invoiceItemsListSpy.mockImplementation(() => ({
+    async *[Symbol.asyncIterator]() {
+      for (const ii of pendingItems) yield { ...ii };
+    },
+  }));
+  // One update of the subscription carries any of its items, all billed together under one proration (the combined raise): the plan item by id, a rider by id, or a NEW rider by price.
+  subUpdateSpy.mockImplementation(
+    async (
+      _id: string,
+      p: {
+        items?: { id?: string; quantity: number; price?: string; metadata?: Record<string, string> }[];
+        proration_behavior?: string;
+        expand?: string[];
+      },
+      opts?: { idempotencyKey?: string },
+    ) =>
+      wire({ op: "subscription", ...p }, opts, () => {
+        const lines: Line[] = [];
+        for (const it of p.items ?? []) {
+          if (it.id === "si_plan") {
+            lines.push({ item: "plan", delta: it.quantity - planQty });
+            planQty = it.quantity;
+          } else if (it.id) {
+            const cur = items.get(it.id);
+            if (!cur) throw new Error(`no item ${it.id}`);
+            lines.push({ item: "rider", delta: it.quantity - (cur.quantity ?? 0) });
+            (cur as { quantity: number }).quantity = it.quantity;
+          } else {
+            const id = `si_rider_${++n}_${uniq()}`;
+            items.set(id, orgAddonItem(id, key, it.quantity, it.metadata ?? {}));
+            lines.push({ item: "rider", delta: it.quantity });
+          }
+        }
+        bill(p.proration_behavior, lines);
+        // `latest_invoice`, expanded when asked: the subscription's newest invoice — the one this write cut, when it cut one; otherwise
+        // the one that opened the period, which billed the plan item in full.
+        const last = invoices.at(-1);
+        const latest = last
+          ? { id: `in_${invoices.length}`, total: totalOf(last) }
+          : { id: "in_period_open", total: planQuantity * units.plan };
+        return {
+          id: stripeSubId,
+          items: { data: [planNow(), ...items.values()] },
+          ...(p.expand?.includes("latest_invoice") ? { latest_invoice: latest } : {}),
+        };
+      }),
+  );
+  itemCreateSpy.mockImplementation(
+    async (p: { quantity: number; metadata?: Record<string, string> }, opts?: { idempotencyKey?: string }) =>
+      wire({ op: "create", ...p }, opts, () => {
+        const id = `si_rider_${++n}_${uniq()}`;
+        items.set(id, orgAddonItem(id, key, p.quantity, p.metadata ?? {}));
+        bill((p as { proration_behavior?: string }).proration_behavior, [{ item: "rider", delta: p.quantity }]);
+        return { id };
+      }),
+  );
+  itemUpdateSpy.mockImplementation(async (id: string, p: { quantity: number }, opts?: { idempotencyKey?: string }) =>
+    wire({ op: "update", id, ...p }, opts, () => {
+      const it = items.get(id);
+      if (!it) throw new Error(`no item ${id}`);
+      bill((p as { proration_behavior?: string }).proration_behavior, [{ item: "rider", delta: p.quantity - (it.quantity ?? 0) }]);
+      (it as { quantity: number }).quantity = p.quantity;
+      return it;
+    }),
+  );
+  itemDelSpy.mockImplementation(async (id: string, p?: { proration_behavior?: string }) => {
+    bill(p?.proration_behavior, [{ item: "rider", delta: -(items.get(id)?.quantity ?? 0) }]);
+    items.delete(id);
+    return { id, deleted: true };
+  });
+  return {
+    held,
+    count: () => items.size,
+    planQuantity: () => planQty,
+    charges: () => [...charges],
+    /** Every invoice Stripe cut at a write, with its lines; and the lines left pending for the next invoice. */
+    invoices: () => invoices.map((lines) => [...lines]),
+    pending: () => [...pending],
+    /** Price one organisation on each item (minor units over the rest of the period). */
+    priceUnits: (u: { plan: number; rider: number }) => {
+      units = u;
+    },
+    /** Make the next keyed write go wrong this way. */
+    fail: (f: WireFault) => faults.push(f),
+    /** The `late` send finishes at Stripe now. */
+    land: () => {
+      if (!running) throw new Error("no send is running");
+      running.land();
+    },
+  };
+}
+
+/** Every Stripe write the staff path made, in order, as (method, quantity, params). */
+function stripeWrites(): {
+  op: "create" | "update" | "del" | "subscription";
+  quantity?: number;
+  params: Record<string, unknown>;
+  opts?: unknown;
+}[] {
+  const all: {
+    op: "create" | "update" | "del" | "subscription";
+    order: number;
+    quantity?: number;
+    params: Record<string, unknown>;
+    opts?: unknown;
+  }[] = [];
+  itemCreateSpy.mock.calls.forEach((c, i) => {
+    const p = c[0] as Record<string, unknown>;
+    all.push({ op: "create", order: itemCreateSpy.mock.invocationCallOrder[i]!, quantity: p.quantity as number, params: p, opts: c[1] });
+  });
+  itemUpdateSpy.mock.calls.forEach((c, i) => {
+    const p = c[1] as Record<string, unknown>;
+    all.push({ op: "update", order: itemUpdateSpy.mock.invocationCallOrder[i]!, quantity: p.quantity as number, params: p, opts: c[2] });
+  });
+  itemDelSpy.mock.calls.forEach((c, i) => {
+    all.push({ op: "del", order: itemDelSpy.mock.invocationCallOrder[i]!, params: (c[1] ?? {}) as Record<string, unknown> });
+  });
+  // A write of the subscription itself: the plan item's sync, its put-back, and the combined raise over the cap.
+  subUpdateSpy.mock.calls.forEach((c, i) => {
+    all.push({
+      op: "subscription",
+      order: subUpdateSpy.mock.invocationCallOrder[i]!,
+      params: (c[1] ?? {}) as Record<string, unknown>,
+      opts: c[2],
+    });
+  });
+  return all
+    .sort((a, b) => a.order - b.order)
+    .map((w) => {
+      const { order, ...rest } = w;
+      void order;
+      return rest;
+    });
+}
+
+async function placesAudits(orgId: string) {
+  return sql<{ id: string; actor_id: string; detail: Record<string, unknown>; xmin: string }[]>`
+    select id, actor_id, detail, xmin::text as xmin from staff_audit_log
+     where action = 'extra_org_places_set' and target_type = 'org' and target_id = ${orgId}
+     order by chain_seq`;
+}
+
+async function placesEmails(auditIds: string[]) {
+  if (auditIds.length === 0) return [];
+  return sql<{ ref_id: string; recipient_user_id: string | null; transactional: boolean; xmin: string }[]>`
+    select ref_id, recipient_user_id, transactional, xmin::text as xmin from email_outbox
+     where kind = 'extra_org_places_changed' and ref_type = 'extra_org_places' and ref_id in ${sql(auditIds)}
+     order by created_at, id`;
+}
+
+async function placesPaid(groupId: string): Promise<number> {
+  const [row] = await sql<{ n: number }[]>`select extra_org_places_paid as n from subscriptions where id = ${groupId}`;
+  return row!.n;
+}
+
+/** The billing period the paid mark belongs to (unix seconds), or null. */
+async function placesPaidPeriod(groupId: string): Promise<number | null> {
+  const [row] = await sql<{ p: string | null }[]>`
+    select extract(epoch from extra_org_places_paid_period_start)::bigint::text as p from subscriptions where id = ${groupId}`;
+  return row!.p === null ? null : Number(row!.p);
+}
+
+/** The raise kept on the group row for a retry, or null. */
+async function raiseIntentOf(groupId: string): Promise<unknown> {
+  const [row] = await sql<{ i: unknown }[]>`select extra_org_places_raise_intent as i from subscriptions where id = ${groupId}`;
+  return row!.i;
+}
+
+/** The idempotency keys the staff path sent its rider raises under, in order. */
+function raiseKeys(): string[] {
+  return stripeWrites()
+    .map((w) => (w.opts as { idempotencyKey?: string } | undefined)?.idempotencyKey)
+    .filter((k): k is string => typeof k === "string");
+}
+
+/** The premise "this period has already been charged for `n` places": the mark, stamped with the period it was charged in. */
+async function markPaid(groupId: string, n: number, periodStart = PERIOD_1): Promise<void> {
+  await sql`update subscriptions set extra_org_places_paid = ${n}, extra_org_places_paid_period_start = to_timestamp(${periodStart})
+             where id = ${groupId}`;
+}
+
+/** A paid invoice for the group's Stripe subscription, as the webhook delivers it: a plan line, and a line per rider item, each
+ *  billing the period that starts at `periodStart` (the captured payloads' shape: the price with its lookup key, and the item it
+ *  was cut from on `parent.subscription_item_details`). */
+function paidInvoice(
+  stripeSubId: string,
+  reason: string,
+  periodStart: number,
+  riders: { itemId: string; quantity: number; lookupKey?: string | null; proration?: boolean }[],
+  interval: "month" | "year" = "month",
+): Stripe.Event {
+  const line = (itemId: string, quantity: number, price: { id: string; lookup_key: string | null }, proration = false) => ({
+    object: "line_item",
+    quantity,
+    period: { start: periodStart, end: periodStart + 2_678_400 },
+    price,
+    proration,
+    parent: {
+      type: "subscription_item_details",
+      subscription_item_details: { proration, subscription: stripeSubId, subscription_item: itemId },
+    },
+  });
+  return {
+    id: `evt_${uniq()}`,
+    type: "invoice.payment_succeeded",
+    data: {
+      object: {
+        id: `in_${uniq()}`,
+        billing_reason: reason,
+        parent: { subscription_details: { subscription: stripeSubId } },
+        lines: {
+          data: [
+            line("si_plan", 1, { id: `price_plan_${interval}`, lookup_key: interval === "year" ? "seazn_plan_annual" : "seazn_plan_monthly" }),
+            ...riders.map((r) =>
+              line(
+                r.itemId,
+                r.quantity,
+                { id: `price_${r.itemId}`, lookup_key: r.lookupKey === undefined ? seedRider(interval).price.lookup_key : r.lookupKey },
+                r.proration ?? false,
+              ),
+            ),
+          ],
+        },
+      },
+    },
+  } as unknown as Stripe.Event;
+}
+
+async function payerOf(groupId: string): Promise<string> {
+  const [row] = await sql<{ owner_user_id: string }[]>`select owner_user_id from subscriptions where id = ${groupId}`;
+  return row!.owner_user_id;
+}
+
+/** A deferred trigger that fails the COMMIT of any transaction inserting a places audit row for `orgId`, so the failure lands after
+ *  every statement — and after Stripe — has run. Returns its remover. */
+async function failPlacesCommit(orgId: string): Promise<() => Promise<void>> {
+  const fn = `t6_boom_${uniq()}`;
+  await sql.unsafe(`create function ${fn}() returns trigger language plpgsql as $$ begin raise exception 'refused at commit'; end $$`);
+  await sql.unsafe(
+    `create constraint trigger ${fn} after insert on staff_audit_log deferrable initially deferred for each row ` +
+      `when (new.action = 'extra_org_places_set' and new.target_id = '${orgId}') execute function ${fn}()`,
+  );
+  return async () => {
+    await sql.unsafe(`drop trigger if exists ${fn} on staff_audit_log`);
+    await sql.unsafe(`drop function if exists ${fn}()`);
+  };
+}
+
+const REASON = "Agreed on a call: two more clubs this season";
+
+describe("placesPaidThisPeriod — a paid mark counts only in the billing period it was charged in", () => {
+  const at = (s: number) => new Date(s * 1000);
+  const rows: [string, number, Date | null, number | null, number][] = [
+    ["the same period", 3, at(PERIOD_1), PERIOD_1, 3],
+    ["another period", 3, at(PERIOD_1), PERIOD_2, 0],
+    ["no period stamped (every row before its first charge)", 3, null, PERIOD_1, 0],
+    ["a bill that reports no period", 3, at(PERIOD_1), null, 0],
+  ];
+  it.each(rows)("%s", (_, mark, stamp, period, want) => {
+    expect(placesPaidThisPeriod(mark, stamp, period)).toBe(want);
+  });
+});
+
+describe.skipIf(!HAS_DB)("staff-set extra organisation places — staffSetExtraOrgPlaces", () => {
+  let staffUserId: string;
+  beforeAll(async () => {
+    staffUserId = await makeUser();
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("a monthly raise prorates onto the next invoice, writes one audit row and one payer email in the SAME transaction, and sets the paid mark", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "month");
+    const nowMs = Date.UTC(2026, 10, 23, 12, 0, 0);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs });
+
+    expect(res).toEqual({ subscriptionId: walletId, previous: 0, extraOrgs: 2, charged: true, timing: "next_invoice" });
+    const writes = stripeWrites();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      op: "create",
+      quantity: 2,
+      params: { proration_behavior: "create_prorations", proration_date: nowMs / 1000, metadata: { feature_key: "orgs.max_owned" } },
+      opts: { idempotencyKey: `extra-org-places:${walletId}:0:2:${nowMs / 1000}` },
+    });
+    expect(writes[0]!.params).not.toHaveProperty("payment_behavior");
+    // One organisation, within the plan's cap: nobody moves onto a paid place, so the plan item is not touched.
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+    expect(stripe.held()).toBe(2);
+    expect(await placesPaid(walletId)).toBe(2);
+    // …for the period the plan item is in: a mark from any other period counts as unpaid.
+    expect(await placesPaidPeriod(walletId)).toBe(PERIOD_1);
+
+    const audits = await placesAudits(orgId);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.actor_id).toBe(staffUserId);
+    expect(audits[0]!.detail).toEqual({
+      subscription_id: walletId,
+      previous: 0,
+      next: 2,
+      interval: "month",
+      price_minor: seedRider("month").price.unit_amount,
+      currency: "usd",
+      charged: true,
+      reason: REASON,
+    });
+    const emails = await placesEmails(audits.map((a) => a.id));
+    expect(emails).toHaveLength(1);
+    expect(emails[0]).toMatchObject({ recipient_user_id: await payerOf(walletId), transactional: true });
+    // One transaction: the email row and the audit row were written by the same one (a mutant that queues the email after the commit,
+    // on the pool, writes it in another).
+    expect(emails[0]!.xmin).toBe(audits[0]!.xmin);
+    // The real writer's row reaches the org's Adjustments log (/admin/orgs/[id]) as an add-on change with its reason.
+    const log = await adjustmentsForOrg(orgId);
+    expect(log.map((e) => [e.action, e.category, e.reason])).toEqual([["extra_org_places_set", "addon", REASON]]);
+  });
+
+  it("a yearly raise is invoiced and charged at once, refusing an incomplete payment", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "year");
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON });
+
+    expect(res).toMatchObject({ charged: true, timing: "now", extraOrgs: 1 });
+    const writes = stripeWrites();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.params).toMatchObject({ proration_behavior: "always_invoice", payment_behavior: "error_if_incomplete" });
+    expect(pricesListSpy).toHaveBeenCalledWith(expect.objectContaining({ lookup_keys: [seedRider("year").price.lookup_key] }));
+    const [audit] = await placesAudits(orgId);
+    expect(audit!.detail).toMatchObject({ interval: "year", price_minor: seedRider("year").price.unit_amount, charged: true });
+    expect(await placesPaid(walletId)).toBe(1);
+  });
+
+  it("a yearly raise with a declining card is refused 409 card_declined: no audit row, no email, the paid mark unchanged", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "year");
+    itemCreateSpy.mockRejectedValueOnce(
+      Object.assign(new Error("Your card was declined."), { type: "StripeCardError", statusCode: 402, code: "card_declined" }),
+    );
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).toMatchObject({ status: 409, code: "card_declined" });
+    expect(await placesAudits(orgId)).toEqual([]);
+    expect(
+      await sql`select 1 from email_outbox where kind = 'extra_org_places_changed' and recipient_user_id = ${await payerOf(walletId)}`,
+    ).toHaveLength(0);
+    expect(await placesPaid(walletId)).toBe(0);
+    expect(stripe.held()).toBe(0);
+  });
+
+  it("a yearly raise the payer's bank wants confirmed is refused 409 authentication_required, not card_declined: nothing written (D9-3)", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "year");
+    // The sandbox's own answer for pm_card_authenticationRequired under error_if_incomplete (2026-11-23).
+    itemCreateSpy.mockRejectedValueOnce(
+      Object.assign(new Error("Payment for this subscription requires additional user action."), {
+        type: "StripeCardError",
+        statusCode: 402,
+        code: "subscription_payment_intent_requires_action",
+      }),
+    );
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).toMatchObject({ status: 409, code: "authentication_required" });
+    expect((err as HttpError).message).toBe(
+      "The payer's bank asked to confirm this payment. Nothing was charged and the places were not changed. Ask the payer to confirm payments are possible from their device, or to use another card, then try again.",
+    );
+    expect(await placesAudits(orgId)).toEqual([]);
+    expect(
+      await sql`select 1 from email_outbox where kind = 'extra_org_places_changed' and recipient_user_id = ${await payerOf(walletId)}`,
+    ).toHaveLength(0);
+    expect(await placesPaid(walletId)).toBe(0);
+    expect(stripe.held()).toBe(0);
+  });
+
+  it("SEQUENCE: a second identical staff set writes nothing — no Stripe write, still one audit row and one email", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month");
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+    vi.clearAllMocks();
+    statefulStripe(stripeSubId, "month", [{ id: "si_kept", quantity: 2 }]);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    expect(res).toEqual({ subscriptionId: walletId, previous: 2, extraOrgs: 2, charged: false, timing: "none" });
+    expect(stripeWrites()).toEqual([]);
+    const audits = await placesAudits(orgId);
+    expect(audits).toHaveLength(1);
+    expect(await placesEmails(audits.map((a) => a.id))).toHaveLength(1);
+    expect(await placesPaid(walletId)).toBe(2);
+  });
+
+  it("SEQUENCE: lower then raise back in one period charges nothing — both writes 'none', two audit rows, two emails", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "month", [{ id: "si_three", quantity: 3 }]);
+    await markPaid(walletId, 3);
+
+    const down = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON });
+    const up = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON });
+
+    expect(down).toMatchObject({ previous: 3, extraOrgs: 1, charged: false, timing: "none" });
+    expect(up).toMatchObject({ previous: 1, extraOrgs: 3, charged: false, timing: "none" });
+    const writes = stripeWrites();
+    expect(writes.map((w) => [w.op, w.quantity, w.params.proration_behavior])).toEqual([
+      ["update", 1, "none"],
+      ["update", 3, "none"],
+    ]);
+    expect(stripe.held()).toBe(3);
+    const audits = await placesAudits(orgId);
+    expect(audits.map((a) => [a.detail.previous, a.detail.next, a.detail.charged])).toEqual([
+      [3, 1, false],
+      [1, 3, false],
+    ]);
+    expect(await placesEmails(audits.map((a) => a.id))).toHaveLength(2);
+    expect(await placesPaid(walletId)).toBe(3);
+  });
+
+  it("SEQUENCE: a second staff change (raise 1 -> 2) charges only the new place", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month");
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON, nowMs: 1_800_000_000_000 });
+    expect(await placesPaid(walletId)).toBe(1);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: 1_800_000_600_000 });
+
+    expect(res).toMatchObject({ previous: 1, extraOrgs: 2, charged: true, timing: "next_invoice" });
+    const writes = stripeWrites();
+    expect(writes).toHaveLength(2);
+    // The second change resizes the ONE item from 1 to 2: Stripe prorates the difference, the one new place.
+    expect(writes[1]).toMatchObject({
+      op: "update",
+      quantity: 2,
+      params: { proration_behavior: "create_prorations", proration_date: 1_800_000_600 },
+      opts: { idempotencyKey: `extra-org-places:${walletId}:1:2:1800000600` },
+    });
+    expect(await placesPaid(walletId)).toBe(2);
+  });
+
+  it("R1: a raise past places already paid this period restores those free first, then bills only the rest", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month", [{ id: "si_one", quantity: 1 }]);
+    await markPaid(walletId, 2);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON, nowMs: 1_800_000_000_000 });
+
+    expect(res).toMatchObject({ previous: 1, extraOrgs: 3, charged: true });
+    expect(stripeWrites()).toEqual([
+      { op: "update", quantity: 2, params: { quantity: 2, proration_behavior: "none" }, opts: undefined },
+      {
+        op: "update",
+        quantity: 3,
+        params: { quantity: 3, proration_behavior: "create_prorations", proration_date: 1_800_000_000 },
+        opts: { idempotencyKey: `extra-org-places:${walletId}:2:3:1800000000` },
+      },
+    ]);
+    expect(await placesPaid(walletId)).toBe(3);
+  });
+
+  it("lowering to 0 deletes the rider with no refund, records it, and leaves the paid mark", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "month", [{ id: "si_two", quantity: 2 }]);
+    await markPaid(walletId, 2);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 0, reason: REASON });
+
+    expect(res).toMatchObject({ previous: 2, extraOrgs: 0, charged: false, timing: "none" });
+    expect(stripeWrites()).toEqual([{ op: "del", params: { proration_behavior: "none" } }]);
+    expect(stripe.count()).toBe(0);
+    const audits = await placesAudits(orgId);
+    expect(audits).toHaveLength(1);
+    expect(await placesEmails(audits.map((a) => a.id))).toHaveLength(1);
+    expect(await placesPaid(walletId)).toBe(2);
+  });
+
+  it("a reduction below the places in use is refused 423, with nothing written", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    // proBase + 3 live organisations stand on 3 riders.
+    await addFillerOrgs(walletId, proBase + 2);
+    statefulStripe(stripeSubId, "month", [{ id: "si_three", quantity: 3 }]);
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 423 });
+    expect(stripeWrites()).toEqual([]);
+    expect(await placesAudits(orgId)).toEqual([]);
+  });
+
+  it("refuses before Stripe: 422 a count out of range, 404 no such org, 409 a group with no live subscription or no rider", async () => {
+    for (const bad of [-1, MAX_EXTRA_ORGS + 1, 1.5]) {
+      await expect(staffSetExtraOrgPlaces({ staffUserId, orgId: randomUUID(), count: bad, reason: REASON })).rejects.toMatchObject({
+        status: 422,
+      });
+    }
+    await expect(staffSetExtraOrgPlaces({ staffUserId, orgId: randomUUID(), count: 1, reason: REASON })).rejects.toMatchObject({
+      status: 404,
+    });
+    const community = await createOrgForUser(await makeUser(), `Org Addon Community ${uniq()}`);
+    await expect(staffSetExtraOrgPlaces({ staffUserId, orgId: community.id, count: 1, reason: REASON })).rejects.toMatchObject({
+      status: 409,
+      message: "Extra organisations require an active paid subscription.",
+    });
+    const { orgId, walletId } = await makeGroupOrg("pro");
+    await sql`update subscriptions set stripe_subscription_id = ${`sub_stripe_${uniq()}`}, plan_key = 'community' where id = ${walletId}`;
+    await expect(staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON })).rejects.toMatchObject({
+      status: 409,
+      message: "Extra organisations are not available on the community plan.",
+    });
+    expect(retrieveSpy).not.toHaveBeenCalled();
+  });
+
+  it("a commit failure after a raise Stripe answered puts the rider back, keeps the places as paid, and reports it", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    vi.stubEnv("STAFF_ALERT_EMAIL", "staff-alerts@test.local");
+    const stripe = statefulStripe(stripeSubId, "month");
+    const restore = await failPlacesCommit(orgId);
+    const logged = vi.spyOn(log, "error");
+    let err: unknown;
+    try {
+      err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+    } finally {
+      await restore();
+    }
+
+    expect(err).toMatchObject({ status: 502 });
+    // The 502 says only "put back"; WHY the change failed must reach the log, or nobody can find out (found driving the real page,
+    // where the cause was otherwise silent).
+    const causes = logged.mock.calls.filter((c) => /refused at commit/.test(String((c[0] as { err?: Error })?.err?.message)));
+    expect(causes, "the failure's own cause is logged once").toHaveLength(1);
+    expect(causes[0]![0]).toMatchObject({ orgId, subscriptionId: walletId, outcome: "accepted", restored: true });
+    // Raised, then put back with nothing refunded.
+    expect(stripeWrites().map((w) => [w.op, w.params.proration_behavior])).toEqual([
+      ["create", "create_prorations"],
+      ["del", "none"],
+    ]);
+    expect(stripe.held()).toBe(0);
+    expect(await placesAudits(orgId)).toEqual([]);
+    // Nor is the payer told of a change that did not happen: the notice rolled back with the change.
+    expect(
+      await sql`select 1 from email_outbox where kind = 'extra_org_places_changed' and recipient_user_id = ${await payerOf(walletId)}`,
+    ).toHaveLength(0);
+    // Stripe billed the two places for this period: a retry re-adds them free.
+    expect(await placesPaid(walletId)).toBe(2);
+    // Put right, and still reported: the payer was
+    // charged for places nothing records until staff save again.
+    expect(await staffRows("staff_billing_raise_unrecorded", "subscription", walletId)).toHaveLength(1);
+    const issues = vi.mocked(captureError).mock.calls.filter((c) => (c[1] as { route?: string })?.route === "admin-extra-org-places");
+    expect(issues).toHaveLength(1);
+    expect(issues[0]![1]).toMatchObject({ extra: expect.objectContaining({ outcome: "accepted", restored: true }) });
+
+    vi.clearAllMocks();
+    const retry = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+    expect(retry).toMatchObject({ charged: false, timing: "none" });
+    expect(stripeWrites().map((w) => w.params.proration_behavior)).toEqual(["none"]);
+  });
+
+  // A 409 or a 429 is what stripe-node's re-send of the keyed raise is answered while the first send still runs at Stripe: it says
+  // nothing about the first send, so it is an unknown outcome like a dropped answer (`isStripeRefusal`), never "refused".
+  const UNANSWERED = [
+    ["no answer", () => Object.assign(new Error("socket hang up"), { type: "StripeConnectionError" })],
+    [
+      "a 409 to the re-send",
+      () => Object.assign(new Error("A request with this key is in progress."), { type: "StripeIdempotencyError", statusCode: 409 }),
+    ],
+    ["a 429 to the re-send", () => Object.assign(new Error("Lock timeout."), { type: "StripeRateLimitError", statusCode: 429 })],
+  ] as const;
+  it.each(UNANSWERED)("a raise answered with %s is an unknown outcome: 502, the rider is checked, kept for the retry, and a human is told", async (_, fail) => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    vi.stubEnv("STAFF_ALERT_EMAIL", "staff-alerts@test.local");
+    const stripe = statefulStripe(stripeSubId, "month");
+    itemCreateSpy.mockRejectedValueOnce(fail());
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 502 });
+    // Never the refusal's copy: Stripe did not say it changed nothing.
+    expect((err as Error).message).not.toMatch(/refused/);
+    expect(stripe.held()).toBe(0);
+    expect(await placesAudits(orgId)).toEqual([]);
+    expect(await placesPaid(walletId)).toBe(0);
+    const reported = vi
+      .mocked(captureError)
+      .mock.calls.filter((c) => (c[1] as { route?: string })?.route === "admin-extra-org-places");
+    expect(reported).toHaveLength(1);
+    expect(reported[0]![1]).toMatchObject({
+      // Not found at Stripe, so it may still land: nothing is claimed put back, and the raise is kept for the retry.
+      extra: expect.objectContaining({ subscriptionId: walletId, stripeSubscriptionId: stripeSubId, outcome: "unknown", restored: false }),
+    });
+    expect(await raiseIntentOf(walletId)).toMatchObject({ previous: 0, from: 0, to: 2 });
+    const alerts = await staffRows("staff_billing_raise_unrecorded", "subscription", walletId);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.subject).toBe(`Unrecorded Stripe raise: a staff change of extra organisation places (group ${walletId})`);
+  });
+
+  // ---- An unknown outcome, then a retry -------------------------------------------
+
+  const PLACES_ALERTS = () => "staff-alerts@test.local";
+  const raiseIssues = () =>
+    vi.mocked(captureError).mock.calls.filter((c) => (c[1] as { route?: string })?.route === "admin-extra-org-places");
+
+  it("SEQUENCE apply, then drop the answer: the raise is found at Stripe, kept as paid and put back, and the retry charges nothing more", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    vi.stubEnv("STAFF_ALERT_EMAIL", PLACES_ALERTS());
+    const stripe = statefulStripe(stripeSubId, "year");
+    stripe.fail("drop");
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 502 });
+    expect((err as Error).message).toBe(
+      "Stripe billed the new places, but the change could not be saved, so it was put back. Save it again: they are not billed twice.",
+    );
+    // Stripe ran it: the card was charged once. It was found raised, so it was put back with nothing refunded…
+    expect(stripe.charges()).toHaveLength(1);
+    expect(stripe.held()).toBe(0);
+    // …and the two places are this period's, paid: the retry is free. Nothing is kept for a retry to repeat.
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+    expect(await raiseIntentOf(walletId)).toBeNull();
+    expect(raiseIssues()).toHaveLength(1);
+    expect(raiseIssues()[0]![1]).toMatchObject({ extra: expect.objectContaining({ outcome: "unknown", restored: true }) });
+    expect(await staffRows("staff_billing_raise_unrecorded", "subscription", walletId)).toHaveLength(1);
+
+    const retry = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    expect(retry).toMatchObject({ previous: 0, extraOrgs: 2, charged: false, timing: "none" });
+    expect(stripe.charges(), "charged once in all").toHaveLength(1);
+    expect(stripe.held()).toBe(2);
+  });
+
+  it("SEQUENCE a raise still running at Stripe when its re-send is answered 409: nothing is claimed put back, it is kept, a retry repeats it under its own key, and once it lands the retry records it — charged once", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    vi.stubEnv("STAFF_ALERT_EMAIL", PLACES_ALERTS());
+    const stripe = statefulStripe(stripeSubId, "year");
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+    stripe.fail("late");
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 502 });
+    expect((err as Error).message).toBe(
+      "Stripe did not confirm the change and may still apply it. Save the same number again: Stripe will not bill it twice.",
+    );
+    // The first send has not landed: nothing to put back, and nothing written over it (a write now would race it).
+    expect(stripe.held()).toBe(0);
+    expect(stripe.charges()).toEqual([]);
+    expect(stripeWrites().map((w) => w.op)).toEqual(["create"]);
+    // `restored` is not claimed while the first send may still land, and the alert says to check Stripe.
+    expect(raiseIssues()[0]![1]).toMatchObject({ extra: expect.objectContaining({ outcome: "unknown", restored: false }) });
+    expect(await staffRows("staff_billing_raise_unrecorded", "subscription", walletId)).toHaveLength(1);
+    // The raise is kept for the retry: the same request, the same priced moment, so the same key.
+    expect(await raiseIntentOf(walletId)).toEqual({ previous: 0, from: 0, to: 2, prorationDate: nowMs / 1000, periodStart: PERIOD_1 });
+
+    // A retry while it still runs is the same request under the same key: answered 409 again, and one incident is one alert.
+    const again = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowMs + 60_000 }).catch(
+      (e: unknown) => e,
+    );
+    expect(again).toMatchObject({ status: 502 });
+    expect(raiseKeys()).toEqual([`extra-org-places:${walletId}:0:2:${nowMs / 1000}`, `extra-org-places:${walletId}:0:2:${nowMs / 1000}`]);
+    expect(await staffRows("staff_billing_raise_unrecorded", "subscription", walletId)).toHaveLength(1);
+
+    // It lands: Stripe charges the card, once.
+    stripe.land();
+    expect(stripe.charges()).toHaveLength(1);
+    expect(stripe.held()).toBe(2);
+
+    // The retry finds it landed and records it — the audit row, the payer's email, the paid mark — with no Stripe write.
+    const writes = stripeWrites().length;
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowMs + 120_000 });
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true, timing: "now" });
+    expect(stripeWrites()).toHaveLength(writes);
+    expect(stripe.charges(), "charged once in all").toHaveLength(1);
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+    expect(await raiseIntentOf(walletId)).toBeNull();
+    const audits = await placesAudits(orgId);
+    expect(audits.map((a) => [a.detail.previous, a.detail.next, a.detail.charged])).toEqual([[0, 2, true]]);
+    expect(await placesEmails(audits.map((a) => a.id))).toHaveLength(1);
+  });
+
+  it("SEQUENCE a raise lost before it reached Stripe: kept, and the retry sends the same request under the same key, which runs once", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "month", [{ id: "si_one", quantity: 1 }]);
+    const nowMs = (PERIOD_1 + 7_200) * 1000;
+    stripe.fail("lost");
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON, nowMs }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 502 });
+    expect(await raiseIntentOf(walletId)).toEqual({ previous: 1, from: 1, to: 3, prorationDate: nowMs / 1000, periodStart: PERIOD_1 });
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON, nowMs: nowMs + 300_000 });
+
+    expect(res).toMatchObject({ previous: 1, extraOrgs: 3, charged: true, timing: "next_invoice" });
+    const key = `extra-org-places:${walletId}:1:3:${nowMs / 1000}`;
+    expect(raiseKeys()).toEqual([key, key]);
+    // Priced at the first attempt's moment too: the same parameters, or Stripe would refuse the key.
+    expect(stripeWrites().map((w) => w.params.proration_date)).toEqual([nowMs / 1000, nowMs / 1000]);
+    expect(stripe.charges()).toEqual([{ from: 1, to: 3, proration: "create_prorations", key }]);
+    expect(await raiseIntentOf(walletId)).toBeNull();
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([3, PERIOD_1]);
+  });
+
+  it("SEQUENCE a kept raise whose retry is declined is dropped: the next try, with a working card, is priced afresh under a new key", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "year");
+    const nowMs = (PERIOD_1 + 600) * 1000;
+    stripe.fail("lost");
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON, nowMs }).catch(() => undefined);
+    expect(await raiseIntentOf(walletId)).not.toBeNull();
+
+    itemCreateSpy.mockRejectedValueOnce(
+      Object.assign(new Error("Your card was declined."), { type: "StripeCardError", statusCode: 402, code: "card_declined" }),
+    );
+    const declined = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON, nowMs: nowMs + 60_000 }).catch(
+      (e: unknown) => e,
+    );
+    expect(declined).toMatchObject({ status: 409, code: "card_declined" });
+    // Stripe keeps a declined answer under its key: kept, the raise would be declined again for a day after the card was fixed.
+    expect(await raiseIntentOf(walletId)).toBeNull();
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON, nowMs: nowMs + 120_000 });
+    expect(res).toMatchObject({ charged: true, timing: "now" });
+    expect(raiseKeys().at(-1)).toBe(`extra-org-places:${walletId}:0:1:${nowMs / 1000 + 120}`);
+    expect(stripe.charges()).toHaveLength(1);
+  });
+
+  it("SEQUENCE a kept raise that landed is recorded before a DIFFERENT count is applied: lowering then raising back charges those places once", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "month");
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+    stripe.fail("late");
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs }).catch(() => undefined);
+    // PREMISE: kept, not landed, nothing recorded.
+    expect(await raiseIntentOf(walletId)).toMatchObject({ to: 2 });
+    expect(await placesPaid(walletId)).toBe(0);
+    stripe.land();
+    expect(stripe.charges()).toHaveLength(1);
+
+    // Staff choose another number: the landed raise is recorded first (paid for this period), then the lowering applies.
+    const lowered = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON, nowMs: nowMs + 60_000 });
+    expect(lowered).toMatchObject({ previous: 2, extraOrgs: 1, charged: false });
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+    expect(await raiseIntentOf(walletId)).toBeNull();
+
+    // Back to 2 in the same period: those places were paid when the kept raise landed.
+    const raised = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowMs + 120_000 });
+    expect(raised).toMatchObject({ previous: 1, extraOrgs: 2, charged: false });
+    expect(stripe.charges(), "charged once in all").toHaveLength(1);
+    expect(stripe.held()).toBe(2);
+  });
+
+  it("SEQUENCE a kept raise that landed is recorded even when the change that found it fails to commit: the places stay paid for", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "month");
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+    stripe.fail("late");
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs }).catch(() => undefined);
+    stripe.land();
+
+    const restore = await failPlacesCommit(orgId);
+    let err: unknown;
+    try {
+      err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON, nowMs: nowMs + 60_000 }).catch((e: unknown) => e);
+    } finally {
+      await restore();
+    }
+    expect(err).toMatchObject({ status: 502 });
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON, nowMs: nowMs + 120_000 });
+    const raised = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowMs + 180_000 });
+    expect(raised).toMatchObject({ previous: 1, extraOrgs: 2, charged: false });
+    expect(stripe.charges(), "charged once in all").toHaveLength(1);
+  });
+
+  const STALE = [
+    ["older than the key's life", (nowS: number) => ({ prorationDate: nowS - 24 * 3600, periodStart: PERIOD_1 })],
+    ["from another period", (nowS: number) => ({ prorationDate: nowS - 60, periodStart: PERIOD_1 - 2_678_400 })],
+  ] as const;
+  it.each(STALE)("a kept raise %s is not repeated: the raise is priced now", async (_, at) => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month");
+    const nowS = PERIOD_1 + 2 * 24 * 3600;
+    await sql`update subscriptions set extra_org_places_raise_intent = ${sql.json({ previous: 0, from: 0, to: 2, ...at(nowS) })}
+               where id = ${walletId}`;
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowS * 1000 });
+
+    expect(res).toMatchObject({ charged: true });
+    expect(raiseKeys()).toEqual([`extra-org-places:${walletId}:0:2:${nowS}`]);
+    expect(await raiseIntentOf(walletId)).toBeNull();
+  });
+
+  // ---- Organisations moving onto paid places leave the plan item --------------------------------------
+
+  async function quantityPaidOf(groupId: string): Promise<number> {
+    const [row] = await sql<{ n: number }[]>`select quantity_paid as n from subscriptions where id = ${groupId}`;
+    return row!.n;
+  }
+
+  /** A group over its cap: proBase + 2 live organisations, all billed on the plan item and paid for. Caps are admission-only, so an
+   *  override that expired, or a downgrade, leaves exactly this — the group a customer brings to support to put right. */
+  async function overCapGroup() {
+    const g = await makeBilledGroupOrg("pro");
+    await addFillerOrgs(g.walletId, proBase + 1);
+    await sql`update subscriptions set quantity_paid = ${proBase + 2} where id = ${g.walletId}`;
+    return g;
+  }
+
+  /** The one write of the subscription that carries a raise over the cap: the plan item down, the rider up, billed by the
+   *  bill's cadence, at the pinned moment, under the raise's own key. Read off the spy, so a raise sent as two writes has none. */
+  function combinedRaises() {
+    return subUpdateSpy.mock.calls
+      .filter((c) => (c[2] as { idempotencyKey?: string } | undefined)?.idempotencyKey !== undefined)
+      .map((c) => ({ params: c[1] as Record<string, unknown>, key: (c[2] as { idempotencyKey: string }).idempotencyKey }));
+  }
+  const NEW_RIDER = (quantity: number) => ({ price: expect.any(String), quantity, metadata: { feature_key: "orgs.max_owned" } });
+
+  it("SEQUENCE over its cap, monthly: ONE update moves the plan item down and the rider up, prorated together, so the credit nets against the charge on the next invoice — none billed twice", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs });
+
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true, timing: "next_invoice" });
+    // The plan item bills the live organisations less those on PAID places — (proBase + 2) - 2.
+    expect(stripe.planQuantity()).toBe(proBase);
+    // One write carries both items, under the raise's key; nothing else touched Stripe.
+    expect(stripeWrites().map((w) => w.op)).toEqual(["subscription"]);
+    expect(combinedRaises()).toEqual([
+      {
+        params: {
+          items: [{ id: "si_plan", quantity: proBase }, NEW_RIDER(2)],
+          proration_behavior: "create_prorations",
+          proration_date: nowMs / 1000,
+          expand: ["latest_invoice"],
+        },
+        key: `extra-org-places:${walletId}:0:2:${nowMs / 1000}:plan:${proBase}`,
+      },
+    ]);
+    // Both lines wait for the same next invoice: the two seats' credit beside the two places' charge.
+    expect(stripe.invoices()).toEqual([]);
+    expect(stripe.pending()).toEqual([
+      { item: "plan", delta: -2 },
+      { item: "rider", delta: 2 },
+    ]);
+    // Each organisation on exactly one item.
+    expect(stripe.planQuantity() + stripe.held()).toBe(proBase + 2);
+    // The credited seats are not paid slots to reuse (nor granted AI credits twice); the places are paid for this period.
+    expect(await quantityPaidOf(walletId)).toBe(proBase);
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+
+    // A second save of the same count moves nothing.
+    subUpdateSpy.mockClear();
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowMs + 60_000 });
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+  });
+
+  it("over its cap, YEARLY: ONE update invoiced and charged at once, carrying the plan item's credit on the same invoice — the card pays the difference only", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "year", [], PERIOD_1, proBase + 2);
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs });
+
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true, timing: "now" });
+    expect(stripeWrites().map((w) => w.op)).toEqual(["subscription"]);
+    expect(combinedRaises()).toEqual([
+      {
+        params: {
+          items: [{ id: "si_plan", quantity: proBase }, NEW_RIDER(2)],
+          proration_behavior: "always_invoice",
+          payment_behavior: "error_if_incomplete",
+          proration_date: nowMs / 1000,
+          expand: ["latest_invoice"],
+        },
+        key: `extra-org-places:${walletId}:0:2:${nowMs / 1000}:plan:${proBase}`,
+      },
+    ]);
+    // ONE invoice, cut at the click: the two places charged and the two plan seats credited on it. Nothing waits for the renewal.
+    expect(stripe.invoices()).toEqual([
+      [
+        { item: "plan", delta: -2 },
+        { item: "rider", delta: 2 },
+      ],
+    ]);
+    expect(stripe.pending()).toEqual([]);
+    expect(stripe.charges()).toHaveLength(1);
+    expect(stripe.planQuantity()).toBe(proBase);
+    expect(await quantityPaidOf(walletId)).toBe(proBase);
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+  });
+
+  /** What the payer's notice of this change was asked to say, and what it said. */
+  async function payerNotice() {
+    expect(placesEmailSpy, "premise: the payer's notice was rendered").toHaveBeenCalledTimes(1);
+    return { args: placesEmailSpy.mock.calls[0]![0], text: (await placesEmailSpy.mock.results[0]!.value).text as string };
+  }
+  const CHARGED_NOW = "The added places were charged now, for the rest of the current billing period.";
+  const NO_CHARGE_TODAY = /so there is no charge today\./;
+
+  it("over its cap, YEARLY, the one invoice nets to nothing (a place priced as the seat it frees): the payer is told there is no charge today, never 'charged now'", async () => {
+    const { orgId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "year", [], PERIOD_1, proBase + 2);
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    // PREMISE: Stripe cut one invoice, and its lines cancel out.
+    expect(stripe.invoices()).toEqual([
+      [
+        { item: "plan", delta: -2 },
+        { item: "rider", delta: 2 },
+      ],
+    ]);
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "now", invoiceTotalMinor: 0 });
+    expect(notice.text).toMatch(NO_CHARGE_TODAY);
+    expect(notice.text).not.toContain(CHARGED_NOW);
+  });
+
+  it("over its cap, YEARLY, the places cost more than the seats they free: the invoice charges the difference, and the payer is told it was charged now", async () => {
+    const { orgId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "year", [], PERIOD_1, proBase + 2);
+    stripe.priceUnits({ plan: 700, rider: 1000 });
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    const notice = await payerNotice();
+    // 2 places at 1000, less 2 seats at 700.
+    expect(notice.args).toMatchObject({ timing: "now", invoiceTotalMinor: 600 });
+    expect(notice.text).toContain(CHARGED_NOW);
+    expect(notice.text).not.toMatch(NO_CHARGE_TODAY);
+  });
+
+  const NEXT_INVOICE = "The added places are charged on your next invoice, for the rest of the current billing period.";
+  const NEXT_INVOICE_ADDS_NOTHING = /so they add nothing to it\./;
+
+  it("over its cap, MONTHLY, the places' charge and the seats' credit net to nothing on the next invoice: nothing is invoiced today, no invoice total is read, and the payer is told the places add nothing to it", async () => {
+    const { orgId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    // PREMISE: the one update left both lines pending, and they cancel out. Nothing was invoiced.
+    expect(stripe.invoices()).toEqual([]);
+    expect(stripe.pending()).toEqual([
+      { item: "plan", delta: -2 },
+      { item: "rider", delta: 2 },
+    ]);
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "next_invoice", invoiceTotalMinor: null, pendingNetMinor: 0 });
+    expect(notice.text).toMatch(NEXT_INVOICE_ADDS_NOTHING);
+    expect(notice.text).not.toContain(NEXT_INVOICE);
+  });
+
+  it("over its cap, MONTHLY, the places cost more than the seats they free: the next invoice grows by the difference, and the payer is told it is charged on the next invoice", async () => {
+    const { orgId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    stripe.priceUnits({ plan: 700, rider: 1000 });
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    const notice = await payerNotice();
+    // 2 places at 1000, less 2 seats at 700.
+    expect(notice.args).toMatchObject({ timing: "next_invoice", invoiceTotalMinor: null, pendingNetMinor: 600 });
+    expect(notice.text).toContain(NEXT_INVOICE);
+    expect(notice.text).not.toMatch(NEXT_INVOICE_ADDS_NOTHING);
+  });
+
+  it("over its cap, MONTHLY, the seats freed are worth MORE than the places: the next invoice only shrinks, and the payer is told the places add nothing to it", async () => {
+    const { orgId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    stripe.priceUnits({ plan: 1200, rider: 1000 });
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "next_invoice", pendingNetMinor: -400 });
+    expect(notice.text).toMatch(NEXT_INVOICE_ADDS_NOTHING);
+  });
+
+  it("over its cap, MONTHLY, the pending items cannot be read: the raise still goes through and the payer is told the plain timing, never that the places add nothing", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    invoiceItemsListSpy.mockImplementation(() => {
+      throw new Error("Stripe is unreachable");
+    });
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true });
+    expect(stripe.pending()).toHaveLength(2);
+    expect(await placesPaid(walletId)).toBe(2);
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "next_invoice", pendingNetMinor: null });
+    expect(notice.text).toContain(NEXT_INVOICE);
+    expect(notice.text).not.toMatch(NEXT_INVOICE_ADDS_NOTHING);
+  });
+
+  it("over its cap, MONTHLY, the list AFTER the update cannot be read: the raise still goes through and the payer is told the plain timing, never that the places add nothing", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    const answers = invoiceItemsListSpy.getMockImplementation()!;
+    let reads = 0;
+    invoiceItemsListSpy.mockImplementation((params) => {
+      reads += 1;
+      if (reads === 2) throw new Error("Stripe is unreachable");
+      return answers(params);
+    });
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    // PREMISE: both reads were attempted, and it was the second that failed — the before-read in the test above never gets this far.
+    expect(reads).toBe(2);
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true });
+    expect(stripe.pending(), "the one update booked both lines").toHaveLength(2);
+    expect(await placesPaid(walletId)).toBe(2);
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "next_invoice", pendingNetMinor: null });
+    expect(notice.text).toContain(NEXT_INVOICE);
+    expect(notice.text).not.toMatch(NEXT_INVOICE_ADDS_NOTHING);
+  });
+
+  it("over its cap, MONTHLY, the update books NO new pending item (Stripe answered it from its store): there is no net to read, and the payer is told the plain timing", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    // The same one pending item before and after the update: whatever it booked was already there.
+    invoiceItemsListSpy.mockImplementation(() => ({
+      async *[Symbol.asyncIterator]() {
+        yield { id: "ii_already_pending", amount: 600 };
+      },
+    }));
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    // PREMISE: both reads happened (the guard under test is the one after them), and the raise itself went through.
+    expect(invoiceItemsListSpy).toHaveBeenCalledTimes(2);
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true });
+    expect(stripe.pending()).toHaveLength(2);
+    expect(await placesPaid(walletId)).toBe(2);
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "next_invoice", pendingNetMinor: null });
+    expect(notice.text).toContain(NEXT_INVOICE);
+    expect(notice.text).not.toMatch(NEXT_INVOICE_ADDS_NOTHING);
+  });
+
+  it("SEQUENCE over its cap, MONTHLY: a raise that landed after its attempt failed is only recorded by the retry, which sent and read nothing — the notice says the plain timing, never a net nobody measured", async () => {
+    const { orgId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+    stripe.fail("late");
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 502 });
+    expect(placesEmailSpy).not.toHaveBeenCalled();
+    stripe.land();
+    // PREMISE: the landed update left its two lines pending before the retry looks.
+    expect(stripe.pending()).toHaveLength(2);
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowMs + 60_000 });
+
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "next_invoice", pendingNetMinor: null });
+    expect(notice.text).toContain(NEXT_INVOICE);
+    expect(stripe.pending()).toHaveLength(2);
+  });
+
+  it("SEQUENCE over its cap, MONTHLY: a second raise in the same period reads only the items ITS update booked — the first raise's pending lines are not counted again", async () => {
+    // Three organisations over the cap, so a third place still frees a plan seat (the plan item never goes below the cap itself).
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    await addFillerOrgs(walletId, proBase + 2);
+    await sql`update subscriptions set quantity_paid = ${proBase + 3} where id = ${walletId}`;
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 3);
+    stripe.priceUnits({ plan: 700, rider: 1000 });
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs });
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON, nowMs: nowMs + 60_000 });
+
+    // PREMISE: both raises left their lines pending, so the second one's read had the first's to tell apart: 2 places (+2000, -1400),
+    // then one more (+1000, -700).
+    expect(stripe.pending()).toEqual([
+      { item: "plan", delta: -2 },
+      { item: "rider", delta: 2 },
+      { item: "plan", delta: -1 },
+      { item: "rider", delta: 1 },
+    ]);
+    expect(placesEmailSpy).toHaveBeenCalledTimes(2);
+    expect(placesEmailSpy.mock.calls.map((c) => (c[0] as { pendingNetMinor?: number | null }).pendingNetMinor)).toEqual([600, 300]);
+  });
+
+  it("MONTHLY, a raise that frees no plan seats (under its cap) has no net to read: the pending items are never listed and the notice keeps the plain timing", async () => {
+    const { orgId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month");
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON });
+
+    expect(invoiceItemsListSpy, "no plan credit rides on this raise, so there is no net to read").not.toHaveBeenCalled();
+    const notice = await payerNotice();
+    expect(notice.args).toMatchObject({ timing: "next_invoice", pendingNetMinor: null });
+    expect(notice.text).not.toMatch(NEXT_INVOICE_ADDS_NOTHING);
+  });
+
+  it("over its cap, YEARLY, card declined: Stripe refuses the one update whole — both items unchanged, nothing invoiced, 409 card_declined", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "year", [], PERIOD_1, proBase + 2);
+    subUpdateSpy.mockRejectedValueOnce(
+      Object.assign(new Error("Your card was declined."), { type: "StripeCardError", statusCode: 402, code: "card_declined" }),
+    );
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 409, code: "card_declined" });
+    // PREMISE: it was the combined update that was refused.
+    expect(combinedRaises()).toHaveLength(1);
+    expect(stripe.planQuantity()).toBe(proBase + 2);
+    expect(stripe.held()).toBe(0);
+    expect(stripe.invoices()).toEqual([]);
+    expect(stripe.pending()).toEqual([]);
+    // Nothing to put back: the failure path read both items where they were and wrote nothing more.
+    expect(stripeWrites().map((w) => w.op)).toEqual(["subscription"]);
+    expect(await quantityPaidOf(walletId)).toBe(proBase + 2);
+    expect(await placesPaid(walletId)).toBe(0);
+    expect(await raiseIntentOf(walletId)).toBeNull();
+    expect(await placesAudits(orgId)).toEqual([]);
+  });
+
+  it("over its cap: a commit failure after the one update puts BOTH items back — the rider unbilled-down (its places kept as paid), the plan item prorated (its credit reversed)", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    const restore = await failPlacesCommit(orgId);
+    let err: unknown;
+    try {
+      err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+    } finally {
+      await restore();
+    }
+
+    expect(err).toMatchObject({ status: 502 });
+    expect((err as Error).message).toBe(
+      "Stripe billed the new places, but the change could not be saved, so it was put back. Save it again: they are not billed twice.",
+    );
+    // Both items back where they were.
+    expect(stripe.planQuantity()).toBe(proBase + 2);
+    expect(stripe.held()).toBe(0);
+    // The combined raise, then the rider deleted unbilled and the plan item put back prorated.
+    const writes = stripeWrites();
+    expect(writes.map((w) => [w.op, w.params.proration_behavior])).toEqual([
+      ["subscription", "create_prorations"],
+      ["del", "none"],
+      ["subscription", "create_prorations"],
+    ]);
+    expect(writes[2]!.params.items).toEqual([{ id: "si_plan", quantity: proBase + 2 }]);
+    // On the next invoice: the plan item's credit and its reversal net to nothing; the places stay charged, once, and are recorded as
+    // paid for this period, so saving again is free.
+    const net = (item: "plan" | "rider") => stripe.pending().filter((l) => l.item === item).reduce((n, l) => n + l.delta, 0);
+    expect([net("plan"), net("rider")]).toEqual([0, 2]);
+    expect(raiseIssues().at(-1)![1]).toMatchObject({
+      extra: expect.objectContaining({
+        restored: true,
+        items: {
+          rider: { from: 0, to: 2, now: 0, back: true },
+          plan: { from: proBase + 2, to: proBase, now: proBase + 2, back: true },
+        },
+      }),
+    });
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+    expect(await quantityPaidOf(walletId)).toBe(proBase + 2);
+  });
+
+  it("SEQUENCE over its cap: the one update still running when its re-send is answered 409 is kept whole, and the retry after it lands records it — the credited seats leave quantity_paid, nothing more is sent", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+    stripe.fail("late");
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 502 });
+    // Nothing written over it: neither item touched while it may still land.
+    expect(stripeWrites().map((w) => w.op)).toEqual(["subscription"]);
+    expect([stripe.planQuantity(), stripe.held()]).toEqual([proBase + 2, 0]);
+    expect(await raiseIntentOf(walletId)).toEqual({
+      previous: 0,
+      from: 0,
+      to: 2,
+      prorationDate: nowMs / 1000,
+      periodStart: PERIOD_1,
+      plan: { from: proBase + 2, to: proBase },
+    });
+
+    stripe.land();
+    expect([stripe.planQuantity(), stripe.held()]).toEqual([proBase, 2]);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowMs + 60_000 });
+
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true });
+    expect(stripeWrites()).toHaveLength(1);
+    expect(stripe.charges()).toHaveLength(1);
+    expect(await quantityPaidOf(walletId)).toBe(proBase);
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_1]);
+    expect(await raiseIntentOf(walletId)).toBeNull();
+  });
+
+  it("over its cap, a plan item drifted BELOW its target is never raised by the places' charge: the rider is raised alone, and the group's sync puts the seats back unbilled", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase - 1);
+    const nowMs = (PERIOD_1 + 3_600) * 1000;
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs });
+
+    expect(combinedRaises()).toEqual([]);
+    expect(stripe.charges()).toEqual([
+      { from: 0, to: 2, proration: "create_prorations", key: `extra-org-places:${walletId}:0:2:${nowMs / 1000}` },
+    ]);
+    // Back into seats this period paid for (quantity_paid): unbilled.
+    expect(subUpdateSpy.mock.calls.map((c) => c[1])).toEqual([{ items: [{ id: "si_plan", quantity: proBase }], proration_behavior: "none" }]);
+    expect(stripe.planQuantity()).toBe(proBase);
+  });
+
+  it("over its cap on a legacy per-unit plan price: refused before ANY Stripe write — never the places charged and then a plan item that cannot move", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "year", [], PERIOD_1, proBase + 2, "per_unit");
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 503 });
+    expect(stripeWrites()).toEqual([]);
+    expect([stripe.planQuantity(), stripe.held()]).toEqual([proBase + 2, 0]);
+    expect(await placesAudits(orgId)).toEqual([]);
+    expect(await quantityPaidOf(walletId)).toBe(proBase + 2);
+  });
+
+  it("a kept raise sent with ANOTHER plan target is a different request: the raise is priced now, under its own key", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    const nowS = PERIOD_1 + 2 * 24 * 3600;
+    // Kept when the group held one organisation more: the plan item was to go to proBase - 1, not proBase.
+    await sql`update subscriptions set extra_org_places_raise_intent = ${sql.json({
+      previous: 0,
+      from: 0,
+      to: 2,
+      prorationDate: nowS - 60,
+      periodStart: PERIOD_1,
+      plan: { from: proBase + 2, to: proBase - 1 },
+    })} where id = ${walletId}`;
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON, nowMs: nowS * 1000 });
+
+    expect(combinedRaises().map((r) => [r.key, r.params.proration_date])).toEqual([
+      [`extra-org-places:${walletId}:0:2:${nowS}:plan:${proBase}`, nowS],
+    ]);
+  });
+
+  /** The staff alert's arguments and text for this change's raise (it renders only with a staff address configured). */
+  function raiseAlert() {
+    expect(raiseAlertSpy, "premise: the staff alert was rendered").toHaveBeenCalledTimes(1);
+    return { args: raiseAlertSpy.mock.calls[0]![0], text: raiseAlertSpy.mock.results[0]!.value.text as string };
+  }
+
+  it("over its cap: when the RIDER cannot be put back after a commit failure, the plan item is left where the raise put it — the two items still agree, and staff are told where each stands", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    vi.stubEnv("STAFF_ALERT_EMAIL", PLACES_ALERTS());
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    itemDelSpy.mockRejectedValueOnce(Object.assign(new Error("connection reset"), { type: "StripeConnectionError" }));
+    const restore = await failPlacesCommit(orgId);
+    let err: unknown;
+    try {
+      err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+    } finally {
+      await restore();
+    }
+
+    // PREMISE: the rider's put-back was attempted, and failed.
+    expect(itemDelSpy).toHaveBeenCalledTimes(1);
+    expect(stripe.held()).toBe(2);
+    // The plan item was NOT written back: putting it back alone would bill the moved organisations on both items.
+    expect(stripeWrites().map((w) => w.op)).toEqual(["subscription", "del"]);
+    expect(stripe.planQuantity()).toBe(proBase);
+    expect(stripe.planQuantity() + stripe.held(), "each organisation on exactly one item").toBe(proBase + 2);
+    expect((err as Error).message).toBe(
+      "Stripe billed the new places, but the change could not be saved or put back. Staff have been alerted: check Stripe before saving again.",
+    );
+    const items = {
+      rider: { from: 0, to: 2, now: 2, back: false },
+      plan: { from: proBase + 2, to: proBase, now: proBase, back: null },
+    };
+    expect(raiseIssues().at(-1)![1]).toMatchObject({ extra: expect.objectContaining({ outcome: "accepted", restored: false, items }) });
+    const alert = raiseAlert();
+    expect(alert.args).toMatchObject({ restored: false, items });
+    expect(alert.text).toContain(`rider: now 2 (the raise moved it 0 → 2; NOT put back)`);
+    expect(alert.text).toContain(`plan item: now ${proBase} (the raise moved it ${proBase + 2} → ${proBase}; left where the raise put it)`);
+    expect(await staffRows("staff_billing_raise_unrecorded", "subscription", walletId)).toHaveLength(1);
+  });
+
+  it("over its cap: when the plan item cannot be put back after a commit failure, nothing is claimed put back — staff are told to check Stripe", async () => {
+    const { orgId, stripeSubId } = await overCapGroup();
+    vi.stubEnv("STAFF_ALERT_EMAIL", PLACES_ALERTS());
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+    const stateful = subUpdateSpy.getMockImplementation()!;
+    let calls = 0;
+    subUpdateSpy.mockImplementation(async (...args: Parameters<typeof stateful>) => {
+      if (++calls === 2) throw Object.assign(new Error("connection reset"), { type: "StripeConnectionError" });
+      return stateful(...args);
+    });
+    const restore = await failPlacesCommit(orgId);
+    let err: unknown;
+    try {
+      err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+    } finally {
+      await restore();
+    }
+
+    // PREMISE: the rider went back; the plan item's put-back was attempted and failed.
+    expect(stripe.held()).toBe(0);
+    expect(calls).toBe(2);
+    expect(stripe.planQuantity()).toBe(proBase);
+    expect((err as Error).message).toBe(
+      "Stripe billed the new places, but the change could not be saved or put back. Staff have been alerted: check Stripe before saving again.",
+    );
+    const items = {
+      rider: { from: 0, to: 2, now: 0, back: true },
+      plan: { from: proBase + 2, to: proBase, now: proBase, back: false },
+    };
+    expect(raiseIssues().at(-1)![1]).toMatchObject({ extra: expect.objectContaining({ outcome: "accepted", restored: false, items }) });
+    const alert = raiseAlert();
+    expect(alert.args).toMatchObject({ restored: false, items });
+    expect(alert.text).toContain(`rider: now 0 (the raise moved it 0 → 2; put back)`);
+    expect(alert.text).toContain(`plan item: now ${proBase} (the raise moved it ${proBase + 2} → ${proBase}; could NOT be put back)`);
+  });
+
+  it("trialing, over its cap: the plan item follows the places with no proration — a trial bills nothing, so nothing is credited", async () => {
+    const { orgId, walletId, stripeSubId } = await overCapGroup();
+    await sql`update subscriptions set status = 'trialing' where id = ${walletId}`;
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase + 2);
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    expect(stripe.planQuantity()).toBe(proBase);
+    expect(subUpdateSpy.mock.calls.map((c) => c[1])).toEqual([{ items: [{ id: "si_plan", quantity: proBase }], proration_behavior: "none" }]);
+    // The trial-end invoice sets what is paid; nothing moves it mid-trial.
+    expect(await quantityPaidOf(walletId)).toBe(proBase + 2);
+  });
+
+  it("a change that moves no organisation leaves a drifted plan item to the reconcile sweep: no credit is handed out", async () => {
+    // One organisation, inside the plan's cap, on a plan item that has drifted to 3: the places move nobody.
+    const { orgId, stripeSubId } = await makeBilledGroupOrg("pro");
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, 3);
+
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    expect(stripe.held()).toBe(2);
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+    expect(stripe.planQuantity()).toBe(3);
+  });
+
+  it("a credited sync never credits an upward move: re-adding into paid seats stays unprorated", async () => {
+    // Over its cap with NO paid places, on a plan item drifted down to the base: the sync puts the seats back, into slots this period
+    // has paid for (quantity_paid), so it bills nothing — and the credit option, which is for lowering only, must not turn it into a
+    // prorated raise.
+    const { walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [], PERIOD_1, proBase);
+
+    const res = await syncGroupQuantity(walletId, { creditLowering: true });
+
+    expect(res).toMatchObject({ quantity: proBase + 2, charged: false, synced: true });
+    expect(stripe.planQuantity()).toBe(proBase + 2);
+    expect(subUpdateSpy.mock.calls.map((c) => c[1])).toEqual([
+      { items: [{ id: "si_plan", quantity: proBase + 2 }], proration_behavior: "none" },
+    ]);
+    expect(await quantityPaidOf(walletId)).toBe(proBase + 2);
+  });
+
+  it("a STALE subscription event never drives the plan item: the places are re-read from Stripe before the plan item is re-synced", async () => {
+    // After an over-cap staff raise: 2 paid places hold 2 organisations, the plan item was credited down to the base, and
+    // quantity_paid with it.
+    const { walletId, stripeSubId } = await overCapGroup();
+    await sql`update subscriptions set quantity_paid = ${proBase} where id = ${walletId}`;
+    const stripe = statefulStripe(stripeSubId, "month", [{ id: "si_paid", quantity: 2 }], PERIOD_1, proBase);
+    const riderKey = seedRider("month").price.lookup_key;
+    const event = (riders: Stripe.SubscriptionItem[]): Stripe.Event =>
+      ({
+        id: `evt_${uniq()}`,
+        type: "customer.subscription.updated",
+        data: {
+          object: {
+            id: stripeSubId,
+            status: "active",
+            customer: `cus_${uniq()}`,
+            trial_end: null,
+            cancel_at_period_end: false,
+            metadata: { subscription_id: walletId },
+            items: {
+              data: [{ id: "si_plan", quantity: proBase, price: { recurring: { interval: "month", interval_count: 1 } } }, ...riders],
+            },
+          },
+        },
+      }) as unknown as Stripe.Event;
+    await processStripeEvent(event([orgAddonItem("si_paid", riderKey, 2, { feature_key: "orgs.max_owned" })]));
+    // PREMISE: converged — the places recorded, the plan item where it belongs, nothing written.
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+
+    // An OLDER event arrives late (a redelivery, the stuck-event sweep): it still shows no rider.
+    await processStripeEvent(event([]));
+
+    // Stripe still holds the 2 places: the plan item is not raised (it would be a CHARGED raise, past quantity_paid).
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+    expect(stripe.planQuantity()).toBe(proBase);
+    expect(await quantityPaidOf(walletId)).toBe(proBase);
+    // …and the places themselves are put back as Stripe holds them, not as the stale payload said.
+    const [{ n }] = await sql<{ n: number }[]>`
+      select coalesce(sum(qty), 0)::int as n from org_addons
+       where wallet_id = ${walletId} and feature_key = 'orgs.max_owned' and stripe_item_id is not null and status = 'active'`;
+    expect(n).toBe(2);
+  });
+
+  it("the org_addons webhook re-syncs the plan item when the paid places move, and a redelivery moves nothing", async () => {
+    const { walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [{ id: "si_paid", quantity: 2 }], PERIOD_1, proBase + 2);
+    const event = (): Stripe.Event =>
+      ({
+        id: `evt_${uniq()}`,
+        type: "customer.subscription.updated",
+        data: {
+          object: {
+            id: stripeSubId,
+            status: "active",
+            customer: `cus_${uniq()}`,
+            trial_end: null,
+            cancel_at_period_end: false,
+            metadata: { subscription_id: walletId },
+            items: {
+              data: [
+                { id: "si_plan", quantity: proBase + 2, price: { recurring: { interval: "month", interval_count: 1 } } },
+                orgAddonItem("si_paid", seedRider("month").price.lookup_key, 2, { feature_key: "orgs.max_owned" }),
+              ],
+            },
+          },
+        },
+      }) as unknown as Stripe.Event;
+
+    await processStripeEvent(event());
+
+    expect(stripe.planQuantity()).toBe(proBase);
+    expect(subUpdateSpy).toHaveBeenCalledTimes(1);
+    // The ordinary sync's rule on this path: a lowering is never credited, so the seats stay paid slots this period (quantity_paid
+    // keeps what the item held) and the next attach re-uses one free. Only the staff change credits (it charged the rider itself).
+    expect(subUpdateSpy.mock.calls[0]![1]).toMatchObject({ proration_behavior: "none" });
+    expect(await quantityPaidOf(walletId)).toBe(proBase + 2);
+
+    subUpdateSpy.mockClear();
+    retrieveSpy.mockClear();
+    await processStripeEvent(event());
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+    // Not even read: the places did not move, so the plan item is not re-synced.
+    expect(retrieveSpy).not.toHaveBeenCalled();
+  });
+
+  /** A `customer.subscription.updated` for an over-cap group whose plan item bills `proBase + 2` and whose payload shows 2 paid places. */
+  const placesEvent = (walletId: string, stripeSubId: string): Stripe.Event =>
+    ({
+      id: `evt_${uniq()}`,
+      type: "customer.subscription.updated",
+      data: {
+        object: {
+          id: stripeSubId,
+          status: "active",
+          customer: `cus_${uniq()}`,
+          trial_end: null,
+          cancel_at_period_end: false,
+          metadata: { subscription_id: walletId },
+          items: {
+            data: [
+              { id: "si_plan", quantity: proBase + 2, price: { recurring: { interval: "month", interval_count: 1 } } },
+              orgAddonItem("si_paid", seedRider("month").price.lookup_key, 2, { feature_key: "orgs.max_owned" }),
+            ],
+          },
+        },
+      },
+    }) as unknown as Stripe.Event;
+  const processedAt = async (eventId: string): Promise<string | null> => {
+    const [row] = await sql<{ processed_at: string | null }[]>`select processed_at from billing_events where id = ${eventId}`;
+    expect(row, "premise: the ledger holds the event").toBeDefined();
+    return row!.processed_at;
+  };
+
+  const paidPlacesOf = async (walletId: string): Promise<number> => {
+    const [{ n }] = await sql<{ n: number }[]>`
+      select coalesce(sum(qty), 0)::int as n from org_addons
+       where wallet_id = ${walletId} and feature_key = 'orgs.max_owned' and stripe_item_id is not null and status = 'active'`;
+    return n;
+  };
+
+  it("SEQUENCE: a failed Stripe re-read fails the event with nothing written from the payload's word — the ledger keeps it unprocessed, and the replay lands the places and the plan item", async () => {
+    const { walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [{ id: "si_paid", quantity: 2 }], PERIOD_1, proBase + 2);
+    const answers = retrieveSpy.getMockImplementation()!;
+    const event = placesEvent(walletId, stripeSubId);
+
+    retrieveSpy.mockRejectedValue(new Error("stripe is unreachable"));
+    await expect(runEvent(event)).rejects.toThrow("stripe is unreachable");
+
+    // PREMISE: the payload does show places the group does not hold, and the read that decides them was attempted.
+    expect(retrieveSpy).toHaveBeenCalledWith(stripeSubId);
+    // Nothing was written on the payload's word: a replay re-pulls the SAME event, so a stale write left behind would find nothing left
+    // to move and never read Stripe again.
+    expect(await paidPlacesOf(walletId)).toBe(0);
+    expect(await processedAt(event.id)).toBeNull();
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+    expect(stripe.planQuantity()).toBe(proBase + 2);
+
+    // The replay (the stuck-event sweep re-pulls the event once its lease has run out): Stripe answers, the places are written from
+    // the read, and the plan item follows them.
+    retrieveSpy.mockImplementation(answers);
+    await sql`update billing_events set processing_started_at = now() - interval '11 minutes' where id = ${event.id}`;
+    expect(await runEvent(event)).toBe(true);
+    expect(await processedAt(event.id)).not.toBeNull();
+    expect(await paidPlacesOf(walletId)).toBe(2);
+    expect(stripe.planQuantity()).toBe(proBase);
+  });
+
+  it("a payload that moves no places is applied without a read of Stripe: a redelivery costs nothing", async () => {
+    const { walletId, stripeSubId } = await overCapGroup();
+    statefulStripe(stripeSubId, "month", [{ id: "si_paid", quantity: 2 }], PERIOD_1, proBase + 2);
+    await processStripeEvent(placesEvent(walletId, stripeSubId));
+    expect(await paidPlacesOf(walletId)).toBe(2);
+
+    retrieveSpy.mockClear();
+    retrieveSpy.mockRejectedValue(new Error("stripe is unreachable"));
+    // Same places as org_addons already holds: nothing to decide, so a Stripe outage cannot fail it.
+    await expect(processStripeEvent(placesEvent(walletId, stripeSubId))).resolves.toBeUndefined();
+    expect(retrieveSpy).not.toHaveBeenCalled();
+  });
+
+  it("a failed plan-item re-sync after the re-read is still best-effort: the event is acked, and the failure is logged for the reconcile sweep", async () => {
+    const { walletId, stripeSubId } = await overCapGroup();
+    const stripe = statefulStripe(stripeSubId, "month", [{ id: "si_paid", quantity: 2 }], PERIOD_1, proBase + 2);
+    const event = placesEvent(walletId, stripeSubId);
+    const logged = vi.spyOn(log, "error").mockImplementation(() => {});
+    subUpdateSpy.mockRejectedValueOnce(new Error("stripe refused the plan item"));
+
+    expect(await runEvent(event)).toBe(true);
+
+    // PREMISE: the plan item sync really was attempted, and failed.
+    expect(subUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(stripe.planQuantity()).toBe(proBase + 2);
+    expect(logged.mock.calls.some((c) => String(c[1]).includes("plan item re-sync after a places change failed"))).toBe(true);
+    expect(await processedAt(event.id)).not.toBeNull();
+    logged.mockRestore();
+  });
+
+  /** The same event as `placesEvent` with the bill in another state and the rider at another quantity (0 drops the item). */
+  const placesEventOn = (walletId: string, stripeSubId: string, o: { status: string; interval: "month" | "year"; riderQty: number; planQty: number }): Stripe.Event =>
+    ({
+      id: `evt_${uniq()}`,
+      type: "customer.subscription.updated",
+      data: {
+        object: {
+          id: stripeSubId,
+          status: o.status,
+          customer: `cus_${uniq()}`,
+          trial_end: null,
+          cancel_at_period_end: false,
+          metadata: { subscription_id: walletId },
+          items: {
+            data: [
+              { id: "si_plan", quantity: o.planQty, price: { recurring: { interval: o.interval, interval_count: 1 } } },
+              ...(o.riderQty > 0
+                ? [orgAddonItem("si_paid", seedRider(o.interval).price.lookup_key, o.riderQty, { feature_key: "orgs.max_owned" })]
+                : []),
+            ],
+          },
+        },
+      },
+    }) as unknown as Stripe.Event;
+
+  /** Two paid places landed by a real event, then the quantity_paid the plan item was last charged at (`proBase`), so that the places
+   *  going away at Stripe makes the plan item need RAISING past what is paid for. */
+  async function groupWhosePlacesAreAboutToGo(interval: "month" | "year") {
+    const g = await overCapGroup();
+    statefulStripe(g.stripeSubId, interval, [{ id: "si_paid", quantity: 2 }], PERIOD_1, proBase + 2);
+    await processStripeEvent(placesEventOn(g.walletId, g.stripeSubId, { status: "active", interval, riderQty: 2, planQty: proBase + 2 }));
+    expect(await paidPlacesOf(g.walletId), "premise: the places landed through the real handler").toBe(2);
+    await sql`update subscriptions set quantity_paid = ${proBase} where id = ${g.walletId}`;
+    // Stripe now: no rider, the plan item as the places left it.
+    const stripe = statefulStripe(g.stripeSubId, interval, [], PERIOD_1, proBase);
+    subUpdateSpy.mockClear();
+    return { ...g, stripe };
+  }
+
+  it("the places-change resync of a healthy YEARLY group raises the plan item, invoiced at once — the pair of the skip below", async () => {
+    const { walletId, stripeSubId, stripe } = await groupWhosePlacesAreAboutToGo("year");
+
+    await processStripeEvent(placesEventOn(walletId, stripeSubId, { status: "active", interval: "year", riderQty: 0, planQty: proBase }));
+
+    expect(await paidPlacesOf(walletId)).toBe(0);
+    expect(stripe.planQuantity()).toBe(proBase + 2);
+    expect(subUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(subUpdateSpy.mock.calls[0]![1]).toMatchObject({ proration_behavior: "always_invoice" });
+    expect(await quantityPaidOf(walletId)).toBe(proBase + 2);
+  });
+
+  it.each([
+    ["past_due", "past_due"],
+    ["incomplete", "incomplete"],
+  ] as const)("the places-change resync of a %s YEARLY group does not raise the plan item: nothing is invoiced, quantity_paid stays, the places still land", async (_, status) => {
+    const { walletId, stripeSubId, stripe } = await groupWhosePlacesAreAboutToGo("year");
+    const warned = vi.spyOn(log, "warn").mockImplementation(() => {});
+
+    await processStripeEvent(placesEventOn(walletId, stripeSubId, { status, interval: "year", riderQty: 0, planQty: proBase }));
+
+    // PREMISE: the event reached the plan item sync (the places did change), and the group was in the state under test.
+    expect(await paidPlacesOf(walletId)).toBe(0);
+    const [grp] = await sql<{ status: string }[]>`select status from subscriptions where id = ${walletId}`;
+    expect(grp!.status).toBe(status);
+    expect(warned.mock.calls.some((c) => String(c[1]).includes("raise skipped"))).toBe(true);
+    expect(subUpdateSpy).not.toHaveBeenCalled();
+    expect(stripe.invoices()).toEqual([]);
+    expect(stripe.planQuantity()).toBe(proBase);
+    expect(await quantityPaidOf(walletId)).toBe(proBase);
+    warned.mockRestore();
+  });
+
+  it("the renewal records the places its own invoice billed for the new period; a mid-period invoice leaves the mark", async () => {
+    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month", [{ id: "si_one", quantity: 1 }], PERIOD_2);
+    await markPaid(walletId, 3, PERIOD_1);
+    await sql`update subscriptions set quantity_paid = 1 where id = ${walletId}`;
+
+    // A proration invoice is paid mid-period: it bills no period's rider places, so the mark stands.
+    await processStripeEvent(paidInvoice(stripeSubId, "subscription_update", PERIOD_1, []));
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([3, PERIOD_1]);
+
+    // The cycle invoice billed one place for the new period. It also carries last period's proration of a monthly raise
+    // (`create_prorations` books it onto the next invoice, which is this one): that paid for last period, not this one.
+    await processStripeEvent(
+      paidInvoice(stripeSubId, "subscription_cycle", PERIOD_2, [
+        { itemId: "si_one", quantity: 1 },
+        { itemId: "si_one", quantity: 2, proration: true },
+      ]),
+    );
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([1, PERIOD_2]);
+  });
+
+  it("SEQUENCE renewal window: a raise after the period turns over, before the renewal's invoice.payment_succeeded, is charged; the late renewal keeps it", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    // Last period staff raised to 3 and lowered to 1: the mark (3) belongs to that period.
+    await markPaid(walletId, 3, PERIOD_1);
+    // The period turns over. Stripe cut the cycle invoice for the 1 place held; its invoice.payment_succeeded has not arrived.
+    statefulStripe(stripeSubId, "month", [{ id: "si_r", quantity: 1 }], PERIOD_2);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON, nowMs: (PERIOD_2 + 600) * 1000 });
+
+    // The two places above the 1 the renewal billed are this period's to pay for.
+    expect(res).toMatchObject({ previous: 1, extraOrgs: 3, charged: true, timing: "next_invoice" });
+    expect(stripeWrites().map((w) => [w.op, w.quantity, w.params.proration_behavior])).toEqual([["update", 3, "create_prorations"]]);
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([3, PERIOD_2]);
+
+    // The renewal's invoice.payment_succeeded lands late: it billed the 1 place held at the cut, and the 3 the raise paid for stand.
+    await processStripeEvent(paidInvoice(stripeSubId, "subscription_cycle", PERIOD_2, [{ itemId: "si_r", quantity: 1 }]));
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([3, PERIOD_2]);
+
+    // So a lower-then-raise later in the period charges nothing.
+    vi.clearAllMocks();
+    statefulStripe(stripeSubId, "month", [{ id: "si_r", quantity: 3 }], PERIOD_2);
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON });
+    const back = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON });
+    expect(back).toMatchObject({ charged: false, timing: "none" });
+    expect(stripeWrites().map((w) => w.params.proration_behavior)).toEqual(["none", "none"]);
+  });
+
+  it("SEQUENCE renewal window: a lowering before the renewal's invoice.payment_succeeded does not shrink the mark — the invoice's lines say what was billed", async () => {
+    const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    await markPaid(walletId, 3, PERIOD_1);
+    // The period turns over with 3 places held: the cycle invoice bills 3. Staff lower to 1 before its invoice.payment_succeeded lands.
+    statefulStripe(stripeSubId, "month", [{ id: "si_r", quantity: 3 }], PERIOD_2);
+    await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 1, reason: REASON });
+
+    await processStripeEvent(paidInvoice(stripeSubId, "subscription_cycle", PERIOD_2, [{ itemId: "si_r", quantity: 3 }]));
+    // The invoice billed 3 for this period, though the rider holds 1 when the webhook lands (I-1 (b)).
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([3, PERIOD_2]);
+
+    vi.clearAllMocks();
+    const back = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON });
+    expect(back).toMatchObject({ previous: 1, extraOrgs: 3, charged: false, timing: "none" });
+    expect(stripeWrites().map((w) => [w.quantity, w.params.proration_behavior])).toEqual([[3, "none"]]);
+  });
+
+  it("the renewal reads a rider line by its item when the line's price carries no lookup key (a drift replacement)", async () => {
+    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    // Stripe still holds the rider; its price lost the key to a replacement (`transfer_lookup_key`), so only the item says "rider".
+    statefulStripe(stripeSubId, "month", [{ id: "si_drift", quantity: 2 }], PERIOD_2);
+    await processStripeEvent(
+      paidInvoice(stripeSubId, "subscription_cycle", PERIOD_2, [{ itemId: "si_drift", quantity: 2, lookupKey: null }]),
+    );
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_2]);
+  });
+
+  it("a late replay of an older period's renewal leaves the current period's mark", async () => {
+    const { walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month", [{ id: "si_r", quantity: 1 }], PERIOD_2);
+    await markPaid(walletId, 3, PERIOD_2);
+    await processStripeEvent(paidInvoice(stripeSubId, "subscription_cycle", PERIOD_1, [{ itemId: "si_r", quantity: 1 }]));
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([3, PERIOD_2]);
+  });
+
+  const SWITCHES = [
+    ["monthly to yearly", "month", "year", "always_invoice", "now"],
+    ["yearly to monthly", "year", "month", "create_prorations", "next_invoice"],
+  ] as const;
+  it.each(SWITCHES)(
+    "SEQUENCE a %s switch starts a new period: the old period's mark no longer makes a raise free",
+    async (_, from, to, proration, timing) => {
+      const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
+      // Paid 3 this period on the old cycle, lowered to 1.
+      statefulStripe(stripeSubId, from, [{ id: "si_old", quantity: 1 }], PERIOD_1);
+      await markPaid(walletId, 3, PERIOD_1);
+      // The switch re-anchors the bill (lib/billing-manage.ts): a new period starts now, the rider carried at 1 on the new cycle's price.
+      statefulStripe(stripeSubId, to, [{ id: "si_new", quantity: 1 }], PERIOD_SWITCH);
+
+      const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 3, reason: REASON });
+
+      expect(res).toMatchObject({ previous: 1, extraOrgs: 3, charged: true, timing });
+      expect(stripeWrites().map((w) => [w.op, w.quantity, w.params.proration_behavior])).toEqual([["update", 3, proration]]);
+      expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([3, PERIOD_SWITCH]);
+    },
+  );
+
+  it("SEQUENCE cancel, then a new checkout onto the same group: the old subscription's mark pays for nothing on the new one", async () => {
+    const { orgId, walletId } = await makeBilledGroupOrg("pro");
+    await markPaid(walletId, 3, PERIOD_1);
+    // The bill was cancelled and the payer checked out again: a new Stripe subscription on the same group row, in its own period.
+    const fresh = `sub_stripe_${uniq()}`;
+    await sql`update subscriptions set stripe_subscription_id = ${fresh}, status = 'active' where id = ${walletId}`;
+    statefulStripe(fresh, "month", [], PERIOD_SWITCH);
+
+    const res = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON });
+
+    expect(res).toMatchObject({ previous: 0, extraOrgs: 2, charged: true, timing: "next_invoice" });
+    expect(stripeWrites().map((w) => [w.op, w.quantity, w.params.proration_behavior])).toEqual([["create", 2, "create_prorations"]]);
+    expect([await placesPaid(walletId), await placesPaidPeriod(walletId)]).toEqual([2, PERIOD_SWITCH]);
+  });
+
+  it("a bill whose plan item reports no current period refuses a raise before any Stripe write", async () => {
+    const { orgId, stripeSubId } = await makeBilledGroupOrg("pro");
+    statefulStripe(stripeSubId, "month", [{ id: "si_one", quantity: 1 }], null);
+
+    const err = await staffSetExtraOrgPlaces({ staffUserId, orgId, count: 2, reason: REASON }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 500 });
+    expect(stripeWrites()).toEqual([]);
+    expect(await placesAudits(orgId)).toEqual([]);
   });
 });

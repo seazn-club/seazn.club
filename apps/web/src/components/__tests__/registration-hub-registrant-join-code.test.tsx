@@ -3,9 +3,8 @@
 // onToggle, matching W2a's zero-client-JS surface, task 1) - this is the
 // ONE genuinely interactive piece, scoped to exactly the copy button.
 //
-// Rendered with the `renderIsland` hook harness (./_hook-harness) - the
-// same one extra-orgs-control.test.tsx uses for a useState-driven click -
-// rather than jsdom (this workspace has none, see the harness's own header).
+// Rendered with the `renderIsland` hook harness (./_hook-harness), which
+// drives a useState-driven click, rather than jsdom (this workspace has none, see the harness's own header).
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { propsOf, renderIsland, textOf } from "./_hook-harness";
 import { RegistrationHubRegistrantJoinCode } from "@/components/registration-hub-registrant-join-code";

@@ -154,19 +154,15 @@ describe("feature-copy V290", () => {
     // floor that says the map is intact.
     expect(featureReason("api.write")).not.toBe("This feature needs a plan upgrade.");
   });
-  it("orgs.max_owned names the same remedy the 402's machine hint does (v17 gap #293)", () => {
-    // The refusal ships TWO halves of one message: `{ offer: "extra_org" }` in
-    // the body and this sentence next to it. If the copy drifts back to
-    // "upgrade in Settings → Billing", the paywall tells the payer to do one
-    // thing while the payload offers another, and nothing else notices.
+  it("orgs.max_owned sells nothing self-serve: it names contact, never Add-ons or a purchase", () => {
+    // Extra organisation places are arranged by staff now: the Add-ons control is gone and the 402 carries no
+    // `offer`, so a sentence still sending the payer to Settings → Add-ons to BUY one points at a screen that cannot sell it.
     const reason = featureReason("orgs.max_owned");
-    expect(reason).toMatch(/extra organisation/i);
-    expect(reason).toMatch(/Add-ons/);
-    // The CADENCE is the one commercial fact this sentence may state: it is
-    // true on every plan and in every currency. Positive, and it pairs with
-    // the absence below — the sentence must still NAME the purchase and its
-    // rhythm, it just must not PRICE it.
-    expect(reason).toMatch(/monthly/i);
+    // Positive first: the remedies it does name, so the absences below cannot pass on an emptied sentence.
+    expect(reason).toMatch(/contact us/i);
+    expect(reason).toMatch(/Community upgrades to Pro first/);
+    expect(reason).not.toMatch(/Add-ons/);
+    expect(reason).not.toMatch(/\bbuy\b/i);
     expect(reason).not.toMatch(PRICES_THE_RIDER);
   });
 
@@ -404,6 +400,17 @@ describe.skipIf(!process.env.DATABASE_URL)("every paywall reason names the plan 
 
   it("attributes no feature to a plan the matrix disagrees with", async () => {
     expect(freeClaimFaults(reasons(), await rows())).toEqual([]);
+  });
+
+  it("orgs.max_owned quotes the organisation caps plan_entitlements holds", async () => {
+    // The sentence states the caps ("Community 1, Pro 5"); the matrix is their source, never this file.
+    const quoted = /\(Community (\d+), Pro (\d+)\)/.exec(featureReason("orgs.max_owned"));
+    expect(quoted, "the reason quotes both caps").not.toBeNull();
+    const live = await rows();
+    const caps = live["orgs.max_owned"];
+    expect(caps, "premise: plan_entitlements holds orgs.max_owned").toBeDefined();
+    expect(Number(quoted![1])).toBe(caps!.community!.int);
+    expect(Number(quoted![2])).toBe(caps!.pro!.int);
   });
 
   it("reds in BOTH directions, and on an empty input", async () => {

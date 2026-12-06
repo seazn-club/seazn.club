@@ -353,6 +353,53 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  *
  * WHAT THE ARTICLE ASSERTS, AND WHAT DECIDES IT:
  *
+ *  - (Re-approved 2026-11-23: the page rewritten
+ *    for places our team arranges.) Every changed surface re-read against:
+ *    no screen sells a place — `app/api/billing/extra-orgs/route.ts`
+ *    (`requireSuperadmin`) and the Add-ons page (`app/o/[orgSlug]/settings/
+ *    add-ons/page.tsx`: `addOns.extraOrgs.staffOnly` and the
+ *    `contactHref("more-orgs")` link, the same for every viewer, so "Who sees
+ *    what" now lists plans, not roles); a place costs the plan's tier-2 rate on
+ *    the bill's own cadence — `config/stripe-plans.json` `org_addons`, one per
+ *    interval, held to `tiers[up_to=inf]` by `extra-org-price-parity.test.ts`;
+ *    the payer's email on every change — `staffSetExtraOrgPlaces` queues
+ *    `extra_org_places_changed`; an organisation already on the bill leaves the
+ *    plan count in the same update — `staffWrite`'s combined update; a monthly raise goes on the next invoice, a yearly one is charged
+ *    at once and refused on a decline (`raiseParams`, `error_if_incomplete`,
+ *    409 `card_declined`), and a trial charges nothing (`billing.trialing`, every
+ *    write `none`); a lowering takes effect now with no refund (`none`); the
+ *    floor is the staff path's 423 from `ridersInUse`; the next organisation
+ *    lands free on an unused paid place — `nextAttachOnPaidPlace`. The picture
+ *    of the removed stepper (add-ons.webp) was dropped, not re-taken.
+ *  - (Follow-up, same day.) Two additions cost nothing on either cycle:
+ *    places this period already paid for come back free (`staffWrite`'s
+ *    `free = max(previous, paidMark)`, written `none`), and a place covering an
+ *    organisation already on the bill nets against the plan credit in the same
+ *    update; the payer's email says each
+ *    (`lib/email-templates/extra-org-places-changed.ts` `timingKey`:
+ *    `timing.none`, `timing.nowNoCharge`). The Community notice is quoted as it
+ *    reads after the follow-up ("Upgrade to go past the Community limit").
+ *  - (Final fix wave, same branch.) The follow-up's "the payer's email says so"
+ *    was true on a yearly bill only: a MONTHLY raise books no invoice at the
+ *    click, so `invoiceTotalMinor` is never read and the email fell back to
+ *    "charged on your next invoice". `staffWrite` now reads the customer's
+ *    pending invoice items around the one update, and the email says
+ *    `timing.nextInvoiceNoCharge` when what that update booked nets to nothing or
+ *    to a credit. The help sentence is unchanged, so no digest here moved.
+ *
+ *  - (Re-approved 2026-11-23.) "An
+ *    organisation that joins through an extra place is charged once, for the
+ *    extra place … every month on a monthly bill, every year on a yearly one …
+ *    Not again as an organisation on the bill", and the same in the example.
+ *    The rider bills on the plan item's own cycle: `config/stripe-plans.json`
+ *    holds one `org_addons` entry per (plan, interval), and staffSetExtraOrgPlaces, the
+ *    webhook converge and the interval switch pick it by `itemCadence` of the
+ *    plan item. The plan item leaves an organisation on a PAID extra place out
+ *    of its count: `lib/billing-group.ts` `billablePlanQuantity` (activeOrgs −
+ *    paidRiderPlacesInUse). This replaced "charged twice … every month, even
+ *    when your plan is billed yearly" and "costs more than one inside it",
+ *    both made false by the one-charge-per-place rule and the cycle-matched price. A minimal edit; the page was rewritten afterwards.
+ *
  *  - "the credits themselves never expire", one-time, whole-wallet.
  *    `config/stripe-plans.json` `packs[]` (no `interval`), and
  *    `lib/entitlements.ts` `addonBonusForWallet` keying the sum on
@@ -367,8 +414,9 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  *    straight away" AND WAS WRONG: `create_prorations` books the adjustment
  *    onto the NEXT INVOICE rather than charging immediately — stated in
  *    `server/usecases/billing-events/addon-pricing.ts:57-59`, and the product's own UI copy
- *    already had it right (`en/ui.json` `addOns.extraOrg.prorateUp`, which
- *    deliberately does not say "now").
+ *    already had it right (`en/ui.json` `addOns.extraOrg.prorateUp`, removed
+ *    with the self-serve control, which
+ *    deliberately did not say "now").
  *
  *  - "raises ONE competition's limit by 32", permanent, stacking, owner-gated,
  *    "never lifts an organisation-wide limit".
@@ -453,36 +501,41 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  */
 export const APPROVED_ADD_ONS_INVENTORY: string[] = [
   "95758731e8170665",
-  "6c8a443f965af003",
+  "94b108e21eafe2f6",
   "e3cae01efe43902a",
-  "ebaec4c9f5c3663d",
+  "7da5167db77052d9",
   "d5f73bda47875d4e",
   "6925f39c940c0bb0",
-  "ba8d5bf6b0572fb2",
-  "e614b13437ed5dc8",
-  "bb63ca797ef10b05",
-  "28f12b2b834df2df",
-  "b8f5e542d445d9e6",
-  "645896687d211be4",
-  "bd670d22e1287fc6",
-  "50f9b1680c2878b4",
-  "10c158b6c7afaa0a",
-  "8f551ce862d16274",
+  "d2de9c95c4881d21",
+  "03c8991969e0e055",
+  "3012d686ceadee92",
+  "c4e89769e58b81d5",
+  "36f84075443dcc09",
+  "4f3fd0287d6085ec",
+  "a84a02b69193d6fa",
+  "906c22963d6a4e32",
+  "eedb10dc74a83f20",
+  "9db05860e539f444",
+  "15c7df9dfcc5c211",
+  "4a5cbc142ba200f0",
+  "8401712847974b34",
+  "f60b3b7a8d596e7e",
+  "9cc3c79497662c18",
   "a4f8a535efd410b9",
-  "463e04b079ea975c",
-  "68121f9a4c367ac6",
-  "5add2c71d059c34d",
+  "36616091e055b085",
+  "2bb15ac68cfd737a",
+  "ab99e25b32818367",
   "121521cf75fbfacb",
   "14d38e2315c09ee7",
   "43f5dd1ed53b3332",
-  "277dc6a416f9d610",
+  "e2582369e969a0ad",
   "902edb76c61603ca",
   "960a7c4066c63744",
   "5579e3868c146d8a",
   "16ff7beb0cc8f08f",
   "fc28ee19aff958ad",
   "b121e1d12d78af05",
-  "62b8b329eb1d0fb5",
+  "c862ba5004826fac",
 ];
 
 /**
@@ -507,12 +560,16 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
  *  - the extra-organisation rate, once ("What it costs"), BOUNDED BY THE PLAN'S
  *    LIMIT — `stripe-plans.json`'s graduated tiers via `riderClaimShape`; only
  *    "no more than half" is true in all twenty plan x interval x currency
- *    combinations. Past the limit an organisation on a bought extra place is
- *    charged twice: a seat (every organisation is counted,
- *    `billing-groups.ts:281-284`) plus the `org_addons` add-on. The first
- *    re-approval in Task 14b froze the unbounded sentence; fix round 1 bounded
- *    it. No price is typed: the page links /pricing and says the attach dialog
- *    shows the amount (`previewAttachCharge`, `billing-groups.ts:129`).
+ *    combinations. The first re-approval in Task 14b froze the unbounded
+ *    sentence; fix round 1 bounded it. No price is typed: the page links
+ *    /pricing and says the attach dialog shows the amount (`previewAttachCharge`).
+ *    Re-approved 2026-11-23, two blocks: the
+ *    attach's timing by cadence — `raiseParams` sent by `syncGroupQuantityTx`,
+ *    a decline refused (`error_if_incomplete`); and past the limit our team
+ *    adds places (the contact link), each at the tier-2 rate on the bill's
+ *    cadence and charged ONCE — `billablePlanQuantity` (lib/billing-group.ts)
+ *    takes an organisation on a paid place off the plan item. It replaced
+ *    "charged twice", which stopped being true once one charge per extra place became the rule.
  *  - the organisation caps and the fee ladder — `{{plan:…}}` tokens, read from
  *    plan_entitlements at render.
  *  - the fee lock — first-wins stamp in
@@ -545,8 +602,8 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "b26eebdc70d60598",
   "8b45f9ef48475913",
   "960ffcbe3004ff7a",
-  "64184ba94539f225",
-  "e20c1cd957d9d775",
+  "005cddaa95e0d04e",
+  "c680848eb586a272",
   "32ab7fcccdf14c08",
   "9e428b3ee9865afa",
   "f78e9f343b9dc2e8",
@@ -570,7 +627,7 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "b58acc6ca8ca98b8",
   "12ebb72943dc687d",
   "b7650ee1d51c3add",
-  "408f592f5e3fed13",
+  "8e1aace7550e05ab",
   "cf9d1c2ac0db4086",
 ];
 
@@ -707,43 +764,84 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
  *  the attach-cost copy is where review round 5 once found "adding ALWAYS
  *  CHARGES IMMEDIATELY". Each claim, and the code that decides it:
  *  - payer AND owner, an admin cannot move it — `billing-groups.ts:908-920`.
- *  - the create-org picker, its reasons and Buy another slot —
- *    `components/create-org-form.tsx:37-57`, `:236-254`; the button's amount
- *    and "now" — `create-org-form.tsx:98-115`, `:533-545`.
- *  - nothing charged to the card, prorated onto the next invoice —
- *    `create_prorations` at `billing-groups.ts:336-339`.
+ *  - the create-org picker, its reasons and its contact link —
+ *    `components/create-org-form.tsx` `eligibility`, `fullBillOffers`; the
+ *    button's amount and its timing — see the 2026-11-23 notes below.
+ *  - prorated, charged by the bill's cadence — see the 2026-11-23 note below.
  *  - a freed seat is free until renewal; no freed seat mid-trial —
  *    `billing-groups.ts:355-374` (`quantity_paid` frozen while trialing).
  *  - a failed invoice moves every organisation to Community after 14 days —
  *    `lib/entitlements.ts:268-272`, `billing-events/invoices.ts:34-36`.
  *  - the refusals — `billing-groups.ts:929`, `:934`, `:956`.
- *  - an extra-place organisation charged twice — the seat count at
- *    `billing-groups.ts:281-284` plus `config/stripe-plans.json` org_addons.
+ *  - an extra-place organisation charged once, for the place — see the note
+ *    below.
  *  - credits merge only from a bill it had to itself — `billing-groups.ts:1001-1017`.
- *  - the last organisation off ends the subscription — `billing-groups.ts:1351-1363`. */
+ *  - the last organisation off ends the subscription — `billing-groups.ts:1351-1363`.
+ *
+ *  Re-approved 2026-11-23, four
+ *  blocks — the button's step, the sentence under the picture, the cost
+ *  section's lead and its "A paid bill" bullet — re-read against:
+ *  - the button names the amount and WHEN, "charged now" on a yearly bill and
+ *    "on your next invoice" on a monthly one, "no extra charge" on a paid extra
+ *    place, and cannot be pressed while the price is unchecked —
+ *    `create-org-form.tsx` `submitLabel`, `priceBlocksSubmit`, `loadPreview`;
+ *  - a yearly attach is charged to the card at the click, a monthly one is
+ *    added to the next invoice — `raiseParams` (lib/subscription-items.ts),
+ *    sent by `syncGroupQuantityTx`;
+ *  - a declined yearly charge refuses and undoes the attach, and the page shows
+ *    `billing.cardDeclined` — `attachFailure` / `cardDeclinedError`,
+ *    `billing-group-panel.tsx`; the created organisation stays on its own bill
+ *    — `app/api/orgs/route.ts` (the create commits before the attach).
+ *
+ *  Re-approved 2026-11-23, seven blocks, read
+ *  against:
+ *  - a full Pro bill's contact link and the none-eligible one —
+ *    `create-org-form.tsx` `eligibility` (`contactHref("more-orgs")`, plans that
+ *    hold places only) and `fullBillOffers`; `orgNew.bill.contactCta`.
+ *  - a bill with no card subscription is not listed and takes nothing —
+ *    `offerableGroups` reads `accepts_orgs`, which is `groupAcceptsOrgs`
+ *    (lib/subscription-status.ts); the server refuses it with
+ *    `billing.group.closed`'s sentence (`attachOrgToGroup`), and the panel shows
+ *    that key (lib/billing-group-view.ts).
+ *  - charged but not added: `attachFailure` (billing-groups.ts) answers
+ *    `charged_not_added` / `billed_not_added` only when Stripe accepted the raise
+ *    and the paid seat was kept, so the re-add is free; both the panel and the
+ *    create form read them through `attachRefusalKey`.
+ *  - an unused paid place — `nextAttachOnPaidPlace` (lib/billing-group.ts),
+ *    `billing.group.attach.confirmPaidPlace`.
+ *  - the bill-full sentence is today's `billing.group.atCapAddOn`, and an
+ *    organisation on a paid place is charged once — `billablePlanQuantity`.
+ *  Follow-up (same day): the closed-bill sentence is quoted as
+ *  `billing.group.closed` reads now, true for a staff comp covering several
+ *  organisations (`admin-plan.ts` `group_org_count`), word for word the
+ *  server's 409; the picture of the old Create form
+ *  (add-organisation-create.webp) was dropped with its file, not re-taken. */
 export const APPROVED_ADD_ORG_INVENTORY: string[] = [
   "cb8ef08a4b41fd66",
   "7686eb11001f7a8d",
   "c0b1fe41ed3c50ad",
   "38509a4d316a3901",
   "713512e1ea76588d",
-  "688b02d0858ad57c",
-  "3d2b52bce25f7488",
-  "6d69b6c87832da24",
-  "6243e07be75433df",
+  "786c0a967b9e22ea",
+  "362714934d48b837",
+  "2114e372ea02035e",
+  "421973ba413f701e",
   "796d223bd4ee0917",
   "8adca19202f689f6",
   "c9c7788d5540fd61",
   "960ffcbe3004ff7a",
-  "59157b7d594f3619",
-  "9551555abfe89fce",
+  "3b5d43e6cf479b82",
+  "323a20c3b347b677",
   "c2e9150017c5e014",
   "a626b583c4b6451f",
+  "6c8b362f20a04c0b",
+  "ef62fb48c4c27a4c",
   "0fcb433221cee9a6",
   "47a5285d7ace2641",
   "ef5d5525587d3c99",
   "fd44da19dd768735",
-  "acc9fdd555c812b9",
+  "215133edf91d2b29",
+  "48efd88d4a7e4d21",
   "00999a97621990f3",
   "c4dee8005d8b8a5c",
   "1a23aefaccc463ae",
@@ -756,7 +854,14 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
  *  and the code that decides it:
  *  - only the payer has a control — the panel mounts behind `isPayer`
  *    (`o/[orgSlug]/settings/billing/page.tsx:371`).
- *  - the two modes, and the past-due exception — `billing-groups.ts:1236-1262`.
+ *  - the two modes, and the two no-choice cases (re-approved 2026-11-23): the panel's `detachDialogKind` reads the
+ *    server's `ride_out_available`, which is `rideOutAvailable`
+ *    (lib/billing-group.ts: a paying bill with no organisation on a PAID extra
+ *    place); otherwise Community now, with `confirmBodyPastDue` or
+ *    `confirmBodyRiderInUse`. A ride-out bill takes no organisation —
+ *    `groupAcceptsOrgs` (lib/subscription-status.ts). Follow-up: the
+ *    two no-choice cases are a PAID bill's; a bill with nothing billed
+ *    (`immediate`, the paragraph below them) is the third.
  *  - the last organisation off ends the subscription at once, refused if the
  *    payer owns it — `billing-groups.ts:1351-1363`, `:774`, `:1224-1225`.
  *  - no way back for someone else's organisation — `billing-groups.ts:908-920`.
@@ -775,9 +880,12 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   "d58610ce9f1d3542",
   "e0e759d1e6793cb5",
   "51e88cc89c9554ac",
-  "9881f94b00e1cfd7",
+  "cb751305a11ec3b9",
   "eaac665ba083385f",
-  "a2d81e97e856fd4b",
+  "25c8e89bc23c1797",
+  "d80b56f645b71db2",
+  "5536597bfc84b1a7",
+  "d3635c9e37c13b8a",
   "adbba485715c4619",
   "d4ff6e86d4ccfea2",
   "0a84530b58beb457",

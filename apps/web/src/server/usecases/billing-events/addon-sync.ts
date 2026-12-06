@@ -89,7 +89,7 @@ export async function syncSeatAddonsForSubscription(
 /**
  * Reflect a subscription's extra-ORGANISATION items into org_addons (v17 gap
  * #293; design/v17-pricing-entitlements SPEC-2 §3, §11.3). The ROUTE
- * (setExtraOrgs) mutates Stripe; THIS is the SINGLE writer of the resulting
+ * (staffSetExtraOrgPlaces, staff-only) mutates Stripe; THIS is the SINGLE writer of the resulting
  * rows, so Stripe and the DB can never diverge — the same contract as
  * syncSeatAddonsForSubscription, deliberately kept as a SIBLING of it rather
  * than folded into one shared function:
@@ -123,7 +123,8 @@ export async function syncSeatAddonsForSubscription(
 export async function syncOrgAddonsForSubscription(
   stripeSub: Stripe.Subscription,
   subscriptionId: string,
-): Promise<void> {
+): Promise<{ changed: boolean }> {
+  const before = await paidOrgAddonPlaces(subscriptionId);
   const orgItems = (stripeSub.items?.data ?? []).filter(isOrgAddonItem);
   const seenItemIds: string[] = [];
   for (const item of orgItems) {
@@ -171,4 +172,24 @@ export async function syncOrgAddonsForSubscription(
          and stripe_item_id is not null and status = 'active'
          and stripe_item_id not in ${sql(seenItemIds)}`;
   }
+  return { changed: (await paidOrgAddonPlaces(subscriptionId)) !== before };
+}
+
+/**
+ * Would {@link syncOrgAddonsForSubscription} on this payload move the group's paid places? The same comparison its `changed` makes
+ * (the places the payload's items carry against the places org_addons holds), asked BEFORE anything is written: a caller that must
+ * not write the payload's word until Stripe has been read again (`handleSubscriptionChanged`) needs the answer first.
+ */
+export async function orgAddonPlacesWouldChange(stripeSub: Stripe.Subscription, subscriptionId: string): Promise<boolean> {
+  const carried = (stripeSub.items?.data ?? []).filter(isOrgAddonItem).reduce((n, item) => n + Math.max(item.quantity ?? 0, 0), 0);
+  return carried !== (await paidOrgAddonPlaces(subscriptionId));
+}
+
+/** The extra-organisation places this group PAYS for, as org_addons holds them: the active rows Stripe items made. */
+async function paidOrgAddonPlaces(subscriptionId: string): Promise<number> {
+  const [row] = await sql<{ n: number }[]>`
+    select coalesce(sum(qty), 0)::int as n from org_addons
+     where wallet_id = ${subscriptionId} and feature_key = ${ORG_ADDON_FEATURE_KEY}
+       and stripe_item_id is not null and status = 'active'`;
+  return row?.n ?? 0;
 }

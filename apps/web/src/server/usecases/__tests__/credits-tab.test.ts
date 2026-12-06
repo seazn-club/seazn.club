@@ -131,6 +131,37 @@ describe.skipIf(!HAS_DB)("getCreditsTab", () => {
     expect(view.sharedOrgCount).toBe(2);
   });
 
+  // An org on a PAID extra-organisation place is out of
+  // quantity_paid and the sweep grants it back; the tab must quote that same
+  // cap. The sweep is RUN, so this asserts the two live derives agree.
+  it("quotes the cap the sweep grants when an org stands on a PAID extra-organisation place", async () => {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+    expect(row?.int_value, "no pro orgs.max_owned row").toBeTypeOf("number");
+    const P = row!.int_value!;
+
+    const { auth } = await seedOrg("pro");
+    const groupId = (await orgGroupId(auth.orgId))!;
+    for (let i = 0; i < P; i++) {
+      const suffix = randomUUID().slice(0, 8);
+      await sql`
+        insert into organizations (name, slug, subscription_id)
+        values (${"Place " + suffix}, ${"place-" + suffix}, ${groupId})`;
+    }
+    await sql`
+      insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+      values (${groupId}, null, 'orgs.max_owned', 1, 1, 'active')`;
+    await sql`update subscriptions set status = 'active', quantity_paid = ${P} where id = ${groupId}`;
+
+    await grantMonthlyForAllWallets({ walletIds: [groupId] });
+
+    const view = await getCreditsTab(auth.orgId);
+    expect(view.sharedOrgCount).toBe(P + 1);
+    expect(view.grantCap).toBe(rate.pro! * (P + 1));
+    expect(view.balance).toBe(view.grantCap);
+  });
+
   // v17 gap #318, the PLAN dimension of the same divergence #291 fixed for
   // quantity: the tab derived its cap from the subscription's RAW `plan_key`
   // while `grantMonthlyForAllWallets` grants on the plan `orgPlanKey`

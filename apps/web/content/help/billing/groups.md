@@ -13,9 +13,9 @@ The person who pays sees the bill under **Settings → Plan & Billing**, in **Or
 
 ## What it costs
 
-The first organisation pays the plan's normal rate. Each organisation after it, up to the plan's limit, costs no more than half the base rate. The plan prices in your currency are on the [pricing page](/pricing), and when you add an organisation to a paid bill, the dialog says what your bill goes up by before you confirm.
+The first organisation pays the plan's normal rate. Each organisation after it, up to the plan's limit, costs no more than half the base rate. The plan prices in your currency are on the [pricing page](/pricing), and when you add an organisation to a paid bill, the dialog says what your bill goes up by before you confirm. On a yearly bill it is charged to your card when you confirm, and a declined card adds nothing. On a monthly bill it goes on your next invoice.
 
-Pro has room for {{plan:orgs.max_owned:pro}} organisations on one bill, and Enterprise has no limit. Community covers {{plan:orgs.max_owned:community}}. Past the limit, a Pro bill can take more through an extra organisation under **Settings → Add-ons**. Each one then costs a seat on the bill as well as the extra place, so it is charged twice. See [add an organisation](/help/billing/add-an-organisation#when-a-bill-cannot-take-one).
+Pro has room for {{plan:orgs.max_owned:pro}} organisations on one bill, and Enterprise has no limit. Community covers {{plan:orgs.max_owned:community}}. Past the limit, our team can add extra organisation places to a Pro bill: [contact us](/contact?topic=more-orgs). Each place costs the same as each organisation after the first, on the bill's own monthly or yearly cycle, and the organisation on it is charged once, for the place. See [add-ons](/help/billing/add-ons) and [when a bill cannot take one](/help/billing/add-an-organisation#when-a-bill-cannot-take-one).
 
 ## Every organisation runs on the bill's plan
 
@@ -60,6 +60,6 @@ A bill never touches card entry fees. Each organisation keeps its own Stripe acc
 
 **Does an Event Pass count toward the subscription?** Once per billing group, ever. It counts when the organisation that starts the Pro checkout paid for its most recent pass in the 30 days before, in the bill's currency. A pass our team granted earns nothing, and so does a pass another organisation on the bill holds. See [start, switch or cancel Pro](/help/billing/change-plan).
 
-**Every organisation on our bill is suspended by your team. What happens?** Suspension is a moderation step, not a billing one, and you keep paying for the bill. While every organisation on the bill is suspended, the number of organisations the bill can hold falls to what its plan covers plus the extra organisations you have bought, which still count. A limit our team raised for one organisation does not apply until that organisation is back. If the bill is already at that limit, it cannot take another organisation until one is back.
+**Every organisation on our bill is suspended by your team. What happens?** Suspension is a moderation step, not a billing one, and you keep paying for the bill. While every organisation on the bill is suspended, the number of organisations the bill can hold falls to what its plan covers plus the extra organisation places on the bill, which still count. A limit our team raised for one organisation does not apply until that organisation is back. If the bill is already at that limit, it cannot take another organisation until one is back.
 
 **What if the payer deletes their account?** The bill passes to the longest-standing owner of an organisation on it. The departing payer's card stays on the bill and keeps paying until the new payer changes it. If nobody can take it over, the subscription is cancelled. Leaving on purpose? [Hand the bill over](/help/billing/hand-over-a-bill) first, so the new payer's card is on file before you go.

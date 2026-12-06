@@ -590,7 +590,8 @@ const COUNTING_ADDON_STATUSES = ["active", "granted"] as const;
  * `addonBonusForWallet`, narrowed to a subset of statuses — the SAME statement,
  * so the scope predicates cannot drift.
  *
- * It exists for one caller: `extraOrgsInUse` (server/usecases/extra-orgs.ts),
+ * It exists for one caller: `capacityBasis` (lib/billing-group.ts, the usage
+ * floor of a staff change of extra organisation places),
  * which must subtract only the ADMIN-GRANTED half of the bonus. Capacity a
  * group was GIVEN is not capacity it is renting, so a comped organisation must
  * never make the customer look like they are standing on a purchased rider.

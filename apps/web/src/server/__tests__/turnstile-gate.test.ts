@@ -1,13 +1,13 @@
 // The Turnstile gate on the public POSTs, driven through the REAL route handlers: login, start, register, resend, join,
-// withdraw (two routes share that action: the by-ref one and the registration-id one), and quickmatch (the quick match setup
-// form, owner 2026-11-12: "yes we need turnstile").
+// withdraw (two routes share that action: the by-ref one and the registration-id one), quickmatch (the quick match setup
+// form, owner 2026-11-12: "yes we need turnstile") and contact (the contact page).
 // server/__tests__/turnstile.test.ts proves the judgement; THIS file proves each route actually asks, asks for ITS
 // action, asks before its work runs, and asks after its first rate limit and not before it.
 //
-// What "the handler body did not run" means here: seven of the eight read their body with `req.json()` (directly, or through
+// What "the handler body did not run" means here: eight of the nine read their body with `req.json()` (directly, or through
 // `parseBody`), so a request spied on `json` that is refused with that spy untouched never got past the gate. That is a
 // stronger claim than "returned 403" (a gate placed after the read would also return 403) and needs no usecase mocked.
-// The eighth, the quick match create, is a FORM route: it reads its form before anything else, for the locale a refusal lands
+// The ninth, the quick match create, is a FORM route: it reads its form before anything else, for the locale a refusal lands
 // on, and answers every post with a 303 (app/api/quick-match/route.ts). Its witness is therefore the create itself, a mocked
 // `createQuickMatch`, and its refusals are 303s back to the setup page with `?e=` (`expectGateRefused` and its two siblings).
 //
@@ -81,6 +81,7 @@ import { POST as withdraw } from "@/app/api/v1/public/registrations/by-ref/[ref]
 import { POST as withdrawById } from "@/app/api/v1/public/registrations/[id]/withdraw/route";
 import { GET as joinPreview } from "@/app/api/v1/public/orgs/[orgSlug]/competitions/[slug]/register/join/route";
 import { POST as quickMatch } from "@/app/api/quick-match/route";
+import { POST as contact } from "@/app/api/contact/route";
 
 const SECRET = "1x0000000000000000000000000000000AA"; // Cloudflare's published always-pass test secret
 const HOST = "stg.seazn.test";
@@ -93,7 +94,7 @@ type Surface = {
   file: string;
   action: TurnstileAction;
   call: (req: Request) => Promise<Response>;
-  /** A body the route accepts. `valid` lets resend/withdraw reach their (mocked) usecase; the other four have no mocked work, so
+  /** A body the route accepts. `valid` lets resend/withdraw reach their (mocked) usecase; the other five have no mocked work, so
    *  they are driven with `{}` and "reached the body" is `req.json` having been read (they answer 400 from their own schema). */
   validBody?: unknown;
   usecase?: ReturnType<typeof vi.fn>;
@@ -153,6 +154,8 @@ const SURFACES: Surface[] = [
     },
     usecase: usecase.quickMatch,
   },
+  // Driven with `{}`: no mocked work, so "reached the body" is `req.json` read (it answers 400 from its own schema).
+  { name: "contact (POST /api/contact)", file: "contact/route.ts", action: "contact", call: (r) => contact(r) },
 ];
 
 /** Where the quick match create sends a refusal: its setup page, in the form's locale (`en` above), with the code. Typed, not
@@ -280,7 +283,7 @@ describe("the surfaces cover exactly the declared actions", () => {
       ...Object.fromEntries(TURNSTILE_ACTIONS.map((a) => [a, 1])),
       withdraw: 2,
     });
-    expect(SURFACES).toHaveLength(8);
+    expect(SURFACES).toHaveLength(9);
     expect(new Set(SURFACES.map((s) => s.file)).size, "one route file per surface").toBe(SURFACES.length);
   });
 
@@ -306,7 +309,7 @@ describe("TURNSTILE=off opens EVERY gated route, and only that value does", () =
       checked++;
     }
     expect(checked, "gated routes opened by the switch").toBe(SURFACES.length);
-    expect(checked).toBe(8);
+    expect(checked).toBe(9);
     expect(cf.impl, "never asked Cloudflare").not.toHaveBeenCalled();
   });
 
@@ -437,7 +440,10 @@ describe("route-tree sweep: every write handler under app/api is gated, behind a
     expect(tree.length, "write handlers found under app/api").toBeGreaterThan(250);
     expect(files.size, "route files with a write handler").toBeGreaterThan(250);
     // Counts are floors for the big classes (the tree grows) and exact for the small ones the rules were written around.
-    const floors: Partial<Record<RouteClass, number>> = { identity: 150, staff: 15, cron: 10, billing: 5, bearer: 4, session401: 3, webhook: 2, harness: 2, "via-usecase": 3 };
+    // "via-usecase" is 2 now that extra organisation places are staff-only: POST /api/billing/extra-orgs was the third (its door sat inside the
+    // usecase, requireBillingOwner in setExtraOrgs) and became a staff route (requireSuperadmin in the handler), so it counts under
+    // `staff` now; the two left are billing/extra-seats and billing/size-pack-checkout.
+    const floors: Partial<Record<RouteClass, number>> = { identity: 150, staff: 15, cron: 10, billing: 5, bearer: 4, session401: 3, webhook: 2, harness: 2, "via-usecase": 2 };
     for (const [cls, floor] of Object.entries(floors) as [RouteClass, number][]) {
       expect(byClass(cls).length, `handlers classified ${cls}`).toBeGreaterThanOrEqual(floor);
     }

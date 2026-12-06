@@ -37,8 +37,14 @@ export const KINDS_BEFORE_PHASE_3: readonly OutboxKind[] = ["magic_link", "chess
  *  and take nothing from that count (without this list `allowlistLengthFor` would go negative). Not phase-1 kinds either, so they get a
  *  list of their own. Sponsor deals Task 23 (plan 2026-11-07-sponsor-deals, D13): the owner's "a sponsor has paid" notice. The quick
  *  match design (docs/superpowers/specs/2026-11-03-quick-match-design.md §7.6, C2): its link mail and its reminder. Registration
- *  walk-fix F16: a waiting entry's promotion turn passed over (no Lichess link that plays). */
-export const KINDS_BORN_ON_THE_OUTBOX: readonly OutboxKind[] = ["sponsor_deal_paid", "registration_paid", "registration_approved", "registration_expired", "registration_withdrawn", "registration_joined", "registration_rejected", "registration_promotion_lapsed", "quick_match_link", "quick_match_reminder", "registration_promotion_skipped", "trial_expired", "plan_activated", "renewal_failed", "renewal_upcoming", "renewal_paid", "subscription_changed", "renewal_action_required"];
+ *  walk-fix F16: a waiting entry's promotion turn passed over (no Lichess link that plays). The contact page: its inbox mail, its acknowledgement and the staff alert for a request whose two mails could not be queued. Staff-set places: the payer's notice of a staff change of extra-organisation places, and the unrecorded-raise staff alert. */
+export const KINDS_BORN_ON_THE_OUTBOX: readonly OutboxKind[] = ["sponsor_deal_paid", "registration_paid", "registration_approved", "registration_expired", "registration_withdrawn", "registration_joined", "registration_rejected", "registration_promotion_lapsed", "quick_match_link", "quick_match_reminder", "registration_promotion_skipped", "trial_expired", "plan_activated", "renewal_failed", "renewal_upcoming", "renewal_paid", "subscription_changed", "renewal_action_required", "contact_request", "contact_request_ack", "staff_contact_request_unqueued", "extra_org_places_changed", "staff_billing_raise_unrecorded"];
+
+/** Phase-3 kinds RETIRED from the code after they had moved: each was one of the spec's 49 (its sender left lib/email.ts when it
+ *  moved), so it still counts as moved, though KIND_DIRECT_SENDER no longer names it. Also: the extra-organisation
+ *  allowance alert, retired with its one producer (the customer's purchase of extra organisation places). Strings, not OutboxKind: the
+ *  kind is no longer one. */
+export const PHASE_3_KINDS_RETIRED: readonly string[] = ["staff_extra_org_allowance"];
 
 /** The `send*` exports of lib/email.ts still to move. The spec counted 49 at the start of phase 3 wave 1; each kind task took its own
  *  with it, and wave 5's last move emptied the list (T7 also deleted the private boolean sender and its typed form, so lib/email.ts
@@ -110,7 +116,6 @@ export const KIND_DIRECT_SENDER: Readonly<Record<OutboxKind, string | null>> = {
   staff_stream_pack_price_drift: null,
   staff_ai_run_cost: null,
   staff_earn_grant_volume: null,
-  staff_extra_org_allowance: null,
   // Born on the outbox (KINDS_BORN_ON_THE_OUTBOX): never had a direct sender.
   sponsor_deal_paid: null,
   registration_paid: null,
@@ -131,15 +136,23 @@ export const KIND_DIRECT_SENDER: Readonly<Record<OutboxKind, string | null>> = {
   renewal_paid: null,
   subscription_changed: null,
   renewal_action_required: null,
+  // The contact page (Task 6b): born on the outbox.
+  contact_request: null,
+  contact_request_ack: null,
+  staff_contact_request_unqueued: null,
+  // Staff-set places: born on the outbox.
+  extra_org_places_changed: null,
+  staff_billing_raise_unrecorded: null,
 };
 
 /** How long the allowlist must be while `unmoved` kinds are still on their direct sender: the spec's 49, less one for every phase-3 kind
  *  that has moved. The phase-3 kinds are the ones KIND_DIRECT_SENDER names, less the two phase-1 kinds and the kinds born on the outbox
- *  after phase 3 (neither ever owned one of the 49); the moved ones are those less the `unmoved`. So registering a kind early (it joins
- *  the map and NOT_YET_MOVED together) changes nothing, and moving one takes one off. */
+ *  after phase 3 (neither ever owned one of the 49), plus the phase-3 kinds since retired (PHASE_3_KINDS_RETIRED: they moved before they
+ *  went); the moved ones are those less the `unmoved`. So registering a kind early (it joins the map and NOT_YET_MOVED together) changes
+ *  nothing, and moving one takes one off. */
 export const allowlistLengthFor = (unmoved: number): number => {
   const phase3Kinds = (Object.keys(KIND_DIRECT_SENDER) as OutboxKind[]).filter(
     (k) => !KINDS_BEFORE_PHASE_3.includes(k) && !KINDS_BORN_ON_THE_OUTBOX.includes(k),
   ).length;
-  return SENDERS_AT_START - (phase3Kinds - unmoved);
+  return SENDERS_AT_START - (phase3Kinds + PHASE_3_KINDS_RETIRED.length - unmoved);
 };

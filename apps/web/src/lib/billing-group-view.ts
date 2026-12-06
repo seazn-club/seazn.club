@@ -41,6 +41,19 @@ export interface ViewGroup {
   quantity_paid: number;
   max_orgs: number | null;
   has_live_subscription: boolean;
+  /** The server's `groupAcceptsOrgs`: false for a paid
+   *  plan with no live subscription — a ride-out or a staff comp — which
+   *  attachOrgToGroup refuses with a 409. */
+  accepts_orgs: boolean;
+  /** The server's `rideOutAvailable`: may an organisation leaving this bill
+   *  keep its plan to the period end? False on a bill that is not paying and
+   *  while organisations stand on PAID extra-organisation places — a ride_out
+   *  there lands on Community now, so the remove dialog offers no choice. */
+  ride_out_available: boolean;
+  /** The server's `nextAttachOnPaidPlace`: the next organisation to join would
+   *  stand on a PAID extra-organisation place that is bought and unused, so the
+   *  attach charges nothing. */
+  next_attach_on_paid_place: boolean;
   orgs: ViewGroupOrg[];
 }
 
@@ -77,17 +90,17 @@ export interface GroupView {
    * one for everybody (v17 gap #293).
    *
    * "Upgrade to cover more" was true before the extra-organisation rider
-   * shipped. On Pro and Pro Plus it is now wrong: the remedy is a $9/$19
-   * monthly rider bought from Settings → Add-ons, and sending a paying customer
-   * to change their plan when they need an add-on is a worse dead end than
-   * saying nothing. Community genuinely must upgrade first — it sells no rider
-   * — so this SPLITS rather than trying to be one sentence that is right for
-   * nobody in particular.
+   * shipped. On Pro it is wrong: the remedy is an extra organisation place,
+   * which our team adds to the bill (staff-only: the customer cannot buy one), and sending a paying customer to
+   * change their plan when they need a place is a worse dead end than saying
+   * nothing. Community genuinely must upgrade first — it holds no places — so
+   * this SPLITS rather than trying to be one sentence that is right for nobody
+   * in particular.
    *
    * Gated on `has_live_subscription` too, mirroring the create-org picker's
    * link: a recurring rider needs an existing subscription to ride, so a comped
-   * or never-paid group on a Pro plan would be sent to an Add-ons tab that can
-   * only answer with a notice.
+   * or never-paid group on a Pro plan would be pointed at places it cannot
+   * hold.
    *
    * Neither string states a RATE. The plan's per-organisation tier and the
    * rider SKU agree monthly and diverge annually (~37%), so any figure here
@@ -157,8 +170,14 @@ export function groupView(args: {
 
   const onBill = group.orgs.length;
   const seatsPaid = group.quantity_paid;
-  const freeSlots = Math.max(0, seatsPaid - onBill);
-  const atCap = group.max_orgs !== null && onBill >= group.max_orgs;
+  // A bill closed to attach (a ride-out, a staff comp) offers no move, whatever
+  // its cap reads: every attach into it is a 409. Keyed
+  // on the server's flag, not on `max_orgs` happening to equal the org count.
+  const closed = !group.accepts_orgs;
+  // Seats paid ahead on a closed bill are not free slots: the freed-slot line
+  // says moving an organisation in "costs nothing", and nothing can move in.
+  const freeSlots = closed ? 0 : Math.max(0, seatsPaid - onBill);
+  const atCap = closed || (group.max_orgs !== null && onBill >= group.max_orgs);
 
   // The owners of the organisations already on the bill, minus the payer
   // themselves (a self-transfer 400s) and minus organisations whose owner
@@ -213,8 +232,12 @@ export function groupView(args: {
     seatsPaid,
     freeSlots,
     atCap,
-    atCapKey:
-      planSellsExtraOrg(group.plan_key) && group.has_live_subscription
+    // A closed bill is told why in its own terms. The plan sentence would say
+    // "covers {max} organisations … Upgrade", false twice over for a Pro
+    // ride-out holding one.
+    atCapKey: closed
+      ? "billing.group.closed"
+      : planSellsExtraOrg(group.plan_key) && group.has_live_subscription
         ? "billing.group.atCapAddOn"
         : "billing.group.atCap",
     hasLive: group.has_live_subscription,
@@ -258,6 +281,99 @@ export function attachConfirmKey(freeSlots: number, trialing: boolean): MessageK
   return freeSlots > 0
     ? "billing.group.attach.confirmFree"
     : "billing.group.attach.confirmCharge";
+}
+
+/** `previewAttachCharge`'s figure, and when it is paid: at the click on a
+ *  yearly bill, on the next invoice on a monthly one. */
+export interface AttachPreview {
+  amount_minor: number;
+  currency: string;
+  timing: "now" | "next_invoice";
+  /** The moment it was priced at (unix seconds); the attach echoes it so the
+   *  charge is this figure. */
+  proration_date?: number;
+}
+
+/** What the price preview came back with: a figure, the server's "nothing to
+ *  pay" (`preview: null`), or a request that failed. */
+export type AttachPreviewRead = { ok: true; preview: AttachPreview | null } | { ok: false };
+
+/**
+ * The attach refusals whose machine `code` the payer reads in their own
+ * language, and the sentence each one gets. The billing panel's dialog and the
+ * create-org form both read it, so the two never disagree. The codes are the
+ * server's: `CARD_DECLINED` and `AUTHENTICATION_REQUIRED` (lib/subscription-items) and `PREVIEW_EXPIRED`,
+ * `CHARGED_NOT_ADDED`, `BILLED_NOT_ADDED` (server/usecases/billing-groups),
+ * pinned equal in billing-group-view.test.ts.
+ */
+const ATTACH_REFUSAL_KEYS: Readonly<Record<string, MessageKey>> = {
+  card_declined: "billing.cardDeclined",
+  authentication_required: "billing.authenticationRequired",
+  preview_expired: "billing.group.attach.previewExpired",
+  charged_not_added: "billing.group.attach.chargedNotAdded",
+  billed_not_added: "billing.group.attach.billedNotAdded",
+};
+
+/** The sentence for an attach refusal's `code`, or null for any other code
+ *  (the caller then shows the server's own reason). */
+export function attachRefusalKey(code: string | undefined): MessageKey | null {
+  if (!code || !Object.hasOwn(ATTACH_REFUSAL_KEYS, code)) return null;
+  return ATTACH_REFUSAL_KEYS[code] ?? null;
+}
+
+/** Can this attach charge anything, and so is a price worth asking for? A bill
+ *  with no live subscription, a trial and a paid extra place all charge
+ *  nothing, whatever a preview would say. */
+export function attachNeedsPreview(args: {
+  hasLive: boolean;
+  trialing: boolean;
+  onPaidPlace: boolean;
+}): boolean {
+  return args.hasLive && !args.trialing && !args.onPaidPlace;
+}
+
+/**
+ * The attach dialog's body, and the figure it states — what the attach will
+ * cost, and when it is paid, in every case.
+ *
+ * In order, each the more specific truth than the next:
+ *  - no live subscription: the server never reaches Stripe, so NO charge
+ *    wording at all (`confirmNoBill`);
+ *  - a trial: rides the trial (`confirmTrial`, via `attachConfirmKey`);
+ *  - onto a PAID extra place bought and unused: billed by the rider the payer
+ *    already pays for, "no extra charge" (`confirmPaidPlace`) — the promise
+ *    the remove dialog made when it freed the place;
+ *  - a previewed figure: charged to the card now on a yearly bill
+ *    (`confirmChargeAmountNow`), added to the next invoice on a monthly one
+ *    (`confirmChargeAmount`), as `timing` says;
+ *  - the server's "nothing to pay" (a freed paid slot): `confirmFree`;
+ *  - no answer (the preview failed, or was not asked for): the rate-based
+ *    fallback, `attachConfirmKey`, whose charged body names both timings
+ *    because the cadence is not known here.
+ */
+export function attachConfirmBody(args: {
+  hasLive: boolean;
+  trialing: boolean;
+  onPaidPlace: boolean;
+  freeSlots: number;
+  preview: AttachPreviewRead | null;
+}): { key: MessageKey; amount: AttachPreview | null } {
+  const { hasLive, trialing, onPaidPlace, freeSlots, preview } = args;
+  if (!hasLive) return { key: "billing.group.attach.confirmNoBill", amount: null };
+  if (trialing) return { key: attachConfirmKey(freeSlots, trialing), amount: null };
+  if (onPaidPlace) return { key: "billing.group.attach.confirmPaidPlace", amount: null };
+  if (preview?.ok) {
+    const figure = preview.preview;
+    if (!figure) return { key: "billing.group.attach.confirmFree", amount: null };
+    return {
+      key:
+        figure.timing === "now"
+          ? "billing.group.attach.confirmChargeAmountNow"
+          : "billing.group.attach.confirmChargeAmount",
+      amount: figure,
+    };
+  }
+  return { key: attachConfirmKey(freeSlots, trialing), amount: null };
 }
 
 /**

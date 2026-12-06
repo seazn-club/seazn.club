@@ -45,18 +45,51 @@ export interface IntervalPreview {
   prorationDate: number;
 }
 
+/** An extra-organisation rider moving with the plan onto the target interval's
+ *  rider price (the rider bills on the plan's cycle). */
+export interface IntervalRiderItem {
+  id: string;
+  /** The target interval's rider price (lib/org-addons resolveOrgAddonPriceId). */
+  priceId: string;
+  /** RESTATED on every swap: a price change resets an item's quantity to 1
+   *  unless it is sent, which would cut a 3-place rider to 1. */
+  quantity: number;
+}
+
 export interface IntervalChangeArgs {
   customerId: string;
   subscriptionId: string;
-  /** The single subscription item being repriced. */
+  /** The PLAN item being repriced. */
   itemId: string;
   /** The target interval's price id (plans.stripe_price_id_monthly/annual). */
   priceId: string;
+  /** The PLAN item's current quantity — the organisations on the bill.
+   *  RESTATED on the swap: a price change resets an item to Stripe's default
+   *  quantity of 1 unless it is sent, which would bill an N-organisation group
+   *  for one from the switch on. */
+  planQuantity: number;
+  /** Every extra-organisation rider, already resolved onto the target
+   *  interval's rider price. Sent in the SAME call as the plan item, so a bill
+   *  is never left on one cycle with its rider on the other. */
+  riderItems?: IntervalRiderItem[];
   /** Trialing subs reprice without prorations — nothing has been paid. */
   trialing: boolean;
   /** Unix seconds; the SAME value must be sent to preview and update so the
    *  actual proration equals the previewed one (Stripe's documented contract). */
   prorationDate: number;
+}
+
+/** The items an interval switch sends: the plan item on the target price, then
+ *  each rider on the target rider price — every quantity restated. ONE list
+ *  for the proration preview, the renewal preview and the update, so what is
+ *  quoted is what is applied. */
+export function intervalChangeItems(
+  a: Pick<IntervalChangeArgs, "itemId" | "priceId" | "planQuantity" | "riderItems">,
+): { id: string; price: string; quantity: number }[] {
+  return [
+    { id: a.itemId, price: a.priceId, quantity: a.planQuantity },
+    ...(a.riderItems ?? []).map((r) => ({ id: r.id, price: r.priceId, quantity: r.quantity })),
+  ];
 }
 
 /** The change lands immediately: `always_invoice` issues the proration invoice
@@ -90,7 +123,7 @@ export function buildIntervalPreviewParams(
     customer: a.customerId,
     subscription: a.subscriptionId,
     subscription_details: {
-      items: [{ id: a.itemId, price: a.priceId }],
+      items: intervalChangeItems(a),
       ...prorationShape(a),
     },
   };
@@ -100,13 +133,29 @@ export function buildIntervalChangeParams(
   a: IntervalChangeArgs,
 ): Stripe.SubscriptionUpdateParams & { expand: string[] } {
   return {
-    items: [{ id: a.itemId, price: a.priceId }],
+    items: intervalChangeItems(a),
     ...prorationShape(a),
     // allow_incomplete keeps the sub updated when the immediate invoice needs
     // SCA; the expanded confirmation_secret drives the in-page confirm.
     ...(a.trialing ? {} : { payment_behavior: "allow_incomplete" as const }),
     expand: ["latest_invoice.confirmation_secret"],
   };
+}
+
+/** A preview line, as much of it as the summary reads. Its price is
+ *  `pricing.price_details.price` at the pinned API version; a legacy `price`
+ *  object is read as a fallback. */
+export interface IntervalPreviewLine {
+  amount?: number | null;
+  period?: { end?: number | null } | null;
+  pricing?: { price_details?: { price?: string | { id: string } | null } | null } | null;
+  price?: { id?: string } | null;
+}
+
+function linePriceId(line: IntervalPreviewLine | null): string | null {
+  const p = line?.pricing?.price_details?.price;
+  if (typeof p === "string") return p;
+  return p?.id ?? line?.price?.id ?? null;
 }
 
 export interface IntervalPreviewSummary {
@@ -129,19 +178,30 @@ export interface IntervalPreviewSummary {
  * invoice. subtotal/total are Stripe's own (tax and discounts already applied),
  * so tax is the difference rather than anything we compute.
  */
-export function summarizeIntervalPreview(invoice: {
-  total: number;
-  subtotal: number;
-  currency: string;
-  lines: { data: Array<{ amount?: number | null; period?: { end?: number | null } | null } | null> };
-}): IntervalPreviewSummary {
+export function summarizeIntervalPreview(
+  invoice: {
+    total: number;
+    subtotal: number;
+    currency: string;
+    lines: { data: Array<IntervalPreviewLine | null> };
+  },
+  /** The prices the switch moves the items onto (`intervalChangeItems`). */
+  newPriceIds: readonly string[],
+): IntervalPreviewSummary {
+  const targets = new Set(newPriceIds);
   let end: number | null = null;
   let newPeriodMinor = 0;
   let unusedCreditMinor = 0;
   for (const line of invoice.lines.data) {
-    const e = line?.period?.end;
-    if (typeof e === "number" && (end === null || e > end)) end = e;
     const a = line?.amount;
+    // The new period ends where the NEW price's charge ends: a credit for
+    // unused time on the old price runs to the OLD period's end (a year out,
+    // on a yearly -> monthly switch: defect D9-2), and an old-price line that
+    // is not a credit (a pending proration swept onto this invoice) is not the
+    // new period either.
+    const e = line?.period?.end;
+    if (typeof e === "number" && !(typeof a === "number" && a < 0) && targets.has(linePriceId(line) ?? "") && (end === null || e > end))
+      end = e;
     if (typeof a === "number") {
       if (a >= 0) newPeriodMinor += a;
       else unusedCreditMinor += -a;

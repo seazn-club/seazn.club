@@ -38,6 +38,10 @@ export type OutboxMessage = {
    *  account at send time, and the replace rule matches by this id. A literal-address or staff kind must NOT carry one
    *  (`OutboxKindMismatchError`). */
   recipientUserId?: string;
+  /** A Reply-To for THIS message (`email_outbox.reply_to`), sent in place of the global `EMAIL_REPLY_TO`. Only the contact page's
+   *  message to the inbox sets it (the sender's typed address, so support answers the visitor directly); omitted = the global
+   *  default, exactly as every row before it. */
+  replyTo?: string;
 };
 
 /** Raised by `enqueueEmail` when `expiresAt` is further out than `MAX_EXPIRY_MS` (or is not a date): such a row could be
@@ -136,10 +140,10 @@ async function insertQueued(db: Tx | typeof sql, m: OutboxMessage, dedupeKey: st
   const result = await db`
     insert into email_outbox
       (id, kind, ref_type, ref_id, org_id, meta, recipient, subject, body_sealed, transactional, expires_at,
-       recipient_user_id, dedupe_key)
+       recipient_user_id, dedupe_key, reply_to)
     values
       (${id}, ${m.kind}, ${m.refType}, ${m.refId}, ${m.orgId}, ${db.json(m.meta ?? {})}, ${m.to}, ${m.subject},
-       ${sealed}, ${m.transactional}, ${m.expiresAt}, ${m.recipientUserId ?? null}, ${dedupeKey})
+       ${sealed}, ${m.transactional}, ${m.expiresAt}, ${m.recipientUserId ?? null}, ${dedupeKey}, ${m.replyTo ?? null})
     on conflict do nothing`;
   return { id, written: result.count };
 }

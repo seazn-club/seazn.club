@@ -17,6 +17,7 @@ import { invalidateEntitlementsForOrgGroup, isPassLocked } from "@/lib/entitleme
 import { isPassKey, type PassKey } from "@/lib/currency";
 import { subscriptionIdForOrg } from "@/lib/billing-group";
 import { planItem } from "@/lib/subscription-items";
+import { isOrgAddonItem, resolveOrgAddonPriceId } from "@/lib/org-addons";
 import { logStaffAction } from "@/lib/admin";
 import {
   buildAddressUpdateParams,
@@ -24,6 +25,7 @@ import {
   buildIntervalChangeParams,
   buildIntervalPreviewParams,
   buildSetupIntentParams,
+  intervalChangeItems,
   discountSummary,
   intervalForPrice,
   invoiceRows,
@@ -35,6 +37,7 @@ import {
   type BillingInterval,
   type DiscountSummary,
   type IntervalPreview,
+  type IntervalRiderItem,
   type InvoiceRow,
   type PaymentMethodRow,
   type TaxIdRow,
@@ -150,6 +153,21 @@ async function requestScopedOrgId(): Promise<string | null> {
 }
 
 /**
+ * The organisation a request acts on: the one it NAMES (`x-seazn-org`, v17 gap
+ * #334), else the `seazn_org` cookie's. 400 when neither names one, and 400 for
+ * a named slug the product does not know (`requestScopedOrgId`) — never a
+ * silent fall back to the cookie. Resolves WHICH organisation and nothing else:
+ * every caller gates the caller separately, before this (`requireBillingOwner`,
+ * and the staff change of extra organisation places, POST
+ * /api/billing/extra-orgs).
+ */
+export async function requestOrgId(): Promise<string> {
+  const orgId = (await requestScopedOrgId()) ?? (await getActiveOrgId());
+  if (!orgId) throw new HttpError(400, "No active organization");
+  return orgId;
+}
+
+/**
  * Payer-gated context shared by every manage route. Session auth comes FIRST so
  * an unauthenticated caller (e.g. a developer API key — these routes never read
  * Authorization) gets a clean 401, not a 400 about org state.
@@ -175,8 +193,7 @@ export async function requireBillingOwner(): Promise<{
   subscriptionId: string;
 }> {
   const user = await requireUser();
-  const orgId = (await requestScopedOrgId()) ?? (await getActiveOrgId());
-  if (!orgId) throw new HttpError(400, "No active organization");
+  const orgId = await requestOrgId();
   // NOT requireSubscriptionIdForOrg: that raises 500 ("no billing group"),
   // which is right for an internal invariant but wrong here — the org id comes
   // from a COOKIE, so a stale or foreign value is ordinary user-triggerable
@@ -293,8 +310,8 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
       select stripe_price_id_monthly, stripe_price_id_annual
       from plans where key = ${sub.plan_key}`;
     // The PLAN item's price — `intervalForPrice` below asks "is this group
-    // billed monthly or yearly", and an add-on rider is always monthly, so
-    // `data[0]` mislabelled an annual group's interval (#329).
+    // billed monthly or yearly", and an add-on rider's price is not one of the
+    // plan's two, so `data[0]` mislabelled a group's interval (#329).
     const priceId = (stripeSub ? planItem(stripeSub) : null)?.price?.id ?? null;
     // Scope invoices to the current payer's own tenure(s) (#privacy): the group
     // is one customer whose invoice PDFs snapshot the payer-of-record's name and
@@ -606,6 +623,11 @@ interface IntervalContext {
   subscriptionId: string;
   itemId: string;
   priceId: string;
+  /** The plan item's quantity, restated on the swap (see IntervalChangeArgs). */
+  planQuantity: number;
+  /** Every extra-organisation rider, resolved onto the TARGET interval's rider
+   *  price with its quantity — moved in the same call as the plan item. */
+  riderItems: IntervalRiderItem[];
   trialing: boolean;
   currency: string;
   /** The plan key being switched TO. The Pro ↔ Pro Plus switch that could make
@@ -665,12 +687,54 @@ async function resolvePriceChange(
   const item = planItem(stripeSub);
   if (!item) throw new HttpError(500, "Subscription has no plan item.");
   if (item.price.id === priceId) throw new HttpError(400, alreadyMessage);
+  // The plan item's quantity is the organisations on the bill, and the swap
+  // must restate it: a price change otherwise resets the item to Stripe's
+  // default of 1. With no quantity to restate there is no safe swap.
+  if (typeof item.quantity !== "number") {
+    throw new HttpError(500, "Plan item has no quantity.");
+  }
+  const planQuantity = item.quantity;
+
+  // The extra-organisation rider bills on the plan's cycle, so it moves WITH the plan item, in the same call: the bill is never
+  // left on one cycle with its rider on the other. Resolved here, before
+  // anything is sent, so an unsynced rider catalog (503) refuses the switch
+  // rather than half-applying it.
+  const riders = stripeSub.items.data.filter((it) => isOrgAddonItem(it));
+  // Stripe refuses two items on one price in a subscription, so two riders
+  // cannot both be moved onto the target rider price. A staff change of the
+  // places (staffSetExtraOrgPlaces) reconciles duplicates down to one; until
+  // then the switch is refused by name. Extra organisation places are arranged
+  // by our team, so the remedy is to ask us.
+  if (riders.length > 1) {
+    throw new HttpError(
+      409,
+      "This bill holds more than one extra-organisation item. Contact us to tidy it up, then change the billing interval.",
+    );
+  }
+  const riderItems: IntervalRiderItem[] = [];
+  if (riders.length > 0) {
+    const riderPriceId = await resolveOrgAddonPriceId(
+      planKey,
+      interval === "annual" ? "year" : "month",
+    );
+    for (const r of riders) {
+      // A price swap resets an item's quantity to 1 unless it is restated, so
+      // a rider whose quantity is unknown cannot be moved without changing how
+      // many places it bills for.
+      if (typeof r.quantity !== "number") {
+        throw new HttpError(500, "Extra-organisation item has no quantity.");
+      }
+      riderItems.push({ id: r.id, priceId: riderPriceId, quantity: r.quantity });
+    }
+  }
 
   return {
     customerId,
     subscriptionId: sub.stripe_subscription_id,
     itemId: item.id,
     priceId,
+    planQuantity,
+    riderItems,
     trialing: stripeSub.status === "trialing",
     currency: sub.currency ?? stripeSub.currency ?? "usd",
     planKey,
@@ -713,7 +777,9 @@ async function renewalAmountMinorFor(ctx: IntervalContext): Promise<number | nul
     const invoice = await getStripe().invoices.createPreview({
       customer: ctx.customerId,
       subscription: ctx.subscriptionId,
-      subscription_details: { items: [{ id: ctx.itemId, price: ctx.priceId }] },
+      // The same items the switch sends — plan AND rider — so the renewal
+      // quote includes the rider on its new cycle.
+      subscription_details: { items: intervalChangeItems(ctx) },
       preview_mode: "recurring",
     });
     return invoice.total;
@@ -754,7 +820,10 @@ export async function previewIntervalChange(
   const invoice = await getStripe().invoices.createPreview(
     buildIntervalPreviewParams({ ...ctx, prorationDate }),
   );
-  const s = summarizeIntervalPreview(invoice);
+  const s = summarizeIntervalPreview(
+    invoice,
+    intervalChangeItems(ctx).map((i) => i.price),
+  );
   return {
     interval: target,
     trialing: false,

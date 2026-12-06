@@ -67,6 +67,7 @@ describe.skipIf(!LIVE)(
         customerId: customer.id,
         subscriptionId: sub.id,
         itemId: sub.items.data[0].id,
+        planQuantity: sub.items.data[0].quantity ?? 1,
         trialing: false,
         prorationDate: Math.floor(Date.now() / 1000),
       };

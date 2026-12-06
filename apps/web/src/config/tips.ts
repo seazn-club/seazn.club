@@ -54,10 +54,12 @@ export const TIPS = {
   // A DIFFERENT concept from "billing.extra-org" below, and the two must not be
   // merged: that one is the graduated tier a group pays for organisations
   // WITHIN its plan's limit; this one is the recurring rider that RAISES the
-  // limit. They are separate Stripe prices on separate cadences (v17 gap #293).
+  // limit. They are separate Stripe prices; the rider bills on the plan's own
+  // cycle, monthly or yearly (v17 gap #293), and it is
+  // arranged by our team, never self-serve.
   "billing.addons.extra-org": {
-    title: "Buy past your plan's organisation limit",
-    body: "An extra organisation raises this bill's limit by one, for every organisation in the group. It's a recurring add-on, charged every month for as long as it's active — separately from your plan's own billing period.",
+    title: "Going past your plan's organisation limit",
+    body: "An extra organisation raises this bill's limit by one, for every organisation in the group. It's a recurring add-on, charged on the same billing cycle as your plan for as long as it's active. Our team arranges them: contact us to add one.",
     // Repointed by v17 gap W7 task 7, which wrote content/help/billing/add-ons.md
     // and registered it in lib/help.ts. It used to say `billing/groups` because
     // the dedicated article did not exist, and an unregistered slug is not the

@@ -616,7 +616,8 @@ export const SCORING_FREE_AFFIRMATION =
  * NOT NATIVE-SPEAKER AUDITED — and deliberately not invented either. Every
  * non-English term below is lifted from copy this product already ships
  * (`board.ai.error.upgrade`, `settings.upgrade.brandColor`,
- * `addOns.extraOrg.error.planCannot`, `billing.planChange.toPro` in each
+ * `addOns.extraOrg.error.planCannot` — removed with the self-serve purchase —
+ * and `billing.planChange.toPro` in each
  * locale), and `dictionary-copy-truth.test.ts` asserts each locale's
  * vocabulary still matches those live strings — so this is evidence, not my
  * translation, and it reds if the product's own upsell wording moves away from
@@ -1330,7 +1331,22 @@ export interface OrgAddon {
   key: string;
   plan_key: string;
   product?: { name?: string; description?: string };
-  price: { lookup_key: string; unit_amount: number; currency_options?: Record<string, number> };
+  price: {
+    lookup_key: string;
+    unit_amount: number;
+    /** The cycle it bills on — its plan's. Absent reads
+     *  as monthly, the only cadence the add-on had before the yearly rider. */
+    interval?: string;
+    currency_options?: Record<string, number>;
+  };
+}
+
+/** The seed's price key for an add-on interval, or null for one no bill is
+ *  sold on. */
+function tierKeyFor(interval: string): "monthly" | "annual" | null {
+  if (interval === "month") return "monthly";
+  if (interval === "year") return "annual";
+  return null;
 }
 
 /**
@@ -1345,14 +1361,19 @@ export interface OrgAddon {
  * same number, and equality then carries `riderRateFaults`'s ≤-half verdict
  * across to the add-on for free.
  *
- * Checked in BOTH directions. A missing add-on for a plan that has a rider is a
- * fault too — otherwise deleting the `org_addons` section would make this guard
- * examine nothing and report clean, which is exactly how #293 escaped the
+ * Each add-on is compared to the rider of its OWN interval — a yearly add-on to
+ * the annual tier-2, a monthly one to the monthly tier-2 — because it bills on
+ * its plan's cycle.
+ *
+ * Checked in BOTH directions. A missing add-on for a plan that has a rider (on
+ * either interval) is a fault too — otherwise deleting the `org_addons` section
+ * would make this guard examine nothing and report clean, which is exactly how #293 escaped the
  * sibling seed guard's hand-written section list for a whole wave.
  */
 export function orgAddonRiderFaults(plans: PricedPlan[], addons: OrgAddon[]): string[] {
   const faults: string[] = [];
   const byKey = new Map(plans.map((p) => [p.key, p]));
+  /** `${planKey}:${tierKey}` for every plan rider an add-on pins. */
   const pinned = new Set<string>();
 
   for (const addon of addons) {
@@ -1361,25 +1382,31 @@ export function orgAddonRiderFaults(plans: PricedPlan[], addons: OrgAddon[]): st
       faults.push(`${addon.key}: plan_key "${addon.plan_key}" matches no plan in the seed`);
       continue;
     }
-    const monthly = plan.prices.monthly;
-    const rider = monthly?.tiers?.find((t) => t.up_to === "inf");
-    if (!monthly || !rider) {
-      faults.push(`${addon.key}: ${addon.plan_key} has no graduated monthly rider to compare against`);
+    const interval = addon.price.interval ?? "month";
+    const tierKey = tierKeyFor(interval);
+    if (!tierKey) {
+      faults.push(`${addon.key}: interval "${interval}" is neither month nor year`);
       continue;
     }
-    pinned.add(plan.key);
+    const planPrice = plan.prices[tierKey];
+    const rider = planPrice?.tiers?.find((t) => t.up_to === "inf");
+    if (!planPrice || !rider) {
+      faults.push(`${addon.key}: ${addon.plan_key} has no graduated ${tierKey} rider to compare against`);
+      continue;
+    }
+    pinned.add(`${plan.key}:${tierKey}`);
     for (const currency of SEED_CURRENCIES) {
       const addonAmount = amountIn(addon.price, currency);
       const riderAmount = amountIn(rider, currency);
       if (addonAmount === undefined || riderAmount === undefined) {
         faults.push(
-          `${addon.key} ${currency}: no price point on ${addonAmount === undefined ? "the add-on" : `${monthly.lookup_key}'s rider`}`,
+          `${addon.key} ${currency}: no price point on ${addonAmount === undefined ? "the add-on" : `${planPrice.lookup_key}'s rider`}`,
         );
         continue;
       }
       if (addonAmount !== riderAmount) {
         faults.push(
-          `${addon.key} ${currency}: add-on charges ${addonAmount} but ${monthly.lookup_key}'s rider is ${riderAmount} — the "no more than half" copy is pinned to the rider only`,
+          `${addon.key} ${currency}: add-on charges ${addonAmount} but ${planPrice.lookup_key}'s rider is ${riderAmount} — the "no more than half" copy is pinned to the rider only`,
         );
       }
     }
@@ -1402,10 +1429,16 @@ export function orgAddonRiderFaults(plans: PricedPlan[], addons: OrgAddon[]): st
   }
 
   for (const plan of plans) {
-    if (plan.prices.monthly?.tiers?.some((t) => t.up_to === "inf") && !pinned.has(plan.key)) {
-      faults.push(
-        `${plan.key}: charges a graduated extra-organisation rider but no org_addons entry pins it to the copy`,
-      );
+    for (const tierKey of ["monthly", "annual"] as const) {
+      if (
+        plan.prices[tierKey]?.tiers?.some((t) => t.up_to === "inf") &&
+        !pinned.has(`${plan.key}:${tierKey}`)
+      ) {
+        const yearly = tierKey === "annual" ? "yearly " : "";
+        faults.push(
+          `${plan.key}: charges a graduated ${yearly}extra-organisation rider but no ${yearly}org_addons entry pins it to the copy`,
+        );
+      }
     }
   }
   return faults;

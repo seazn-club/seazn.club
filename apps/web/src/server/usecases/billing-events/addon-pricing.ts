@@ -6,9 +6,16 @@ import { log } from "@/server/logger";
 import {
   ORG_ADDON_FEATURE_KEY,
   isOrgAddonItem,
-  orgAddonForPlan,
+  planHasOrgAddon,
   resolveOrgAddonPriceId,
 } from "@/lib/org-addons";
+import { HttpError } from "@/lib/errors";
+import {
+  itemCadence,
+  planItem,
+  raiseParams,
+  type BillingCadence,
+} from "@/lib/subscription-items";
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/subscription-status";
 import { getStripe } from "@/lib/stripe";
 import { staffAlertsOn } from "@/server/usecases/staff-alert";
@@ -20,12 +27,18 @@ import { isLiveStripeStatus } from "./group-resolution";
  * group's CURRENT plan (v17 gap #293, Task 4b).
  *
  * WHY THIS EXISTS. The rider is sold at two rates that depend on the plan
- * ($9/mo on Pro, $19/mo on Pro Plus). `setExtraOrgs` re-prices on a PURCHASE,
+ * ($9/mo on Pro, $19/mo on Pro Plus). `staffSetExtraOrgPlaces` re-prices on a change of places,
  * but the common case is not a purchase: a group that upgrades pro -> pro_plus
  * never calls it, and the row sync below reconciles ROWS only — it never looks
  * at an item's price. So an upgraded Pro Plus group kept paying $9/rider for
  * ever (the "Pro + riders undercuts Pro Plus" arbitrage the two rates exist to
  * close) and a downgraded Pro group kept paying $19 (the overcharge mirror).
+ *
+ * AND ONTO THE PLAN'S CADENCE. The rider bills on the
+ * same cycle as the plan item — the monthly SKU on a monthly bill, the yearly
+ * SKU (the annual tier-2) on a yearly one — so the target is resolved from the
+ * plan item's `price.recurring` as well as the plan key. A monthly ↔ yearly
+ * switch is therefore converged here the same way a tier change was.
  *
  * WHY THE WEBHOOK. It is the single convergence point: it fires for an in-app
  * plan change, a Stripe Dashboard edit and a Customer Portal change alike.
@@ -37,7 +50,7 @@ import { isLiveStripeStatus } from "./group-resolution";
  * "right tier, superseded price object". Both want the SAME action — move to
  * the price the catalog resolves today — and an id comparison gives exactly
  * that, while being a clean no-op once converged. It also agrees with what
- * setExtraOrgs's survivor match does with each case, which is the property
+ * staffSetExtraOrgPlaces' survivor match does with each case, which is the property
  * that keeps the active and passive halves from fighting.
  *
  * IN-PLACE UPDATE, NOT DELETE+CREATE. `subscriptionItems.update(id, { price })`
@@ -50,13 +63,15 @@ import { isLiveStripeStatus } from "./group-resolution";
  * 1" — omitting it would silently cut a 5-rider group to 1 and revoke four
  * organisations' worth of capacity it is still entitled to.
  *
- * PRORATION: the default, stated explicitly. An upgrade mid-cycle should pay
- * the higher rider rate from the moment of the change and a downgrade should
- * credit the unused remainder — which is exactly what the plan item itself
- * does on the same event, and what setExtraOrgs already does for a tier swap.
- * `create_prorations` books those adjustments onto the next invoice rather than
- * charging immediately (`always_invoice`), so a webhook can never trigger a
- * surprise off-session payment.
+ * PRORATION: by the plan's cadence (`raiseParams`), the
+ * same rule every other raise follows. An upgrade mid-cycle pays the new rider
+ * rate from the moment of the change and a downgrade credits the unused
+ * remainder, as the plan item itself does on the same event. On a MONTHLY plan
+ * `create_prorations` books the adjustment onto the next invoice, at most a
+ * month away. On a YEARLY plan `always_invoice` invoices it and charges the
+ * card now, rather than leaving it for a renewal up to a year away; under
+ * `error_if_incomplete` a payment Stripe cannot collect rejects the update, so
+ * the rider stays on its old price and the refusal below alerts staff.
  *
  * CONVERGENCE, NOT A LOOP. This update itself produces another
  * `customer.subscription.updated`; on that event every id already matches and
@@ -122,18 +137,26 @@ export async function convergeOrgAddonPrices(
     // A plan with no rider SKU (community, or a future tier not yet seeded).
     // Do NOTHING — not a re-price, and deliberately not a cancel either. The
     // cancel paths own removal (handleSubscriptionDeleted for churn,
-    // setExtraOrgs for a customer choosing to stop), and silently deleting a
+    // staffSetExtraOrgPlaces for staff setting the places to 0), and silently deleting a
     // paid subscription item from inside a webhook — on a plan reading we may
     // have inferred from an unknown price — is not a call this function gets
     // to make. A group that lands here keeps its rider until one of those runs.
-    if (!orgAddonForPlan(planKey)) return;
+    if (!planHasOrgAddon(planKey)) return;
 
-    const expectedPriceId = await resolveOrgAddonPriceId(planKey);
+    // The rider bills on the PLAN item's cycle, so the
+    // target is the plan's rider on that cadence: a monthly ↔ yearly switch
+    // (in-app, Dashboard or Portal) moves the rider here exactly as a tier
+    // change does. Read from THIS payload's plan item, which carries its price
+    // on every delivery. No plan item, or a cadence no rider is sold on, throws
+    // into the catch below — logged and alerted, never priced by a guess.
+    const plan = planItem(stripeSub);
+    if (!plan) throw new HttpError(500, "Subscription has no plan item.");
+    const expectedPriceId = await resolveOrgAddonPriceId(planKey, itemCadence(plan));
     // Stripe will not accept two items on one subscription carrying the same
     // price, and duplicates ARE reachable (two concurrent creates — see
-    // setExtraOrgs' FILTER-not-find comment). So the target price is claimed at
+    // staffSetExtraOrgPlaces' FILTER-not-find comment). So the target price is claimed at
     // most once: if some item already holds it, no other item is moved onto it.
-    // Consolidating duplicates is setExtraOrgs' job, not a webhook's — the
+    // Consolidating duplicates is staffSetExtraOrgPlaces' job, not a webhook's — the
     // webhook's contract here is "the rate is right", not "the shape is tidy".
     // The OPENING claim, read from PAYLOAD prices — `orgItems` holds the event's
     // objects and is NOT rewritten by the publish below (only `items`, the array
@@ -227,7 +250,7 @@ export async function convergeOrgAddonPrices(
       // holds a re-bought rider skips convergence and the row sync then cancels
       // a row the customer is paying for. Much less reachable than the
       // steady-state exit above: no app path produces a qty-0 rider item at all
-      // — setExtraOrgs removes via `subscriptionItems.del` — so it takes a
+      // — staffSetExtraOrgPlaces removes via `subscriptionItems.del` — so it takes a
       // Dashboard edit AND an out-of-order delivery. Same owner, #332, but NOT
       // yet the same remedy: the shipped sweep skips a qty-0 row (it reads
       // `status = 'active'` org_addons rows, and the sync has already canceled
@@ -253,7 +276,7 @@ export async function convergeOrgAddonPrices(
         // payload corrupted only ROWS, and the next event repaired them. This
         // one corrupts STRIPE, which is authoritative, and nothing repairs it.
         // Every sibling that mutates a subscription re-reads first for the same
-        // reason (syncGroupQuantity, setExtraOrgs, setExtraSeats); this is the
+        // reason (syncGroupQuantity, staffSetExtraOrgPlaces, setExtraSeats); this is the
         // mismatch branch only, which is rare and already spending a round trip.
         live = await getStripe().subscriptionItems.retrieve(item.id);
         // PUBLISH IT IMMEDIATELY, at the read rather than at each exit. From
@@ -276,7 +299,7 @@ export async function convergeOrgAddonPrices(
         // #332's sweep only reports — it never writes a row back.
         const idx = items.indexOf(item);
         if (idx >= 0) items[idx] = live;
-        // Someone got there first — a purchase (setExtraOrgs re-prices AND
+        // Someone got there first — a change of places (staffSetExtraOrgPlaces re-prices AND
         // changes quantity in one go) or an earlier delivery of this same
         // convergence. No Stripe write to make, and the price is now claimed.
         if (live?.price?.id === expectedPriceId) {
@@ -285,9 +308,9 @@ export async function convergeOrgAddonPrices(
         }
         // The duplicate-rider exit. Stripe will not hold two items on one
         // subscription at the same price, and duplicates ARE reachable (two
-        // concurrent creates — see setExtraOrgs' FILTER-not-find comment), so
+        // concurrent creates — see staffSetExtraOrgPlaces' FILTER-not-find comment), so
         // the target price is claimed at most once and the losers are left for
-        // setExtraOrgs to consolidate: the webhook's contract here is "the rate
+        // staffSetExtraOrgPlaces to consolidate: the webhook's contract here is "the rate
         // is right", not "the shape is tidy".
         //
         // Deliberately sited AFTER the read and the publish, not before them.
@@ -312,7 +335,7 @@ export async function convergeOrgAddonPrices(
               currentPriceId: live?.price?.id ?? item.price?.id,
               expectedPriceId,
             },
-            "billing: extra-org rider is on a price already held by another item — leaving it for setExtraOrgs to consolidate",
+            "billing: extra-org rider is on a price already held by another item — leaving it for staffSetExtraOrgPlaces to consolidate",
           );
           // Alerted, not just logged: this group bills the wrong rate on this
           // item until a human or a purchase consolidates the duplicate, and
@@ -335,7 +358,7 @@ export async function convergeOrgAddonPrices(
           // NOT optional — see the doc comment. Stripe resets quantity to 1 on
           // a price change unless it is restated.
           quantity: qty,
-          proration_behavior: "create_prorations",
+          ...raiseParams(itemCadence(plan)),
         });
         targetClaimed = true;
         log.warn(
@@ -501,10 +524,17 @@ export const ORG_PRICE_SWEEP_ALERT_CAP = 10;
  * REPLACED under the same lookup key is a genuinely different price that a
  * key-wise comparison would call converged.
  *
- * COST is one `prices.list` per DISTINCT PLAN in the pass (memoised, not once
- * per rider) plus one `subscriptionItems.retrieve` per live rider — and the
- * working set is only groups that have BOUGHT an extra organisation, which is a
- * small minority of subscriptions. `limit` bounds it hard.
+ * THE EXPECTED PRICE DEPENDS ON THE GROUP'S CADENCE: a
+ * monthly bill's rider is the monthly SKU, a yearly bill's the yearly one. The
+ * database does not record a group's interval, so the sweep reads the group's
+ * subscription for its PLAN item's cadence (`itemCadence`) before it can name
+ * the expected price. A cadence it cannot read is `unresolved`, never guessed.
+ *
+ * COST is one `prices.list` per DISTINCT (PLAN, CADENCE) in the pass (memoised,
+ * not once per rider), one `subscriptions.retrieve` per distinct live group
+ * (memoised the same way) plus one `subscriptionItems.retrieve` per live rider —
+ * and the working set is only groups that have BOUGHT an extra organisation,
+ * which is a small minority of subscriptions. `limit` bounds it hard.
  *
  * `total` IS NOT `checked`, AND THE GAP IS THE POINT. `limit` truncates a
  * STABLE ordering (`a.created_at`), and unlike sweepStuckEvents' working set —
@@ -623,46 +653,67 @@ export async function sweepStaleOrgAddonPrices(limit = 500): Promise<{
     );
   }
 
-  // One catalog lookup per DISTINCT plan, not per rider: every group on pro
-  // resolves the same price id, and `prices.list` is a network call. Memoised
-  // ACROSS FAILURES too — an unsynced catalog fails identically for every row,
-  // and retrying it per row would turn one outage into `limit` round trips.
-  const expectedByPlan = new Map<string, { priceId: string | null; reason: string }>();
-  async function expectedFor(planKey: string): Promise<{ priceId: string | null; reason: string }> {
-    const hit = expectedByPlan.get(planKey);
+  // One catalog lookup per DISTINCT (plan, cadence), not per rider: every
+  // monthly group on pro resolves the same price id, and `prices.list` is a
+  // network call. Memoised ACROSS FAILURES too — an unsynced catalog fails
+  // identically for every row, and retrying it per row would turn one outage
+  // into `limit` round trips.
+  type Expected = { priceId: string | null; reason: string };
+  const expectedByPlan = new Map<string, Expected>();
+  async function expectedFor(planKey: string, cadence: BillingCadence): Promise<Expected> {
+    const memoKey = `${planKey}:${cadence}`;
+    const hit = expectedByPlan.get(memoKey);
     if (hit) return hit;
-    let result: { priceId: string | null; reason: string };
-    if (!orgAddonForPlan(planKey)) {
-      // Not a resolution failure — this plan HAS no rider SKU. Reachable
-      // because convergeOrgAddonPrices deliberately declines to cancel a rider
-      // on such a plan (removal belongs to the cancel paths), so a downgrade to
-      // community leaves a paid rider riding a plan that cannot price it. Today
-      // that state is invisible; naming it is the point of the sweep.
+    let result: Expected;
+    try {
+      result = { priceId: await resolveOrgAddonPriceId(planKey, cadence), reason: "" };
+    } catch (err) {
       result = {
         priceId: null,
         reason:
-          `this group is on ${planKey}, which has no extra-organisation rider SKU, yet it is ` +
-          `still billed for one — nothing prices this item`,
+          `the sweep could not resolve the ${planKey} ${cadence}ly rider price from the catalog — ` +
+          `run stripe:sync for this account: ${errText(err)}`,
       };
-    } else {
+    }
+    expectedByPlan.set(memoKey, result);
+    return result;
+  }
+
+  // The group's cadence, off its subscription's PLAN item — once per group, not
+  // per rider. Memoised across failures for the same reason as above.
+  type CadenceRead =
+    | { kind: "cadence"; cadence: BillingCadence }
+    | { kind: "unresolved"; reason: string }
+    | { kind: "vanished" }
+    | { kind: "unreadable"; err: unknown };
+  const cadenceBySub = new Map<string, CadenceRead>();
+  async function cadenceFor(stripeSubscriptionId: string): Promise<CadenceRead> {
+    const hit = cadenceBySub.get(stripeSubscriptionId);
+    if (hit) return hit;
+    let result: CadenceRead;
+    try {
+      const sub = await getStripe().subscriptions.retrieve(stripeSubscriptionId);
       try {
-        result = { priceId: await resolveOrgAddonPriceId(planKey), reason: "" };
+        const plan = planItem(sub);
+        if (!plan) throw new HttpError(500, "Subscription has no plan item.");
+        result = { kind: "cadence", cadence: itemCadence(plan) };
       } catch (err) {
         result = {
-          priceId: null,
+          kind: "unresolved",
           reason:
-            `the sweep could not resolve the ${planKey} rider price from the catalog — run ` +
-            `stripe:sync for this account: ${errText(err)}`,
+            `the sweep could not read this group's billing interval off its plan item, so no ` +
+            `rider price can be named for it: ${errText(err)}`,
         };
       }
+    } catch (err) {
+      result = isStripeResourceMissing(err) ? { kind: "vanished" } : { kind: "unreadable", err };
     }
-    expectedByPlan.set(planKey, result);
+    cadenceBySub.set(stripeSubscriptionId, result);
     return result;
   }
 
   for (const row of rows) {
     checked++;
-    const expected = await expectedFor(row.plan_key);
     const base = {
       subscriptionId: row.subscription_id,
       stripeSubscriptionId: row.stripe_subscription_id,
@@ -670,6 +721,45 @@ export async function sweepStaleOrgAddonPrices(limit = 500): Promise<{
       itemId: row.stripe_item_id,
       qty: row.qty,
     };
+    let expected: Expected;
+    if (!planHasOrgAddon(row.plan_key)) {
+      // Not a resolution failure — this plan HAS no rider SKU, on any cadence,
+      // so its cadence is not even read. Reachable because
+      // convergeOrgAddonPrices deliberately declines to cancel a rider on such
+      // a plan (removal belongs to the cancel paths), so a downgrade to
+      // community leaves a paid rider riding a plan that cannot price it. Today
+      // that state is invisible; naming it is the point of the sweep.
+      expected = {
+        priceId: null,
+        reason:
+          `this group is on ${row.plan_key}, which has no extra-organisation rider SKU, yet it ` +
+          `is still billed for one — nothing prices this item`,
+      };
+    } else {
+      const read = await cadenceFor(row.stripe_subscription_id);
+      if (read.kind === "vanished") {
+        // The subscription itself is gone, so its rider is too — the same
+        // verdict, for the same reason, as a vanished item below.
+        vanished++;
+        log.warn(
+          { itemId: row.stripe_item_id, subscriptionId: row.subscription_id },
+          "billing: extra-org rider's subscription is gone from Stripe but its org_addons row is still active — no price to check",
+        );
+        continue;
+      }
+      if (read.kind === "unreadable") {
+        unreadable++;
+        log.error(
+          { itemId: row.stripe_item_id, subscriptionId: row.subscription_id, err: read.err },
+          "billing: could not read extra-org rider's subscription — its rate is UNKNOWN this pass, not wrong",
+        );
+        continue;
+      }
+      expected =
+        read.kind === "unresolved"
+          ? { priceId: null, reason: read.reason }
+          : await expectedFor(row.plan_key, read.cadence);
+    }
     if (!expected.priceId) {
       // Nothing to compare against, so the item is deliberately NOT read: a
       // round trip whose answer could not change the verdict.

@@ -17,6 +17,8 @@ export type DeliverMessage = {
   idempotencyKey: string;
   /** `{ outbox: <row id> }`: lets the webhook find a row whose 2xx carried no message id (ruling R8). */
   tags: Record<string, string>;
+  /** The row's own Reply-To (`email_outbox.reply_to`); absent = the global `EMAIL_REPLY_TO`. */
+  replyTo?: string;
 };
 
 export async function deliver(m: DeliverMessage, apiKey: string): Promise<DeliverResult> {

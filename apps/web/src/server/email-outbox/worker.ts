@@ -185,7 +185,7 @@ export async function claimOne(onlyIds: readonly string[] | undefined): Promise<
       from picked
      where o.id = picked.id
     returning o.id, o.kind, o.ref_type, o.ref_id, o.org_id, o.meta, o.recipient, o.subject, o.body_sealed,
-              o.transactional, o.attempts, o.expires_at, o.lease_until, o.recipient_user_id, o.last_error,
+              o.transactional, o.attempts, o.expires_at, o.lease_until, o.recipient_user_id, o.last_error, o.reply_to,
               (picked.prior_status = 'sending') as reclaimed`;
   return rec;
 }

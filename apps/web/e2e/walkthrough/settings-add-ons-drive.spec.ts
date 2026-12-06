@@ -3,53 +3,32 @@ import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { seedSettingsOrg, releaseSettingsOrg, type SeededOrg } from "../settings-support";
 import { orgGroupIdSql, setOrgSubscriptionSql } from "../helpers";
-import { ORG_ADDON_RIDER_PLANS, money, orgAddonMinor } from "../price-kit";
+import { ORG_ADDON_RIDER_PLANS } from "../price-kit";
 import { routes } from "../../src/lib/routes";
 
 /**
- * W4 of the settings walkthrough programme — the Add-ons tab's own controls
- * (`/o/{slug}/settings/add-ons`, SPEC-6 §A5, v17 gap #293) and the refusal
- * branches of the route behind them.
+ * W4 of the settings walkthrough programme — the Add-ons tab
+ * (`/o/{slug}/settings/add-ons`, SPEC-6 §A5, v17 gap #293) and the route behind
+ * it.
  *
- * WHAT THIS FILE DELIBERATELY DOES NOT DO: complete a purchase. Saving a
- * non-zero count calls `stripe.subscriptions.retrieve` on the group's real
- * subscription id, and every org this suite can seed carries a FIXTURE id — so
- * a Save here would not be a purchase at all, it would be a 500 and a Sentry
- * capture for a Stripe object that does not exist. The W4 plan §1 rules real
- * money out of this wave for its own (budget) reasons; the point worth
- * recording is that the shortcut is not available even if it had not.
+ * STAFF-ONLY SINCE BILLING-GROUPS FIXES TASK 7: extra
+ * organisation places are arranged by our team. The tab used to carry a
+ * stepper that bought them; it now STATES how many places the bill holds and
+ * links to the contact page, to every viewer alike, and
+ * `POST /api/billing/extra-orgs` answers 401 to anyone but a superadmin. The
+ * purchase steps this file used to drive (the stepper's bounds, its price
+ * quote, its floor) went with the control; the floor itself is the staff
+ * path's 423 now and is pinned in extra-org-addon.test.ts.
  *
- * What is left is exactly what design §7 Class 1/2 asks for on this surface and
- * what no unit test can see: WHICH control the page offers in each group state,
- * what the stepper OPENS AT, what its bounds are, what price it quotes, and
- * which of the route's refusals fires for which state. `apps/web` vitest is
- * `environment: "node"`, so the page's four-way branch (community / no live
- * subscription / not the payer / the control) has never been driven in a
- * browser; `add-ons-page.test.tsx` renders the component with props handed to
- * it, which proves the component and not the wiring.
+ * What is left is what no unit test can see: WHICH note the page shows in each
+ * group state on a real server, that no control survives anywhere on it, and
+ * that the route refuses the customer at the wire. `apps/web` vitest is
+ * `environment: "node"`; `add-ons-page.test.tsx` renders the component with
+ * props handed to it, which proves the component and not the wiring.
  *
- * FOUR THINGS THE BRIEF FOR THIS FILE GOT WRONG, all corrected here and all
- * verified against the tree rather than assumed (AGENTS.md failure class 5):
- *
- *  0. The page is reached with `routes.addOns(slug)`, NOT
- *     `settingsUrl(slug, "add-ons")`. `add-ons` is a `SettingsNavKey` with its
- *     own route, not a `SettingsTab`, and `settings/page.tsx` falls an
- *     unrecognised `?tab=` back to "organization" SILENTLY — so the brief's
- *     spelling would have driven the organisation panel while every locator
- *     below timed out. Exactly the class of bug Task 1 found for `connect`.
- *
- *  1. `POST /api/billing/extra-orgs` takes `{ count }` and NOTHING else — its
- *     Zod schema is `.strict()`, so the `{ org_id, count }` body the brief
- *     sketched answers 422 (bad body), never the 409 it was written to prove.
- *     WHICH group is acted on comes from the `x-seazn-org` header, else the
- *     `seazn_org` cookie (`requireBillingOwner` -> `requestScopedOrgId`), which
- *     is why every call below names its org in a header rather than a field.
- *  2. There is no disabled Save button to assert on: `extra-orgs-control.tsx`
- *     renders Save and Cancel ONLY while the draft is dirty. "Disabled until
- *     dirty" and "absent until dirty" are different products; the second is the
- *     one that shipped.
- *  3. `setOrgSubscriptionSql` is `(orgId, { plan_key, status, … })` — a bare id
- *     and a FIELDS OBJECT, not `({ orgId }, planKey)`.
+ * Reached with `routes.addOns(slug)`, NOT `settingsUrl(slug, "add-ons")`:
+ * `add-ons` is a `SettingsNavKey` with its own route, and `settings/page.tsx`
+ * falls an unrecognised `?tab=` back to "organization" SILENTLY.
  *
  * `mode: "default"`, matching settings-connect-gates.spec.ts: `fullyParallel`
  * would run `beforeAll` — and so `seedSettingsOrg` — once per worker against a
@@ -135,25 +114,6 @@ async function withDb<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promi
 }
 
 /**
- * The currency this org's BILL is in — what `preferredCurrency` reads first
- * (`subscriptions.currency`, joined through `organizations.subscription_id`)
- * and therefore the currency the rider is quoted in.
- *
- * Written directly because nothing in the product writes it: it is mirrored
- * from Stripe at checkout, and this suite never reaches a checkout. Setting it
- * explicitly is also what makes the price assertions deterministic instead of
- * dependent on the runner's Accept-Language falling through to usd.
- */
-async function setGroupCurrency(orgId: string, currency: string | null): Promise<void> {
-  await withDb(async (sql) => {
-    await sql`
-      update subscriptions s set currency = ${currency}
-       from organizations o
-      where o.subscription_id = s.id and o.id = ${orgId}`;
-  });
-}
-
-/**
  * The plan key whose `orgs.max_owned` is NULL — unlimited (W8 F1).
  *
  * READ from `plan_entitlements` rather than typed, so a matrix change moves
@@ -184,8 +144,8 @@ async function unlimitedOrgCapPlan(): Promise<string> {
  * Pro, checkout was never completed), and the page has its own branch for it,
  * which is why the first test asserts that branch before this runs.
  *
- * The id is a fixture, and it is never dereferenced: every assertion in this
- * file stops at a guard that runs BEFORE `stripe.subscriptions.retrieve`.
+ * The id is a fixture, and it is never dereferenced: the page reads only the
+ * two columns, and the route refuses the customer before it reads anything.
  */
 async function makeGroupLive(seeded: SeededOrg, planKey = PLAN): Promise<void> {
   await setOrgSubscriptionSql(seeded.orgId, {
@@ -196,40 +156,20 @@ async function makeGroupLive(seeded: SeededOrg, planKey = PLAN): Promise<void> {
 }
 
 /**
- * Put the group into a state where it ALREADY HOLDS riders, and where some of
- * them are being STOOD ON — the only way this file can witness a real
- * `extraOrgCount` and a real `minExtraOrgs` rather than two zeroes that could
- * not have come out any other way.
+ * Put the group into a state where it ALREADY HOLDS places — the only way this
+ * file can witness a real `extraOrgCount` rather than a zero that could not
+ * have come out any other way.
  *
- * Two rows, because one is not enough, and the arithmetic says why
- * (`ridersInUse`, lib/billing-group.ts):
- *
- *     standingOnRiders = liveOrgs - base - grantedBonus
- *     min              = max(0, min(standingOnRiders, purchased))
- *
- *  - `org_addons` (qty riders, group-wide) sets `purchased`, and so what the
- *    stepper OPENS AT.
- *  - `org_entitlement_overrides` drops `base` from the Pro plan's 5 to 0. A
- *    seeded group has ONE organisation, so at a base of 5 `standingOnRiders`
- *    is -4 and the floor is 0 no matter how many riders are bought — the floor
- *    would be untestable, and asserting it at 0 would be asserting nothing.
- *    At a base of 0 the group's single live organisation IS standing on a
- *    rider, which is the state the floor exists for.
- *
- * `walletIdFor` is `coalesce(subscription_id, id)`, so the rider rows are keyed
- * on the billing GROUP, and `target_org_id`/`target_competition_id` must be
- * null — that is exactly what `getAddOnsTab` filters on to keep a seat or a
+ * `walletIdFor` is `coalesce(subscription_id, id)`, so the rows are keyed on
+ * the billing GROUP, and `target_org_id`/`target_competition_id` must be null —
+ * that is exactly what `getAddOnsTab` filters on to keep a seat or a
  * competition-scoped grant out of this count. `status: 'active'`, not
- * 'granted': a granted comp counts toward capacity but is deliberately NOT
- * cancellable in the stepper.
+ * 'granted': a granted comp counts toward capacity but is not a place the bill
+ * pays for, and the note states paid places.
  */
-async function seedRiders(orgId: string, qty: number, base: number): Promise<void> {
+async function seedRiders(orgId: string, qty: number): Promise<void> {
   const groupId = await orgGroupIdSql(orgId);
   await withDb(async (sql) => {
-    await sql`
-      insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
-      values (${orgId}::uuid, 'orgs.max_owned', ${base}, 'e2e W4 add-ons floor fixture')
-      on conflict (org_id, feature_key) do update set int_value = excluded.int_value`;
     await sql`
       insert into org_addons
         (wallet_id, target_org_id, target_competition_id, feature_key, delta_each, qty, status)
@@ -244,9 +184,6 @@ async function clearRiderFixtures(orgId: string): Promise<void> {
   const groupId = await orgGroupIdSql(orgId);
   await withDb(async (sql) => {
     await sql`delete from org_addons where wallet_id = ${groupId}`;
-    await sql`
-      delete from org_entitlement_overrides
-       where org_id = ${orgId}::uuid and feature_key = 'orgs.max_owned'`;
   });
 }
 
@@ -257,9 +194,8 @@ async function clearRiderFixtures(orgId: string): Promise<void> {
  * Not `apiJson`: it sets no such header, so the call would land on whatever org
  * the shared cookie jar last pointed at — and `seedSettingsOrg` moves that
  * cookie on every seed, so the target would depend on test order. It also types
- * `error` as an object, while `handler`'s HttpError branch answers a bare
- * `{ ok: false, error: "<string>" }` — and the STRING is what separates this
- * route's two different 409s from each other.
+ * `error` as an object, while `handler`'s error branch answers a bare
+ * `{ ok: false, error: "<string>" }`.
  */
 async function postExtraOrgs(
   request: APIRequestContext,
@@ -279,16 +215,22 @@ async function postExtraOrgs(
 // Page furniture
 // ---------------------------------------------------------------------------
 
-/** The stepper's own number field — the one `data-` hook the control ships. */
+/** The page's control the purchase used to ship: its number field. Asserted ABSENT on every state below. */
 const countField = (page: Page) => page.locator("[data-extra-org-count]");
 
-/** The rider card, so "Save" cannot be satisfied by some other Save on the
- *  settings shell if one ever lands there. */
-const riderCard = (page: Page) =>
-  page.locator("div.card").filter({ has: page.locator("[data-extra-org-count]") });
+/** The staff-only note for a bill holding `n` places, read from the dictionary. */
+const staffNote = (page: Page, n: number) => page.getByText(ui("addOns.extraOrgs.staffOnly", { n }), { exact: true });
 
-const saveButton = (page: Page) =>
-  riderCard(page).getByRole("button", { name: ui("addOns.extraOrg.save"), exact: true });
+/** The contact link the note offers: `contactHref("more-orgs")`. */
+const CONTACT_HREF = "/contact?topic=more-orgs";
+const contactLink = (page: Page) => page.locator(`main a[href="${CONTACT_HREF}"]`);
+
+/** No control on the tab: the purchase field is gone, and no input or form inside the settings content replaced it. Buttons are not
+ *  counted: the page's own Tip trigger is one. */
+async function expectNoControl(page: Page): Promise<void> {
+  await expect(countField(page), "the purchase control's field is gone").toHaveCount(0);
+  await expect(page.locator("main input, main form"), "…and no field or form replaced it").toHaveCount(0);
+}
 
 test.beforeAll(async ({ browser }) => {
   const ctx = await browser.newContext();
@@ -333,145 +275,74 @@ test.afterAll(async ({ browser }) => {
 
 // ---------------------------------------------------------------------------
 
-test("the tab offers no stepper until the group has a live subscription, then opens it at the 0 riders the group actually holds", async ({
+test("the extra-organisation control is gone; the staff-only note is shown", async ({
   page,
 }: {
   page: Page;
 }) => {
   test.setTimeout(budget(2, 0));
 
-  // ARM ONE: Pro by plan row, but checkout never completed. The page must say
-  // so and offer nothing — a stepper here would take a number the route cannot
-  // honour and answer 409 after the customer had already chosen.
+  // ARM ONE: Pro by plan row, but checkout never completed. The page says so
+  // and offers nothing — no note about places on a bill that cannot hold one.
   await page.goto(routes.addOns(org.slug));
   await expect(
     page.getByText(ui("addOns.noLiveSubscription")),
     "a Pro plan row without a live subscription must be said in words",
   ).toBeVisible({ timeout: READ_MS });
-  await expect(
-    countField(page),
-    "…and the stepper must not be in the DOM at all, not merely hidden",
-  ).toHaveCount(0);
+  await expect(staffNote(page, 0), "no places note before there is a bill to hold them").toHaveCount(0);
+  await expectNoControl(page);
 
-  // ARM TWO: the same org, now billed.
+  // ARM TWO: the same org, now billed. The note states the places the bill
+  // holds (none yet) and links to the contact page — and nothing can be bought.
   await makeGroupLive(org);
   await page.reload();
-
-  const count = countField(page);
-  await expect(count, "a billed Pro group gets the control").toBeVisible({ timeout: READ_MS });
-  // Pin what the control OPENS AT, not merely that it is reachable (AGENTS.md
-  // failure class 19). Nothing has been bought, so the honest opening value is
-  // 0 — a control that opened at 1 would read as a rider already on the bill.
-  await expect(count, "it opens at the riders the group actually holds").toHaveValue("0");
-  await expect(count, "…and declares that same number as its floor").toHaveAttribute("min", "0");
-
-  await expect(
-    page.getByRole("button", { name: ui("addOns.extraOrg.decrease") }),
-    "decrease is dead at the floor",
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: ui("addOns.extraOrg.increase") }),
-    "…while increase is live, so this is a bound and not a dead card",
-  ).toBeEnabled();
-
-  // Save is ABSENT, not disabled, until the draft differs from the baseline —
-  // `extra-orgs-control.tsx` renders the Save/Cancel pair inside `dirty &&`.
-  await expect(saveButton(page), "nothing to save yet").toHaveCount(0);
-  await expect(
-    // F16 split floorNote into .one/.other; min: 0 is never rendered
-    // either way (the component gates on `min > 0`), so `.other` here
-    // only has to be A valid key — it is never what's being asserted.
-    page.getByText(ui("addOns.extraOrg.floorNote.other", { min: 0 })),
-    "no organisation is standing on a rider, so no floor note",
-  ).toHaveCount(0);
+  await expect(staffNote(page, 0), "a billed Pro group is told places are arranged by our team").toBeVisible({
+    timeout: READ_MS,
+  });
+  await expect(contactLink(page), "…with one way to ask for more: the contact page").toHaveCount(1);
+  await expect(contactLink(page)).toHaveText(ui("upgrade.contactUs"));
+  await expect(page.getByText(ui("addOns.noLiveSubscription")), "…and the no-subscription notice is gone").toHaveCount(0);
+  await expectNoControl(page);
 });
 
-test("stepping up offers Save and quotes the catalog's own price — per unit, and multiplied", async ({
+test("the contact link opens the contact page with the more-organisations topic chosen", async ({
   page,
 }: {
   page: Page;
 }) => {
-  test.setTimeout(budget(1, 0));
+  test.setTimeout(budget(2, 0));
 
   await makeGroupLive(org);
-  await setGroupCurrency(org.orgId, "usd");
   await page.goto(routes.addOns(org.slug));
-
-  const unit = orgAddonMinor(PLAN, "usd");
-  expect(unit, `stripe-plans.json sells no ${PLAN} rider — this file has nothing to assert`)
-    .not.toBeNull();
-  await expect(
-    page.getByText(ui("addOns.extraOrg.priceEach", { price: money(unit!, "usd") })),
-    "the quoted rate is the rider SKU's own, read from the seed Stripe is synced from",
-  ).toBeVisible({ timeout: READ_MS });
-
-  const count = countField(page);
-  const increase = page.getByRole("button", { name: ui("addOns.extraOrg.increase") });
-  await increase.click();
-  await expect(count).toHaveValue("1");
-  await expect(saveButton(page), "a dirty draft offers Save").toBeVisible();
-  await expect(saveButton(page)).toBeEnabled();
-
-  // TWO, not one: at a count of 1 the total and the unit price are the same
-  // string, so a control that rendered the unit rate as the total would pass.
-  await increase.click();
-  await expect(count).toHaveValue("2");
-  await expect(
-    page.getByText(ui("addOns.extraOrg.newTotal", { total: money(unit! * 2, "usd") })),
-    "the new total is the rate times the count, not the rate again",
-  ).toBeVisible();
-  await expect(
-    page.getByText(ui("addOns.extraOrg.prorateUp")),
-    "raising says the difference is charged now",
-  ).toBeVisible();
-
-  // Cancel returns the draft to the baseline, which takes Save away again —
-  // proving Save's presence tracks dirtiness rather than having appeared once
-  // and stuck. NOT Save: see this file's header on why nothing here buys.
-  await riderCard(page)
-    .getByRole("button", { name: ui("addOns.extraOrg.cancel"), exact: true })
-    .click();
-  await expect(count, "cancel restores the count the group holds").toHaveValue("0");
-  await expect(saveButton(page), "…and withdraws the offer to save").toHaveCount(0);
+  await expect(contactLink(page)).toBeVisible({ timeout: READ_MS });
+  await contactLink(page).click();
+  // The proxy rewrites the unprefixed path to /<locale>/contact, keeping the query.
+  await expect(page, "the link lands on the contact page with its topic").toHaveURL(/\/contact\?topic=more-orgs$/, {
+    timeout: NAV_MS,
+  });
 });
 
-test("the rider is quoted in the currency the group is billed in, not in a default", async ({
-  page,
+test("the payer's own POST to the places route is refused 401, before the body is read", async ({
+  request,
 }: {
-  page: Page;
+  request: APIRequestContext;
 }) => {
-  test.setTimeout(budget(1, 0));
+  test.setTimeout(budget(0, 3));
 
-  const usd = orgAddonMinor(PLAN, "usd");
-  const gbp = orgAddonMinor(PLAN, "gbp");
-  expect(usd, "no usd price point for the rider").not.toBeNull();
-  expect(gbp, "no gbp price point for the rider").not.toBeNull();
-  // Anti-vacuity: if the two rendered the same string this test could not tell
-  // a page that honours the bill's currency from one that always says usd.
-  expect(money(gbp!, "gbp")).not.toBe(money(usd!, "usd"));
-
+  // `request` is the shared Pro user's session — the payer of this bill, the
+  // one person who could buy a place before places became staff-only. A malformed body would be
+  // 422 if it were read, so the junk bodies' 401 is what shows the gate runs
+  // first. What the refusal leaves on the bill is read back from a REAL Stripe
+  // subscription in admin-extra-org-places.spec.ts: this bill's subscription
+  // id is a fixture, and the route never writes org_addons (the webhook does).
   await makeGroupLive(org);
-  await setGroupCurrency(org.orgId, "gbp");
-  try {
-    await page.goto(routes.addOns(org.slug));
-    await expect(
-      page.getByText(ui("addOns.extraOrg.priceEach", { price: money(gbp!, "gbp") })),
-      "a gbp bill quotes the rider's gbp price point",
-    ).toBeVisible({ timeout: READ_MS });
-    await expect(
-      page.getByText(ui("addOns.extraOrg.priceEach", { price: money(usd!, "usd") })),
-      "…and not the usd one as well",
-    ).toHaveCount(0);
-  } finally {
-    // Restored so a later test's money assertions cannot inherit this one's
-    // currency. The `finally` is best-effort — a `test.setTimeout` does not
-    // unwind — which is why every money assertion in this file sets the
-    // currency it wants rather than trusting the order it runs in.
-    await setGroupCurrency(org.orgId, "usd");
+  for (const body of [{ count: 1, reason: "e2e payer" }, { count: 1 }, { count: "junk" }]) {
+    const refused = await postExtraOrgs(request, org.slug, body);
+    expect(refused.status, `${JSON.stringify(body)}: staff-only, refused before the body is read`).toBe(401);
   }
 });
 
-test("the ceiling the stepper declares is the ceiling the route enforces", async ({
+test("a community group is told to upgrade, offered no control, and refused 401 at the route", async ({
   page,
   request,
 }: {
@@ -480,101 +351,6 @@ test("the ceiling the stepper declares is the ceiling the route enforces", async
 }) => {
   test.setTimeout(budget(1, 1));
 
-  await makeGroupLive(org);
-  await page.goto(routes.addOns(org.slug));
-
-  const count = countField(page);
-  await expect(count).toBeVisible({ timeout: READ_MS });
-  // Read off the control rather than restated here: `MAX_EXTRA_ORGS` lives in
-  // `lib/billing-group.ts`, which opens with `import "server-only"` and cannot
-  // be imported into this process. What makes this more than an echo is the
-  // API call below — the same number has to come back out of the route's own
-  // refusal, and the route reads the constant directly.
-  const max = Number(await count.getAttribute("max"));
-  expect(max, "the control must declare a finite ceiling").toBeGreaterThan(1);
-
-  await count.fill(String(max + 1));
-  await expect(
-    page.getByText(ui("addOns.extraOrg.outOfRange", { min: 0, max })),
-    "over the ceiling, the control says so",
-  ).toBeVisible();
-  await expect(count, "…and marks the field invalid").toHaveAttribute("aria-invalid", "true");
-  await expect(
-    saveButton(page),
-    "…and refuses to offer a save that would be refused",
-  ).toHaveCount(0);
-
-  // The other side of the boundary, so the refusal is about the ceiling rather
-  // than about any large-looking number. `aria-invalid` is asserted in BOTH
-  // directions: a field hardcoded to "true" would satisfy the assertion above
-  // on its own, and screen-reader users would be told a legal value is invalid.
-  await count.fill(String(max));
-  await expect(
-    page.getByText(ui("addOns.extraOrg.outOfRange", { min: 0, max })),
-    "at the ceiling, the complaint clears",
-  ).toHaveCount(0);
-  await expect(count, "…and the field is marked valid again").toHaveAttribute(
-    "aria-invalid",
-    "false",
-  );
-  await expect(saveButton(page), "…and the save is offered").toBeVisible();
-
-  // The server's own answer, reached before any Stripe call (the count check is
-  // the FIRST statement of setExtraOrgs, ahead of requireBillingOwner). Its
-  // message carries the bound, so this compares the number the control declares
-  // to the number the route refuses on — two renderings of one constant that
-  // have drifted before in this repo.
-  const refused = await postExtraOrgs(request, org.slug, { count: max + 1 });
-  expect(refused.status, "one past the ceiling").toBe(422);
-  // Anchored on the END of the sentence, not on the bare number: the route says
-  // "…must be an integer between 0 and 50.", and a bound that silently drifted
-  // to 500 would still CONTAIN "50". The terminating "." is what makes this
-  // read the whole number rather than a prefix of a larger one.
-  expect(refused.error, "the route refuses on the same bound the control declares").toContain(
-    ` and ${max}.`,
-  );
-});
-
-test("the API refuses a group with no live subscription — 409, and the tab never offered the control", async ({
-  page,
-  request,
-}: {
-  page: Page;
-  request: APIRequestContext;
-}) => {
-  test.setTimeout(budget(1, 3));
-
-  // Its own org, and this is the isolation case design §3 sanctions extra orgs
-  // for: the state under test is "no live subscription", which is exactly the
-  // state the shared org in this file has been moved out of.
-  const community = await seedStray(request, { plan: "community", label: "W4-addons-nosub" });
-  try {
-    const refused = await postExtraOrgs(request, community.slug, { count: 1 });
-    expect(refused.status, "a group with nothing to attach an item to").toBe(409);
-    expect(
-      refused.error,
-      "…refused for the subscription, not for the plan — the two 409s have different remedies",
-    ).toContain("active paid subscription");
-
-    // And the page never made the offer the route just refused. Community hits
-    // the FIRST branch of the page's ladder (no rider SKU on this plan), which
-    // is why the copy is the community notice rather than the no-subscription
-    // one.
-    await page.goto(routes.addOns(community.slug));
-    await expect(page.getByText(ui("addOns.communityNotice"))).toBeVisible({ timeout: READ_MS });
-    await expect(countField(page), "no stepper on a plan that cannot hold a rider").toHaveCount(0);
-  } finally {
-    await releaseSettingsOrg(request, community);
-  }
-});
-
-test("…and refuses a live subscription on a plan the catalog sells no rider for — a different 409", async ({
-  request,
-}: {
-  request: APIRequestContext;
-}) => {
-  test.setTimeout(budget(0, 3));
-
   // Anti-vacuity, derived from the seed rather than typed: if community ever
   // gained a rider SKU this case would silently stop testing the branch it is
   // named for.
@@ -582,24 +358,19 @@ test("…and refuses a live subscription on a plan the catalog sells no rider fo
     ORG_ADDON_RIDER_PLANS,
     "community must have no rider SKU, or this case no longer applies",
   ).not.toContain("community");
-  expect(ORG_ADDON_RIDER_PLANS.length, "…and some plan must have one").toBeGreaterThan(0);
 
-  const community = await seedStray(request, { plan: "community", label: "W4-addons-sku" });
+  const community = await seedStray(request, { plan: "community", label: "W4-addons-nosub" });
   try {
-    // A live subscription ON COMMUNITY: contrived, but it is the only way to
-    // reach the SECOND 409 — the first guard would otherwise answer for it, and
-    // two tests asserting the same status through the same branch would prove
-    // half of what they claim.
-    await makeGroupLive(community, "community");
-    const refused = await postExtraOrgs(request, community.slug, { count: 1 });
-    expect(refused.status, "live subscription, no rider SKU for the plan").toBe(409);
-    expect(refused.error, "…refused for the PLAN this time, and it says which").toContain(
-      "community",
-    );
-    expect(
-      refused.error,
-      "…which is a different sentence from the no-subscription refusal",
-    ).not.toContain("active paid subscription");
+    const refused = await postExtraOrgs(request, community.slug, { count: 1, reason: "e2e community" });
+    expect(refused.status, "the route is staff-only for a community owner too").toBe(401);
+
+    // Community hits the FIRST branch of the page's ladder (no places on this
+    // plan), which is why the copy is the community notice rather than the
+    // staff-only one.
+    await page.goto(routes.addOns(community.slug));
+    await expect(page.getByText(ui("addOns.communityNotice"))).toBeVisible({ timeout: READ_MS });
+    await expect(staffNote(page, 0), "no places note on a plan that cannot hold one").toHaveCount(0);
+    await expectNoControl(page);
   } finally {
     await releaseSettingsOrg(request, community);
   }
@@ -611,20 +382,18 @@ test("…and refuses a live subscription on a plan the catalog sells no rider fo
  *
  * The plan that sets `orgs.max_owned` to NULL (V393 gave `enterprise` the
  * design doc's "∞") ALSO has no rider SKU in `stripe-plans.json` — nothing to
- * sell a group that already has no ceiling — so `getAddOnsTab` answers
+ * add to a group that already has no ceiling — so `getAddOnsTab` answers
  * `orgCap: null` AND `addonAvailable: false`. Both arms of that pair used to
  * land on the same first branch as Community, so the page told an unlimited
  * customer to "Upgrade to buy past the Community limit" one line under a
  * summary that had just said their plan sets no limit.
  *
- * WHICH ARM the ladder picks is pinned in `add-ons-page.test.tsx` — that file
- * awaits the real page component and walks its element tree, so it does see the
- * branch, and its `orgCap: null` PAIR (one with a rider on sale, one without)
- * is what holds this arm's predicate to both of its clauses. What it cannot see
- * is the rest of the stack: the plan matrix, `getAddOnsTab` (mocked there), the
- * dictionary reaching a real page, and the copy landing on a real screen. This
- * case drives all of that against a live database and a built server, and reads
- * the unlimited plan key out of `plan_entitlements` rather than typing it.
+ * WHICH ARM the ladder picks is pinned in `add-ons-page.test.tsx`. What it
+ * cannot see is the rest of the stack: the plan matrix, `getAddOnsTab` (mocked
+ * there), the dictionary reaching a real page, and the copy landing on a real
+ * screen. This case drives all of that against a live database and a built
+ * server, and reads the unlimited plan key out of `plan_entitlements` rather
+ * than typing it.
  */
 test("a group whose plan has no organisation limit is told it has nothing to add, not to upgrade", async ({
   page,
@@ -646,12 +415,9 @@ test("a group whose plan has no organisation limit is told it has nothing to add
 
   const unlimited = await seedStray(request, { plan: "community", label: "W8-addons-unlimited" });
   try {
-    // Two steps, exactly like `makeGroupLive`: `seedSettingsOrg`'s own `plan` is
-    // typed `"community" | "pro"`, and the unlimited plan is not one the product
-    // sells self-serve at all — it is staff-set, so SQL is the only writer there
-    // is. Live subscription too, so this is a paying customer rather than a
-    // half-finished checkout: the branch under test must win ahead of BOTH the
-    // community notice and the no-subscription one.
+    // Staff-set plan: SQL is the only writer there is. Live subscription too,
+    // so the branch under test must win ahead of BOTH the community notice and
+    // the no-subscription one.
     await setOrgSubscriptionSql(unlimited.orgId, {
       plan_key: plan,
       status: "active",
@@ -660,25 +426,11 @@ test("a group whose plan has no organisation limit is told it has nothing to add
 
     await page.goto(routes.addOns(unlimited.slug));
 
-    // The summary the notice has to agree with, asserted FIRST: a page that
-    // renders the right notice for the wrong reason — a cap that turned out
-    // finite after all — must not be able to pass this test. A freshly seeded
-    // group holds exactly the one organisation it was created with.
-    //
-    // ONE organisation is also the whole of W8 F2. `addOns.cap.summaryUnlimited`
-    // was a single flat key rendered through `t()`, so the commonest group there
-    // is — the one that has never added a second organisation — read "Using 1
-    // organisationS on this bill". The key is now a `.one`/`.other` pair chosen
-    // by `plural()`, and BOTH halves are asserted: the singular has to be on the
-    // screen, and the plural form at this count has to be absent. The positive
-    // alone would pass on a page that rendered both, and the negative alone
-    // would pass on a page that rendered neither.
+    // The summary the notice has to agree with, asserted FIRST, in the singular
+    // at a count of one and never the plural (W8 F2) — both halves, because the
+    // positive alone would pass on a page that rendered both.
     const capOne = ui("addOns.cap.summaryUnlimited.one", { count: 1 });
     const capOther = ui("addOns.cap.summaryUnlimited.other", { count: 1 });
-    // Anti-vacuity: if a translator ever collapsed the two forms to the same
-    // sentence the pair below would be self-contradicting rather than a test,
-    // and the assertion that failed would point at the page instead of at the
-    // dictionary that caused it.
     expect(capOne, "the singular and plural forms must actually differ").not.toBe(capOther);
     await expect(
       page.getByText(capOne),
@@ -691,29 +443,27 @@ test("a group whose plan has no organisation limit is told it has nothing to add
 
     await expect(
       page.getByText(ui("addOns.unlimitedNotice")),
-      "…so the page says there is nothing here to buy",
+      "…so the page says there is nothing here to add",
     ).toBeVisible({ timeout: READ_MS });
     await expect(
       page.getByText(ui("addOns.communityNotice")),
       "…and never the Community upsell, which has nothing to sell a group with no ceiling",
     ).toHaveCount(0);
-    await expect(
-      countField(page),
-      "nor a stepper: a rider cannot raise a cap that is already unlimited",
-    ).toHaveCount(0);
+    await expect(staffNote(page, 0), "…nor the places note: a place cannot raise a cap that is already unlimited").toHaveCount(0);
+    await expectNoControl(page);
   } finally {
     await releaseSettingsOrg(request, unlimited);
   }
 });
 
 /**
- * LAST IN THE FILE ON PURPOSE. It is the only test that writes rider rows onto
+ * LAST IN THE FILE ON PURPOSE. It is the only test that writes place rows onto
  * the shared org, and `mode: "default"` runs tests in declaration order — so if
  * its cleanup were ever skipped (a `test.setTimeout` does not unwind the
  * function), no later test can inherit the mess. `afterAll` clears the rows
  * regardless.
  */
-test("a group that already holds riders opens at what it holds, and cannot reduce below what is standing on them", async ({
+test("a group that already holds places is told how many it holds, and still offered no control", async ({
   page,
 }: {
   page: Page;
@@ -721,54 +471,17 @@ test("a group that already holds riders opens at what it holds, and cannot reduc
   test.setTimeout(budget(1, 0));
 
   await makeGroupLive(org);
-  // 2 riders bought, plan base dropped to 0 — see seedRiders for why the base
-  // has to move for the floor to be reachable at all.
-  await seedRiders(org.orgId, 2, 0);
+  await seedRiders(org.orgId, 2);
   try {
     await page.goto(routes.addOns(org.slug));
-    const count = countField(page);
-    await expect(count).toBeVisible({ timeout: READ_MS });
-
-    // The whole point of this case: a value that could NOT have arrived by
-    // default. Everywhere else in this file the group holds nothing, so "opens
-    // at 0" is what an unwired control would also show.
-    await expect(count, "the stepper opens at the riders the group is billed for").toHaveValue(
-      "2",
-    );
-    // …and the FLOOR is likewise a real number, not zero-by-luck: one live
-    // organisation is standing on one rider, so the customer may cancel one and
-    // no more.
-    await expect(count, "the floor is what is being stood on, not zero").toHaveAttribute(
-      "min",
-      "1",
-    );
-    await expect(
-      // F16: min: 1 renders the SINGULAR form now ("that organisation ...
-      // is standing"), not the flat plural string this used to match.
-      page.getByText(ui("addOns.extraOrg.floorNote.one", { min: 1 })),
-      "…and the page says why, naming that number",
-    ).toBeVisible();
-
-    const decrease = page.getByRole("button", { name: ui("addOns.extraOrg.decrease") });
-    await expect(decrease, "above the floor, a reduction is offered").toBeEnabled();
-    await decrease.click();
-    await expect(count).toHaveValue("1");
-    await expect(decrease, "at the floor, it is dead — the 423 never has to fire").toBeDisabled();
-
-    // Below the floor by hand, which the stepper cannot reach: the control must
-    // still refuse it, or the route's 423 becomes the customer's first contact
-    // with a rule the page already knew.
-    const max = Number(await count.getAttribute("max"));
-    await count.fill("0");
-    await expect(
-      page.getByText(ui("addOns.extraOrg.outOfRange", { min: 1, max })),
-      "typing below the floor is refused in the control, naming the floor",
-    ).toBeVisible();
-    await expect(count, "…and the field is marked invalid").toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-    await expect(saveButton(page), "…and no save is offered for it").toHaveCount(0);
+    // A value that could NOT have arrived by default: everywhere else in this
+    // file the bill holds nothing, so "0" is what an unwired note would also say.
+    await expect(staffNote(page, 2), "the note states the places the bill is billed for").toBeVisible({
+      timeout: READ_MS,
+    });
+    await expect(staffNote(page, 0), "…not a zero that could have come out by default").toHaveCount(0);
+    await expect(contactLink(page)).toHaveCount(1);
+    await expectNoControl(page);
   } finally {
     // Fast path; `afterAll` is the guarantee.
     await clearRiderFixtures(org.orgId);

@@ -66,6 +66,40 @@ export function hasLiveSubscription(
 }
 
 /**
+ * Can this billing group take another organisation at all?
+ *
+ * True only for Community (free — it has no subscription to bill, and its
+ * own one-org cap does the limiting) or a group with a LIVE Stripe subscription
+ * (every org it takes is billed through the plan item). A paid plan with NO live
+ * subscription — the ride-out a `detachOrgFromGroup` mints, a staff comp, a
+ * staff trial grant, Enterprise included (owner, 2026-11-22) — has no seat
+ * billing, so a ride-out bill takes no organisations: it is CLOSED to attach.
+ *
+ * No exceptions, and no reopening. In particular
+ * an `orgs.max_owned` entitlement override does NOT reopen one. Staff place that
+ * override for the PERSON cap (lib/auth.ts), a detach leaves it on the org it
+ * moves into a ride-out, and a ride-out and a comp are the same columns, so no
+ * check could tell the comp it was meant for from the ride-out it would reopen.
+ *
+ * Deliberately NOT the whole attach gate. past_due, cancel-at-period-end and
+ * not-active have their own refusals, with their own copy, and they run FIRST in
+ * `attachOrgToGroup`; this answers true for a live past_due group and leaves the
+ * refusal to them.
+ *
+ * ONE definition for the server gate (`attachOrgToGroup`), the groups listing
+ * (`GET /api/billing/groups` → `accepts_orgs`) and, through that flag, the
+ * create-org form — which reads the flag and never re-derives the rule. Lives in
+ * this import-free module so a client island could import it too.
+ */
+export function groupAcceptsOrgs(g: {
+  plan_key: string;
+  stripe_subscription_id: string | null;
+  status: string | null;
+}): boolean {
+  return g.plan_key === "community" || hasLiveSubscription(g);
+}
+
+/**
  * Is a STRIPE status terminal — the subscription is over and will not bill again?
  *
  * The argument is a status straight off Stripe, BEFORE `STATUS_MAP` translates

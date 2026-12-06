@@ -1010,6 +1010,21 @@ export async function insertEntitlementOverride(
   await bustOrgEntitlements(owner, orgId);
 }
 
+/** Take back an override {@link insertEntitlementOverride} granted, and bust the cache the same way. For a suite that
+ *  lifts a cap only for one step and must hand the org back on its plan's own answer. */
+export async function removeEntitlementOverride(owner: Session, orgId: string, featureKey: string): Promise<void> {
+  const sql = smokeDb();
+  try {
+    const res = await sql`
+      delete from org_entitlement_overrides where org_id = ${orgId} and feature_key = ${featureKey}`;
+    // A delete that matched nothing means the caller's premise (an override is in place) was false: say so.
+    if (res.count !== 1) throw new Error(`removeEntitlementOverride: ${res.count} rows for ${orgId}/${featureKey}`);
+  } finally {
+    await sql.end();
+  }
+  await bustOrgEntitlements(owner, orgId);
+}
+
 /** The most recent competition_events payload of a given type, or null. */
 export async function latestCompetitionEvent(
   competitionId: string,
@@ -1558,6 +1573,15 @@ export async function cleanup(tag: string): Promise<void> {
     `delivered+orgaddon_${tag}@resend.dev`,
     `delivered+orgaddon_nonpayer_${tag}@resend.dev`,
     `delivered+orgaddon_free_${tag}@resend.dev`,
+    // extraOrgPlacesStaffSuite — the payer, the co-owner who does not pay, and the
+    // superadmin and support members it refuses or serves. The superadmin is a staff ACTOR once a place is set, so that row stays (see the staff_audit_log note below).
+    `delivered+places_payer_${tag}@resend.dev`,
+    `delivered+places_staff_${tag}@resend.dev`,
+    `delivered+places_support_${tag}@resend.dev`,
+    `delivered+places_coowner_${tag}@resend.dev`,
+    // billingGroupsAttachSuite — the payer whose ride-out
+    // and community bills it builds. Its groups go with the empty-group purge.
+    `delivered+bgattach_${tag}@resend.dev`,
     // registrationPaidLoopSuite — the org owner. `delivered+regpayer_${tag}@resend.dev`
     // (the registrant's own contact email on the submit) is NOT a users row —
     // registering_self is never set on that entry, so nothing resolves it to

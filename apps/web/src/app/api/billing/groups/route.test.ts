@@ -75,6 +75,9 @@ type Body = {
     quantity_paid: number;
     max_orgs: number | null;
     has_live_subscription: boolean;
+    accepts_orgs: boolean;
+    ride_out_available: boolean;
+    next_attach_on_paid_place: boolean;
     orgs: {
       id: string;
       name: string;
@@ -98,7 +101,9 @@ afterAll(async () => {
 
 describe.skipIf(!HAS_DB)("GET /api/billing/groups", () => {
   it("returns the caller's group with every organisation in it", async () => {
-    const g = await seedGroup("pro", 3);
+    // LIVE: a Pro row with no Stripe subscription is closed to attach and
+    // reports its own org count as its cap (tested below).
+    const g = await seedGroup("pro", 3, { stripeSubId: `sub_listing_${uniq()}` });
     caller.id = g.payerId;
 
     const body = await call();
@@ -179,8 +184,9 @@ describe.skipIf(!HAS_DB)("GET /api/billing/groups", () => {
     // A payer whose last org detached still owns the row, and the UI has to be
     // able to show it — a group that vanishes from the listing is one nobody
     // can cancel. `max_orgs` is null because there is no member org to resolve
-    // a plan through, NOT because the plan is unlimited.
-    const g = await seedGroup("pro", 0);
+    // a plan through, NOT because the plan is unlimited. LIVE, so the cap is
+    // resolved at all — a closed row reports its own (zero) count instead.
+    const g = await seedGroup("pro", 0, { stripeSubId: `sub_empty_${uniq()}` });
     caller.id = g.payerId;
 
     const mine = (await call()).data.find((x) => x.id === g.subId);
@@ -214,6 +220,272 @@ describe.skipIf(!HAS_DB)("GET /api/billing/groups", () => {
 
     const mine = (await call()).data.find((x) => x.id === g.subId)!;
     expect(mine.has_live_subscription).toBe(false);
+  });
+
+  // The form reads this flag instead of re-deriving the
+  // rule, so the flag is the seam — and the cap a closed row reports is its own
+  // org count, so a ride-out reads "1/1", never "1/5".
+  it("ride-out row reports accepts_orgs false and max_orgs 1; live Pro row reports accepts_orgs true and max_orgs equal to plan_entitlements pro orgs.max_owned", async () => {
+    const [{ int_value: proCap }] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+    // Anti-vacuity: the two caps must DIFFER, or "1" could be the plan's cap.
+    expect(proCap, "premise: Pro has a finite org cap").toBeTypeOf("number");
+    expect(proCap).toBeGreaterThan(1);
+
+    const live = await seedGroup("pro", 1, { stripeSubId: `sub_open_${uniq()}` });
+    // The ride-out, in the exact shape detachOrgFromGroup writes (its insert):
+    // the old plan, active, quantity 1, a comped_until, and NO Stripe
+    // subscription or customer. Owned by the same payer here so one listing
+    // returns both rows side by side.
+    const [{ id: rideOut }] = await sql<{ id: string }[]>`
+      insert into subscriptions (owner_user_id, plan_key, status, quantity_paid, comped_until,
+                                 status_changed_at)
+      values (${live.payerId}, 'pro', 'active', 1, now() + interval '20 days', now())
+      returning id`;
+    const [{ id: rideOrg }] = await sql<{ id: string }[]>`
+      insert into organizations (name, slug, created_by, subscription_id)
+      values ('Ride Out', ${`ride-out-${uniq()}`}, ${live.payerId}, ${rideOut}) returning id`;
+    await sql`insert into org_members (org_id, user_id, role)
+              values (${rideOrg}, ${live.payerId}, 'owner')`;
+    caller.id = live.payerId;
+
+    const body = await call();
+    const open = body.data.find((x) => x.id === live.subId)!;
+    const closed = body.data.find((x) => x.id === rideOut)!;
+
+    expect(open.accepts_orgs).toBe(true);
+    expect(open.max_orgs).toBe(proCap);
+    expect(closed.accepts_orgs).toBe(false);
+    expect(closed.max_orgs).toBe(1);
+    // The Stripe id is read to compute the flag and is NOT published: this
+    // payload names other people's organisations, it does not need billing ids.
+    expect(body.data.length).toBeGreaterThanOrEqual(2);
+    for (const row of body.data) expect(row).not.toHaveProperty("stripe_subscription_id");
+  });
+
+  it("a closed row with no organisations left reports a cap of 0, and Community stays open", async () => {
+    // The empty case: a closed row whose org was deleted still lists, closed, at
+    // 0/0. And a Community bill is OPEN (free, no subscription to bill) — its
+    // own one-org cap, not this rule, is what keeps it to one.
+    const closed = await seedGroup("pro", 0);
+    const [{ id: community }] = await sql<{ id: string }[]>`
+      insert into subscriptions (owner_user_id, plan_key, status, quantity_paid)
+      values (${closed.payerId}, 'community', 'active', 1) returning id`;
+    const [{ id: commOrg }] = await sql<{ id: string }[]>`
+      insert into organizations (name, slug, created_by, subscription_id)
+      values ('Community Club', ${`comm-${uniq()}`}, ${closed.payerId}, ${community}) returning id`;
+    await sql`insert into org_members (org_id, user_id, role)
+              values (${commOrg}, ${closed.payerId}, 'owner')`;
+    caller.id = closed.payerId;
+
+    const body = await call();
+    const shut = body.data.find((x) => x.id === closed.subId)!;
+    expect(shut.accepts_orgs).toBe(false);
+    expect(shut.max_orgs).toBe(0);
+    const comm = body.data.find((x) => x.id === community)!;
+    expect(comm.accepts_orgs).toBe(true);
+    const [{ int_value: communityCap }] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'community' and feature_key = 'orgs.max_owned'`;
+    expect(comm.max_orgs).toBe(communityCap);
+  });
+
+  // Regression: staff put
+  // `orgs.max_owned` overrides on customers' orgs for the PERSON cap
+  // (lib/auth.ts), and a detach leaves them on the org it moves into a ride-out.
+  // The flag must stay false there: a ride-out bill takes no organisations, with
+  // or without an override on its org.
+  it("a ride-out whose org carries an orgs.max_owned override still reports accepts_orgs false, like one without", async () => {
+    const OVERRIDE = 3;
+    const payer = await seedGroup("community", 0);
+    // Two ride-outs in the exact shape detachOrgFromGroup writes, for one payer.
+    const rideOut = async (name: string) => {
+      const [{ id: sub }] = await sql<{ id: string }[]>`
+        insert into subscriptions (owner_user_id, plan_key, status, quantity_paid, comped_until,
+                                   status_changed_at)
+        values (${payer.payerId}, 'pro', 'active', 1, now() + interval '20 days', now())
+        returning id`;
+      const [{ id: org }] = await sql<{ id: string }[]>`
+        insert into organizations (name, slug, created_by, subscription_id)
+        values (${name}, ${`ride-${uniq()}`}, ${payer.payerId}, ${sub}) returning id`;
+      await sql`insert into org_members (org_id, user_id, role) values (${org}, ${payer.payerId}, 'owner')`;
+      return { sub, org };
+    };
+    const withOverride = await rideOut("Ride Out With Override");
+    const without = await rideOut("Ride Out Without");
+    // The row the staff override route writes (api/admin/orgs/[id]/entitlement-override).
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+              values (${withOverride.org}, 'orgs.max_owned', ${OVERRIDE}, 'person cap lift')`;
+
+    // Anti-vacuity: the route DOES see an override of this kind. The same
+    // override on an open Community bill of the same payer sets its cap.
+    const [{ id: commSub }] = await sql<{ id: string }[]>`
+      insert into subscriptions (owner_user_id, plan_key, status, quantity_paid)
+      values (${payer.payerId}, 'community', 'active', 1) returning id`;
+    const [{ id: commOrg }] = await sql<{ id: string }[]>`
+      insert into organizations (name, slug, created_by, subscription_id)
+      values ('Community With Override', ${`comm-ov-${uniq()}`}, ${payer.payerId}, ${commSub}) returning id`;
+    await sql`insert into org_members (org_id, user_id, role) values (${commOrg}, ${payer.payerId}, 'owner')`;
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+              values (${commOrg}, 'orgs.max_owned', ${OVERRIDE}, 'person cap lift')`;
+
+    caller.id = payer.payerId;
+    const body = await call();
+    const row = (id: string) => body.data.find((x) => x.id === id)!;
+    expect(row(commSub).accepts_orgs).toBe(true);
+    expect(row(commSub).max_orgs).toBe(OVERRIDE);
+
+    // (a) the override changes nothing on a ride-out: closed, at its own count.
+    expect(row(withOverride.sub).has_live_subscription).toBe(false);
+    expect(row(withOverride.sub).accepts_orgs).toBe(false);
+    expect(row(withOverride.sub).max_orgs).toBe(1);
+    // (b) the same ride-out without the override: closed too.
+    expect(row(without.sub).accepts_orgs).toBe(false);
+    expect(row(without.sub).max_orgs).toBe(1);
+  });
+
+  // `ride_out_available` is rideOutAvailable — the rule detachOrgFromGroup
+  // applies. Expected values come from that rule's two
+  // refusals: a bill that is not paying, and organisations on PAID
+  // extra-organisation places. P is Pro's orgs.max_owned, READ from the matrix.
+  it("ride_out_available: false on past_due and while an org stands on a paid extra-org place", async () => {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+    expect(row?.int_value, "no pro orgs.max_owned row").toBeTypeOf("number");
+    const P = row!.int_value!;
+    const place = (subId: string, status: "active" | "granted") => sql`
+      insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+      values (${subId}, null, 'orgs.max_owned', 1, 1, ${status})`;
+
+    const cases: { name: string; seed: () => Promise<string>; want: boolean }[] = [
+      {
+        name: "paying, no extra place",
+        seed: async () => (await seedGroup("pro", 2, { stripeSubId: `sub_ro_${uniq()}` })).subId,
+        want: true,
+      },
+      {
+        name: "paying, P + 1 orgs, one on a PAID place",
+        seed: async () => {
+          const g = await seedGroup("pro", P + 1, { stripeSubId: `sub_ro_${uniq()}`, quantityPaid: P });
+          await place(g.subId, "active");
+          return g.subId;
+        },
+        want: false,
+      },
+      {
+        name: "paying, P orgs, the paid place unused",
+        seed: async () => {
+          const g = await seedGroup("pro", P, { stripeSubId: `sub_ro_${uniq()}` });
+          await place(g.subId, "active");
+          return g.subId;
+        },
+        want: true,
+      },
+      {
+        name: "paying, P + 1 orgs, one on a GRANTED place",
+        seed: async () => {
+          const g = await seedGroup("pro", P + 1, { stripeSubId: `sub_ro_${uniq()}` });
+          await place(g.subId, "granted");
+          return g.subId;
+        },
+        want: true,
+      },
+      {
+        name: "past_due",
+        seed: async () =>
+          (await seedGroup("pro", 2, { stripeSubId: `sub_ro_${uniq()}`, status: "past_due" })).subId,
+        want: false,
+      },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      const subId = await c.seed();
+      const [{ owner_user_id }] = await sql<{ owner_user_id: string }[]>`
+        select owner_user_id from subscriptions where id = ${subId}`;
+      caller.id = owner_user_id;
+      const mine = (await call()).data.find((x) => x.id === subId);
+      expect(mine, c.name).toBeDefined();
+      expect(mine!.ride_out_available, c.name).toBe(c.want);
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+    expect(cases.filter((c) => !c.want).length).toBeGreaterThanOrEqual(2);
+  });
+
+  // `next_attach_on_paid_place` is nextAttachOnPaidPlace on an open bill: the
+  // attach dialog's "no extra charge" body. Expected values from the place counts: the (n+1)th organisation
+  // stands on a PAID place exactly when one is bought and unused. P is Pro's
+  // orgs.max_owned, READ from the matrix.
+  it("next_attach_on_paid_place: true only while a paid place is bought and unused — and again once a removal frees it", async () => {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+    expect(row?.int_value, "no pro orgs.max_owned row").toBeTypeOf("number");
+    const P = row!.int_value!;
+    const place = (subId: string, status: "active" | "granted") => sql`
+      insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+      values (${subId}, null, 'orgs.max_owned', 1, 1, ${status})`;
+    const flagOf = async (subId: string) => {
+      const [{ owner_user_id }] = await sql<{ owner_user_id: string }[]>`
+        select owner_user_id from subscriptions where id = ${subId}`;
+      caller.id = owner_user_id;
+      store.clear();
+      const mine = (await call()).data.find((x) => x.id === subId);
+      expect(mine, subId).toBeDefined();
+      return mine!.next_attach_on_paid_place;
+    };
+
+    const cases: { name: string; seed: () => Promise<string>; want: boolean }[] = [
+      {
+        name: "P orgs, a PAID place bought and unused",
+        seed: async () => {
+          const g = await seedGroup("pro", P, { stripeSubId: `sub_np_${uniq()}` });
+          await place(g.subId, "active");
+          return g.subId;
+        },
+        want: true,
+      },
+      {
+        name: "P orgs, a GRANTED place (billed on the plan item)",
+        seed: async () => {
+          const g = await seedGroup("pro", P, { stripeSubId: `sub_np_${uniq()}` });
+          await place(g.subId, "granted");
+          return g.subId;
+        },
+        want: false,
+      },
+      {
+        name: "below the cap, a paid place bought",
+        seed: async () => {
+          const g = await seedGroup("pro", P - 1, { stripeSubId: `sub_np_${uniq()}` });
+          await place(g.subId, "active");
+          return g.subId;
+        },
+        want: false,
+      },
+      {
+        name: "no extra place at all",
+        seed: async () => (await seedGroup("pro", 2, { stripeSubId: `sub_np_${uniq()}` })).subId,
+        want: false,
+      },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      expect(await flagOf(await c.seed()), c.name).toBe(c.want);
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+
+    // SEQUENCE: the paid place in use, then a removal frees it. The remove
+    // dialog says "add another onto it at no extra charge"; this is the flag
+    // that lets the attach dialog then say the same.
+    const g = await seedGroup("pro", P + 1, { stripeSubId: `sub_np_${uniq()}`, quantityPaid: P });
+    await place(g.subId, "active");
+    expect(await flagOf(g.subId), "the paid place is in use").toBe(false);
+    await sql`update organizations set deleted_at = now() where id = ${g.orgIds[P]!}`;
+    expect(await flagOf(g.subId), "the removal freed the paid place").toBe(true);
   });
 
   it("lists several groups for a payer who has detached one", async () => {

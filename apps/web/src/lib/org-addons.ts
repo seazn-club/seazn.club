@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { HttpError } from "@/lib/errors";
 import type { Currency } from "@/lib/currency";
+import type { BillingCadence } from "@/lib/subscription-items";
 import stripePlans from "@/config/stripe-plans.json";
 
 // Extra-organisation recurring add-on (v17 gap #293, design/v17-pricing-
@@ -12,16 +13,19 @@ import stripePlans from "@/config/stripe-plans.json";
 // never a second subscription) — but the catalog is an array keyed BY PLAN,
 // where extra_seat has a single flat rate.
 //
-// THE CATALOG HOLDS EXACTLY ONE ENTRY TODAY: `pro` (config/stripe-plans.json
-// `org_addons`, lookup_key `seazn_extra_org_pro_monthly`). Entitlements v18
-// (V393) retired `pro_plus`, so there is no second rate and no "one flat rate
-// would let Pro + extras undercut Pro Plus" argument left to make. The other
-// live plans have no rider for their own reasons: `community` because passing
-// the free organisation is an upgrade rather than a purchase, and `enterprise`
-// because V393 made its `orgs.max_owned` unlimited (NULL) — there is no ceiling
-// to lift, so there is nothing to sell. The per-plan SHAPE is kept because a
-// second tier may legitimately price differently if one is ever added back, not
-// because two rates exist now.
+// THE CATALOG HOLDS ONE PLAN TODAY, ON TWO CADENCES: `pro` monthly
+// (`seazn_extra_org_pro_monthly`) and `pro` yearly (`seazn_extra_org_pro_annual`)
+// in config/stripe-plans.json `org_addons`. The rider bills on the SAME cycle as
+// the plan it rides — a yearly bill's extra place is a
+// yearly charge at the plan's annual tier-2, never a monthly one — so every
+// lookup here takes the bill's cadence (`itemCadence` of its plan item).
+// Entitlements v18 (V393) retired `pro_plus`, so there is no second plan rate.
+// The other live plans have no rider for their own reasons: `community` because
+// passing the free organisation is an upgrade rather than a purchase, and
+// `enterprise` because V393 made its `orgs.max_owned` unlimited (NULL) — there
+// is no ceiling to lift, so there is nothing to sell. The per-plan SHAPE is kept
+// because a second tier may legitimately price differently if one is ever added
+// back, not because two plan rates exist now.
 //
 // Rates live in config/stripe-plans.json and are deliberately not restated in
 // prose here — the "$9 / $19" this comment used to quote was stale on both the
@@ -38,6 +42,8 @@ import stripePlans from "@/config/stripe-plans.json";
  *  webhook lifts and by how much per unit; never sent to Stripe. */
 export interface OrgAddonCatalogEntry {
   planKey: string;
+  /** The cycle this SKU bills on — the cycle of the plan it may ride. */
+  interval: BillingCadence;
   featureKey: string;
   deltaEach: number;
   lookupKey: string;
@@ -45,11 +51,23 @@ export interface OrgAddonCatalogEntry {
 
 const orgAddonSeed = stripePlans.org_addons ?? [];
 
+/** The seed's `price.interval` as a cadence. Fails closed at import: a rider
+ *  that is not monthly or yearly could never be matched to a bill's plan item,
+ *  so it would silently never be sold — or, worse, be priced by a fallback. */
+function seedCadence(lookupKey: string, interval: string | undefined): BillingCadence {
+  if (interval === "month" || interval === "year") return interval;
+  throw new Error(
+    `config/stripe-plans.json org_addons ${lookupKey}: interval must be "month" or "year" ` +
+      `(the rider bills on its plan's cycle), got ${String(interval)}.`,
+  );
+}
+
 /** Derived from config/stripe-plans.json's `org_addons` array — the same file
  *  stripe-sync.ts seeds Stripe from, so the catalog and the live prices can
  *  never drift out of key-naming step. */
 export const ORG_ADDONS: OrgAddonCatalogEntry[] = orgAddonSeed.map((e) => ({
   planKey: e.plan_key,
+  interval: seedCadence(e.price.lookup_key, e.price.interval),
   featureKey: e.feature_key,
   deltaEach: e.delta_each,
   lookupKey: e.price.lookup_key,
@@ -59,8 +77,8 @@ export const ORG_ADDONS: OrgAddonCatalogEntry[] = orgAddonSeed.map((e) => ({
  *  plan. Pinned once here, not trusted per-item, exactly like SEAT_ADDON, so
  *  the webhook can pin feature/delta without knowing which tier an item was
  *  bought at. The literal fallbacks only apply to an EMPTY seed (extra orgs
- *  simply cannot be sold then — ORG_ADDONS is empty, orgAddonForPlan returns
- *  undefined and the purchase route refuses), which is a degradation, not a
+ *  simply cannot be sold then — ORG_ADDONS is empty, planHasOrgAddon is false
+ *  and the purchase route refuses), which is a degradation, not a
  *  wrong lift. A seed that disagrees WITH ITSELF is the dangerous case — a
  *  silently wrong feature_key would be a stuck cap lift no reconcile could
  *  find — so that one fails closed at import time. */
@@ -97,47 +115,56 @@ export function isOrgAddonItem(item: Stripe.SubscriptionItem): boolean {
   return item.metadata?.feature_key === ORG_ADDON_FEATURE_KEY;
 }
 
-/** The catalog entry for a plan, or undefined when that plan has no add-on —
- *  today every plan but `pro`. Community, because passing the free organisation
- *  is an upgrade rather than a purchase; enterprise, because its
- *  `orgs.max_owned` is unlimited (V393) and there is no ceiling to lift. */
-export function orgAddonForPlan(planKey: string): OrgAddonCatalogEntry | undefined {
-  return ORG_ADDONS.find((e) => e.planKey === planKey);
+/** The catalog entry for a plan on a cadence, or undefined when that plan has
+ *  no add-on on it — today every plan but `pro`. Community, because passing the
+ *  free organisation is an upgrade rather than a purchase; enterprise, because
+ *  its `orgs.max_owned` is unlimited (V393) and there is no ceiling to lift.
+ *  `interval` is the bill's own cadence (`itemCadence` of its plan item): the
+ *  rider never bills on a different cycle from the plan it rides. */
+export function orgAddonForPlan(
+  planKey: string,
+  interval: BillingCadence,
+): OrgAddonCatalogEntry | undefined {
+  return ORG_ADDONS.find((e) => e.planKey === planKey && e.interval === interval);
+}
+
+/** Does this plan sell the rider at all, on ANY cadence? The question every
+ *  "may this group buy extra places" gate asks before it knows (or needs) the
+ *  bill's interval. */
+export function planHasOrgAddon(planKey: string): boolean {
+  return ORG_ADDONS.some((e) => e.planKey === planKey);
 }
 
 /**
- * What ONE extra-organisation rider costs PER MONTH on this plan, in the
- * currency's minor units — read from the `org_addons` SKU that Stripe actually
- * bills (v17 gap #293, Task 6).
+ * What ONE extra-organisation rider costs per billing period on this plan and
+ * cadence, in the currency's minor units — read from the `org_addons` SKU that
+ * Stripe actually bills (v17 gap #293).
  *
- * NOT `extraOrgPrice()` (lib/currency.ts), and the difference is a wrong number
- * rather than a stylistic one. That helper reads the PLAN's graduated `up_to:
- * "inf"` tier — what one more organisation costs INSIDE the plan's cap, on the
- * plan's own interval. The two agree monthly and diverge annually, because the
- * plan discounts a year paid up front and this rider never does: on today's usd
- * catalog an annual Pro group's existing extra organisations cost 6399/year
- * each, while this rider is 699/MONTH (8388/year, about 31% more) on a separate
- * monthly cadence. Quoting the tier to an annual group would understate the
- * rider by roughly a quarter and imply a yearly charge that will arrive
- * monthly. Those figures are config/stripe-plans.json's, quoted only to show
- * the SIZE of the error — the code reads the file, never these numerals.
- *
- * So the interval is not a parameter: every catalog entry is a monthly
- * recurring price (`org-addon-catalog-parity.test.ts` pins `interval: "month"`
- * for each one), and any surface rendering this number must SAY monthly.
+ * Each SKU is the plan's own graduated `up_to: "inf"` tier on the SAME interval
+ * (`org-addon-catalog-parity.test.ts` pins them equal), so a monthly bill is
+ * quoted the monthly tier-2 per month and a yearly bill the annual tier-2 per
+ * year. The cadence is a parameter because the two are different prices on
+ * different cycles: quoting the monthly figure to a yearly bill would state a
+ * charge that never arrives, and any surface rendering this number must SAY
+ * which period it covers.
  *
  * Keyed on the group's CURRENT `plan_key`, never on what the customer last
- * paid. With a single entry in the catalog (`pro`) a plan change can only move
- * the rider on or off, but `setExtraOrgs` swaps the item onto the new plan's
- * lookup_key either way — so if a second priced tier is ever added back the
- * rate follows the plan, and the old rate is not what they will be billed.
+ * paid. `staffSetExtraOrgPlaces` swaps the item onto the current plan's lookup_key either
+ * way — so if a second priced tier is ever added back the rate follows the
+ * plan, and the old rate is not what they will be billed.
  *
- * Returns null when the plan has no rider SKU — today that is every plan except
- * `pro` (community, enterprise and both event passes), so the caller has
- * nothing to sell and must not render a price at all.
+ * Returns null when the plan has no rider SKU on that cadence — today that is
+ * every plan except `pro` (community, enterprise and both event passes), so the
+ * caller has nothing to sell and must not render a price at all.
  */
-export function orgAddonPriceMinor(planKey: string, currency: Currency): number | null {
-  const seed = orgAddonSeed.find((e) => e.plan_key === planKey);
+export function orgAddonPriceMinor(
+  planKey: string,
+  currency: Currency,
+  interval: BillingCadence,
+): number | null {
+  const seed = orgAddonSeed.find(
+    (e) => e.plan_key === planKey && e.price.interval === interval,
+  );
   if (!seed) return null;
   if (currency === "usd") return seed.price.unit_amount;
   // Same fallback shape as lib/currency.ts's `amountFor`: a currency absent
@@ -150,14 +177,19 @@ export function orgAddonPriceMinor(planKey: string, currency: Currency): number 
 }
 
 /**
- * The live Stripe price id for a plan's org-addon SKU, resolved by
+ * The live Stripe price id for a plan's org-addon SKU on a cadence, resolved by
  * `lookup_key` at request time (mirrors resolveSeatPriceId) — there is no
- * `plans` row to cache it on. 503s (matching every other checkout route) when
- * `stripe:sync` has not yet been run against this Stripe account; 400s when
- * the plan simply has no add-on (today: anything but `pro`).
+ * `plans` row to cache it on. `interval` is the bill's own cadence: a yearly
+ * bill resolves the yearly rider. 503s (matching every
+ * other checkout route) when `stripe:sync` has not yet been run against this
+ * Stripe account; 400s when the plan simply has no add-on on that cadence
+ * (today: anything but `pro`).
  */
-export async function resolveOrgAddonPriceId(planKey: string): Promise<string> {
-  const entry = orgAddonForPlan(planKey);
+export async function resolveOrgAddonPriceId(
+  planKey: string,
+  interval: BillingCadence,
+): Promise<string> {
+  const entry = orgAddonForPlan(planKey, interval);
   if (!entry) {
     throw new HttpError(400, `Extra organisations are not available on the ${planKey} plan.`);
   }

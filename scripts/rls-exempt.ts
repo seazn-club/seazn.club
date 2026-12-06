@@ -115,4 +115,9 @@ export const SUPERUSER_ONLY: ReadonlySet<string> = new Set([
   // Video-override audit (D11): who overrode an outage, and on which fixture. An org must not be able to edit its own
   // audit trail.
   "online_chess_audit",
+  // Contact-page requests (V575): V410's pattern — RLS FORCEd, ZERO policies, no trg_set_org,
+  // no app_user grant. Written by the contact usecase on the privileged pool (a visitor may be signed out: there is no org
+  // session), org_id taken from the signed-in SESSION or left null; only staff read it. A tenant must never read another's
+  // (or anyone's) message.
+  "contact_requests",
 ]);

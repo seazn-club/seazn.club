@@ -23,8 +23,9 @@ export class HttpError extends Error {
 
 /** Thrown by entitlement gates; maps to HTTP 402. `extra` merges into the
  *  error body the same way HttpError's does — e.g. a purchase OFFER next to
- *  the refusal (v17 gap #293: `{ offer: "extra_org" }` on orgs.max_owned when
- *  the refused plan can buy its way past the cap). */
+ *  the refusal. (v17 gap #293 sent `{ offer: "extra_org" }` on orgs.max_owned;
+ *  it was withdrawn when extra organisation places
+ *  became staff-only, and nothing sends an offer today.) */
 export class PaymentRequiredError extends HttpError {
   constructor(
     public readonly featureKey: string,

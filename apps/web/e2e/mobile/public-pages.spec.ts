@@ -823,3 +823,101 @@ test("R64 one message at a time: a player that gives up DURING a drop says only 
     await finishSeaznMatch(m);
   }
 });
+
+// ── Billing-groups fixes Task 6b: the contact page at every width ──────────────────────────────────────────────────────
+//
+// Owner 2026-11-22 (the mock's Option B): four topic cards, and the form for the chosen one BESIDE them from 768 and BELOW them on a
+// phone. A `?topic=` link arrives with its card pressed and the form open; the bare page has no card pressed and no form until one is
+// pressed. Layout is what the unit suites cannot see (vitest is `node`, AGENTS.md class 2), so the first test measures the two boxes;
+// the second drives the form through the REAL route (Turnstile is skipped in the harness, and e2e has no Redis, so the limits are
+// inert across the seven projects), one address per project. Neither test reads state another writes.
+test("contact page: ?topic=more-orgs opens its card and form, beside the cards from 768 and below them on a phone, no horizontal scroll", async ({ page }) => {
+  await page.goto("/contact?topic=more-orgs", { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  const cards = page.getByTestId("contact-topics");
+  const form = page.getByTestId("contact-form");
+  await expect(page.getByTestId("contact-topic-more-orgs")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-testid^="contact-topic-"][aria-pressed="true"]')).toHaveCount(1);
+  await expect(form).toBeVisible();
+  await expect(page.getByTestId("contact-more-orgs-helper")).toHaveText("Tell us how many organisations you run");
+  // A page opened on ?topic= moves nothing: focus is the visitor's to move (a card press does, in the next test).
+  await expect(page.locator("#contact-name")).not.toBeFocused();
+
+  const vp = projectViewport();
+  expect(vp, "a width project").not.toBeNull();
+  const c = (await cards.boundingBox())!;
+  const f = (await form.boundingBox())!;
+  if (vp!.width >= 768) {
+    expect(f.x, `form starts right of the cards at ${projectTag()}`).toBeGreaterThanOrEqual(c.x + c.width - 1);
+    expect(Math.abs(f.y - c.y), "the form sits level with the cards, not under them").toBeLessThan(c.height);
+  } else {
+    expect(f.y, `form starts below the cards at ${projectTag()}`).toBeGreaterThanOrEqual(c.y + c.height - 1);
+    expect(Math.abs(f.x - c.x), "stacked: one column").toBeLessThanOrEqual(1);
+  }
+  await expectNoHorizontalScroll(page);
+});
+
+test("contact page: no topic, no form; pressing a card opens it; an empty message sends nothing; a sent message thanks the typed address", async ({ page }) => {
+  const email = `delivered+contact-${TAG}-${projectTag()}@resend.dev`;
+  const posts: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/contact") posts.push(r.postDataJSON());
+  });
+  await page.goto("/contact", { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  await expect(page.locator('[data-testid^="contact-topic-"]')).toHaveCount(4);
+  await expect(page.locator('[data-testid^="contact-topic-"][aria-pressed="true"]')).toHaveCount(0);
+  await expect(page.getByTestId("contact-form")).toHaveCount(0);
+  // Before any topic is picked the one "Prefer email?" line is already there, under the cards, at every width.
+  await expect(page.getByTestId("contact-mailto")).toHaveCount(1);
+  await expect(page.getByTestId("contact-mailto")).toBeVisible();
+  await expect(page.getByTestId("contact-mailto")).toHaveAttribute("href", "mailto:support@seazn.club");
+
+  await page.getByTestId("contact-topic-billing").click();
+  await expect(page.getByTestId("contact-topic-billing")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("contact-form")).toBeVisible();
+  await expect(page.getByTestId("contact-more-orgs-helper")).toHaveCount(0);
+  // The press brings the form to the visitor: on a phone it is stacked below the four cards, so before this a press changed nothing
+  // on screen. Its heading and first field are on screen and the first field has focus, at every width (320 included).
+  await expect(page.locator("#contact-name")).toBeFocused();
+  await expect(page.locator("#contact-name")).toBeInViewport();
+  await expect(page.locator("#contact-form-heading")).toBeInViewport();
+  await expect(page.getByTestId("contact-mailto"), "still one line, now beside Send").toHaveCount(1);
+
+  await page.locator("#contact-name").fill("Maria Okafor");
+  await page.locator("#contact-email").fill(email);
+  await page.getByTestId("contact-send").click();
+  await expect(page.getByTestId("contact-message-error")).toHaveText("Enter a message");
+  expect(posts, "an empty message sends nothing").toHaveLength(0);
+
+  await page.locator("#contact-message").fill("We were charged twice for one competition.");
+  // One refusal first (a 429 from the limits): the banner is beside the button, so a visitor at Send sees it at every width,
+  // and the typed message survives for the retry.
+  await page.route("**/api/contact", (r) => r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ ok: false, error: "Too many requests" }) }), { times: 1 });
+  await page.getByTestId("contact-send").click();
+  await expect(page.getByTestId("contact-error")).toHaveText("Couldn't send. Try again, or email support@seazn.club");
+  await expect(page.getByTestId("contact-error")).toBeInViewport();
+  await expect(page.locator("#contact-message")).toHaveValue("We were charged twice for one competition.");
+  const answered = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contact");
+  await page.getByTestId("contact-send").click();
+  expect((await answered).status()).toBe(200);
+  await expect(page.getByTestId("contact-success")).toContainText(`Thanks, we've got your message. We'll reply to ${email}.`);
+  // The thank-you replaces a long form: focus moves to it, so a phone scrolled to the old button sees it, not the footer.
+  await expect(page.getByTestId("contact-success")).toBeFocused();
+  await expect(page.getByTestId("contact-success")).toBeInViewport();
+  expect(posts, "the refused send, then the real one").toHaveLength(2);
+  expect(posts[1]).toMatchObject({ topic: "billing", name: "Maria Okafor", email, message: "We were charged twice for one competition." });
+  await expectNoHorizontalScroll(page);
+});
+
+test("contact page: the pricing Enterprise link lands on /contact?topic=more-orgs with that card pressed and the form open", async ({ page }) => {
+  await page.goto("/pricing", { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  const link = page.locator('a[href="/contact?topic=more-orgs"]');
+  await expect(link, "the Enterprise band links the contact page, topic more-orgs").toHaveCount(1);
+  await link.click();
+  await expect(page).toHaveURL(/\/contact\?topic=more-orgs$/);
+  await expect(page.getByTestId("contact-topic-more-orgs")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("contact-form")).toBeVisible();
+  await expectNoHorizontalScroll(page);
+});

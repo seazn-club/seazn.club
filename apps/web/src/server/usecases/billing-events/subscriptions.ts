@@ -20,7 +20,9 @@ import {
   ownerDistinctId,
   resolveGroupForStripeSub,
 } from "./group-resolution";
-import { syncSeatAddonsForSubscription, syncOrgAddonsForSubscription } from "./addon-sync";
+import { syncSeatAddonsForSubscription, syncOrgAddonsForSubscription, orgAddonPlacesWouldChange } from "./addon-sync";
+import { syncGroupQuantity } from "@/server/usecases/billing-groups";
+import { getStripe } from "@/lib/stripe";
 import { convergeOrgAddonPrices } from "./addon-pricing";
 import {
   billingPayer,
@@ -95,7 +97,35 @@ export async function handleSubscriptionChanged(stripeSub: Stripe.Subscription) 
   // function and not a shared generalisation of the seat sync. Same
   // no-invalidation reasoning as the seat call above: getLimit sums org_addons
   // UNCACHED, so the new cap bites on the next read.
-  await syncOrgAddonsForSubscription(stripeSub, resolved.subscriptionId);
+  //
+  // Paid places moved: the organisations standing on them leave the plan item, or come back onto it. A staff change has already moved the plan item in its own transaction, so this finds it converged; any other rider
+  // change is converged here, by the ordinary sync's rules.
+  //
+  // Never on the payload's word: an event can be stale or out of order (a redelivery, the stuck-event sweep, two rider
+  // writes of one change arriving swapped), and a payload showing FEWER places than Stripe holds would make the sync raise the plan
+  // item past what this period paid for, a charge. So when the payload would move the places, the subscription is read from Stripe
+  // FIRST and the places are written from that read alone; the plan item is synced after (it reads Stripe itself, and the places from
+  // org_addons).
+  //
+  // The read is first, and its failure throws, for one reason: a replay cannot repair a stale write. Were the payload written before
+  // the read, a failed read would leave org_addons on the payload's word, and the replay (the stuck-event sweep re-pulls the same
+  // event, the same payload) would find nothing left to move and never read again. Read first, a failure writes nothing, the ledger
+  // keeps the event unprocessed, and the replay meets the same difference. Only the plan item's own sync is best-effort: a webhook
+  // must still ACK, and the reconcile sweep re-syncs it.
+  let places: { changed: boolean };
+  if (await orgAddonPlacesWouldChange(stripeSub, resolved.subscriptionId)) {
+    const fresh = await getStripe().subscriptions.retrieve(stripeSub.id);
+    places = await syncOrgAddonsForSubscription(fresh, resolved.subscriptionId);
+  } else {
+    places = await syncOrgAddonsForSubscription(stripeSub, resolved.subscriptionId);
+  }
+  if (places.changed) {
+    try {
+      await syncGroupQuantity(resolved.subscriptionId);
+    } catch (err) {
+      log.error({ subscriptionId: resolved.subscriptionId, err }, "billing: plan item re-sync after a places change failed");
+    }
+  }
 
   // Pass-to-Pro credit (v3/07 D12; grant timing moved 2026-07-26 — see
   // docs/superpowers/specs/2026-07-26-pass-credit-redemption-design.md §1). This
@@ -175,8 +205,8 @@ export async function handleSubscriptionDeleted(stripeSub: Stripe.Subscription) 
   // A churned group therefore kept `community base 1 + N` orgs.max_owned for
   // ever and unpaid — buy the rider, create org #11, cancel the subscription,
   // keep the capacity. That is V314:244-245's "silent reseller", and it is a
-  // strictly bigger hole than the self-serve reduction setExtraOrgs guards,
-  // which churn bypasses entirely.
+  // strictly bigger hole than the reduction the change of places guards
+  // (staffSetExtraOrgPlaces' 423 floor), which churn bypasses entirely.
   //
   // BOTH Stripe-billed add-on families, not just the extra-org rider: the seat
   // (`members.max`) rows had the identical hole, for the identical reason, and

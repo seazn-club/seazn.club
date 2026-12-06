@@ -11,13 +11,13 @@ When an organisation joins a bill you pay for, it runs on that bill's plan and i
 
 1. On **Create an organization**, under **Billing**, choose **Add to an existing bill**.
 2. The page lists the bills you pay for, each with its plan and how many organisations it holds. Pick one.
-3. Press **Create & add to this bill**. When joining adds to a paid bill, the button names the amount instead, as **Create & add —** followed by the amount and "now". When nothing is added, as with a freed paid seat or a free trial, the button shows no amount.
+3. Press **Create & add to this bill**. When joining adds to a paid bill, the button names the amount and when it is paid instead: **Create & add —** followed by the amount and "charged now" on a yearly bill, or "on your next invoice" on a monthly one. On an extra organisation place you already pay for, it says "no extra charge". When nothing is added, as with a freed paid seat or a free trial, the button shows no amount. Until the price is checked you cannot press it, and if it cannot be checked the page says so and offers **Try again**.
 
-A bill that cannot take another organisation is greyed out, with the reason beside it: **Payment overdue**, **Scheduled to cancel**, **Not active** or **Full**. A full Pro bill also offers **Buy another slot →**, which opens its **Add-ons** page. When no bill you pay for can take one, the page says "No eligible bills — each needs an open slot on Pro."
+A bill that cannot take another organisation is greyed out, with the reason beside it: **Payment overdue**, **Scheduled to cancel**, **Not active** or **Full**. A full Pro bill also offers "Need more than {{plan:orgs.max_owned:pro}} organisations? Contact us", which opens the [contact page](/contact?topic=more-orgs): extra organisation places are added by our team. When no bill you pay for can take one, the page says "No eligible bills — each needs an open slot on Pro.", with the same link beside it for a full Pro bill.
 
-![The Billing choice on Create an organization, with Add to an existing bill selected](/help/billing/add-organisation-create.webp "Three bills to choose from: one Pro bill with room, one with a payment overdue, and a full Community bill")
+A bill with no card subscription is not listed at all: a plan our team set up, a free trial our team granted, or the plan an organisation keeps after **Keep its plan**. None of them takes another organisation.
 
-That amount is added to your next invoice, even though the button says "now". Nothing is charged to your card when you create the organisation.
+On a monthly bill that amount is added to your next invoice. On a yearly bill it is charged to your card when you press the button. If the card is declined, the organisation is still created, on a bill of its own. If the card is charged but the organisation could not be added, it is also created on a bill of its own, and moving it onto the bill afterwards costs nothing more. See [what it costs](#what-it-costs).
 
 ## Moving an organisation you already have
 
@@ -29,11 +29,14 @@ The list shows the organisations on your other bills that have no paid subscript
 
 ## What it costs
 
-Nothing is charged to your card when an organisation joins. What the dialog says depends on the bill:
+What the dialog says depends on the bill:
 
-- **A paid bill.** Your bill goes up by the rate for one more organisation (see [what it costs](/help/billing/groups#what-it-costs)), prorated to the rest of the current period and added to your next invoice. When the amount can be worked out in advance, the dialog shows it. On a yearly bill the organisation renews on the bill's own date.
+- **A paid bill.** Your bill goes up by the rate for one more organisation (see [what it costs](/help/billing/groups#what-it-costs)), prorated to the rest of the current period. On a monthly bill it is added to your next invoice. On a yearly bill it is charged to your card now, when you confirm; if the card is declined, nothing moves and the page says "Your card was declined. Update your payment method and try again." When the amount can be worked out in advance, the dialog shows it. On a yearly bill the organisation renews on the bill's own date.
 - **A paid seat is free.** If an organisation came off the bill outside a free trial and you chose **Free up the seat now**, the panel says, for example, "Paid slots free until renewal: 1. Moving an organisation into one costs nothing." Moving an organisation into that seat adds nothing to your next invoice. From the next renewal it is billed like the others. Taking off the last organisation on a bill ends the subscription instead, and leaves no seat.
 - **A free trial.** The organisation rides your trial to the same end date. Nothing is charged, and it is first billed when the trial converts.
+- **An unused extra organisation place.** When every place the plan covers is in use and our team has added an extra place that no organisation stands on yet, the organisation moves onto it. The dialog says, for example, "Lakeside Tennis League moves onto this plan straight away, onto the extra organisation place you already pay for — at no extra charge."
+
+If the charge goes through but the organisation could not be added, nothing moves, and adding it again costs nothing more. On a yearly bill the page says "Your card was charged, but the organisation was not added. Add it again: there is no further charge." On a monthly bill it says "The cost was added to your next invoice, but the organisation was not added. Add it again: there is no further charge."
 
 If a later invoice fails, the organisation stays on the bill and the usual rules for a failed payment apply to the whole bill. If it stays unpaid for 14 days, every organisation on the bill moves to Community together. See [when a payment fails](/help/billing/change-plan#when-a-payment-fails).
 
@@ -41,7 +44,8 @@ If a later invoice fails, the organisation stays on the bill and the usual rules
 
 - **The bill has an unpaid invoice.** Settle it first.
 - **The bill is set to cancel at the end of its period.** Resume the subscription first.
-- **The bill is full.** On Pro, the panel says "This plan covers {{plan:orgs.max_owned:pro}} organisations, and they are all in use. Buy an extra organisation from Settings → Add-ons — it's billed monthly on top of your current bill." An organisation that joins through an extra place is charged twice: as an organisation on the bill, and for the extra place. See [add-ons](/help/billing/add-ons).
+- **The bill is full.** On Pro, the panel says "This plan covers {{plan:orgs.max_owned:pro}} organisations, and they are all in use. Our team can add extra organisations to this bill: see Settings → Add-ons. Each is charged on the same billing cycle as your plan." To ask for one, [contact us](/contact?topic=more-orgs). An organisation that joins through an extra place is charged once, for the place. See [add-ons](/help/billing/add-ons).
+- **The bill has no card subscription.** A plan our team set up, a free trial our team granted and the plan an organisation keeps after **Keep its plan** take no new organisation. The panel says "This bill has no card subscription, so it can't take another organisation."
 - **The organisation pays for its own subscription.** Cancel it first, or wait for it to end.
 
 ## What changes for the organisation

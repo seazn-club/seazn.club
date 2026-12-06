@@ -7,9 +7,11 @@ const schema = z.object({ subscription_id: z.string().uuid() });
 
 /**
  * POST /api/billing/group/attach/preview — the exact prorated amount attaching
- * one more org would charge now, or null for a free move (non-live group, or a
- * slot already paid for). The panel shows it in the confirm dialog so the price
- * is an exact figure before the click, not "half your plan's rate".
+ * one more org would bill, and WHEN (`timing`: `now` on a yearly bill, charged
+ * at the click; `next_invoice` on a monthly one), or null for a free move
+ * (non-live group, a trial, a slot already paid for, a paid extra place). The
+ * panel and the create-org form state it before the click, so the price is an
+ * exact figure with its timing, not "half your plan's rate".
  *
  * Payer-gated: previewing a charge reveals a group's live billing shape, which
  * belongs to whoever pays for it.

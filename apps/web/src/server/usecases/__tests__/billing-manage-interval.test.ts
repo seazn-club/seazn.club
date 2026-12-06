@@ -55,6 +55,8 @@ const stripeMock = vi.hoisted(() => ({
   retrieveSubscription: vi.fn(),
   createPreview: vi.fn(),
   updateSubscription: vi.fn(),
+  // The rider's target price is resolved by lookup key (lib/org-addons).
+  listPrices: vi.fn<(args: { lookup_keys: string[] }) => Promise<{ data: { id: string }[] }>>(),
 }));
 vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
@@ -63,6 +65,7 @@ vi.mock("@/lib/stripe", () => ({
       update: stripeMock.updateSubscription,
     },
     invoices: { createPreview: stripeMock.createPreview },
+    prices: { list: stripeMock.listPrices },
   }),
 }));
 
@@ -108,6 +111,9 @@ function sub(over: Partial<SubFixture> = {}): SubFixture {
   };
 }
 
+/** The live price id `stripe:sync` minted for a lookup key. */
+const livePriceFor = (lookupKey: string) => `price_live_${lookupKey}`;
+
 beforeEach(() => {
   vi.clearAllMocks();
   db.sub = null;
@@ -117,6 +123,9 @@ beforeEach(() => {
       stripe_price_id_annual: "price_pro_y",
     },
   };
+  stripeMock.listPrices.mockImplementation(async (args) => ({
+    data: [{ id: livePriceFor(args.lookup_keys[0]!) }],
+  }));
 });
 
 describe("previewIntervalChange refusal (resolvePriceChange)", () => {
@@ -125,7 +134,7 @@ describe("previewIntervalChange refusal (resolvePriceChange)", () => {
     stripeMock.retrieveSubscription.mockResolvedValue({
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_m" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
     });
 
     await expect(previewIntervalChange(ORG_ID, "monthly")).rejects.toMatchObject({
@@ -158,7 +167,7 @@ describe("previewIntervalChange price-id selection", () => {
     stripeMock.retrieveSubscription.mockResolvedValue({
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_m" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
     });
     stripeMock.createPreview.mockImplementation(previewByMode(2500, 5800));
 
@@ -167,7 +176,7 @@ describe("previewIntervalChange price-id selection", () => {
     expect(stripeMock.createPreview).toHaveBeenCalledWith(
       expect.objectContaining({
         subscription_details: expect.objectContaining({
-          items: [{ id: "si_1", price: "price_pro_y" }],
+          items: [{ id: "si_1", price: "price_pro_y", quantity: 1 }],
         }),
       }),
     );
@@ -182,7 +191,7 @@ describe("previewIntervalChange price-id selection", () => {
     expect(stripeMock.createPreview).toHaveBeenCalledWith(
       expect.objectContaining({
         preview_mode: "recurring",
-        subscription_details: { items: [{ id: "si_1", price: "price_pro_y" }] },
+        subscription_details: { items: [{ id: "si_1", price: "price_pro_y", quantity: 1 }] },
       }),
     );
   });
@@ -203,10 +212,11 @@ describe("previewIntervalChange price-id selection", () => {
         data: [
           {
             id: "si_org_rider",
+            quantity: 2,
             price: { id: "price_org_addon" },
             metadata: { feature_key: ORG_ADDON_FEATURE_KEY },
           },
-          { id: "si_plan", price: { id: "price_pro_m" } },
+          { id: "si_plan", quantity: 3, price: { id: "price_pro_m" } },
         ],
       },
     });
@@ -214,10 +224,15 @@ describe("previewIntervalChange price-id selection", () => {
 
     await previewIntervalChange(ORG_ID, "annual");
 
+    // The PLAN item takes the plan's price; the rider is NOT put on it — it
+    // follows onto its own yearly SKU (below).
     expect(stripeMock.createPreview).toHaveBeenCalledWith(
       expect.objectContaining({
         subscription_details: expect.objectContaining({
-          items: [{ id: "si_plan", price: "price_pro_y" }],
+          items: [
+            { id: "si_plan", price: "price_pro_y", quantity: 3 },
+            { id: "si_org_rider", price: livePriceFor(YEARLY_RIDER_KEY), quantity: 2 },
+          ],
         }),
       }),
     );
@@ -228,7 +243,7 @@ describe("previewIntervalChange price-id selection", () => {
     stripeMock.retrieveSubscription.mockResolvedValue({
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_y" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_y" } }] },
     });
     stripeMock.createPreview.mockImplementation(previewByMode(-1500, 2800));
 
@@ -237,7 +252,7 @@ describe("previewIntervalChange price-id selection", () => {
     expect(stripeMock.createPreview).toHaveBeenCalledWith(
       expect.objectContaining({
         subscription_details: expect.objectContaining({
-          items: [{ id: "si_1", price: "price_pro_m" }],
+          items: [{ id: "si_1", price: "price_pro_m", quantity: 1 }],
         }),
       }),
     );
@@ -252,7 +267,7 @@ describe("previewIntervalChange price-id selection", () => {
     stripeMock.retrieveSubscription.mockResolvedValue({
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_m" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
     });
     stripeMock.createPreview.mockImplementation((params: { preview_mode?: string }) =>
       params.preview_mode === "recurring"
@@ -278,12 +293,12 @@ describe("applyIntervalChange", () => {
     stripeMock.retrieveSubscription.mockResolvedValue({
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_m" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
     });
     const updated = {
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_y" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_y" } }] },
       latest_invoice: null,
     };
     stripeMock.updateSubscription.mockResolvedValue(updated);
@@ -308,12 +323,12 @@ describe("applyIntervalChange", () => {
     stripeMock.retrieveSubscription.mockResolvedValue({
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_m" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
     });
     const updated = {
       status: "active",
       currency: "usd",
-      items: { data: [{ id: "si_1", price: { id: "price_pro_y" } }] },
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_y" } }] },
       latest_invoice: {
         status: "open",
         confirmation_secret: { client_secret: "pi_3ds_secret_abc" },
@@ -328,5 +343,184 @@ describe("applyIntervalChange", () => {
     // is handed back — the confirmation completes an already-applied change.
     expect(billingMock.syncSubscription).toHaveBeenCalledWith(ORG_ID, updated);
     expect(entitlementsMock.invalidateEntitlementsForOrgGroup).toHaveBeenCalledWith(ORG_ID);
+  });
+});
+
+// An extra-organisation rider bills on the plan's cycle.
+// So an interval switch moves the rider onto the other cadence's SKU in the
+// SAME Stripe call as the plan — one update, one proration invoice, never a
+// window in which a yearly plan carries a monthly rider. The lookup keys are
+// the spec's.
+const MONTHLY_RIDER_KEY = "seazn_extra_org_pro_monthly";
+const YEARLY_RIDER_KEY = "seazn_extra_org_pro_annual";
+
+/** A live subscription: the plan item on `planPriceId` and one rider on
+ *  `riderLookupKey`, `riderQty` places. */
+function liveWithRider(planPriceId: string, riderLookupKey: string, riderQty: number) {
+  return {
+    status: "active",
+    currency: "usd",
+    items: {
+      data: [
+        { id: "si_plan", quantity: 3, price: { id: planPriceId } },
+        {
+          id: "si_rider",
+          quantity: riderQty,
+          price: { id: livePriceFor(riderLookupKey), lookup_key: riderLookupKey },
+          metadata: { feature_key: ORG_ADDON_FEATURE_KEY },
+        },
+      ],
+    },
+  };
+}
+
+describe("interval switch with an extra-organisation rider", () => {
+  it("monthly→yearly with a rider sends ONE subscriptions.update whose items carry the plan item AND the rider on seazn_extra_org_pro_annual with its quantity", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue(liveWithRider("price_pro_m", MONTHLY_RIDER_KEY, 2));
+    stripeMock.updateSubscription.mockResolvedValue({ status: "active", items: { data: [] }, latest_invoice: null });
+
+    await applyIntervalChange(ORG_ID, "annual", 1_770_000_000);
+
+    expect(stripeMock.listPrices).toHaveBeenCalledWith(
+      expect.objectContaining({ lookup_keys: [YEARLY_RIDER_KEY] }),
+    );
+    expect(stripeMock.updateSubscription).toHaveBeenCalledTimes(1);
+    expect(stripeMock.updateSubscription).toHaveBeenCalledWith(
+      "sub_1",
+      expect.objectContaining({
+        items: [
+          { id: "si_plan", price: "price_pro_y", quantity: 3 },
+          // Quantity RESTATED: a price change resets an item's quantity to 1
+          // unless it is sent, which would take a 2-place rider down to 1.
+          { id: "si_rider", price: livePriceFor(YEARLY_RIDER_KEY), quantity: 2 },
+        ],
+        proration_behavior: "always_invoice",
+        proration_date: 1_770_000_000,
+      }),
+    );
+  });
+
+  it("the preview params carry the same rider item — the proration AND the renewal quote", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue(liveWithRider("price_pro_m", MONTHLY_RIDER_KEY, 2));
+    stripeMock.createPreview.mockImplementation(previewByMode(9100, 25697));
+
+    const preview = await previewIntervalChange(ORG_ID, "annual");
+
+    const items = [
+      { id: "si_plan", price: "price_pro_y", quantity: 3 },
+      { id: "si_rider", price: livePriceFor(YEARLY_RIDER_KEY), quantity: 2 },
+    ];
+    const calls = stripeMock.createPreview.mock.calls.map((c) => c[0] as { preview_mode?: string; subscription_details: { items: unknown } });
+    expect(calls).toHaveLength(2);
+    const proration = calls.find((c) => c.preview_mode !== "recurring")!;
+    const recurring = calls.find((c) => c.preview_mode === "recurring")!;
+    expect(proration.subscription_details.items).toEqual(items);
+    expect(recurring.subscription_details.items).toEqual(items);
+    expect(preview.renewalAmountMinor).toBe(25697);
+  });
+
+  it("yearly→monthly moves it back onto seazn_extra_org_pro_monthly", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue(liveWithRider("price_pro_y", YEARLY_RIDER_KEY, 4));
+    stripeMock.updateSubscription.mockResolvedValue({ status: "active", items: { data: [] }, latest_invoice: null });
+
+    await applyIntervalChange(ORG_ID, "monthly", 1_770_000_000);
+
+    expect(stripeMock.listPrices).toHaveBeenCalledWith(
+      expect.objectContaining({ lookup_keys: [MONTHLY_RIDER_KEY] }),
+    );
+    expect(stripeMock.updateSubscription).toHaveBeenCalledTimes(1);
+    expect(stripeMock.updateSubscription.mock.calls[0]![1]).toMatchObject({
+      items: [
+        { id: "si_plan", price: "price_pro_m", quantity: 3 },
+        { id: "si_rider", price: livePriceFor(MONTHLY_RIDER_KEY), quantity: 4 },
+      ],
+    });
+  });
+
+  it("a switch with no rider sends the plan item alone and resolves no rider price", async () => {
+    // The empty case: most groups carry no rider, and must not pay a
+    // `prices.list` for one or grow an item they never had.
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({
+      status: "active",
+      currency: "usd",
+      items: { data: [{ id: "si_plan", quantity: 3, price: { id: "price_pro_m" } }] },
+    });
+    stripeMock.updateSubscription.mockResolvedValue({ status: "active", items: { data: [] }, latest_invoice: null });
+
+    await applyIntervalChange(ORG_ID, "annual", 1_770_000_000);
+
+    expect(stripeMock.listPrices).not.toHaveBeenCalled();
+    expect(stripeMock.updateSubscription.mock.calls[0]![1]).toMatchObject({
+      items: [{ id: "si_plan", price: "price_pro_y", quantity: 3 }],
+    });
+  });
+
+  it("an unsynced rider catalog refuses the switch BEFORE anything is sent to Stripe", async () => {
+    // The rider's yearly price is resolved first. If the account has none, the
+    // plan must not be switched alone and leave the rider on the old cadence.
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue(liveWithRider("price_pro_m", MONTHLY_RIDER_KEY, 2));
+    stripeMock.listPrices.mockResolvedValue({ data: [] });
+
+    await expect(applyIntervalChange(ORG_ID, "annual", 1_770_000_000)).rejects.toMatchObject({
+      status: 503,
+    });
+    await expect(previewIntervalChange(ORG_ID, "annual")).rejects.toMatchObject({ status: 503 });
+    expect(stripeMock.updateSubscription).not.toHaveBeenCalled();
+    expect(stripeMock.createPreview).not.toHaveBeenCalled();
+  });
+
+  it("two rider items are refused by name, not sent into an update Stripe would reject", async () => {
+    // Stripe will not hold two items on one price. Two riders (a concurrent
+    // double-create) would both be moved onto the ONE yearly price; Stripe's
+    // rejection would then read to the customer as "the preview expired".
+    db.sub = sub({ plan_key: "pro" });
+    const live = liveWithRider("price_pro_m", MONTHLY_RIDER_KEY, 1);
+    live.items.data.push({
+      id: "si_rider_2",
+      quantity: 1,
+      price: { id: "price_superseded", lookup_key: null as unknown as string },
+      metadata: { feature_key: ORG_ADDON_FEATURE_KEY },
+    });
+    stripeMock.retrieveSubscription.mockResolvedValue(live);
+
+    await expect(applyIntervalChange(ORG_ID, "annual", 1_770_000_000)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(stripeMock.updateSubscription).not.toHaveBeenCalled();
+  });
+
+  it("a PLAN item with no quantity is refused rather than reset to one organisation", async () => {
+    // A price swap resets an item to quantity 1 unless it is restated, which
+    // would bill a 3-organisation group for one from the switch on — on a yearly
+    // bill, for up to a year before a renewal true-up could notice.
+    db.sub = sub({ plan_key: "pro" });
+    const live = liveWithRider("price_pro_m", MONTHLY_RIDER_KEY, 2);
+    delete (live.items.data[0] as { quantity?: number }).quantity;
+    stripeMock.retrieveSubscription.mockResolvedValue(live);
+
+    await expect(applyIntervalChange(ORG_ID, "annual", 1_770_000_000)).rejects.toMatchObject({
+      status: 500,
+    });
+    await expect(previewIntervalChange(ORG_ID, "annual")).rejects.toMatchObject({ status: 500 });
+    expect(stripeMock.updateSubscription).not.toHaveBeenCalled();
+    expect(stripeMock.createPreview).not.toHaveBeenCalled();
+  });
+
+  it("a rider with no quantity is refused rather than re-priced to an unknown size", async () => {
+    // Without a quantity to restate, Stripe would reset the rider to 1 place.
+    db.sub = sub({ plan_key: "pro" });
+    const live = liveWithRider("price_pro_m", MONTHLY_RIDER_KEY, 2);
+    delete (live.items.data[1] as { quantity?: number }).quantity;
+    stripeMock.retrieveSubscription.mockResolvedValue(live);
+
+    await expect(applyIntervalChange(ORG_ID, "annual", 1_770_000_000)).rejects.toMatchObject({
+      status: 500,
+    });
+    expect(stripeMock.updateSubscription).not.toHaveBeenCalled();
   });
 });

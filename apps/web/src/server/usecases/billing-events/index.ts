@@ -37,7 +37,7 @@ export {
 } from "./ledger";
 export type { LedgerRow, EventStatus } from "./ledger";
 export type { GroupResolution } from "./group-resolution";
-export { syncSeatAddonsForSubscription, syncOrgAddonsForSubscription } from "./addon-sync";
+export { syncSeatAddonsForSubscription, syncOrgAddonsForSubscription, orgAddonPlacesWouldChange } from "./addon-sync";
 export {
   convergeOrgAddonPrices,
   ORG_PRICE_SWEEP_ALERT_CAP,

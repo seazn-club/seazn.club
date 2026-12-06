@@ -9,6 +9,7 @@ import { siteOrigin } from "@/lib/site-origin";
 import { isAffiliateLandingPath, revshareEnabled } from "@/lib/revshare-shared";
 import { BUNNY_EMBED_HOST, FAKE_REPLAY_EMBED_HOST, replayDriverIsFake, streamPlaybackHost } from "@/server/relay/config";
 import { ROUTED_DIVISION_TABS } from "@/lib/division-tabs";
+import { CONTACT_PATH } from "@/lib/contact";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -362,7 +363,7 @@ function proxyCore(request: NextRequest): NextResponse {
   // without a visible redirect. Localized URLs like /fr/start are served
   // directly. Extend MARKETING_UNPREFIXED as more marketing pages move under
   // [lang].
-  const MARKETING_UNPREFIXED = new Set(["/", "/start", "/pricing", "/live", "/affiliates", "/sports"]);
+  const MARKETING_UNPREFIXED = new Set(["/", "/start", "/pricing", "/live", "/affiliates", "/sports", CONTACT_PATH]);
   // Marketing trees with sub-paths (e.g. /product/streaming, /sports/cricket) —
   // prefix match (the exact-match Set can't cover dynamic child routes).
   const MARKETING_PREFIXED = ["/product/", "/sports/"];

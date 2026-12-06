@@ -13,9 +13,9 @@
 // group's plan for up to the 300s TTL — is invisible against a no-op cache.
 // Stripe is mocked with a stateful double so "no Stripe call was made" is an
 // assertion rather than an assumption. Real Postgres required.
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 
 const store = vi.hoisted(() => new Map<string, string>());
 // A deliberate slow-down knob on the invalidation step, used by ONE test (the
@@ -58,6 +58,11 @@ const stripeMock = vi.hoisted(() => {
     priceId: "price_tiered_test",
     billingScheme: "tiered" as string,
     quantity: 1,
+    // The cadence the plan item bills on: a raise is priced by it (`raiseParams`), so a test of a raise sets the one it means.
+    interval: "month" as "month" | "year",
+    // The item quantity of a subscription a test pins by id, when the sweep it runs visits other groups too (the sweep is schema-wide, and
+    // every group it visits would otherwise read and write the one `quantity` above). A subscription not named here uses `quantity`.
+    byId: new Map<string, number>(),
     // `type` is optional so the ~20 existing fixtures that push a bare
     // `{ id }` keep meaning "a card", which is what they were written to mean.
     cards: [] as { id: string; type?: string }[],
@@ -69,8 +74,14 @@ const stripeMock = vi.hoisted(() => {
       data: [
         {
           id: state.itemId,
-          quantity: state.quantity,
-          price: { id: state.priceId, billing_scheme: state.billingScheme },
+          quantity: state.byId.get(id) ?? state.quantity,
+          // `recurring` is on every subscription item Stripe sends; a raise is
+          // billed by its cadence (raiseParams), so the double carries it too.
+          price: {
+            id: state.priceId,
+            billing_scheme: state.billingScheme,
+            recurring: { interval: state.interval, interval_count: 1 },
+          },
         },
       ],
     },
@@ -80,9 +91,12 @@ const stripeMock = vi.hoisted(() => {
   // against a hand-set constant, and no test ever ran a SECOND sync against a
   // truthful item — which is exactly where the interleaving bugs live.
   const subscriptionsUpdate = vi.fn(
-    async (_id: string, params: { items?: { quantity?: number }[] }) => {
+    async (id: string, params: { items?: { quantity?: number }[] }) => {
       const q = params?.items?.[0]?.quantity;
-      if (typeof q === "number") state.quantity = q;
+      if (typeof q === "number") {
+        if (state.byId.has(id)) state.byId.set(id, q);
+        else state.quantity = q;
+      }
       return {};
     },
   );
@@ -170,8 +184,9 @@ const stripeMock = vi.hoisted(() => {
 vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 
 import { sql } from "@/lib/db";
-import { hasFeature } from "@/lib/entitlements";
+import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { billedQuantity } from "@/lib/billing-group";
+import { ORG_ADDONS } from "@/lib/org-addons";
 import { balance, grantBalance, packBalance, walletIdFor } from "@/lib/credits";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
 import { log } from "@/server/logger";
@@ -185,6 +200,7 @@ import {
   syncGroupQuantity,
 } from "../billing-groups";
 import { processStripeEvent } from "../billing-events";
+import { compToPro } from "../admin-plan";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -285,6 +301,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   stripeMock.state.quantity = 1;
   stripeMock.state.billingScheme = "tiered";
+  stripeMock.state.interval = "month";
+  stripeMock.state.byId.clear();
   stripeMock.state.cards = [];
 });
 
@@ -437,7 +455,7 @@ describe.skipIf(!HAS_DB)("attach", () => {
     ).rejects.toBeInstanceOf(PaymentRequiredError);
   });
 
-  it("the org-cap refusal carries a purchase offer for pro (v17 gap #293)", async () => {
+  it("a full PRO group's org-cap refusal carries no purchase offer", async () => {
     const payer = await makeUser("payer");
     const group = await makeGroup(payer, { plan: "pro", stripeSubId: "sub_cap_offer_" + uniq() });
     for (let i = 0; i < 5; i++) await makeOrg(group, payer);
@@ -450,13 +468,15 @@ describe.skipIf(!HAS_DB)("attach", () => {
     }).then(() => null, (e) => e);
 
     expect(err).toBeInstanceOf(PaymentRequiredError);
-    expect((err as InstanceType<typeof PaymentRequiredError>).extra).toEqual({ offer: "extra_org" });
+    // Pro sells a rider, so before places became staff-only this refusal carried `{ offer: "extra_org" }`. Places are staff-only now: the same 402 on
+    // the same key, with nothing to buy.
+    expect((err as InstanceType<typeof PaymentRequiredError>).featureKey).toBe("orgs.max_owned");
+    expect((err as InstanceType<typeof PaymentRequiredError>).extra).toBeUndefined();
   });
 
   it("a full COMMUNITY group's org-cap refusal carries no offer (v17 gap #293)", async () => {
-    // The discriminator for the test above: same code path, same 402, same key —
-    // only the group's plan differs, and community has no rider to sell. Without
-    // this, an implementation that stamped the offer unconditionally would pass.
+    // The sibling of the test above: same code path, same 402, same key — only
+    // the group's plan differs, and community has no rider at all.
     const payer = await makeUser("payer");
     const group = await makeGroup(payer, { plan: "community" });
     await makeOrg(group, payer); // community holds 1
@@ -658,10 +678,13 @@ describe.skipIf(!HAS_DB)("attach", () => {
     expect(await orgGroup(joiner.orgId)).toBe(joiner.subId);
   });
 
-  it("leaves a retryable resting state when the quantity call fails", async () => {
-    // The org is attached and entitled; only the seat is unbilled. That is loud
-    // (502 + log), recoverable by retrying the same attach, and swept by
-    // reconcileGroupQuantities if nobody does.
+  it("a refused quantity call refuses the attach and moves nothing; a retry charges once", async () => {
+    // Stripe is written INSIDE the move, so a
+    // Stripe refusal rolls the move back. The org stays where it was, nothing
+    // is recorded as paid, and the retry is a clean first attempt. A real
+    // Stripe error class (a 400 refusal, the SDK's StripeInvalidRequestError):
+    // Stripe ANSWERED no, so it applied nothing. (A 5xx is an unknown outcome,
+    // reported — billing-group-charged-attach.test.ts.)
     const payer = await makeUser("payer");
     const group = await makeGroup(payer, {
       stripeSubId: "sub_fail_" + uniq(),
@@ -669,14 +692,20 @@ describe.skipIf(!HAS_DB)("attach", () => {
     });
     await makeOrg(group, payer);
     const joiner = await makeLooseOrg(payer);
-    stripeMock.subscriptionsUpdate.mockRejectedValueOnce(new Error("stripe is down"));
+    stripeMock.subscriptionsUpdate.mockRejectedValueOnce(
+      Stripe.errors.StripeError.generate({
+        statusCode: 400,
+        type: "invalid_request_error",
+        message: "This subscription cannot be updated.",
+      }),
+    );
     const err = vi.spyOn(log, "error").mockImplementation(() => {});
 
     try {
       await expect(
         attachOrgToGroup({ actorUserId: payer, orgId: joiner.orgId, subscriptionId: group }),
       ).rejects.toThrow(/could not update your subscription quantity/i);
-      expect(await orgGroup(joiner.orgId)).toBe(group);
+      expect(await orgGroup(joiner.orgId)).toBe(joiner.subId);
       expect((await readGroup(group)).quantity_paid).toBe(1);
 
       // The retry completes it, and charges once — quantity is absolute, never
@@ -686,11 +715,268 @@ describe.skipIf(!HAS_DB)("attach", () => {
         orgId: joiner.orgId,
         subscriptionId: group,
       });
-      expect(again).toMatchObject({ quantity: 2, charged: true });
+      expect(again).toMatchObject({ quantity: 2, charged: true, timing: "next_invoice" });
+      expect(await orgGroup(joiner.orgId)).toBe(group);
       expect((await readGroup(group)).quantity_paid).toBe(2);
     } finally {
       err.mockRestore();
     }
+  });
+
+  it("an update that throws something other than a Stripe error is an UNKNOWN outcome, reported by its Stripe subscription", async () => {
+    // The update went out and no Stripe answer came back, so Stripe may have
+    // applied it. Nothing is attached (the move rolled back), and it is
+    // reported for a human rather than passed off as "nothing happened".
+    const payer = await makeUser("payer");
+    const stripeSubId = "sub_unknown_" + uniq();
+    const group = await makeGroup(payer, { stripeSubId, quantityPaid: 1 });
+    await makeOrg(group, payer);
+    const joiner = await makeLooseOrg(payer);
+    stripeMock.subscriptionsUpdate.mockRejectedValueOnce(new Error("socket hang up"));
+    const err = vi.spyOn(log, "error").mockImplementation(() => {});
+    try {
+      const refused = await attachOrgToGroup({
+        actorUserId: payer,
+        orgId: joiner.orgId,
+        subscriptionId: group,
+      }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(refused).toBeInstanceOf(HttpError);
+      expect((refused as HttpError).status).toBe(502);
+      expect((refused as HttpError).message).toMatch(/could not finish adding/i);
+      expect(await orgGroup(joiner.orgId)).toBe(joiner.subId);
+      const reported = err.mock.calls.filter(
+        ([fields]) => (fields as { stripeSubscriptionId?: string })?.stripeSubscriptionId === stripeSubId,
+      );
+      expect(reported).toHaveLength(1);
+    } finally {
+      err.mockRestore();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ride-out and comp bills take no new organisations
+// ---------------------------------------------------------------------------
+//
+// A paid plan with no live Stripe subscription has no seat billing, so a
+// ride-out bill takes no organisations: syncGroupQuantity and
+// assertGroupCanBillSeats both return before Stripe when the group is not live.
+// Both closed shapes below are minted
+// by their REAL producers (detachOrgFromGroup, compToPro), never hand-seeded, so
+// a change to what either writes moves these tests with it.
+
+describe.skipIf(!HAS_DB)("ride-out and comp bills take no new organisations", () => {
+  const CLOSED = "This bill has no card subscription, so it can't take another organisation.";
+
+  const attachError = (args: Parameters<typeof attachOrgToGroup>[0]) =>
+    attachOrgToGroup(args).then(
+      () => null,
+      (e: unknown) => e,
+    );
+
+  const closedShape = async (id: string) =>
+    (
+      await sql<
+        { plan_key: string; status: string; stripe_subscription_id: string | null; owner_user_id: string }[]
+      >`select plan_key, status, stripe_subscription_id, owner_user_id from subscriptions where id = ${id}`
+    )[0];
+
+  /** A live Pro group of two (payer + a club owned by someone else), with the
+   *  club then detached in ride_out mode — the row the leak lived on.
+   *  `clubOverride` puts an `orgs.max_owned` override on the club BEFORE the
+   *  detach, as staff do for a person's own-org cap (lib/auth.ts). */
+  async function mintRideOut(opts: { clubOverride?: number } = {}) {
+    const payer = await makeUser("payer");
+    const clubOwner = await makeUser("clubowner");
+    const live = await makeGroup(payer, {
+      stripeSubId: "sub_ro_" + uniq(),
+      stripeCustomerId: "cus_ro_" + uniq(),
+      quantityPaid: 2,
+      periodEndDays: 30,
+    });
+    stripeMock.state.quantity = 2;
+    await makeOrg(live, payer);
+    const clubOrg = await makeOrg(live, clubOwner);
+    if (opts.clubOverride !== undefined) {
+      // The row api/admin/orgs/[id]/entitlement-override writes, then the cache
+      // invalidation that route runs after it.
+      await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+                values (${clubOrg}, 'orgs.max_owned', ${opts.clubOverride}, 'person cap lift')`;
+      await invalidateOrgEntitlements(clubOrg);
+    }
+    const res = await detachOrgFromGroup({ actorUserId: clubOwner, orgId: clubOrg, mode: "ride_out" });
+    return { payer, clubOwner, live, clubOrg, rideOut: res.subscription_id };
+  }
+
+  it("refuses an attach into a ride-out group with 409 and moves nothing", async () => {
+    const { clubOwner, rideOut } = await mintRideOut();
+    // Premise, not assumed: the detach really minted the closed shape — a paid
+    // plan, active, no Stripe subscription, owned by the club's owner (who is
+    // therefore the payer the attach gate checks).
+    expect(await closedShape(rideOut)).toEqual({
+      plan_key: "pro",
+      status: "active",
+      stripe_subscription_id: null,
+      owner_user_id: clubOwner,
+    });
+    expect((await readGroup(rideOut)).comped_until).not.toBeNull();
+
+    const joiner = await makeLooseOrg(clubOwner);
+    const updatesBefore = stripeMock.subscriptionsUpdate.mock.calls.length;
+
+    // A second call too: the refusal must not be a one-shot that a retry walks past.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const err = await attachError({
+        actorUserId: clubOwner,
+        orgId: joiner.orgId,
+        subscriptionId: rideOut,
+      });
+      expect(err).toBeInstanceOf(HttpError);
+      expect((err as HttpError).status).toBe(409);
+      expect((err as HttpError).message).toBe(CLOSED);
+    }
+    expect(await orgGroup(joiner.orgId)).toBe(joiner.subId);
+    expect(stripeMock.subscriptionsUpdate.mock.calls.length).toBe(updatesBefore);
+    const [{ n }] = await sql<{ n: string }[]>`
+      select count(*)::text as n from organizations where subscription_id = ${rideOut}`;
+    expect(Number(n)).toBe(1);
+  });
+
+  it("refuses an attach into a staff-comped group", async () => {
+    // The comp is written by compToPro itself — the usecase behind
+    // /api/admin/orgs/[id]/comp-to-pro — onto a payer's own community group.
+    const staff = await makeUser("staff");
+    const payer = await makeUser("payer");
+    const home = await makeLooseOrg(payer);
+    await compToPro(staff, home.orgId, new Date(Date.now() + 20 * 86_400_000), "e2e comp");
+    expect(await closedShape(home.subId)).toEqual({
+      plan_key: "pro",
+      status: "active",
+      stripe_subscription_id: null,
+      owner_user_id: payer,
+    });
+
+    const joiner = await makeLooseOrg(payer);
+    const err = await attachError({
+      actorUserId: payer,
+      orgId: joiner.orgId,
+      subscriptionId: home.subId,
+    });
+    // 409, not the cap's 402: a comp of one is far below Pro's org cap, so the
+    // refusal can only be this rule's.
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).not.toBeInstanceOf(PaymentRequiredError);
+    expect((err as HttpError).status).toBe(409);
+    expect((err as HttpError).message).toBe(CLOSED);
+    expect(await orgGroup(joiner.orgId)).toBe(joiner.subId);
+    expect(stripeMock.subscriptionsUpdate).not.toHaveBeenCalled();
+  });
+
+  it("a ride-out whose org carries an orgs.max_owned override is refused all the same", async () => {
+    // Regression. Overrides
+    // are org-scoped and the detach leaves them on the org it moves, so the
+    // ride-out's only org can carry one. A ride-out bill takes no organisations,
+    // override or not. The pair of "refuses an attach into a ride-out group"
+    // above: the identical producer, plus the override, and nothing else.
+    const OVERRIDE = 50;
+    const { clubOwner, clubOrg, rideOut } = await mintRideOut({ clubOverride: OVERRIDE });
+    // Premises: the closed shape, and the override really rode the detach and
+    // still resolves as the org's cap (so the refusal is not its absence).
+    expect(await closedShape(rideOut)).toEqual({
+      plan_key: "pro",
+      status: "active",
+      stripe_subscription_id: null,
+      owner_user_id: clubOwner,
+    });
+    expect(await getLimit(clubOrg, "orgs.max_owned")).toBe(OVERRIDE);
+
+    const joiner = await makeLooseOrg(clubOwner);
+    const err = await attachError({ actorUserId: clubOwner, orgId: joiner.orgId, subscriptionId: rideOut });
+    expect(err).toBeInstanceOf(HttpError);
+    expect((err as HttpError).status).toBe(409);
+    expect((err as HttpError).message).toBe(CLOSED);
+    expect(await orgGroup(joiner.orgId)).toBe(joiner.subId);
+    const [{ n }] = await sql<{ n: string }[]>`
+      select count(*)::text as n from organizations where subscription_id = ${rideOut}`;
+    expect(Number(n)).toBe(1);
+  });
+
+  it("the full gate still answers first for a full live group", async () => {
+    // A live group is OPEN, so a full one must still get the cap's 402 (with its
+    // purchase offer), never the courtesy-period 409. Pro's cap is READ, not typed.
+    const [{ int_value: proCap }] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements
+       where plan_key = 'pro' and feature_key = 'orgs.max_owned'`;
+    expect(proCap, "premise: Pro has a finite org cap").toBeTypeOf("number");
+
+    const payer = await makeUser("payer");
+    const group = await makeGroup(payer, {
+      plan: "pro",
+      stripeSubId: "sub_full_live_" + uniq(),
+      quantityPaid: proCap!,
+    });
+    stripeMock.state.quantity = proCap!;
+    for (let i = 0; i < proCap!; i++) await makeOrg(group, payer);
+    const joiner = await makeLooseOrg(payer);
+
+    const err = await attachError({ actorUserId: payer, orgId: joiner.orgId, subscriptionId: group });
+    expect(err).toBeInstanceOf(PaymentRequiredError);
+    expect((err as InstanceType<typeof PaymentRequiredError>).featureKey).toBe("orgs.max_owned");
+    expect(await orgGroup(joiner.orgId)).toBe(joiner.subId);
+  });
+
+  it("detach then attach back into the ORIGINAL live group succeeds", async () => {
+    // The predicate closes the row the detach MINTED, never the live group the
+    // org came from. Both orgs are the payer's own, so the payer may move it back.
+    const payer = await makeUser("payer");
+    const live = await makeGroup(payer, {
+      stripeSubId: "sub_back_" + uniq(),
+      stripeCustomerId: "cus_back_" + uniq(),
+      quantityPaid: 2,
+      periodEndDays: 30,
+    });
+    stripeMock.state.quantity = 2;
+    await makeOrg(live, payer);
+    const orgId = await makeOrg(live, payer);
+
+    const detached = await detachOrgFromGroup({ actorUserId: payer, orgId, mode: "ride_out" });
+    expect((await closedShape(detached.subscription_id)).stripe_subscription_id).toBeNull();
+    // ride_out SPENT the seat (2 -> 1), so going back is a raise, charged again.
+    expect((await readGroup(live)).quantity_paid).toBe(1);
+
+    const res = await attachOrgToGroup({ actorUserId: payer, orgId, subscriptionId: live });
+    expect(await orgGroup(orgId)).toBe(live);
+    expect(res).toMatchObject({ subscription_id: live, quantity: 2, charged: true });
+    expect((await readGroup(live)).quantity_paid).toBe(2);
+  });
+
+  it("attach after cancel-at-period-end is refused by the cancelling gate, not the predicate", async () => {
+    const payer = await makeUser("payer");
+    const live = await makeGroup(payer, {
+      stripeSubId: "sub_cxl_seq_" + uniq(),
+      stripeCustomerId: "cus_cxl_seq_" + uniq(),
+      quantityPaid: 1,
+      periodEndDays: 30,
+    });
+    await makeOrg(live, payer);
+    // First attach while live and not cancelling: accepted.
+    const first = await makeLooseOrg(payer);
+    await attachOrgToGroup({ actorUserId: payer, orgId: first.orgId, subscriptionId: live });
+    expect(await orgGroup(first.orgId)).toBe(live);
+
+    // Then the payer schedules the cancel (the webhook writes this column).
+    await sql`update subscriptions set cancel_at_period_end = true where id = ${live}`;
+    const second = await makeLooseOrg(payer);
+    const err = await attachError({ actorUserId: payer, orgId: second.orgId, subscriptionId: live });
+    expect(err).toBeInstanceOf(HttpError);
+    expect((err as HttpError).status).toBe(409);
+    expect((err as HttpError).message).toBe(
+      "This billing group is scheduled to cancel. Resume the subscription before adding another organisation.",
+    );
+    expect(await orgGroup(second.orgId)).toBe(second.subId);
   });
 });
 
@@ -737,7 +1023,15 @@ describe.skipIf(!HAS_DB)("two attaches racing", () => {
     const home = await makeGroup(user, { plan: "pro", stripeSubId: null });
     const orgId = await makeOrg(home, user);
     await makeOrg(home, user); // a sibling, so detach is legal
-    const target = await makeGroup(user, { plan: "pro", stripeSubId: null });
+    // LIVE, so the attach really writes. A paid group with no Stripe
+    // subscription is closed to attach: its attach would
+    // be refused inside the transaction and could never clobber anything, which
+    // leaves this test unable to see the lost update it exists for.
+    const target = await makeGroup(user, {
+      plan: "pro",
+      stripeSubId: "sub_race_target_" + uniq(),
+      stripeCustomerId: "cus_race_target_" + uniq(),
+    });
     await makeOrg(target, user);
 
     let release!: () => void;
@@ -1894,6 +2188,42 @@ describe.skipIf(!HAS_DB)("quantity_paid across the cycle", () => {
     expect(params.proration_behavior).toBe("none");
   });
 
+  it("records the PLAN line's seats when the extra-organisation rider is line 0", async () => {
+    // quantity_paid mirrors the PLAN item. Stripe does not order an invoice's
+    // lines, and line 0 used to be read as the plan's: a rider of 2 printed
+    // first recorded 2 paid plan seats on a group billed for 3, so the next
+    // re-add charged again for a seat this period had already paid for.
+    const payer = await makeUser("payer");
+    const stripeSubId = "sub_rider_first_" + uniq();
+    const group = await makeGroup(payer, { stripeSubId, quantityPaid: 3, periodEndDays: 30 });
+    await makeOrg(group, payer);
+    await makeOrg(group, payer);
+    await makeOrg(group, payer);
+    stripeMock.state.quantity = 3;
+    // The rider's row, as the webhook would have written it (fixture).
+    await sql`
+      insert into org_addons (wallet_id, target_org_id, feature_key, delta_each, qty, status)
+      values (${group}, null, 'orgs.max_owned', 1, 2, 'active')`;
+    const riderKey = ORG_ADDONS.find((e) => e.planKey === "pro")!.lookupKey;
+    const subLine = (quantity: number, lookupKey: string) => ({
+      object: "line_item",
+      quantity,
+      price: { id: `price_${lookupKey}`, lookup_key: lookupKey },
+      parent: {
+        type: "subscription_item_details",
+        subscription_item_details: { proration: false, subscription_item: `si_${lookupKey}` },
+      },
+    });
+    const renewal = invoiceEvent(stripeSubId, "subscription_cycle");
+    (renewal.data.object as unknown as { lines: { data: unknown[] } }).lines.data = [
+      subLine(2, riderKey),
+      subLine(3, "seazn_pro_monthly"),
+    ];
+
+    await processStripeEvent(renewal);
+    expect((await readGroup(group)).quantity_paid).toBe(3);
+  });
+
   it("is NOT lowered by a mid-period proration invoice — that slot is still paid for", async () => {
     // The freed-slot promise dies here if this fires on any paid invoice: the
     // customer paid for three seats this period and would silently lose one.
@@ -1948,12 +2278,14 @@ describe.skipIf(!HAS_DB)("quantity drift", () => {
     await makeOrg(group, payer);
     // Stripe still holds five seats for three orgs — the shape a failed detach
     // sync leaves behind, and the one that bills for ever if nothing sweeps it.
-    stripeMock.state.quantity = 5;
+    // Held under THIS subscription's id, so the other groups the schema-wide sweep also visits (rows an earlier run left in a reused
+    // database) read and write their own count and cannot lower this one's first.
+    stripeMock.state.byId.set(stripeSubId, 5);
 
     await reconcileGroupQuantities(2000);
     // Scoped to this group, not a schema-wide counter that other suites' rows
     // satisfy on their own.
-    expect(stripeMock.state.quantity).toBe(3);
+    expect(stripeMock.state.byId.get(stripeSubId)).toBe(3);
     // The sweep is schema-wide (other suites' groups share this database), so
     // pick out the call for THIS subscription.
     const call = stripeMock.subscriptionsUpdate.mock.calls.find(
@@ -1964,6 +2296,221 @@ describe.skipIf(!HAS_DB)("quantity drift", () => {
     // Lowering must never create_prorations: that is a credit, and there are no
     // refunds in this design.
     expect(call![1].proration_behavior).toBe("none");
+  });
+
+  // The sweep's raise is unkeyed and, on a yearly bill, invoiced and charged to the card at once. The attach gate refuses a group with an
+  // unpaid invoice or a cancellation scheduled; the sweep must not raise one either, however it came to hold more organisations than
+  // seats paid. The same drift on a group that is active and staying IS raised: the positive pair that makes the refusals mean something.
+  // The sweep is schema-wide: a group left behind that it still selects (one holding a freed slot stays selected until renewal) would be
+  // visited first by every later sweep in this file, through the shared double. They are taken off Stripe's books when each test ends.
+  const sweptGroups: string[] = [];
+  afterEach(async () => {
+    for (const id of sweptGroups.splice(0)) await sql`update subscriptions set stripe_subscription_id = null where id = ${id}`;
+  });
+  // `control` seeds a SECOND group into the same sweep: active, staying, drifted exactly like the group under test, so raisable. A
+  // refused group is not selected at all, so the sweep can legitimately visit nothing else; the control is what proves the sweep ran
+  // and reached rows, which makes the refused group's absence from the calls a refusal and not an empty sweep.
+  async function raisedBySweep(opts: {
+    status?: string;
+    cancelAtPeriodEnd?: boolean;
+    quantityPaid?: number;
+    heldAtStripe?: number;
+    control?: boolean;
+  }) {
+    const payer = await makeUser("payer");
+    const stripeSubId = "sub_sweep_" + uniq();
+    const group = await makeGroup(payer, {
+      stripeSubId,
+      status: opts.status ?? "active",
+      cancelAtPeriodEnd: opts.cancelAtPeriodEnd ?? false,
+      quantityPaid: opts.quantityPaid ?? 1,
+    });
+    sweptGroups.push(group);
+    for (let i = 0; i < 3; i++) await makeOrg(group, payer);
+    stripeMock.state.interval = "year";
+    const held = opts.heldAtStripe ?? opts.quantityPaid ?? 1;
+    stripeMock.state.byId.set(stripeSubId, held);
+    let seededControl: { group: string; stripeSubId: string } | undefined;
+    if (opts.control) {
+      const controlSubId = "sub_sweep_ctl_" + uniq();
+      const controlGroup = await makeGroup(payer, { stripeSubId: controlSubId, status: "active", quantityPaid: 1 });
+      sweptGroups.push(controlGroup);
+      for (let i = 0; i < 3; i++) await makeOrg(controlGroup, payer);
+      stripeMock.state.byId.set(controlSubId, 1);
+      seededControl = { group: controlGroup, stripeSubId: controlSubId };
+    }
+    const result = await reconcileGroupQuantities(2000);
+    const updateFor = (subId: string) =>
+      stripeMock.subscriptionsUpdate.mock.calls.find((c) => (c as unknown as [string])[0] === subId) as unknown as
+        | [string, Stripe.SubscriptionUpdateParams]
+        | undefined;
+    const call = updateFor(stripeSubId);
+    const retrieved = stripeMock.subscriptionsRetrieve.mock.calls.some((c) => (c as unknown as [string])[0] === stripeSubId);
+    const control = seededControl && { group: seededControl.group, call: updateFor(seededControl.stripeSubId) };
+    return { group, call, result, retrieved, control, itemAtStripe: stripeMock.state.byId.get(stripeSubId) };
+  }
+
+  it("raises an active group's drift, invoiced at once on a yearly bill (the pair of the refusals below)", async () => {
+    const { group, call, result } = await raisedBySweep({});
+    expect(result.checked).toBeGreaterThan(0);
+    expect(call, "the sweep sent the raise").toBeTruthy();
+    expect(call![1].items).toEqual([{ id: stripeMock.state.itemId, quantity: 3 }]);
+    expect(call![1].proration_behavior).toBe("always_invoice");
+    expect((await readGroup(group)).quantity_paid).toBe(3);
+  });
+
+  it.each([
+    ["with an unpaid invoice (past_due)", { status: "past_due" }],
+    ["with its cancellation scheduled", { cancelAtPeriodEnd: true }],
+    ["past_due and cancelling both", { status: "past_due", cancelAtPeriodEnd: true }],
+  ] as const)("never raises a group %s: the item and quantity_paid stay as they were, and the sweep does not even read it from Stripe", async (_, opts) => {
+    const { group, call, itemAtStripe, retrieved, result, control } = await raisedBySweep({ ...opts, control: true });
+    // Anti-vacuity: the refused group is never selected, so only the seeded control can make this sweep visit anything. Zero here means
+    // the sweep ran over nothing and the assertions below would hold for any code.
+    expect(result.checked, "premise: the sweep visited at least the active control group").toBeGreaterThan(0);
+    expect(control?.call, "premise: the sweep raised the active control group in the same pass").toBeTruthy();
+    expect((await readGroup(control!.group)).quantity_paid, "premise: the control's seats paid follow its organisations").toBe(3);
+    // The selection is an optimisation (the guard is in the sync, below); it spares the Stripe retrieve for a group the sync would skip.
+    expect(retrieved, "the sweep did not retrieve a group it would only skip").toBe(false);
+    expect(call, "no raise was sent for it").toBeUndefined();
+    expect(itemAtStripe).toBe(1);
+    expect((await readGroup(group)).quantity_paid).toBe(1);
+  });
+
+  it.each([
+    ["past_due", { status: "past_due" }],
+    ["cancelling", { cancelAtPeriodEnd: true }],
+  ] as const)("still visits a %s group holding a freed slot: the item is lowered, never raised, and nothing is credited", async (_, opts) => {
+    const { group, call, itemAtStripe } = await raisedBySweep({ ...opts, quantityPaid: 5, heldAtStripe: 5 });
+    expect(call, "the sweep corrected it").toBeTruthy();
+    expect(call![1].items).toEqual([{ id: stripeMock.state.itemId, quantity: 3 }]);
+    expect(call![1].proration_behavior).toBe("none");
+    expect(itemAtStripe).toBe(3);
+    expect((await readGroup(group)).quantity_paid).toBeGreaterThanOrEqual(3);
+  });
+
+  // The refusal lives where the raise is SENT, not in the sweep's selection: the places-change resync, the renewal and the attach's own
+  // retry reach `syncGroupQuantity` too, with an unkeyed raise on whatever group they were handed. These call it directly, so the sweep's
+  // SQL predicate cannot be what keeps them green.
+  async function syncedOnce(opts: {
+    status?: string;
+    cancelAtPeriodEnd?: boolean;
+    quantityPaid?: number;
+    held?: number;
+    orgs?: number;
+    interval?: "month" | "year";
+    sync?: Parameters<typeof syncGroupQuantity>[1];
+  }) {
+    const payer = await makeUser("payer");
+    const stripeSubId = "sub_sync_" + uniq();
+    const group = await makeGroup(payer, {
+      stripeSubId,
+      status: opts.status ?? "active",
+      cancelAtPeriodEnd: opts.cancelAtPeriodEnd ?? false,
+      quantityPaid: opts.quantityPaid ?? 1,
+    });
+    sweptGroups.push(group);
+    const orgIds: string[] = [];
+    for (let i = 0; i < (opts.orgs ?? 3); i++) orgIds.push(await makeOrg(group, payer));
+    stripeMock.state.interval = opts.interval ?? "year";
+    stripeMock.state.byId.set(stripeSubId, opts.held ?? opts.quantityPaid ?? 1);
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    try {
+      const res = await syncGroupQuantity(group, opts.sync);
+      const call = stripeMock.subscriptionsUpdate.mock.calls.find((c) => (c as unknown as [string])[0] === stripeSubId) as unknown as
+        | [string, Stripe.SubscriptionUpdateParams]
+        | undefined;
+      const skips = warn.mock.calls.filter((c) => /raise skipped/.test(String(c[1])));
+      return { payer, group, orgIds, res, call, skips, itemAtStripe: stripeMock.state.byId.get(stripeSubId) };
+    } finally {
+      warn.mockRestore();
+    }
+  }
+
+  it("a healthy group is raised by the sync, invoiced at once on a yearly bill — the pair of the skips below", async () => {
+    const { group, res, call, skips } = await syncedOnce({});
+    expect(res).toMatchObject({ quantity: 3, charged: true, synced: true, timing: "now" });
+    expect(res.raiseSkipped).toBeUndefined();
+    expect(call![1].proration_behavior).toBe("always_invoice");
+    expect(skips).toHaveLength(0);
+    expect((await readGroup(group)).quantity_paid).toBe(3);
+  });
+
+  const REFUSED = [
+    ["past_due", { status: "past_due" }, "past_due"],
+    ["incomplete", { status: "incomplete" }, "not_active"],
+    ["its cancellation scheduled", { cancelAtPeriodEnd: true }, "cancelling"],
+    ["past_due and cancelling both", { status: "past_due", cancelAtPeriodEnd: true }, "past_due"],
+  ] as const;
+
+  it.each(REFUSED)("never raises a %s group, yearly or monthly: nothing is sent, quantity_paid stays, and the skip is logged with its reason", async (_, opts, reason) => {
+    let checked = 0;
+    for (const interval of ["year", "month"] as const) {
+      const { group, res, call, skips, itemAtStripe } = await syncedOnce({ ...opts, interval });
+      expect(call, `${interval}: no raise was sent`).toBeUndefined();
+      expect(itemAtStripe).toBe(1);
+      expect(res).toEqual({ quantity: 1, charged: false, synced: false, raiseSkipped: reason });
+      expect((await readGroup(group)).quantity_paid).toBe(1);
+      expect(skips, `${interval}: the skip says why`).toHaveLength(1);
+      expect(skips[0]![0]).toMatchObject({ reason, wanted: 3, held: 1 });
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: both cadences").toBe(2);
+  });
+
+  it("refuses the renewal path's raise on a past_due group too, and quantity_paid still follows what Stripe already holds", async () => {
+    const { group, res, call } = await syncedOnce({
+      status: "past_due",
+      quantityPaid: 1,
+      held: 2,
+      sync: { renewal: true, invoicedQuantity: 2 },
+    });
+    expect(call, "the renewal's raise was not sent").toBeUndefined();
+    expect(res.raiseSkipped).toBe("past_due");
+    expect((await readGroup(group)).quantity_paid).toBe(2);
+  });
+
+  it("a spent-seat detach sync (ride_out) cannot record a seat the refused raise never billed", async () => {
+    const { group, call, res } = await syncedOnce({ status: "past_due", quantityPaid: 1, held: 1, sync: { spendFreedSeat: true } });
+    expect(call).toBeUndefined();
+    expect(res.raiseSkipped).toBe("past_due");
+    expect((await readGroup(group)).quantity_paid).toBe(1);
+  });
+
+  it.each(REFUSED)("a LOWER still applies on a %s group: the item comes down with no credit, and no skip is logged", async (_, opts) => {
+    const { group, res, call, skips, itemAtStripe } = await syncedOnce({ ...opts, quantityPaid: 5, held: 5 });
+    expect(res.raiseSkipped).toBeUndefined();
+    expect(res).toMatchObject({ quantity: 3, charged: false, synced: true });
+    expect(call![1].items).toEqual([{ id: stripeMock.state.itemId, quantity: 3 }]);
+    expect(call![1].proration_behavior).toBe("none");
+    expect(itemAtStripe).toBe(3);
+    expect(skips).toHaveLength(0);
+    expect((await readGroup(group)).quantity_paid).toBeGreaterThanOrEqual(3);
+  });
+
+  it("a free re-add into a slot already paid for still applies on a past_due group: the item rises with no charge", async () => {
+    const { group, res, call } = await syncedOnce({ status: "past_due", quantityPaid: 3, held: 1 });
+    expect(res).toMatchObject({ quantity: 3, charged: false, synced: true });
+    expect(res.raiseSkipped).toBeUndefined();
+    expect(call![1].proration_behavior).toBe("none");
+    expect((await readGroup(group)).quantity_paid).toBe(3);
+  });
+
+  it("an attach retry for an org already on the group, after the group went past_due, is refused with the gate's sentence and sends nothing", async () => {
+    const { payer, group, orgIds, call } = await syncedOnce({ status: "past_due", sync: undefined });
+    stripeMock.subscriptionsUpdate.mockClear();
+    stripeMock.state.byId.set(
+      (await sql<{ s: string }[]>`select stripe_subscription_id as s from subscriptions where id = ${group}`)[0]!.s,
+      1,
+    );
+    expect(call, "premise: the first sync sent nothing").toBeUndefined();
+
+    await expect(attachOrgToGroup({ actorUserId: payer, orgId: orgIds[0]!, subscriptionId: group })).rejects.toThrow(
+      /unpaid invoice/i,
+    );
+
+    expect(stripeMock.subscriptionsUpdate, "the retry sent no raise").not.toHaveBeenCalled();
+    expect((await readGroup(group)).quantity_paid).toBe(1);
   });
 
   it("leaves an INCOMPLETE group's drift uncorrected — its status list excludes 'incomplete' (#311)", async () => {

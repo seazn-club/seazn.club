@@ -103,9 +103,12 @@ export interface SizePackSpec {
 }
 /** The extra-org RECURRING add-on (v17 gap #293). Structurally identical to a
  *  SeatSpec — one product, one recurring price, `feature_key`/`delta_each`
- *  OUR fields never sent to Stripe — but ONE ENTRY PER PLAN (`plan_key`)
- *  because the rate differs by tier ($9 Pro / $19 Pro Plus). No `plans` row:
- *  lib/org-addons.ts resolves the live price by lookup_key at request time. */
+ *  OUR fields never sent to Stripe — but ONE ENTRY PER (plan, interval):
+ *  `plan_key` plus the price's `interval`. The rider bills on the same cycle as
+ *  the plan it rides, so each entry's amount is that
+ *  plan's tier-2 on that interval: Pro monthly and Pro yearly are two entries,
+ *  two lookup keys, two prices. No `plans` row: lib/org-addons.ts resolves the
+ *  live price by lookup_key at request time. */
 export interface OrgAddonSpec {
   key: string;
   plan_key: string;
@@ -539,6 +542,29 @@ export async function ensureStreamPackPrice(
   return { priceId, action: "re-minted" };
 }
 
+/** Extra-org RECURRING add-on (v17 gap #293): same idempotent ensurePrice as a
+ *  seat (the price's `interval` makes it recurring), but ONE PRICE PER ENTRY,
+ *  and the seed holds one entry per (plan, interval). lib/org-addons'
+ *  resolveOrgAddonPriceId resolves the live price by lookup_key at request
+ *  time, so there is no `plans` row to write back to. Exported so a test
+ *  drives the loop main() runs, not a copy of it. */
+export async function syncOrgAddons(stripe: Stripe, s: Seed): Promise<void> {
+  for (const orgAddon of s.org_addons ?? []) {
+    const price = await ensurePrice(
+      stripe,
+      orgAddon.price,
+      orgAddon.product,
+      orgAddon.key,
+      s.currency,
+      null,
+    );
+    console.log(
+      `✓ ${orgAddon.key}: recurring=${price.priceId} ` +
+        `(${orgAddon.plan_key}, ${orgAddon.feature_key} +${orgAddon.delta_each}/org)`,
+    );
+  }
+}
+
 /** A key is LIVE unless it is a test key — so an unrecognised key is treated as
  *  live and the placeholder guard below fails safe. main()'s mode line agrees. */
 export function isLiveStripeKey(key: string): boolean {
@@ -691,25 +717,7 @@ async function main(): Promise<void> {
         `✓ ${sizePack.key}: onetime=${price.priceId} (${sizePack.feature_key} +${sizePack.delta_each})`,
       );
     }
-    // Extra-org RECURRING add-on (v17 gap #293): same idempotent ensurePrice as
-    // a seat (the price's `interval` makes it recurring), but ONE PRICE PER
-    // PLAN because the rate differs by tier — lib/org-addons.
-    // resolveOrgAddonPriceId(planKey) resolves the plan-specific live price by
-    // lookup_key at request time, so there is no `plans` row to write back to.
-    for (const orgAddon of seed.org_addons ?? []) {
-      const price = await ensurePrice(
-        stripe,
-        orgAddon.price,
-        orgAddon.product,
-        orgAddon.key,
-        seed.currency,
-        null,
-      );
-      console.log(
-        `✓ ${orgAddon.key}: recurring=${price.priceId} ` +
-          `(${orgAddon.plan_key}, ${orgAddon.feature_key} +${orgAddon.delta_each}/org)`,
-      );
-    }
+    await syncOrgAddons(stripe, seed);
     // Match-credit packs (Addendum S): amounts from lib/stream-credit-packs.ts,
     // no plans row (lib/relay-checkout.ts resolves the live price by lookup_key).
     await syncStreamPacks(stripe, key);

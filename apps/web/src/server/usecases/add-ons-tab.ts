@@ -1,16 +1,9 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import { walletIdFor } from "@/lib/credits";
-import {
-  capacityBasis,
-  groupOrgLimit,
-  MAX_EXTRA_ORGS,
-  purchasedCapacity,
-  ridersInUse,
-} from "@/lib/billing-group";
+import { capacityBasis, groupOrgLimit, purchasedCapacity } from "@/lib/billing-group";
 import { hasLiveSubscription } from "@/lib/subscription-status";
-import { ORG_ADDON_FEATURE_KEY, orgAddonForPlan, orgAddonPriceMinor } from "@/lib/org-addons";
-import type { Currency } from "@/lib/currency";
+import { ORG_ADDON_FEATURE_KEY, planHasOrgAddon } from "@/lib/org-addons";
 
 /**
  * The Add-ons tab's view model (v17 gap #293, SPEC-6 §A5).
@@ -23,14 +16,19 @@ import type { Currency } from "@/lib/currency";
  * shipped, and building them is not #293's job. The route and nav are named
  * "Add-ons" (plural) so those rows land here later without a rename; there are
  * deliberately no "coming soon" placeholders for them.
+ *
+ * READ-ONLY: extra
+ * organisation places are arranged by our team, so the tab states how many the
+ * bill holds and how to ask for more — to every viewer alike, payer or member —
+ * and sells nothing. Nothing here is payer-gated any more, and nothing prices a
+ * place: the figure belongs to what staff agree.
  */
 export interface AddOnsTabView {
-  /** Raw `plan_key` on the group's subscription row — the same basis
-   *  `setExtraOrgs` prices from, NOT the resolver's degraded effective plan. */
+  /** Raw `plan_key` on the group's subscription row — the same basis a staff
+   *  change of places reads, NOT the resolver's degraded effective plan. */
   planKey: string;
-  isPayer: boolean;
   hasLiveSubscription: boolean;
-  /** Can THIS plan buy the rider at all? False for community. */
+  /** Can THIS plan hold extra organisation places at all? False for community. */
   addonAvailable: boolean;
   /**
    * The organisations this bill CURRENTLY COVERS: plan-or-override base plus
@@ -40,7 +38,7 @@ export interface AddOnsTabView {
    * Deliberately NOT `groupOrgLimit`. That number governs ADMISSION and is
    * allowed to degrade — in dunning it collapses to the community cap, so a Pro
    * group with 5 organisations and 2 riders would render "using 5 of 1" beside
-   * a stepper sitting at 2. The page states what the customer bought; the
+   * a count of 2 places. The page states what the customer bought; the
    * degradation is surfaced as `capReduced` instead, in words.
    */
   orgCap: number | null;
@@ -51,52 +49,28 @@ export interface AddOnsTabView {
    * bought less than you thought".
    *
    * A boolean, not a second number: two caps on one screen is the confusion
-   * this whole shape exists to avoid. It must NOT disable the control —
-   * cancelling a rider they can no longer afford is exactly what a customer in
-   * this state is here to do.
+   * this whole shape exists to avoid.
    */
   capReduced: boolean;
   liveOrgCount: number;
   /**
-   * Riders the group is billed for right now — `status = 'active'` org_addons
-   * only, so an admin comp (`status = 'granted'`, SPEC-3) never appears in the
-   * stepper the customer can cancel. It still counts toward `orgCap`, because
-   * it is real capacity.
+   * Extra organisation places the bill is billed for right now — `status =
+   * 'active'` org_addons only, so an admin comp (`status = 'granted'`, SPEC-3)
+   * is never stated as a place the bill pays for. It still counts toward
+   * `orgCap`, because it is real capacity.
    */
   extraOrgCount: number;
-  /** Lowest count a reduction may go to, so the route's 423 is a backstop
-   *  rather than the first thing a customer meets. */
-  minExtraOrgs: number;
-  /** The route's own ceiling, passed down rather than restated client-side. */
-  maxExtraOrgs: number;
-  /** One rider's MONTHLY price in `currency`'s minor units, from the SKU Stripe
-   *  bills — null when the plan has no rider to sell. */
-  priceMinor: number | null;
 }
 
-/**
- * @param userId the viewer, or null for a caller with no user behind it (an
- *   API key). Nullable because `AuthCtx.userId` is, and because the comparison
- *   below would otherwise be a trap: `subscriptions.owner_user_id` is nullable
- *   too, so `null === null` would silently make a keyed caller the payer.
- * @param currency resolved by the caller (`preferredCurrency` needs a request
- *   scope). Required, so every call site names the currency it is quoting and
- *   the wiring is testable without one.
- */
-export async function getAddOnsTab(
-  orgId: string,
-  userId: string | null,
-  currency: Currency,
-): Promise<AddOnsTabView> {
+export async function getAddOnsTab(orgId: string): Promise<AddOnsTabView> {
   const walletId = await walletIdFor(orgId);
   const [group] = await sql<
     {
       plan_key: string;
-      owner_user_id: string | null;
       stripe_subscription_id: string | null;
       status: string | null;
     }[]
-  >`select plan_key, owner_user_id, stripe_subscription_id, status
+  >`select plan_key, stripe_subscription_id, status
       from subscriptions where id = ${walletId}`;
   // An org with no subscription row is a group-of-one whose wallet id is its
   // own org id (walletIdFor); community is the honest plan for it.
@@ -107,7 +81,7 @@ export async function getAddOnsTab(
     // Read ONLY to detect degradation, never to render a number. Deriving the
     // displayed cap from it is the bug this call exists to expose.
     groupOrgLimit(walletId),
-    // SUM, not `qty` of the first row: `setExtraOrgs` reconciles a set of items
+    // SUM, not `qty` of the first row: a change of places reconciles a set of items
     // because two concurrent calls can each create one, so a duplicate is a
     // representable state and reading one row would understate what the
     // customer is paying for. `target_org_id is null` matches what the webhook
@@ -125,13 +99,12 @@ export async function getAddOnsTab(
 
   return {
     planKey,
-    isPayer: !!userId && !!group?.owner_user_id && group.owner_user_id === userId,
     hasLiveSubscription: hasLiveSubscription(
       group
         ? { stripe_subscription_id: group.stripe_subscription_id, status: group.status }
         : undefined,
     ),
-    addonAvailable: !!orgAddonForPlan(planKey),
+    addonAvailable: planHasOrgAddon(planKey),
     orgCap,
     // A null ADMISSION cap is unlimited — the resolver being more generous than
     // the receipt, which is not a reduction. A null PURCHASED cap is unlimited
@@ -158,11 +131,11 @@ export async function getAddOnsTab(
     // cannot reach that: the org it is rendering for is not soft-deleted.)
     //
     // Collapsing the two has cost real defects in both directions: reading it
-    // as "the plan is unlimited" alone took the rider control away from a
-    // comped Pro payer who was there to CANCEL, and reading it as "a staff
-    // override" alone painted an enterprise group the Community upsell (W8 F1
-    // and its review). A UI arm that means "no ceiling to sell against" must
-    // pair it with `!addonAvailable`; see add-ons/page.tsx.
+    // as "the plan is unlimited" alone hid the places of a comped Pro group
+    // still billed for them, and reading it as "a staff override" alone painted
+    // an enterprise group the Community upsell (W8 F1 and its review). A UI arm
+    // that means "no ceiling" must pair it with `!addonAvailable`; see
+    // add-ons/page.tsx.
     //
     // For THIS field the distinction does not change the answer — an unlimited
     // receipt of either origin against a finite admission cap is a reduction —
@@ -176,8 +149,5 @@ export async function getAddOnsTab(
     capReduced: admissionCap !== null && (orgCap === null || admissionCap < orgCap),
     liveOrgCount: basis.liveOrgs,
     extraOrgCount,
-    minExtraOrgs: ridersInUse(basis, extraOrgCount),
-    maxExtraOrgs: MAX_EXTRA_ORGS,
-    priceMinor: orgAddonPriceMinor(planKey, currency),
   };
 }
