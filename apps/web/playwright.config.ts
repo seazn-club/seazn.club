@@ -268,7 +268,17 @@ const WALKTHROUGH_SPONSOR = /walkthrough[\\/]sponsor-stream-matrix\.spec\.ts/;
 // measured shards, 770 / 390 / 282 / 438s, within 14%): before 704 / 384 / 242 / 436s, after (real listings) heavy
 // ~308s and rest ~546 / 402 / 220 / 360s. ESTIMATES until a CI run reports. rs007-money-matrix SKIPS without the Stripe
 // secrets, so on a run without them this leg is quick-match alone.
-const WALKTHROUGH_HEAVY = /walkthrough[\\/](quick-match|rs007-money-matrix)\.spec\.ts/;
+//
+// 2026-12-06: the three OVERLAY SEAM walkthroughs join it (cricket-overlay-seam, group12-overlay-seam, group3-overlay-seam). `walkthrough rest 1/4` and
+// `parallel heavy` were both CANCELLED at the 20-minute cap on run 47705654742 (PR #1367, nothing but the heavy leg's own check 4c failing): rest 1/4 held
+// 143 tests and had started 136 of them 17.0 min into the step with group3-overlay-seam (10 tests, a real-time slab-and-card sequence each) on top of a shard
+// that main already ran 16.5 / 17.1 / 18.9 min (runs 47634796941, 47636521924, 47654746248; 938s of step on the last). Playwright's `--shard` is by COUNT
+// over file order, so a spec cannot be placed in "the lightest shard": a file that leaves "rest" only shifts the boundary, and the head of the NEXT shard
+// (football-shared-clock's seven tests among them) moves in behind it. Replayed over the real `--shard=K/4` listings and the start-to-next-start cost of every
+// test on that run (the same replay reproduces main's 938s step within 2%), group3 alone leaves rest 1/4 at ~925s of step (19.3 min of job); group3 + group12 at ~810s
+// (17.3 min); all three at ~710s (15.6 min), and the three files cost ~1460 worker-seconds, which this leg packs into ~720s of step (~15 min) beside quick-match's
+// serial 255s. The compositor half (cricket-overlay-seam-compositor) stays in "rest": it holds the stream-slot pool and costs 38s. ESTIMATES until a CI run reports.
+const WALKTHROUGH_HEAVY = /walkthrough[\\/](quick-match|rs007-money-matrix|cricket-overlay-seam|group12-overlay-seam|group3-overlay-seam)\.spec\.ts/;
 const WALKTHROUGH_SLICE = process.env.E2E_WALKTHROUGH_SLICE;
 const WALKTHROUGH_SLICE_MATCH: Record<string, RegExp> = {
   capture: WALKTHROUGH_CAPTURE,

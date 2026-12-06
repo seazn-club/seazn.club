@@ -910,8 +910,14 @@ describe("e2e CI wiring", () => {
     expect(selects(stream, fresh), "a new walkthrough spec must not land in the stream carve-out").toBe(false);
     expect(selects(sponsor, fresh), "a new walkthrough spec must not land in the sponsor carve-out").toBe(false);
     expect(selects(heavy, fresh), "a new walkthrough spec must not land in the heavy carve-out").toBe(false);
-    // The heavy carve-out is two WHOLE filenames: a sibling that only contains one of them stays in "rest".
-    for (const sibling of ["walkthrough/online-chess-credits.spec.ts", "walkthrough/rs007-invite-pay-cancel.spec.ts", "walkthrough/entrant-rename-walkthrough.spec.ts"]) {
+    // The heavy carve-out is WHOLE filenames: a sibling that only contains one of them stays in "rest" (cricket-overlay-seam-compositor holds the
+    // stream-slot pool and is NOT one of the three overlay seam files carved out).
+    for (const sibling of [
+      "walkthrough/online-chess-credits.spec.ts",
+      "walkthrough/rs007-invite-pay-cancel.spec.ts",
+      "walkthrough/entrant-rename-walkthrough.spec.ts",
+      "walkthrough/cricket-overlay-seam-compositor.spec.ts",
+    ]) {
       expect(selects(heavy, sibling), `the heavy carve-out must not select ${sibling}`).toBe(false);
       expect(selects(rest, sibling), `${sibling} must stay in the rest slice`).toBe(true);
     }
@@ -966,9 +972,17 @@ describe("e2e CI wiring", () => {
     expect(present).toContain("walkthrough/sponsor-stream-matrix.spec.ts");
     expect(present.filter((f) => selects(sponsor, f))).toEqual(["walkthrough/sponsor-stream-matrix.spec.ts"]);
 
-    // The heavy carve-out is two files, both of which must exist and be its only matches.
+    // The heavy carve-out is these files (quick-match and rs007-money-matrix since 2026-11-26; the three overlay seam walkthroughs since
+    // 2026-12-06, run 47705654742: rest 1/4 was cancelled at the cap with group3-overlay-seam added to a shard that was already 17-19 min),
+    // every one of which must exist and be its only matches.
     const heavy = projectNamed(await configFor(undefined, "heavy"), "walkthrough");
-    const heavyFiles = ["walkthrough/quick-match.spec.ts", "walkthrough/rs007-money-matrix.spec.ts"];
+    const heavyFiles = [
+      "walkthrough/cricket-overlay-seam.spec.ts",
+      "walkthrough/group12-overlay-seam.spec.ts",
+      "walkthrough/group3-overlay-seam.spec.ts",
+      "walkthrough/quick-match.spec.ts",
+      "walkthrough/rs007-money-matrix.spec.ts",
+    ];
     for (const f of heavyFiles) expect(present, `the heavy carve-out names "${f}", which does not exist`).toContain(f);
     expect(present.filter((f) => selects(heavy, f))).toEqual(heavyFiles);
   });
