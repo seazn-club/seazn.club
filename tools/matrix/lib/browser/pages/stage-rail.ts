@@ -194,6 +194,12 @@ export async function completeStageUi(c: PageCtx, where: DivisionWhere, stageId:
   const shots = completionShots(at);
   const sheet = await railFor(c, where, stageId, hooks);
   const complete = sheet.getByTestId(TESTID.stageComplete.id);
+  // W7a Task 10 (owner pick 1 "A"): a mexicano's Finish is `stage-complete` too but sits in the stage's More menu (stage-rail.tsx `finishInMore`),
+  // hidden until More is opened; the harness opens it as an organiser would, then presses the same control.
+  if (!(await complete.isVisible())) {
+    const more = sheet.getByTestId("stage-more");
+    if ((await more.count()) > 0) await more.click({ timeout: actBudget(c, 1) });
+  }
   const before = await shoot(c, shots.before);
   const { data } = await actAndAwait<CompleteOut>(page, { method: "POST", path: exactPath(`/api/v1/stages/${stageId}/complete`) },
     () => complete.click({ timeout: actBudget(c, 1) }), actBudget(c, 1));

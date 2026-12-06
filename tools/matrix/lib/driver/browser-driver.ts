@@ -376,11 +376,20 @@ export interface DoorDivision { readonly sportKey: string; readonly variantKey: 
 export const RNG_SEED_BOUND = 2 ** 31;
 const isDoorSeed = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < RNG_SEED_BOUND;
 
+export const AMERICANO_DOOR_DEFAULTS = { byeCredit: "average", matchLength: "game_out" } as const;
+
 /** The config the create door stores for a body the harness posted: the posted keys, and the `rules` the PRODUCT's own
  *  composition stores (`storedStageRules`: the sport's preset for this kind and variant, the posted rules merged over it;
  *  none stored when nothing is left). The door's seed is not here: it is random, judged on the built side. */
 function doorStoredConfig(body: StagePostBody, door: DoorDivision): Record<string, unknown> {
-  const { rules: posted, ...rest } = body.config;
+  const { rules: posted, ...postedRest } = body.config;
+  // W7a Task 6 (RB7-B4): the create door stores an americano stage's session settings at their defaults for each key the create sent none
+  // of (`withAmericanoSettingsDefault`, stage-defaults.ts), the harness posts none, so the expectation holds the product's own defaults.
+  // The values are typed here because the app module imports "@/lib/errors", which the harness's node cannot resolve; the test
+  // `americano-door-defaults.test.ts` pins them against `AMERICANO_SETTINGS_DEFAULT`'s own source.
+  const rest = body.kind === "americano"
+    ? { ...AMERICANO_DOOR_DEFAULTS, ...postedRest }
+    : postedRest;
   const stored = storedRulesFor(door.sportKey, body.kind as StageKind, door.variantKey, posted);
   return stored !== null && Object.keys(stored).length > 0 ? { ...rest, rules: stored } : rest;
 }
