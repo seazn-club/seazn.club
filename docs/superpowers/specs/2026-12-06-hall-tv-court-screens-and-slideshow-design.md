@@ -67,7 +67,8 @@ Shared base (small) → court board + wall → slideshow reuses the same designs
 - No general short-link feature exists (`/s/<CODE>` is sponsor-only). This is a new table and route, not a reuse. The code is a lookup key, not a credential for scoring.
 
 ### 5.4 Two QRs on the court board
-- **Follow QR**: public match page, no credential, always on, in the ticker bottom right.
+- **Follow QR: REMOVED by owner ruling 2026-12-06.** No follow QR on court screens or the slideshow; the scoring QR is the only QR on any TV screen.
+- **Wall size: max 9 courts per screen (3x3), owner ruling 2026-12-06.** More courts rotate in pages of 9 every 15 s.
 - **Scoring QR**: right corner, per-link setting.
   - Default **off** for organiser courts.
   - Default **on** for quick match (owner confirmed 2026-12-06), checkbox visible so the guest can turn it off.
@@ -104,7 +105,7 @@ Shared base (small) → court board + wall → slideshow reuses the same designs
 
 - Live mechanism: the board subscribes through the overlay live hook for its CURRENT fixture and re-subscribes when the court's current fixture changes; the wall uses the division nudge across the divisions its courts touch. Stale/health states follow the overlay's.
 - "Stream scene" = the existing overlay scenes and the public kiosk only. A court-board browser-source scene is NOT in this build. The "no scoring QR" negative test runs against those existing renderers plus its positive pair on `/tv/{code}`.
-- Court resolution (organiser): live fixture on the court; two live at once -> earliest started shown, the other in the ticker; none live -> "up next" interlude (next scheduled by `scheduled_at`), no countdown; day over -> standings. A court link is scoped to (competition, court), since courts are org-level.
+- Court resolution (organiser): live fixture on the court; two live at once is bad data (a court holds one match at a time): show the earliest-started only, no chip, no second match on screen; none live -> "up next" interlude (next scheduled by `scheduled_at`), no countdown; day over -> standings. A court link is scoped to (competition, court), since courts are org-level.
 - Who may create/revoke: anyone who can manage that competition today (existing permission); no plan limit on link count. Quick-match guest is authorised by holding the `/q/<token>` credential.
 
 ## 6c. Owner rulings (2026-12-06: "approve and apply rec")
@@ -112,6 +113,13 @@ Shared base (small) → court board + wall → slideshow reuses the same designs
 1. Orgs without `realtime`: timed poll every 10 s; orgs with `realtime` get push.
 2. Scoring QR: server mints for the court's current match while the toggle is on. Anyone holding the screen code could score that match; mitigated by default-off, private marking, match-scoped expiry.
 3. Slideshow is OUT of this plan. Plan = shared base + court board + court wall. The slideshow gets its own spec afterwards.
+
+## 6d. Slideshow design notes (for its own spec later; owner 'apply rec' 2026-12-06)
+
+- Slideshow bottom strip: sponsor lockup only, thin like the court board's. No chips, no QR.
+- Live match scene holds 10 s; other scenes default 9 s; seconds per scene configurable.
+- Slideshow link format: same `seazn.club/tv/{8-char code}`; needs its own link kind ('slideshow') on the same route, added in the slideshow's own plan (Task 1 builds court, wall and quick-match kinds only).
+- Mocks: `~/seazn-artifacts/2026-12-06_hall-tv-court-screens/` and `.../2026-12-06_hall-tv-slideshow/`.
 
 ## 7. Found, not fixed (for a future PR body)
 

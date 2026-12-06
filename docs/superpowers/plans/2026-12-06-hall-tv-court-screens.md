@@ -18,8 +18,9 @@
 - Colour authority is `sport-theme.ts` (`resolveSportPalette(skinKey)`); no new hexes. Team colour from entrant only if it passes contrast, else two fixed side tones from the palette. Org brand colour only in watermark/sponsor lockup.
 - Code `seazn.club/tv/{code}`: 8 chars base32, revocable, regenerable, no login; the code is a lookup key.
 - Scoring QR: off by default for organiser courts, ON by default for quick match; minted for the current match only; shown ONLY on `/tv/{code}`, never on stream scenes or the public kiosk; link marked private when on; no rotation. Every QR via `renderSeaznQr` (logo).
-- QR text is the plain web URL (`/score/{token}` for scoring, public match page for follow), NOT `/app/*`. The Android app's intent filter owns `/app/*` (`app/app/{score,day,stream}/route.ts`, `lib/open-in-app.ts`); a phone camera scan opens the browser, and the existing "Open in app" button (Android, `NEXT_PUBLIC_OPEN_IN_APP=1`) is the hand-off. Do not add routes under `app/app/`.
-- Follow QR (public match page, no credential) always on in the ticker.
+- QR text is the plain web URL (`/score/{token}` for scoring), NOT `/app/*`. The Android app's intent filter owns `/app/*` (`app/app/{score,day,stream}/route.ts`, `lib/open-in-app.ts`); a phone camera scan opens the browser, and the existing "Open in app" button (Android, `NEXT_PUBLIC_OPEN_IN_APP=1`) is the hand-off. Do not add routes under `app/app/`.
+- NO follow QR (owner ruling 2026-12-06): the only QR on any TV screen is the scoring QR, only when its switch is on. The bottom strip is the sponsor lockup only. No other-court chips on the board.
+- Court wall shows at most 9 courts per screen (3x3). More courts split into pages of 9 that rotate every 15 s. No court is hidden.
 - No timed polling for `realtime` orgs; non-`realtime` orgs poll every 10 s.
 - Names pass `maskDisplayName`/`resolveNameDisplay`; never render unmasked.
 - Every user string in all 4 dictionaries (`npm run i18n:gen-keys`, `i18n:check`). `/admin` gallery: 1280 only, light tests.
@@ -29,7 +30,7 @@
 
 ## Review Focus
 
-1. Court with two live fixtures -> shows earliest-started, other in ticker; test pins which.
+1. Court with two live fixtures (bad data) -> shows earliest-started only; no chip, no second match; test pins which.
 2. Court link after the competition/fixture is deleted or archived -> neutral "screen not available", not a 500.
 3. Revoked/regenerated code still open on a TV -> screen flips to "link replaced", old scoring QR dies.
 4. Match ends while the scoring QR is on -> QR disappears and the next match's QR is NOT minted unless toggle still on.
@@ -73,10 +74,10 @@
 
 **Interfaces:**
 - Consumes: `resolveTvCode` (T1); `maskDisplayName`/`resolveNameDisplay` (`lib/name-display.ts`); `scoreLevels`/`courtSubLines` (`lib/score/levels.ts`); `hasFeature(orgId, "realtime", competitionId)` (`lib/entitlements.ts`).
-- Produces: `type CourtView = { state: "live" | "upnext" | "standings" | "unavailable"; sportKey: string; courtName: string; match: CourtMatch | null; ticker: CourtTickerItem[]; realtime: boolean; palette: { sportKey: string }; scoringQr: { enabled: boolean; fixtureId: string | null }; followPath: string | null }` and `getCourtView(code: string, now?: Date): Promise<CourtView>`; `getWallView(code): Promise<WallView>` where `WallView = { courts: CourtView[]; competitionName: string; realtime: boolean }`. `CourtMatch = { fixtureId; sides: [Side, Side]; serving: 0 | 1 | null; levels: ScoreLevels | null; status; elapsed: ... }`, `Side = { name: string; colour: string | null }` (name already masked).
+- Produces: `type CourtView = { state: "live" | "upnext" | "standings" | "unavailable"; sportKey: string; courtName: string; match: CourtMatch | null; realtime: boolean; palette: { sportKey: string }; scoringQr: { enabled: boolean; fixtureId: string | null }}` and `getCourtView(code: string, now?: Date): Promise<CourtView>`; `getWallView(code): Promise<WallView>` where `WallView = { courts: CourtView[]; competitionName: string; realtime: boolean }`. `CourtMatch = { fixtureId; sides: [Side, Side]; serving: 0 | 1 | null; levels: ScoreLevels | null; status; elapsed: ... }`, `Side = { name: string; colour: string | null }` (name already masked).
 
 - [ ] **Step 1:** Re-pin: find or add the public reader for court -> fixtures by `court_id` (pinned: none exists; `HubMatch` has only `courtName`). Add it in `server/tv/`, not in the hub schema.
-- [ ] **Step 2:** Failing tests: (a) one live fixture -> `state "live"`, names masked per division setting; (b) two live -> earliest `started_at` shown, other in `ticker` (Review Focus 1); (c) none live -> `"upnext"` with next by `scheduled_at`, and NO countdown field exists on the type; (d) all finished -> `"standings"`; (e) revoked/unknown code or deleted competition -> `"unavailable"` (Review Focus 2); (f) `serving` is null for a sport whose read model has no server (badminton) and set for one that has it; (g) `colour` null when entrant colour fails contrast.
+- [ ] **Step 2:** Failing tests: (a) one live fixture -> `state "live"`, names masked per division setting; (b) two live -> only the earliest `started_at` match is returned; the view has no other-court field (Review Focus 1); (c) none live -> `"upnext"` with next by `scheduled_at`, and NO countdown field exists on the type; (d) all finished -> `"standings"`; (e) revoked/unknown code or deleted competition -> `"unavailable"` (Review Focus 2); (f) `serving` is null for a sport whose read model has no server (badminton) and set for one that has it; (g) `colour` null when entrant colour fails contrast.
 - [ ] **Step 3:** Run, expect FAIL. **Step 4:** Implement `getCourtView`/`getWallView`; contrast check pure fn `passesContrast(colour, boardColour)` (WCAG 4.5:1) with its own test. Wall: one `CourtView` per court of the competition that has any fixture; idle courts included with `state "upnext"` or `"standings"`.
 - [ ] **Step 5:** Re-run; mutate the earliest-started ordering (reverse it), confirm (b) reds; restore.
 - [ ] **Step 6:** Verify quick-match fixtures (system org `seazn-quick-matches`) are readable here (spec section 6 open item); if not, add the narrow read path and a test. Commit.
@@ -98,7 +99,7 @@
 **Files:** Create `components/tv/designs/{types.ts,index.ts,generic/generic-board.tsx,generic/generic-wall-cell.tsx}`, `components/tv/core/{tv-stage.tsx,build-tv-frame.ts}`; Tests `components/tv/designs/__tests__/{import-boundary,design-lookup,design-contract}.test.ts(x)`.
 
 **Interfaces:**
-- Produces: `interface TvFrame { sportKey: string; state: CourtView["state"]; match: CourtMatch | null; ticker: CourtTickerItem[]; reducedMotion: boolean; qr: { follow: string | null; scoring: string | null } ; health: "live" | "stale" | "offline" }`; `interface TvDesign { Board: (p: { frame: TvFrame }) => JSX.Element; WallCell: (p: { frame: TvFrame }) => JSX.Element }`; `designFor(sportKey: string): TvDesign` (own-property lookup, falls to generic; mirror `components/overlay/designs/index.ts:32`); `buildTvFrame(view: CourtView, live: CourtLive, urls): TvFrame`.
+- Produces: `interface TvFrame { sportKey: string; state: CourtView["state"]; match: CourtMatch | null; reducedMotion: boolean; qr: { scoring: string | null } ; health: "live" | "stale" | "offline" }`; `interface TvDesign { Board: (p: { frame: TvFrame }) => JSX.Element; WallCell: (p: { frame: TvFrame }) => JSX.Element }`; `designFor(sportKey: string): TvDesign` (own-property lookup, falls to generic; mirror `components/overlay/designs/index.ts:32`); `buildTvFrame(view: CourtView, live: CourtLive, urls): TvFrame`.
 
 - [ ] **Step 1:** Failing tests, copied in structure from the overlay's `import-boundary.test.ts` (REFUSED regex list, counted sweep, zero checked = fail), `design-lookup.test.ts` (every engine sport resolves to a design; `designFor("__proto__")` returns generic), `design-contract.test.tsx` (designs are hookless; a frame with `match: null` renders for every state without throwing).
 - [ ] **Step 1b:** Add `scoring-qr-isolation.test.ts`: sweep every non-test file under `components/overlay/**` and the public kiosk route/slideshow components; none may import from `components/tv/**` or `server/tv/scoring-qr` (count files checked; zero = fail). Mutate by adding one such import, confirm red.
@@ -111,8 +112,8 @@
 
 **Interfaces:** Consumes `TvDesign`/`TvFrame` (T4). Produces: `badmintonDesign: TvDesign`.
 
-- [ ] **Step 1:** Failing tests: board renders both side scores inside the two court halves (query by testid `tv-half-0`/`tv-half-1`); set history pill shows completed set scores from `levels`; serving dot absent when `serving` null (badminton), present on the correct half when set; both QR slots render only when `qr.*` non-null (positive pair: follow always when given; scoring slot absent when null).
-- [ ] **Step 2:** FAIL. **Step 3:** Implement per mock `hall-tv-court-as-stage.html` (court SVG symbol, plates, ticker, sponsor lockup); numerals condensed black, names normal width; one signal colour = live/serving. Register in `DESIGN_BY_SPORT`.
+- [ ] **Step 1:** Failing tests: board renders both side scores inside the two court halves (query by testid `tv-half-0`/`tv-half-1`); set history pill shows completed set scores from `levels`; serving dot absent when `serving` null (badminton), present on the correct half when set; the scoring QR slot renders only when `qr.scoring` is non-null (positive pair: present when given; absent when null); no follow QR slot exists at all.
+- [ ] **Step 2:** FAIL. **Step 3:** Implement per mock `hall-tv-court-as-stage.html` (court SVG symbol, plates, bottom strip (sponsor only)); numerals condensed black, names normal width; one signal colour = live/serving. Register in `DESIGN_BY_SPORT`.
 - [ ] **Step 4:** Pass; mutate the scoring-slot null guard, confirm red. **Step 5:** Commit. (Other sports use the generic design in this plan; each later sport is its own table row + design.)
 
 ### Task 6: Live transport
@@ -141,7 +142,7 @@
 
 **Interfaces:** Consumes `WallView`, `useWallLive`, `designFor(...).WallCell`. Produces `WallStage({ view: WallView })`.
 
-- [ ] **Step 1:** Failing tests: N courts -> N cells in a grid with columns `ceil(sqrt(N))`, N from 1 to 12 enumerated (anti-vacuity: assert 12 cases ran); idle court cell is dashed variant and shows next fixture; each cell uses its own sport's design; wall shows NO scoring QR slot at all.
+- [ ] **Step 1:** Failing tests: N courts -> N cells in a grid with columns `ceil(sqrt(N))`, N from 1 to 9 enumerated (anti-vacuity: assert 9 cases ran); N of 10..27 -> `ceil(N/9)` pages of at most 9 cells, the page index advances every 15 s and wraps (fake timers; assert every court appears on exactly one page); idle court cell is dashed variant and shows next fixture; each cell uses its own sport's design; wall shows NO scoring QR slot at all.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** Pass; mutate grid column formula, confirm red. **Step 5:** Commit.
 
 ### Task 9: Organiser "Show on a TV" panel
