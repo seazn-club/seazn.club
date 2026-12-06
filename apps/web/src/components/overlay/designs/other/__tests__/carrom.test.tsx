@@ -14,6 +14,7 @@ import { carromRowsOf } from "../carrom/rows";
 import { carromHeadOf } from "../carrom/header";
 import { carromSlabOf } from "../carrom/moments";
 import { tossOf } from "../toss";
+import { outcomeSlabOf, winnerOf } from "../slab";
 import { adjust, bankBoard, carromRig, detailThrough, summaryThrough, type CarromSide } from "@/server/overlay/__tests__/_carrom-rig";
 import { newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
@@ -459,6 +460,26 @@ describe("carrom outcome slabs: MATCH WON and DRAW, staged by the core for this 
     const moment = stage(rig).find((m) => m.kind === "matchWon")!;
     const live = setFrame(carromRig());
     expect(allOf(drawOf(OTHER_CARROM, withMoment(live, moment)), "overlay-moment-side")).toHaveLength(0);
+  });
+
+  it("a side the model marks `led` while the match is undecided is never named; the same frame decided names it (both sides, counted)", () => {
+    const rig = wonMatch(HOME);
+    const moment = stage(rig).find((m) => m.kind === "matchWon")!;
+    let checked = 0;
+    for (const led of [0, 1] as const) {
+      const base = setFrame(carromRig());
+      const withLed = (decided: boolean): OverlayFrame => ({
+        ...base,
+        model: { ...base.model, decided, sides: [{ ...base.model.sides[0], led: led === 0 }, { ...base.model.sides[1], led: led === 1 }] },
+      });
+      expect(base.model.decided, "premise: the base frame is a live match").toBe(false);
+      expect(winnerOf(withLed(false)), `led ${led}, undecided: a serving side is not a winner`).toBeNull();
+      expect(outcomeSlabOf(withLed(false), moment, () => null)?.text, `led ${led}, undecided: the slab names nobody`).toBeNull();
+      expect(winnerOf(withLed(true)), `led ${led}, decided: the led side`).toBe(led);
+      expect(outcomeSlabOf(withLed(true), moment, () => null)?.text, `led ${led}, decided: the slab names it`).not.toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });
 
