@@ -15,7 +15,7 @@ import { drawMexicanoRound, type AmericanoRow } from "@seazn/engine/scheduling";
 import en from "@/dictionaries/en/ui.json";
 import { mexicanoDoor } from "@/lib/americano-door";
 import { americanoErrorText } from "@/lib/americano-error";
-import { americanoRowsOf, type StandingsRow } from "@/lib/americano-standings";
+import type { StandingsRow } from "@/lib/americano-standings";
 import { sql, withTenant } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { Dict } from "@/lib/i18n-constants";
@@ -398,30 +398,109 @@ describe("W7a-B T6: the order on the courts (X-MX-2, X-MX-3; RB7-M1–M4, E15, O
   }, 120_000);
 });
 
-describe("W7a-B T6: the seating's shared place is the table's (X-AM-8 RB7-L4a)", () => {
-  it("X-AM-8 RB7-L4a the mexicano seating treats 26.25 and 26.2857 as a shared place", () => {
-    // single-sport: none - pure, the app's row mapping (`americanoRowsOf`, the one the DB draw reads) handed to the engine's draw. Ada 21
-    // over 4 games with 1 bye (26.25), Bea 23 over 7 with 1 bye (26.2857…): both 26.3, equal diff and wins - one shared place (328). The
-    // order of a shared place is the draw seed's (L6), so over seeds 1-20 both orders occur; an order by the exact credit would put Bea
-    // first every time. (A DB stage reaching 4 games + 1 bye against 7 + 1 needs eight rounds and a late join; the DB cases above prove
-    // the mapping is the one the door reads.)
-    const tallied = (person_id: string, name: string, points: number, games: number, byes: number, diff: number): StandingsRow => ({
-      person_id, name, place: 0, shared: false, split: false, points, credit: 0, total: 0, pointsTenths: 0, creditTenths: 0, diff, won: 2, drawn: 0, games, byes, credits: 0,
-    });
-    const rows = americanoRowsOf([tallied("ada", "Ada", 21, 4, 1, 0), tallied("bea", "Bea", 23, 7, 1, 0), tallied("cy", "Cy", 12, 4, 1, -9), tallied("dee", "Dee", 10, 4, 1, -9)], new Map());
-    let adaFirst = 0;
-    let beaFirst = 0;
-    let splitRuns = 0;
-    for (let drawSeed = 1; drawSeed <= 20; drawSeed++) {
-      const round = drawMexicanoRound({ roundNo: 5, courtCount: 1, rows, credit: "average", partnerHistory: [], drawSeed });
-      // p1 partners p4 (1+4 v 2+3, no history): the one of Ada / Bea placed first is on team 1.
-      if (round.matches[0]!.team1.includes("ada")) adaFirst++;
-      else beaFirst++;
-      if (round.splitByDrawSeed.some((run) => run.length === 2 && run.includes("ada") && run.includes("bea"))) splitRuns++;
+describe("W7a-B T6: the seating's shared place is the table's (X-AM-8 RB7-L4a; I1: the draw ranks by the table's credit)", () => {
+  /**
+   * The engine's declared credit (scheduling/americano-order.d.ts, RB7-B5, L4a, ruling 328): with "average" and games > 0,
+   * creditTenths = ⌊(20·byes·points + games) ÷ (2·games)⌋; with "none" 0. The expected tenths below are this, never the app's.
+   */
+  const declaredCreditTenths = (credit: "average" | "none", points: number, games: number, byes: number) =>
+    credit === "none" || games === 0 ? 0 : Math.floor((20 * byes * points + games) / (2 * games));
+
+  /**
+   * A generic mexicano of 8 on 2 courts, scripted through the real doors so that two players end level on the credited total only.
+   *  round 1 (by seed): X = seed 1 (court 1), Y = seed 5 (court 2). Court 1 is a no-show of seed 2: X is credited (bye 1, no game).
+   *    Court 2 is drawn 1-1: Y plays (1 point).
+   *  round 2: X is absent (no game, no credit). Y is credited - by X's absence when they share the court, else by a court-mate's.
+   *  rounds 3-5: every court is drawn, 6-6, 5-5, 5-5: X and Y each bank 16.
+   *  So X: 16 points over 3 games, 1 bye; Y: 17 over 4 games, 1 bye; both diff 0, won 0 (every game they play is level).
+   *  Credited ("average"): X 16 + 16/3 = 21.333…, Y 17 + 17/4 = 21.25 - both 21.3 (213 tenths, 328): one shared place, and the exact
+   *  credit would put X first every time. Uncredited ("none"): Y 17 above X 16.
+   * (The brief's 26.25 / 26.2857 needs 4 games against 7 - eight rounds with three absences that must avoid the other player's court,
+   * which a mexicano's draw cannot be steered into; 21.333 / 21.25 is the same rule, a tie in tenths of two different exact credits.)
+   */
+  async function levelOnCredit(byeCredit: "average" | "none") {
+    const r = await truthRig({ mode: "mexicano", rounds: 7, stageConfig: { byeCredit } });
+    const s = r.persons;
+    const X = s[0]!;
+    const Y = s[4]!;
+    const seated = (c: Court) => [...c.homeP, ...c.awayP];
+    const courtOf = (cs: Court[], p: string) => cs.find((c) => seated(c).includes(p))!;
+    // Round 1.
+    const r1 = await courts(r, 1);
+    expect(seated(courtOf(r1, X)), "premise: round 1 by seed").toEqual(expect.arrayContaining(s.slice(0, 4)));
+    await recordAmericanoNoShow(r.auth, courtOf(r1, X).id, [s[1]!]);
+    await playGeneric(r.auth, courtOf(r1, Y).id, 1, 1);
+    // Round 2.
+    expect((await drawNextMexicanoRound(r.auth, r.stageId)).created).toBe(2);
+    const r2 = await courts(r, 2);
+    await recordAmericanoNoShow(r.auth, courtOf(r2, X).id, [X]);
+    if (courtOf(r2, Y).id !== courtOf(r2, X).id) {
+      await recordAmericanoNoShow(r.auth, courtOf(r2, Y).id, [seated(courtOf(r2, Y)).find((p) => p !== Y)!]);
+    } else {
+      const other = r2.find((c) => c.id !== courtOf(r2, X).id)!;
+      await playGeneric(r.auth, other.id, 3, 3);
     }
-    expect(adaFirst + beaFirst).toBe(20);
-    expect(adaFirst, "Ada placed first at some seed").toBeGreaterThan(0);
-    expect(beaFirst, "Bea placed first at some seed").toBeGreaterThan(0);
-    expect(splitRuns, "every seed reports the split").toBe(20);
-  });
+    // Rounds 3-5.
+    for (const [round, v] of [[3, 6], [4, 5], [5, 5]] as const) {
+      expect((await drawNextMexicanoRound(r.auth, r.stageId)).created).toBe(2);
+      for (const c of await courts(r, round)) await playGeneric(r.auth, c.id, v, v);
+    }
+    return { r, X, Y };
+  }
+
+  /** The draw door's input for round 6 at each draw seed 1-20, handed to the engine's draw: how often X and Y form one seed-split run,
+   *  and in which order the seed put them. */
+  async function seatings(r: TruthRig, X: string, Y: string) {
+    let seeds = 0;
+    let xFirst = 0;
+    let yFirst = 0;
+    for (let drawSeed = 1; drawSeed <= 20; drawSeed++) {
+      const input = await withTenant(r.auth.orgId, (tx) => mexicanoDrawInput(tx, r.stageId, { players: r.persons, roundNo: 6, courtCount: 2, drawSeed, seeds: new Map() }));
+      const run = drawMexicanoRound(input).splitByDrawSeed.find((x) => x.includes(X) && x.includes(Y));
+      seeds++;
+      if (run === undefined) continue;
+      if (run.indexOf(X) < run.indexOf(Y)) xFirst++;
+      else yFirst++;
+    }
+    return { seeds, xFirst, yFirst };
+  }
+
+  it.skipIf(!HAS_DB)("X-AM-8 RB7-L4a the mexicano seating treats 21.333 and 21.25 (both 21.3) as a shared place", async () => {
+    const { r, X, Y } = await levelOnCredit("average");
+    const by = await leaderboard(r);
+    const x = by.get(X)!;
+    const y = by.get(Y)!;
+    expect([x.points, x.games, x.byes + x.credits, x.diff, x.won], "premise: X as scripted").toEqual([16, 3, 1, 0, 0]);
+    expect([y.points, y.games, y.byes + y.credits, y.diff, y.won], "premise: Y as scripted").toEqual([17, 4, 1, 0, 0]);
+    const xt = 10 * 16 + declaredCreditTenths("average", 16, 3, 1);
+    const yt = 10 * 17 + declaredCreditTenths("average", 17, 4, 1);
+    expect([xt, yt], "the declared tenths tie").toEqual([213, 213]);
+    expect([x.pointsTenths, y.pointsTenths, x.place === y.place, x.shared, y.shared], "the table shares the place").toEqual([xt, yt, true, true, true]);
+    // The draw door ranks by the same credited total: the place is split by the seed, so both orders occur (an order by the exact credit,
+    // or a draw ranked without the credit, would put one of them first every time).
+    const seen = await seatings(r, X, Y);
+    expect(seen.seeds).toBe(20);
+    expect(seen.xFirst + seen.yFirst, "every seed splits X and Y").toBe(20);
+    expect(seen.xFirst, "X first at some seed").toBeGreaterThan(0);
+    expect(seen.yFirst, "Y first at some seed").toBeGreaterThan(0);
+    // And the real door: Draw next round records the split on its ledger row.
+    expect((await drawNextMexicanoRound(r.auth, r.stageId)).created).toBe(2);
+    const runs = (await ledgerSplit(r)) ?? [];
+    expect(runs.some((run) => run.includes(X) && run.includes(Y)), JSON.stringify(runs)).toBe(true);
+  }, 240_000);
+
+  it.skipIf(!HAS_DB)("X-AM-8 RB7-B5 with bye credit none the same session seats Y above X at every seed (no shared place)", async () => {
+    const { r, X, Y } = await levelOnCredit("none");
+    const by = await leaderboard(r);
+    expect([by.get(X)!.pointsTenths, by.get(Y)!.pointsTenths], "uncredited: 160 against 170").toEqual([
+      10 * 16 + declaredCreditTenths("none", 16, 3, 1),
+      10 * 17 + declaredCreditTenths("none", 17, 4, 1),
+    ]);
+    expect(by.get(Y)!.place, "Y above X").toBeLessThan(by.get(X)!.place);
+    const seen = await seatings(r, X, Y);
+    expect(seen.seeds).toBe(20);
+    expect(seen.xFirst + seen.yFirst, "no seed splits X and Y: the draw ranks them as the table does").toBe(0);
+    expect((await drawNextMexicanoRound(r.auth, r.stageId)).created).toBe(2);
+    expect(((await ledgerSplit(r)) ?? []).some((run) => run.includes(X) && run.includes(Y))).toBe(false);
+  }, 240_000);
 });
