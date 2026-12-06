@@ -28,6 +28,7 @@ import { NEXT_MATCH_STARTED_CODE, nextMatchRefOf } from "../../../lib/next-match
 import { isLevelResultReason } from "../../../lib/level-result-reason";
 import { isSettleRefusalReason } from "../../../lib/settle-refusal-reason";
 import { isDivisionGateReason } from "../../../lib/division-phase";
+import { timeCalledRefusalReasonOf } from "../../../lib/time-called-reason";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
 
 // Review finding 1: listEventsSince previously cast the ledger JSON straight
@@ -519,7 +520,15 @@ function makeTransport(auth: PadAuthMode, init: TransportInit = {}): PadTranspor
       if (isPermanentRefusal(res.status)) {
         // S2-4 Task 2: a WRONG_PHASE from the division gate (422) names why, so the pad can say the division hasn't started.
         const reason = envelope.error?.reason;
-        const named = envelope.error?.code === "WRONG_PHASE" && isDivisionGateReason(reason) ? { reason } : {};
+        // W7a Task 2 fix round 1 (review I-3a): a Time's refusal names its reason (TIME_CALLED_NOT_OFFERED's, or ALREADY_DECIDED
+        // `time_called_final`), so a rally refused over another device's Time reads that sentence, not the `.unnamed` copy.
+        const timeReason = timeCalledRefusalReasonOf(envelope.error?.code, reason);
+        const named =
+          envelope.error?.code === "WRONG_PHASE" && isDivisionGateReason(reason)
+            ? { reason }
+            : timeReason !== undefined
+              ? { reason: timeReason }
+              : {};
         return { kind: "rejected", code: envelope.error?.code ?? "UNKNOWN", message, ...named };
       }
       return { kind: "network-error", message };

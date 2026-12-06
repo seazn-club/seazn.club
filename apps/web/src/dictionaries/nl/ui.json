@@ -4615,6 +4615,7 @@
   "pad.ribbon.core.resume": "Spel hervat",
   "pad.ribbon.core.settle": "Wedstrijd beslist",
   "pad.ribbon.core.time_called": "Tijd afgeroepen",
+  "pad.ribbon.core.timeCalledAt": "Tijd afgeroepen bij {score}",
   "pad.ribbon.core.forfeit.walkover": "Walk-over vastgelegd",
   "pad.ribbon.core.forfeit.retired": "Opgave vastgelegd",
   "pad.ribbon.core.forfeit.disqualified": "Diskwalificatie vastgelegd",

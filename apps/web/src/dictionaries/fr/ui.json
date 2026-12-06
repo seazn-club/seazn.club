@@ -4668,6 +4668,7 @@
   "pad.ribbon.core.resume": "Jeu repris",
   "pad.ribbon.core.settle": "Match tranché",
   "pad.ribbon.core.time_called": "Fin du temps",
+  "pad.ribbon.core.timeCalledAt": "Fin du temps à {score}",
   "pad.ribbon.core.forfeit.walkover": "Forfait enregistré",
   "pad.ribbon.core.forfeit.retired": "Abandon enregistré",
   "pad.ribbon.core.forfeit.disqualified": "Disqualification enregistrée",

@@ -4615,6 +4615,7 @@
   "pad.ribbon.core.resume": "Juego reanudado",
   "pad.ribbon.core.settle": "Partido resuelto",
   "pad.ribbon.core.time_called": "Final por tiempo",
+  "pad.ribbon.core.timeCalledAt": "Final por tiempo con {score}",
   "pad.ribbon.core.forfeit.walkover": "Incomparecencia registrada",
   "pad.ribbon.core.forfeit.retired": "Retirada registrada",
   "pad.ribbon.core.forfeit.disqualified": "Descalificación registrada",

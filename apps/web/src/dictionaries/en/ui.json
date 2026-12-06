@@ -4668,6 +4668,7 @@
   "pad.ribbon.core.resume": "Play resumed",
   "pad.ribbon.core.settle": "Match settled",
   "pad.ribbon.core.time_called": "Time called",
+  "pad.ribbon.core.timeCalledAt": "Time called at {score}",
   "pad.ribbon.core.forfeit.walkover": "Walkover recorded",
   "pad.ribbon.core.forfeit.retired": "Retirement recorded",
   "pad.ribbon.core.forfeit.disqualified": "Disqualification recorded",

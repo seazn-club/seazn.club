@@ -6313,6 +6313,7 @@ export type DictionaryKey =
   | "pad.ribbon.core.settle"
   | "pad.ribbon.core.start"
   | "pad.ribbon.core.suspend"
+  | "pad.ribbon.core.timeCalledAt"
   | "pad.ribbon.core.time_called"
   | "pad.ribbon.core.void"
   | "pad.ribbon.fallback"

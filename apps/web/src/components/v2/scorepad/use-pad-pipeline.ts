@@ -322,7 +322,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EngineError, summaryOf, type EventEnvelope, type FoldedOutcomeFacts, type LineupPair } from "@seazn/engine/core";
 // Relative, not `@/`: tools/bench imports this module outside the app's alias (scorer-driver.test.ts).
-import { foldedFactsOf } from "../../../lib/folded-facts";
+import { foldedFactsOf, storedTimeCall } from "../../../lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
@@ -1292,6 +1292,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // divergence; cleared as soon as the next ack's reconciliation matches
   // again (a fresh optimistic fold from `ledgerEvents` is then correct).
   const [serverOverride, setServerOverride] = useState<unknown>(undefined);
+  // W7a Task 2 fix round 1 (review I-3c): the outcome the server stored beside that state (`GET /state`'s `outcome`), from which the
+  // override's Time is read (`storedTimeCall`): the server sends no Time beside its state, but its outcome says whether a Time decided it.
+  const [serverOverrideOutcome, setServerOverrideOutcome] = useState<unknown>(null);
 
   // W2c Task 15 — the newest rules version this pad KNOWS of (loaded or reloaded), for `runDrain`, a stable callback
   // that must judge an ack against the latest one. Raised synchronously by a reload (so a second refusal arriving
@@ -1338,6 +1341,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             });
             // A server-wins override was a fold under the OLD rules: the next reconciliation decides afresh.
             setServerOverride(undefined);
+            setServerOverrideOutcome(null);
           } catch {
             // Best-effort, like `reconcileAfterAck`'s read: never crashes the pad over one flaky read.
           }
@@ -1419,10 +1423,15 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const lastGoodFactsRef = useRef<FoldedOutcomeFacts<unknown> | undefined>(undefined);
 
   // W2b PF-1, W7a (engine 12.0.0): the fold's kernel facts ride beside the state (`foldedFactsOf`: the withdrawal's award, an active
-  // Time), for the headline (`summary` below). A server override is a bare state: the server sends no kernel fact beside it, so it reads
-  // none. A degraded fold is the last good fold's facts (`lastGoodFactsRef`).
+  // Time), for the headline (`summary` below). A server override is a bare state with its stored outcome: its Time is the stored one
+  // (`storedTimeCall`, Task 2 fix round 1 I-3c); no other kernel fact rides beside it. A degraded fold is the last good fold's facts
+  // (`lastGoodFactsRef`).
   const folded = useMemo((): FoldedOutcomeFacts<unknown> => {
-    if (serverOverride !== undefined) return foldedFactsOf({ state: serverOverride, settlement: null, timeCall: null });
+    if (serverOverride !== undefined) {
+      const entrants = { home: lineups.home.entrantId, away: lineups.away.entrantId };
+      const timeCall = storedTimeCall(sportModule, serverOverride, serverOverrideOutcome, entrants);
+      return foldedFactsOf({ state: serverOverride, settlement: null, timeCall });
+    }
     const events = [...ledgerEvents, ...pendingEnvelopes.values()];
     try {
       const facts = foldClientFacts(sportModule, cfg, lineups, events);
@@ -1460,7 +1469,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       }
       return lastGoodFactsRef.current ?? foldedFactsOf({ state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), settlement: null, timeCall: null });
     }
-  }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, lastRejection]);
+  }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, serverOverrideOutcome, lastRejection]);
   const foldedState = folded.state;
 
   // `summaryOf`, never `module.summary`: on PF-1's path the headline shows the withdrawal's award (X-WO-1).
@@ -1486,6 +1495,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         const localFold = foldClient(sportModule, cfg, lineups, nextLedgerEvents);
         const verdict = reconcile<unknown>(localFold, server.state);
         setServerOverride(verdict.kind === "diverged" ? verdict.server : undefined);
+        setServerOverrideOutcome(verdict.kind === "diverged" ? server.outcome : null);
       } catch {
         // A failed reconciliation read leaves the optimistic fold on screen
         // — best-effort, never crashes the pad over one flaky read.

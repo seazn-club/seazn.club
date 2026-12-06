@@ -14,21 +14,12 @@
 import { EngineError } from "@seazn/engine/core";
 import { americanoSettingsOf } from "@/lib/americano-settings";
 import { HttpError } from "@/lib/errors";
+import { TIME_CALLED_NOT_OFFERED, type TimeCalledReason } from "@/lib/time-called-reason";
+
+export { TIME_CALLED_NOT_OFFERED, TIME_CALLED_NOT_OFFERED_REASONS, type TimeCalledReason } from "@/lib/time-called-reason";
 
 /** The kernel's Time event (engine `CORE_EVENT_SCHEMAS`). */
 export const TIME_CALLED_EVENT = "core.time_called";
-export const TIME_CALLED_NOT_OFFERED = "TIME_CALLED_NOT_OFFERED";
-
-/** Every reason TIME_CALLED_NOT_OFFERED carries: the app guard's three, then the engine translation's (`not_in_play` is both). */
-export const TIME_CALLED_NOT_OFFERED_REASONS = [
-  "not_americano",
-  "game_out",
-  "not_timed",
-  "not_in_play",
-  "already_decided",
-  "time_called",
-] as const;
-export type TimeCalledReason = (typeof TIME_CALLED_NOT_OFFERED_REASONS)[number];
 
 /** The server's English (the envelope carries no locale; every surface says the reason from the code). */
 const EN: Readonly<Record<TimeCalledReason, string>> = {
