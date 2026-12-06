@@ -7,7 +7,7 @@ import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 import { BOX_NAME_MAX_CHARS, teamShortOf } from "../src/lib/public-site";
 import { FLOOR_EXCEPTIONS } from "../src/components/overlay/__tests__/_text-floor";
 import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
-import { GALLERY_CARD_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, galleryCells, type GalleryCardKind, type GalleryCell } from "../src/components/overlay/gallery-matrix";
+import { GALLERY_CARD_SAMPLES, GALLERY_SIDE_VARIANTS, GALLERY_SPONSOR_FACE_SPORTS, GALLERY_STATE_SAMPLES, galleryCells, type GalleryCardKind, type GalleryCell } from "../src/components/overlay/gallery-matrix";
 import { reconnectingFeedFor } from "../src/components/overlay/core/phase";
 import type { OverlayHost } from "../src/components/overlay/live/overlay-live-transport";
 import { SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
@@ -120,6 +120,9 @@ const SET_SPORTS = ENGINE_SPORTS.filter((k) => SET_DESIGNS.includes(designFor(k)
 /** The sports the "other" design draws (group 3 H6-H8: carrom, generic and chess), read off the registry, never listed here. H12 owns the cells and checks written for it. */
 const OTHER_DESIGNS = [OTHER_CARROM, OTHER_GENERIC, OTHER_CHESS];
 const OTHER_SPORTS = ENGINE_SPORTS.filter((k) => OTHER_DESIGNS.includes(designFor(k)));
+/** Group 3 H12 (check 4e): chess draws NO match timer (R41, R59e: an elapsed time reads as a chess clock); the other two sports of the design carry it in the header strip. */
+const UNTIMED_OTHER_SPORTS: readonly string[] = OTHER_SPORTS.filter((k) => k === "boardgame");
+const TIMED_OTHER_SPORTS: readonly string[] = OTHER_SPORTS.filter((k) => !UNTIMED_OTHER_SPORTS.includes(k));
 const UNREAD_DESIGN_SPORTS = ENGINE_SPORTS.filter(
   (k) =>
     designFor(k) !== CRICKET_DESIGN &&
@@ -1715,7 +1718,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
               const labels = [0, 1].map((i) => (cell.querySelector(`[data-testid="ot-label-${i}"]`)?.textContent ?? "").trim());
               const title = cell.querySelector<HTMLElement>('[data-testid="ot-sc-title"]');
               if (rung === "2" && title && title.querySelector("b") !== null) {
-                const m = /^(.+?) \d+(?:[.,]\d+)?½? – \d+(?:[.,]\d+)?½? (.+)$/.exec((title.textContent ?? "").trim());
+                const m = /^(.+?) (?:\d+(?:[.,]\d+)?½?|½) – (?:\d+(?:[.,]\d+)?½?|½) (.+)$/.exec((title.textContent ?? "").trim());
                 if (m === null) out.hidden.push(`${where} [2]: the scoreline "${(title.textContent ?? "").slice(0, 40)}" has no two names`);
                 else if (labels[0] !== "" && (m[1] !== labels[0] || m[2] !== labels[1] || (m[1] === m[2] && labels[0] !== labels[1]))) out.hidden.push(`${where} [2]: the scoreline names ${m[1]} / ${m[2]}, the box labels are ${labels[0]} / ${labels[1]}`);
               }
@@ -2223,6 +2226,11 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const owedSides = owed.filter((c) => c.sideVariant !== null).length;
     const owedSponsor = owed.filter((c) => c.sponsorTier !== null).length;
     const owedBreakCards = owed.filter((c) => c.cardSampleId !== null && c.cardSampleId.includes("-break-card-")).length;
+    // Group 3 H12: the "other" design's own states read in the DOM below - the kinds that name something a cell can be asked, each counted.
+    const GROUP3_READ = ["black-home", "extra-board", "method-decisive", "method-drawn", "method-none", "tally", "tiebreak-decided"];
+    const owedGroup3 = owed.filter((c) => c.stateSampleId !== null && GROUP3_READ.includes(GALLERY_STATE_SAMPLES.find((s) => s.id === c.stateSampleId)!.kind)).length;
+    expect(owedGroup3, "anti-vacuity: the matrix owes group 3's read states").toBeGreaterThan(0);
+    const words = { extraBoard: (JSON.parse(readFileSync(new URL("../src/dictionaries/en/public.json", import.meta.url), "utf8")) as Record<string, string>)["overlay.header.extraBoard"]! };
     for (const [what, n] of [["state", owedState], ["side-variant", owedSides], ["sponsor-at-break", owedSponsor], ["break-card", owedBreakCards]] as const) {
       expect(n, `anti-vacuity: the matrix owes ${what} cells`).toBeGreaterThan(0);
     }
@@ -2235,10 +2243,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const styleOfTier = Object.fromEntries(SPONSOR_TIERS.map((t) => [t, SPONSOR_STYLE_BY_TIER[t]]));
     const labels = Object.fromEntries(GALLERY_SIDE_VARIANTS.map((v) => [v.id, v.sides.map((side) => side.short ?? null)]));
     const probe = await page.evaluate(
-      ({ canvasW, canvasH, sizes, styleOfTier, labels }) => {
+      ({ canvasW, canvasH, sizes, styleOfTier, labels, words }) => {
         const text = (el: Element | null | undefined) => (el?.textContent ?? "").trim();
         const wrong: string[] = [];
-        const seen = { cells: 0, sponsor: 0, captioned: 0, trackers: 0, noTracker: 0, labelled: 0 };
+        const seen = { cells: 0, sponsor: 0, captioned: 0, trackers: 0, noTracker: 0, labelled: 0, tallies: 0, group3: 0 };
         const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter(
           (c) => (c.dataset.state ?? "") !== "" || (c.dataset.sideVariant ?? "") !== "" || (c.dataset.sponsorTier ?? "") !== "" || (c.dataset.galleryCard === "break-card"),
         );
@@ -2284,6 +2292,47 @@ test.describe("the staff overlay gallery (R2007)", () => {
             }
           }
           const state = cell.dataset.state ?? "";
+          // Group 3 H12: the generic TALLY state draws the recorded presses as figures (both rows), never the "—" an unplayed box shows.
+          if (state === "tally") {
+            const figures = [0, 1].map((i) => text(cell.querySelector(`[data-testid="ot-cell-${i}-0"]`)));
+            if (figures.some((f) => !/^\d+$/.test(f))) wrong.push(`${where}: the tally reads "${figures.join(" / ")}", two figures owed`);
+            else {
+              seen.tallies++;
+              seen.group3++;
+            }
+          }
+          // Group 3 H12: the chess pairing's colour (Black at home swaps the colour tiles), carrom's extra board (the strip says so, in the dictionary's word) and the method
+          // cell of a chess Result card - one with a method recorded, none without.
+          if (state === "black-home") {
+            const colours = [0, 1].map((i) => cell.querySelector(`[data-testid="ot-mark-${i}"]`)?.getAttribute("data-mark") ?? "");
+            if (colours.join("/") !== "black/white") wrong.push(`${where}: the colour tiles read ${colours.join("/")}, black/white owed`);
+            else seen.group3++;
+          }
+          if (state === "extra-board") {
+            const strip = text(cell.querySelector('[data-testid="ot-head-label"]'));
+            if (!strip.toUpperCase().includes(words.extraBoard.toUpperCase())) wrong.push(`${where}: the strip reads "${strip}", "${words.extraBoard}" owed`);
+            else seen.group3++;
+          }
+          // A chess game level on the board and decided by the tie-break says so in a sentence on the Result card, WHOLE: the gallery's long club name makes it the widest line on the screen, so a
+          // line that fits only to the rounded pixel (`scrollWidth`) is ellipsised by the browser's fractional compare ("...RAPID TIE-BRE..."). The painted text range against its own box, fractionally.
+          if (state === "tiebreak-decided") {
+            const line = cell.querySelector<HTMLElement>('[data-testid="ot-sc-sentence"]');
+            if (line === null) wrong.push(`${where}: no tie-break sentence on the Result card`);
+            else {
+              const range = document.createRange();
+              range.selectNodeContents(line);
+              const ink = range.getBoundingClientRect().width;
+              const room = line.getBoundingClientRect().width;
+              if (ink > room + 0.01) wrong.push(`${where}: the tie-break sentence "${text(line)}" is cut (${ink.toFixed(2)} in ${room.toFixed(2)})`);
+              else seen.group3++;
+            }
+          }
+          if (state === "method-decisive" || state === "method-drawn" || state === "method-none") {
+            const methods = cell.querySelectorAll('[data-testid="ot-sc-cell"][data-cell="method"]').length;
+            const owedMethods = state === "method-none" ? 0 : 1;
+            if (methods !== owedMethods) wrong.push(`${where}: ${methods} method cells (${owedMethods} owed)`);
+            else seen.group3++;
+          }
           // The shoot-out tracker is state under the lockup (`.cg-under`), and the clock-goal design skips that stack while a card is on
           // air (clock-goal-design.tsx, G4b). A running shoot-out has none on air: one tracker owed. A decided one is an ENDED snapshot,
           // whose scene names its Result card: none owed, and none drawn.
@@ -2302,7 +2351,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
           }
           const variant = cell.dataset.sideVariant ?? "";
           if (variant !== "" && variant !== "long-names") {
-            const label = [...cell.querySelectorAll<HTMLElement>(".cg-code, .st-nm")];
+            // The other design's box labels (group 3 H12: `ot-label-0` / `ot-label-1`) are the same surface as the clock-and-goal code and the set box's name.
+            const label = [...cell.querySelectorAll<HTMLElement>('.cg-code, .st-nm, [data-testid^="ot-label-"]')];
             const want = labels[variant] ?? [];
             if (label.length !== 2) wrong.push(`${where}: ${label.length} side labels drawn, two owed`);
             else {
@@ -2316,15 +2366,18 @@ test.describe("the staff overlay gallery (R2007)", () => {
         }
         return { seen, wrong };
       },
-      { canvasW: CANVAS_W, canvasH: CANVAS_H, sizes, styleOfTier, labels },
+      { canvasW: CANVAS_W, canvasH: CANVAS_H, sizes, styleOfTier, labels, words },
     );
-    console.log(`[11] cells ${probe.seen.cells}, sponsor ${probe.seen.sponsor}, titled captions ${probe.seen.captioned}, trackers ${probe.seen.trackers}, decided without ${probe.seen.noTracker}, labelled ${probe.seen.labelled}, wrong ${probe.wrong.length}`);
+    console.log(`[11] cells ${probe.seen.cells}, sponsor ${probe.seen.sponsor}, titled captions ${probe.seen.captioned}, trackers ${probe.seen.trackers}, decided without ${probe.seen.noTracker}, labelled ${probe.seen.labelled}, tallies ${probe.seen.tallies}, wrong ${probe.wrong.length}`);
     expect(probe.seen.cells, "anti-vacuity").toBe(owedState + owedSides + owedSponsor + owedBreakCards);
     expect(probe.seen.sponsor, "anti-vacuity").toBe(owedSponsor);
     expect(probe.seen.captioned, "anti-vacuity: some title cell is at a major break").toBeGreaterThan(0);
     expect(probe.seen.trackers, "anti-vacuity: the running shoot-out states draw the tracker").toBeGreaterThan(0);
     expect(probe.seen.noTracker, "anti-vacuity: the decided shoot-out states were read for their (absent) tracker").toBeGreaterThan(0);
     expect(probe.seen.labelled, "anti-vacuity: the label variants were read").toBeGreaterThan(0);
+    expect(probe.seen.tallies, "anti-vacuity: the generic tally state was read").toBe(owed.filter((c) => c.stateSampleId === "generic-tally").length);
+    expect(probe.seen.tallies).toBeGreaterThan(0);
+    expect(probe.seen.group3, "anti-vacuity: every group 3 state the check reads was read").toBe(owedGroup3);
     expect(probe.wrong.slice(0, 25)).toEqual([]);
   });
 
@@ -2421,6 +2474,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const elapsed = MATCH_ELAPSED_CAP_MS / 1000 - 600;
     let setCases = 0;
     let setStressed = 0;
+    let otherCases = 0;
+    let otherStressed = 0;
+    const otherMisfit: string[] = [];
     const misfit: string[] = [];
     for (const locale of locales) {
       const pub = JSON.parse(readFileSync(new URL(`../src/dictionaries/${locale}/public.json`, import.meta.url), "utf8")) as Record<string, string>;
@@ -2498,6 +2554,76 @@ test.describe("the staff overlay gallery (R2007)", () => {
         },
         { sports: SET_SPORTS, candidates, notStarted: pub["overlay.header.notStarted"]!, canvasW: CANVAS_W, tol: TOL },
       );
+      // Group 3 H12: the "other" design's header strip (carrom, generic) - `ot-head` holds the label (`ot-head-label`) and, in play with a page timer, the match timer
+      // (`ot-head-timer`), and chess draws NO timer at all (R41, R59e: an elapsed time reads as a chess clock). The same claim: with the widest label this locale writes
+      // (carrom's GAME n . BOARD n OF m / EXTRA BOARD, generic's LIVE) and the widest timer reading, neither is cut, both sit inside the box, and the box stays inside the
+      // design's declared safe area.
+      const headWords = ["overlay.header.game", "overlay.header.board", "overlay.header.extraBoard", "overlay.header.live"] as const;
+      for (const k of headWords) expect(pub[k], `${locale}: ${k}`).toBeTruthy();
+      const otherCandidates = {
+        carrom: [
+          ...Array.from({ length: 9 }, (_, g) => Array.from({ length: 9 }, (_, b) => `${pub["overlay.header.game"]!.replaceAll("{n}", String(g + 1))} · ${pub["overlay.header.board"]!.replaceAll("{n}", String(b + 1)).replaceAll("{of}", "9")}`)).flat(),
+          ...Array.from({ length: 9 }, (_, g) => `${pub["overlay.header.game"]!.replaceAll("{n}", String(g + 1))} · ${pub["overlay.header.extraBoard"]!}`),
+        ],
+        generic: [pub["overlay.header.live"]!],
+      } as Record<string, string[]>;
+      const otherRead = await page.evaluate(
+        ({ timed, untimed, candidates, canvasW, tol }) => {
+          const out = { perSport: {} as Record<string, number>, misfit: [] as string[], stressed: 0, untimedCells: 0, otherTimed: 0 };
+          const inkOf = (el: HTMLElement, text: string) => {
+            el.textContent = text;
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect().width;
+          };
+          for (const cell of document.querySelectorAll<HTMLElement>("[data-gallery-cell]")) {
+            const sport = cell.dataset.sport ?? "";
+            const key = cell.dataset.galleryCell ?? "?";
+            const box = cell.querySelector<HTMLElement>('[data-testid="ovl-design-other"] [data-testid="ot-box"]');
+            if (!box) continue;
+            const timer = box.querySelector<HTMLElement>('[data-testid="ot-head-timer"]');
+            if (untimed.includes(sport)) {
+              out.untimedCells++;
+              if (timer !== null) out.misfit.push(`${key}: draws a match timer (${(timer.textContent ?? "").trim()}) - chess has none (R41)`);
+              continue;
+            }
+            if (!timed.includes(sport) || timer === null || !/^\d+:\d\d:\d\d$/.test((timer.textContent ?? "").trim())) continue;
+            const head = box.querySelector<HTMLElement>('[data-testid="ot-head-label"]');
+            const root = cell.querySelector<HTMLElement>('[data-testid="ovl-root"]');
+            if (!head || !root) continue;
+            out.perSport[sport] = (out.perSport[sport] ?? 0) + 1;
+            let widest = { text: head.textContent ?? "", width: inkOf(head, head.textContent ?? "") };
+            for (const candidate of candidates[sport] ?? []) {
+              const width = inkOf(head, candidate);
+              if (width > widest.width) widest = { text: candidate, width };
+            }
+            head.textContent = widest.text;
+            out.stressed++;
+            const b = box.getBoundingClientRect();
+            const rootBox = root.getBoundingClientRect();
+            const scale = rootBox.width / canvasW;
+            const area = JSON.parse(cell.dataset.safeArea ?? "null") as { x: number; width: number } | null;
+            for (const line of [head, timer]) {
+              const text = (line.textContent ?? "").trim();
+              if (line.scrollWidth > line.clientWidth + 1) out.misfit.push(`${key}: the strip's line "${text}" is cut (${line.scrollWidth} > ${line.clientWidth})`);
+              const t = line.getBoundingClientRect();
+              if (t.left < b.left - 1 || t.right > b.right + 1) out.misfit.push(`${key}: the line "${text}" sits outside its box`);
+              const right = (t.right - rootBox.left) / scale;
+              if (area === null || right > area.x + area.width + tol) out.misfit.push(`${key}: the line "${text}" ends at ${right.toFixed(1)}px, past the declared box's ${area === null ? "?" : area.x + area.width}px`);
+            }
+          }
+          return out;
+        },
+        { timed: TIMED_OTHER_SPORTS, untimed: UNTIMED_OTHER_SPORTS, candidates: otherCandidates, canvasW: CANVAS_W, tol: TOL },
+      );
+      console.log(`[4e other] ${locale}: timer cells ${JSON.stringify(otherRead.perSport)}, label-stressed ${otherRead.stressed}, chess cells without a timer ${otherRead.untimedCells}, misfit ${otherRead.misfit.length}`);
+      for (const sport of TIMED_OTHER_SPORTS) {
+        expect.soft(otherRead.perSport[sport] ?? 0, `${locale} ${sport}: the gallery draws the timer in the other design's header`).toBeGreaterThan(0);
+        if ((otherRead.perSport[sport] ?? 0) > 0) otherCases++;
+      }
+      expect.soft(otherRead.untimedCells, `${locale}: the gallery draws chess's box (no timer to find)`).toBeGreaterThan(0);
+      otherStressed += otherRead.stressed;
+      otherMisfit.push(...otherRead.misfit.map((m) => `${locale} ${m}`));
       console.log(`[4e set] ${locale}: timer cells ${JSON.stringify(setRead.perSport)}, period-stressed ${setRead.stressed}, before the start ${setRead.notStarted}, one-line ${setRead.single}, other ${setRead.other}, misfit ${setRead.misfit.length}`);
       for (const sport of SET_SPORTS) {
         expect.soft(setRead.perSport[sport] ?? 0, `${locale} ${sport}: the gallery draws the timer in the set box's header`).toBeGreaterThan(0);
@@ -2512,6 +2638,11 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(setCases, "anti-vacuity: every locale × set sport checked").toBe(locales.length * SET_SPORTS.length);
     expect(setStressed, "anti-vacuity: some set header carried a period label to stress").toBeGreaterThan(0);
     expect(misfit.slice(0, 25), `timer / header misfits (${misfit.length})`).toEqual([]);
+    console.log(`[4e other] cases ${otherCases} (locales ${locales.length} × timed other sports ${TIMED_OTHER_SPORTS.length}), label-stressed cells ${otherStressed}, misfit ${otherMisfit.length}`);
+    expect(TIMED_OTHER_SPORTS.length, "anti-vacuity: the registry maps timed sports (carrom, generic) to the other design").toBeGreaterThan(0);
+    expect(otherCases, "anti-vacuity: every locale × timed other sport checked").toBe(locales.length * TIMED_OTHER_SPORTS.length);
+    expect(otherStressed, "anti-vacuity: some other-design header carried a label to stress").toBeGreaterThan(0);
+    expect(otherMisfit.slice(0, 25), `other design timer / header misfits (${otherMisfit.length})`).toEqual([]);
   });
 
   test("check 7: ?frame=844 and ?frame=390 render each preview at that width", async ({ page }) => {

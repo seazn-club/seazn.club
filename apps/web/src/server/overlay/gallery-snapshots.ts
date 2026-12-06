@@ -15,10 +15,12 @@ import type { RecentPerson } from "@/lib/overlay-recent-types";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { designFor } from "@/components/overlay/designs";
 import { breakCardMoment } from "@/lib/overlay-break-card";
+import { carromFactsOf, chessFactsOf } from "@/lib/overlay-board-facts";
 import {
   GALLERY_CARD_SAMPLES,
   GALLERY_RESULT_VARIANT_SPORTS,
   GALLERY_STATE_SAMPLES,
+  GROUP3_SPORTS,
   type CardSample,
   type GallerySnapshotKind,
   type PreviewStateKind,
@@ -26,6 +28,7 @@ import {
   type StateSample,
 } from "@/components/overlay/gallery-matrix";
 import { deriveCricketScorecard } from "@seazn/engine/sports/cricket";
+import { DECISIVE_METHODS, DRAWN_METHODS } from "@seazn/engine/sports/boardgame";
 import { resolveLatestModule } from "@/server/engine-db/registry";
 import { foldFrom, type FoldedFixture } from "@/server/engine-db/fold";
 import { nextStatus } from "@/server/engine-db/append-event";
@@ -474,8 +477,8 @@ export function galleryCardSnapshots(
       out[card.id] = brk;
       continue;
     }
-    if (card.state === "toss" && card.sportKey === "tennis") {
-      out[card.id] = tennisTossState(now);
+    if (card.state === "toss" && (card.sportKey === "tennis" || card.sportKey === "carrom")) {
+      out[card.id] = card.sportKey === "tennis" ? tennisTossState(now) : carromTossState(now);
       continue;
     }
     // A toss card airs over a match that has STARTED (a scheduled fixture shows the warming card, which owns the canvas and
@@ -738,6 +741,170 @@ function setBreakState(rig: Rig, kind: string, now: number): void {
   throw new Error(`overlay gallery: ${rig.sample.sportKey}'s ledger never opened a ${kind} break`);
 }
 
+// -- group 3 -----------------------------------------------------------------------------------------------------------------
+
+/** A started chess game paired on board 3, White on the board `white` names (the HOME side unless told) - the way the console writes it. */
+function startChess(rig: Rig, white: Side = "home"): void {
+  rig.add("boardgame.pairing", { white, board: 3 });
+  rig.add("core.start", {});
+}
+
+/** One carrom board banked by `winner` with `coinsLeft` opponent coins on the board (the queen covered by `queenTo`, none by default). */
+function bankCarrom(rig: Rig, winner: Side, coinsLeft: number, queenTo: Side | null = null): void {
+  rig.add("carrom.board.summary", { winner, opponentCoinsLeft: coinsLeft, queenTo });
+}
+
+/** Boards for `winner` (queen covered, the opponent's nine coins left) until the ENGINE says one more game is closed - read off the module's own summary
+ *  (`detail.games`: the game that decides the match closes too), never a board count typed here. A game that never closes is refused by name. */
+function closeCarromGame(rig: Rig, winner: Side): void {
+  const finished = () => (rig.detail().games as { winner: string | null }[]).filter((g) => g.winner !== null).length;
+  const before = finished();
+  for (let n = 0; n < 12; n++) {
+    bankCarrom(rig, winner, 9, winner);
+    if (finished() > before) return;
+  }
+  throw new Error("overlay gallery: carrom's ledger never closed a game");
+}
+
+/** Generic's started match; the score variant unless the sample is the win/loss fixture. */
+const startGeneric = (rig: Rig): void => rig.add("core.start", {});
+
+/** The "other" design's scripted states (group 3 H12): chess, carrom and generic, each the sport's own events in the module's own schemas, folded under the
+ *  write path's strict gate. A kind a sport does not script is refused by name. */
+function stateRigG3(sample: StateSample): Rig {
+  const { sportKey, kind } = sample;
+  const refuse = (): never => {
+    throw new Error(`overlay gallery: ${sample.id}: ${sportKey} scripts no ${kind} state`);
+  };
+  if (sportKey === "boardgame") {
+    const tiebreakCfg = { ...(GALLERY_CFG.boardgame as object), tiebreak: true };
+    switch (kind) {
+      case "black-home": {
+        const rig = rigOf(bareSample(sportKey));
+        startChess(rig, "away");
+        return rig;
+      }
+      case "method-decisive":
+      case "method-drawn":
+      case "method-none":
+      case "draw": {
+        const rig = rigOf(bareSample(sportKey));
+        startChess(rig);
+        // The first method of the ENGINE's own decisive / drawn list; `method-none` is a win with no method recorded, `draw` a level result with none.
+        if (kind === "method-decisive") rig.add("boardgame.result", { winner: "home", method: DECISIVE_METHODS[0] });
+        else if (kind === "method-drawn") rig.add("boardgame.result", { winner: null, method: DRAWN_METHODS[0] });
+        else if (kind === "method-none") rig.add("boardgame.result", { winner: "home" });
+        else rig.add("boardgame.result", { winner: null });
+        return rig;
+      }
+      case "tiebreak-pending":
+      case "tiebreak-decided": {
+        // A bracket game drawn on the board: the engine owes a tie-break (phase "tiebreak"), then the scorer records the rung's winner.
+        const rig = rigOf(bareSample(sportKey, tiebreakCfg));
+        startChess(rig);
+        rig.add("boardgame.result", { winner: null, method: DRAWN_METHODS[0] });
+        if (kind === "tiebreak-decided") rig.add("boardgame.tiebreak", { rung: "rapid", winner: "away" });
+        return rig;
+      }
+      case "credited": {
+        const rig = rigOf(bareSample(sportKey));
+        startChess(rig);
+        rig.add("core.forfeit", { by: "away", reason: "retired" });
+        return rig;
+      }
+    }
+    return refuse();
+  }
+  if (sportKey === "carrom") {
+    switch (kind) {
+      case "match-won":
+      case "match-won-away": {
+        // A best of three taken 2-1: the other side takes the opening game, so the decided score is no whitewash.
+        const winner: Side = kind === "match-won" ? "home" : "away";
+        const rig = rigOf(bareSample(sportKey));
+        rig.add("carrom.toss", { firstBreak: "home" });
+        rig.add("core.start", {});
+        closeCarromGame(rig, otherSide(winner));
+        closeCarromGame(rig, winner);
+        closeCarromGame(rig, winner);
+        return rig;
+      }
+      case "draw": {
+        // The tie-board draw house rule, 4-4 over the two boards the game is played to: the engine closes the game level and the match drawn.
+        const rig = rigOf(bareSample(sportKey, { tieBoard: "draw", maxBoards: 2, bestOf: 1 }));
+        rig.add("core.start", {});
+        bankCarrom(rig, "home", 4);
+        bankCarrom(rig, "away", 4);
+        return rig;
+      }
+      case "extra-board": {
+        // Level after the boards the cfg allows (the ICF default plays on): the header reads EXTRA BOARD.
+        const rig = rigOf(bareSample(sportKey, { maxBoards: 2 }));
+        rig.add("core.start", {});
+        bankCarrom(rig, "home", 4);
+        bankCarrom(rig, "away", 4);
+        return rig;
+      }
+      case "credited": {
+        const rig = rigOf(bareSample(sportKey));
+        rig.add("core.start", {});
+        bankCarrom(rig, "home", 5);
+        rig.add("core.forfeit", { by: "away", reason: "retired" });
+        return rig;
+      }
+    }
+    return refuse();
+  }
+  if (sportKey === "generic") {
+    const winLoss = () => rigOf(bareSample(sportKey, resolveLatestModule("generic").variants["win_loss"]));
+    switch (kind) {
+      case "tally": {
+        // The recorded presses, as the console writes them: the running tally both rows draw (before any press the cells read the em dash).
+        const rig = rigOf(bareSample(sportKey));
+        startGeneric(rig);
+        rig.add("generic.score", { by: "home", points: 7 });
+        rig.add("generic.score", { by: "away", points: 9 });
+        rig.add("generic.score", { by: "home", points: 5 });
+        return rig;
+      }
+      case "win-loss": {
+        const rig = winLoss();
+        startGeneric(rig);
+        return rig;
+      }
+      case "win-loss-decided": {
+        const rig = winLoss();
+        startGeneric(rig);
+        rig.add("generic.result", { winnerId: "home" });
+        return rig;
+      }
+      case "match-won":
+      case "match-won-away": {
+        const home = kind === "match-won";
+        const rig = rigOf(bareSample(sportKey));
+        startGeneric(rig);
+        rig.add("generic.result", { winnerId: home ? "home" : "away", p1Score: home ? 12 : 9, p2Score: home ? 9 : 12 });
+        return rig;
+      }
+      case "draw": {
+        const rig = rigOf(bareSample(sportKey));
+        startGeneric(rig);
+        rig.add("generic.result", { p1Score: 9, p2Score: 9, isDraw: true });
+        return rig;
+      }
+      case "credited": {
+        const rig = rigOf(bareSample(sportKey));
+        startGeneric(rig);
+        rig.add("generic.score", { by: "home", points: 3 });
+        rig.add("core.forfeit", { by: "away", reason: "retired" });
+        return rig;
+      }
+    }
+    return refuse();
+  }
+  return refuse();
+}
+
 // -- the states --------------------------------------------------------------------------------------------------------------
 
 /** A held clock where the sport has one (the bug's reading), at the fold's own stamp, so the cell reads the same every frame. */
@@ -760,6 +927,7 @@ function decidedG1(sportKey: string, winner: Side): Rig {
 
 function stateRig(sample: StateSample, now: number): Rig {
   const { sportKey } = sample;
+  if (GROUP3_SPORTS.includes(sportKey)) return stateRigG3(sample);
   const group1 = sportKey === "football" || sportKey === "hockey" || sportKey === "icehockey";
   switch (sample.kind) {
     case "interval": {
@@ -843,6 +1011,18 @@ function stateRig(sample: StateSample, now: number): Rig {
       }
       return rig;
     }
+    // Group 3's own kinds are the "other" design's: a sport outside it that asks for one is refused by name (`stateRigG3`).
+    case "black-home":
+    case "method-decisive":
+    case "method-drawn":
+    case "method-none":
+    case "tiebreak-pending":
+    case "tiebreak-decided":
+    case "extra-board":
+    case "tally":
+    case "win-loss":
+    case "win-loss-decided":
+      return stateRigG3(sample);
   }
 }
 
@@ -858,7 +1038,18 @@ function stateRefusal(sample: StateSample, made: ReturnType<typeof project>): st
       ? null
       : `folds to ${made.derivedStatus} / ${JSON.stringify(award)}, expected a forfeit awarding home after play`;
   }
-  const wantDecided = ["match-won", "match-won-away", "match-won-shootout", "shootout-decided", "draw"].includes(sample.kind);
+  const wantDecided = [
+    "match-won",
+    "match-won-away",
+    "match-won-shootout",
+    "shootout-decided",
+    "draw",
+    "method-decisive",
+    "method-drawn",
+    "method-none",
+    "tiebreak-decided",
+    "win-loss-decided",
+  ].includes(sample.kind);
   if (decided !== wantDecided) return `folds to ${made.derivedStatus}, expected ${wantDecided ? "decided" : "in_play"}`;
   const so = data.shootout;
   switch (sample.kind) {
@@ -884,6 +1075,31 @@ function stateRefusal(sample: StateSample, made: ReturnType<typeof project>): st
     case "deuce":
     case "advantage":
       return null;
+    // Group 3 H12: each state read off the WIRE the page receives (the engine's own detail and lines), never off the script that made it.
+    case "black-home":
+      return chessFactsOf(data.summary, data.outcome).colourOfHome === "B" ? null : "Black is not on the home board";
+    case "method-decisive":
+      return data.outcome?.kind === "win" && chessFactsOf(data.summary, data.outcome).method === DECISIVE_METHODS[0] ? null : "not a win by the first decisive method";
+    case "method-drawn":
+      return data.outcome?.kind === "draw" && chessFactsOf(data.summary, data.outcome).method === DRAWN_METHODS[0] ? null : "not a draw by the first drawn method";
+    case "method-none":
+      return data.outcome?.kind === "win" && chessFactsOf(data.summary, data.outcome).method === null ? null : "not a win with no method recorded";
+    case "tiebreak-pending":
+      return (made.folded?.state as { phase?: unknown } | undefined)?.phase === "tiebreak" ? null : "the game does not owe a tie-break";
+    case "tiebreak-decided": {
+      const facts = chessFactsOf(data.summary, data.outcome);
+      return facts.tiebreakDecided && data.outcome?.kind === "win" && data.outcome.winner === "away" ? null : "the tie-break did not decide for the away side";
+    }
+    case "extra-board":
+      return carromFactsOf(data.summary, data).extraBoard ? null : "no extra board is open";
+    case "tally": {
+      const lines = (data.summary?.perSide ?? []).map((p) => p.line);
+      return lines.length === 2 && lines.every((l) => /^\d+$/.test(l)) ? null : `the lines ${JSON.stringify(lines)} are not two running tallies`;
+    }
+    case "win-loss":
+      return (data.summary?.perSide ?? []).every((p) => p.line === "—") && made.derivedStatus === "in_play" ? null : "the win/loss fixture already reads a result";
+    case "win-loss-decided":
+      return data.outcome?.kind === "win" && data.outcome.winner === "home" && /^[WL]/.test(data.summary?.perSide?.[0]?.line ?? "") ? null : "the win/loss result is not the home side's W";
   }
 }
 
@@ -891,6 +1107,19 @@ function stateRefusal(sample: StateSample, made: ReturnType<typeof project>): st
 export function breakStateOf(sportKey: string, kind: string, now: number): OverlayLiveData {
   const rig = stateRig({ id: `${sportKey}-interval-${kind}`, sportKey, kind: "interval", breakKind: kind }, now);
   return project(rig.sample, stamp(rig.events, now)).data;
+}
+
+/** Carrom's toss card state (group 3 H12): the toss taken (the AWAY side breaks first, not the engine's default) and the match started, no board banked - `scoringStarted` still false. */
+function carromTossState(now: number): OverlayLiveData {
+  const rig = rigOf(bareSample("carrom"));
+  rig.add("carrom.toss", { firstBreak: "away" });
+  rig.add("core.start", {});
+  const made = project(rig.sample, stamp(rig.events, now));
+  const toss = overlayTossOf(made.data);
+  if (made.derivedStatus !== "in_play" || toss === null || toss.sport !== "carrom" || toss.toss.firstBreakSide !== 1 || made.data.scoringStarted !== false) {
+    throw new Error("overlay gallery: carrom's toss ledger does not fold to a started match with the away side breaking first and no board banked");
+  }
+  return made.data;
 }
 
 /** Tennis's toss card state: the toss taken (the side that serves first) and the match started, no point played — `scoringStarted` still false. */
