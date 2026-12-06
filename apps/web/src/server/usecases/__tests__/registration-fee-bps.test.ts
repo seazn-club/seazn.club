@@ -419,11 +419,22 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
       expect(await lockOf(r.competition.id), "premise: the old app's 0 lock, carried").toEqual({ fee_bps: 0, fee_percent: 0 });
       const m = await mintFor(r, "zero-lock@test.local");
       expect(m.args.payment_intent_data?.application_fee_amount, "(e)").toBe(cut(FEE, communityBps));
+      // A SECOND entrant, minted at a DIFFERENT rate before the first has paid (nothing is locked yet, so a staff deal on the org
+      // is the live rate for the next mint). A replay of the first session would prove nothing here: it returns before the lock
+      // write. This one reaches it with a rate that is not the locked one, so only first-wins keeps the lock where it is.
+      const dealBps = communityBps === 250 ? 300 : 250;
+      expect((await staffWrite(r.orgId, { feature_key: FEE_KEY, int_value: dealBps })).status, "the staff deal is written").toBe(200);
+      const second = await mintFor(r, "zero-lock-second@test.local");
+      expect(second.args.payment_intent_data?.application_fee_amount, "(e) premise: the second cart really carries the other rate").toBe(
+        cut(FEE, dealBps),
+      );
+      expect(dealBps, "(e) premise: the two carts differ").not.toBe(communityBps);
       await handleRegistrationCheckoutCompleted(paidSession(m));
-      expect(await lockOf(r.competition.id), "(e) the paid entry locked the live rate over the 0").toEqual(communityLock);
-      // A second call: the lock is real now and a replay moves nothing.
-      await handleRegistrationCheckoutCompleted(paidSession(m));
-      expect(await lockOf(r.competition.id), "(e) a replay").toEqual(communityLock);
+      expect(await lockOf(r.competition.id), "(e) the first paid entry locked the live rate over the 0").toEqual(communityLock);
+      await handleRegistrationCheckoutCompleted(paidSession(second));
+      expect(await lockOf(r.competition.id), "(e) the second paid entry, at another rate, moved nothing: the first rate stays").toEqual(
+        communityLock,
+      );
       checked++;
     }
     expect(checked, "anti-vacuity: every case ran").toBe(5);

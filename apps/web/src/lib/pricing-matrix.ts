@@ -4,7 +4,7 @@
 // them through here, grouped by ENTITLEMENT_DOMAINS so /pricing and
 // /admin/entitlements tell the same story.
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
-import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
+import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import {
   ALL_PLAN_KEYS,
@@ -172,7 +172,8 @@ function cellFormatter(feature: string): (cell: MatrixCell | undefined) => strin
 function feeCell(data: MatrixData, plan: PricingPlanKey, locale?: string): string {
   if (cellAt(data, "registration.paid", plan)?.bool_value !== true) return DASH;
   const cut = cellAt(data, FEE_BPS_KEY, plan)?.int_value;
-  return isFeeBps(cut) ? `${CHECK} ${feeNumber(cut, locale)}%` : CHECK;
+  // The percent the way the viewer's locale writes it: "2.5%" in English, "2,5 %" in French (the cards' own template says the same).
+  return isFeeBps(cut) ? `${CHECK} ${formatFeePercent(cut, locale ?? "en")}` : CHECK;
 }
 
 /**

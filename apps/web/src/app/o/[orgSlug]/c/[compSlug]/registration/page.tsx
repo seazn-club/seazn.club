@@ -17,6 +17,7 @@ import { Download } from "lucide-react";
 import { requireCompetitionPage } from "@/server/page-auth";
 import { getCompetition } from "@/server/usecases/competitions";
 import { feeBpsFor } from "@/server/usecases/registrations";
+import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
@@ -159,7 +160,8 @@ export default async function RegistrationHubPage({
       rawRows.length === 0
         ? await fetchOrgCardUnsupportedCurrency(auth)
         : rawRows[0]!.org_stripe_unsupported_currency;
-    const feeBps = await feeBpsFor(auth.orgId, id);
+    // Quoted only: a rate that cannot be read hides the fee line on the division page, never the page (feeBpsOrNull).
+    const feeBps = await feeBpsOrNull(() => feeBpsFor(auth.orgId, id));
     const currency = asCurrency(rawRows[0]?.org_currency ?? (await fetchOrgCurrency(auth)));
     configContext = { orgTz, orgSlug, currency, feeBps, cardUnsupportedCurrency };
 
@@ -226,11 +228,12 @@ export default async function RegistrationHubPage({
       fetchDivisionOptions(auth, id),
       fetchPoolSummary(auth, id),
       wantsConfigs ? fetchDivisionRows(auth, id) : null,
-      wantsConfigs ? feeBpsFor(auth.orgId, id) : null,
+      wantsConfigs ? feeBpsOrNull(() => feeBpsFor(auth.orgId, id)) : null,
     ]);
     openable = canEdit ? divisions.map((d) => ({ id: d.id, name: d.name })) : [];
     tabs = parseTabs(openable);
-    if (configRows !== null && feeBps !== null && tabs.open.length > 0) {
+    // `feeBps` is null both when no tab was wanted and when the rate cannot be read; `configRows` alone says a tab was.
+    if (configRows !== null && tabs.open.length > 0) {
       divisionRows = configRows;
       // A division tab is open, so its row exists (the two reads list the same divisions): the org values ride on it.
       const first = configRows[0]!;
@@ -238,7 +241,7 @@ export default async function RegistrationHubPage({
         orgTz,
         orgSlug,
         currency: asCurrency(first.org_currency),
-        feeBps,
+        feeBps: feeBps ?? null,
         cardUnsupportedCurrency: first.org_stripe_unsupported_currency,
       };
     }

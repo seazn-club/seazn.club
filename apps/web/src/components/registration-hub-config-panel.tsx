@@ -259,8 +259,9 @@ export function RegistrationHubConfigPanel({
   orgSlug: string;
   /** Org's registration currency (RS001b) — read-only chip, no input. */
   currency: Currency;
-  /** The card fee rate for this org and competition (`registration.fee_bps`, 250 = 2.5%), resolved server-side. */
-  feeBps: number;
+  /** The card fee rate for this org and competition (`registration.fee_bps`, 250 = 2.5%), resolved server-side; null when it
+   *  cannot be read, and the platform-cut line is then left out. */
+  feeBps: number | null;
   /** Non-null when the org's connected Stripe account settles outside the
    *  registration currency allowlist — card collection is not viable. */
   cardUnsupportedCurrency: string | null;
@@ -1134,7 +1135,7 @@ export function MoneySection({
   orgSlug: string;
   currency: Currency;
   /** The card fee rate in basis points, and the locale its percent prints in (a 2.5% fee reads "2,5" in French). */
-  feeBps: number;
+  feeBps: number | null;
   locale: string;
   cardUnsupportedCurrency: string | null;
   /** RS005 F4 — registrations in `waitlisted` status for this division right
@@ -1315,7 +1316,7 @@ export function MoneySection({
           so rendering this line unconditionally told an organiser collecting
           cash at the door that we were taking 8% of it. That is a false claim
           about their money, which is a worse defect than a missing sentence. */}
-      {state.payment_method === "stripe" && (
+      {state.payment_method === "stripe" && feeBps !== null && (
         <p className="text-xs text-slate-500">
           {msg("reg.hub.config.feeCut", { keep: feeNumber(MAX_FEE_BPS - feeBps, locale), pct: feeNumber(feeBps, locale) })}
         </p>

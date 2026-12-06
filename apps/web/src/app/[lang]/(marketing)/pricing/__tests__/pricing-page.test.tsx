@@ -406,6 +406,50 @@ describe("/pricing's FAQ has a dedicated Platform fee entry (W3 fix round 2, ite
     expect(checked, "anti-vacuity: four locales").toBe(4);
   });
 
+  /** The other two FAQ answers that name a card rate: "How does an Event Pass work?" (the pass's rate against Community's) and the
+   *  billing-groups answer (Community's rate to Pro's). Both were typed ("3% ... 5%", "5% to 2%") and stale against the rows until
+   *  A2b. Each figure below is worked from the LIVE fixture's `fee_bps` row by `bps / 100`, never from `feeNumber`. */
+  it("the Event Pass and billing-group answers quote the live rates in every locale, the decimal in the locale's own mark", async () => {
+    const pct = (plan: string, locale: string): string => {
+      const bps = LIVE.find((r) => r.plan_key === plan && r.feature_key === "registration.fee_bps")!.int_value!;
+      const n = String(bps / 100);
+      return locale === "en" ? n : n.replace(".", ",");
+    };
+    const DICT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
+    const ANSWERS: { key: string; first: string; second: string }[] = [
+      { key: "eventPass", first: "event_pass", second: "community" },
+      { key: "groups", first: "community", second: "pro" },
+    ];
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const { plain } = await render(LIVE, locale);
+      for (const { key, first, second } of ANSWERS) {
+        const question = DICT[locale]![`pricing.faq.${key}.q`]!;
+        const at = plain.indexOf(question);
+        expect(at, `${locale}/${key}: the question is on the page`).toBeGreaterThanOrEqual(0);
+        const answer = plain.slice(at + question.length, at + question.length + 1200);
+        expect(answer, `${locale}/${key}: no unfilled placeholder`).not.toMatch(/\{[a-z]\w*Fee\}/i);
+        expect(answer, `${locale}/${key}: ${first} then ${second}, each from its own row`).toMatch(
+          new RegExp(`${pct(first, locale).replace(".", "\\.")}\\s?%.{1,90}?${pct(second, locale).replace(".", "\\.")}\\s?%`, "s"),
+        );
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: two answers in four locales").toBe(8);
+    // The differential: the pass answer used to say a typed "3%"; it now says the row's 2.5, which no integer could.
+    expect((await render(LIVE, "en")).plain).not.toMatch(/a 3% platform fee on its entry fees/);
+  });
+
+  it("hides the Event Pass and billing-group answers, not just the fee ones, when a rate cannot be read", async () => {
+    const { plain } = await render(LIVE.filter((r) => r.feature_key !== "registration.fee_bps"));
+    expect(plain, "an unfilled placeholder must never reach the page").not.toMatch(/\{[a-z]\w*Fee\}/i);
+    for (const key of ["eventPass", "groups"]) {
+      expect(plain, `${key}: hidden`).not.toContain((enMarketing as Record<string, string>)[`pricing.faq.${key}.q`]);
+    }
+    // The positive pair: an answer with no rate in it stays.
+    expect(plain, "a rate-free answer still renders").toContain((enMarketing as Record<string, string>)["pricing.faq.card.q"]);
+  });
+
   it("is registered in FAQ_KEYS — a dictionary key nothing renders is an inert seam", async () => {
     const { plain } = await render();
     // A run of the answer's own static prose that carries no placeholder —

@@ -19,7 +19,7 @@
 //  - Prices and currency amounts are not rendered by this token. There is no
 //    single right rendering for them (currency, billing interval, tax), so a
 //    price stays typed until a task decides that.
-import { FEE_BPS_KEY, MAX_FEE_BPS, feeNumber, isFeeBps } from "@/lib/fee-rate";
+import { FEE_BPS_KEY, LEGACY_FEE_PERCENT_KEY, MAX_FEE_BPS, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { ONLINE_SIZES, includedRounds, packagePrice } from "@/lib/online-chess-package";
 import type { MatrixData } from "@/lib/pricing-matrix";
 
@@ -40,6 +40,14 @@ export function helpTokensIn(markdown: string): { token: string; feature: string
 
 export function resolveHelpTokens(markdown: string, matrix: MatrixData): string {
   const out = markdown.replace(new RegExp(TOKEN_SOURCE, "g"), (token, feature: string, plan: string) => {
+    // The legacy percent cell still sits in plan_entitlements beside the bps one until the contract batch, and holds numbers that
+    // disagree with what a checkout charges (Pro 2 against 300 bps). A token on it would print a rate nobody is billed, so the
+    // resolver refuses it by name and says what to write instead.
+    if (feature === LEGACY_FEE_PERCENT_KEY) {
+      throw new Error(
+        `help token ${token}: '${LEGACY_FEE_PERCENT_KEY}' no longer prices anything; write {{plan:${FEE_BPS_KEY}:${plan}}}`,
+      );
+    }
     const cell = matrix[feature]?.[plan];
     if (!cell) {
       throw new Error(
@@ -52,11 +60,11 @@ export function resolveHelpTokens(markdown: string, matrix: MatrixData): string 
       );
     }
     if (feature === FEE_BPS_KEY) {
-      // A card rate a page may print: whole basis points inside 0..10 000. Anything else is a corrupt row, and a help page
+      // A card rate a page may print: whole basis points inside 1..10 000. Anything else is a corrupt row, and a help page
       // that cannot say its rate fails by naming the token, like every other unreadable cell, never prints a number nobody set.
       if (!isFeeBps(cell.int_value)) {
         throw new Error(
-          `help token ${token}: '${feature}' on plan '${plan}' is ${cell.int_value}, not a rate in whole basis points (0 to ${MAX_FEE_BPS})`,
+          `help token ${token}: '${feature}' on plan '${plan}' is ${cell.int_value}, not a rate in whole basis points (1 to ${MAX_FEE_BPS})`,
         );
       }
       return feeNumber(cell.int_value);

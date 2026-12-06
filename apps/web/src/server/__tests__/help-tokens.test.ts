@@ -52,20 +52,38 @@ describe("resolveHelpTokens", () => {
   it("prints only the fee cell as a percent: every other integer cell is printed as written", () => {
     // 150 is a cap, not a rate: dividing it by 100 would print "1.5". The fee key is the one exception.
     expect(resolveHelpTokens("{{plan:competitions.entrants_per_division:pro}}", MATRIX)).toBe("150");
-    // Fractions of a percent below the pass's 2.5: 125 -> 1.25, the top of the band 10000 -> 100, and a 0 prints "0".
-    const edge: MatrixData = { "registration.fee_bps": { community: cell(125), pro: cell(10_000), event_pass: cell(0) } };
+    // Fractions of a percent below the pass's 2.5: 125 -> 1.25, one basis point -> 0.01, the top of the band 10000 -> 100.
+    const edge: MatrixData = { "registration.fee_bps": { community: cell(125), pro: cell(10_000), event_pass: cell(1) } };
     expect(resolveHelpTokens("{{plan:registration.fee_bps:community}}", edge)).toBe("1.25");
     expect(resolveHelpTokens("{{plan:registration.fee_bps:pro}}", edge)).toBe("100");
-    expect(resolveHelpTokens("{{plan:registration.fee_bps:event_pass}}", edge)).toBe("0");
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:event_pass}}", edge)).toBe("0.01");
   });
 
   it("throws, naming the token, for a fee cell that is not a rate in whole basis points", () => {
-    for (const bad of [2.5, -1, 10_001]) {
+    // 0 is on the list: a checkout refuses a rate of 0 (readableFeeBps), so a help page must not print "0" for it either.
+    const BAD = [0, 2.5, -1, 10_001];
+    for (const bad of BAD) {
       const matrix: MatrixData = { "registration.fee_bps": { pro: cell(bad) } };
       expect(() => resolveHelpTokens("{{plan:registration.fee_bps:pro}}", matrix), String(bad)).toThrow(
         /\{\{plan:registration\.fee_bps:pro\}\}.*not a rate/,
       );
     }
+    expect(BAD.length, "anti-vacuity: four bad cells walked").toBe(4);
+  });
+
+  it("refuses the legacy percent key by name, even though its cell is an integer, and points at the bps token", () => {
+    // Pro's legacy percent row holds 2 while a checkout charges 300 bps (3%): printing it would quote a rate nobody is billed.
+    const matrix: MatrixData = { "registration.fee_percent": { pro: cell(2), event_pass: cell(3) }, "registration.fee_bps": { pro: cell(300) } };
+    let checked = 0;
+    for (const plan of ["pro", "event_pass"]) {
+      expect(() => resolveHelpTokens(`{{plan:registration.fee_percent:${plan}}}`, matrix), plan).toThrow(
+        new RegExp(`registration\\.fee_percent.*write \\{\\{plan:registration\\.fee_bps:${plan}\\}\\}`),
+      );
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity").toBe(2);
+    // The positive pair: the bps token beside it still resolves.
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:pro}}", matrix)).toBe("3");
   });
 
   it("renders the same token twice, twice", () => {

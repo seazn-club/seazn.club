@@ -417,14 +417,22 @@ describe("buildPricingSections — the /pricing pivot", () => {
       event_pass: "✓ 2.5%",
       pro: "✓ 3%",
     });
-    // The viewer's locale sets the decimal mark: the same 250 bps reads 2,5% on the French page.
-    const fr = buildPricingSections(DATA, "fr").flatMap((sec) => sec.rows).find((r) => r.labelKey === "pricing.matrix.fees")!;
-    expect(fr.cells.event_pass).toBe("✓ 2,5%");
+    // The viewer's locale sets the decimal mark and the way the percent is written: the same 250 bps reads "2,5 %" on the French
+    // page (a space before the sign, as the cards say it), and "2,5%" in Dutch.
+    const feeRow = (locale: string) =>
+      buildPricingSections(DATA, locale).flatMap((sec) => sec.rows).find((r) => r.labelKey === "pricing.matrix.fees")!;
+    expect(feeRow("fr").cells.event_pass).toMatch(/^✓ 2,5\s%$/);
+    expect(feeRow("nl").cells.event_pass).toBe("✓ 2,5%");
+    expect(feeRow("fr").cells.pro, "a whole rate carries no decimal mark").toMatch(/^✓ 3\s%$/);
     // A fee row that is not a printable rate takes the figure away rather than printing a wrong one.
     const broken = buildPricingSections({ ...DATA, "registration.fee_bps": { ...DATA["registration.fee_bps"], pro: cell(2.5) } })
       .flatMap((sec) => sec.rows)
       .find((r) => r.labelKey === "pricing.matrix.fees")!;
     expect(broken.cells.pro, "a fractional bps is no rate").not.toMatch(/\d/);
+    const zero = buildPricingSections({ ...DATA, "registration.fee_bps": { ...DATA["registration.fee_bps"], pro: cell(0) } })
+      .flatMap((sec) => sec.rows)
+      .find((r) => r.labelKey === "pricing.matrix.fees")!;
+    expect(zero.cells.pro, "a rate of 0 is no rate (a checkout refuses it), never a promise of 0%").not.toMatch(/\d/);
     // The 1% rung did not disappear with pro_plus — it moved to `enterprise`,
     // which is not a /pricing column by design (§4: Contact-us, not a priced
     // offer). `entitlements-v18-matrix.test.ts` pins the row itself.

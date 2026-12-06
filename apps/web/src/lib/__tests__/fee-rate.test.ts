@@ -76,10 +76,13 @@ describe("feeNumber: the rate as a bare, locale-neutral number (help tokens, cop
 });
 
 describe("isFeeBps: the one answer to 'is this a rate a page may print'", () => {
-  it("accepts a whole number from 0 to the whole fee, and nothing else", () => {
-    for (const ok of [0, 1, 250, 500, 10_000]) expect(isFeeBps(ok), String(ok)).toBe(true);
+  it("accepts a whole number from 1 to the whole fee, and nothing else: the band a checkout charges", () => {
+    for (const ok of [1, 250, 500, 10_000]) expect(isFeeBps(ok), String(ok)).toBe(true);
+    // 0: a rate of nothing, which a checkout refuses (fee_rate_unread), so a page must not quote it either.
     // null / undefined: an absent row. 10 001: above the whole fee. 2.5: a percent typed where bps belong.
-    for (const bad of [null, undefined, -1, 2.5, 10_001, Number.NaN, "250"]) expect(isFeeBps(bad), String(bad)).toBe(false);
+    const BAD = [0, null, undefined, -1, 2.5, 10_001, Number.NaN, "250"];
+    for (const bad of BAD) expect(isFeeBps(bad), String(bad)).toBe(false);
+    expect(BAD.length, "anti-vacuity: eight rejects walked").toBe(8);
   });
 });
 

@@ -75,8 +75,8 @@ const CELL_TONE: Record<PricingPlanKey, string> = {
 // W3 fix round 2 (item 6): `platformFee` is a DEDICATED entry — the existing
 // `fees` answer only covers the rates inside "Can I charge entry fees?",
 // which nobody scans looking for the fee itself. Both are rendered CONDITIONALLY
-// (see `platformFeeReadable` below; `fees` joined it in A2b, when its typed rates
-// became placeholders): their rates are interpolated live from
+// (see `platformFeeReadable` below; `fees`, `eventPass` and `groups` joined it in A2b, when
+// their typed rates became placeholders): their rates are interpolated live from
 // the same matrix the fee pills and comparison table read, and absence must
 // suppress the entry rather than print an unfilled `{communityFee}`
 // placeholder.
@@ -92,6 +92,10 @@ const FAQ_KEYS = [
   "annual",
   "cancel",
 ] as const;
+
+/** The FAQ answers that quote a card rate through `{communityFee}` / `{passFee}` / `{proFee}`. Each is shown only when all three
+ *  rates read (`platformFeeReadable`): a missing one hides the entry rather than printing a placeholder or a guessed number. */
+const FEE_FAQ_KEYS: ReadonlySet<string> = new Set(["fees", "platformFee", "eventPass", "groups"]);
 
 // `pricing.meta.description` quotes USD amounts deliberately, unlike the page
 // body, which honours the currency switcher. Metadata is what a crawler reads,
@@ -717,7 +721,7 @@ export default async function PricingPage({
                 {t(d, "pricing.faq.heading")}
               </h2>
               <div className="space-y-6">
-                {FAQ_KEYS.filter((k) => (k !== "platformFee" && k !== "fees") || platformFeeReadable).map((k) => (
+                {FAQ_KEYS.filter((k) => !FEE_FAQ_KEYS.has(k) || platformFeeReadable).map((k) => (
                   <div key={k} className="card p-6">
                     <h3 className="mb-2 font-semibold text-slate-800">
                       {t(d, `pricing.faq.${k}.q`)}

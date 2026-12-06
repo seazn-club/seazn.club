@@ -221,6 +221,7 @@ import { compileClasses } from "@/components/v2/__tests__/_compiled-css";
 // string, never a hardcoded English literal or a mis-keyed lookup (RS004 W2b
 // review finding 2).
 import { getDictionary, t } from "@/lib/i18n";
+import { FeeRateUnreadError } from "@/server/usecases/registrations/fee-unread";
 import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 
@@ -1026,6 +1027,22 @@ describe("registration hub — config panel context (RS004 W3c)", () => {
     expect(configOf(tree)!.feeBps).toBe(250);
   });
 
+  // The rate is only QUOTED on a division's settings page ("we keep N% of card entries"). A row that cannot be read hides that line
+  // (feeBps: null); it must never take the whole registration hub down with a 500. The error is the REAL class, through the real
+  // `feeBpsOrNull` (fee-unread.ts has no database, so the page's own import runs unmocked).
+  it("an unreadable card rate hides the fee line (feeBps null) on the Settings tab instead of failing the page", async () => {
+    feeBpsForMock.mockRejectedValue(new FeeRateUnreadError());
+    const tree = walkPage(await Page({ params, searchParams: noTab }));
+    expect(configOf(tree), "the config context is still handed over").not.toBeNull();
+    expect(configOf(tree)!.feeBps).toBeNull();
+    expect(configOf(tree)!.orgSlug, "and the rest of it is intact").toBe("riverside");
+  });
+
+  it("only the unreadable-rate refusal is swallowed: any other failure reading the rate still fails the page", async () => {
+    feeBpsForMock.mockRejectedValue(new Error("connection terminated"));
+    await expect(Page({ params, searchParams: noTab })).rejects.toThrow("connection terminated");
+  });
+
   it("resolves the card fee rate (fee_bps) for THIS org and competition", async () => {
     await Page({ params, searchParams: noTab });
     expect(feeBpsForMock).toHaveBeenCalledWith("org-1", "comp-1");
@@ -1204,6 +1221,16 @@ describe("registration hub — division settings tabs (B7 T24)", () => {
       feeBps: 800,
       cardUnsupportedCurrency: null,
     });
+  });
+
+  it("an unreadable card rate hides the fee line on a Registrants load with a division tab open, and the table still renders", async () => {
+    feeBpsForMock.mockRejectedValue(new FeeRateUnreadError());
+    const tree = await page({ tab: "registrants", open: A });
+    expect(feeBpsForMock).toHaveBeenCalledTimes(1);
+    expect(configOf(tree), "the open tab still gets its settings page").not.toBeNull();
+    expect(configOf(tree)!.feeBps).toBeNull();
+    expect((hostProps(tree).divisions as unknown[]).length, "the division's settings rows are intact").toBe(1);
+    expect(tree.some((e) => e.type === RegistrationHubRegistrantsPanel), "the registrants panel still renders").toBe(true);
   });
 
   it("Registrants with tabs open: their settings load too (Settings rows + fee cut, once each), against the dropdown's divisions", async () => {

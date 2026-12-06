@@ -58,11 +58,12 @@ export function applicationFeeMinor(feeMinor: number, bps: number): number {
   return Math.min(feeMinor, Math.round((feeMinor * bps) / BPS_PER_WHOLE));
 }
 
-/** Is this a rate a page may print: a whole number of basis points from 0 to the whole fee. The one test every display reader
+/** Is this a rate a page may print: a whole number of basis points from 1 to the whole fee. The one test every display reader
  *  (the pricing cards, the comparison tables, the organiser's fee line) puts to a plan row before formatting it, so a row that
- *  is absent, NULL, fractional or past the whole fee suppresses the line instead of printing a hole or throwing. */
+ *  is absent, NULL, 0, fractional or past the whole fee suppresses the line instead of printing a hole or throwing. It is the same
+ *  band a charge accepts (`readableFeeBps` refuses 0 and below), so a page never quotes a rate a checkout would refuse. */
 export function isFeeBps(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_FEE_BPS;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= MAX_FEE_BPS;
 }
 
 /** The rate as a bare number of percent: 250 → "2.5", 300 → "3". For a help token or a string that appends its own "%".
@@ -88,7 +89,7 @@ export function formatFeePercent(bps: number, locale: string): string {
  *  read is a finding for staff, never a throw: the page it sits on is where they fix the override that broke it, and a checkout
  *  on that org refuses by name (`fee_rate_unread`). English only: /admin is. */
 export function staffFeeRateLabel(bps: number | null | undefined): string {
-  return isFeeBps(bps) && bps > 0 ? formatFeePercent(bps, "en") : "unreadable, card checkout refuses (fee_rate_unread)";
+  return isFeeBps(bps) ? formatFeePercent(bps, "en") : "unreadable, card checkout refuses (fee_rate_unread)";
 }
 
 /** A legacy percent read as basis points: 2 → 200. The reader for a checkout session the old app minted, whose metadata

@@ -6,6 +6,7 @@ import { HttpError } from "@/lib/errors";
 import { getLimit } from "@/lib/entitlements";
 import { FEE_BPS_KEY, MAX_FEE_BPS } from "@/lib/fee-rate";
 import { log } from "@/server/logger";
+import { FeeRateUnreadError } from "./fee-unread";
 import type { AnyPlanKey } from "@/lib/currency";
 import type { RegistrationFormField } from "@/server/api-v1/schemas";
 import { ageAt, isMinor, requiresDob } from "../registration-eligibility";
@@ -19,18 +20,6 @@ import { ageAt, isMinor, requiresDob } from "../registration-eligibility";
 // ---------------------------------------------------------------------------
 
 export const REGISTRATION_TOKEN_PREFIX = "rg_";
-
-/** A paid checkout whose card fee rate cannot be read: no `registration.fee_bps` row for the org's plan, a NULL, a rate of 0 or
- *  below, or one above the whole fee. Refused by name BEFORE any Stripe session exists (plan 2026-12-06 I4c). It is a 500 because
- *  the cause is the catalogue or a staff override, never the payer.
- *
- *  Its message reaches the PUBLIC caller (the v1 envelope and `handler()` both forward an HttpError's message), so it names no
- *  org, competition or rate (fix round 1, M3). `feeBpsFor` logs those at error level before throwing, which is how staff hear. */
-export class FeeRateUnreadError extends HttpError {
-  constructor() {
-    super(500, "Card payments are unavailable for this competition right now.", "fee_rate_unread");
-  }
-}
 
 /** The ONE guard a card fee rate passes before anything charges or quotes it: a missing row (which the resolver reads as 0), NULL, 0
  *  or below, and anything above 10 000 throw `FeeRateUnreadError`, after logging what staff need to find the row. The percent

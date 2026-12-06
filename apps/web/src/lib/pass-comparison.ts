@@ -19,7 +19,7 @@
  * `CompareCell` into words in the viewer's language.
  */
 
-import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
+import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 
 export type CompareKind = "number" | "fee" | "flag";
 
@@ -122,7 +122,7 @@ export function compareCell(kind: CompareKind, cell: MatrixCell, locale?: string
   // The card fee is stored in basis points (250 = 2.5%): printed as the percent a reader knows. A value that is not a rate is
   // unknown too, never printed.
   if (kind === "fee") {
-    return isFeeBps(cell.int) ? { type: "value", text: `${feeNumber(cell.int, locale)}%` } : { type: "no" };
+    return isFeeBps(cell.int) ? { type: "value", text: formatFeePercent(cell.int, locale ?? "en") } : { type: "no" };
   }
   return { type: "value", text: String(cell.int) };
 }

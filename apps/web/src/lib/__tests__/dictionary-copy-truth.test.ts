@@ -1546,17 +1546,26 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
    * leave it quoting last quarter's cut and a decimal rate carries the locale's own mark. Per locale, so a half-updated
    * translation set cannot keep one typed figure.
    */
-  it("pricing.faq.fees.a quotes its three rates as placeholders, never as typed percentages, in every locale", () => {
+  it("every FAQ answer that quotes a card rate quotes it as a placeholder, never as a typed percentage, in every locale", () => {
+    // [key, the slots its answer must carry]: `fees` names all three, `eventPass` the pass's against Community's, `groups`
+    // Community's to Pro's (the join-a-Pro-group rate drop). `platformFee` (pinned verbatim above) names all three too.
+    const ANSWERS: [string, string[]][] = [
+      ["pricing.faq.fees.a", ["{communityFee}", "{passFee}", "{proFee}"]],
+      ["pricing.faq.platformFee.a", ["{communityFee}", "{passFee}", "{proFee}"]],
+      ["pricing.faq.eventPass.a", ["{passFee}", "{communityFee}"]],
+      ["pricing.faq.groups.a", ["{communityFee}", "{proFee}"]],
+    ];
     let checked = 0;
     for (const locale of DICTIONARY_LOCALES) {
-      const answer = load(locale, "marketing")["pricing.faq.fees.a"]!;
-      for (const slot of ["{communityFee}", "{passFee}", "{proFee}"]) {
-        expect(answer, `${locale}: the ${slot} slot`).toContain(slot);
+      for (const [key, slots] of ANSWERS) {
+        const answer = load(locale, "marketing")[key]!;
+        for (const slot of slots) expect(answer, `${locale} ${key}: the ${slot} slot`).toContain(slot);
+        // A "%" in any of these answers is a rate; the only percentages allowed are the ones a placeholder stands in front of.
+        expect(answer.replace(/\{[a-zA-Z]+Fee\}\s?%/g, ""), `${locale} ${key}: a typed percentage beside the placeholders`).not.toMatch(/\d\s?%/);
+        checked += 1;
       }
-      expect(answer, `${locale}: a typed percentage beside the placeholders`).not.toMatch(/\d\s?%/);
-      checked += 1;
     }
-    expect(checked, "anti-vacuity: four locales").toBe(4);
+    expect(checked, "anti-vacuity: four answers in four locales").toBe(16);
   });
 
   /**

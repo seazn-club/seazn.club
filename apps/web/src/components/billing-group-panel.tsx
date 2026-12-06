@@ -178,8 +178,9 @@ export function BillingGroupPanel({
   currentUserId: string;
   /** Community's live card fee rate in basis points (`registration.fee_bps`, 500 = 5%), read by the host page from
    *  plan_entitlements (`planFeeBps("community")`). Quoted as a percent by the past-due
-   *  remove dialog; never typed here, so a re-cut rate moves the sentence. */
-  communityFeeBps: number;
+   *  remove dialog; never typed here, so a re-cut rate moves the sentence. Null when the row cannot be read: the dialog then
+   *  says what happens without the rate (the `…NoFee` copy) and the panel, which hosts payment recovery, still renders. */
+  communityFeeBps: number | null;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
@@ -381,9 +382,13 @@ export function BillingGroupPanel({
             <p>
               {msg(
                 kind === "pastDue"
-                  ? "billing.group.detach.confirmBodyPastDue"
-                  : "billing.group.detach.confirmBodyRiderInUse",
-                { org: org.name, fee: feeNumber(communityFeeBps, locale) },
+                  ? communityFeeBps === null
+                    ? "billing.group.detach.confirmBodyPastDueNoFee"
+                    : "billing.group.detach.confirmBodyPastDue"
+                  : communityFeeBps === null
+                    ? "billing.group.detach.confirmBodyRiderInUseNoFee"
+                    : "billing.group.detach.confirmBodyRiderInUse",
+                { org: org.name, fee: communityFeeBps === null ? "" : feeNumber(communityFeeBps, locale) },
               )}
             </p>
             {effects}

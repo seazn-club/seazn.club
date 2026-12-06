@@ -60,7 +60,8 @@ export interface HubDivisionConfigContext {
   orgTz: string;
   orgSlug: string;
   currency: Currency;
-  feeBps: number;
+  /** Null when the card rate cannot be read: the division page then omits the platform-cut line. */
+  feeBps: number | null;
   cardUnsupportedCurrency: string | null;
 }
 

@@ -712,6 +712,8 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
       { ...full, "entrants.per_division.max": { community: { bool_value: null, int_value: null } } },
       { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 10_001 } } },
       { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 2.5 } } },
+      // A rate of 0 is no rate (a checkout refuses it): the bullet drops rather than promising "0% fee".
+      { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 0 } } },
     ];
     for (const matrix of broken) {
       const out = cardBullets(en, FREE_CARD_BULLETS, matrix);

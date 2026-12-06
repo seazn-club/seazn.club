@@ -41,8 +41,15 @@ describe("compareCell", () => {
     // [bps, the text]: each worked by hand (bps / 100). 250 is the pass's rate, which a whole-percent column could not say.
     const CASES: [number, string][] = [[500, "5%"], [300, "3%"], [250, "2.5%"], [125, "1.25%"]];
     for (const [int, text] of CASES) expect(compareCell("fee", { bool: null, int }), `${int} bps`).toEqual({ type: "value", text });
-    // The viewer's locale: the same rate reads 2,5% in French.
-    expect(compareCell("fee", { bool: null, int: 250 }, "fr")).toEqual({ type: "value", text: "2,5%" });
+    // The viewer's locale writes the percent its own way (the cards' templates say "2,5 %" in French): the comma, and a space before
+    // the sign in French and Spanish, none in Dutch. `\s` matches the narrow and the no-break space the formatter uses.
+    const LOCALE_TEXT: [string, RegExp][] = [["fr", /^2,5\s%$/], ["es", /^2,5\s%$/], ["nl", /^2,5%$/], ["en", /^2\.5%$/]];
+    for (const [locale, pattern] of LOCALE_TEXT) {
+      const cellText = compareCell("fee", { bool: null, int: 250 }, locale);
+      expect(cellText.type, locale).toBe("value");
+      expect((cellText as { text: string }).text, locale).toMatch(pattern);
+    }
+    expect(LOCALE_TEXT.length, "anti-vacuity: four locales").toBe(4);
   });
 
   it("reads a missing numeric row as unlimited, not as nothing", () => {
@@ -72,6 +79,8 @@ describe("compareCell", () => {
     // …and a value that is no rate (above the whole fee, a fraction) is just as unknown.
     expect(compareCell("fee", { bool: null, int: 10_001 })).toEqual({ type: "no" });
     expect(compareCell("fee", { bool: null, int: 2.5 })).toEqual({ type: "no" });
+    // 0 is no rate either: a checkout refuses it, so the table must not promise "0%".
+    expect(compareCell("fee", { bool: null, int: 0 })).toEqual({ type: "no" });
   });
 });
 
