@@ -10,10 +10,14 @@ import { DIGIT_GAP_MIN, DIGIT_PAD_X } from "../../shared/digit-fit";
 import { GAP_SKEW_MAX, faceOfWeight, inkGaps, lineHeightPx } from "../../shared/__tests__/_digit-ink";
 import { DIVIDER_PX, ROW_PX, RULE_PX, STRIP_PX, TEXT_PX } from "../../shared/compact";
 import { TEXT_FLOOR_PX, exceptionOf, floorViolation } from "../../../__tests__/_text-floor";
-import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_TEXT_PX, GAME_W, HEAD_MAX, HEAD_TRACKING_PX, KIT_COL, LIVE_W, LOCKUP_H, MARK_W, NAME_MAX, TOSS_COIN_PX, TOSS_TITLE_PX, TOSS_TITLE_TRACKING_PX } from "../box-scale";
+import { BOX_DIV_H, BOX_HEAD_H, BOX_ROW_H, BOX_RULE_H, BOX_TEXT_PX, CHIP_H, GAME_W, HEAD_MAX, HEAD_TRACKING_PX, KIT_COL, LIVE_W, LOCKUP_H, MARK_W, NAME_MAX, TOSS_COIN_PX, TOSS_TITLE_PX, TOSS_TITLE_TRACKING_PX } from "../box-scale";
 import { BOX_H, EDGE_INSET, ITEM_GAP, LOCKUP_BOX, MATCH_TAG_BOX, SAFE_AREA, SAFE_W, SLAB_GAP, SLAB_H, SLAB_SLOT, SPONSOR_SLOTS, STACK_H, STACK_TOP, TOSS_BOX, TOSS_H, TOSS_TEXT_W } from "../geometry";
 import { OTHER_CSS_TEXT, OTHER_RULES, pxOf, tokenPx, valueOf } from "./_other-css";
-import { LOCALES, msgOf } from "./_other-frames";
+import { AWAY, HOME, LOCALES, msgOf, setFrame } from "./_other-frames";
+import { TIEBREAK_RUNGS, boardgame } from "@seazn/engine/sports/boardgame";
+import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
+import { newLedger } from "@/server/overlay/__tests__/_ledgers";
+import { chessHeadOf } from "../chess/header";
 
 const CANVAS_H = 1080;
 
@@ -43,6 +47,7 @@ describe("the sheet follows the size tokens", () => {
       ["--ot-live-w", tokenPx("--ot-live-w"), LIVE_W],
       ["--ot-head-max", tokenPx("--ot-head-max"), HEAD_MAX],
       ["--ot-head-h", tokenPx("--ot-head-h"), BOX_HEAD_H],
+      ["--ot-chip-h", tokenPx("--ot-chip-h"), CHIP_H],
       ["--ot-row-h", tokenPx("--ot-row-h"), BOX_ROW_H],
       ["--ot-div-h", tokenPx("--ot-div-h"), BOX_DIV_H],
       ["--ot-head-tracking", tokenPx("--ot-head-tracking"), HEAD_TRACKING_PX],
@@ -69,7 +74,7 @@ describe("the sheet follows the size tokens", () => {
       [".ot-toss-coin width", pxOf(".ot-toss-coin", "width"), TOSS_COIN_PX],
     ];
     for (const [what, actual, expected] of rows) expect(actual, what).toBe(expected);
-    expect(rows.length, "anti-vacuity: every token row was read").toBe(28);
+    expect(rows.length, "anti-vacuity: every token row was read").toBe(29);
     // The header strip's tracking is ONE token: the strip reads it, no number is typed beside it (the A/B swap is a one-number change).
     expect(valueOf(".ot-head", "letter-spacing"), "the strip's tracking is the token").toBe("var(--ot-head-tracking)");
     expect(valueOf(".ot-row--away", "border-top"), "the divider is the token").toBe("var(--ot-div-h) solid #3a2a6e");
@@ -150,16 +155,16 @@ describe("the 30 px text floor (D9), one named exception (the lockup's label, 20
 
   it("EVERY text the box draws is exactly 30 px - the names, the digits, the header strip, the match tag (no Fit, no exemption; counted)", () => {
     let checked = 0;
-    for (const selector of [".ot-nm", ".ot-c", ".ot-head", ".ot-mt", ".ot-toss-kicker"]) {
+    for (const selector of [".ot-nm", ".ot-c", ".ot-head", ".ot-mt", ".ot-toss-kicker", ".ot-head-chip"]) {
       expect(pxOf(selector, "font-size"), `${selector}: the owner's 30`).toBe(TEXT_FLOOR_PX);
       checked++;
     }
     // The cell modifiers and the strip's parts inherit the base size: none may declare its own.
-    for (const selector of [".ot-c--won", ".ot-c--lost", ".ot-c--level", ".ot-c--live", ".ot-c--result", ".ot-nm--win", ".ot-head-label", ".ot-head-timer"]) {
+    for (const selector of [".ot-c--won", ".ot-c--lost", ".ot-c--level", ".ot-c--live", ".ot-c--result", ".ot-c--line", ".ot-nm--win", ".ot-nm--lose", ".ot-head-label", ".ot-head-timer", ".ot-tile"]) {
       expect(valueOf(selector, "font-size"), `${selector}: inherits the 30, declares none of its own`).toBeUndefined();
       checked++;
     }
-    expect(checked, "anti-vacuity").toBe(13);
+    expect(checked, "anti-vacuity").toBe(17);
     expect(valueOf(".ot-nm", "text-overflow"), "a name is never cut with an ellipsis").not.toBe("ellipsis");
     expect(valueOf(".ot-nm", "font-size")).not.toMatch(/--cx-fit/);
     expect(selectorsWithExceptions(), "exactly one selector is the exception").toEqual([".ot-lockup-slot .ovl-lockup-label"]);
@@ -174,13 +179,15 @@ function selectorsWithExceptions(): string[] {
 describe("the digits, the names and the strip fit their cells (the face's own metrics)", () => {
   it("every text's ink has at least 4 px above and below it in its cell, and sits in the middle (the sheet's own line-height; counted)", () => {
     let checked = 0;
-    const vars = { "--ot-row-h": BOX_ROW_H, "--ot-head-h": BOX_HEAD_H };
+    const vars = { "--ot-row-h": BOX_ROW_H, "--ot-head-h": BOX_HEAD_H, "--ot-chip-h": CHIP_H };
     for (const [what, selector, base, cell] of [
       ["name", ".ot-nm", ".ot-nm", BOX_ROW_H],
       ["finished game", ".ot-c", ".ot-c", BOX_ROW_H],
       ["live cell", ".ot-c--live", ".ot-c", BOX_ROW_H],
       ["result cell", ".ot-c--result", ".ot-c", BOX_ROW_H],
       ["header strip", ".ot-head", ".ot-head", BOX_HEAD_H],
+      ["header chip (chess)", ".ot-head-chip", ".ot-head-chip", CHIP_H],
+      ["engine line (chess)", ".ot-c--line", ".ot-c", BOX_ROW_H],
       ["match tag", ".ot-mt", ".ot-mt", BOX_ROW_H],
     ] as const) {
       const weight = valueOf(selector, "font-weight") ?? valueOf(base, "font-weight");
@@ -191,7 +198,7 @@ describe("the digits, the names and the strip fit their cells (the face's own me
       expect(Math.abs(g.above - g.below), `${what}: centred in its cell (within the baseline snap)`).toBeLessThanOrEqual(GAP_SKEW_MAX);
       checked++;
     }
-    expect(checked).toBe(6);
+    expect(checked).toBe(8);
   });
 
   it("every digit cell is as wide as its digits (the tabular advance the page sets them at) and a pad each side: 2 finished figures, 3 live (counted)", () => {
@@ -254,6 +261,66 @@ describe("the digits, the names and the strip fit their cells (the face's own me
     }
     console.log(`other.css header strip: ${checked} lines checked, the widest ${widest.toFixed(0)} px in ${HEAD_MAX}`);
     expect(checked, "anti-vacuity: locales x lines").toBe(LOCALES.length * 3);
+  });
+
+  it("the chess strip's widest line fits the strip in every locale: the board, the family and its control, and the TIE-BREAK chip with each rung - no timer is drawn (counted)", () => {
+    // The strings are the ones the design draws (`chessHeadOf`, through real boardgame ledgers); the widths are the FACE's and the strip's cap is the token's.
+    const labelSpacing = HEAD_TRACKING_PX;
+    const padX = (valueOf(".ot-head", "padding") ?? "").split(/\s+/).map((p) => Number.parseFloat(p));
+    const [, right, , left] = padX;
+    const gap = pxOf(".ot-head", "gap");
+    // The chip's own margin pulls it back toward the label: `calc(Apx - Bpx)` where B is the strip's gap, so the space between label and chip is the sheet's A.
+    const margin = /calc\(([\d.]+)px - ([\d.]+)px\)/.exec(valueOf(".ot-head-chip", "margin") ?? "");
+    expect(margin, "the chip's left margin is calc(A - gap), as the sheet's comment says").not.toBeNull();
+    const toChip = gap + (Number.parseFloat(margin![1]!) - Number.parseFloat(margin![2]!));
+    const chipPad = (valueOf(".ot-head-chip", "padding") ?? "").split(/\s+/).map((p) => Number.parseFloat(p));
+    const chipSpacing = pxOf(".ot-head-chip", "letter-spacing");
+    expect(valueOf(".ot-head-chip", "height"), "the chip's height follows its token").toBe("var(--ot-chip-h)");
+    expect(CHIP_H, "the chip leaves 3 px of strip above and below").toBe(BOX_HEAD_H - 2 * 3);
+    const variants = Object.keys(boardgame.variants);
+    const controls: Record<string, unknown>[] = [
+      ...SHIP1_TIME_CONTROLS.map((tc) => ({ clock: { base: tc.limitSeconds, increment: tc.incrementSeconds } })),
+      { clock: { base: 5400, delay: 30 } },
+      { clock: { base: 10800, increment: 30 } },
+      {},
+    ];
+    let checked = 0;
+    let widest = 0;
+    let withChip = 0;
+    const over: string[] = [];
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      for (const variant of variants) {
+        for (const control of controls) {
+          for (const rung of [null, "pending", ...TIEBREAK_RUNGS] as const) {
+            const rig = newLedger("boardgame", { cfg: { variant, ...control, ...(rung === null ? {} : { tiebreak: true }) } });
+            rig.add("core.start", {});
+            rig.add("boardgame.pairing", { white: HOME, board: 12 });
+            if (rung !== null) rig.add("boardgame.result", { winner: null, method: "agreement" });
+            if (rung !== null && rung !== "pending") rig.add("boardgame.tiebreak", rung === "armageddon" ? { rung, black: AWAY, result: "white" } : { rung, winner: HOME });
+            const head = chessHeadOf({ ...setFrame(rig, { status: "in_play" }), msg });
+            expect(head, `${locale} ${variant} ${JSON.stringify(control)} ${rung}: a head is drawn`).not.toBeNull();
+            expect(head!.timer, `${locale}: chess draws no timer on its strip`).toBeNull();
+            const shown = head!.label.toUpperCase();
+            expect(barlowBold.missing(shown), `${locale}: the face has every glyph of ${JSON.stringify(shown)}`).toEqual([]);
+            let total = barlowBold.width(shown, BOX_TEXT_PX, labelSpacing) + left! + right!;
+            if (head!.chip !== null && head!.chip !== undefined) {
+              const chip = head!.chip.toUpperCase();
+              expect(barlowExtraBold.missing(chip), `${locale}: the face has every glyph of ${JSON.stringify(chip)}`).toEqual([]);
+              total += toChip + barlowExtraBold.width(chip, BOX_TEXT_PX, chipSpacing) + chipPad[1]! + (chipPad[3] ?? chipPad[1]!);
+              withChip++;
+            }
+            widest = Math.max(widest, total);
+            if (total > HEAD_MAX) over.push(`${locale} ${variant} ${JSON.stringify(control)} ${rung}: ${shown}${head!.chip ? ` + ${head!.chip.toUpperCase()}` : ""} = ${total.toFixed(0)}`);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(over.join("\n"), `lines wider than the strip cap ${HEAD_MAX} px (the strip clips what it cannot hold)`).toBe("");
+    console.log(`other.css chess strip: ${checked} headers checked (${withChip} with the chip), the widest ${widest.toFixed(0)} px in ${HEAD_MAX}`);
+    expect(checked, "anti-vacuity: locales x variants x controls x chip states").toBe(LOCALES.length * variants.length * controls.length * (TIEBREAK_RUNGS.length + 2));
+    expect(withChip, "anti-vacuity: the chip was measured").toBeGreaterThan(0);
   });
 
   it("the slab's word block and figure leave the side's name room to read in every locale (the face, the sheet's sizes; counted)", () => {

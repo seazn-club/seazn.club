@@ -11,7 +11,7 @@
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "./clock-goal/clock-goal-design";
 import { CRICKET_DESIGN } from "./cricket/cricket-design";
 import { LEGACY_BUG_DESIGN } from "./legacy-bug/legacy-bug-design";
-import { OTHER_CARROM, OTHER_GENERIC } from "./other/other-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "./other/other-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "./set/set-design";
 import type { SportDesign, SportKey } from "./types";
 
@@ -19,7 +19,7 @@ export { LEGACY_BUG_DESIGN };
 
 export const DESIGN_BY_SPORT: Readonly<Record<SportKey, SportDesign>> = {
   badminton: SET_BADMINTON,
-  boardgame: LEGACY_BUG_DESIGN,
+  boardgame: OTHER_CHESS,
   carrom: OTHER_CARROM,
   cricket: CRICKET_DESIGN,
   football: CLOCK_GOAL_FOOTBALL,

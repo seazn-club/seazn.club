@@ -13,6 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { OTHER_CHESS } from "../designs/other/other-design";
 import type { OutcomeMoment, SportDesign, SportKey } from "../designs/types";
 import { momentIdOf } from "../moment-queue";
 import { END_KINDS, decidedLedger, stagedAll, stagedEnd } from "./_decided";
@@ -254,8 +255,8 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
     expect(cells).toBeGreaterThan(SPORTS.length * 2 - 1);
   });
 
-  it("only the group 3 designs switched so far list a draw (H6: carrom, H7: generic; H8 adds chess's): every other registered design and the legacy bug list none", () => {
-    // The sports whose design lists DRAW, named: a design listing it without drawing the slab (H6-H8) is the inert seam this row guards.
+  it("only carrom (H6) and generic (H7) list a draw: chess (H8), every other registered design and the legacy bug list none", () => {
+    // The sports whose design lists DRAW, named: a design listing it without drawing the slab (H6-H8) is the inert seam this row guards. Chess (H8) lists none.
     const LISTING_DRAW = ["carrom", "generic"];
     const listing: string[] = [];
     let checked = 0;
@@ -268,17 +269,24 @@ describe("H1: each outcome producer is staged only for a design that LISTS it (c
     expect(LEGACY_BUG_DESIGN.outcomeMoments).toEqual([]);
   });
 
-  it("chess maps to the legacy bug until H8: the OUTCOME PRODUCERS stage none on it — win 0, draw 0 (H5's rule slabs are counted below)", () => {
-    // Named and counted, never skipped (review-3 I3): H5 and each switch step moves these (H6 took carrom off this list, H7 generic).
+  it("chess draws its own design (H8) and lists no outcome producer: MATCH WON and DRAW stage none on it - win 0, draw 0 (the method slab and the DRAW slab are the chess RULE's, counted below)", () => {
+    // Named and counted, never skipped (review-3 I3): the switch is a no-op for this row, because the old design's list and chess's are both `[]`.
     const RECORDED = ["boardgame"] as const;
-    expect(RECORDED.length, "anti-vacuity: a sport is still on the legacy bug").toBeGreaterThan(0);
+    expect(RECORDED.length, "anti-vacuity: a chess sport is recorded").toBeGreaterThan(0);
+    let draws = 0;
     for (const sportKey of RECORDED) {
-      expect(designFor(sportKey), `${sportKey} is still on the legacy bug`).toBe(LEGACY_BUG_DESIGN);
+      expect(designFor(sportKey), `${sportKey} draws the chess design`).toBe(OTHER_CHESS);
+      expect(OTHER_CHESS.outcomeMoments, `${sportKey}: it lists no outcome producer`).toEqual([]);
       const win = decidedLedger(sportKey, "win")!;
+      expect(win, `${sportKey}: premise, the engine's walk decides a win`).not.toBeNull();
       expect(stagedEnd(sportKey, designFor(sportKey), wireOf(win.rig), win.deciding.seq - 1).length, `${sportKey}: win`).toBe(0);
       const draw = decidedLedger(sportKey, "draw");
-      if (draw !== null) expect(stagedEnd(sportKey, designFor(sportKey), wireOf(draw.rig), draw.deciding.seq - 1).length, `${sportKey}: draw`).toBe(0);
+      if (draw !== null) {
+        expect(stagedEnd(sportKey, designFor(sportKey), wireOf(draw.rig), draw.deciding.seq - 1).length, `${sportKey}: draw`).toBe(0);
+        draws++;
+      }
     }
+    expect(draws, "anti-vacuity: chess has a measured draw").toBeGreaterThan(0);
   });
 });
 

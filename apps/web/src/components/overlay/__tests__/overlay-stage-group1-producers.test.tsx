@@ -23,7 +23,7 @@ import { momentIdOf } from "../moment-queue";
 import { walkToDecision } from "@/server/overlay/gallery-snapshots";
 import { HOME, AWAY, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
-import { LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { designFor } from "../designs";
 import { designMarkupOf, expandDesigns, frameOf } from "./_design-tree";
 import { manualChannel, type ManualChannel } from "./_live-harness";
 import { fellBackSnapshot } from "./_reads";
@@ -333,7 +333,7 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed â
     expect(await read(island, wireOf(rig)), "AWAY again: the id already aired, so no third MATCH WON").toEqual([]);
   });
 
-  it("a sport still on the legacy bug (outcomeMoments is empty) airs no MATCH WON for the same kind of decision", async () => {
+  it("a sport whose design lists no MATCH WON (chess: outcomeMoments is empty) airs none for the same kind of decision", async () => {
     let checked = 0;
     for (let seed = 1; seed <= 24 && checked === 0; seed++) {
       const probe = newLedger("hockey", { variant: "fih-shootout" });
@@ -341,8 +341,8 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed â
       for (const ev of walkToDecision("hockey", probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
       if ((rig.fold().outcome as { kind?: string } | null)?.kind !== "win") continue;
       const seq = rig.events.at(-1)!.seq;
-      // Hockey's decided wire under boardgame's design (the last sport on the legacy bug; carrom left it at group 3's H6): the design's `outcomeMoments` is the gate.
-      expect(designFor("boardgame"), "premise: boardgame is still on the legacy bug").toBe(LEGACY_BUG_DESIGN);
+      // Hockey's decided wire under boardgame's design (chess lists no outcome producer, H8): the design's `outcomeMoments` is the gate.
+      expect(designFor("boardgame").outcomeMoments, "premise: boardgame's design lists no outcome producer").toEqual([]);
       const island = await mountThenRead("boardgame", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
       // The id carries the winner (`<seq>:matchWon:<winner>`), so assert on the KIND's id prefix: no MATCH WON at all.
       expect((await airedIds(island, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)), `hockey wire under boardgame, seed ${seed}`).toEqual([]);

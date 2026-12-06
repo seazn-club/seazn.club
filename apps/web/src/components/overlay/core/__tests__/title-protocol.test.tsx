@@ -18,7 +18,7 @@
 // The real host entries render it: `PhoneOverlayStage` (phone key), `OverlayStage` with `?key=` (browser), and with
 // `sid`+`st` (compositor, dormant path). Only the socket and the read are faked (`liveDeps`), and the title writer
 // records. The same render also proves T1's seam per host (T1 review m8): `data-design` on the root, exactly ONE
-// `ovl-watermark`, and the match timer in the bug header for a sport outside `CLOCK_SPORT_KEYS`.
+// `ovl-watermark`, and the match timer in the design's header for a sport outside `CLOCK_SPORT_KEYS`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -39,7 +39,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "../../../..");
 const T0 = Date.parse("2026-11-30T12:00:00.000Z");
 const TICK_MS = 1_000;
-const SPORT = "boardgame"; // a sport still on the legacy bug (carrom left it at group 3's H6) and outside CLOCK_SPORT_KEYS (the sports that left it draw their own header)
+const SPORT = "carrom"; // a sport outside CLOCK_SPORT_KEYS whose design draws the match timer in its header (chess, H8, draws none: R41)
 
 type Act = { at: number; channel?: keyof ChannelEvents; health: HealthEvent["kind"][] };
 const HALF = 500;
@@ -152,7 +152,7 @@ describe("every host writes Stage A's titles at Stage A's times", () => {
       const html = renderToStaticMarkup(island.tree()[0] as ReactElement);
       expect(html, "data-design on the root (ovl-root)").toMatch(/<div data-testid="ovl-root" data-design="[^"]+"/);
       expect(html.split('data-testid="ovl-watermark"').length - 1, "exactly one watermark").toBe(1);
-      expect(html, "the match timer in the bug header").toContain('data-testid="ovl-bug-timer"');
+      expect(html, "the match timer in the design's header").toContain('data-testid="ot-head-timer"');
       island.unmount();
       hosts++;
     });

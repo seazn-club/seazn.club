@@ -1,4 +1,4 @@
-// Per-sport overlay group 3 H6/H7 - the "OTHER" design: carrom (H6), generic (H7) and - H8 - chess/boardgame. Mock `g3m06d1` (the compact scorebug, owner ruling
+// Per-sport overlay group 3 H6-H8 - the "OTHER" design: carrom (H6), generic (H7) and chess, the engine's `boardgame` (H8). Mock `g3m06d1` (the compact scorebug, owner ruling
 // 2026-12-04, with the HEADER STRIP the other sports dropped: the board and the timer for carrom, LIVE for generic, the board and the time control for chess), the box
 // flush left in the BOTTOM-left corner. One FACTORY (`otherDesign(sport)`), one design per sport, because the sports differ only in what a ROW says, what the HEADER says,
 // what a SLAB says and whether the sport has a toss - each a small reader in `<sport>/` handed to the shell - and share every pixel.
@@ -9,7 +9,7 @@
 // H9 declares carrom's break cards and H11 the match screens, drawn from the shared card layer; until then a break card is none (`breakCards: []`: the engine's `board_end` /
 // `game_end` are `NO_CARD_BREAKS` named exceptions) and the screens are the interim `OverlayMatchCard` (`scenes.tsx`).
 //
-// R14 / R25: the core draws the one Seazn mark; this design draws no logo. The match timer is the header's (these sports have no game clock: `clock: "up"` is inert).
+// R14 / R25: the core draws the one Seazn mark; this design draws no logo. The match timer is the header's for carrom and generic (no game clock: `clock: "up"` is inert); chess draws NONE (R41, R59e: an elapsed time reads as a chess clock) - its strip says the time control as a label.
 // The top component is HOOKLESS - a pure function of the frame - and `prefers-reduced-motion` reaches it as `frame.reducedMotion`, one class, the same DOM.
 import type { ReactNode } from "react";
 import type { OverlayMoment } from "@/lib/overlay-moments";
@@ -21,6 +21,9 @@ import { BoxShell, type OtherHead, type OtherRow } from "./box-shell";
 import { carromHeadOf } from "./carrom/header";
 import { carromSlabOf } from "./carrom/moments";
 import { carromRowsOf } from "./carrom/rows";
+import { chessHeadOf } from "./chess/header";
+import { chessSlabOf } from "./chess/moments";
+import { chessRowsOf } from "./chess/rows";
 import { genericHeadOf } from "./generic/header";
 import { genericSlabOf } from "./generic/moments";
 import { genericRowsOf } from "./generic/rows";
@@ -39,8 +42,10 @@ export interface OtherReader {
   outcomeMoments: readonly OutcomeMoment[];
 }
 
-/** THE table a new sport extends (H7 generic, H8 chess). */
+/** THE table a new sport extends. Chess is the engine's `boardgame`; it lists NO outcome producer (C2, P18): it ends on its own method slab (`chess/moments.tsx`), so the core
+ *  stages neither MATCH WON nor the producer's DRAW for it. */
 const READERS = {
+  boardgame: { rows: chessRowsOf, header: chessHeadOf, slab: chessSlabOf, outcomeMoments: [] },
   carrom: { rows: carromRowsOf, header: carromHeadOf, slab: carromSlabOf, outcomeMoments: ["matchWon", "matchDrawn"] },
   generic: { rows: genericRowsOf, header: genericHeadOf, slab: genericSlabOf, outcomeMoments: ["matchWon", "matchDrawn"] },
 } as const satisfies Record<string, OtherReader>;
@@ -107,5 +112,6 @@ export function otherDesign(sport: OtherSport): SportDesign {
 }
 
 /** One design per sport as a NAMED CONSTANT: `designs/index.ts` spells each table row `<sport>: CONSTANT,` (the smoke suite reads the row as text), never a call. */
+export const OTHER_CHESS: SportDesign = otherDesign("boardgame");
 export const OTHER_CARROM: SportDesign = otherDesign("carrom");
 export const OTHER_GENERIC: SportDesign = otherDesign("generic");

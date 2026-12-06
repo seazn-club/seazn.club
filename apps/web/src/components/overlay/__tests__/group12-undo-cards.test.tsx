@@ -27,7 +27,7 @@ import { foldOverlay } from "@/server/overlay/load";
 import { planSponsors, type SponsorCard } from "@/lib/sponsor-plan";
 import { sponsorMomentId } from "@/lib/sponsor-moment-id";
 import { MATCH_TAG_ON_LOAD_MS } from "../core/match-tag";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
 import type { SportKey } from "../designs/types";
 import { setWalks } from "../designs/set/__tests__/_set-card-frames";
 import { game, point, points, setScript, startedLedger, winSet } from "../designs/set/__tests__/_set-frames";
@@ -781,11 +781,11 @@ describe.each(HOSTS)("G5c MATCH WON on both designs — host=%s", (host) => {
     drove({ id: "after-decision refused" }, host, "mw after-decision refused");
   });
 
-  it("never on the wrong design: the same decided wire under a legacy-bug sport stages no MATCH WON", async () => {
+  it("never on the wrong design: the same decided wire under a sport whose design lists no MATCH WON stages none", async () => {
     let checked = 0;
-    // The sports still on the legacy bug, read off the registry (group 3's switches move them off one by one; H8 deletes the bug and this row).
-    const legacySports = Object.keys(DESIGN_BY_SPORT).filter((k) => designFor(k as SportKey) === LEGACY_BUG_DESIGN);
-    expect(legacySports.length, "anti-vacuity: a sport is still on the legacy bug").toBeGreaterThan(0);
+    // The sports whose design does not list MATCH WON (chess draws its own end on its rule, H8), read off the registry's own declarations.
+    const legacySports = Object.keys(DESIGN_BY_SPORT).filter((k) => !designFor(k as SportKey).outcomeMoments.includes("matchWon"));
+    expect(legacySports.length, "anti-vacuity: a sport's design lists no MATCH WON").toBeGreaterThan(0);
     for (const sportKey of legacySports) {
       const d = SET_DECIDED.find((x) => x.sport === "badminton")!;
       const rig = d.make();
@@ -803,7 +803,7 @@ describe.each(HOSTS)("G5c MATCH WON on both designs — host=%s", (host) => {
       expect(markup(page), `${sportKey}: and none drawn`).not.toContain('data-kind="matchWon"');
       checked++;
     }
-    expect(checked, "anti-vacuity: every legacy-bug sport was driven").toBe(legacySports.length);
+    expect(checked, "anti-vacuity: every sport whose design lists no MATCH WON was driven").toBe(legacySports.length);
     drove({ id: "wrong design" }, host, "mw wrong design");
   });
 });

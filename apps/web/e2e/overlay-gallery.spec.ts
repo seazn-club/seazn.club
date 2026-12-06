@@ -17,7 +17,7 @@ import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overla
 import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../src/components/overlay/designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../src/components/overlay/designs/set/set-design";
-import { OTHER_CARROM, OTHER_GENERIC } from "../src/components/overlay/designs/other/other-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "../src/components/overlay/designs/other/other-design";
 import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../src/components/overlay/designs/cricket/cricket-design";
 import { FIT_FLOOR } from "../src/components/overlay/designs/cricket/fit";
 import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
@@ -97,7 +97,7 @@ const TOL = 1.5;
 
 // PER-SPORT OVERLAY T6b STEP 5 (the switch): `designs/index.ts` maps cricket to CRICKET_DESIGN; groups 1-2 G4b maps football,
 // hockey and ice hockey to the clock-and-goal design (CLOCK_GOAL_*); G5b maps tennis, badminton, table tennis and volleyball to the
-// set design (SET_*); group 3 H6-H7 map carrom and generic to the "other" design (OTHER_*); every other sport (boardgame) still draws LEGACY_BUG_DESIGN.
+// set design (SET_*); group 3 H6-H8 map carrom, generic and chess to the "other" design (OTHER_*).
 // `data-design` is "default" for ALL FOUR, so a design is told apart by SPORT (`designFor`) and by the DOM it draws
 // (`cricket-design`, `ovl-design-clock-goal`, `ovl-design-set` or `ovl-template`) — and the two must agree, or the switch is inert. Every check below
 // keeps its legacy-bug reads for the bug sports (unchanged) and reads cricket through CRICKET_DESIGN's own DOM, counted
@@ -120,8 +120,8 @@ const CLOCK_GOAL_SPORTS = ENGINE_SPORTS.filter((k) => CLOCK_GOAL_DESIGNS.include
 /** The sports the set design draws (groups 1-2 G5b), read off the registry, never listed here. */
 const SET_DESIGNS = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
 const SET_SPORTS = ENGINE_SPORTS.filter((k) => SET_DESIGNS.includes(designFor(k)));
-/** The sports the "other" design draws (group 3 H6-H7: carrom and generic; H8 adds chess), read off the registry, never listed here. H12 owns the cells and checks written for it. */
-const OTHER_DESIGNS = [OTHER_CARROM, OTHER_GENERIC];
+/** The sports the "other" design draws (group 3 H6-H8: carrom, generic and chess), read off the registry, never listed here. H12 owns the cells and checks written for it. */
+const OTHER_DESIGNS = [OTHER_CARROM, OTHER_GENERIC, OTHER_CHESS];
 const OTHER_SPORTS = ENGINE_SPORTS.filter((k) => OTHER_DESIGNS.includes(designFor(k)));
 const UNREAD_DESIGN_SPORTS = ENGINE_SPORTS.filter(
   (k) =>

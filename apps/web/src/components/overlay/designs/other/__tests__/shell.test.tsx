@@ -59,6 +59,34 @@ describe("BoxShell", () => {
     expect(allOf(draw([row(0), row(1)]), "ot-bar-0"), "no colour, no bar").toHaveLength(0);
   });
 
+  it("the chess additions (H8): a colour tile leads a row in the colour it plays, an engine line is drawn on the box's own ink (never lime), a loser's name reads dim, and the chip sits between the label and the timer", () => {
+    const html = draw([
+      row(0, { mark: { kind: "tile", colour: "white" }, winner: true, cells: [{ kind: "result", value: "1" }] }),
+      row(1, { mark: { kind: "tile", colour: "black" }, loser: true, cells: [{ kind: "line", value: "0", tone: "lost" }] }),
+    ], { label: "BOARD 3 · RAPID 15+10", timer: null, chip: "TIE-BREAK" }, true, "boardgame");
+    expect(allOf(html, "ot-mark-0")[0]!.tag, "white tile").toContain('data-mark="white"');
+    expect(allOf(html, "ot-mark-1")[0]!.tag, "black tile").toContain('data-mark="black"');
+    expect(html, "the tiles are tiles, not coins").toContain('class="ot-tile ot-tile--white"');
+    expect(html).toContain('class="ot-tile ot-tile--black"');
+    expect(allOf(html, "ot-cell-0-0")[0]!.tag, "the winner's figure is the lime result cell").toContain("ot-c--result");
+    const loserCell = allOf(html, "ot-cell-1-0")[0]!.tag;
+    expect(loserCell, "an engine line is on the box's own ink").toContain("ot-c--line");
+    expect(loserCell, "...never lime").not.toContain("ot-c--result");
+    expect(loserCell, "...its tone is the dim one").toContain("ot-c--lost");
+    expect(allOf(html, "ot-label-0")[0]!.tag, "the winner's name").toContain("ot-nm--win");
+    expect(allOf(html, "ot-label-1")[0]!.tag, "the loser's name reads dim").toContain("ot-nm--lose");
+    expect(allOf(html, "ot-label-0")[0]!.tag).not.toContain("ot-nm--lose");
+    // The chip is the strip's own element, after the label and before any timer.
+    expect(textOf(html, "ot-head-chip")).toBe("TIE-BREAK");
+    expect(html.indexOf('data-testid="ot-head-label"'), "label first").toBeLessThan(html.indexOf('data-testid="ot-head-chip"'));
+    const timed = draw([row(0), row(1)], { label: "BOARD 3", timer: "12:41", chip: "TIE-BREAK" });
+    expect(timed.indexOf('data-testid="ot-head-chip"'), "chip before the timer").toBeLessThan(timed.indexOf('data-testid="ot-head-timer"'));
+    // Absent, null and empty-of-chip draw no chip element; a row that is no loser carries no dim class.
+    expect(allOf(draw([row(0), row(1)], { label: "A", timer: null }), "ot-head-chip"), "no chip field").toHaveLength(0);
+    expect(allOf(draw([row(0), row(1)], { label: "A", timer: null, chip: null }), "ot-head-chip"), "a null chip").toHaveLength(0);
+    expect(draw([row(0), row(1)]), "an ordinary row is never dim").not.toContain("ot-nm--lose");
+  });
+
   it("the grid has one track per drawn column: mark, [kit bar], name, one per cell, and the strip spans them all", () => {
     const two: [OtherRow, OtherRow] = [row(0, { cells: cells("25", "14") }), row(1, { cells: cells("11", "9") })];
     const plain = columnsOf(two).split(" fit-content(var(--ot-name-max))");

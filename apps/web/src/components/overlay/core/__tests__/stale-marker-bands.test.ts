@@ -15,7 +15,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { declaredValue, parseCss, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../../designs";
+import { DESIGN_BY_SPORT } from "../../designs";
+import { otherDesign } from "../../designs/other/other-design";
+import { MATCH_TAG_BOX } from "../../designs/other/geometry";
 import { CARD_INSET, STALE_MARKER_GAP_PX, STALE_MARKER_SIZE, staleMarkerBoxFor, type CanvasBox } from "../../canvas-geometry";
 import { OVERLAY_SPORT_KEYS } from "../../overlay-tokens";
 import { staleMarkerBandsOf } from "../stale-marker";
@@ -25,11 +27,12 @@ import type { OverlayHost } from "../../live/overlay-live-transport";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OVERLAY = join(HERE, "../..");
 const sheet = (path: string): readonly CssRule[] => parseCss(readFileSync(join(OVERLAY, path), "utf8"));
-const GLOBALS = parseCss(readFileSync(join(OVERLAY, "../../app/globals.css"), "utf8"));
 const CLOCK_GOAL = sheet("designs/clock-goal/clock-goal.css");
 const SET = sheet("designs/set/set.css");
 const SET_CARDS = sheet("designs/set/set-cards.css");
 const CRICKET = sheet("designs/cricket/cricket.css");
+/** The sports the other design draws (group 3 H6-H8): named here, each also asserted to draw it. */
+const OTHER_SPORTS = ["carrom", "generic", "boardgame"] as const;
 
 /** What the sheet declares for `prop` on exactly `selector` (later rules win); a missing or non-px value is a thrown premise. */
 function declaredPadding(rules: readonly CssRule[], selector: string): string | undefined {
@@ -118,10 +121,15 @@ describe("the marker never covers a band the screen paints into (11 sport keys x
     expect(at("tabletennis").y).toBe(36 + 9 + 48 + 36 + 9 + STALE_MARKER_GAP_PX);
     // Cricket: the strip fills the floor; the marker goes under the match tag (bottom edge 81.6, plus the gap).
     expect(at("cricket").y).toBe(81.6 + STALE_MARKER_GAP_PX);
-    // The legacy bug's sports: the floor, 22 px under the lower third / lockup (930).
-    const legacySports = Object.keys(DESIGN_BY_SPORT).filter((s) => DESIGN_BY_SPORT[s] === LEGACY_BUG_DESIGN);
-    expect(legacySports.length, "the legacy bug still draws some sports").toBeGreaterThanOrEqual(1);
-    for (const s of legacySports) expect(at(s).y, `${s}: legacy`).toBe(952);
+    // The other design's sports (carrom, generic, chess): the stack fills the bottom-left floor, so the marker goes UNDER the match tag in the top corner (its bottom edge, plus the gap).
+    let others = 0;
+    for (const s of OTHER_SPORTS) {
+      expect(DESIGN_BY_SPORT[s], `${s} draws the other design`).toBe(otherDesign(s));
+      expect(at(s).y, `${s}: other`).toBe(MATCH_TAG_BOX.y + MATCH_TAG_BOX.height + STALE_MARKER_GAP_PX);
+      others++;
+    }
+    expect(others, "anti-vacuity: the other design's sports were read").toBe(OTHER_SPORTS.length);
+    expect(others).toBeGreaterThan(0);
   });
 
   it("the bands the core hands the marker are exactly: panel, lockup, the three slots, the design's air bands, the watermark - and each one moves the marker", () => {
@@ -239,18 +247,5 @@ describe("the declared air bands contain what the stylesheets paint", () => {
     expect(some("cricket", tag), "the match tag").toBe(true);
     expect(some("cricket", event), "the event layer").toBe(true);
     expect(some("cricket", cardEdge), "the cards' foot").toBe(true);
-  });
-
-  it("legacy bug (the sports with no design of their own): the slab slot right of the bug, the toss card centred", () => {
-    const left = px(GLOBALS, ".ovl-canvas", "--ovl-bug-left");
-    const top = px(GLOBALS, ".ovl-canvas", "--ovl-bug-top");
-    const w = px(GLOBALS, ".ovl-canvas", "--ovl-bug-w");
-    const header = px(GLOBALS, ".ovl-canvas", "--ovl-bug-header-h");
-    const slab: CanvasBox = { x: left + w, y: top + header, width: 1920 - (left + w), height: px(GLOBALS, ".ovl-moment-slot--bug", "height") };
-    const tossW = px(GLOBALS, ".ovl-toss-card", "max-width");
-    const toss: CanvasBox = { x: (1920 - tossW) / 2, y: 0.42 * 1080, width: tossW, height: 1 };
-    expect(bandsOf("football").length).toBeGreaterThan(0);
-    expect(LEGACY_BUG_DESIGN.airBands.some((b) => CONTAINS(b, slab)), "the slab slot").toBe(true);
-    expect(LEGACY_BUG_DESIGN.airBands.some((b) => CONTAINS(b, toss)), "the toss card's centre line").toBe(true);
   });
 });
