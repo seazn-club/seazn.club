@@ -72,6 +72,12 @@ export interface Page {
   samples: number;
   /** One read: the route answers `wire`, the channel nudges once. */
   read(wire: OverlayLiveData): Promise<void>;
+  /** Every answer the page was served, in order: the mount's own first, then one per `read` (what `staleRead` re-serves). */
+  served: OverlayLiveData[];
+  /** A STALE read (groups round 5 `:1339-1346`, review-3 m6): the route's answer from BEFORE the latest one, served once more -
+   *  a slow request that lost the race, an out-of-order delivery. Fails by name when the page has been served fewer than two
+   *  answers (there is no older one to re-serve). */
+  staleRead(): Promise<void>;
   /** Walk the page clock `ms` forward, sampling every step. */
   watch(ms: number): Promise<void>;
   /** Walk the clock until `pred` holds, or fail by name. */
@@ -136,11 +142,17 @@ export async function mountPage(o: { rig: LedgerRig; host: Host; wire: OverlayLi
     log: [],
     reads: 0,
     samples: 0,
+    served: [o.wire],
+    async staleRead() {
+      if (page.served.length < 2) throw new Error("premise: staleRead needs an older answer than the latest one");
+      await page.read(page.served.at(-2)!);
+    },
     tree: () => island.tree(),
     unmount: () => island.unmount(),
     onAir: () => sampleOf(island.tree()),
     async read(wire) {
       o.live.snapshot = wire;
+      page.served.push(wire);
       page.reads++;
       channel.changed();
       await vi.advanceTimersByTimeAsync(0);
