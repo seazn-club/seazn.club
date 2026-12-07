@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { CourtView } from "@/server/tv/court-view";
 import { TV_STATES } from "../../designs/types";
-import { SCORING_URL, SIDES, keyLabels, matchOf } from "../../designs/__tests__/_frame";
+import { SCORING_URL, SIDES, STANDINGS, keyLabels, matchOf } from "../../designs/__tests__/_frame";
 import { buildTvFrame } from "../build-tv-frame";
 
 const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
@@ -20,9 +20,12 @@ const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
   competitionId: "cp-1",
   divisionIds: ["dv-1"],
   nextRefreshAt: null,
+  nextAt: null,
+  timeZone: null,
+  standings: null,
   ...over,
 });
-const extras = { labels: keyLabels };
+const extras = { labels: keyLabels, locale: "en" };
 /** The fixture `viewOf()`'s match is (`matchOf()`'s own id, read from the helper, not retyped). */
 const FX = matchOf().fixtureId;
 /** A scoring link as the view endpoint hands it: for ONE fixture. */
@@ -38,7 +41,7 @@ describe("buildTvFrame", () => {
     expect(frame.match).toBe(view.match);
     expect(frame.health).toBe("stale");
     expect(frame.labels).toBe(keyLabels);
-    expect(Object.keys(frame).sort()).toEqual(["courtName", "health", "labels", "match", "qr", "reducedMotion", "sportKey", "state"]);
+    expect(Object.keys(frame).sort()).toEqual(["courtName", "health", "labels", "match", "nextAt", "qr", "reducedMotion", "sportKey", "standings", "state"]);
   });
 
   it("reduced motion defaults off and a sponsor is carried only when given", () => {
@@ -130,5 +133,89 @@ describe("buildTvFrame", () => {
     expect(buildTvFrame(viewOf({ scoringQr: { enabled: true, fixtureId: null } }), { health: "live" }, { scoringQr: link(FX) }, extras).qr.scoring, "the view's hold").toBeNull();
     expect(buildTvFrame(view, { health: "live" }, { scoringQr: link("fx-OTHER") }, extras).qr.scoring, "the link's own hold").toBeNull();
     expect(buildTvFrame(view, { health: "live" }, { scoringQr: link(FX) }, extras).qr.scoring, "positive pair").toBe(SCORING_URL);
+  });
+});
+
+// ── Task 6b: the time up next, as the screen's own clock reads it ──────────────────────────────────────────────────────────────────
+// The expected clock times come from the ZONES' own rules, never from the module: 10:20 UTC on 2026-11-07 is 11:20 in Amsterdam (CET,
+// UTC+01:00 after the last Sunday of October), 15:50 in Kolkata (UTC+05:30 all year), 23:20 in Auckland (NZDT, UTC+13:00 in November);
+// 10:20 UTC on 2026-07-07 is 12:20 in Amsterdam (CEST, UTC+02:00): the same zone, another offset, so a fixed offset cannot pass.
+const NOV = "2026-11-07T10:20:00.000Z";
+const JUL = "2026-07-07T10:20:00.000Z";
+const upnextView = (nextAt: string | null, timeZone: string | null, over: Partial<CourtView> = {}): CourtView =>
+  viewOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }), nextAt, timeZone, ...over });
+const frameAt = (view: CourtView, locale = "en") => buildTvFrame(view, { health: "live" }, { scoringQr: null }, { labels: keyLabels, locale });
+
+describe("buildTvFrame: nextAt, the planned start as a clock time in the venue's zone", () => {
+  it("is the instant read in the VIEW's zone: each zone its own offset, summer and winter alike (counted)", () => {
+    const cases: [instant: string, zone: string, text: string][] = [
+      [NOV, "Europe/Amsterdam", "11:20"],
+      [JUL, "Europe/Amsterdam", "12:20"],
+      [NOV, "Asia/Kolkata", "15:50"],
+      [NOV, "Pacific/Auckland", "23:20"],
+      [NOV, "UTC", "10:20"],
+    ];
+    for (const [instant, zone, text] of cases) expect(frameAt(upnextView(instant, zone)).nextAt, `${instant} in ${zone}`).toBe(text);
+    expect(cases.length).toBe(5);
+  });
+
+  it("is 24-hour in every locale the product ships (en reads as the day-month English, never the US 12-hour clock)", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      expect(frameAt(upnextView(NOV, "Europe/Amsterdam"), locale).nextAt, locale).toBe("11:20");
+      checked++;
+    }
+    expect(checked).toBe(4);
+    // An afternoon time reads 14:50 and never "2:50 pm".
+    expect(frameAt(upnextView("2026-11-07T13:50:00.000Z", "Europe/Amsterdam")).nextAt).toBe("14:50");
+  });
+
+  it("is null when the read model has no time, no zone, or one that is not a zone (it prints nothing rather than a guessed clock)", () => {
+    expect(frameAt(upnextView(null, null)).nextAt).toBeNull();
+    expect(frameAt(upnextView(NOV, null)).nextAt, "no zone to read it in").toBeNull();
+    expect(frameAt(upnextView(null, "Europe/Amsterdam")).nextAt).toBeNull();
+    expect(frameAt(upnextView(NOV, "Mars/Olympus_Mons")).nextAt, "an unknown zone is not UTC").toBeNull();
+    expect(frameAt(upnextView("not an instant", "Europe/Amsterdam")).nextAt).toBeNull();
+    expect(frameAt(upnextView(NOV, "")).nextAt, "an empty zone").toBeNull();
+  });
+
+  it("is carried only on an up-next screen with a match: not live, not standings, not unavailable, not a free court (even if the view carries one)", () => {
+    const carried: string[] = [];
+    for (const state of TV_STATES) {
+      const view = upnextView(NOV, "Europe/Amsterdam", { state, match: matchOf({ status: state === "live" ? "in_play" : "scheduled" }) });
+      if (frameAt(view).nextAt !== null) carried.push(state);
+    }
+    expect(carried).toEqual(["upnext"]);
+    expect(frameAt(upnextView(NOV, "Europe/Amsterdam", { match: null })).nextAt, "a free court has nothing at that time").toBeNull();
+  });
+});
+
+describe("buildTvFrame: a view from a server that predates the fields", () => {
+  it("reads the missing nextAt, timeZone and standings as absent: the frame carries null and nothing throws", () => {
+    const old: Partial<CourtView> = { ...upnextView(NOV, "Europe/Amsterdam") };
+    delete old.nextAt;
+    delete old.timeZone;
+    delete old.standings;
+    expect(Object.keys(old), "premise: the three fields are gone").not.toContain("standings");
+    const upnext = frameAt(old as unknown as CourtView);
+    expect([upnext.nextAt, upnext.standings]).toEqual([null, null]);
+    const day = frameAt({ ...old, state: "standings", match: null } as unknown as CourtView);
+    expect(day.standings).toBeNull();
+  });
+});
+
+describe("buildTvFrame: the standings table", () => {
+  it("is the view's table on the day-over screen, and null on every other (counted over every state)", () => {
+    const carried: string[] = [];
+    for (const state of TV_STATES) {
+      const view = viewOf({ state, match: state === "standings" || state === "unavailable" ? null : matchOf(), standings: STANDINGS });
+      if (frameAt(view).standings !== null) carried.push(state);
+    }
+    expect(carried).toEqual(["standings"]);
+    expect(frameAt(viewOf({ state: "standings", match: null, standings: STANDINGS })).standings).toBe(STANDINGS);
+  });
+
+  it("is null when the view has none (a knockout, an empty table): the screen keeps its message", () => {
+    expect(frameAt(viewOf({ state: "standings", match: null, standings: null })).standings).toBeNull();
   });
 });

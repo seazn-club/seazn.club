@@ -11,7 +11,7 @@ import { BADMINTON_DESIGN } from "../badminton/badminton-design";
 import { DESIGN_BY_SPORT, GENERIC_DESIGN, designFor } from "../index";
 import { TV_STATES, type TvDesign, type TvFrame, type TvState } from "../types";
 import { cssRules, designSheetPaths, startsAnimation } from "./_design-sheets";
-import { LONG_URL, SCORING_URL, SIDES, countOf, frameOf, keyLabels, matchOf, partOf, textOf, wordsOf } from "./_frame";
+import { LONG_URL, SCORING_URL, SIDES, STANDINGS, countOf, frameOf, keyLabels, matchOf, partOf, textOf, wordsOf } from "./_frame";
 
 const DESIGNS: readonly TvDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), GENERIC_DESIGN])];
 
@@ -33,6 +33,9 @@ function frames(): { name: string; frame: TvFrame }[] {
               qr: { scoring: qr },
               health,
               sponsor: { name: "Northfield Sports", logoUrl: null, colour: null },
+              // The fields only one screen draws ride on EVERY frame: a screen that draws them where it should not shows up in the sweeps.
+              nextAt: "14:50",
+              standings: STANDINGS,
             }),
           });
         }
@@ -90,7 +93,7 @@ describe("the TV design contract", () => {
   // The owner's wording rule (and the repo's): no English in a design. Every label is a sentinel carrying its own key, so a word
   // that is not one of them, the frame's own data (names, court, sponsor) or a figure is a hardcoded string.
   it("every word a design draws is the frame's: a label, a name, a court, a sponsor or a figure", () => {
-    const data = [...SIDES.map((s) => s.name), "Court 3", "Northfield Sports"];
+    const data = [...SIDES.map((s) => s.name), ...STANDINGS.rows.map((r) => r.name), STANDINGS.divisionName, "Court 3", "Northfield Sports"];
     let checked = 0;
     let words = 0;
     for (const d of DESIGNS) {
@@ -191,7 +194,8 @@ describe("the TV design contract", () => {
   it("a board draws only the parts of the court-as-stage anatomy: no other-court chip, no extra rail (positive pair: every listed part is seen somewhere)", () => {
     const ANATOMY = [
       "tv-board", "tv-mark", "tv-ctx", "tv-clock", "tv-live", "tv-plate-0", "tv-plate-1", "tv-half-0", "tv-half-1", "tv-figure-0", "tv-figure-1",
-      "tv-dot", "tv-levels", "tv-qr", "tv-qr-symbol", "tv-strip", "tv-upnext", "tv-standings", "tv-unavailable",
+      "tv-dot", "tv-levels", "tv-levels-entry", "tv-qr", "tv-qr-symbol", "tv-strip", "tv-upnext", "tv-upnext-at", "tv-standings", "tv-standings-for",
+      "tv-table", "tv-table-row", "tv-unavailable",
     ];
     const seen = new Set<string>();
     let boards = 0;

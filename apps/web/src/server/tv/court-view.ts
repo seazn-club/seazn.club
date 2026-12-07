@@ -36,11 +36,17 @@ import "server-only";
 // board is a schedule, so a court acts idle for such a division until it is published. A quick match is not held by it: its
 // division is `active` from creation (`startDivisionInTx`), so the one rule serves both (pinned in the quick-match tests).
 // A quick match also expires (`quick_matches.expires_at`; a saved one carries none), and an expired one opens nothing.
+// THE TIME UP NEXT (Task 6b). The "up next" screen names WHEN the match is planned, never a countdown: `nextAt` is that match's
+// `scheduled_at` (an absolute instant, ISO) and `timeZone` the zone the day gate read it in (the division's venue zone, else the
+// organisation's, else UTC), for the screen to print as a wall-clock time. Only a match the day gate let through carries one, so it
+// is always today's; a quick match has no schedule and no zone, so it carries neither (no clock is ever guessed).
+// THE TABLE (Task 6b). A court whose day is over carries the compact standings table of the last table-stage match it played
+// (`./standings.ts`); the wall's cells never do (a cell is too small to draw one).
 import { contrastRatio } from "@/lib/contrast";
 import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
 import { servingSide } from "@/lib/public-site";
-import { scoreLevels, type ScoreLevels } from "@/lib/score/levels";
+import { closedGames, scoreLevels, type ClosedGame, type ScoreLevels } from "@/lib/score/levels";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { kickoffsOf, type Kickoff } from "@/server/engine-db/kickoff";
 import { servingSideOf, sportReadsServe } from "@/server/engine-db/serving";
@@ -49,8 +55,13 @@ import { log } from "@/server/logger";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
 import { divisionDays } from "@/server/usecases/match-day-call";
 import { resolveTvCode, type TvLink } from "./links";
+import { tvStandingsOf, TV_TABLE_KINDS, type TvStandings } from "./standings";
 
 export type CourtState = "live" | "upnext" | "standings" | "unavailable";
+/** The score as levels (`scoreLevels`: sets won, the middle level, the live level) plus the COMPLETED games in play order
+ *  (`closedGames`), for the badminton design's set-history pill ("Game 1 21-17 | Game 2 in play"). `closed` is always present
+ *  (an empty list before the first game ends), never absent. */
+export type TvLevels = ScoreLevels & { closed: readonly ClosedGame[] };
 /** `name` is already masked by the division's policy. `colour` is a team's own colour that clears 4.5:1 on the sport's board, else
  *  null (the design then uses its fixed side tones). */
 export type Side = { name: string; colour: string | null };
@@ -61,7 +72,7 @@ export type CourtMatch = {
   /** The side due to serve, 0 home / 1 away: only where the sport has a serve reader and says; null otherwise, never guessed. */
   serving: 0 | 1 | null;
   /** A set sport's sets (and the open game/set), as the engine publishes them; null for a sport with no set table. */
-  levels: ScoreLevels | null;
+  levels: TvLevels | null;
   /** Each side's headline figure, as the engine's summary gives it; null before the engine has published one. */
   lines: [string, string] | null;
   status: "in_play" | "scheduled";
@@ -88,6 +99,14 @@ export type CourtView = {
    *  (header), earliest over the divisions this court plays. The day rolling over sends no push, so the screen re-reads then. Null
    *  where nothing is day-gated (a quick match) or the court holds no match. */
   nextRefreshAt: string | null;
+  /** The planned start (ISO instant) of the match up next, set only on the "up next" state for an organiser's match the day gate let
+   *  through (so always today's, in `timeZone`); null otherwise, and always for a quick match (no schedule, no zone). */
+  nextAt: string | null;
+  /** The IANA zone `nextAt` is read on a clock in: the zone the day gate used for that match's division. Null exactly when `nextAt` is. */
+  timeZone: string | null;
+  /** The compact table of the division the court played, set only on the "standings" state of a court with a table-stage match
+   *  (league, group, Swiss), never on a wall cell; null otherwise (a knockout has no table: the screen keeps its message). */
+  standings: TvStandings | null;
 };
 export type WallView = {
   state: "ready" | "unavailable";
@@ -128,6 +147,9 @@ const unavailable = (): CourtView => ({
   competitionId: "",
   divisionIds: [],
   nextRefreshAt: null,
+  nextAt: null,
+  timeZone: null,
+  standings: null,
 });
 const unavailableWall = (): WallView => ({
   state: "unavailable",
@@ -180,6 +202,10 @@ type Row = {
   seq_in_round: number;
   stage_seq: number;
   sport_key: string;
+  /** The match's place in its stage, read to pick the table a finished court shows (`./standings.ts`). */
+  stage_id: string | null;
+  pool_id: string | null;
+  stage_kind: string | null;
 };
 
 /** The competition's matches that count: matches (no bye or void line), not cancelled, in a division that is neither archived nor
@@ -191,7 +217,7 @@ async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: t
     "courtId" in filter ? sql`and f.court_id = ${filter.courtId}` : "placed" in filter ? sql`and f.court_id is not null` : sql``;
   return sql<Row[]>`
     select f.id, f.division_id, f.court_id, f.status, f.home_entrant_id as home, f.away_entrant_id as away, f.scheduled_at, f.round_no, f.seq_in_round,
-           coalesce(s.seq, 0) as stage_seq, d.sport_key
+           coalesce(s.seq, 0) as stage_seq, d.sport_key, f.stage_id, f.pool_id, s.kind as stage_kind
       from fixtures f
       join divisions d on d.id = f.division_id and d.competition_id = ${scope.competitionId} and d.archived_at is null
                         and d.status <> 'setup'
@@ -204,7 +230,12 @@ async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: t
 /** An organiser's competition's day at `now` (THE DAY GATE, header): `today` says whether a match may be "up next"; `rollsAt` is the
  *  instant (ISO) the earliest of the given divisions' days ends, i.e. when this answer next changes by the clock alone. Null for a
  *  quick match, which is exempt and has no schedule. */
-type DayRead = { today: (r: Row) => boolean; rollsAt: (divisionIds: readonly string[]) => string | null };
+type DayRead = {
+  today: (r: Row) => boolean;
+  rollsAt: (divisionIds: readonly string[]) => string | null;
+  /** The zone a division's day is read in, the same one `today` compares in; null for a division the read did not return. */
+  tzOf: (divisionId: string) => string | null;
+};
 
 /** The day of an organiser's competition at `now`: a match is today's when its `scheduled_at` lies in its OWN division's local day,
  *  [from, to), read by Match Day's authority (`divisionDays`: the division's venue zone, else the organisation's, else UTC). A match
@@ -226,6 +257,7 @@ async function dayReadOf(scope: Scope, now: Date): Promise<DayRead> {
       });
       return ends.length === 0 ? null : new Date(Math.min(...ends)).toISOString();
     },
+    tzOf: (divisionId) => days.get(divisionId)?.tz ?? null,
   };
 }
 
@@ -281,6 +313,12 @@ function homePrimary(colors: unknown): string | null {
   if (typeof colors !== "object" || colors === null) return null;
   const primary = (colors as { home_primary?: unknown }).home_primary;
   return typeof primary === "string" && primary !== "" ? primary : null;
+}
+
+/** The levels with the completed games, or null for a sport with no set table (`scoreLevels` and `closedGames` read the one table). */
+function levelsOf(summary: unknown): TvLevels | null {
+  const levels = scoreLevels(summary);
+  return levels === null ? null : { ...levels, closed: closedGames(summary) };
 }
 
 async function serveOf(fixtureId: string, sportKey: string, summary: unknown): Promise<0 | 1 | null> {
@@ -363,7 +401,7 @@ async function describeMatches(
         divisionId: row.division_id,
         sides: [side(row.home), side(row.away)],
         serving: inPlay ? await serveOf(row.id, row.sport_key, d.summary) : null,
-        levels: scoreLevels(d.summary),
+        levels: levelsOf(d.summary),
         lines: homeLine !== null && awayLine !== null ? [homeLine, awayLine] : null,
         status: inPlay ? "in_play" : "scheduled",
         elapsed: inPlay && kick !== undefined ? Math.max(0, Math.floor((now.getTime() - kick.at.getTime()) / 1000)) : null,
@@ -375,10 +413,25 @@ async function describeMatches(
   return out;
 }
 
+/** Latest planned first-to-last: a match with no planned time has no place in the day, so it sorts BEFORE every timed one. */
+const byPlannedTime = (a: Row, b: Row): number => {
+  const ta = a.scheduled_at === null ? Number.NEGATIVE_INFINITY : a.scheduled_at.getTime();
+  const tb = b.scheduled_at === null ? Number.NEGATIVE_INFINITY : b.scheduled_at.getTime();
+  return ta === tb ? byPlan(a, b) : ta < tb ? -1 : 1;
+};
+
+/** The court's LAST planned table-stage match: the stage and pool whose table the court shows when its day is over. Null when the
+ *  court holds no such match (a knockout alone is no table). */
+function lastTableMatch(rows: readonly Row[]): Row | null {
+  const tables = rows.filter((r) => r.stage_kind !== null && TV_TABLE_KINDS.has(r.stage_kind));
+  return tables.length === 0 ? null : [...tables].sort(byPlannedTime).at(-1)!;
+}
+
 type CourtRef = { id: string | null; name: string };
 
 /** One view per court of `courts`, from `rows` (the matches of those courts). `scoringQr` is the link's own flag; `day` the day
- *  (null for a quick match: no gate, no instant to re-read at). */
+ *  (null for a quick match: no gate, no instant to re-read at); `withStandings` whether a finished court carries its table (a
+ *  court screen does, a wall cell does not). */
 async function viewsOf(
   scoringQr: boolean,
   competitionId: string,
@@ -387,6 +440,7 @@ async function viewsOf(
   rows: readonly Row[],
   now: Date,
   day: DayRead | null,
+  withStandings: boolean,
 ): Promise<CourtView[]> {
   const kickoffs = await kickoffsOf(
     sql,
@@ -401,13 +455,21 @@ async function viewsOf(
     now,
     kickoffs,
   );
-  return picks.map(({ court, mine, pick: p }) => {
+  // The table of a court whose day is over: its own read, only for a court in the standings state that was asked for one.
+  const tables = await Promise.all(
+    picks.map(({ mine, pick: p }) => (withStandings && p.state === "standings" ? tvStandingsOf(lastTableMatch(mine)) : Promise.resolve(null))),
+  );
+  return picks.map(({ court, mine, pick: p }, index) => {
     const found = p.row === null ? undefined : matches.get(p.row.id);
     const match = found?.match ?? null;
     // A court is "live" or "up next" only with a match to show: if the chosen one vanished between the reads, it reads "up next"
     // with nothing for this poll (never "live" with no match).
     const state = p.row !== null && found === undefined ? "upnext" : p.state;
     const divisionIds = [...new Set(mine.map((r) => r.division_id))];
+    // The time up next: the day gate let this match through, so it is today's; read in the zone that gate used. A quick match has
+    // no day (no gate, no zone), so it has no time: nothing is guessed.
+    const plannedAt = state === "upnext" && found !== undefined && p.row !== null ? p.row.scheduled_at : null;
+    const zone = plannedAt !== null && day !== null && p.row !== null ? day.tzOf(p.row.division_id) : null;
     return {
       state,
       sportKey: p.sportKey,
@@ -424,6 +486,9 @@ async function viewsOf(
       competitionId,
       divisionIds,
       nextRefreshAt: day?.rollsAt(divisionIds) ?? null,
+      nextAt: plannedAt !== null && zone !== null ? plannedAt.toISOString() : null,
+      timeZone: plannedAt !== null && zone !== null ? zone : null,
+      standings: state === "standings" ? (tables[index] ?? null) : null,
     };
   });
 }
@@ -441,7 +506,7 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   if (scope === null) return unavailable();
   if (link.quickMatchId !== null) {
     const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-    const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now, null);
+    const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now, null, true);
     return view ?? unavailable();
   }
   if (link.courtId === null) return unavailable();
@@ -450,7 +515,7 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   if (!court) return unavailable();
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
   const rows = await matchesOf(scope, { courtId: link.courtId });
-  const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: link.courtId, name: court.name }], rows, now, await dayReadOf(scope, now));
+  const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: link.courtId, name: court.name }], rows, now, await dayReadOf(scope, now), true);
   return view ?? unavailable();
 }
 
@@ -475,7 +540,7 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
   const shown = new Set(courts.map((c) => c.id));
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
   const day = await dayReadOf(scope, now);
-  const views = await viewsOf(false, scope.competitionId, realtime, courts, rows, now, day);
+  const views = await viewsOf(false, scope.competitionId, realtime, courts, rows, now, day, false);
   const divisionIds = [...new Set(rows.filter((r) => r.court_id !== null && shown.has(r.court_id)).map((r) => r.division_id))];
   return {
     state: "ready",

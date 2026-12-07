@@ -3,7 +3,7 @@
 // chrome. Draw-only and hookless; every word is the frame's (`frame.labels`), every colour a sport-palette token in `generic.css`.
 import type { CSSProperties, ReactElement } from "react";
 import { sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
-import { figureSize, figuresOf, formatClock, levelsPill } from "../shared/figures";
+import { figureSize, figuresOf, formatClock, historyPill, levelsPill, tableSize } from "../shared/figures";
 import { hexOrNull } from "../shared/colour";
 import { qrSymbolOf } from "../shared/scoring-qr";
 import type { CourtMatch, Side, TvFrame, TvState } from "../types";
@@ -65,18 +65,56 @@ export function Half({ i, match, frame, dotAt }: { i: 0 | 1; match: CourtMatch; 
   );
 }
 
-/** The pill under the court: the levels above the figures. Nothing is drawn when there is no open level. */
-export function Levels({ match, frame }: { match: CourtMatch; frame: TvFrame }): ReactElement | null {
-  const entries = levelsPill(match, frame.labels);
+/** The pill under the court: the levels above the figures. Nothing is drawn when there is no open level. With `history` (a sport that
+ *  lists its games, badminton) it is the set-history pill instead: each completed game's scores, then the game in play. */
+export function Levels({ match, frame, history = false }: { match: CourtMatch; frame: TvFrame; history?: boolean }): ReactElement | null {
+  const entries: { label: string; value: string; open?: boolean }[] = history ? historyPill(match, frame.labels) : levelsPill(match, frame.labels);
   if (entries.length === 0) return null;
   return (
     <div className="tv-levels" data-testid="tv-levels">
       {entries.map((e, k) => (
-        <span className="tv-levels-entry" key={e.label}>
+        <span className="tv-levels-entry" data-testid="tv-levels-entry" key={e.label} {...(e.open === true ? { "data-open": "true" } : {})}>
           {k > 0 ? <i className="tv-levels-rule" aria-hidden="true" /> : null}
           <span className="tv-levels-label">{e.label}</span>
           <b className="tv-levels-value">{e.value}</b>
         </span>
+      ))}
+    </div>
+  );
+}
+
+/** The day-over table (Task 6b): the court's division, compact. Rank, name, played, points: the cells arrive written (as the public table
+ *  prints them) and are drawn as given. The size steps down with the row count so eight rows fit where four are drawn large. */
+export function StandingsTable({ frame }: { frame: TvFrame }): ReactElement | null {
+  const standings = frame.standings;
+  if (standings === null) return null;
+  return (
+    <div className="tv-table" data-testid="tv-table" data-size={tableSize(standings.rows.length)} role="table" aria-label={standings.divisionName}>
+      <div className="tv-table-row tv-table-head" role="row">
+        <span role="columnheader" />
+        <span role="columnheader">{frame.labels.standingsName}</span>
+        <span role="columnheader" className="tv-table-r">
+          {frame.labels.standingsPlayed}
+        </span>
+        <span role="columnheader" className="tv-table-r">
+          {frame.labels.standingsPoints}
+        </span>
+      </div>
+      {standings.rows.map((row, i) => (
+        <div className="tv-table-row" data-testid="tv-table-row" data-rank={row.rank} role="row" key={`${i}-${row.name}`}>
+          <span className="tv-table-rank" role="cell">
+            {row.rank}
+          </span>
+          <span className="tv-table-name" role="cell">
+            {row.name}
+          </span>
+          <span className="tv-table-r tv-table-num" role="cell">
+            {row.played}
+          </span>
+          <span className="tv-table-r tv-table-pts" role="cell">
+            {row.points}
+          </span>
+        </div>
       ))}
     </div>
   );

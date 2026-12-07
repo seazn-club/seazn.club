@@ -1,11 +1,30 @@
 // Shared inputs for the TV design tests: INPUTS only. Every expected value in the tests that use these comes from the frame's
 // own fields, the engine's declarations or the sport palette, never from the design's own output.
-import { scoreLevels } from "@/lib/score/levels";
-import { TV_LABEL_KEYS, type TvFrame, type TvLabels } from "../types";
-import type { CourtMatch, Side } from "@/server/tv/court-view";
+import { closedGames, scoreLevels } from "@/lib/score/levels";
+import { TV_LABEL_KEYS, type TvFrame, type TvLabels, type TvStandings } from "../types";
+import type { CourtMatch, Side, TvLevels } from "@/server/tv/court-view";
 
-/** Every label is a sentinel carrying its own key, so a hardcoded English word shows up as prose among sentinels. */
-export const keyLabels: TvLabels = Object.fromEntries(TV_LABEL_KEYS.map((k) => [k, `⟦${k}⟧`])) as TvLabels;
+/** The labels that are TEMPLATES (the caller's words with a `{name}` the design fills): the sentinel carries the placeholder, so a
+ *  design that forgets to fill it shows a literal `{n}` among the words, and one that fills it shows the value. */
+const TEMPLATE_VARS = {
+  historyGame: "n",
+  upNextAt: "time",
+  nextAt: "time",
+  standingsPool: "key",
+} as const satisfies Partial<Record<(typeof TV_LABEL_KEYS)[number], string>>;
+
+/** Every label is a sentinel carrying its own key, so a hardcoded English word shows up as prose among sentinels. A template's
+ *  sentinel carries its placeholder after the key (`⟦nextAt⟧ {time}`). */
+export const keyLabels: TvLabels = Object.fromEntries(
+  TV_LABEL_KEYS.map((k) => [k, k in TEMPLATE_VARS ? `⟦${k}⟧ {${TEMPLATE_VARS[k as keyof typeof TEMPLATE_VARS]}}` : `⟦${k}⟧`]),
+) as TvLabels;
+
+/** The match's levels as the court view builds them: the engine's `scoreLevels` and the completed games (`closedGames`) of the same
+ *  summary. Null for a summary with no set table. */
+export function levelsOf(summary: unknown): TvLevels | null {
+  const levels = scoreLevels(summary);
+  return levels === null ? null : { ...levels, closed: closedGames(summary) };
+}
 
 export const SIDES: [Side, Side] = [
   { name: "R. Kumar / S. Lee", colour: null },
@@ -44,7 +63,7 @@ export function matchOf(over: Partial<CourtMatch> = {}): CourtMatch {
     divisionId: "dv-1",
     sides: SIDES,
     serving: null,
-    levels: scoreLevels(BADMINTON_SUMMARY),
+    levels: levelsOf(BADMINTON_SUMMARY),
     lines: ["1", "0"],
     status: "in_play",
     elapsed: 872,
@@ -62,6 +81,8 @@ export function frameOf(over: Partial<TvFrame> = {}): TvFrame {
     qr: { scoring: null },
     health: "live",
     labels: keyLabels,
+    nextAt: null,
+    standings: null,
     ...over,
   };
 }
@@ -99,6 +120,18 @@ export function partOf(markup: string, testId: string): string | null {
   throw new Error(`unbalanced <${tag}> for ${testId}`);
 }
 
+/** Every element carrying `data-testid="<id>"`, in document order, each as its outer HTML (none: an empty list). */
+export function partsOf(markup: string, testId: string): string[] {
+  const out: string[] = [];
+  let rest = markup;
+  for (;;) {
+    const part = partOf(rest, testId);
+    if (part === null) return out;
+    out.push(part);
+    rest = rest.slice(rest.indexOf(part) + part.length);
+  }
+}
+
 /** How many elements carry `data-testid="<id>"`. */
 export const countOf = (markup: string, testId: string): number => markup.split(`data-testid="${testId}"`).length - 1;
 
@@ -115,3 +148,18 @@ export const LONG_URL = `https://seazn.club/score/dl_${"aB3-_x9Zq".repeat(240)}`
 export const TEAM_COLOUR = "#e0603f";
 /** A second team colour, of another hue, for a test that needs the two sides told apart; it clears the same 4.5:1 (same guard). */
 export const TEAM_COLOUR_B = "#4a9be8";
+
+/** A table as the court view hands it for a four-pair league after its day (names already masked, every cell text). */
+export const STANDINGS: TvStandings = {
+  divisionName: "Mixed doubles",
+  pool: null,
+  rows: [
+    { rank: "1", name: "R. Kumar / S. Lee", played: "3", points: "9" },
+    { rank: "2", name: "L. de Vries / J. Smit", played: "3", points: "6" },
+    { rank: "3", name: "M. Bos / T. Mak", played: "3", points: "3" },
+    { rank: "4", name: "V. Kok / A. Pal", played: "3", points: "0" },
+  ],
+};
+/** The day-over frame carrying `STANDINGS` (or another table). */
+export const standingsFrame = (standings: TvStandings | null = STANDINGS, over: Partial<TvFrame> = {}): TvFrame =>
+  frameOf({ state: "standings", match: null, standings, ...over });

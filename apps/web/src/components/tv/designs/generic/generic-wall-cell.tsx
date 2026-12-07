@@ -9,6 +9,7 @@
 // The cell fills the box its grid gives it (a container in both axes: its type scales with the smaller side, so one rule serves a
 // 3 by 2 wall and a 3 by 3 one) and holds no clock, no strip and no context line: the wall's own stage draws those once.
 import type { ReactElement } from "react";
+import { interpolate } from "@/lib/i18n-runtime";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame } from "../types";
 import { CourtGlyph, type CourtDrawing } from "./court-glyph";
@@ -48,7 +49,13 @@ export function CourtWallCell({ frame, Court, dotAt }: { frame: TvFrame; Court: 
                 </b>
               ) : drawn === "upnext" && match !== null ? (
                 <div data-testid="tv-cell-next">
-                  <b className="tv-cell-word">{frame.labels.next}</b>
+                  <b className="tv-cell-word">
+                    {frame.nextAt === null
+                      ? frame.labels.next
+                      : interpolate(frame.labels.nextAt, {
+                          time: frame.nextAt,
+                        })}
+                  </b>
                   <span className="tv-cell-vs">{match.sides[0].name}</span>
                   <span className="tv-cell-vs">
                     {frame.labels.versus} {match.sides[1].name}

@@ -4,7 +4,8 @@
 // own draws, and the screens a sport's design reuses for everything but its live board.
 //
 // `CourtBoard` is the ONE composition (Task 5): a sport's design is this board with its own surface (`Court`) and, where its dot rests
-// by a rule of the sport, its own place for the dot (`dotAt`). Nothing else of a sport's board is forked.
+// by a rule of the sport, its own place for the dot (`dotAt`) and, where its pill lists the games played, `history` (Task 6b: badminton).
+// Nothing else of a sport's board is forked.
 //
 // NOT a `"use client"` module, and hookless: a design only draws its frame (the import boundary and the contract hold both).
 import type { ReactElement } from "react";
@@ -15,7 +16,7 @@ import { CourtGlyph, type CourtDrawing } from "./court-glyph";
 import { Chrome, Half, Levels, Plate, drawnState, qrOf } from "./parts";
 import { BoardRoot, StandingsScreen, UnavailableScreen, UpNextScreen } from "./screens";
 
-export function CourtBoard({ frame, Court, dotAt }: { frame: TvFrame; Court: CourtDrawing; dotAt?: string }): ReactElement {
+export function CourtBoard({ frame, Court, dotAt, history }: { frame: TvFrame; Court: CourtDrawing; dotAt?: string; history?: boolean }): ReactElement {
   const drawn = drawnState(frame);
   const qr = qrOf(frame);
   if (drawn === "unavailable") return <UnavailableScreen frame={frame} />;
@@ -31,7 +32,7 @@ export function CourtBoard({ frame, Court, dotAt }: { frame: TvFrame; Court: Cou
       <Court className="tv-court" />
       <Half i={0} match={match} frame={frame} dotAt={dotAt} />
       <Half i={1} match={match} frame={frame} dotAt={dotAt} />
-      <Levels match={match} frame={frame} />
+      <Levels match={match} frame={frame} history={history} />
       <ScoringQr url={qr} labels={frame.labels} />
     </BoardRoot>
   );

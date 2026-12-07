@@ -8,14 +8,31 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { scoreLevels } from "@/lib/score/levels";
 import { contrastRatio } from "@/lib/contrast";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
+import { BADMINTON_DESIGN } from "../badminton/badminton-design";
 import { GENERIC_DESIGN } from "../index";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame } from "../types";
 import { cssRules, startsAnimation } from "./_design-sheets";
-import { BADMINTON_SUMMARY, SIDES, TEAM_COLOUR, TEAM_COLOUR_B, TENNIS_SUMMARY, countOf, footballFrame, frameOf, keyLabels, matchOf, partOf, textOf } from "./_frame";
+import {
+  BADMINTON_SUMMARY,
+  SIDES,
+  STANDINGS,
+  TEAM_COLOUR,
+  TEAM_COLOUR_B,
+  TENNIS_SUMMARY,
+  countOf,
+  footballFrame,
+  frameOf,
+  keyLabels,
+  levelsOf,
+  matchOf,
+  partOf,
+  partsOf,
+  standingsFrame,
+  textOf,
+} from "./_frame";
 
 const board = (frame: TvFrame): string => renderToStaticMarkup(createElement(GENERIC_DESIGN.Board, { frame }));
 const cell = (frame: TvFrame): string => renderToStaticMarkup(createElement(GENERIC_DESIGN.WallCell, { frame }));
@@ -63,7 +80,7 @@ describe("generic board, live", () => {
   });
 
   it("a set sport in play draws the open set's points in the halves and the sets won in the pill (levels read by the real reader)", () => {
-    const levels = scoreLevels(BADMINTON_SUMMARY)!;
+    const levels = levelsOf(BADMINTON_SUMMARY)!;
     expect(levels.live).not.toBeNull();
     const b = board(frameOf());
     expect(textOf(partOf(b, "tv-figure-0")!)).toBe(levels.live!.sides[0]);
@@ -78,7 +95,7 @@ describe("generic board, live", () => {
   });
 
   it("tennis draws the game's points, with the sets won and the games of the set in the pill", () => {
-    const levels = scoreLevels(TENNIS_SUMMARY)!;
+    const levels = levelsOf(TENNIS_SUMMARY)!;
     const b = board(frameOf({ sportKey: "tennis", match: matchOf({ levels }) }));
     expect(textOf(partOf(b, "tv-figure-0")!)).toBe(levels.live!.sides[0]);
     expect(textOf(partOf(b, "tv-figure-1")!)).toBe(levels.live!.sides[1]);
@@ -89,7 +106,7 @@ describe("generic board, live", () => {
   });
 
   it("an advantage point is the reader's word, not the engine's English abbreviation", () => {
-    const levels = scoreLevels({ ...TENNIS_SUMMARY, detail: { ...TENNIS_SUMMARY.detail, game: "Ad–40" } })!;
+    const levels = levelsOf({ ...TENNIS_SUMMARY, detail: { ...TENNIS_SUMMARY.detail, game: "Ad–40" } })!;
     expect(levels.live!.sides[0]).toBe("Ad");
     const b = board(frameOf({ sportKey: "tennis", match: matchOf({ levels }) }));
     expect(textOf(partOf(b, "tv-figure-0")!)).toBe(keyLabels.advantage);
@@ -110,7 +127,7 @@ describe("generic board, live", () => {
   });
 
   it("between sets (no open level) the halves read the sets won and the pill is not drawn twice", () => {
-    const levels = scoreLevels({ perSide: [{ line: "1" }, { line: "0" }], detail: { sets: [{ home: 21, away: 17, closed: true }] } })!;
+    const levels = levelsOf({ perSide: [{ line: "1" }, { line: "0" }], detail: { sets: [{ home: 21, away: 17, closed: true }] } })!;
     expect(levels.live).toBeNull();
     const b = board(frameOf({ match: matchOf({ levels, lines: ["1", "0"] }) }));
     expect(textOf(partOf(b, "tv-figure-0")!)).toBe("1");
@@ -336,5 +353,106 @@ describe("generic stylesheet", () => {
     const animated = cssRules(CSS).filter(startsAnimation).flatMap((r) => r.selector.split(",").map((x) => x.trim()));
     expect(animated.length, "anti-vacuity: something animates").toBeGreaterThan(0);
     for (const sel of animated) expect(stopped, `${sel} is stopped under reduced motion`).toContain(sel);
+  });
+});
+
+// ── Task 6b: the time up next, the day-over table ─────────────────────────────────────────────────────────────────────────────────
+describe("up next: the time the next match is planned for (never a countdown)", () => {
+  const upnext = (nextAt: string | null, over: Partial<TvFrame> = {}): TvFrame =>
+    frameOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }), nextAt, ...over });
+
+  it("draws the caller's 'scheduled for' sentence with the time the frame carries, once, in the up-next block", () => {
+    const b = board(upnext("14:50"));
+    const at = partOf(b, "tv-upnext-at")!;
+    expect(textOf(at)).toBe(keyLabels.upNextAt.replace("{time}", "14:50"));
+    expect(countOf(b, "tv-upnext-at")).toBe(1);
+    expect(partOf(b, "tv-upnext")).toContain(at);
+    // Another time, so the text is read from the frame and not a constant.
+    expect(textOf(partOf(board(upnext("09:05")), "tv-upnext-at")!)).toBe(keyLabels.upNextAt.replace("{time}", "09:05"));
+  });
+
+  it("is absent when the frame carries no time (a quick match, a match with no plan), and for a free court even if a stale time rides along", () => {
+    expect(countOf(board(upnext(null)), "tv-upnext-at")).toBe(0);
+    expect(countOf(board(frameOf({ state: "upnext", match: null, nextAt: "14:50" })), "tv-upnext-at"), "nothing to be at that time").toBe(0);
+  });
+
+  it("no time is drawn on a live board or a standings screen even when the frame carries one", () => {
+    expect(countOf(board(frameOf({ nextAt: "14:50" })), "tv-upnext-at")).toBe(0);
+    expect(board(standingsFrame(STANDINGS, { nextAt: "14:50" }))).not.toContain("14:50");
+  });
+
+  it("the wall's idle cell says when, in the caller's 'next, {time}' words, instead of the plain 'next'; with no time it keeps the plain word", () => {
+    const withTime = cell(upnext("14:50"));
+    expect(textOf(partOf(withTime, "tv-cell-next")!)).toContain(keyLabels.nextAt.replace("{time}", "14:50"));
+    expect(partOf(withTime, "tv-cell-next")).not.toContain(`${keyLabels.next}</b>`);
+    const plain = cell(upnext(null));
+    expect(textOf(partOf(plain, "tv-cell-next")!)).toContain(keyLabels.next);
+    expect(plain).not.toContain("⟦nextAt⟧");
+    // The sides are named either way.
+    for (const c of [withTime, plain]) for (const side of SIDES) expect(c).toContain(side.name);
+  });
+});
+
+describe("standings: the compact table of the day's division", () => {
+  it("draws one row per frame row, each rank, name, played and points as given, in order, under the caller's header words", () => {
+    const b = board(standingsFrame());
+    const table = partOf(b, "tv-table")!;
+    expect(countOf(b, "tv-table-row")).toBe(STANDINGS.rows.length);
+    const drawn = partsOf(b, "tv-table-row").map(textOf);
+    expect(drawn.length, "anti-vacuity: the rows were read").toBe(STANDINGS.rows.length);
+    STANDINGS.rows.forEach((row, i) => expect(drawn[i], `row ${i}`).toBe(`${row.rank} ${row.name} ${row.played} ${row.points}`));
+    for (const key of ["standingsName", "standingsPlayed", "standingsPoints"] as const) expect(table, key).toContain(keyLabels[key]);
+    expect(partOf(b, "tv-standings")).toContain(keyLabels.standingsTitle);
+    expect(textOf(partOf(b, "tv-standings-for")!)).toBe(STANDINGS.divisionName);
+    expect(b, "a table replaces the message").not.toContain(keyLabels.standingsBody);
+    expect(partOf(b, "tv-board")).toContain('data-state="standings"');
+    for (const id of ["tv-figure-0", "tv-clock", "tv-live", "tv-qr"]) expect(countOf(b, id), id).toBe(0);
+  });
+
+  it("a named pool is said in the caller's words next to the division", () => {
+    const b = board(standingsFrame({ ...STANDINGS, pool: "B" }));
+    expect(textOf(partOf(b, "tv-standings-for")!)).toBe(`${STANDINGS.divisionName} · ${keyLabels.standingsPool.replace("{key}", "B")}`);
+    expect(textOf(partOf(board(standingsFrame()), "tv-standings-for")!), "no pool, no pool words").not.toContain("⟦standingsPool⟧");
+  });
+
+  it("with no table the screen keeps its message (a knockout, an empty table): the caller's two sentences, no table", () => {
+    const b = board(standingsFrame(null));
+    expect(partOf(b, "tv-standings")).toContain(keyLabels.standingsBody);
+    for (const id of ["tv-table", "tv-table-row", "tv-standings-for"]) expect(countOf(b, id), id).toBe(0);
+  });
+
+  it("one row is a table of one; eight rows fit with the smallest rows; the row size steps down with the count", () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ rank: String(i + 1), name: `Side ${i + 1}`, played: "3", points: String(30 - i) }));
+    let checked = 0;
+    for (const [n, size] of [[1, "l"], [4, "l"], [5, "m"], [6, "m"], [7, "s"], [8, "s"]] as const) {
+      const b = board(standingsFrame({ ...STANDINGS, rows: rows(n) }));
+      expect(countOf(b, "tv-table-row"), `${n} rows`).toBe(n);
+      expect(partOf(b, "tv-table"), `${n} rows`).toContain(`data-size="${size}"`);
+      checked++;
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("a long name stays inside its cell (the sheet truncates it; the markup carries the whole name for a screen reader)", () => {
+    const long = "A very long pair name and another very long pair name that cannot fit";
+    const b = board(standingsFrame({ ...STANDINGS, rows: [{ rank: "1", name: long, played: "3", points: "9" }] }));
+    expect(partOf(b, "tv-table-row")).toContain(long);
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../generic/generic.css"), "utf8");
+    const rule = cssRules(css).find((r) => r.selector.includes(".tv-table-name"));
+    expect(rule, "the sheet styles the name cell").toBeDefined();
+    expect(rule!.body).toMatch(/text-overflow:\s*ellipsis/);
+  });
+
+  it("the table is the same on the badminton board (the screen is shared); other words, other data, the same cells", () => {
+    const g = partOf(board(standingsFrame()), "tv-table")!;
+    const bd = partOf(renderToStaticMarkup(createElement(BADMINTON_DESIGN.Board, { frame: standingsFrame() })), "tv-table");
+    expect(g, "anti-vacuity: the generic board drew a table").not.toBeNull();
+    expect(bd).toBe(g);
+  });
+
+  it("the wall's cell never draws a table, even when the frame carries one", () => {
+    expect(countOf(board(standingsFrame()), "tv-table"), "positive pair: the board draws it").toBe(1);
+    const c = cell(standingsFrame());
+    for (const id of ["tv-table", "tv-table-row"]) expect(countOf(c, id), id).toBe(0);
   });
 });

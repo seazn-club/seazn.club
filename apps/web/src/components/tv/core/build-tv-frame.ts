@@ -9,12 +9,15 @@
 //    only on the frame of THAT match. A screen that has fetched the next match's view but still holds the previous match's link (a
 //    refetch is two reads, and a hook keeps the last link between them) would otherwise draw a dead QR beside the next match's names.
 //    The next match's link is a different one the endpoint hands the screen (`getScoringQrUrl`).
+import { formatPublicInstant } from "@/lib/public-date-locale";
 import type { CourtView } from "@/server/tv/court-view";
 import type { TvFrame, TvLabels, TvSponsor } from "../designs/types";
 import type { CourtLive } from "./types";
 
 export interface TvFrameExtras {
   labels: TvLabels;
+  /** The viewer's locale (the dictionary's own tag: en, es, fr, nl): the clock time up next is written in it, 24-hour as that locale reads. */
+  locale: string;
   /** The viewer's `prefers-reduced-motion`, resolved by the caller (the one place a media query is read). Default off. */
   reducedMotion?: boolean;
   /** The presenting sponsor, if the competition has one. Never carried on an unavailable screen. */
@@ -24,6 +27,22 @@ export interface TvFrameExtras {
 /** A link a QR can be drawn for at all: a non-blank string. (Whether the encoder can hold it is the design's own check; the frame never
  *  carries an empty string or a non-string, which a caller bug or a bad cast could otherwise hand a hookless design.) */
 const usable = (url: unknown): url is string => typeof url === "string" && url.trim() !== "";
+
+/** The clock time a match up next starts at, in its venue's zone and the viewer's locale ("14:50"); null when there is none to say: no
+ *  instant, no zone, a zone `Intl` does not know (`formatPublicInstant` would read it as UTC: a guessed clock, which a hall screen must
+ *  never print), or an instant that is not a time. */
+function clockAt(locale: string, instant: string | null, zone: string | null): string | null {
+  if (instant === null || zone === null || zone === "") return null;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    return null;
+  }
+  return formatPublicInstant(locale, zone, instant, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 /** A scoring link and the fixture it was minted for: the view endpoint's `scoring`, with its path made into a full URL. */
 export interface TvScoringLink {
@@ -41,6 +60,9 @@ export function buildTvFrame(view: CourtView, live: CourtLive, urls: { scoringQr
     state: view.state,
     courtName: view.courtName,
     match,
+    // The view is JSON off the wire, possibly from a server a deploy behind this script: a field it predates reads as absent (`?? null`).
+    nextAt: view.state === "upnext" && match !== null ? clockAt(extras.locale, view.nextAt ?? null, view.timeZone ?? null) : null,
+    standings: view.state === "standings" ? (view.standings ?? null) : null,
     reducedMotion: extras.reducedMotion ?? false,
     qr: { scoring: scorable && ownMatch && usable(link.url) ? link.url : null },
     health: live.health,

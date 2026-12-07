@@ -103,8 +103,9 @@ export async function badmintonFixtures(
     select id, home_entrant_id as home, away_entrant_id as away from fixtures where stage_id = ${stage!.id} order by round_no, seq_in_round`;
 }
 
-/** Records `events` on the fixture through the real write path, the corpus's "H"/"A" seated on its own sides. */
-export async function record(orgId: string, f: BadmintonFixture, events: readonly GoldenEvent[]): Promise<void> {
+/** Records `events` on the fixture through the real write path, the corpus's "H"/"A" seated on its own sides. With `from`, only the
+ *  events from that ledger index on (the ledger already holds the first `from`), so a test can read the view after each event. */
+export async function record(orgId: string, f: BadmintonFixture, events: readonly GoldenEvent[], from = 0): Promise<void> {
   const seat = (v: unknown): unknown =>
     v === "H"
       ? f.home
@@ -116,6 +117,7 @@ export async function record(orgId: string, f: BadmintonFixture, events: readonl
             ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, seat(x)]))
             : v;
   for (const [i, e] of events.entries()) {
+    if (i < from) continue;
     const voids =
       e.voids === undefined
         ? undefined

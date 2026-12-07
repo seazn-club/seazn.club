@@ -267,6 +267,13 @@
   background: var(--sport-ink);
   opacity: 0.3;
 }
+/* the set-history pill's game in play (Task 6b): its word is the signal colour, in the names' own width: it is a word, not a score */
+.tv-board .tv-levels-entry[data-open="true"] .tv-levels-value {
+  color: var(--tv-signal);
+  font-weight: 700;
+  font-stretch: 100%;
+  font-variation-settings: "wdth" 100;
+}
 
 /* the scoring QR: the ONLY QR on any TV screen, in the right corner */
 .tv-board .tv-qr {
@@ -419,6 +426,78 @@
   font-size: 2.4cqw;
   line-height: 1.35;
   opacity: 0.75;
+}
+/* up next: when the match is planned for (Task 6b); a clock time reads in figures of one width */
+.tv-board .tv-upnext-at {
+  margin-top: 2.2cqw;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the day-over table (Task 6b): the court's division, compact. The signed mock's measures; the row size steps down with the row count
+   (data-size, from the frame's own row count) so eight rows clear the strip where four are drawn large. */
+.tv-board .tv-standings[data-table="on"] {
+  top: 6cqw;
+}
+.tv-board .tv-standings[data-table="on"] .tv-title {
+  font-size: 3.6cqw;
+}
+.tv-board .tv-standings-for {
+  margin-top: 0.7cqw;
+  font-size: 2cqw;
+  opacity: 0.7;
+}
+.tv-board .tv-table {
+  margin-top: 2.2cqw;
+  --tv-row-text: 2.5cqw;
+  --tv-row-rank: 3.2cqw;
+  --tv-row-pad: 1.05cqw;
+}
+.tv-board .tv-table[data-size="m"] {
+  --tv-row-text: 2.2cqw;
+  --tv-row-rank: 2.8cqw;
+  --tv-row-pad: 0.8cqw;
+}
+.tv-board .tv-table[data-size="s"] {
+  --tv-row-text: 1.9cqw;
+  --tv-row-rank: 2.4cqw;
+  --tv-row-pad: 0.55cqw;
+}
+.tv-board .tv-table-row {
+  display: grid;
+  grid-template-columns: 4cqw minmax(0, 1fr) 9cqw 9cqw;
+  gap: 1cqw;
+  align-items: center;
+  padding: var(--tv-row-pad) 0;
+  border-top: 0.15cqw solid color-mix(in srgb, var(--sport-ink) 16%, transparent);
+  font-size: var(--tv-row-text);
+  font-weight: 700;
+}
+.tv-board .tv-table-head {
+  padding: 0 0 0.8cqw;
+  border-top: 0;
+  font-size: 1.6cqw;
+  font-weight: 500;
+  opacity: 0.6;
+}
+.tv-board .tv-table-r {
+  text-align: right;
+}
+.tv-board .tv-table-rank,
+.tv-board .tv-table-pts {
+  font-size: var(--tv-row-rank);
+  font-weight: 800;
+  font-stretch: 78%;
+  font-variation-settings: "wdth" 78;
+  line-height: 1;
+}
+.tv-board .tv-table-num {
+  font-variant-numeric: tabular-nums;
+}
+.tv-board .tv-table-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ───────────── the wall's cell ───────────── */

@@ -2,11 +2,12 @@
 // design draws its own LIVE board and reuses these. None of them holds a countdown (no field of the frame can: the read model has
 // none), and the unavailable one holds none of the organisation's data.
 import type { ReactElement } from "react";
+import { interpolate } from "@/lib/i18n-runtime";
 import { ScoringQr } from "../shared/scoring-qr";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame, TvState } from "../types";
 import { CourtGlyph, type CourtDrawing } from "./court-glyph";
-import { Chrome, paletteStyle, rootAttrs, sideVars } from "./parts";
+import { Chrome, StandingsTable, paletteStyle, rootAttrs, sideVars } from "./parts";
 
 /** The root every board screen shares: a 16:9 container carrying the sport's palette and the state the sheet keys on. */
 export function BoardRoot({ frame, drawn, qr, children }: { frame: TvFrame; drawn: TvState; qr: string | null; children: React.ReactNode }): ReactElement {
@@ -18,8 +19,9 @@ export function BoardRoot({ frame, drawn, qr, children }: { frame: TvFrame; draw
   );
 }
 
-/** Up next: the two sides of the next match on this court, plain. The scheduled time and a countdown are not here by design. `Court` is the
- *  sport's own surface, drawn as the ghost behind the words (the generic glyph by default). */
+/** Up next: the two sides of the next match on this court, plain, and when it is planned for (the frame's `nextAt`, a clock time, in the
+ *  caller's "scheduled for" words) when the read model gave one. A countdown is not here by design: no field of the frame can hold one.
+ *  `Court` is the sport's own surface, drawn as the ghost behind the words (the generic glyph by default). */
 export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame; qr: string | null; Court?: CourtDrawing }): ReactElement {
   const match = frame.match;
   const tones = sideTonesOf(frame.sportKey);
@@ -30,15 +32,22 @@ export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame
       <div className="tv-upnext" data-testid="tv-upnext">
         <p className="tv-upnext-lead">{frame.labels.upNext}</p>
         {match !== null ? (
-          <div className="tv-vs">
-            <div className="tv-vs-side" style={sideVars(match.sides[0], tones[0])}>
-              <b>{match.sides[0].name}</b>
+          <>
+            <div className="tv-vs">
+              <div className="tv-vs-side" style={sideVars(match.sides[0], tones[0])}>
+                <b>{match.sides[0].name}</b>
+              </div>
+              <span className="tv-vs-mark">{frame.labels.versus}</span>
+              <div className="tv-vs-side" style={sideVars(match.sides[1], tones[1])}>
+                <b>{match.sides[1].name}</b>
+              </div>
             </div>
-            <span className="tv-vs-mark">{frame.labels.versus}</span>
-            <div className="tv-vs-side" style={sideVars(match.sides[1], tones[1])}>
-              <b>{match.sides[1].name}</b>
-            </div>
-          </div>
+            {frame.nextAt !== null ? (
+              <p className="tv-note tv-upnext-at" data-testid="tv-upnext-at">
+                {interpolate(frame.labels.upNextAt, { time: frame.nextAt })}
+              </p>
+            ) : null}
+          </>
         ) : (
           <p className="tv-free">{frame.labels.free}</p>
         )}
@@ -48,16 +57,29 @@ export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame
   );
 }
 
-/** The day over on this court. The read model carries no table for it yet, so the screen says so in the caller's words and holds the
- *  court and sponsor, rather than draw a table nobody gave it. */
+/** The day over on this court: the compact table of the division it played (the frame's `standings`), under the division's name and, for
+ *  a group, its pool. A court with no table (a knockout, an empty table) keeps the message in the caller's words: it holds the court and
+ *  sponsor and draws no table nobody gave it. */
 export function StandingsScreen({ frame, Court = CourtGlyph }: { frame: TvFrame; Court?: CourtDrawing }): ReactElement {
+  const standings = frame.standings;
   return (
     <BoardRoot frame={frame} drawn="standings" qr={null}>
       <Court className="tv-ghost" />
       <Chrome frame={frame} drawn="standings" />
-      <div className="tv-standings" data-testid="tv-standings">
+      <div className="tv-standings" data-testid="tv-standings" data-table={standings === null ? "off" : "on"}>
         <h2 className="tv-title">{frame.labels.standingsTitle}</h2>
-        <p className="tv-note">{frame.labels.standingsBody}</p>
+        {standings === null ? (
+          <p className="tv-note">{frame.labels.standingsBody}</p>
+        ) : (
+          <>
+            <p className="tv-standings-for" data-testid="tv-standings-for">
+              {standings.pool === null
+                ? standings.divisionName
+                : `${standings.divisionName} · ${interpolate(frame.labels.standingsPool, { key: standings.pool })}`}
+            </p>
+            <StandingsTable frame={frame} />
+          </>
+        )}
       </div>
     </BoardRoot>
   );

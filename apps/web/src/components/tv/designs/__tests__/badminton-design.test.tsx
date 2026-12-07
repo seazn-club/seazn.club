@@ -14,20 +14,19 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { badmintonPadRules } from "@seazn/engine/pad";
-import { scoreLevels } from "@/lib/score/levels";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { BADMINTON_DESIGN } from "../badminton/badminton-design";
 import { DESIGN_BY_SPORT, GENERIC_DESIGN, designFor } from "../index";
 import type { CourtMatch, TvFrame } from "../types";
 import { cssRules } from "./_design-sheets";
-import { BADMINTON_SUMMARY, SCORING_URL, SIDES, countOf, frameOf, keyLabels, matchOf, partOf, textOf } from "./_frame";
+import { BADMINTON_SUMMARY, SCORING_URL, SIDES, countOf, frameOf, keyLabels, levelsOf, matchOf, partOf, partsOf, textOf } from "./_frame";
 
 const board = (frame: TvFrame): string => renderToStaticMarkup(createElement(BADMINTON_DESIGN.Board, { frame }));
 const cell = (frame: TvFrame): string => renderToStaticMarkup(createElement(BADMINTON_DESIGN.WallCell, { frame }));
 
 /** A badminton summary one game down (21-17 closed) with the open game at `home`-`away`, read by the real `scoreLevels`. */
 const gameAt = (home: number, away: number) =>
-  scoreLevels({
+  levelsOf({
     headline: `1 — 0 · ${home}–${away}`,
     perSide: [{ line: "1" }, { line: "0" }],
     detail: {
@@ -150,7 +149,7 @@ describe("badminton's court drawing", () => {
 
 describe("badminton board, live", () => {
   it("each side's score sits INSIDE its own half: the open game's points, side 0 left and side 1 right", () => {
-    const levels = scoreLevels(BADMINTON_SUMMARY)!;
+    const levels = levelsOf(BADMINTON_SUMMARY)!;
     const b = board(frameOf());
     expect(partOf(b, "tv-half-0")).toContain('data-testid="tv-figure-0"');
     expect(partOf(b, "tv-half-1")).toContain('data-testid="tv-figure-1"');
@@ -160,31 +159,58 @@ describe("badminton board, live", () => {
     expect(textOf(partOf(b, "tv-figure-1")!)).toBe(levels.live!.sides[1]);
   });
 
-  it("the pill under the net holds the sets won, from `levels` (a pill label from the caller, the pair as the engine counts it)", () => {
-    const levels = scoreLevels(BADMINTON_SUMMARY)!;
+  // THE SET-HISTORY PILL (Task 6b; the owner-signed mock's "Game 1 21-17 | Game 2 in play"). The pill under the net lists each COMPLETED
+  // game's own scores, from the court view's `levels.closed` (the engine's closed set entries), then the game in play as "in play". It
+  // replaces the generic board's "sets won" pill for badminton: the won count is the sum of the closed games, so it is not said twice.
+  const game = (n: number) => keyLabels.historyGame.replace("{n}", String(n));
+  const entriesOf = (markup: string) => partsOf(partOf(markup, "tv-levels")!, "tv-levels-entry").map(textOf);
+
+  it("the pill under the net lists the completed games' scores, then the game in play, from `levels.closed` (the typed scores, in order)", () => {
+    const b = board(frameOf());
+    // BADMINTON_SUMMARY: game 1 closed 21-17, game 2 open at 14-11.
+    expect(entriesOf(b)).toEqual([`${game(1)} 21–17`, `${game(2)} ${keyLabels.historyInPlay}`]);
+    // Two games down and a decider open: the pill grows by one entry and numbers it 3.
+    const decider = levelsOf({
+      perSide: [{ line: "1" }, { line: "1" }],
+      detail: { sets: [{ home: 21, away: 17, closed: true }, { home: 19, away: 21, closed: true }, { home: 3, away: 2, closed: false }] },
+    })!;
+    expect(entriesOf(board(frameOf({ match: matchOf({ levels: decider }) })))).toEqual([
+      `${game(1)} 21–17`,
+      `${game(2)} 19–21`,
+      `${game(3)} ${keyLabels.historyInPlay}`,
+    ]);
+    expect(partOf(b, "tv-levels"), "the sets-won pill is replaced, not drawn beside it").not.toContain(keyLabels.levelWon);
+  });
+
+  it("the game in play is the pill's one 'open' entry and the completed ones are not (the sheet marks it with the signal colour)", () => {
     const pill = partOf(board(frameOf()), "tv-levels")!;
-    expect(pill).toContain(keyLabels.levelWon);
-    expect(textOf(pill)).toContain(`${levels.won[0]}–${levels.won[1]}`);
-    expect(pill, "a set sport has no middle level").not.toContain(keyLabels.levelMid);
-    // Another score, so the pill is read from the data and not a constant.
-    const other = board(frameOf({ match: matchOf({ levels: { won: [2, 1], mid: null, live: { sides: ["9", "7"], kind: "set" } } }) }));
-    expect(textOf(partOf(other, "tv-levels")!)).toContain("2–1");
+    const entries = partsOf(pill, "tv-levels-entry");
+    expect(entries.map((e) => /data-open="true"/.test(e))).toEqual([false, true]);
   });
 
-  // READ-MODEL GAP, recorded (report to the controller): the owner-signed mock's pill also lists each COMPLETED game ("Game 1 21-17").
-  // `CourtMatch.levels` (`scoreLevels`) carries the sets WON, the middle level and the open level only; the closed games' scores never
-  // cross to the frame, so this design cannot draw them. This premise goes red the day the read model grows that field, so the pill is
-  // extended then (Task 6 extends the view) instead of staying short by accident.
-  it("PREMISE: `levels` carries no completed-game scores (won, mid and live only), so the pill cannot list them", () => {
-    expect(Object.keys(scoreLevels(BADMINTON_SUMMARY)!).sort()).toEqual(["live", "mid", "won"]);
+  it("the first game in play with none completed: the pill says only that the game is in play (a pill is still drawn)", () => {
+    const first = levelsOf({ perSide: [{ line: "0" }, { line: "0" }], detail: { sets: [{ home: 3, away: 1, closed: false }] } })!;
+    expect(entriesOf(board(frameOf({ match: matchOf({ levels: first }) })))).toEqual([`${game(1)} ${keyLabels.historyInPlay}`]);
   });
 
-  it("between games (no open level) the halves read the games won and no pill is drawn (it would only repeat them)", () => {
-    const levels = scoreLevels({ perSide: [{ line: "1" }, { line: "0" }], detail: { sets: [{ home: 21, away: 17, closed: true }] } })!;
+  it("between games the completed ones are listed with none in play (the halves read the games won; the pill reads the scores)", () => {
+    const levels = levelsOf({ perSide: [{ line: "1" }, { line: "0" }], detail: { sets: [{ home: 21, away: 17, closed: true }] } })!;
     expect(levels.live).toBeNull();
     const b = board(frameOf({ match: matchOf({ levels, lines: ["1", "0"] }) }));
     expect(textOf(partOf(b, "tv-figure-0")!)).toBe("1");
-    expect(countOf(b, "tv-levels")).toBe(0);
+    expect(entriesOf(b)).toEqual([`${game(1)} 21–17`]);
+  });
+
+  it("no pill before anything is in progress or finished (no completed game, no game in play), and none for a sport with no set table", () => {
+    const none = levelsOf({ perSide: [{ line: "0" }, { line: "0" }], detail: { sets: [] } });
+    expect(countOf(board(frameOf({ match: matchOf({ levels: none }) })), "tv-levels")).toBe(0);
+    expect(countOf(board(frameOf({ match: matchOf({ levels: null, lines: ["2", "1"] }) })), "tv-levels")).toBe(0);
+  });
+
+  it("history belongs to badminton: the generic board for the same match still draws its sets-won pill (the shared part is not forked)", () => {
+    const generic = renderToStaticMarkup(createElement(GENERIC_DESIGN.Board, { frame: frameOf() }));
+    expect(partOf(generic, "tv-levels")).toContain(keyLabels.levelWon);
+    expect(generic).not.toContain(keyLabels.historyInPlay);
   });
 
   it("draws in badminton's own palette: the sport's board colour is on the root, from the palette table", () => {
@@ -250,9 +276,9 @@ describe("badminton's serving dot: the side and the service court", () => {
   });
 
   it("a server whose court cannot be read draws on the centre line between the two courts, the side kept and no court guessed (junk, no open game)", () => {
-    const junk = (sides: [string, string]): CourtMatch["levels"] => ({ won: [1, 0], mid: null, live: { sides, kind: "set" } });
+    const junk = (sides: [string, string]): CourtMatch["levels"] => ({ won: [1, 0], mid: null, live: { sides, kind: "set" }, closed: [] });
     const cases: [string, CourtMatch["levels"]][] = [
-      ["no open game (between games)", scoreLevels({ perSide: [{ line: "1" }, { line: "0" }], detail: { sets: [{ home: 21, away: 17, closed: true }] } })],
+      ["no open game (between games)", levelsOf({ perSide: [{ line: "1" }, { line: "0" }], detail: { sets: [{ home: 21, away: 17, closed: true }] } })],
       ["no levels at all", null],
       ["a non-number", junk(["x", "3"])],
       ["a negative", junk(["-1", "3"])],
@@ -470,6 +496,22 @@ describe("badminton stylesheet", () => {
     }
     expect(selectors, "0 selectors checked is a failure").toBeGreaterThan(0);
     expect([...roots].sort(), "both surfaces are scoped").toEqual(["tv-board", "tv-cell"]);
+    // Each rule is a PAIR, the board's selector and the cell's, and the two read the same thing after their root prefix: a rule whose cell
+    // half drifted from its board half (a typo in one tail) would place the dot differently on the wall than on the court.
+    const tailOf = (sel: string) => sel.replace(/^\.(?:tv-board|tv-cell)\[data-sport="[^"]+"\]/, "");
+    let pairs = 0;
+    for (const r of rules) {
+      const sels = r.selector.split(",").map((x) => x.trim());
+      expect(sels.length, `${r.selector}: a board selector and a cell selector`).toBe(2);
+      const [boardSel, cellSel] = sels as [string, string];
+      expect(boardSel.startsWith(".tv-board["), `${boardSel}: the board's first`).toBe(true);
+      expect(cellSel.startsWith(".tv-cell["), `${cellSel}: the cell's second`).toBe(true);
+      expect(tailOf(cellSel), `${r.selector}: the cell reads what the board reads`).toBe(tailOf(boardSel));
+      expect(tailOf(boardSel).trim(), `${boardSel}: a real tail`).not.toBe("");
+      pairs++;
+    }
+    expect(pairs, "every rule was a pair").toBe(rules.length);
+    expect(pairs, "0 pairs checked is a failure").toBeGreaterThan(0);
     // The consumer: the roots really carry that attribute, so the scoped rules DO apply to this design (not an inert seam).
     expect(partOf(board(frameOf()), "tv-board")).toContain(`data-sport="${sport}"`);
     expect(partOf(cell(frameOf()), "tv-cell")).toContain(`data-sport="${sport}"`);

@@ -1,6 +1,7 @@
 // The figures a TV design draws, in ONE place so the board and the wall's cell cannot disagree about which number is which (the
 // shared-reader rule `lib/score/levels.ts` states for Match Day and the public match page). Pure; no sport is read: a set sport's
 // levels, or a sport's headline lines, arrive in the match already read by the read model.
+import { interpolate } from "@/lib/i18n-runtime";
 import type { CourtMatch, TvLabels } from "../types";
 
 /** Nothing published yet: a dash, never an invented "0". */
@@ -48,6 +49,51 @@ export function levelsPill(match: CourtMatch, labels: Pick<TvLabels, "levelWon" 
   const levels = match.levels;
   if (levels === null || levels.live === null) return [];
   const out: LevelEntry[] = [{ label: labels.levelWon, value: `${levels.won[0]}–${levels.won[1]}` }];
-  if (levels.mid !== null) out.push({ label: labels.levelMid, value: `${levels.mid[0]}–${levels.mid[1]}` });
+  if (levels.mid !== null)
+    out.push({
+      label: labels.levelMid,
+      value: `${levels.mid[0]}–${levels.mid[1]}`,
+    });
   return out;
+}
+
+export interface HistoryEntry {
+  /** "Game 2", in the caller's words (`labels.historyGame`, its `{n}` filled). */
+  label: string;
+  /** A completed game's scores, home then away ("21–17"); the open game's is the caller's "in play". */
+  value: string;
+  /** True for the game being played: the one entry the sheet paints in the signal colour. */
+  open: boolean;
+}
+
+/** The set-history pill (badminton's, the owner-signed mock's "Game 1 21–17 | Game 2 in play"): each COMPLETED game's own scores in play
+ *  order (`levels.closed`), then the game in play. Between games there is no open entry and the completed ones still read; with
+ *  nothing completed and nothing in play (a match not yet started) there is no pill. The sets-won pill (`levelsPill`) is the same
+ *  numbers summed, so a design draws one pill or the other, never both. */
+export function historyPill(match: CourtMatch, labels: Pick<TvLabels, "historyGame" | "historyInPlay">): HistoryEntry[] {
+  const levels = match.levels;
+  if (levels === null) return [];
+  // The view arrives as JSON from a server that may be a deploy behind this screen's script: a levels object with no `closed` list
+  // (the field is new) reads as no completed games, never as a crash of a screen nobody is standing at.
+  const closed = Array.isArray(levels.closed) ? levels.closed : [];
+  const out: HistoryEntry[] = closed.map((g, i) => ({
+    label: interpolate(labels.historyGame, { n: i + 1 }),
+    value: `${g.home}–${g.away}`,
+    open: false,
+  }));
+  if (levels.live !== null)
+    out.push({
+      label: interpolate(labels.historyGame, { n: out.length + 1 }),
+      value: labels.historyInPlay,
+      open: true,
+    });
+  return out;
+}
+
+/** A standings row's size bucket: the table steps down as its rows grow so all of them stay on the board (up to the eight the read
+ *  model keeps), larger for a short table that has the room. */
+export function tableSize(rows: number): "l" | "m" | "s" {
+  if (rows <= 4) return "l";
+  if (rows <= 6) return "m";
+  return "s";
 }

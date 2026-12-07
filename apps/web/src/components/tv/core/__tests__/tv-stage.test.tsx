@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { forEachSport } from "@seazn/engine/testkit";
 import { GENERIC_DESIGN, designFor } from "../../designs";
 import { TV_LABEL_KEYS, TV_STATES, type TvFrame } from "../../designs/types";
-import { SCORING_URL, countOf, frameOf, keyLabels, matchOf, partOf, textOf } from "../../designs/__tests__/_frame";
+import { SCORING_URL, STANDINGS, countOf, frameOf, keyLabels, matchOf, partOf, standingsFrame, textOf } from "../../designs/__tests__/_frame";
 import { TvStage } from "../tv-stage";
 
 const stage = (frame: TvFrame): string => renderToStaticMarkup(createElement(TvStage, { frame }));
@@ -70,8 +70,11 @@ describe("TvStage", () => {
       }
     }
     // Tennis, for the middle level; the advantage word is drawn only when the game is at advantage.
-    const ad = matchOf({ levels: { won: [1, 0], mid: [5, 4], live: { sides: ["Ad", "40"], kind: "game" } } });
+    const ad = matchOf({ levels: { won: [1, 0], mid: [5, 4], live: { sides: ["Ad", "40"], kind: "game" }, closed: [] } });
     frames.push(frameOf({ sportKey: "tennis", match: ad }));
+    // Task 6b: the words that need data the plain sweep does not carry: the time up next (board and wall cell), the table and its pool.
+    frames.push(frameOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }), nextAt: "14:50" }));
+    frames.push(standingsFrame({ ...STANDINGS, pool: "A" }));
     for (const f of frames) {
       const markup = stage(f) + renderToStaticMarkup(createElement(designFor(f.sportKey).WallCell, { frame: f }));
       for (const m of markup.matchAll(/⟦([A-Za-z]+)⟧/g)) used.add(m[1]!);
