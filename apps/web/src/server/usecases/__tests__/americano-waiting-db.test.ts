@@ -15,7 +15,8 @@ import { createEntrants, deleteEntrant, patchEntrant } from "../entrants";
 import { createOfficial, patchFixtureOfficials } from "../officials";
 import { mergePersons } from "../person-merge";
 import { assignSoloSignUp } from "../registration-assign";
-import { confirmRegistration, materialise, putRegistrationSettings, withdrawRegistrationOrganiser, withdrawRegistrationPublic } from "../registrations";
+import { approveRegistration } from "../registration-approval";
+import { confirmRegistration, markRegistrationPaidOffline, materialise, putRegistrationSettings, withdrawRegistrationOrganiser, withdrawRegistrationPublic } from "../registrations";
 import { startDivision } from "../schedule";
 import { drawNextMexicanoRound, generateStageFixtures } from "../stages";
 import { withCascadeLock, withdrawEntrantCascade } from "../withdrawal";
@@ -459,6 +460,31 @@ describe("a place freed in a started session below 32", () => {
     const wes = await wesPerson();
     expect([await redraws(r), await fixturesOf(r.stageId)], "round 2 stands").toEqual([drawn, courts]);
     expect([(await presentAt(r, 2)).includes(wes), (await presentAt(r, 3)).includes(wes)]).toEqual([false, true]);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O7 O8 (n-2) one who must first be approved or pay takes no place: round 2 is drawn again without the leaver and he is in from round 3", async () => {
+    // Pins what the help page says about a promotion that is not confirmed at once.
+    const LATER = {
+      approved: [{ approval: "manual" }, 0, (r: TruthRig, id: string) => approveRegistration(r.auth, id)],
+      paid: [{ fee_cents: 500 }, 500, (r: TruthRig, id: string) => markRegistrationPaidOffline(r.auth, id)],
+    } as const;
+    let checked = 0;
+    for (const how of Object.keys(LATER) as (keyof typeof LATER)[]) {
+      const [over, fee, confirm] = LATER[how];
+      const { r, ann, wesPerson } = await eight();
+      const [wes] = await sql<{ id: string }[]>`select id from registrations where division_id = ${r.divisionId} and status = 'waitlisted'`;
+      await settings(r, { capacity: 1, ...over });
+      await sql`update registrations set amount_cents = ${fee} where id = ${wes!.id}`;
+      const drawn = await redraws(r);
+      await withdrawRegistrationOrganiser(r.auth, ann.registration.id);
+      const status = async () => (await sql<{ status: string }[]>`select status from registrations where id = ${wes!.id}`)[0]!.status;
+      expect([await status(), (await seatedIn(r, 2)).length, (await redraws(r)) - drawn], `${how}: promoted, and round 2 is seven players on one court`).toEqual(["pending", 4, 1]);
+      await confirm(r, wes!.id);
+      const person = await wesPerson();
+      expect([await status(), (await redraws(r)) - drawn, (await presentAt(r, 2)).includes(person), (await presentAt(r, 3)).includes(person)], how).toEqual(["confirmed", 1, false, true]);
+      checked++;
+    }
+    expect(checked).toBe(2);
   }, 120_000);
 
   it.skipIf(!HAS_DB)("RB7-O7 a late arrival who replaces nobody still waits for the next draw", async () => {
