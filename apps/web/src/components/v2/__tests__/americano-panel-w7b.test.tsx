@@ -338,6 +338,9 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
       [{ courts: null, players: 32 }, 8, 8],
       [{ courts: 5, players: 33 }, 5, 8],
       [{ courts: null, players: 3 }, 1, 1],
+      // Fix round 2 (N1): courts stored for a bigger field open at the top the players fill, never above it.
+      [{ courts: 8, players: 12 }, 3, 3],
+      [{ courts: 4, players: 7 }, 1, 1],
     ];
     let checked = 0;
     for (const [p, opens, max] of cases) {
@@ -352,6 +355,28 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
     // The top is the engine's: ⌊AMERICANO_MAX_PLAYERS ÷ 4⌋ (the constant is typed import-free for the OpenAPI generator).
     expect(AMERICANO_MAX_COURTS).toBe(Math.floor(AMERICANO_MAX_PLAYERS / 4));
     expect(americanoCourtsMax(10_000)).toBe(AMERICANO_MAX_COURTS);
+  });
+
+  it("N1: stored courts above the top open clamped and Save writes the clamp; drawn, nothing about courts is sent", async () => {
+    const card = island({ rounds: 11, courts: 8, players: 12, drawn: false });
+    const testid = at(card);
+    expect(propsOf(testid("americano-courts"))["data-courts"], "opens at 3, the courts 12 players fill").toBe(3);
+    expect(propsOf(testid("americano-courts-plus")).disabled, "at its top").toBe(true);
+    expect(propsOf(testid("americano-settings-save")).disabled, "the clamp is a change to save").toBe(false);
+    (propsOf(testid("americano-settings-save")).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json)).toEqual([{ byeCredit: "average", matchLength: "game_out", courtCount: 3 }]);
+    card.unmount?.();
+    h.calls.length = 0;
+    // Drawn: the courts are the draw's - a bye-credit change saves without them (no AMERICANO_COURTS_DRAWN).
+    const drawn = island({ rounds: 11, courts: 8, players: 12, drawn: true });
+    const d = at(drawn);
+    expect(propsOf(d("americano-courts"))["data-courts"]).toBe(3);
+    (propsOf(drawn.tree().find((e) => propsOf(e).value === "none")!).onChange as () => void)();
+    (propsOf(d("americano-settings-save")).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json)).toEqual([{ byeCredit: "none", matchLength: "game_out" }]);
+    drawn.unmount?.();
   });
 
   it("I-3 Save sends the courts picked (m4: the body), only when they moved; drawn, the courts are read-only with the reason", async () => {

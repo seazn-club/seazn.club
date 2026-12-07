@@ -57,6 +57,9 @@ export const AMERICANO_ERROR_CODES = [
   "AMERICANO_FIELD_CAP",
   "AMERICANO_NEEDS_COURT",
   "AMERICANO_ROUNDS_INVALID",
+  // App PR B Task 10 fix round 2: more courts than a session fills (N2), and a late add the started session cannot seat (m5).
+  "AMERICANO_COURTS_INVALID",
+  "AMERICANO_LATE_ENTRY_NEEDS_PERSON",
   "TIME_CALLED_NOT_OFFERED",
   // App PR B Task 4 (RB7-S3): a sport with no entry in the engine's per-sport points table, through Task 3's key family (F5).
   "PAIR_FORMAT_NO_POINTS_UNIT",
@@ -89,6 +92,8 @@ const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
   AMERICANO_TEAM_ENTRANT: "americano.err.AMERICANO_TEAM_ENTRANT",
   AMERICANO_NEEDS_COURT: "americano.err.AMERICANO_NEEDS_COURT",
   AMERICANO_ROUNDS_INVALID: "americano.err.AMERICANO_ROUNDS_INVALID",
+  AMERICANO_COURTS_INVALID: "americano.err.AMERICANO_COURTS_INVALID",
+  AMERICANO_LATE_ENTRY_NEEDS_PERSON: "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON",
 };
 
 /** TIME_CALLED_NOT_OFFERED's sentence per reason (`TIME_CALLED_NOT_OFFERED_REASONS`, exhaustive: a reason added there is a tsc red here). */

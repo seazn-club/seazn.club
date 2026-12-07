@@ -22,7 +22,14 @@ import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
 import { featureReason } from "@/lib/feature-copy";
 import { SWISS_REFUSALS, SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "@/lib/swiss-refusals";
 import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE, KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
-import { AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN } from "@/lib/americano-setup-refusals";
+import {
+  AMERICANO_COURTS_INVALID,
+  AMERICANO_COURTS_INVALID_EN,
+  AMERICANO_NEEDS_COURT,
+  AMERICANO_NEEDS_COURT_EN,
+  AMERICANO_ROUNDS_INVALID,
+  AMERICANO_ROUNDS_INVALID_EN,
+} from "@/lib/americano-setup-refusals";
 import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { runRequestContext } from "@/server/request-context";
@@ -466,6 +473,8 @@ export function americanoSetupOf(issues: readonly IssueLike[]): { code: string; 
   for (const [code, message] of [
     [AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN],
     [AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN],
+    // Fix round 2 (N2): more courts than AMERICANO_MAX_COURTS, by name as under one is.
+    [AMERICANO_COURTS_INVALID, AMERICANO_COURTS_INVALID_EN],
   ] as const) {
     const path = pathOfIssueMessage(issues, message, []);
     if (path !== null) return { code, message, field: pathText(path) };

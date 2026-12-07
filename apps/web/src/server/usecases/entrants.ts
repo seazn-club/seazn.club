@@ -577,7 +577,7 @@ export async function createEntrants(
       let late: LateEntryResult | null =
         (await admitSwissLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
         (await admitKnockoutLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
-        (await admitAmericanoLateEntrant(tx, divisionId, row.id));
+        (await admitAmericanoLateEntrant(tx, divisionId, row.id, { unseatable: "refuse" })); // T10 fix round 2 (m5): an add it cannot seat is refused
       if (late === null) {
         const table = await admitTableLateEntrant(tx, auth, divisionId, row.id, "organiser", {
           poolKey: input.late_entry_pool,

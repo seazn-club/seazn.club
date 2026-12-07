@@ -9610,5 +9610,8 @@
   "americano.settings.courts.count.other": "{n} courts",
   "americano.settings.courts.hint": "Four players a court: {players} players fill up to {max}.",
   "americano.settings.courts.drawn": "The rounds are drawn on these courts, so their number is set. Undo the draw to change it.",
-  "americano.err.AMERICANO_COURTS_DRAWN": "The rounds are already drawn on these courts, so the number of courts can't change. Undo the draw first to change it."
+  "americano.err.AMERICANO_COURTS_DRAWN": "The rounds are already drawn on these courts, so the number of courts can't change. Undo the draw first to change it.",
+  "americano.err.AMERICANO_COURTS_INVALID": "Choose at most 8 courts: the 32 players a session takes fill 8.",
+  "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "The session has started, so a late arrival joins it as one player. Pick one person from Players for them, then add them.",
+  "entrants.americanoLate.pickPerson": "To seat a late arrival in the rotation, pick one person from Players."
 }

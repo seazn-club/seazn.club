@@ -948,6 +948,35 @@ describe("W7a-B T10 the late-join notice names what the add redraws", () => {
     expect(view.field_changes.filter((c) => c.person_id === personId), "no field change: round 3 is no round of the night").toEqual([]);
   });
 
+  // Fix round 2 (m5, ruling "Task 10 m5"): once the night has started, an add the session cannot seat (no person: a name alone) is refused
+  // by name - nothing written - instead of a player who sits out every round unsaid. Before Start the add stands as it always did.
+  it.skipIf(!HAS_DB)("m5: a name-only add after Start is 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON and writes no entrant; before Start it is unchanged", async () => {
+    const nameOnly = (r: TruthRig, name: string) =>
+      createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: name, members: [] }] as never);
+    const countNamed = async (r: TruthRig, name: string) =>
+      (await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId} and display_name = ${name}`)[0]!.n;
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const started = await truthRig({ mode, players: 8, rounds: 5 });
+      const before = (await rowsOf(started.stageId)).length;
+      const e = await nameOnly(started, "Walk-in Wes").then(() => null, (err: unknown) => err as HttpError);
+      expect([e?.status, e?.code], `${mode}: refused by name`).toEqual([422, "AMERICANO_LATE_ENTRY_NEEDS_PERSON"]);
+      expect(await countNamed(started, "Walk-in Wes"), `${mode}: no entrant written`).toBe(0);
+      expect((await rowsOf(started.stageId)).length, `${mode}: no round redrawn`).toBe(before);
+      // Positive control: the same night seats a person-backed add.
+      const { late } = await addLate(started, "Ivy Moreno");
+      expect((late as { format?: string } | undefined)?.format, `${mode}: a person is seated`).toBe("americano");
+      checked++;
+    }
+    // Before Start (drawn, not started): unchanged - the name-only add is written, seated nowhere, no late answer.
+    const drawn = await truthRig({ players: 8, rounds: 5, start: false });
+    const [row] = await nameOnly(drawn, "Walk-in Wes");
+    expect(row, "before Start: the entrant is written").toBeDefined();
+    expect((row as { late_entry?: unknown }).late_entry ?? null, "before Start: no late answer").toBeNull();
+    expect(await countNamed(drawn, "Walk-in Wes")).toBe(1);
+    expect(checked).toBe(2);
+  });
+
   it.skipIf(!HAS_DB)("a mexicano, and a division with no drawn session, have no redraw notice", async () => {
     const mex = await truthRig({ mode: "mexicano", players: 8, rounds: 5 });
     expect(await readAmericanoLateJoin(mex.auth, mex.divisionId)).toBeNull();

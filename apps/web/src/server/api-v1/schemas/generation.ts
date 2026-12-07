@@ -6,7 +6,7 @@ import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../lib/swiss-refusa
 // T19 (D12): the Open round vocabulary — one list, shared with the organiser control.
 import { OPEN_ROUND_REFUSALS, OPEN_ROUND_SKIP_REASONS } from "../../../lib/open-round.ts";
 import { ROUND_MINUTES } from "../../../lib/round-minutes.ts";
-import { AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
+import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
 import { Uuid } from "./common.ts";
 import { Fixture } from "./scoring.ts";
 import { Stage } from "./stages.ts";
@@ -158,8 +158,8 @@ export const PatchAmericanoStage = z
     rounds: z.number().int().optional().meta({ description: "Americano: the rotation's rounds, a whole number of at least 1 - fewer is refused 422 AMERICANO_ROUNDS_INVALID." }),
     // Fix round 1 (I-3): the courts in play, 1 to AMERICANO_MAX_COURTS, until the draw is made. Under one is refused by name (422
     // AMERICANO_NEEDS_COURT, as at the create door). It is a session key: alone it picks this arm.
-    courtCount: z.number().int().min(1, { error: AMERICANO_NEEDS_COURT_EN }).max(AMERICANO_MAX_COURTS).optional()
-      .meta({ description: `Americano / mexicano: the courts in play, a whole number from 1 to ${AMERICANO_MAX_COURTS}. Fewer than one is refused 422 AMERICANO_NEEDS_COURT; once anything is drawn the change is refused 409 AMERICANO_COURTS_DRAWN.` }),
+    courtCount: z.number().int().min(1, { error: AMERICANO_NEEDS_COURT_EN }).max(AMERICANO_MAX_COURTS, { error: AMERICANO_COURTS_INVALID_EN }).optional()
+      .meta({ description: `Americano / mexicano: the courts in play, a whole number from 1 to ${AMERICANO_MAX_COURTS}. Fewer than one is refused 422 AMERICANO_NEEDS_COURT, more than ${AMERICANO_MAX_COURTS} 422 AMERICANO_COURTS_INVALID; once anything is drawn the change is refused 409 AMERICANO_COURTS_DRAWN.` }),
   })
   .strict()
   .superRefine((body, ctx) => {

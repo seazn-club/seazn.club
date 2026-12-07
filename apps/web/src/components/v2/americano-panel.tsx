@@ -374,9 +374,11 @@ export interface RoundsPlan {
 }
 
 /** What the Courts stepper OPENS AT (class 19): the stored courts; none stored, what Generate would draw on (`generators.ts`: one court
- *  per four players, at least one), within the stepper's range. */
+ *  per four players, at least one). Fix round 2 (N1): never above the stepper's own top - courts stored for a bigger field (the builder
+ *  plans 32 on 8; 12 sign up) open at the courts 12 fill, which is what the engine draws on (it caps at ⌊n/4⌋ too). */
 export function americanoCourtsOpening(plan: RoundsPlan): number {
-  return plan.courts ?? americanoCourtsMax(plan.players);
+  const max = americanoCourtsMax(plan.players);
+  return Math.min(plan.courts ?? max, max);
 }
 
 /**
@@ -419,6 +421,10 @@ export function SettingsCard({
   const editable = canEdit && !locked;
   const roundsEditable = editable && plan !== null && !plan.drawn;
   const roundsShown = plan !== null && plan.rounds !== null;
+  // The courts to save: moved from what is STORED (fix round 2, N1: a stored count above the top opens clamped, and Save writes the
+  // clamp) - only while nothing is drawn (then the courts are the draw's, AMERICANO_COURTS_DRAWN).
+  const storedCourts = plan === null ? null : (plan.courts ?? courtsOpening);
+  const courtsMoved = roundsEditable && storedCourts !== null && courts !== storedCourts;
   const timed = matchLength === "timed";
   const otherValue = Number(otherText);
   const otherValid = Number.isInteger(otherValue) && otherValue >= ROUND_MINUTES.min && otherValue <= ROUND_MINUTES.max;
@@ -429,7 +435,7 @@ export function SettingsCard({
     matchLength !== settings.matchLength ||
     (timed && chosenMinutes !== settings.roundMinutes) ||
     (roundsShown && rounds !== plan.rounds) ||
-    (courtsOpening !== null && courts !== courtsOpening);
+    courtsMoved;
 
   async function save() {
     setBusy(true);
@@ -438,7 +444,7 @@ export function SettingsCard({
       const json: Record<string, unknown> = { byeCredit, matchLength };
       if (timed && chosenMinutes !== null) json.roundMinutes = chosenMinutes;
       if (roundsShown && rounds !== plan.rounds) json.rounds = rounds;
-      if (courtsOpening !== null && courts !== courtsOpening) json.courtCount = courts;
+      if (courtsMoved) json.courtCount = courts;
       await apiV1(`/api/v1/stages/${stageId}`, { method: "PATCH", json });
       setResult({ ok: true, text: msg("americano.settings.saved") });
       await onSaved();

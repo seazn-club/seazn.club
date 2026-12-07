@@ -9610,5 +9610,8 @@
   "americano.settings.courts.count.other": "{n} pistas",
   "americano.settings.courts.hint": "Cuatro jugadores por pista: {players} jugadores llenan hasta {max}.",
   "americano.settings.courts.drawn": "Las rondas ya están sorteadas en estas pistas, así que su número es fijo. Deshaz el sorteo para cambiarlo.",
-  "americano.err.AMERICANO_COURTS_DRAWN": "Las rondas ya están sorteadas en estas pistas, así que el número de pistas no puede cambiar. Deshaz primero el sorteo para cambiarlo."
+  "americano.err.AMERICANO_COURTS_DRAWN": "Las rondas ya están sorteadas en estas pistas, así que el número de pistas no puede cambiar. Deshaz primero el sorteo para cambiarlo.",
+  "americano.err.AMERICANO_COURTS_INVALID": "Elige como máximo 8 pistas: los 32 jugadores que admite una sesión llenan 8.",
+  "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "La sesión ya ha empezado, así que quien llega tarde se une como un jugador. Elige una persona de Jugadores y añádela.",
+  "entrants.americanoLate.pickPerson": "Para sentar a quien llega tarde en la rotación, elige una persona de Jugadores."
 }

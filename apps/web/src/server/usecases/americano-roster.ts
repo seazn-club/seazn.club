@@ -29,7 +29,8 @@ import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import { americanoFieldAt, americanoFieldEntrantSql } from "./americano";
 import { writeJoin, writeLeave } from "./americano-presence";
 import { fixtureStartedSql } from "./fixture-started-sql";
-import { lockAmericanoSession, redrawAmericanoRemaining, redrawMexicanoOpenRound, refoldStageTable } from "./stages";
+import { AMERICANO_LATE_ENTRY_NEEDS_PERSON, AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN } from "@/lib/americano-setup-refusals";
+import { divisionHasStarted, lockAmericanoSession, redrawAmericanoRemaining, redrawMexicanoOpenRound, refoldStageTable } from "./stages";
 
 interface DrawnStage {
   id: string;
@@ -96,6 +97,11 @@ export async function readAmericanoLateJoin(auth: AuthCtx, divisionId: string): 
  * Every door calls it (fix round 1, I4; O5 is door-agnostic): an organiser's add, a Reinstate, a registration confirm and an import commit.
  * Null when the division has no drawn session open or the entrant is not one player.
  *
+ * App PR B Task 10 fix round 2 (m5, ruling "Task 10 m5"): `unseatable: "refuse"` (an ADD - the organiser's add and the import commit)
+ * refuses by name, 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON, an entrant the session cannot seat (not exactly one person: a name with no
+ * person, a pair, a team) once the division has started - nothing written, instead of a player who sits out the whole night unsaid. Before
+ * Start, and for a Reinstate (the default, "ignore"), such an entrant is left out as before (null).
+ *
  * E14 at 33 present: `overCap: "refuse"` (the organiser's doors and the import - one transaction, nothing written) refuses by name;
  * `"skip"` (a registration confirm: a payment that has moved cannot be un-taken by a 422, and a webhook that throws is redelivered for
  * ever) seats them nowhere, logged - the session's draws refuse a 33rd by name until someone leaves.
@@ -104,12 +110,17 @@ export async function admitAmericanoLateEntrant(
   tx: Tx,
   divisionId: string,
   entrantId: string,
-  opts: { overCap?: "refuse" | "skip" } = {},
+  opts: { overCap?: "refuse" | "skip"; unseatable?: "refuse" | "ignore" } = {},
 ): Promise<AmericanoLateEntryResult | null> {
   const sessions = await lockedSessions(tx, divisionId);
   if (sessions.length === 0) return null;
   const person = await fieldPersonOf(tx, entrantId);
-  if (person === null) return null;
+  if (person === null) {
+    if (opts.unseatable === "refuse" && (await divisionHasStarted(tx, divisionId))) {
+      throw new HttpError(422, AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN, AMERICANO_LATE_ENTRY_NEEDS_PERSON, { entrant_id: entrantId });
+    }
+    return null;
+  }
   let answer: AmericanoLateEntryResult | null = null;
   for (const stage of sessions) {
     const rows = await roundsOf(tx, stage.id);

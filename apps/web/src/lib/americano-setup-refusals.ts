@@ -9,10 +9,18 @@ export const AMERICANO_NEEDS_COURT = "AMERICANO_NEEDS_COURT";
  *  Typed here (this file is import-free, read bare by the OpenAPI generator); americano-panel-w7b.test.tsx pins it to the engine's cap. */
 export const AMERICANO_MAX_COURTS = 8;
 export const AMERICANO_ROUNDS_INVALID = "AMERICANO_ROUNDS_INVALID";
+/** App PR B Task 10 fix round 2 (N2): more courts than a session can fill, refused by name at every door that takes `courtCount`. */
+export const AMERICANO_COURTS_INVALID = "AMERICANO_COURTS_INVALID";
+/** Fix round 2 (m5, ruling "Task 10 m5"): once the night has started, an add the session cannot seat - not exactly one person (a name
+ *  typed with no person picked, a pair, a team) - is refused by name instead of sitting out the whole night with no message. */
+export const AMERICANO_LATE_ENTRY_NEEDS_PERSON = "AMERICANO_LATE_ENTRY_NEEDS_PERSON";
 
 /** The server's English for each (the envelope carries no locale). */
 export const AMERICANO_NEEDS_COURT_EN = "Choose at least one court.";
 export const AMERICANO_ROUNDS_INVALID_EN = "Choose at least one round.";
+export const AMERICANO_COURTS_INVALID_EN = `Choose at most ${AMERICANO_MAX_COURTS} courts: ${AMERICANO_MAX_COURTS * 4} players fill ${AMERICANO_MAX_COURTS}.`;
+export const AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN =
+  "The session has started, so a late arrival joins it as one player: pick one person from Players for them.";
 
 /** The most courts `players` can fill - four a court, at least one, at most AMERICANO_MAX_COURTS. The settings card's Courts stepper's top. */
 export function americanoCourtsMax(players: number): number {

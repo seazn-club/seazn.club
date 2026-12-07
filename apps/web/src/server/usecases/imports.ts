@@ -803,7 +803,8 @@ async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[], americanoLate
   // W7a app PR B Task 8 fix round 1 (I4; RB7-O5, B9, E14): an entrant this import created into a drawn americano/mexicano session is a late
   // arrival, admitted once its roster is written (its one member arrives in a later `roster.add`). Past 32 the commit is refused by name.
   for (const e of createdEntrants) {
-    const late = await admitAmericanoLateEntrant(tx, e.divisionId, e.id);
+    // T10 fix round 2 (m5): an imported entrant the started session cannot seat refuses the commit by name, as the organiser's add does.
+    const late = await admitAmericanoLateEntrant(tx, e.divisionId, e.id, { unseatable: "refuse" });
     if (late !== null) americanoLates.push(late);
   }
   // rosters added onto pre-existing entrants also touch their division

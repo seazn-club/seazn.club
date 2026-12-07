@@ -514,7 +514,9 @@ describe("RB7-A6 I-3 the session's courts, set until the draw", () => {
     const refusals: [body: Record<string, unknown>, status: number, code: string][] = [
       [{ courtCount: 0 }, 422, "AMERICANO_NEEDS_COURT"],
       [{ byeCredit: "average", courtCount: 0 }, 422, "AMERICANO_NEEDS_COURT"],
-      [{ courtCount: 9 }, 400, "VALIDATION"],
+      // Fix round 2 (N2): above the top is refused by name too, as under one is.
+      [{ courtCount: 9 }, 422, "AMERICANO_COURTS_INVALID"],
+      [{ byeCredit: "average", courtCount: 40 }, 422, "AMERICANO_COURTS_INVALID"],
       [{ courtCount: 1.5 }, 400, "VALIDATION"],
     ];
     for (const [bad, status, code] of refusals) {
@@ -526,6 +528,10 @@ describe("RB7-A6 I-3 the session's courts, set until the draw", () => {
     const { CreateStages } = await import("@/server/api-v1/schemas");
     const draft = (courtCount: number) => ({ seq: 1, kind: "americano", name: "A", config: { mode: "americano", courtCount, rounds: 3 } });
     expect([CreateStages.safeParse(draft(8)).success, CreateStages.safeParse(draft(9)).success], "8 is the top, 9 refused").toEqual([true, false]);
+    // ...and by name at the create door's route envelope (http.ts reads the schema's sentence back as the code).
+    const { americanoSetupOf } = await import("@/server/api-v1/http");
+    const nine = CreateStages.safeParse(draft(9));
+    expect(nine.success ? null : americanoSetupOf(nine.error.issues)?.code, "create door: 9 courts by name").toBe("AMERICANO_COURTS_INVALID");
   });
 
   it.skipIf(!HAS_DB)("I-3 once anything is drawn the courts are refused AMERICANO_COURTS_DRAWN, config unchanged; the same value is no change", async () => {

@@ -50,6 +50,7 @@ import {
   type SwissFinishPlan,
 } from "@/lib/swiss-finish-plan";
 import { americanoLateJoinNotice, type AmericanoLateJoinPlan } from "@/lib/americano-late-join-notice";
+import { americanoErrorText } from "@/lib/americano-error";
 import { lateEntryNotice, lateEntryNoticeText, luckyLoserNotice, reinstateReplyNotice, type LateEntryNoticeLine } from "@/lib/swiss-late-entry-notice";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { knockoutLateNoteKey } from "@/lib/open-entry-stages";
@@ -436,6 +437,13 @@ export function EntrantsPanel({
       // add past the format's max says it in the late add's own sentence (`lateEntryRefusalText`).
       if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) {
         setError(lateEntryRefusalText(err.code, err.extra, msg, locale));
+        return;
+      }
+      // W7a app PR B Task 10 fix round 2 (m5): an americano/mexicano late add refused by name (AMERICANO_LATE_ENTRY_NEEDS_PERSON, the
+      // 32-player AMERICANO_FIELD_CAP) is said from its code in the organiser's language, never the server's English.
+      const americano = err instanceof ApiV1Error ? americanoErrorText(err, msg) : null;
+      if (americano !== null) {
+        setError(americano);
         return;
       }
       // An online chess division is full (256 entrants, on every plan): said by its code in the organiser's language. A capacity
@@ -1514,9 +1522,14 @@ export function NewEntrantFields({
   const nameValue = isTeam || nameTouched ? name : derivedName;
   const submitName = nameValue;
   // W7a app PR B Task 10 (R24 pick 6 "A"): a drawn americano says which rounds the add redraws, naming the player being added.
-  // Fix round 1 (m5): only for the kind the session seats - one player (`admitAmericanoLateEntrant` acts on a one-member, non-pair entrant;
-  // `americanoFieldEntrantSql`). A pair or a team added to the division joins no rotation: no notice, and the button says the plain Add.
-  const lateJoinNotice = americanoLateJoin === null || !isIndividual ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
+  // Fix round 2 (m5, ruling "Task 10 m5"): the redraw is promised only for an add the session will seat - exactly one person picked, on a
+  // kind that is not a pair (`americanoFieldEntrantSql`, which `admitAmericanoLateEntrant` reads). Anything else - a name typed with no
+  // person, a pair, a team - gets a one-line hint to pick a person instead (after Start the server refuses it by name,
+  // AMERICANO_LATE_ENTRY_NEEDS_PERSON), and the button says the plain Add.
+  const seatsOnePerson = kind !== "pair" && memberIds.length === 1;
+  const lateJoinNotice =
+    americanoLateJoin === null || !seatsOnePerson ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
+  const lateJoinPickHint = americanoLateJoin !== null && !seatsOnePerson;
 
   function pickKind(next: string) {
     setKind(next);
@@ -1775,6 +1788,11 @@ export function NewEntrantFields({
           className="min-w-0 break-words rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
         >
           {lateJoinNotice.text}
+        </p>
+      )}
+      {lateJoinPickHint && (
+        <p data-testid="entrants-americano-late-pick" className="min-w-0 break-words text-xs text-slate-600">
+          {msg("entrants.americanoLate.pickPerson")}
         </p>
       )}
       <button

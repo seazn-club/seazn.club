@@ -9610,5 +9610,8 @@
   "americano.settings.courts.count.other": "{n} terrains",
   "americano.settings.courts.hint": "Quatre joueurs par terrain : {players} joueurs en remplissent jusqu'à {max}.",
   "americano.settings.courts.drawn": "Les manches sont tirées sur ces terrains, leur nombre est donc fixé. Annulez le tirage pour le changer.",
-  "americano.err.AMERICANO_COURTS_DRAWN": "Les manches sont déjà tirées sur ces terrains, le nombre de terrains ne peut donc pas changer. Annulez d'abord le tirage pour le modifier."
+  "americano.err.AMERICANO_COURTS_DRAWN": "Les manches sont déjà tirées sur ces terrains, le nombre de terrains ne peut donc pas changer. Annulez d'abord le tirage pour le modifier.",
+  "americano.err.AMERICANO_COURTS_INVALID": "Choisissez au plus 8 terrains : les 32 joueurs qu'accepte une session en remplissent 8.",
+  "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "La session a commencé : un retardataire la rejoint comme un seul joueur. Choisissez une personne parmi les Joueurs, puis ajoutez-la.",
+  "entrants.americanoLate.pickPerson": "Pour placer un retardataire dans la rotation, choisissez une personne parmi les Joueurs."
 }

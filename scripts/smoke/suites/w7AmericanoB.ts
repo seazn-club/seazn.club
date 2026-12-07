@@ -370,25 +370,30 @@ export async function w7AmericanoBSuite(): Promise<void> {
       court.seq === 3 && answered?.status === "decided" && answered.outcome?.winner === court.m?.team1.entrant_id,
     );
 
-    // T10 / RB7-S1, T5: the timed session's court 1, started, offers Call time on the organiser's scorer page (the court row's link).
+    // T10 / RB7-S1, T5: the timed session's court 1, started, offers Call time on the court's device link - the page itself (the console's
+    // Match actions panel is absent until its button opens it, so its HTML can say nothing about Time: fix round 2, N4, keeps the device
+    // half only). The negative control: an in-play court of a game-out session offers no Call time on its device link.
     const court1 = (timed.stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${timed.stageId}/americano`)) : undefined)?.rounds
       ?.find((r) => r.round_no === 1)?.matches?.find((x) => x.court === 1);
     const started1 = court1 ? await v1(owner, `/api/v1/fixtures/${court1.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} }) : undefined;
-    // Fix round 1 (first run of this check): the console's Match actions panel is absent until its button opens it (fixture-console.tsx),
-    // so the organiser's page is asked for that door; the court's device link renders Call time on the page itself.
-    const pad = court1?.href ? await html(owner, court1.href) : undefined;
-    const link = court1 ? await v1(owner, `/api/v1/fixtures/${court1.fixture_id}/device-links`, "POST", { label: "W7B T10 court" }) : undefined;
-    const secret = link ? (v1data<{ secret?: string } | undefined>(link)?.secret ?? "") : "";
-    const phone = secret ? await html(newSession(), `/score/${secret}`) : undefined;
-    w7Check(
-      "W7a-B T10 RB7-S1 RB7-T5: a started court of a timed americano offers Call time - its scorer page holds the Match actions door, its device link the control (pad-time-call)" +
-        (pad?.status === 200 && phone?.status === 200 ? "" : ` — start ${started1?.status}, page ${pad?.status} ${court1?.href}, link ${link?.status}, device ${phone?.status}`),
-      started1?.status === 201 && pad?.status === 200 && pad.body.includes('data-testid="match-actions-toggle"') &&
-        phone?.status === 200 && phone.body.includes('data-testid="pad-time-call"'),
-    );
+    const devicePage = async (fixtureId: string | undefined) => {
+      const link = fixtureId ? await v1(owner, `/api/v1/fixtures/${fixtureId}/device-links`, "POST", { label: "W7B T10 court" }) : undefined;
+      const secret = link ? (v1data<{ secret?: string } | undefined>(link)?.secret ?? "") : "";
+      return secret ? await html(newSession(), `/score/${secret}`) : undefined;
+    };
+    const timedPhone = await devicePage(court1?.fixture_id);
 
     const gameOut = await session("game-out");
     const other = await inPlay(gameOut.divId, gameOut.stageId, 1, [2, 1]);
+    const gameOutPhone = await devicePage(other.m?.fixture_id);
+    const offers = (page: { status: number; body: string } | undefined) => page?.status === 200 && page.body.includes('data-testid="pad-time-call"');
+    w7Check(
+      "W7a-B T10 RB7-S1 RB7-T5: a started court of a timed americano offers Call time on its device link (pad-time-call); an in-play game-out court's does not" +
+        (timedPhone?.status === 200 && gameOutPhone?.status === 200 ? "" : ` — start ${started1?.status}, timed device ${timedPhone?.status}, game-out device ${gameOutPhone?.status}`),
+      started1?.status === 201 && offers(timedPhone) && gameOutPhone?.status === 200 && !offers(gameOutPhone) &&
+        gameOutPhone.body.includes('data-role="v3-tiles"'), // the control: the game-out page did render its pad (the board), just no Time
+    );
+
     const refusedTime = other.m ? await v1(owner, `/api/v1/fixtures/${other.m.fixture_id}/events`, "POST", { expected_seq: other.seq, type: "core.time_called", payload: {} }) : undefined;
     const refusal: { code?: string; reason?: string } | undefined = refusedTime?.json.error;
     w7Check(
