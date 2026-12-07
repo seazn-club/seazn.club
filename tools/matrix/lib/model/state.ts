@@ -34,6 +34,7 @@ import { decidersOffRulesFor, entrantKindFor, resolveSportCfg, sportModule, stag
 import { RESET_LOCK, bracketDecided, doubleElimChecks, gf1StateOfView, reachOf, titleOfRows, type DeCompletion, type DeRow, type DoubleElimKind } from "./double-elim.ts";
 import type { Gf1State } from "@seazn/reference";
 import { foldLedger, ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
+import { NO_5XX_CHECK, americanoChecks, americanoRows, matchStarted, newAmericanoModel, type AmericanoKind, type AmericanoModel } from "./americano.ts";
 
 export const COMMAND_KINDS = ["Start", "AddEntrant", "Withdraw", "Score", "Walkover", "Void", "Correct", "Generate", "Rebuild", "Complete"] as const;
 export type CommandKind = (typeof COMMAND_KINDS)[number];
@@ -45,7 +46,7 @@ export type OptInKind = (typeof OPT_IN_KINDS)[number];
 /** W6 app PR B, Task 14 (T6-i): the kinds a double-elimination cell adds, opt in on their OWN flag - `modelCommands({ doubleElim: true })` - and
  *  kept out of OPT_IN_KINDS so that list, every default set and every committed seed read as they did (double-elim.ts). */
 export { DOUBLE_ELIM_KINDS, type DoubleElimKind } from "./double-elim.ts";
-export type AnyCommandKind = CommandKind | OptInKind | DoubleElimKind;
+export type AnyCommandKind = CommandKind | OptInKind | DoubleElimKind | AmericanoKind;
 
 /** One fixture as the model knows it. `ledger` is every event the model
  *  posted to it, in order — or null once events the model did not write may
@@ -117,7 +118,7 @@ export interface ModelState {
   posts: number;
   fixtures: Map<string, FixtureModel>;
   generates: GenerateObs[];
-  counts: Record<CommandKind, CommandCounts> & Partial<Record<OptInKind | DoubleElimKind, CommandCounts>>;
+  counts: Record<CommandKind, CommandCounts> & Partial<Record<OptInKind | DoubleElimKind | AmericanoKind, CommandCounts>>;
   /** W2a: every core.settle the model's Settle command posted, accepted or refused, in order (status 200 when accepted). */
   settles: { status: number; code: string | null }[];
   /** W2b: every core.forfeit the model's Forfeit command posted, accepted or refused, in order (status 200 when accepted). */
@@ -145,6 +146,8 @@ export interface ModelState {
   lineupsPut: number;
   /** W6 app PR B, Task 14 (T6-i): present only on a double-elimination cell that opted in (newModelState's `doubleElim`). */
   doubleElim?: DoubleElimModel;
+  /** W7a app PR B, Task 12: present on an americano or mexicano row's cell (the stage kind decides; americano.ts). */
+  americano?: AmericanoModel;
 }
 
 /** What a double-elimination cell remembers beyond the rows: the completion it was served (places and title), the steps whose rows were a stale
@@ -476,6 +479,8 @@ export class ModelUnsupported extends Error {
 }
 
 const SINGLE = "the model drives single-stage rows";
+/** The open-window stage kinds the model DOES drive since W7a app PR B Task 12 (americano.ts: americano and mexicano are one kind, the mode decides); the ladder alone stays refused. */
+const DRIVEN_OPEN_KINDS: readonly string[] = Object.freeze(["americano"]);
 /** D6's families, one literal wave each (PF-3). The model drives one stage
  *  with a fixed field: a multi-stage row is its family's, and the ladder
  *  family (an open-window roster, rounds the organiser calls) is W7's. */
@@ -487,7 +492,7 @@ const MODEL_FAMILY: Readonly<Record<string, (row: string) => ModelUnsupported>> 
   league_ko: roundRobinFamily, groups_ko: roundRobinFamily, group_stepladder: roundRobinFamily, group_playoffs: roundRobinFamily, group_group_ko: roundRobinFamily,
   ko_plate: knockoutFamily, qualifying_main: knockoutFamily,
   swiss_playoff: swissFamily, swiss_knockout: swissFamily,
-  ladder: ladderFamily, americano: ladderFamily, mexicano: ladderFamily,
+  ladder: ladderFamily,
 });
 /** Each model-refused row and the route its refusal carries (D6), read off
  *  MODEL_FAMILY — the one authority. */
@@ -507,13 +512,15 @@ export function modelRowRefusal(row: RowKey, bodies: readonly StagePostBody[] = 
   if (family !== undefined) return family(row);
   if (bodies.length !== 1) throw new Error(`model: ${row} is multi-stage and routes to no family (MODEL_FAMILY_ROUTE) — a new multi-stage row must be routed before the model refuses it`);
   const kind = bodies[0]?.kind ?? "";
-  if (ROSTER_LOCK.openKinds.includes(kind)) throw new Error(`model: ${row} builds a ${kind} stage, an open-window format that routes to no family (MODEL_FAMILY_ROUTE) — route it before the model runs it`);
+  if (ROSTER_LOCK.openKinds.includes(kind) && !DRIVEN_OPEN_KINDS.includes(kind)) throw new Error(`model: ${row} builds a ${kind} stage, an open-window format that routes to no family (MODEL_FAMILY_ROUTE) — route it before the model runs it`);
   return null;
 }
 
 /** The model's n-th entrant. A team carries its full catalog roster inline
  *  (rosters.ts rosterMembers), as the scenario harness's setUpDivision posts it. */
-export function entrantInput(m: { sport: string; cfg: unknown; kind: ModelState["kind"] }, n: number): EntrantInput {
+export function entrantInput(m: { sport: string; cfg: unknown; kind: ModelState["kind"]; americano?: unknown }, n: number): EntrantInput {
+  // An americano plays the person behind each entrant (stages.ts americanoGen): one linked person, named as the entrant (common.ts setUpDivision).
+  if (m.americano !== undefined) return { displayName: entrantName(m.kind, n), seed: n, kind: m.kind, members: [{ fullName: entrantName(m.kind, n), squadNumber: 1, isCaptain: true }] };
   return m.kind === "team"
     ? { displayName: entrantName(m.kind, n), seed: n, kind: m.kind, members: rosterMembers(m.sport, m.cfg, n) }
     : { displayName: entrantName(m.kind, n), seed: n, kind: m.kind };
@@ -535,18 +542,23 @@ export const QUICK_START_ROUND_MINUTES = 60;
 /** A fresh division (not started) with `entrants` entrants on the row's single
  *  stage, built from the builder's own bodies (stagesForRow). A row the model
  *  does not drive is refused by family before any driver call (D6). */
-export async function newModelState(input: { driver: OrganiserDriver; row: RowKey; sport: string; variant: string; entrants: number; tag: string; competitionId?: string; knobs?: Knobs; doubleElim?: boolean }): Promise<ModelState> {
+export async function newModelState(input: { driver: OrganiserDriver; row: RowKey; sport: string; variant: string; entrants: number; tag: string; competitionId?: string; knobs?: Knobs; doubleElim?: boolean; timed?: boolean }): Promise<ModelState> {
   // R-T12-3: the model's Settle drives the HOLD path (a level result where the sport builds one, else an abandon), so its
   // bracket stage is posted with every decider off (X-SR-6's held arm); a table stage posts none. `stageRules` keeps
   // what was posted, which `stageCfg` layers over the preset as the product does.
   const rowBodies = stagesForRow(input.row, input.knobs);
   const refused = modelRowRefusal(input.row, rowBodies);
   if (refused !== null) throw refused;
-  const stageRules = rowBodies[0] === undefined ? undefined : decidersOffRulesFor(input.sport, input.variant, rowBodies[0].kind as StageKind);
-  const bodies = rowBodies.map((b, i) => (i === 0 && stageRules !== undefined ? { ...b, config: { ...b.config, rules: stageRules } } : b));
   const cfg = resolveSportCfg(input.sport, input.variant);
+  const isAmericano = rowBodies[0]?.kind === "americano";
+  // W7a app PR B Task 12 (S4, 329): the division's sport and variant stand; a shorter match is set in the americano stage's own rules - one game or set
+  // (`bestOf: 1`) where the sport has the key. The session is TIMED (matchLength + its minutes: Task 9, the one source of `timed`) when the cell asks.
+  const stageRules = rowBodies[0] === undefined ? undefined : isAmericano ? americanoStageRules(cfg) : decidersOffRulesFor(input.sport, input.variant, rowBodies[0].kind as StageKind);
+  const timed = isAmericano && input.timed === true;
+  const bodies = rowBodies.map((b, i) => (i === 0 && (stageRules !== undefined || timed) ? { ...b, config: { ...b.config, ...(stageRules !== undefined ? { rules: stageRules } : {}), ...(timed ? { matchLength: "timed", roundMinutes: AMERICANO_ROUND_MINUTES } : {}) } } : b));
   const kind = entrantKindFor(input.sport, cfg);
-  const who = { sport: input.sport, cfg, kind };
+  if (isAmericano && kind !== "individual") throw new Error(`model: ${input.row} on ${input.sport} fields ${kind} entrants - an americano plays one person per entrant, and the model posts no pair members`);
+  const who = { sport: input.sport, cfg, kind, ...(isAmericano ? { americano: true } : {}) };
   const d = input.driver;
   const competitionId = input.competitionId ?? (await d.createCompetition({ name: `Matrix model ${input.tag}`, slug: slugOf(`m-${input.tag}`) })).id;
   const division = await d.createDivision(competitionId, { name: `Matrix model ${input.tag}`, slug: slugOf(`d-${input.tag}`), sportKey: input.sport, variantKey: input.variant });
@@ -564,6 +576,13 @@ export async function newModelState(input: { driver: OrganiserDriver; row: RowKe
   }
   const rosters = new Map<string, readonly EntrantMember[]>();
   if (kind === "team") for (const e of added) rosters.set(e.id, await readRoster(d, who, e));
+  let americano: AmericanoModel | undefined;
+  if (isAmericano) {
+    const courts = stage.config.courtCount;
+    if (typeof courts !== "number") throw new Error(`model: the americano stage ${stage.id} reads back no courtCount (${JSON.stringify(stage.config)})`);
+    americano = newAmericanoModel({ mode: stage.config.mode === "mexicano" ? "mexicano" : "americano", timed, courtCount: courts });
+    for (const e of added) await recordPlayer(americano, d, e.id, 1, 0);
+  }
   const zero = (): CommandCounts => ({ ran: 0, accepted: 0, refused: 0, expected: 0, unexpected: 0 });
   return {
     sport: input.sport, variant: input.variant, cfg, kind, stageKind: stage.kind, stageConfig: stage.config, stageRules,
@@ -573,8 +592,35 @@ export async function newModelState(input: { driver: OrganiserDriver; row: RowKe
     counts: Object.fromEntries(COMMAND_KINDS.map((k) => [k, zero()])) as ModelState["counts"],
     stepChecks: new Map(), foldParity: 0, fenced: new Map(), history: [], steps: [], unknowns: [], findings: new Map(),
     rosters, lineupSides: new Map(), teamPosts: new Map(), lineupsPut: 0,
+    ...(americano !== undefined ? { americano } : {}),
     ...(input.doubleElim === true ? { doubleElim: { completion: null, abstained: 0, judgedSteps: 0, datedRowSteps: 0, datesAtStart, gf1States: new Set<Gf1State>(), ruling: { completions: 0, judged: 0, unserved: 0 }, ruledRead: false, seenDecided: false, decidedKey: null, mid: { steps: 0, judged: 0, unread: 0, redecided: 0, redecidedUnserved: 0 }, reached: { gf1: false, owedReset: false, completed: false, joint: false, resetOff: false, midCorrection: false, redecided: false }, reinstated: new Set<string>() } } : {}),
   };
+}
+
+/** The round length a timed session is posted with (RB7-T1, R24 pick 3: the chips' 12). */
+export const AMERICANO_ROUND_MINUTES = 12;
+
+/** S4: the stage rules a shorter americano match is set with - one game or set, where the sport's resolved cfg carries `bestOf`. */
+export function americanoStageRules(cfg: unknown): Record<string, unknown> | undefined {
+  return typeof cfg === "object" && cfg !== null && "bestOf" in cfg ? { bestOf: 1 } : undefined;
+}
+
+/** A division entrant is one player: read its one person back (never the input), and record when it joined and with what baseline. */
+export async function recordPlayer(am: AmericanoModel, d: OrganiserDriver, entrantId: string, joinedBefore: number, baseline: number): Promise<string> {
+  const stored = await d.entrantMembers(entrantId);
+  if (stored.length !== 1) throw new Error(`model: entrant ${entrantId} reads back ${stored.length} linked person(s), 1 posted - an americano plays the person behind each entrant`);
+  const person = stored[0]!.person_id;
+  am.persons.set(entrantId, person);
+  am.joinedBefore.set(person, joinedBefore);
+  am.baseline.set(person, baseline);
+  return person;
+}
+
+/** The cfg the product folds this model's fixtures under: the stage's (`stageCfg`), and for a TIMED americano session `timed: true` as the stage layer
+ *  writes it (fixture-cfg.ts resolveFixtureCfg, Task 9). */
+export function modelFoldCfg(m: Pick<ModelState, "sport" | "cfg" | "stageKind" | "variant" | "stageRules" | "americano">): unknown {
+  const cfg = stageCfg(m.sport, m.cfg, m.stageKind as StageKind, m.variant, m.stageRules);
+  return m.americano?.timed === true ? { ...(cfg as Record<string, unknown>), timed: true } : cfg;
 }
 
 /** The model's sinks for the shared lineup planner: every message a finding,
@@ -784,7 +830,7 @@ function lineupsCheck(m: ModelState): { checked: number; fails: string[] } {
 /** The engine's fold of a known ledger, or why it refused one. */
 function engineOutcome(m: ModelState, home: string, away: string, ledger: readonly LedgerEntry[]): { out: ObservedOutcome | null; refused: string | null } {
   try {
-    return { out: toObservedOutcome(foldLedger(m.sport, stageCfg(m.sport, m.cfg, m.stageKind as StageKind, m.variant, m.stageRules), home, away, ledger)), refused: null };
+    return { out: toObservedOutcome(foldLedger(m.sport, modelFoldCfg(m), home, away, ledger)), refused: null };
   } catch (e) {
     return { out: null, refused: e instanceof Error ? e.message : String(e) };
   }
@@ -849,6 +895,15 @@ export async function checkStep(m: ModelState, d: OrganiserDriver): Promise<void
   add(m, FORFEIT_TABLE_CHECK, table.checked);
   if (table.fails.length > 0) throw new ModelViolation(FORFEIT_TABLE_CHECK, table.fails.slice(0, 12));
   if (m.doubleElim !== undefined) await doubleElimStep(m, m.doubleElim, d, mine);
+  if (m.americano !== undefined) {
+    const started = (id: string, status: string) => matchStarted(m.americano!, id, status, m.fixtures.get(id)?.ledger?.length ?? null);
+    const seats = await americanoRows(m.americano, d, mine, started);
+    add(m, NO_5XX_CHECK, 1);
+    for (const c of americanoChecks(m.americano, seats)) {
+      add(m, c.id, c.checked);
+      if (c.fails.length > 0) throw new ModelViolation(c.id, c.fails.slice(0, 12));
+    }
+  }
 }
 
 /** W6 app PR B, Task 14 (T6-i): the double-elimination invariants, over the rows the product shows now (double-elim.ts doubleElimChecks). The stage's

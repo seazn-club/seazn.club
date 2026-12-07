@@ -2164,10 +2164,11 @@ const D6: Readonly<Record<string, string>> = {
   league_ko: "W5", groups_ko: "W5", group_stepladder: "W5", group_playoffs: "W5", group_group_ko: "W5",
   ko_plate: "W10", qualifying_main: "W10",
   swiss_playoff: "W3", swiss_knockout: "W3",
-  ladder: "W7", americano: "W7", mexicano: "W7",
+  ladder: "W7",
 };
-/** Design §8's W7 row: americano, mexicano and ladder — the stage kinds they build. */
-const W7_STAGE_KINDS: readonly string[] = ["ladder", "americano"];
+/** W7a app PR B Task 12: americano and mexicano moved out of D6 into the driven set (design §6.7), so 12 refused rows became 10: 9 multi-stage + ladder.
+ *  Design §8's W7 row now refuses the ladder alone — the one stage kind left of the open-window family. */
+const W7_STAGE_KINDS: readonly string[] = ["ladder"];
 
 describe("Task 14: family-routed refusals (D6, ruling 52)", () => {
   it("empty case first: a single-stage row outside the ladder family is refused by nothing (counted)", () => {

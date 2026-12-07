@@ -60,10 +60,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { ROW_KEYS, SPORT_KEYS, builderDefaultVariant, cellId, type RowKey } from "./lib/catalogue.ts";
+import { ROW_KEYS, SPORT_KEYS, builderDefaultVariant, cellId, stagesForRow, type RowKey } from "./lib/catalogue.ts";
 import { isMainModule } from "../../scripts/lib/main-module.ts";
 import { productMessageOf, type OrganiserDriver } from "./lib/driver/types.ts";
-import { MODEL_ENTRANTS, newModelState } from "./lib/model/commands.ts";
+import { AMERICANO_ENTRANTS, MODEL_ENTRANTS, newModelState } from "./lib/model/commands.ts";
+
 import { runCell, type CellReport } from "./lib/model/run-cell.ts";
 import { modelRowRefusal } from "./lib/model/state.ts";
 import { BaseNotUrl, baseScrubber, findSecrets, mapStrings, redact } from "./lib/redact.ts";
@@ -120,6 +121,8 @@ const SLICE_CELLS: ReadonlyMap<string, { row: RowKey; sport: string }> = new Map
 /** Every grid cell: `--cell` may name any of them (W1-driving Task 14), and a
  *  committed regression may too. A row the model does not drive is refused
  *  by family before the run (runModel, D6). */
+/** An americano or mexicano row (W7a app PR B Task 12): six players, and the session alternates game-out and timed run by run, so a cell judges both. */
+const americanoRow = (row: RowKey): boolean => stagesForRow(row)[0]?.kind === "americano";
 const GRID_CELLS: ReadonlyMap<string, { row: RowKey; sport: string }> = new Map(ROW_KEYS.flatMap((row) => SPORT_KEYS.map((sport) => [cellId(row, sport), { row, sport }] as const)));
 const GRID_SPORT: ReadonlyMap<string, string> = new Map([...GRID_CELLS].map(([cell, { sport }]) => [cell, sport] as const));
 
@@ -481,7 +484,7 @@ export async function runModel(deps: ModelDeps, argv: string[]): Promise<number>
           ...(deps.now === undefined ? {} : { now: deps.now }),
           ...(job.path === undefined ? {} : { path: job.path }),
           ...(job.replayPath === undefined ? {} : { replayPath: job.replayPath }),
-          newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: MODEL_ENTRANTS, tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
+          newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: americanoRow(job.row) ? AMERICANO_ENTRANTS : MODEL_ENTRANTS, ...(americanoRow(job.row) ? { timed: n % 2 === 0 } : {}), tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
         });
         const cell: ModelCell = redactAll({ ...rep, vacuous: [...rep.vacuous, ...replayReachOwed(job.replay, rep)], replayOf: job.replay?.id ?? null, verdict: verdictOf(rep, job.replay) });
         cells.push(cell);
