@@ -136,6 +136,29 @@ describe("with the Event Pass off sale, no help page offers it", () => {
     expect(on.hits.length, "offers found with the pass on").toBeGreaterThan(10);
   });
 
+  // One planted sentence per word the detector knows. A word nobody plants is a word nobody proved: dropping it from OFFER_WORD, or breaking its
+  // spelling, would leave every page test green until a page happened to use it. Each sentence names the pass and carries ONE offer phrase; its twin
+  // swaps the phrase for a neutral verb and must NOT be an offer, so the phrase is what the detector reacted to.
+  const OFFER_PHRASES = [
+    "buy", "buys", "buying", "purchase", "purchases", "purchasing", "is bought", "are bought", "be bought",
+    "get", "gets", "getting", "grab", "grabs", "grabbing", "pay", "pays", "paying", "checkout",
+    "order", "orders", "ordering", "sign up", "signs up", "signing up", "offered", "offer", "offers",
+    "price", "prices", "cost", "costs", "pricing page", "one-time payment", "Event Pass — from", "Upgrade — from", "Buy the pass",
+  ];
+  it("every offer word the detector knows is found in a planted sentence about the pass, and its absence is not an offer", () => {
+    for (const phrase of OFFER_PHRASES) {
+      const planted = `Your organisation can ${phrase} the Event Pass today.`;
+      expect(isOffer(planted), `not seen as an offer: ${planted}`).toBe(true);
+      const twin = `Your organisation can keep the Event Pass today.`;
+      expect(isOffer(twin), `a sentence with no offer word is an offer: ${twin}`).toBe(false);
+    }
+    // The word has to be a WHOLE word, and the line has to be about a pass.
+    expect(isOffer("Your organisation forgets the Event Pass today."), "`forgets` is not `gets`").toBe(false);
+    expect(isOffer("Your organisation can buy the tickets today."), "an offer for something other than a pass").toBe(false);
+    expect(isOffer("Your organisation can buy tickets today.", true), "a page about the pass names it without saying the word").toBe(true);
+    expect(OFFER_PHRASES.length, "anti-vacuity: phrases planted").toBeGreaterThan(30);
+  });
+
   it("renders every help page with the pass off and finds no purchase offer for it, and says how many it checked", () => {
     const off = offers(false);
     const leftovers = off.hits.filter(isOfferBeyondExplains);
