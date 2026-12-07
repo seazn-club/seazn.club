@@ -33,6 +33,8 @@
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22);
 }
 .tv-kiosk-button {
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 0.6em;
@@ -96,6 +98,8 @@
 }
 .tv-kiosk[data-place="inline"] .tv-kiosk-note {
   max-width: 30em;
+  /* Taller than the row's text: it reaches into the header's own padding, so the slide below does not move when it comes and goes. */
+  margin-block: -0.8em;
   padding: 0.2em 0.9em;
   font-size: 0.88em;
 }

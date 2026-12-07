@@ -359,6 +359,9 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
       expect(box.y + box.height / 2, "on the clock's line").toBeGreaterThan(time.y);
       expect(box.y + box.height / 2, "on the clock's line").toBeLessThan(time.y + time.height);
     }
+    // Beside the long note the button was squeezed and its two words stacked.
+    const lines = await button.locator("span").evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(lines, "the button's words are on one line").toBe(1);
     await expectNoHorizontalScroll(page);
 
     await button.click();
