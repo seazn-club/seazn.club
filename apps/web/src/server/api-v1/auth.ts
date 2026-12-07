@@ -41,8 +41,15 @@ export interface AuthCtx {
   /** Set only for via='device_link': the link came off a hall TV screen's scoring QR (`device_links.tv_link_id`, minted by
    *  `provideTvScoringLink`). Whoever can see the screen holds it, so it scores its match and nothing beyond: never the ending of a
    *  match-ending sanction (D13), never the withdrawal preview; and a quick match's guest may undo what it recorded (task 10
-   *  re-review, owner 2026-12-07). */
+   *  re-review, owner 2026-12-07). Read it through `mayBeScreenScan`, which fails closed. */
   deviceLinkFromScreen?: boolean;
+}
+
+/** A device link that is, or may be, a screen's scan: fail closed (task 10 security check m1). `requireFixtureActor` sets the flag
+ *  on every device-link ctx; one that does not say `false` is treated as a screen's, never as an ordinary link's. A session, a
+ *  Match Day code or an API key is never one. */
+export function mayBeScreenScan(auth: AuthCtx): boolean {
+  return auth.via === "device_link" && auth.deviceLinkFromScreen !== false;
 }
 
 /** Every AuthCtx passes through here so the request-context ALS (and thus

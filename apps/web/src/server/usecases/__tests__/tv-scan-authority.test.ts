@@ -18,7 +18,8 @@ import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { systemAuth } from "@/lib/quick-match-auth";
 import { GET as withdrawalPreview } from "@/app/api/v1/fixtures/[id]/withdrawal-preview/route";
-import { requireFixtureActor, type AuthCtx } from "@/server/api-v1/auth";
+import { mayBeScreenScan, requireFixtureActor, type AuthCtx } from "@/server/api-v1/auth";
+import offerJson from "@/lib/quick-match-offer.generated.json";
 import { getCourtView } from "@/server/tv/court-view";
 import { createTvLink, type TvLink } from "@/server/tv/links";
 import { getScoringQrUrl } from "@/server/tv/scoring-qr";
@@ -26,6 +27,12 @@ import { HAS_DB, makeQuickMatch, registerCourtViewRig, seedDay } from "@/server/
 import { at, between, place, setStatus } from "./_match-day-seed";
 import { playToDecided } from "./_quick-match-probe";
 import { createDeviceLink, ensureGuestDeviceLink, resolveDeviceLinkToken } from "../device-links";
+import { createCompetition } from "../competitions";
+import { createDivision } from "../divisions";
+import { createEntrants } from "../entrants";
+import { startDivision } from "../schedule";
+import { createStages } from "../stages";
+import { seedOrg } from "./_seed";
 import { ensureQuickMatchTv } from "../quick-match-tv";
 import { scoreEvent } from "../scoring";
 
@@ -70,8 +77,8 @@ const eventsBy = async (linkId: string, fixtureId: string): Promise<{ id: string
     select id, type, payload from score_events where fixture_id = ${fixtureId} and device_link_id = ${linkId} order by seq`;
 
 /** A quick match, its TV, the match the screen offers, the screen's scan of it and the guest's own link for the same match. */
-async function quickMatchScene() {
-  const qm = await makeQuickMatch();
+async function quickMatchScene(over: Parameters<typeof makeQuickMatch>[1] = {}) {
+  const qm = await makeQuickMatch("league", over);
   const screen = await ensureQuickMatchTv(qm);
   const fixtureId = (await getCourtView(screen.code)).scoringQr.fixtureId;
   expect(fixtureId, "premise: the screen offers a match to score").not.toBeNull();
@@ -206,13 +213,16 @@ describe.skipIf(!HAS_DB)("1. a quick match's guest undoes what a screen's link r
 //    that forfeit disqualifies the entrant and its cascade withdraws her from the stage (her other matches walked over or voided,
 //    no Reinstate in a quick match). Anyone who can see the screen holds the scan, so it scores the match and no more (owner
 //    2026-12-07). The guest's link, and every ordinary device link (in-match-dq-cascade.test.ts), keep the exception.
+//    Nor does it record the match-ending SANCTION itself (security check I1): one would stall the match (ENDING_SANCTION_PENDING)
+//    and hand the cascade to whichever link records the ending next. And a device-link ctx that does not say it is no screen's is
+//    treated as one (fail closed, security check m1).
 //    End levels are the engine's declaration (`sanctionEnding.endLevels`), never typed here.
 const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
 const ENDING = BADMINTON.sanctionEnding!;
 const entrantStatus = async (id: string): Promise<string> => (await sql<{ status: string }[]>`select status from entrants where id = ${id}`)[0]!.status;
 
 describe.skipIf(!HAS_DB)("2. a screen's link never ends a match by disqualification (D13 exception withheld; re-review (a))", () => {
-  it("the scan's sanction lands, its ending is refused and nobody is withdrawn; the guest's identical ending is admitted and the cascade runs", async () => {
+  it("the scan's match-ending sanction is refused and the match never stalls; after the guest's, the scan's ending is refused and the guest's runs the cascade", async () => {
     expect(ENDING.endLevels.length, "premise: badminton declares an end level").toBeGreaterThan(0);
     const s = await quickMatchScene();
     const [seats] = await sql<{ home: string; away: string }[]>`
@@ -221,7 +231,13 @@ describe.skipIf(!HAS_DB)("2. a screen's link never ends a match by disqualificat
     const before = await entrantStatus(victim);
     expect(before, "premise: the entrant is in the field").not.toBe("disqualified");
     expect((await attempt(s.tv, s.fixtureId, "core.start", {})).status).toBe(201);
-    expect((await attempt(s.tv, s.fixtureId, ENDING.eventType, { by: victim, level: ENDING.endLevels[0] })).status, "the sanction itself is a scorer's").toBe(201);
+    const sanction = { by: victim, level: ENDING.endLevels[0] };
+    expect((await attempt(s.tv, s.fixtureId, ENDING.eventType, sanction)).status, "the match-ending sanction is not a screen's").toBe(403);
+    expect((await eventsBy(s.tv.deviceLinkId!, s.fixtureId)).map((e) => e.type), "nothing of it was written").toEqual(["core.start"]);
+    // Not stalled: an ordinary event from the scan is still admitted (a pending ending would refuse it).
+    expect((await attempt(s.tv, s.fixtureId, "core.note", { text: "still scoring" })).status, "the match goes on").toBe(201);
+    // The guest records the same sanction (the pair), and the match now waits on its ending.
+    expect((await attempt(s.guest, s.fixtureId, ENDING.eventType, sanction)).status, "the guest's sanction is admitted").toBe(201);
     const ending = { by: victim, reason: "disqualified" };
     expect((await attempt(s.tv, s.fixtureId, "core.forfeit", ending)).status, "its ending is not a screen's to record").toBe(403);
     expect(await entrantStatus(victim), "nobody was withdrawn").toBe(before);
@@ -230,6 +246,85 @@ describe.skipIf(!HAS_DB)("2. a screen's link never ends a match by disqualificat
     expect((await attempt(s.guest, s.fixtureId, "core.forfeit", ending)).status, "the guest's ending is admitted").toBe(201);
     expect(await statusOf(s.fixtureId)).not.toBe("in_play");
     expect(await entrantStatus(victim), "the cascade ran for the guest's").toBe("disqualified");
+  });
+
+  it("every engine sport that declares a sanction ending: the scan's end-level sanction is 403, the guest's and an organiser's device link's are 201; prompt levels stay the scan's", async () => {
+    const declaring = builtinModules.filter((m) => m.sanctionEnding !== undefined);
+    expect(declaring.map((m) => m.key), "premise: the sports this covers").toEqual(expect.arrayContaining(["badminton", "tennis", "volleyball"]));
+    let sports = 0;
+    let endLevels = 0;
+    let promptLevels = 0;
+    for (const m of declaring) {
+      const decl = m.sanctionEnding!;
+      const offer = offerJson.offered.find((o) => o.sport_key === m.key);
+      expect(offer, `premise: a guest can start ${m.key}`).toBeDefined();
+      const kind = m.key === "volleyball" ? "team" : "pair";
+      const s = await quickMatchScene({ sport_key: m.key, variant_key: offer!.variant_key, kind } as never);
+      const [seats] = await sql<{ home: string }[]>`select home_entrant_id as home from fixtures where id = ${s.fixtureId}`;
+      expect((await attempt(s.tv, s.fixtureId, "core.start", {})).status, `${m.key}: started`).toBe(201);
+      // A prompt level (volleyball's expulsion) never ends a match by itself: still the scan's to record (the pad offers it).
+      for (const level of decl.promptLevels) {
+        expect((await attempt(s.tv, s.fixtureId, decl.eventType, { by: seats!.home, level })).status, `${m.key}/${level}: scan`).toBe(201);
+        promptLevels += 1;
+      }
+      for (const level of decl.endLevels) {
+        const sanction = { by: seats!.home, level };
+        expect((await attempt(s.tv, s.fixtureId, decl.eventType, sanction)).status, `${m.key}/${level}: scan`).toBe(403);
+        expect((await attempt(s.guest, s.fixtureId, decl.eventType, sanction)).status, `${m.key}/${level}: guest`).toBe(201);
+        // An organiser's own device link (any org; not from a screen) on a match of the same sport.
+        const { auth } = await seedOrg("pro");
+        const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: `TV I1 ${m.key}`, visibility: "private", branding: {} });
+        const d = await createDivision(auth, comp.id, { name: "Open", slug: `o-${s.fixtureId.slice(0, 6)}`, sport_key: m.key, variant_key: offer!.variant_key, config: {} });
+        const es = await createEntrants(auth, d.id, [1, 2].map((i) => ({ kind: "individual" as const, display_name: `P${i}`, seed: i, members: [] })));
+        await createStages(auth, d.id, { seq: 1, kind: "league", name: "Stage", config: { legs: 1 }, progression: null } as never);
+        await startDivision(auth, d.id);
+        const [line] = await sql<{ id: string }[]>`select id from fixtures where division_id = ${d.id} order by round_no, seq_in_round limit 1`;
+        const phone = await doorFor((await createDeviceLink(auth, line!.id, "Court phone")).secret, line!.id);
+        expect(phone.deviceLinkFromScreen, "premise: an ordinary link").toBe(false);
+        expect((await attempt(phone, line!.id, "core.start", {})).status, `${m.key}: organiser link started`).toBe(201);
+        expect((await attempt(phone, line!.id, decl.eventType, { by: es[0]!.id, level })).status, `${m.key}/${level}: organiser's link`).toBe(201);
+        endLevels += 1;
+      }
+      sports += 1;
+    }
+    expect(sports, "every declaring sport").toBe(declaring.length);
+    expect(endLevels, "end levels checked").toBeGreaterThan(0);
+    expect(promptLevels, "prompt levels checked").toBeGreaterThan(0);
+  });
+
+  it("fail closed: a device-link ctx that does not say it is no screen's is refused the match-ending sanction and the D13 ending", async () => {
+    // The one producer of a device-link ctx (`requireFixtureActor`) always sets the flag; a ctx built anywhere else without it is
+    // treated as a screen's, never as an ordinary link's.
+    const s = await quickMatchScene();
+    const [seats] = await sql<{ home: string }[]>`select home_entrant_id as home from fixtures where id = ${s.fixtureId}`;
+    const unsaid: AuthCtx = { ...s.guest };
+    delete unsaid.deviceLinkFromScreen;
+    expect(s.guest.deviceLinkFromScreen, "premise: the guest's own ctx says it is no screen's").toBe(false);
+    expect((await attempt(s.guest, s.fixtureId, "core.start", {})).status).toBe(201);
+    const sanction = { by: seats!.home, level: ENDING.endLevels[0] };
+    expect((await attempt(unsaid, s.fixtureId, ENDING.eventType, sanction)).status, "the sanction, flag missing").toBe(403);
+    expect((await attempt(s.guest, s.fixtureId, ENDING.eventType, sanction)).status, "the pair: the same link, flag said").toBe(201);
+    const ending = { by: seats!.home, reason: "disqualified" };
+    expect((await attempt(unsaid, s.fixtureId, "core.forfeit", ending)).status, "the ending, flag missing").toBe(403);
+    expect((await attempt(s.guest, s.fixtureId, "core.forfeit", ending)).status, "the pair: the same link, flag said").toBe(201);
+  });
+
+  it("mayBeScreenScan: a device link is one unless it says false; a session, a code or a key never is", () => {
+    const base = { orgId: "00000000-0000-0000-0000-000000000001" } as AuthCtx;
+    const cases: [Partial<AuthCtx>, boolean][] = [
+      [{ via: "device_link", deviceLinkFromScreen: true }, true],
+      [{ via: "device_link" }, true],
+      [{ via: "device_link", deviceLinkFromScreen: false }, false],
+      [{ via: "session" }, false],
+      [{ via: "match_day_code" }, false],
+      [{ via: "api_key" }, false],
+    ];
+    let checked = 0;
+    for (const [over, expected] of cases) {
+      expect(mayBeScreenScan({ ...base, ...over } as AuthCtx), JSON.stringify(over)).toBe(expected);
+      checked += 1;
+    }
+    expect(checked).toBe(cases.length);
   });
 
   it("every organiser-only event is refused to a screen's link (checked: settle, abandon, walkover, retirement, a bare disqualification)", async () => {

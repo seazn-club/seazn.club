@@ -38,7 +38,7 @@ import {
   fireDiscoveryRevalidate,
   invalidateDiscoveryCache,
 } from "@/server/public-site/revalidate";
-import type { AuthCtx } from "@/server/api-v1/auth";
+import { mayBeScreenScan, type AuthCtx } from "@/server/api-v1/auth";
 import { keyEventScopeRefusal, keyScopeForEvent, scopeSatisfies } from "@/server/api-v1/key-scopes";
 import type { AppendEventRequest } from "@/server/api-v1/schemas";
 import { subjectToScorerCapabilityGates } from "./scorers";
@@ -758,11 +758,12 @@ async function assertEntitledToScore(
   // below). Every other scorer forfeit stays organiser-only.
   // Never for a link scanned off a court screen (task 10 re-review (a), owner 2026-12-07): whoever can see the screen holds it,
   // and the ending disqualifies the entrant and withdraws her from the stage (`disqualifyFromMatch`). It scores its match and no
-  // more; the guest's link and every other device link keep the exception.
+  // more; the guest's link and every other device link keep the exception. `mayBeScreenScan` fails closed: a device-link ctx
+  // that does not say it is no screen's gets no exception (security check m1).
   if (
     isOrganiserOnlyEvent(input.type, input.payload) &&
     (isLinkActor(auth) || subjectToScorerCapabilityGates(auth)) &&
-    !(auth.deviceLinkFromScreen !== true && (await isOwnSanctionEnding(auth.orgId, fixtureId, sport, input)))
+    !(!mayBeScreenScan(auth) && (await isOwnSanctionEnding(auth.orgId, fixtureId, sport, input)))
   ) {
     const verb =
       input.type === "core.settle"
@@ -773,6 +774,14 @@ async function assertEntitledToScore(
             ? "abandon"
             : "record a forfeit in";
     throw new HttpError(403, `Only an organiser can ${verb} a match`);
+  }
+
+  // Task 10 security check (I1): nor does a screen's scan record the match-ending SANCTION itself (badminton's black card, tennis's
+  // default: the levels the module declares in `sanctionEnding.endLevels`, the source the pad's `screenScanSkin` reads). One would
+  // stall the match on ENDING_SANCTION_PENDING and hand the disqualification cascade to whichever link records the ending next. A
+  // prompt level (volleyball's expulsion) ends nothing by itself and stays the scan's, as on its pad.
+  if (mayBeScreenScan(auth) && isEndLevelSanction(sport, input)) {
+    throw new HttpError(403, "A screen's scoring link cannot record a sanction that ends the match");
   }
 
   // SEC1 (owner OK 2026-11-03): an API key's scope gates the EVENT, not only the route. The door matched this request at
@@ -931,6 +940,14 @@ interface FixtureSport {
  * Only a `core.forfeit` with a sanctioned side and one of the two ending reasons, on a sport that declares an ending, reads
  * the ledger; every other organiser-only request is refused without a query.
  */
+/** `input` is the sport's sanction at a level its module declares as ENDING the match (`sanctionEnding.endLevels`). */
+function isEndLevelSanction(sport: FixtureSport, input: AppendEventRequest): boolean {
+  const decl = resolveModule(sport.key, sport.moduleVersion).sanctionEnding;
+  if (decl === undefined || input.type !== decl.eventType) return false;
+  const level = (input.payload as { level?: unknown } | null | undefined)?.level;
+  return typeof level === "string" && decl.endLevels.includes(level);
+}
+
 async function isOwnSanctionEnding(orgId: string, fixtureId: string, sport: FixtureSport, input: AppendEventRequest): Promise<boolean> {
   if (input.type !== "core.forfeit") return false;
   const payload = input.payload as { by?: unknown; reason?: unknown } | null | undefined;

@@ -1,5 +1,5 @@
 import { v1 } from "@/server/api-v1/http";
-import { requireFixtureActor } from "@/server/api-v1/auth";
+import { mayBeScreenScan, requireFixtureActor } from "@/server/api-v1/auth";
 import { HttpError } from "@/lib/errors";
 import { cascadeAuthFor } from "@/server/usecases/withdrawal";
 import { previewWithdrawal } from "@/server/usecases/withdrawal-preview";
@@ -18,7 +18,8 @@ export async function GET(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
     const auth = await requireFixtureActor(req, id, "score");
-    if (auth.deviceLinkFromScreen === true) throw new HttpError(403, "A screen's scoring link cannot preview a withdrawal");
+    // Fails closed (security check m1): a device-link ctx that does not say it is no screen's is refused too.
+    if (mayBeScreenScan(auth)) throw new HttpError(403, "A screen's scoring link cannot preview a withdrawal");
     const entrant = new URL(req.url).searchParams.get("entrant");
     if (entrant === null || entrant === "") throw new HttpError(422, "entrant is required");
     if (!UUID_RE.test(entrant)) throw new HttpError(404, "entrant is not on this fixture");
