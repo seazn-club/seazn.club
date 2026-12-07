@@ -1006,6 +1006,9 @@ export interface FixtureStateOut {
   summary: unknown;
   state: unknown;
   outcome: unknown;
+  /** Fix round 4 (item 7): who plays it now, so an open scoring screen sees that its players moved. */
+  home_entrant_id: string | null;
+  away_entrant_id: string | null;
 }
 
 /** The `/state` ETag: a digest of the body the route serves (scorer sheets,
@@ -1024,9 +1027,9 @@ export function fixtureStateEtag(state: FixtureStateOut): string {
 export async function getFixtureState(auth: AuthCtx, fixtureId: string): Promise<FixtureStateOut> {
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<
-      { status: string; outcome: unknown; last_seq: number | null; state: unknown; summary: unknown }[]
+      { status: string; outcome: unknown; last_seq: number | null; state: unknown; summary: unknown; home_entrant_id: string | null; away_entrant_id: string | null }[]
     >`
-      select f.status, f.outcome, m.last_seq, m.state, m.summary
+      select f.status, f.outcome, m.last_seq, m.state, m.summary, f.home_entrant_id, f.away_entrant_id
       from fixtures f left join match_states m on m.fixture_id = f.id
       where f.id = ${fixtureId}`;
     if (!row) throw new HttpError(404, "fixture not found");
@@ -1039,6 +1042,8 @@ export async function getFixtureState(auth: AuthCtx, fixtureId: string): Promise
       summary: row.summary ?? null,
       state: row.state ?? null,
       outcome: row.outcome,
+      home_entrant_id: row.home_entrant_id,
+      away_entrant_id: row.away_entrant_id,
     };
   });
 }

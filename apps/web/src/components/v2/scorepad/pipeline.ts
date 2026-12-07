@@ -28,6 +28,7 @@ import type {
 } from "./types";
 import type { QueueStore } from "./queue-store";
 import type { NextMatchRef } from "@/lib/next-match-started";
+import type { ShownSides } from "@/lib/players-changed";
 import { markAcked, markDropped, peekInOrder, recordAttempt, renegotiateExpectedSeq } from "./queue";
 
 // ---------------------------------------------------------------------------
@@ -176,6 +177,8 @@ export interface AppendEventBody {
   idempotency_key: string;
   /** W2c Task 15 (X-SR-7) — the version the tap was made under (`PendingEvent.rulesVersion`); absent when none. */
   rules_version?: number;
+  /** Fix round 4 (item 7) — the entrants the tap was made for (`PendingEvent.sides`); absent when none. */
+  sides?: ShownSides;
   /** R55 — a Correct: the event this one replaces (`PendingEvent.replaces`, resolved to the server's id). */
   replaces_event_id?: string;
 }
@@ -222,7 +225,7 @@ export interface ScoringTransport {
 }
 
 function toRequestBody(
-  event: Pick<PendingEvent, "type" | "payload" | "expectedSeq" | "idempotencyKey" | "rulesVersion" | "replaces">,
+  event: Pick<PendingEvent, "type" | "payload" | "expectedSeq" | "idempotencyKey" | "rulesVersion" | "sides" | "replaces">,
 ): AppendEventBody {
   return {
     expected_seq: event.expectedSeq,
@@ -232,6 +235,8 @@ function toRequestBody(
     // W2c Task 15 (X-SR-7): the version the tap was CAPTURED under, verbatim — never the pad's current one, or a tap
     // queued before a correction would be applied under rules the scorer never saw. Absent stays absent (no key).
     ...(event.rulesVersion !== undefined ? { rules_version: event.rulesVersion } : {}),
+    // Fix round 4: the players the tap was CAPTURED for, verbatim, as the version above.
+    ...(event.sides !== undefined ? { sides: event.sides } : {}),
     // R55: a Correct names the event it replaces; the server voids it in the same transaction.
     ...(event.replaces !== undefined ? { replaces_event_id: event.replaces } : {}),
   };

@@ -32,6 +32,7 @@ import { hasFeature } from "@/lib/entitlements";
 import { resolveScorePadBootstrap } from "@/server/usecases/fidelity";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { askFreshLinkKey, deadLinkKey, fixtureTimeLabel, scanScreen } from "@/lib/scan-screen";
 import { resultCarriedForward } from "@/server/usecases/carried-forward";
 import { scanMatchNames } from "@/server/usecases/scan-match-names";
@@ -306,6 +307,7 @@ export default async function ScorePadPage({
         quickMatchHref,
         backLabel,
         inLocale(
+        <PlayersChangedGate fixtureId={fixture.id} home={home?.id ?? null} away={away?.id ?? null}>
         <DeviceScorePad
         token={token}
         logo={chrome.logo}
@@ -361,7 +363,8 @@ export default async function ScorePadPage({
         // sheet (no level that ends the match, which the server refuses it) say so.
         tvScan={link.tv_link_id !== null}
         roundMinutes={americanoTiming?.roundMinutes ?? null}
-        />,
+        />
+        </PlayersChangedGate>,
         ),
       )}
     </main>

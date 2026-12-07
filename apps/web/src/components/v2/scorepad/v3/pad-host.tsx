@@ -53,6 +53,8 @@ import type { AnySportModule, FidelityBand, PadSpec } from "@seazn/engine/sport"
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { WithdrawalConsequence, type ConsequenceState } from "@/components/v2/withdrawal-consequence";
 import type { MessageKey } from "@/lib/messages";
+import { FIXTURE_PLAYERS_CHANGED } from "@/lib/players-changed";
+import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { deepEqual } from "../pipeline";
@@ -2159,6 +2161,7 @@ export function PadHostV3(props: PadHostV3Props) {
     initialEvents: props.initialEvents,
     queueDbName: props.queueDbName,
     rulesVersion: props.rulesVersion,
+    sides: { home: props.lineups.home.entrantId, away: props.lineups.away.entrantId },
   });
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
@@ -2174,6 +2177,11 @@ export function PadHostV3(props: PadHostV3Props) {
     if (terminal) props.onTerminalRefusal?.(terminal);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pipeline.lastRejection]);
+  // Fix round 4 (item 7): a tap refused because the match has other players now - the page loads them and says the tap was lost.
+  const reportPlayersChanged = useReportPlayersChanged();
+  useEffect(() => {
+    if (pipeline.lastRejection?.code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: true });
+  }, [pipeline.lastRejection, reportPlayersChanged]);
   // W2c Task 15: keyed on the VERSION (not the object, which a dismiss nulls): each correction is reported once.
   const reloadedRulesVersion = pipeline.rulesChanged?.rulesVersion;
   useEffect(() => {

@@ -26,6 +26,7 @@ import { buildScorerSheet } from "@/server/usecases/scorer-sheets";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { HtmlLang } from "@/components/i18n/html-lang";
 import {
@@ -95,6 +96,8 @@ type WaitingProps = {
 // header); there is no request here. Hoisted so one test can switch it.
 const locale = vi.hoisted(() => ({ value: "en" as "en" | "fr" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => locale.value }));
+// The gate around the pad reads the router (players-changed-gate.tsx); a bare server render has none mounted.
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 
 // The pad's own loads, passed through to the real ones and recorded, so a test
 // can say which of them a screen paid for (review 2026-09-25: a waiting screen
@@ -965,7 +968,10 @@ describe.skipIf(!HAS_DB)("ScorePadPage: a timed americano court (W7a app PR B Ta
     await scoreEvent(r.auth, first!.id, { expected_seq: 0, type: "core.start", payload: {} });
     const { secret } = await ensureDeviceLink(r.auth, first!.id);
     const tree = await ScorePadPage({ params: Promise.resolve({ token: secret }) });
-    const pad = find(tree, DeviceScorePad);
+    // Fix round 4 (item 7): inside the gate that loads new players, which is told the match and the two entrants the page loaded.
+    const gate = find(tree, PlayersChangedGate);
+    expect(gate?.props, "the gate").toMatchObject({ fixtureId: first!.id, home: first!.home, away: first!.away });
+    const pad = find(gate, DeviceScorePad);
     expect(pad, "the pad renders").not.toBeNull();
     const props = pad!.props as { roundMinutes?: number | null; scorePadV2: { resolvedConfig: unknown; stageKind: string | null } };
     expect(props.roundMinutes, "the stored round length").toBe(15);

@@ -42,6 +42,8 @@ import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
+import { FIXTURE_PLAYERS_CHANGED, rereadMoved } from "@/lib/players-changed";
+import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { entrantDisplayName } from "@/lib/entrant-name";
@@ -180,6 +182,10 @@ export function DeviceScorePad({
   const msg = useMsg();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider.
   const locale = useLocaleOrDefault();
+  const reportPlayersChanged = useReportPlayersChanged();
+  // Fix round 4 (item 7): the two entrants this screen shows, by id, so a refreshed page that names the same two changes no callback below.
+  const homeId = home?.id ?? null;
+  const awayId = away?.id ?? null;
   const [live, setLive] = useState<PadLiveState>(initialState);
   const [events, setEvents] = useState<PadEventIn[]>(initialEvents);
   const [error, setError] = useState<string | null>(null);
@@ -308,12 +314,14 @@ export function DeviceScorePad({
         // where nothing batches.
         setEvents(all);
         setLive(state);
+        // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
+        if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
         return { events: all, state };
       } finally {
         if (timer !== null) clearTimeout(timer);
       }
     },
-    [authed, fixture.id],
+    [authed, fixture.id, homeId, awayId, reportPlayersChanged],
   );
 
   /** Same seam and same reasoning as fixture-console.tsx's own
@@ -340,10 +348,12 @@ export function DeviceScorePad({
         () => undefined,
         (err: unknown) => {
           if (err instanceof ApiV1Error && DEAD_CODES.has(err.code)) setDead(err.code);
+          // Fix round 4 (item 7): a mexicano's redraw gave the court a new match, and this link went with it.
+          else if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: false });
         },
       )
       .finally(() => setPadSyncing(false));
-  }, [resync]);
+  }, [resync, reportPlayersChanged]);
   const handlePadEvents = useCallback(() => void refresh(), [refresh]);
 
   /** Quick match plan 4, FR3 (T5 finding 1): the Not played screen's own re-read — its clock's tick, "Check again" and
@@ -429,6 +439,7 @@ export function DeviceScorePad({
                 payload,
                 idempotency_key: idempotencyKey,
                 rules_version: rulesVersion,
+                ...(homeId !== null && awayId !== null ? { sides: { home: homeId, away: awayId } } : {}),
               },
             });
             break;
@@ -457,6 +468,10 @@ export function DeviceScorePad({
           setError(msg("scorepad.refusal.rulesChanged"));
           await followCorrection();
           await resync().catch(() => undefined);
+        } else if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) {
+          // Fix round 4 (item 7): nothing was written. The page loads the new names; a Start is simply pressed again, anything else was lost.
+          setError(msg("scorepad.refusal.playersChanged"));
+          reportPlayersChanged({ lost: type !== "core.start" });
         } else if (err instanceof ApiV1Error && err.code === "SEQ_CONFLICT") {
           await resync().catch(() => undefined);
           setError(msg("device.seqConflict"));
@@ -496,7 +511,7 @@ export function DeviceScorePad({
         setBusy(false);
       }
     },
-    [authed, fixture.id, live.last_seq, resync, enterCarriedForward, msg, locale, rulesVersion, followCorrection, quickMatch],
+    [authed, fixture.id, live.last_seq, resync, enterCarriedForward, msg, locale, rulesVersion, followCorrection, quickMatch, homeId, awayId, reportPlayersChanged],
   );
 
   // G1 — this pad's own freshness floor (`useTabReturn`, whose doc carries the

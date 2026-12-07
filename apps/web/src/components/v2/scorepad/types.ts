@@ -8,6 +8,7 @@
 // for the exact line refs measured on main @ ae22e299).
 
 import type { NextMatchRef } from "@/lib/next-match-started";
+import type { ShownSides } from "@/lib/players-changed";
 
 /**
  * One event queued for append, durable across tab death (queue-store.ts).
@@ -117,6 +118,9 @@ export interface PendingEvent {
    * for records persisted before this field — sent as no field at all, which the server never checks.
    */
   rulesVersion?: number;
+  /** Fix round 4 (item 7) — the two entrants the pad showed when this tap was MADE, sent as `sides`. Captured at submit and never re-stamped, as
+   *  `rulesVersion`: a tap queued for players who no longer play the match must be REFUSED (FIXTURE_PLAYERS_CHANGED), never recorded for the new ones. */
+  sides?: ShownSides;
   /** ScoringPad v3 R1 chassis soft-commit (spec §2.3, task 4) — epoch-ms
    *  deadline before which this entry, though already durably enqueued and
    *  already folded into the optimistic state, must NOT be sent. Set only

@@ -6,6 +6,7 @@ import "server-only";
 // same door.
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { FIXTURE_PLAYERS_CHANGED } from "@/lib/players-changed";
 import { rrLegacyExtKey } from "@/lib/roundrobin-reconcile";
 import { cacheGet, cacheSet, cacheDel, sendAfterDeleteOrBound } from "@/lib/cache";
 import { rateLimit } from "@/lib/rate-limit";
@@ -307,6 +308,7 @@ export async function scoreEvent(
       // W2c Task 15 (X-SR-7, owner P-1): only a scoring pad sends it, and only a sent version is checked; the console
       // and the server's own writers (cascade, finalize, settle) never do.
       ...(input.rules_version !== undefined ? { rulesVersion: input.rules_version } : {}),
+      ...(input.sides !== undefined ? { sides: input.sides } : {}),
       ...(opts.writer !== undefined ? { writer: opts.writer } : {}),
       ...(input.type === "core.void" &&
       typeof (input.payload as { event_id?: unknown })?.event_id === "string"
@@ -347,7 +349,8 @@ export async function scoreEvent(
       ((err instanceof EngineError && (err.code === "SEQ_CONFLICT" || err.code === "ALREADY_DECIDED")) ||
         // W2c Task 15: the rules check runs BEFORE the seq check, so a keyed retry of a tap the ledger recorded
         // before a correction meets FIXTURE_RULES_CHANGED, not SEQ_CONFLICT. It already landed: the original answer.
-        (err instanceof HttpError && err.code === "FIXTURE_RULES_CHANGED") ||
+        // Fix round 4: the players check too.
+        (err instanceof HttpError && (err.code === "FIXTURE_RULES_CHANGED" || err.code === FIXTURE_PLAYERS_CHANGED)) ||
         isIdemKeyViolation(err))
     ) {
       const replayed = await replayOutcomeFor(auth.orgId, fixtureId, input.idempotency_key);

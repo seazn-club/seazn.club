@@ -346,6 +346,7 @@ import { deepEqual, nextOfflineRetryMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
+import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { drainForNavigation, registerPadFlush } from "./pad-flush";
 
@@ -468,6 +469,8 @@ export interface UsePadPipelineParams {
    * (`cfg` in the result). Absent: the pad sends no version (never checked) and never reloads.
    */
   rulesVersion?: number;
+  /** Fix round 4 (item 7) — the two entrants this pad shows. Every tap captures them and sends them (`PendingEvent.sides`). Absent: never checked. */
+  sides?: ShownSides;
 }
 
 /** W2c Task 15 — the rules a pad reloaded after a correction, until its own page hands down newer ones. */
@@ -1185,6 +1188,13 @@ function pendingWithLocalVoidTarget(
 export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResult {
   const { fixtureId, module: sportModule, cfg: loadedCfg, lineups, identity, transport } = params;
   const loadedRulesVersion = params.rulesVersion;
+  const shownHome = params.sides?.home;
+  const shownAway = params.sides?.away;
+  // One object for as long as the pair is the same, whatever object the caller hands: it is a dependency of every submit below.
+  const sides = useMemo(
+    (): ShownSides | undefined => (shownHome === undefined || shownAway === undefined ? undefined : { home: shownHome, away: shownAway }),
+    [shownHome, shownAway],
+  );
   const dbName = params.queueDbName ?? `scorepad-queue-${fixtureId}`;
 
   const store = useMemo(() => indexedDbQueueStore(dbName), [dbName]);
@@ -2326,6 +2336,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         ...(opts?.dropWith === undefined ? {} : { dropWith: opts.dropWith }),
         // W2c Task 15 (X-SR-7): the version this tap is made under, captured NOW and never re-stamped.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       // Review Q8 (S12/#421 pass J): deliberately NOT wrapped in
       // `pendingWithLocalVoidTarget`, unlike every OTHER place a
@@ -2368,7 +2379,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       await runDrain();
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion, sides],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.submitHeld's own doc. Mirrors
@@ -2420,6 +2431,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
         // W2c Task 15 (X-SR-7): as `submit` — the version this tap is made under, captured NOW.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       const withPending = new Map(pendingEnvelopesRef.current);
       withPending.set(pending.idempotencyKey, pendingToEnvelope(fixtureId, identity, pending));
@@ -2438,7 +2450,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: pending.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
   );
 
   // R55/R56 — see UsePadPipelineResult.submitCorrection's own doc. `submitHeld`'s replacement and `submit`'s bound void,
@@ -2471,6 +2483,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         attempts: 0,
         replaces,
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       const voidPayload = { event_id: replaces };
       // Durable, so a Correct resumed after a reload (which empties `ownEventIds`) still finds its target's server id.
@@ -2486,6 +2499,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         dropWith: replacement.idempotencyKey,
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       const withPending = new Map(pendingEnvelopesRef.current);
       withPending.set(replacement.idempotencyKey, pendingToEnvelope(fixtureId, identity, replacement));
@@ -2502,7 +2516,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: replacement.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.dropHeldSubmission's own doc.

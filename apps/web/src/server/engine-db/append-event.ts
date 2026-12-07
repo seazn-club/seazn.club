@@ -38,6 +38,7 @@ import { getDictionary } from "@/lib/i18n";
 import { RULE_ERROR_STATUS, ruleErrorMessage } from "@/lib/rule-errors";
 import { formatLineOf } from "./rules-version";
 import { log } from "@/server/logger";
+import { FIXTURE_PLAYERS_CHANGED, FIXTURE_PLAYERS_CHANGED_EN, sidesMoved, type ShownSides } from "@/lib/players-changed";
 
 // What a caller supplies; persistence stamps id/seq/recordedAt (spec 03 §2 —
 // ids/time are injected). `id`/`recordedAt` are accepted for test determinism.
@@ -69,6 +70,9 @@ export interface AppendInput {
    *  `rules_version` is refused FIXTURE_RULES_CHANGED before anything is written. Absent is never checked: the console
    *  chrome, the americano panel, the withdrawal cascade, finalize, the settle and the importer never send it. */
   rulesVersion?: number;
+  /** Fix round 4 (item 7) — the two entrants the SENDER shows (the scoring pads and the console). A match that no longer has them, home and away in
+   *  order, is refused FIXTURE_PLAYERS_CHANGED before anything is written. Absent is never checked, as `rulesVersion`. */
+  sides?: ShownSides;
   /** W2b PF-2 — which server writer is appending. Set ONLY by the withdrawal cascade (`withdrawal.ts`) and the organiser's
    *  online No result (`external-play/resolve.ts`), through `scoreEvent`'s internal options, never a request field:
    *  `reason: "withdrew"` and `core.abandon{expunge:true}` are the cascade's alone, `core.abandon{noResult:true}` the No
@@ -427,6 +431,12 @@ export async function appendEventInTx(
     throw new EngineError("WRONG_PHASE", "fixture has an unassigned entrant (bye/TBD)", {
       fixtureId,
     });
+  }
+
+  // Fix round 4 (item 7): a tap made for players who no longer play this match is never recorded for the ones who do. Under this fixture's lock, which a
+  // redraw holds for every match of its stage (`lockAmericanoSession`), and BEFORE the seq check: a SEQ_CONFLICT is renegotiated and sent again.
+  if (input.sides !== undefined && sidesMoved(input.sides, { home: fixture.home_entrant_id, away: fixture.away_entrant_id })) {
+    throw new HttpError(409, FIXTURE_PLAYERS_CHANGED_EN, FIXTURE_PLAYERS_CHANGED);
   }
 
   // W2c Task 15 (Task 2 I-1, orchestrator ruling): the FIRST event of a match freezes the division's LIVE config (the

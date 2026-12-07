@@ -30,6 +30,7 @@ import { isSettleRefusalReason } from "../../../lib/settle-refusal-reason";
 import { isDivisionGateReason } from "../../../lib/division-phase";
 import { timeCalledRefusalReasonOf } from "../../../lib/time-called-reason";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
+import { FIXTURE_PLAYERS_CHANGED } from "@/lib/players-changed";
 
 // Review finding 1: listEventsSince previously cast the ledger JSON straight
 // to LedgerSlotEvent[] with no runtime validation, so an OMITTED
@@ -330,6 +331,9 @@ export const TERMINAL_CONFLICT_CODES: ReadonlySet<string> = new Set([
   // a resend under a new seq would apply an old-rules tap under the new rules, the one thing the check exists to stop.
   // The pad drops it, says so, and reloads the rules (use-pad-pipeline.ts).
   "FIXTURE_RULES_CHANGED",
+  // Fix round 4 (item 7): a tap made for players who no longer play this match. Sent again it would be recorded for the new ones, the one thing the check
+  // exists to stop. The pad drops it and says so, and the page loads the new names (`players-changed-gate.tsx`).
+  FIXTURE_PLAYERS_CHANGED,
 ]);
 
 /**

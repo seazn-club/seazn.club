@@ -104,6 +104,7 @@ vi.mock("@/server/usecases/entitlement-freeze", () => ({ frozenMemberIds: spies.
 import { renderToStaticMarkup } from "react-dom/server";
 import FixturePage from "../page";
 import { FixtureConsole } from "@/components/v2/fixture-console";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import ui from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
@@ -177,7 +178,10 @@ describe("W6 the organiser's match page of a void line", () => {
     let checked = 0;
     for (const [name, o] of Object.entries(shapes)) {
       Object.assign(scene, { status: "scheduled", homeId: "e-home", awayId: "e-away", outcome: null, ...o });
-      expect(find(await render(), FixtureConsole), name).not.toBeNull();
+      // W7a app PR B fix round 4 (item 7): inside the gate that loads new players, which is told the match and the two entrants the page loaded.
+      const gate = find(await render(), PlayersChangedGate);
+      expect([gate && find(gate, FixtureConsole) !== null, (({ fixtureId, home, away }) => [fixtureId, home, away])(gate!.props as Record<string, unknown>)], name)
+        .toEqual([true, ["fx-7", scene.homeId, scene.awayId]]);
       checked++;
     }
     expect(checked).toBe(4);

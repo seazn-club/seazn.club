@@ -688,6 +688,11 @@ describe("409 classification", () => {
       appendThrows++;
     }
     expect(appendThrows, "anti-vacuity: the append path throws at least one rule refusal (FIXTURE_RULES_CHANGED)").toBe(1);
+    // W7a app PR B fix round 4 (item 7): the append path's refusal of a tap made for players who no longer play the match, under its own shared constant.
+    const players = /export const FIXTURE_PLAYERS_CHANGED = "([A-Z_]+)";/.exec(read("src/lib/players-changed.ts"))?.[1];
+    expect(players, "lib/players-changed.ts declares the code").toBeDefined();
+    expect(appendEvent, "and append-event.ts throws it as a 409").toMatch(/new HttpError\(409, FIXTURE_PLAYERS_CHANGED_EN, FIXTURE_PLAYERS_CHANGED\)/);
+    thrown.add(players!);
     expect([...TERMINAL_CONFLICT_CODES].sort()).toEqual([...thrown].sort());
   });
 });

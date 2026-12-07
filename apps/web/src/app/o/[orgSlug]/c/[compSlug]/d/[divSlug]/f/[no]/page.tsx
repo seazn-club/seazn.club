@@ -31,6 +31,7 @@ import {
   type SideInfo,
   type LineupSlotIn,
 } from "@/components/v2/fixture-console";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
 import { matchRulesBlockProps, offersMatchRules } from "@/components/v2/match-rules-block-model";
@@ -345,6 +346,7 @@ export default async function FixturePage({
           <FixtureOfficialsStrip officials={fixture.officials as never} />
         )}
 
+        <PlayersChangedGate fixtureId={fixture.id} home={home?.id ?? null} away={away?.id ?? null}>
         <FixtureConsole
           fixture={{
             id: fixture.id,
@@ -437,6 +439,7 @@ export default async function FixturePage({
           matchFormatLine={formatLine ?? undefined}
           viewerPlan={viewerPlan}
         />
+        </PlayersChangedGate>
         {replaysAlone.length > 0 && <FixtureReplaysSection fixtureId={id} replays={replaysAlone} memberFrozen={memberFrozen} />}
       </main>
     </>

@@ -23,6 +23,7 @@ The pad's status line shows where the queue stands.
 - **Entries are saved on the device.** Reloading the page does not lose them: after a reload the score and the queue come back.
 - **The queue lives only on the device that made the entries.** A second phone looking at the same match still shows the score the ledger has. It cannot see your queue.
 - **Order.** Entries from one device go out in the order they were made.
+- **One exception.** If the match was given other players while you were offline, the entries you made for the old ones are not recorded for the new ones. The pad [tells you](/help/scoring/device-links#if-the-players-change-while-the-link-is-open), and you enter the score again.
 
 ## When the queue sends
 

@@ -78813,7 +78813,7 @@
     },
     "/api/v1/fixtures/{id}/events": {
       "post": {
-        "summary": "Append a score event (THE scoring endpoint). 403 RESULT_CARRIED_FORWARD: a device link writing to a fixture whose settled result has already moved the competition on (its winner or loser feed seated, the next Swiss round paired, or its stage complete), or an API key below `manage` voiding an event there — corrections are then the organiser's. A keyed retry of a write the ledger already holds still gets its original answer. 403 FORBIDDEN for an API key whose scope is below the EVENT's: core.finalize, core.settle, core.forfeit and core.abandon need the `manage` scope (a `score` key may still record the forfeit that ends a side's match-ending sanction, recorded right after it), and a core.void needs the scope of the event it undoes; nothing was written. 409 FIXTURE_RULES_CHANGED (W2c X-SR-7): the request sent a `rules_version` that is not the match's — its format was corrected since; nothing was written, and the error carries the match's `rules_version` and `format` (its rules line, en: the format, how a tied match ends, an abandon policy the stage changed; null when none). Checked only when sent, and before `expected_seq`. Every 201 carries the match's `rules_version`. 422 RESET_OWED_NEEDS_A_RESULT (W6, ruling 298): a `core.abandon` of a double elimination's grand-final reset the losers-lane finalist earned (the first grand final won from the losers' lane) that would leave it abandoned with no result — it has to be decided: record its result or a walkover instead; nothing was written. (An abandon the match rules turn into a result, such as a leader's win under the 'Result stands' policy, is accepted: it decides the reset.) 422 GRAND_FINAL_WINNER_LOCKED (W6, RB6-G9): a correction or a void that would change the winner of the first grand final once its reset has started — void the reset first (a same-winner score fix is accepted); nothing was written, and the error carries the reset as `next_match`. 422 GRAND_FINAL_WINNER_LOCKED_JOINT (W6, X-CH-10): the same lock when the reset was settled by joint winners - a ruled reset holds no event to void, so the way back is Undo joint winners (DELETE /fixtures/{id}/joint-winners); nothing was written, and the error carries the reset as `next_match`. 422 TIME_CALLED_NOT_OFFERED `{fixtureId, reason}` (W7a app PR B, X-AM-11, RB7-T2/T5/T7): a `core.time_called` (Time: the score as recorded stands, the side ahead wins, a level score is a draw - never DRAW_NOT_ALLOWED) is written only on a match under way in a timed americano or mexicano session - `not_americano` (any other stage), `game_out` (a session that plays each game out), `not_in_play` (not started, or abandoned), `already_decided` (the match reached its target first), `not_timed`; after a Time only a `core.note`, the `core.finalize` or a `core.void` of that Time is written, anything else is `time_called`; nothing was written. 426 ENGINE_OUTDATED: the request carries an engine_epoch lower than the minimum epoch the server accepts for the fixture's sport now (normally its fold epoch) — update the client; nothing was written and the idempotency key is not consumed (an absent or higher engine_epoch is accepted; a retry of an already-accepted key answers its original event even after the epoch has moved). This 426 carries no Upgrade header (it is not a protocol upgrade): key on error.code ENGINE_OUTDATED, never on the status alone",
+        "summary": "Append a score event (THE scoring endpoint). 403 RESULT_CARRIED_FORWARD: a device link writing to a fixture whose settled result has already moved the competition on (its winner or loser feed seated, the next Swiss round paired, or its stage complete), or an API key below `manage` voiding an event there — corrections are then the organiser's. A keyed retry of a write the ledger already holds still gets its original answer. 403 FORBIDDEN for an API key whose scope is below the EVENT's: core.finalize, core.settle, core.forfeit and core.abandon need the `manage` scope (a `score` key may still record the forfeit that ends a side's match-ending sanction, recorded right after it), and a core.void needs the scope of the event it undoes; nothing was written. 409 FIXTURE_RULES_CHANGED (W2c X-SR-7): the request sent a `rules_version` that is not the match's — its format was corrected since; nothing was written, and the error carries the match's `rules_version` and `format` (its rules line, en: the format, how a tied match ends, an abandon policy the stage changed; null when none). Checked only when sent, and before `expected_seq`. Every 201 carries the match's `rules_version`. 409 FIXTURE_PLAYERS_CHANGED (W7a): the request sent `sides` (the two entrants the sender shows) and the match no longer has them as its home and away entrants, in that order; nothing was written. Read the match again and send the event only if it is still meant. Checked only when sent, and before `rules_version` and `expected_seq`. A device link gets the same answer, with or without `sides`, for the match an americano or mexicano redraw moved it off; any other match is 403 as before. 422 RESET_OWED_NEEDS_A_RESULT (W6, ruling 298): a `core.abandon` of a double elimination's grand-final reset the losers-lane finalist earned (the first grand final won from the losers' lane) that would leave it abandoned with no result — it has to be decided: record its result or a walkover instead; nothing was written. (An abandon the match rules turn into a result, such as a leader's win under the 'Result stands' policy, is accepted: it decides the reset.) 422 GRAND_FINAL_WINNER_LOCKED (W6, RB6-G9): a correction or a void that would change the winner of the first grand final once its reset has started — void the reset first (a same-winner score fix is accepted); nothing was written, and the error carries the reset as `next_match`. 422 GRAND_FINAL_WINNER_LOCKED_JOINT (W6, X-CH-10): the same lock when the reset was settled by joint winners - a ruled reset holds no event to void, so the way back is Undo joint winners (DELETE /fixtures/{id}/joint-winners); nothing was written, and the error carries the reset as `next_match`. 422 TIME_CALLED_NOT_OFFERED `{fixtureId, reason}` (W7a app PR B, X-AM-11, RB7-T2/T5/T7): a `core.time_called` (Time: the score as recorded stands, the side ahead wins, a level score is a draw - never DRAW_NOT_ALLOWED) is written only on a match under way in a timed americano or mexicano session - `not_americano` (any other stage), `game_out` (a session that plays each game out), `not_in_play` (not started, or abandoned), `already_decided` (the match reached its target first), `not_timed`; after a Time only a `core.note`, the `core.finalize` or a `core.void` of that Time is written, anything else is `time_called`; nothing was written. 426 ENGINE_OUTDATED: the request carries an engine_epoch lower than the minimum epoch the server accepts for the fixture's sport now (normally its fold epoch) — update the client; nothing was written and the idempotency key is not consumed (an absent or higher engine_epoch is accepted; a retry of an already-accepted key answers its original event even after the epoch has moved). This 426 carries no Upgrade header (it is not a protocol upgrade): key on error.code ENGINE_OUTDATED, never on the status alone",
         "tags": [
           "scoring"
         ],
@@ -78862,6 +78862,27 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "sides": {
+                    "description": "The two entrants the sender shows for this match. When sent, they must be the match's home and away entrants, in that order: a match that has been given other players since is 409 FIXTURE_PLAYERS_CHANGED and nothing is written. Omitted, never checked.",
+                    "type": "object",
+                    "properties": {
+                      "home": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "away": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "home",
+                      "away"
+                    ],
+                    "additionalProperties": false
                   },
                   "replaces_event_id": {
                     "description": "A correction: the id of the event this one replaces. The server writes, in one transaction, a core.void of that event (at expected_seq + 1) and this event (at expected_seq + 2), validated as the stream without the replaced event plus this one, so correcting the event that decided the match is accepted. The replaced event must be live and of this same type, and not a core.* event: 409 UNDO_TARGET_MISSING / UNDO_ALREADY_VOIDED, 422 CORRECTION_TYPE_MISMATCH. The stored event carries replaces_event_id.",
@@ -79913,7 +79934,7 @@
     },
     "/api/v1/fixtures/{id}/state": {
       "get": {
-        "summary": "Live state (ETag = digest of the body)",
+        "summary": "Live state (ETag = digest of the body). `home_entrant_id` and `away_entrant_id` are the match's entrants now (null while a seat is not filled): a screen that shows others has to load the match again. A device link reading the match a redraw moved it off gets 409 FIXTURE_PLAYERS_CHANGED",
         "tags": [
           "scoring"
         ],
@@ -79971,6 +79992,32 @@
                             }
                           ]
                         },
+                        "home_entrant_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The match's home entrant now; null while the seat is not filled."
+                        },
+                        "away_entrant_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The match's away entrant now; null while the seat is not filled."
+                        },
                         "quick_match_finished": {
                           "description": "Present only on a quick match's match marked Not played (status cancelled): whether its league has finished, so it can no longer be put back. Absent on every other match.",
                           "type": "boolean"
@@ -79982,7 +80029,9 @@
                         "last_seq",
                         "summary",
                         "state",
-                        "outcome"
+                        "outcome",
+                        "home_entrant_id",
+                        "away_entrant_id"
                       ],
                       "additionalProperties": false
                     },
@@ -80000,7 +80049,9 @@
                     "last_seq": -9007199254740991,
                     "summary": null,
                     "state": null,
-                    "outcome": null
+                    "outcome": null,
+                    "home_entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "away_entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -80097,6 +80148,50 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {

@@ -98,6 +98,8 @@ import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorde
 import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
+import { FIXTURE_PLAYERS_CHANGED, rereadMoved } from "@/lib/players-changed";
+import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { WriterForfeitReason } from "@/lib/forfeit-phase-refusal";
 
@@ -367,6 +369,9 @@ export interface LiveState {
   summary: unknown;
   state: unknown;
   outcome: unknown;
+  /** Fix round 4 (item 7): who plays the match now. On a re-read only: the page's own load hands the sides themselves. */
+  home_entrant_id?: string | null;
+  away_entrant_id?: string | null;
 }
 
 export interface EventIn {
@@ -652,6 +657,10 @@ export function FixtureConsole({
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider, as stages-panel.
   const locale = useLocaleOrDefault();
   const router = useRouter();
+  const reportPlayersChanged = useReportPlayersChanged();
+  // Fix round 4 (item 7): the two entrants this screen shows, by id, so a refreshed page that names the same two changes no callback below.
+  const homeId = home?.id ?? null;
+  const awayId = away?.id ?? null;
   const [live, setLive] = useState<LiveState>(initialState);
   const [events, setEvents] = useState<EventIn[]>(initialEvents);
   // The seqs of the pair on screen, for `resync`'s order guard (#1336 round 2, n3). A ref, not derived from `live` /
@@ -774,11 +783,13 @@ export function FixtureConsole({
         shownSeqs.current = { state: state.last_seq, ledger: ledgerTip(all) };
         setLive(state);
         setEvents(all);
+        // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
+        if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
       } finally {
         if (timer !== null) clearTimeout(timer);
       }
     },
-    [fixture.id],
+    [fixture.id, homeId, awayId, reportPlayersChanged],
   );
 
   /** Fired whenever `<ScorePad/>`'s own pipeline reports its reconciled
@@ -835,6 +846,7 @@ export function FixtureConsole({
             type,
             payload,
             idempotency_key: crypto.randomUUID(),
+            ...(homeId !== null && awayId !== null ? { sides: { home: homeId, away: awayId } } : {}),
           },
         });
         if (sequence) return { ok: true };
@@ -846,6 +858,11 @@ export function FixtureConsole({
           // Another scorer got there first — resync and let them retry.
           await resync().catch(() => undefined);
           return { ok: false, message: msg("score.seqConflict") };
+        }
+        if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) {
+          // Fix round 4 (item 7): nothing was written. The page loads the new names; a Start is simply pressed again, anything else was lost.
+          reportPlayersChanged({ lost: type !== "core.start" });
+          return { ok: false, message: msg("scorepad.refusal.playersChanged") };
         }
         if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
           setPaywallFeature(String(err.extra.feature_key ?? ""));
@@ -868,7 +885,7 @@ export function FixtureConsole({
         setBusy(false);
       }
     },
-    [fixture.id, live.last_seq, resync, router, msg, locale, setForfeitRefusal],
+    [fixture.id, live.last_seq, resync, router, msg, locale, setForfeitRefusal, homeId, awayId, reportPlayersChanged],
   );
 
   const send: SendEvent = useCallback(

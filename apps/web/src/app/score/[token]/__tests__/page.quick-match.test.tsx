@@ -50,6 +50,8 @@ vi.stubEnv("DEVICE_LINK_KEK", KEK);
 // The page resolves the viewer's locale from the request; there is none here. Hoisted so one case can switch it.
 const locale = vi.hoisted(() => ({ value: "en" as "en" | "fr" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => locale.value }));
+// The gate around the pad reads the router (players-changed-gate.tsx); a bare server render has none mounted.
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 // The create's one analytics event reaches a mock, never PostHog.
 vi.mock("@/lib/posthog-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/posthog-server")>()),

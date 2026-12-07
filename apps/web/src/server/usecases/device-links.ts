@@ -590,6 +590,12 @@ const redrawnAway = (tx: Tx, fixtureId: string) => tx`(
                  and ev.payload->'fixtures' @> jsonb_build_array(jsonb_build_object(
                        'id', ${fixtureId}::text, 'stage_id', held.stage_id, 'round_no', held.round_no, 'seq_in_round', held.seq_in_round))))`;
 
+/** Fix round 4 (item 7): is `fixtureId` the match a redraw moved this link off? The caller has resolved the link, so it is live. */
+export async function deviceLinkMovedFrom(linkId: string, fixtureId: string): Promise<boolean> {
+  const rows = await sql`select 1 from device_links where id = ${linkId} and ${redrawnAway(sql as unknown as Tx, fixtureId)}`;
+  return rows.length > 0;
+}
+
 /**
  * Whose link a Revoke names, so the route can judge the caller: the match's org, as ever, for a match that stands. A match a redraw deleted has no row to
  * ask, and its link went to the new match of that court (`placeDeviceLinks`): then the link's own org. Neither: 404, as for any match nobody has.

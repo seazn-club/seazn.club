@@ -30,6 +30,10 @@ What the holder cannot do:
 - **Open another match.** A link only opens its own match. Used for another match, it is refused (the API answers that the link is for a different fixture).
 - **See or change anything else** in the competition.
 
+## If the players change while the link is open
+
+An americano or mexicano round can be drawn again while a phone is already open on it, and a knockout match gets another player when an earlier result is corrected. The phone never records a score for players it did not show. When you come back to the page, or press **Start match** or score, it loads the new names without a reload and says "The players in this match have changed. Check the names before you score." If something you entered could not be saved for that reason, the message says so, and you enter the score again. The message stays until you press **Got it**. The organiser's console does the same.
+
 ## When a link stops working
 
 A link works until the match is finalized or cancelled, or its result moves the competition on. There is no daily cut-off. It stops when:
