@@ -34,7 +34,8 @@ import { americanoView } from "../americano";
 import { loadFixturePadCfg } from "../fixtures";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
-import { drawNextMexicanoRound, generateStageFixtures } from "../stages";
+import { completeStage, drawNextMexicanoRound, generateStageFixtures } from "../stages";
+import { recomputeStandings } from "@/server/engine-db/competition/standings";
 import { deviceFor } from "./_sheets-rig";
 import { putStageRules } from "../stage-rules";
 import { withdrawEntrantCascade } from "../withdrawal";
@@ -143,9 +144,10 @@ async function refusalOf(p: Promise<unknown>): Promise<HttpError> {
 }
 
 /** A timed (or game-out) americano of eight on the sport's standard variant; the stage's rules written before Generate; drawn and started. */
-async function rigOf(sport: string, opts: { timed?: boolean; rules?: Record<string, unknown>; rounds?: number; mode?: "americano" | "mexicano" } = {}): Promise<TruthRig> {
+async function rigOf(sport: string, opts: { timed?: boolean; rules?: Record<string, unknown>; rounds?: number; mode?: "americano" | "mexicano"; config?: Record<string, unknown> } = {}): Promise<TruthRig> {
   const r = await truthRig({
     sport,
+    ...(opts.config ? { config: opts.config } : {}),
     variant: STANDARD[sport],
     mode: opts.mode ?? "americano",
     rounds: opts.rounds ?? 2,
@@ -614,4 +616,30 @@ describe("T15 F2 a mexicano round drawn from a result carries that result forwar
     await post(amDevice, a1!.id, [{ type: "core.void", payload: { event_id: amTime! } }]);
     expect((await rowOf(a1!.id)).status, "an americano's device takeback stays admitted").toBe("in_play");
   }, 300_000);
+});
+
+// T15 F7 (review I4; engine hand-over): a set kernel's `matchPoints` throws INVALID_EVENT on a time-called WIN at a set score its `pointsMap`
+// does not price (a lead inside set 1 is a win at 0-0 sets). An americano's table is `americanoStoredTable` (personal points), and its
+// completion needs statuses only: the league fold's competition points (`standingsDelta`) must never be asked of it.
+describe('T15 F7 a timed set-sport americano under a division pointsMap with no "*"', () => {
+  it.skipIf(!HAS_DB)("I4 RB7-T2 RB7-T4 Time at 0-0 sets (a lead on one court, level on the rest): the stored table reads it and Complete succeeds", async () => {
+    const r = await rigOf("badminton", { config: { pointsMap: { "2-0": [3, 0], "2-1": [2, 1] } } });
+    const [div] = await sql<{ map: Record<string, unknown> }[]>`select config -> 'pointsMap' as map from divisions where id = ${r.divisionId}`;
+    expect(Object.keys(div!.map).sort(), "premise: the division's own door stored a map with no '*'").toEqual(["2-0", "2-1"]);
+    const courts = await courtsOf(r);
+    const all = await fixturesOf(r.stageId);
+    expect(all.length, "premise: two rounds of two courts").toBe(4);
+    const lead = courts[0]!;
+    await post(r.auth, lead.id, [START, ...scoreOf("badminton", lead, 5, 3), TIME_EV]);
+    for (const c of all.filter((x) => x.id !== lead.id)) await post(r.auth, c.id, [START, TIME_EV]);
+    const kinds = await Promise.all(all.map(async (c) => (await rowOf(c.id)).outcome?.kind));
+    expect(kinds.filter((k) => k === "win").length, "premise: one win at 0-0 sets").toBe(1);
+    expect(kinds.filter((k) => k === "draw").length, "premise: three level").toBe(3);
+    await recomputeStandings(r.auth.orgId, r.stageId);
+    expect((await completeStage(r.auth, r.stageId)).completed).toBe(true);
+    const [snap] = await sql<{ rows: { points: number }[] }[]>`select rows from standings_snapshots where stage_id = ${r.stageId} and pool_id is null`;
+    // The lead court's four: 5 + 5 + 3 + 3 personal points; every other court 0 (RB7-T2, T4). Bye credit: eight on two courts, nobody sits.
+    expect(snap!.rows.length).toBe(8);
+    expect(snap!.rows.reduce((n, x) => n + x.points, 0)).toBe(16);
+  }, 120_000);
 });
