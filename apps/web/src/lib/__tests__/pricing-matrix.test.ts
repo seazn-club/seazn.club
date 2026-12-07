@@ -19,7 +19,6 @@ import {
 } from "@/lib/pricing-matrix";
 import { ALL_PLAN_KEYS, HIDDEN_PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import { sql } from "@/lib/db";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -119,12 +118,10 @@ const DATA: MatrixData = {
   // V398 re-cut this ladder for the additive-fee model: community 8 -> 5, both
   // pass rungs 5 -> 4. Pro and enterprise were already pure margin and did not
   // move. V526 (owner 2026-11-16): both pass rungs 4 -> 3.
-  // The credit rows (V526's ladder). `streaming.credits.monthly` carries a pass row — a ONE-OFF amount; the pass has no
-  // `ai.credits.monthly` row at all.
+  // The credit rows (V526's ladder). Both carry a pass row, a ONE-OFF amount paid when the pass is bought.
   "streaming.relay": { community: cell(null, true), event_pass: cell(null, true), pro: cell(null, true) },
   "streaming.credits.monthly": { community: cell(5), event_pass: cell(10), pro: cell(20), enterprise: cell(20) },
-  // V577 gave the pass its own AI row (10). The pass column still prints PASS_CREDIT_GRANT: that constant is what the grant
-  // pays today, and C3 moves the grant, and this cell with it, onto this row.
+  // V577 gave the pass its own AI row (10): the purchase grants it (lib/pass-ai-credits.ts) and this cell prints it.
   "ai.credits.monthly": { community: cell(3), event_pass: cell(10), pro: cell(8), enterprise: cell(500) },
   // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
   "registration.fee_bps": {
@@ -446,10 +443,8 @@ describe("buildPricingSections — the /pricing pivot", () => {
   });
 
   it("the credit rows: a count per month on a subscription column, a one-time '+n' on the pass column, each with its note", () => {
-    // The streams row reads the catalogue for all three columns (the pass's one-off amount is its own row). The AI row reads
-    // the catalogue for the subscriptions, and PASS_CREDIT_GRANT for the pass: that constant is what the grant pays today (C3
-    // moves the grant, and this cell, onto the pass's own `ai.credits.monthly` row), and community's figure must NOT fall
-    // through to the pass column.
+    // Both rows read the catalogue for all three columns (the pass's one-off amount is its own row), and community's figure
+    // must NOT fall through to the pass column.
     expect(cells("pricing.matrix.streaming.credits.monthly")).toEqual({
       community: fixtureCount("streaming.credits.monthly", "community"),
       event_pass: `+${fixtureCount("streaming.credits.monthly", "event_pass")}`,
@@ -457,11 +452,11 @@ describe("buildPricingSections — the /pricing pivot", () => {
     });
     expect(cells("pricing.matrix.ai.credits.monthly")).toEqual({
       community: fixtureCount("ai.credits.monthly", "community"),
-      event_pass: `+${PASS_CREDIT_GRANT.event_pass}`,
+      event_pass: `+${fixtureCount("ai.credits.monthly", "event_pass")}`,
       pro: fixtureCount("ai.credits.monthly", "pro"),
     });
     expect(
-      PASS_CREDIT_GRANT.event_pass,
+      DATA["ai.credits.monthly"]!.event_pass!.int_value,
       "the differential: the pass's top-up is not community's monthly figure",
     ).not.toBe(DATA["ai.credits.monthly"]!.community!.int_value);
     expect(
@@ -475,6 +470,12 @@ describe("buildPricingSections — the /pricing pivot", () => {
       .flatMap((s) => s.rows)
       .find((r) => r.labelKey === "pricing.matrix.streaming.credits.monthly")!;
     expect(bare.cells.event_pass).toBe("—");
+    // ...and the same for the AI row: no pass row adds nothing, and never borrows community's monthly figure.
+    const bareAi = buildPricingSections({ ...DATA, "ai.credits.monthly": { community: cell(3), pro: cell(8) } })
+      .flatMap((s) => s.rows)
+      .find((r) => r.labelKey === "pricing.matrix.ai.credits.monthly")!;
+    expect(bareAi.cells.event_pass).toBe("—");
+    expect(bareAi.cells.community, "the subscription columns still read their own rows").toBe("3");
     // Streaming itself is on every column.
     expect(cells("pricing.matrix.streaming.relay")).toEqual({ community: "✓", event_pass: "✓", pro: "✓" });
   });

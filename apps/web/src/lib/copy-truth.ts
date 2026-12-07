@@ -37,8 +37,7 @@
  * an equality names every fault at once instead of stopping at the first, and
  * cannot be satisfied by a guard that silently scanned nothing.
  */
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
-import { ALL_PLAN_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { ALL_PLAN_KEYS } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
 
 // ── Surfaces ─────────────────────────────────────────────────────────────────
@@ -355,8 +354,8 @@ export const BOUNDED_SCOPE_GRAMMAR_SOURCE = boundedScopeGrammarSource(
 export const BOUNDED_SCOPE_GRAMMAR = new RegExp(BOUNDED_SCOPE_GRAMMAR_SOURCE, "i");
 
 /** The INVERSE of the pass's one-time credit grant: the pass tops the wallet up
- *  ONCE (`PASS_CREDIT_GRANT`; neither rung has an `ai.credits.monthly` row), so
- *  any recurring framing is a false claim, not a rewording. */
+ *  ONCE, when it is bought (its `ai.credits.monthly` row is paid out at purchase,
+ *  never monthly), so any recurring framing is a false claim, not a rewording. */
 export const RECURRING_GRANT_PATTERNS = [
   /\bmonthly\b/i,
   /\bevery\s+month\b/i,
@@ -481,32 +480,6 @@ export function passDurationFaults(rungs: Rung[]): string[] {
   return faults;
 }
 
-/** The grant declared for a rung key, or `undefined` for a key `PASS_CREDIT_GRANT`
- *  does not know. Deliberately NOT defaulted: an unrecognised rung must be a
- *  fault in its own right, because the alternative — judging it against some
- *  other rung's number — is how a third rung would ship advertising M's grant. */
-const grantForRung = (key: string): number | undefined =>
-  (PASS_CREDIT_GRANT as Record<string, number | undefined>)[key];
-
-/** Every grant this product declares, for the surfaces that describe BOTH rungs
- *  in one body of copy and so cannot be judged against a single number. */
-/**
- * The credit grants the pass copy may quote — the grants of the rungs ON SALE.
- *
- * Not `Object.values(PASS_CREDIT_GRANT)`, which is every rung's grant including
- * the withdrawn ones (owner decision 2026-09-05 took the L rung off sale). It
- * feeds BOTH directions of the scan below, and each needs the sellable set for
- * its own reason: the positive half would demand a figure for a size no reader
- * can buy, and the negative half would then WAIVE that same figure — so an
- * article still advertising the withdrawn rung's top-up would read as correct.
- * Narrowing it makes a leftover +35 a fault, which is what it is.
- *
- * The full declaration is still checked, in the place where it is a claim about
- * the SEED rather than about copy: `pass-credit-grant.test.ts` pins every
- * rung's grant and keeps the two distinct.
- */
-const DECLARED_GRANTS: readonly number[] = SELLABLE_PASS_KEYS.map((k) => PASS_CREDIT_GRANT[k]);
-
 /**
  * The pass's CREDIT claim, PER RUNG. This is also the POSITIVE PAIRING for the
  * retired AI-run-cap scan: that scan is absence-shaped, so alone it proves only
@@ -518,18 +491,17 @@ const DECLARED_GRANTS: readonly number[] = SELLABLE_PASS_KEYS.map((k) => PASS_CR
  * flat, and becomes the likeliest real defect the moment it is not (M's copy was
  * copied to make L's, and 25 read as correct on both); or sold as recurring.
  *
- * Entitlements v18 / W2 T5: this used to read one flat `PASS_CREDIT_GRANT` and
- * its own comment asserted the grant "is flat and never reads `pass_key`". Both
- * halves now key off the rung, so quoting 25 on L is a fault and quoting 50 on M
- * is a fault — where before, one of those two was the required wording and the
- * other was invisible.
+ * `grants` is what each rung grants, handed in by the caller (a test reads the
+ * Event Pass's from its catalogue row and the retired L's from its constant), so
+ * this module holds no second copy of a figure. Both halves key off the rung:
+ * quoting L's figure on M is a fault, and so is M's on L.
  */
-export function passCreditGrantFaults(rungs: Rung[]): string[] {
+export function passCreditGrantFaults(rungs: Rung[], grants: Readonly<Record<string, number | undefined>>): string[] {
   const faults: string[] = [];
   for (const rung of rungs) {
     const { key, description } = rung;
     const text = rungText(rung);
-    const grant = grantForRung(key);
+    const grant = Object.hasOwn(grants, key) ? grants[key] : undefined;
     if (grant === undefined) {
       // Anti-vacuity: with no declared grant every check below would pass on
       // silence, so an unknown rung would be the ONE product this rule exempts.
@@ -812,7 +784,7 @@ const SPELLED_NUMBER =
  *
  * `capClaimFaults` and `passCreditGrantFaults` judge a figure the copy chose to type, and for years the seed typed three ("10 divisions,
  * 128 entrants per division", "a 3% entry-fee rate instead of 5%", "+5 AI credits"). Each is a SECOND copy of a number that already has
- * one authority (`plan_entitlements`; `PASS_CREDIT_GRANT` until C3 moves the grant into the catalogue), and every second copy drifted:
+ * one authority (`plan_entitlements`: the pass's `ai.credits.monthly` row is the grant), and every second copy drifted:
  * V577 made the pass's entrant cap NULL (no plan cap, the format decides) and left "128 entrants" on the Checkout page, and the live pass
  * fee carries a decimal the typed "3%" could never say. Checkout cannot read the matrix, so the description names what the pass changes
  * in words ("higher division and entrant limits", "a lower entry-fee rate", "a one-time top-up of AI credits") and quotes nothing.
@@ -2340,7 +2312,11 @@ export const BY_REFERENCE_CREDIT_GRANT = /\bone[-\s]time\s+top[-\s]?up\s+of\s+AI
 export const PRICING_PAGE_POINTER = /\bpricing\s+page\b/i;
 
 /**
- * Every AI-credit figure in the pass's own copy, against `PASS_CREDIT_GRANT`.
+ * Every AI-credit figure in the pass's own copy, against `declared`: the grants of the
+ * rungs ON SALE, handed in by the caller. Not every rung's grant: the positive half would
+ * demand a figure for a size no reader can buy, and the negative half would then WAIVE
+ * that same figure, so an article still advertising a withdrawn rung's top-up would read
+ * as correct. An empty set examines nothing, so it is a fault.
  *
  * Two directions, because a table writes the figure on the other side of the
  * noun ("| AI credits | +25, one-time | +35, one-time |") and a sentence writes
@@ -2362,7 +2338,8 @@ export const PRICING_PAGE_POINTER = /\bpricing\s+page\b/i;
  * it was satisfied by any single mention of the grant, and now L's 50 cannot be
  * dropped by an editor who only updated the sentence about M.
  */
-export function passCreditProseFaults(label: string, passProse: string): string[] {
+export function passCreditProseFaults(label: string, passProse: string, declared: readonly number[]): string[] {
+  if (declared.length === 0) return [`${label}: the declared credit-grant set is empty — this rule would examine nothing`];
   const faults: string[] = [];
   const stated = new Set<number>();
   for (const block of claimTexts(passProse)) {
@@ -2393,17 +2370,17 @@ export function passCreditProseFaults(label: string, passProse: string): string[
 
     const snippet = block.slice(0, 48);
     for (const figure of figures) {
-      if (!DECLARED_GRANTS.includes(figure)) {
+      if (!declared.includes(figure)) {
         faults.push(
-          `${label}: "${snippet}…" quotes ${figure} AI credits, but the pass grants ${DECLARED_GRANTS.join(" / ")}`,
+          `${label}: "${snippet}…" quotes ${figure} AI credits, but the pass grants ${declared.join(" / ")}`,
         );
       }
     }
     if (!/\b(one[-\s]time|once|single\s+top[-\s]?up)\b/i.test(block)) {
       faults.push(`${label}: "${snippet}…" states the credit grant without saying it is one-time`);
     } else {
-      for (const figure of figures) if (DECLARED_GRANTS.includes(figure)) stated.add(figure);
-      if (byReference) for (const grant of DECLARED_GRANTS) stated.add(grant);
+      for (const figure of figures) if (declared.includes(figure)) stated.add(figure);
+      if (byReference) for (const grant of declared) stated.add(grant);
     }
     for (const pattern of RECURRING_GRANT_PATTERNS) {
       if (pattern.test(block)) {
@@ -2411,7 +2388,7 @@ export function passCreditProseFaults(label: string, passProse: string): string[
       }
     }
   }
-  for (const grant of DECLARED_GRANTS) {
+  for (const grant of declared) {
     if (!stated.has(grant)) {
       faults.push(`${label}: never states the one-time +${grant} AI credit grant`);
     }

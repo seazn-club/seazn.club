@@ -10,10 +10,10 @@ import {
 } from "@/lib/entitlements";
 import { requireSubscriptionIdForOrg, subscriptionIdForOrg } from "@/lib/billing-group";
 import { LIVE_SUBSCRIPTION_STATUSES, hasLiveSubscription } from "@/lib/subscription-status";
-import { grantTrialForRow, recordPassGrant, recordPassRefund, walletIdFor } from "@/lib/credits";
+import { grantTrialForRow, recordPassRefund } from "@/lib/credits";
 import { PASS_KEYS, isPassKey, type PassKey } from "@/lib/currency";
 import stripePlans from "@/config/stripe-plans.json";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { grantPassAiCredits } from "@/lib/pass-ai-credits";
 import { planItem } from "@/lib/subscription-items";
 import { creditPassTowardSubscription } from "@/server/usecases/pass-credit";
 import { grantPassStreamCredits } from "@/server/usecases/stream-credits";
@@ -904,11 +904,12 @@ function isUnknownCompetitionFk(err: unknown): boolean {
  * only in the second case, so callers can send it straight back (P0-3b).
  *
  * v17 (SPEC-1 fn3 / SPEC-2 §5, SPEC-6 §A7): a recorded pass also tops the org's
- * wallet up by `PASS_CREDIT_GRANT[passKey]` one-time credits — the grant the
- * /pricing card advertises. This is the ONE authoritative grant point: it is the
- * only production insert of a `competition_passes` row, so both the webhook and
- * the reconcile-on-return path funnel through here, and `recordPassGrant`'s
- * per-competition idempotency key makes a replay a guaranteed no-op. The grant
+ * wallet up by the AI credits the rung's catalogue row states (`grantPassAiCredits`,
+ * lib/pass-ai-credits.ts, which refuses by name rather than grant zero for a row it
+ * cannot read) — the grant the /pricing card advertises. This is the ONE authoritative
+ * grant point: it is the only production insert of a `competition_passes` row, so both
+ * the webhook and the reconcile-on-return path funnel through here, and the grant's
+ * per-purchase idempotency key makes a replay a guaranteed no-op. The grant
  * is deliberately NOT emitted for a genuine duplicate second charge (that payer
  * is refunded, not credited) — only for the winning insert and for a same-intent
  * replay (which heals a first attempt that died between the pass insert and the
@@ -920,12 +921,9 @@ function isUnknownCompetitionFk(err: unknown): boolean {
  * exception, no failing test, just a $59 sale filed as the $29 product and an
  * L-sized competition capped at M's 10 divisions / 128 entrants.
  *
- * Entitlements v18 / W2 T5 (design R9): the grant is now sized BY that rung —
- * `PASS_CREDIT_GRANT[passKey]`, 25 on M and 50 on L. So `passKey` is no longer
- * only what the row records; it is what the buyer is credited, and the bug above
- * would now short an L buyer 25 credits as well as capping their competition at
- * M's size. Read straight off the required argument, with no default: a rung
- * this map does not know is a compile error rather than a quiet 25.
+ * The grant is sized BY that rung, so `passKey` is no longer only what the row
+ * records; it is what the buyer is credited. Read straight off the required
+ * argument, with no default.
  *
  * Streaming R1 (Task 14b fix round 1, addendum P; owner decision 2026-09-29): the
  * pass also grants the org its MATCH credits, once — `grantPassStreamCredits`,
@@ -950,8 +948,7 @@ export async function recordPassPurchase(args: {
 }): Promise<PassPurchaseOutcome> {
   const { passKey } = args;
   const grantPassCredits = async () => {
-    const walletId = await walletIdFor(args.orgId);
-    await recordPassGrant(walletId, PASS_CREDIT_GRANT[passKey], args.competitionId, args.paymentIntent);
+    await grantPassAiCredits(args);
     await grantPassStreamCredits({
       orgId: args.orgId,
       passKey,
@@ -1035,10 +1032,10 @@ export async function refundDuplicatePassPayment(intent: string): Promise<void> 
  * the quota (the freeze machinery handles any overage lazily). Partial
  * refunds leave the pass; owner outreach is a support flow, not code.
  *
- * v17 money-safety: the refund also claws back the pass's one-time
- * `PASS_CREDIT_GRANT` (`recordPassRefund`, keyed on the same payment intent the
- * grant used) — money back must mean credits back, or the 25 credits stay
- * farmable after the entitlement is gone. The claw-back runs BEFORE the delete
+ * v17 money-safety: the refund also claws back the pass's one-time AI grant
+ * (`recordPassRefund`, keyed on the same payment intent the grant used, and sized by
+ * the ledger row's own `delta`, what THAT purchase was granted) — money back must mean
+ * credits back, or they stay farmable after the entitlement is gone. The claw-back runs BEFORE the delete
  * and is idempotent on `pass_refund:${intent}`, so a crash between the two, or a
  * webhook redelivery, self-heals: the retry re-claws (a no-op if it already
  * landed) and re-deletes. It reads the immutable `pass_grant` ledger row, not

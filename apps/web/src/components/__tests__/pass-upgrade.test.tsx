@@ -61,8 +61,8 @@ vi.mock("@/lib/billing-checkout-client", () => ({
 const dict = ui as Dict;
 
 const OPTIONS: PassRungOption[] = [
-  { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10, credits: 25 },
-  { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20, credits: 25 },
+  { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 },
+  { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20 },
 ];
 
 function ladder(overrides: Partial<Parameters<typeof PassRungLadder>[0]> = {}) {

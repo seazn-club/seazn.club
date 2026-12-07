@@ -19,7 +19,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import stripePlans from "@/config/stripe-plans.json";
 import { sql } from "@/lib/db";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { passGrantsByRung } from "./_plan-catalogue";
 import {
   aiOfficialsPlanGateFaults,
   BOUNDED_SCOPE_GRAMMAR,
@@ -306,9 +306,13 @@ describe("billing help articles say what the resolver enforces", () => {
     expect(passBoundProseFaults("plans.md#event-pass", plansPassSection!)).toEqual([]);
   });
 
-  it("states the one-time credit grant, at the right size, in both articles", () => {
-    expect(passCreditProseFaults("event-pass.md", eventPass)).toEqual([]);
-    expect(passCreditProseFaults("plans.md#event-pass", plansPassSection!)).toEqual([]);
+  it.skipIf(!HAS_DB)("states the one-time credit grant, at the right size, in both articles", async () => {
+    // The rungs ON SALE, from the catalogue (never typed): the articles state the grant by reference to the pricing page.
+    const grants = await passGrantsByRung(sql);
+    const declared = SELLABLE_PASS_KEYS.map((k) => grants[k]);
+    expect(declared.length, "anti-vacuity: a rung is on sale").toBeGreaterThan(0);
+    expect(passCreditProseFaults("event-pass.md", eventPass, declared)).toEqual([]);
+    expect(passCreditProseFaults("plans.md#event-pass", plansPassSection!, declared)).toEqual([]);
   });
 
   // The V312 fee lock, both halves. `event-pass.md` claimed twice that the fee
@@ -1202,16 +1206,18 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     // credits are read from), so "no rung has a monthly row" is no longer a fact about the matrix. What the PAGE says is unchanged
     // and pinned below: a one-time top-up, with no figure typed.
     // The ARTICLE says the pass adds a one-time top-up of AI credits and sends the reader to the pricing page for the
-    // size (final review m4): a typed figure is a plan figure, and this one has no help token (it is `PASS_CREDIT_GRANT`,
-    // not a matrix row). So it states the grant by reference and types NO rung's figure, sellable or not.
+    // size (final review m4): a typed figure is a plan figure, and a help token cannot print this one (the pass's cell is a
+    // one-time amount, and `{{plan:…}}` is for monthly cells). So it states the grant by reference and types NO rung's figure,
+    // sellable or not.
     expect(plansPassSection!, "the one-time top-up, said without its size").toMatch(/\bone-time top-up of AI credits\b/);
     expect(plansPassSection!, "the pointer to the size").toMatch(/\bpricing page\b/);
+    const grants = await passGrantsByRung(sql);
     for (const key of [...SELLABLE_PASS_KEYS, ...HIDDEN_PASS_KEYS]) {
-      expect(plans, `${key}'s grant is not typed in plans.md`).not.toMatch(new RegExp(`\\b${PASS_CREDIT_GRANT[key]} AI credits`));
+      expect(plans, `${key}'s grant is not typed in plans.md`).not.toMatch(new RegExp(`\\b${grants[key]} AI credits`));
     }
     // The declaration keeps them distinct whether or not the copy says so, or
     // the negative above is satisfied by the two grants being one number.
-    expect(PASS_CREDIT_GRANT.event_pass_l).not.toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(grants.event_pass_l).not.toBe(grants.event_pass);
   });
 });
 
@@ -1521,18 +1527,21 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // the grants of the rungs ON SALE (owner decision 2026-09-05 took the L
     // rung off sale), so a withdrawn rung's top-up is drift here rather than a
     // required figure — which is what stops the copy going on advertising it.
-    // Every figure below is derived from the declaration; a repricing moves
-    // these proofs with it.
-    const grants = SELLABLE_PASS_KEYS.map((k) => PASS_CREDIT_GRANT[k]);
-    const mGrant = PASS_CREDIT_GRANT.event_pass;
-    const lGrant = PASS_CREDIT_GRANT.event_pass_l;
+    // The grants are INPUTS to the function under test (it is told what to judge against), so they are fixtures: M's is the
+    // one declared set, L's is the withdrawn rung's. They differ from each other and from any live figure, or none of this
+    // witnesses anything.
+    const mGrant = 7;
+    const lGrant = 9;
+    const grants = [mGrant];
+    const proseFaults = (label: string, text: string) => passCreditProseFaults(label, text, grants);
     expect(lGrant, "the two rungs must differ or none of this witnesses anything").not.toBe(mGrant);
-    expect(grants, "the sellable set must be a real, smaller subset").toEqual([mGrant]);
 
     const honest = `- A one-time top-up of ${mGrant} AI credits, added to your wallet when you buy.`;
-    expect(passCreditProseFaults("x", honest)).toEqual([]);
+    expect(proseFaults("x", honest)).toEqual([]);
+    // An empty declared set would examine nothing, so it is a fault in its own right (the empty case, stated first).
+    expect(passCreditProseFaults("x", honest, [])).toEqual(["x: the declared credit-grant set is empty — this rule would examine nothing"]);
     // The table form, where the number sits on the other side of the noun.
-    expect(passCreditProseFaults("x", `| AI credits | +${mGrant}, one-time |`)).toEqual([]);
+    expect(proseFaults("x", `| AI credits | +${mGrant}, one-time |`)).toEqual([]);
 
     // THE MULTI-COLUMN READ, and it is the reason this case survives the ladder
     // shrinking. The rule's first matcher stops at the FIRST cell after the
@@ -1541,30 +1550,30 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // the second cell still saying M's figure. A second column with a wrong
     // number must fault, whatever the article happens to publish today.
     expect(
-      passCreditProseFaults("x", `| AI credits | +${mGrant}, one-time | +40, one-time |`).join(" "),
+      proseFaults("x", `| AI credits | +${mGrant}, one-time | +40, one-time |`).join(" "),
     ).toContain(`quotes 40 AI credits, but the pass grants ${mGrant}`);
 
     // THE WITHDRAWN RUNG'S GRANT, left behind in the copy. It is now drift and
     // not a requirement: an article still promising the L top-up is still
     // selling L. This is the assertion that inverted on 2026-09-05.
     expect(
-      passCreditProseFaults("x", `- A one-time top-up of ${lGrant} AI credits.`).join(" "),
+      proseFaults("x", `- A one-time top-up of ${lGrant} AI credits.`).join(" "),
     ).toContain(`quotes ${lGrant} AI credits, but the pass grants ${mGrant}`);
 
     // A figure that is no rung's at all is still drift.
-    expect(passCreditProseFaults("x", "- A one-time top-up of 40 AI credits.").join(" ")).toContain(
+    expect(proseFaults("x", "- A one-time top-up of 40 AI credits.").join(" ")).toContain(
       `quotes 40 AI credits, but the pass grants ${mGrant}`,
     );
     // The inverse claim: right number, wrong cadence.
     expect(
-      passCreditProseFaults("x", `- ${mGrant} AI credits a month, once you buy.`).join(" "),
+      proseFaults("x", `- ${mGrant} AI credits a month, once you buy.`).join(" "),
     ).toContain("sells the one-time grant as recurring");
     // Right number, no cadence at all — a reader cannot tell it does not repeat.
-    expect(passCreditProseFaults("x", `- The pass adds ${mGrant} AI credits.`).join(" ")).toContain(
+    expect(proseFaults("x", `- The pass adds ${mGrant} AI credits.`).join(" ")).toContain(
       "without saying it is one-time",
     );
     // Deletion — every grant that must be stated is named.
-    expect(passCreditProseFaults("x", "- Branded exports and sponsor tiers.")).toEqual(
+    expect(proseFaults("x", "- Branded exports and sponsor tiers.")).toEqual(
       grants.map((g) => `x: never states the one-time +${g} AI credit grant`),
     );
 
@@ -1572,18 +1581,18 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // without it. It counts as stating every declared grant, and only with BOTH halves.
     const never = grants.map((g) => `x: never states the one-time +${g} AI credit grant`);
     const pointer = "- A one-time top-up of AI credits, added to your wallet when you buy. The amounts are on the [pricing page](/pricing).";
-    expect(passCreditProseFaults("x", pointer)).toEqual([]);
+    expect(proseFaults("x", pointer)).toEqual([]);
     // One-time without the pointer is the deletion case: a reader cannot find the size.
-    expect(passCreditProseFaults("x", "- A one-time top-up of AI credits, added to your wallet when you buy.")).toEqual(never);
+    expect(proseFaults("x", "- A one-time top-up of AI credits, added to your wallet when you buy.")).toEqual(never);
     // The pointer without "one-time": a reader cannot tell it does not repeat.
-    expect(passCreditProseFaults("x", "- A top-up of AI credits, added when you buy. The amounts are on the pricing page.")).toEqual(never);
+    expect(proseFaults("x", "- A top-up of AI credits, added when you buy. The amounts are on the pricing page.")).toEqual(never);
     // A recurring word beside the pointer is still the recurring fault.
     expect(
-      passCreditProseFaults("x", "- A one-time top-up of AI credits, and a monthly one. The amounts are on the pricing page.").join(" "),
+      proseFaults("x", "- A one-time top-up of AI credits, and a monthly one. The amounts are on the pricing page.").join(" "),
     ).toContain("sells the one-time grant as recurring");
     // A figure beside the pointer is still read against the declaration.
     expect(
-      passCreditProseFaults("x", `- A one-time top-up of AI credits, ${lGrant} AI credits in all. The amounts are on the pricing page.`).join(" "),
+      proseFaults("x", `- A one-time top-up of AI credits, ${lGrant} AI credits in all. The amounts are on the pricing page.`).join(" "),
     ).toContain(`quotes ${lGrant} AI credits, but the pass grants ${mGrant}`);
   });
 

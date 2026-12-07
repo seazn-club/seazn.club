@@ -15,7 +15,6 @@ import {
   type PassKey,
   type SellablePassKey,
 } from "@/lib/currency";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import type { Dict } from "@/lib/i18n-constants";
 import type { DictionaryKey } from "@/lib/i18n-keys";
 // TYPE-ONLY, and it has to stay that way: `@/lib/entitlements` pulls in postgres
@@ -41,11 +40,6 @@ export interface PassRungOption {
    *  row at all, a data fault, and prints as a dash — never as either of the other two. */
   entrants: number | null | undefined;
   divisions: number | null | undefined;
-  /** AI credits granted on purchase. PER RUNG since entitlements v18 W2 T5
-   *  (design R9): M grants 25, L grants 50. It was flat, and while it was, this
-   *  card advertised M's 25 beside L's price — the number a buyer reads on the
-   *  rung they are about to pick. */
-  credits: number;
 }
 
 /** A ladder row as `passLadderOptions` PRODUCES it — narrowed to a rung that is
@@ -88,7 +82,6 @@ export function passLadderOptions(
     amountMinor: passPrice(currency, key),
     entrants: caps[key].entrants,
     divisions: caps[key].divisions,
-    credits: PASS_CREDIT_GRANT[key],
   }));
 }
 

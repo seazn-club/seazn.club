@@ -116,6 +116,11 @@ const LIVE = [
   { plan_key: "event_pass", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 10 },
   { plan_key: "event_pass_l", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 8 },
   { plan_key: "pro", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 20 },
+  // The AI credits: a monthly count on a subscription, and the pass's own row, the one-off amount its purchase grants (the Event Pass
+  // answer in the FAQ quotes it). 10 is the V577 figure; the cases below move it to one nobody else on the page uses.
+  { plan_key: "community", feature_key: "ai.credits.monthly", bool_value: null, int_value: 3 },
+  { plan_key: "event_pass", feature_key: "ai.credits.monthly", bool_value: null, int_value: 10 },
+  { plan_key: "pro", feature_key: "ai.credits.monthly", bool_value: null, int_value: 8 },
 ];
 
 /** A cell of the fixture table (or of `rows`), by plan and feature. Throws on a missing or NULL cell: an expectation read from
@@ -900,6 +905,47 @@ describe("/pricing reads every figure from its source", () => {
     expect(plain, "the question goes with the answer").not.toContain(decode(enMarketing["pricing.faq.eventPass.q"]));
     expect(plain, "no unfilled {caps} on the page").not.toMatch(/\{caps\}/);
     expect(plain, "a caps-free answer stays").toContain(decode(enMarketing["pricing.faq.card.q"]));
+  });
+
+  it("the Event Pass FAQ names the AI credits the pass's own row grants, in every locale, and follows the row", async () => {
+    const DICT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
+    const moved = 13;
+    const old = cellOf("event_pass", "ai.credits.monthly");
+    expect(moved, "the differential: the moved figure is not the live one").not.toBe(old);
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      for (const [rows, want, gone] of [
+        [LIVE, old, moved],
+        [withCell("event_pass", "ai.credits.monthly", moved), moved, old],
+      ] as const) {
+        const { plain } = await render(rows, locale);
+        const question = decode(DICT[locale]!["pricing.faq.eventPass.q"]!);
+        const at = plain.indexOf(question);
+        expect(at, `${locale}: the question is on the page`).toBeGreaterThanOrEqual(0);
+        const answer = plain.slice(at + question.length, at + question.length + 1200);
+        expect(answer, `${locale}: the answer names +${want}`).toMatch(new RegExp(`\\(\\+${want} `));
+        expect(answer, `${locale}: no other pass figure`).not.toMatch(new RegExp(`\\+${gone}\\b`));
+        expect(answer, `${locale}: no placeholder`).not.toMatch(/\{[a-z]\w*\}/i);
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: four locales, the live figure and a moved one").toBe(8);
+  });
+
+  it("hides the Event Pass FAQ entry, not a half-written sentence, when the pass's AI-credit row cannot be read", async () => {
+    let checked = 0;
+    for (const [why, rows] of [
+      ["no row", LIVE.filter((r) => !(r.plan_key === "event_pass" && r.feature_key === "ai.credits.monthly"))],
+      ["a NULL row", withCell("event_pass", "ai.credits.monthly", null)],
+      ["a row of 0", withCell("event_pass", "ai.credits.monthly", 0)],
+    ] as const) {
+      const { plain } = await render(rows);
+      expect(plain, `${why}: the question goes with the answer`).not.toContain(decode(enMarketing["pricing.faq.eventPass.q"]));
+      expect(plain, `${why}: no unfilled {credits} on the page`).not.toMatch(/\{credits\}/);
+      expect(plain, `${why}: an answer with no pass figure stays`).toContain(decode(enMarketing["pricing.faq.card.q"]));
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: three unreadable shapes").toBe(3);
   });
 
   it("the streams note reads the match length from the relay's cap, in the table and on the phone accordion", async () => {

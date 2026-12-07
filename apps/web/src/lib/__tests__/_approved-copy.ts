@@ -110,7 +110,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
  *   sentence, the on-Pro paragraph and the last three FAQ answers each lost
  *   their L clause. Every figure re-read against `plan_entitlements`
  *   (event_pass: 128 entrants, 10 divisions, 3% against community's 5%) and
- *   `PASS_CREDIT_GRANT.event_pass` (25).
+ *   the pass's `ai.credits.monthly` row (read at purchase; it was a typed 25 when this was pinned).
  *
  *   plans.md — 6 surfaces gone, 5 back: the Event Pass section lost its
  *   two-bullet size ladder and its "sized with the pass" credit sentence.

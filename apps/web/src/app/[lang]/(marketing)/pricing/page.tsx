@@ -221,6 +221,12 @@ export default async function PricingPage({
     numeric: "pricing.faq.eventPass.caps",
     formatMax: "pricing.faq.eventPass.capsFormatMax",
   });
+  // The one-time AI top-up the offered rung's purchase grants, for the Event Pass answer: the rung's own `ai.credits.monthly` cell, the
+  // same row `grantPassAiCredits` pays out and the comparison table prints, so the sentence cannot name a second figure. A row it cannot
+  // read (missing, NULL, zero) is `null`, and the answer is then not shown at all rather than printing a gap.
+  const faqAiCredits = ((n) => (n != null && Number.isInteger(n) && n > 0 ? n : null))(
+    matrix["ai.credits.monthly"]?.[offeredRung.key]?.int_value,
+  );
 
   // Who is reading the Event Pass column? An anonymous visitor still gets the
   // signup path; a signed-in organiser gets handed to their competition list,
@@ -256,9 +262,10 @@ export default async function PricingPage({
     communityFee: feeNumber(communityFeeBps ?? 0, lang),
     passFee: feeNumber(passFeeBps ?? 0, lang),
     proFee: feeNumber(proFeeBps ?? 0, lang),
-    // Read by `pricing.faq.eventPass.a`, and only rendered when `faqCaps` is non-null (see the FAQ_KEYS filter below), so the
-    // empty string is unreachable in practice, never a rendered gap.
+    // Read by `pricing.faq.eventPass.a`, and only rendered when `faqCaps` and `faqAiCredits` are non-null (see the FAQ_KEYS filter
+    // below), so the empty string is unreachable in practice, never a rendered gap.
     caps: faqCaps ?? "",
+    credits: faqAiCredits === null ? "" : String(faqAiCredits),
   };
 
   // The streams row's note ("... up to {length}") reads the relay's own cap, with its unit and plural; every other note has no placeholder, and `t()`
@@ -745,7 +752,7 @@ export default async function PricingPage({
               </h2>
               <div className="space-y-6">
                 {FAQ_KEYS.filter(
-                  (k) => (!FEE_FAQ_KEYS.has(k) || platformFeeReadable) && (k !== "eventPass" || faqCaps !== null),
+                  (k) => (!FEE_FAQ_KEYS.has(k) || platformFeeReadable) && (k !== "eventPass" || (faqCaps !== null && faqAiCredits !== null)),
                 ).map((k) => (
                   <div key={k} className="card p-6">
                     <h3 className="mb-2 font-semibold text-slate-800">

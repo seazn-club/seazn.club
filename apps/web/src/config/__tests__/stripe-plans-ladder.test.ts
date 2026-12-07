@@ -458,8 +458,8 @@ const packMultiple = (
 ): number => packPerCredit(pack, currency) / (point(plan.price, currency) / plan.included);
 
 /** `ai.credits.monthly` for a plan key, read from the live matrix. Returns null
- *  for a plan that carries no row (the Event Pass rungs do not — their grant is
- *  one-time), which is not a fault, only a plan this rule cannot speak about. */
+ *  for a plan that carries no row (the retired L pass rung has none), which is not a
+ *  fault, only a plan this rule cannot speak about. The Event Pass has one, a one-time amount, and is not a graduated plan. */
 async function includedCredits(planKey: string): Promise<number | null> {
   const [row] = await sql<{ int_value: number | null }[]>`
     select int_value from plan_entitlements

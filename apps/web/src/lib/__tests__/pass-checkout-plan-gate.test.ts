@@ -10,7 +10,7 @@
 // there is one answer to "is this org on a paid plan".
 //
 // Real Postgres required; skipped without DATABASE_URL.
-import { afterAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 
@@ -99,17 +99,23 @@ import { passCheckoutErrorKey } from "@/lib/pass-ladder";
 import { fetchPassCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { orgPlanKey, PASS_END_GRACE_DAYS } from "@/lib/entitlements";
 import { passBeatsPlan, passExceedsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
-import { planFiniteInt } from "./_plan-catalogue";
+import { passGrantsByRung, planFiniteInt } from "./_plan-catalogue";
 import { retrieveInSyncPassPrice } from "./_pass-price-fixture";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { balance, walletIdFor } from "@/lib/credits";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import type { PassKey } from "@/lib/currency";
 import { passRungMismatchAlertEmail } from "@/lib/email";
 import { captureError } from "@/lib/sentry";
 import { log } from "@/server/logger";
 import { staffAlertDrops, staffRows } from "@/server/usecases/__tests__/_money-fixtures";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+
+/** What each rung's purchase grants, read from the catalogue (`passGrantsByRung`): never typed, never the code under test. */
+let GRANT = {} as Record<PassKey, number>;
+beforeAll(async () => {
+  if (HAS_DB) GRANT = await passGrantsByRung(sql);
+});
 const KIND = "staff_pass_rung_mismatch";
 const RUN = `prm-${randomUUID().slice(0, 8)}`;
 const alertMock = vi.mocked(passRungMismatchAlertEmail);
@@ -653,7 +659,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
 
       expect(await reconcilePassCheckout(orgId, session.id)).toBe(true);
       expect(await passKeyHeld(compId)).toBe("event_pass_l");
-      expect(await balance(await walletIdFor(orgId))).toBe(PASS_CREDIT_GRANT.event_pass_l);
+      expect(await balance(await walletIdFor(orgId))).toBe(GRANT.event_pass_l);
       expect(await refusalFor(compId)).toBeNull();
       expect(alertMock).not.toHaveBeenCalled();
       expect(await staffRows(KIND, "checkout_session", session.id), "a mint pages nobody").toHaveLength(0);
@@ -669,13 +675,13 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
   // Design R9 prices the credit top-up by size — M grants 25, L grants 50 — and
   // the owner's ruling makes it a one-time top-up that stays in the wallet.
   //
-  // Every number below is READ from `PASS_CREDIT_GRANT`, never typed here, so a
+  // Every number below is READ from the declaration (the rung's catalogue row), never typed here, so a
   // repricing moves the test with the declaration instead of leaving it
   // asserting yesterday's figure. The two rungs are asserted DISTINCT first,
   // because a flat grant satisfies every remaining assertion in this block: the
   // test can only witness the regression it exists for while they differ.
   it("credits each rung its OWN grant, and the two are not the same number", async () => {
-    expect(PASS_CREDIT_GRANT.event_pass_l).not.toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(GRANT.event_pass_l).not.toBe(GRANT.event_pass);
     await priceBothRungs();
 
     // Two orgs, so each DELTA is read against that wallet's own opening
@@ -688,7 +694,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     });
     stripeMock.retrieve.mockResolvedValue(mSession);
     expect(await reconcilePassCheckout(m.orgId, mSession.id)).toBe(true);
-    expect((await balance(mWallet)) - mBefore).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect((await balance(mWallet)) - mBefore).toBe(GRANT.event_pass);
 
     const l = await seedMintBuyer();
     const lWallet = await walletIdFor(l.orgId);
@@ -698,7 +704,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     });
     stripeMock.retrieve.mockResolvedValue(lSession);
     expect(await reconcilePassCheckout(l.orgId, lSession.id)).toBe(true);
-    expect((await balance(lWallet)) - lBefore).toBe(PASS_CREDIT_GRANT.event_pass_l);
+    expect((await balance(lWallet)) - lBefore).toBe(GRANT.event_pass_l);
   });
 
   // Idempotency in BOTH directions. `if (already) return` has shipped here
@@ -715,7 +721,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     stripeMock.retrieve.mockResolvedValue(first);
     expect(await reconcilePassCheckout(orgId, first.id)).toBe(true);
     const afterFirst = await balance(wallet);
-    expect(afterFirst).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(afterFirst).toBe(GRANT.event_pass);
 
     // The same sale, redelivered on both paths: the bookmarkable
     // `?checkout=success&session_id=` URL re-rendering, and the webhook
@@ -738,7 +744,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     stripeMock.retrieve.mockResolvedValue(second);
     expect(await reconcilePassCheckout(orgId, second.id)).toBe(true);
     expect(await balance(wallet)).toBe(
-      PASS_CREDIT_GRANT.event_pass + PASS_CREDIT_GRANT.event_pass_l,
+      GRANT.event_pass + GRANT.event_pass_l,
     );
   });
 
@@ -758,8 +764,8 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
       stripeMock.retrieve.mockResolvedValue(session);
       expect(await reconcilePassCheckout(orgId, session.id)).toBe(false);
       expect(await balance(wallet)).toBe(0);
-      expect(await balance(wallet)).not.toBe(PASS_CREDIT_GRANT.event_pass);
-      expect(await balance(wallet)).not.toBe(PASS_CREDIT_GRANT.event_pass_l);
+      expect(await balance(wallet)).not.toBe(GRANT.event_pass);
+      expect(await balance(wallet)).not.toBe(GRANT.event_pass_l);
     } finally {
       errors.mockRestore();
     }

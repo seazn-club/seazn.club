@@ -1,10 +1,6 @@
 import { formatMinor, proPrice, type Currency, type PassKey } from "@/lib/currency";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
-// Mutually referential with pass-ladder (it reads PASS_CREDIT_GRANT from here).
-// Safe and deliberate: neither side touches the other at module scope — both
-// references sit inside function bodies — so there is no initialisation order
-// in which either binding is unset. Both modules are pure, with no `server-only`
-// and no module-scope `sql`.
+// Pure, like pass-ladder: no `server-only` and no module-scope `sql`.
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { onSale } from "@/lib/on-sale";
 import { t, type TKey } from "@/lib/i18n-runtime";
@@ -134,47 +130,20 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   { key: "pricing.pass.f7" },
   // v17 (SPEC-6 A1): the retired "10 AI schedule runs per division" line is
   // gone — the graded run cap became the credit wallet (V322). The pass's
-  // credit story is the dedicated credits line on the card (PASS_CREDIT_GRANT),
+  // credit story is the dedicated credits line on the card (the pass's `ai.credits.monthly` row),
   // not a bullet, so it reads as one of the two v17 differentiators (fee % +
   // credits) rather than being buried in the list.
 ];
 
-// v17 AI credit wallet (SPEC-6 A1 / A7): the Event Pass tops the org wallet up
-// by a one-time grant when a competition is upgraded. Unlike the monthly plan
-// grants (community/pro), the pass has NO `ai.credits.monthly` row in
-// plan_entitlements — it is a one-off top-up, so this is the single source for
-// the number the pricing card quotes. Pinned by pricing-cards.test.ts.
+// The AI credits a pass grants, once, when it is bought (v17 SPEC-6 A1 / A7), are the pass's own `ai.credits.monthly` row in
+// `plan_entitlements` (V577: `event_pass` is 10). `grantPassAiCredits` (lib/pass-ai-credits.ts) reads it at the moment of purchase,
+// and every figure the copy quotes comes from the same row, so there is no second number here to drift from it: this map
+// deliberately has NO `event_pass` entry, and a reader that wants the Event Pass's grant fails to compile rather than read a constant.
 //
-// ENTITLEMENTS V18 / W2 T5 (design R9, owner ruling 2026-09-03): the grant is
-// now PER RUNG — M grants 25, L grants 35. It was flat, and the reason recorded
-// for that (`L buys a bigger competition, not more credits`) was reversed: a
-// bigger competition is exactly the one that needs more AI scheduling.
-//
-// W2 T12 (owner ruling 2026-09-03) re-cut L from 50 to 35, in the same pass
-// that took Pro's monthly grant 35 -> 25 and its trial 20 -> 15 (V395; V526 later took both to 8). The
-// rungs still differ — that is the whole point of pricing the grant — but L is
-// no longer double M. Every figure in the copy that quotes it moved with this
-// line; `passCreditGrantFaults` / `passCreditProseFaults` /
-// `localeCreditGrantFaults` (lib/copy-truth.ts) read the constant, so a half
-// update reds rather than shipping.
-//
-// Owner ruling 2026-11-16 (V526): AI use is priced low across the board — Free 3 a month, the pass a one-time 5,
-// Pro 8 a month. The ruling named one pass figure; L (not on sale) is set to Pro's 8 so the rungs still differ.
-//
-// A `Record` keyed by `PassKey`, not two constants and not a lookup with a
-// default: `tsc` then enumerates every reader the day a third rung is added,
-// which is the same discipline `recordPassPurchase`'s required `passKey` and
-// `PASS_RUNG_MARKETING_KEY` already apply. There is deliberately NO fallback
-// anywhere — a `?? 25` would restore the flat grant silently for a new rung.
-//
-// The credits are a ONE-TIME TOP-UP and they STAY: no expiry, no clawback on
-// downgrade, no cap (`recordPassGrant` writes the never-expiring `pack` bucket).
-// The only thing that pulls them back is a refund of the pass itself
-// (`recordPassRefund`), which is money returned rather than a grant expiring.
-export const PASS_CREDIT_GRANT: Record<PassKey, number> = {
-  event_pass: 5,
-  event_pass_l: 8,
-};
+// What it keeps is the one rung with no catalogue row. `event_pass_l` is off sale (owner decision 2026-09-05), carries no
+// `ai.credits.monthly` row, and still grants 8 to anyone who holds one (Pro's own monthly figure, V526; the rungs differ on purpose).
+// Nothing quotes it: no page offers L, and `recordPassRefund` claws back the amount the LEDGER row holds, never this constant.
+export const PASS_CREDIT_GRANT = { event_pass_l: 8 } as const satisfies Partial<Record<PassKey, number>>;
 
 export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // HALF of this was true and half was not. `competitions.max_active` is still
@@ -349,8 +318,7 @@ export interface TicketTier {
  *
  *  Takes the dictionary and the matrix rather than reading either itself: the
  *  home page is a Server Component that already has both in hand, and this
- *  module must stay pure (no `server-only`) because `lib/billing.ts` and
- *  `lib/pass-ladder.ts` import `PASS_CREDIT_GRANT` from it. */
+ *  module must stay pure (no `server-only`). */
 export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, locale?: string): TicketTier[] {
   const passTier: TicketTier = {
     tier: t(d, "pricing.pass.name"),

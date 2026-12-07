@@ -32,7 +32,6 @@ import {
   SUPPORTED_CURRENCIES,
   passPrice,
 } from "@/lib/currency";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
@@ -84,7 +83,6 @@ describe("passLadderOptions", () => {
       amountMinor: SEED_PASS_PRICE.event_pass("usd"),
       entrants: 128,
       divisions: 10,
-      credits: PASS_CREDIT_GRANT.event_pass,
     });
     // …and the negative, stated against the hidden list rather than a literal.
     for (const hidden of HIDDEN_PASS_KEYS) {
@@ -119,22 +117,6 @@ describe("passLadderOptions", () => {
     expect(same.join(", ")).toBe("");
     // Anti-vacuity: there is more than one rung to collide.
     expect(PASS_KEYS.length).toBeGreaterThan(1);
-  });
-
-  it("carries the option's OWN credit grant, indexed by its own key", () => {
-    // Entitlements v18 W2 T5 (design R9): the grant is sized by rung. The
-    // failure this exists for is a card advertising one rung's number beside
-    // another's price — `credits: PASS_CREDIT_GRANT.event_pass` hardcoded for
-    // every option type-checks, and that is the mistake this catches.
-    //
-    // With one rung on sale the ladder cannot witness a cross-rung swap on its
-    // own, so this pins the INDEXING (every option's credits equal its own
-    // key's grant) and `pass-credit-grant.test.ts` keeps the two rungs' grants
-    // distinct in the declaration.
-    for (const option of passLadderOptions("usd", CAPS)) {
-      expect(option.credits, option.key).toBe(PASS_CREDIT_GRANT[option.key]);
-    }
-    expect(PASS_CREDIT_GRANT.event_pass_l).not.toBe(PASS_CREDIT_GRANT.event_pass);
   });
 });
 

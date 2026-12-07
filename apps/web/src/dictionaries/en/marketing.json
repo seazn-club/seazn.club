@@ -196,7 +196,7 @@
   "pricing.faq.card.q": "Do I need a credit card to start?",
   "pricing.faq.card.a": "No. The Community plan is free forever and requires no payment details. The Pro trial also starts without a card.",
   "pricing.faq.eventPass.q": "What exactly does an Event Pass cover?",
-  "pricing.faq.eventPass.a": "One competition, for as long as it’s running. The pass ({pass}) gives that competition {caps}. You also get advanced formats, exports and realtime, a one-time AI credit top-up (+5 AI credits), and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
+  "pricing.faq.eventPass.a": "One competition, for as long as it’s running. The pass ({pass}) gives that competition {caps}. You also get advanced formats, exports and realtime, a one-time AI credit top-up (+{credits} AI credits), and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
   "pricing.faq.eventPass.caps": "{divisions} divisions and {entrants} entrants per division",
   "pricing.faq.eventPass.capsFormatMax": "{divisions} divisions, with entrants up to the format's maximum",
   "pricing.faq.upgraded.q": "I bought an Event Pass and later went Pro — what happens?",

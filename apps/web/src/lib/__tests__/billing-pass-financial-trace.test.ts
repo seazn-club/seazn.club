@@ -14,7 +14,7 @@
 //     of ANY kind, and never overwritten after.
 //
 // Real Postgres required; skipped without DATABASE_URL.
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 
@@ -47,7 +47,8 @@ import {
 } from "@/lib/billing";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { balance, packBalance, reserve, walletIdFor } from "@/lib/credits";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import type { PassKey } from "@/lib/currency";
+import { passGrantsByRung } from "./_plan-catalogue";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -133,6 +134,12 @@ const readSub = (orgId: string) =>
     select s.stripe_customer_id, s.currency from subscriptions s
     join organizations o on o.subscription_id = s.id
     where o.id = ${orgId}`;
+
+/** What each rung's purchase grants, read from the catalogue (`passGrantsByRung`), never typed and never taken from the code under test. */
+let GRANT = {} as Record<PassKey, number>;
+beforeAll(async () => {
+  if (HAS_DB) GRANT = await passGrantsByRung(sql);
+});
 
 beforeEach(() => {
   stripeMock.retrieve.mockReset();
@@ -324,7 +331,7 @@ describe.skipIf(!HAS_DB)("Event Pass leaves a financial trace (webhook)", () => 
 });
 
 // SPEC-1 fn3 / SPEC-2 §5, SPEC-6 §A7: a paid Event Pass tops the buyer's wallet
-// up by the one-time PASS_CREDIT_GRANT the /pricing card advertises. This is the
+// up by the one-time grant the rung's catalogue row states (the /pricing card quotes the same row). This is the
 // MONEY path — the grant must fire exactly once per competition no matter how
 // many times the webhook / reconcile redeliver, and never for a refunded
 // duplicate second charge.
@@ -341,7 +348,7 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
       paymentIntent: "pi_grant_" + uniq(),
     });
     expect(res.recorded).toBe(true);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   // A 100% promotion code — `buildPassCheckoutParams` sets
@@ -374,7 +381,7 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
       where competition_id = ${compId} and org_id = ${orgId}`;
     expect(pass?.competition_id).toBe(compId);
     expect(pass?.pass_key).toBe("event_pass");
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   it("a 100%-promotion-code session ('no_payment_required') grants the pass on the RECONCILE-ON-RETURN path", async () => {
@@ -397,7 +404,7 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
       select competition_id from competition_passes
       where competition_id = ${compId} and org_id = ${orgId}`;
     expect(pass?.competition_id).toBe(compId);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   it("a promo pass with NO payment intent is not mistaken for a duplicate second charge", async () => {
@@ -423,7 +430,7 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
     expect(await reconcilePassCheckout(orgId, "cs_promo_replay")).toBe(true);
 
     expect(stripeMock.refundCreate).not.toHaveBeenCalled();
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
     const [{ n }] = await sql<{ n: number }[]>`
       select count(*)::int as n from competition_passes
        where competition_id = ${compId} and org_id = ${orgId}`;
@@ -452,11 +459,11 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
     // the pass webhook branch. Both writes are one-time and idempotent, so the
     // replay below adds nothing.
     await processStripeEvent(passEvent(session));
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
     // A second delivery of the same payment is a replay, not a new purchase:
     // recordPassGrant's per-payment-intent idempotency key makes it a no-op.
     expect(await reconcilePassCheckout(orgId, "cs_grant_replay")).toBe(true);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   it("a refunded duplicate second charge does NOT grant a second time", async () => {
@@ -470,7 +477,7 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
       passSession(orgId, compId, { payment_intent: "pi_grant_winner_" + uniq() }),
     );
     expect(await reconcilePassCheckout(orgId, "cs_grant_winner")).toBe(true);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
 
     // A second owner pays for the SAME competition; the charge is refunded and
     // the wallet must NOT be credited again (a duplicate second charge is sent
@@ -479,7 +486,7 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
       passEvent(passSession(orgId, compId, { payment_intent: "pi_grant_loser_" + uniq() })),
     );
     expect(stripeMock.refundCreate).toHaveBeenCalledTimes(1);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   it("in a billing group the credits land in the shared group pool", async () => {
@@ -511,8 +518,8 @@ describe.skipIf(!HAS_DB)("Event Pass grants one-time AI credits", () => {
     });
     expect(res.recorded).toBe(true);
     // The 25 lands in the ONE shared pool, visible from either org's walletId.
-    expect(await balance(groupWallet)).toBe(PASS_CREDIT_GRANT.event_pass);
-    expect(await balance(await walletIdFor(payerOrg))).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(groupWallet)).toBe(GRANT.event_pass);
+    expect(await balance(await walletIdFor(payerOrg))).toBe(GRANT.event_pass);
   });
 });
 
@@ -528,7 +535,7 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
     const intent = "pi_refund_" + uniq();
 
     expect((await recordPassPurchase({ orgId, competitionId: compId, passKey: "event_pass", paymentIntent: intent })).recorded).toBe(true);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
 
     expect(await revokePassForRefundedCharge(refundedCharge(intent))).toBe(true);
     // Nothing was spent, so the whole grant is clawed — wallet back to 0.
@@ -544,9 +551,9 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
     await recordPassPurchase({ orgId, competitionId: compId, passKey: "event_pass", paymentIntent: intent });
     // Consume part of the grant (a real AI run's hold from the pack bucket), leaving some to claw back.
     const spent = 2;
-    expect(spent, "the case needs an unspent remainder").toBeLessThan(PASS_CREDIT_GRANT.event_pass);
+    expect(spent, "the case needs an unspent remainder").toBeLessThan(GRANT.event_pass);
     await reserve(walletId, orgId, spent);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass - spent);
+    expect(await balance(walletId)).toBe(GRANT.event_pass - spent);
 
     expect(await revokePassForRefundedCharge(refundedCharge(intent))).toBe(true);
     // Claws only the unspent rest; what was already consumed is gone (not retro-
@@ -561,7 +568,7 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
     const intent = "pi_dispute_" + uniq();
 
     await recordPassPurchase({ orgId, competitionId: compId, passKey: "event_pass", paymentIntent: intent });
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
 
     await processStripeEvent(disputeClosedEvent(intent, "lost"));
     expect(await balance(walletId)).toBe(0);
@@ -605,7 +612,7 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
       paymentIntent: "pi_second_" + uniq(),
     });
     expect(second.recorded).toBe(true);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   it("in a billing group the claw-back debits the shared group pool it credited", async () => {
@@ -625,7 +632,7 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
     const intent = "pi_grp_" + uniq();
 
     await recordPassPurchase({ orgId: memberOrg, competitionId: memberComp, passKey: "event_pass", paymentIntent: intent });
-    expect(await balance(groupWallet)).toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(groupWallet)).toBe(GRANT.event_pass);
 
     expect(await revokePassForRefundedCharge(refundedCharge(intent))).toBe(true);
     // Debited from the ONE shared pool, visible from either org's walletId.
@@ -640,7 +647,7 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
 // refund tests here PROVE that rather than exercise anything new.
 //
 // The GRANT, however, does read it now: entitlements v18 W2 T5 sized the top-up
-// by rung, so `recordPassGrant` is handed `PASS_CREDIT_GRANT[passKey]` and an L
+// by rung, so `grantPassAiCredits` reads the rung's own figure and an L
 // purchase credits a different number from an M one. The comment this replaces
 // said the credit machinery "never reads pass_key at all", which is exactly the
 // premise the wave overturned.
@@ -674,12 +681,12 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
     // asserted "the SAME (25)" — the assertion that would have kept passing had
     // the wiring been left behind. Both figures come from the declaration, and
     // the `not.toBe` below is what stops M's number satisfying L's assertion.
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass_l);
+    expect(await balance(walletId)).toBe(GRANT.event_pass_l);
     // The discriminator: without it, a grant left flat at M's 25 would satisfy
     // the line above on the day the two numbers were made equal again.
-    expect(await balance(walletId)).not.toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(await balance(walletId)).not.toBe(GRANT.event_pass);
     // …and the SECOND discriminator, W2 T12: every assertion above is derived
-    // from `PASS_CREDIT_GRANT`, so all of them move silently with the constant
+    // from the declared grant, so all of them move silently with it
     // and none can witness a change to the number itself. 50 is what T5 shipped
     // and what the owner re-cut to 35 on 2026-09-03; a revert of that edit
     // reaches the wallet, and this is the line that sees it. Deliberately a
@@ -799,7 +806,7 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
         })
       ).recorded,
     ).toBe(true);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass_l);
+    expect(await balance(walletId)).toBe(GRANT.event_pass_l);
 
     // Keyed purely on the payment intent — the claw-back never looks at the rung.
     expect(await revokePassForRefundedCharge(refundedCharge(intent))).toBe(true);
@@ -819,7 +826,7 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
       paymentIntent: intent,
       passKey: "event_pass_l",
     });
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass_l);
+    expect(await balance(walletId)).toBe(GRANT.event_pass_l);
 
     await processStripeEvent(disputeClosedEvent(intent, "lost"));
     expect(await balance(walletId)).toBe(0);

@@ -16,13 +16,12 @@ import {
  *    `checkout.session.completed`, because that handler is the only production
  *    writer of `competition_passes` and an embedded Stripe checkout cannot be
  *    completed headlessly. So this leg exercises `recordPassPurchase` itself —
- *    the pass row, the flat +25 credit grant and the cache bust — rather than
+ *    the pass row, the credit grant and the cache bust — rather than
  *    seeding the effects and admiring them. BOTH rungs are bought, on two
  *    competitions of one org: "L was stored as L" proves nothing against a
  *    writer that hardcodes L, and the M arm is what kills that mutation.
- *    Credits are asserted as a DELTA per purchase, so the grant being flat
- *    (`PASS_CREDIT_GRANT`, never keyed by rung — L buys a bigger competition,
- *    not more credits) fails loudly if anyone parametrises it.
+ *    Credits are asserted as a DELTA per purchase, per rung: the two rungs'
+ *    grants differ by design, so a writer that credits both alike fails loudly.
  *
  * 2. **The stored rung is the enforced rung.** L is unlimited entrants / 20
  *    divisions where M is 128 / 10, asserted in the same passed-vs-sibling PAIR
@@ -140,13 +139,13 @@ export async function passRungLSuite(): Promise<void> {
     // went unnoticed.
     //
     // The rungs are compared to EACH OTHER rather than to numbers. Smoke cannot
-    // import `PASS_CREDIT_GRANT` (see the PASS_RUNGS comment above — no `@/`
-    // alias, no JSON import), and a literal here is what rotted; the ordering
-    // is the product rule and it moves with the constant.
+    // import the grants (no `@/` alias, no JSON import), and a literal here is
+    // what rotted. They differ by design (M reads its catalogue row, L its own
+    // constant), and that, not an ordering between them, is the product rule.
     const mGrant = (await walletBalance(orgId)) - afterL;
     check(
       `pass L/paid: each rung grants its OWN credit top-up — L ${lGrant}, M ${mGrant}, both positive and NOT equal`,
-      mGrant > 0 && lGrant > mGrant,
+      mGrant > 0 && lGrant > 0 && lGrant !== mGrant,
     );
   } else {
     await grantPass(orgId, lComp.id, "event_pass_l");

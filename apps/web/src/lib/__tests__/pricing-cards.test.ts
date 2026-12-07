@@ -240,21 +240,17 @@ describe("pricing cards", () => {
     expect(PASS_FEATURES.join(" | ")).not.toMatch(/runs per division/i);
   });
 
-  // The Event Pass credit grant is a one-time top-up with NO ai.credits.monthly
-  // row in plan_entitlements, so pricing-cards is its single source. Pin it so
-  // the card copy and the wallet grant can't silently diverge.
-  //
-  // Entitlements v18 W2 T5 (design R9): PER RUNG — 25 on M, 35 on L (W2 T12
-  // re-cut L from 50 alongside Pro's monthly grant, owner ruling 2026-09-03).
-  // The pin is both figures AND their inequality: a Record whose two values
-  // were equal would satisfy every rung-keyed read in the codebase while
-  // restoring exactly the flat grant this wave retired.
-  it("the Event Pass card quotes a one-time credit grant per rung — 25 on M, 35 on L", () => {
-    expect(PASS_CREDIT_GRANT).toEqual({ event_pass: 5, event_pass_l: 8 });
-    expect(PASS_CREDIT_GRANT.event_pass_l).toBeGreaterThan(PASS_CREDIT_GRANT.event_pass);
-    // Every rung the product can sell has a grant — no rung falls through to a
-    // default, because there is deliberately no default to fall through to.
-    expect(Object.keys(PASS_CREDIT_GRANT).sort()).toEqual([...PASS_KEYS].sort());
+  // The Event Pass's AI credit grant is its own `ai.credits.monthly` row in `plan_entitlements` (V577), read by the purchase
+  // (lib/pass-ai-credits.ts) and by every card and sentence that quotes it, so there is no second copy here to drift from it.
+  // What this module still declares is the one rung with no row: the retired L, which keeps granting 8 to a holder. The literal
+  // is the one pin on that figure (every other test reads the declaration), and the rung on sale must not be in the map.
+  it("declares a typed grant only for the rung with no catalogue row", () => {
+    expect(PASS_CREDIT_GRANT).toEqual({ event_pass_l: 8 });
+    for (const key of SELLABLE_PASS_KEYS) {
+      expect(Object.keys(PASS_CREDIT_GRANT), `${key} is on sale, so its grant is its catalogue row, not a constant`).not.toContain(key);
+    }
+    expect(SELLABLE_PASS_KEYS.length, "anti-vacuity: a rung is on sale").toBeGreaterThan(0);
+    for (const key of Object.keys(PASS_CREDIT_GRANT)) expect(PASS_KEYS, `${key} is a real rung`).toContain(key);
   });
 
   // v17 #294 — the L rung's $59 price point, per-currency, alongside M's. Both

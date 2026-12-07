@@ -5,7 +5,6 @@
 // /admin/entitlements tell the same story.
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import {
   ALL_PLAN_KEYS,
   HIDDEN_PASS_KEYS,
@@ -274,17 +273,16 @@ function streamCreditsRow(data: MatrixData): PricingRow {
 }
 
 /**
- * AI credits. Monthly on a subscription column, from `ai.credits.monthly`. The Event Pass has no row for that key: its
- * top-up is one-time and lives in `PASS_CREDIT_GRANT`, the constant the grant itself reads.
+ * AI credits. Monthly on a subscription column, from `ai.credits.monthly`. A pass column reads its OWN row of the same key and shows
+ * it as the one-off amount `grantPassAiCredits` pays once, at purchase (lib/pass-ai-credits.ts reads that same row), so the card
+ * and the grant cannot name two figures. A pass with no readable row adds nothing, which is what "—" says.
  */
 function aiCreditsRow(data: MatrixData): PricingRow {
   const cell = data["ai.credits.monthly"];
   return {
     labelKey: "pricing.matrix.ai.credits.monthly",
     noteKey: "pricing.matrix.ai.credits.monthly.note",
-    cells: cellsFor((plan) =>
-      PASS_PLANS.has(plan) ? oneOffCell(PASS_CREDIT_GRANT[plan as keyof typeof PASS_CREDIT_GRANT]) : intCell(cell?.[plan]),
-    ),
+    cells: cellsFor((plan) => (PASS_PLANS.has(plan) ? oneOffCell(cell?.[plan]?.int_value) : intCell(cell?.[plan]))),
   };
 }
 

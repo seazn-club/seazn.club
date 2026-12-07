@@ -101,7 +101,7 @@ import { GENERIC_CONFIG, seedCourts, seedOrg } from "./_seed";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { balance, recordPackPurchase, reserve, walletIdFor } from "@/lib/credits";
 import { recordPassPurchase } from "@/lib/billing";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
 const HAS_DB = !!process.env.DATABASE_URL;
 const TZ = "Europe/London";
 const MIN = 60_000;
@@ -511,7 +511,9 @@ describe.skipIf(!HAS_DB)("aiPlanForDivision gates (v4/00 §5, credit-metered v17
       paymentIntent: `pi_pass_${randomUUID()}`,
     });
     expect(res.recorded).toBe(true);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass);
+    // The grant is the pass's own catalogue row, read from the table (never typed).
+    const granted = await planFiniteInt(sql, "event_pass", "ai.credits.monthly");
+    expect(await balance(walletId)).toBe(granted);
     // The granted credits are spendable: a real run succeeds and debits one.
     parse.mockResolvedValue(planResponse(legalPlan(fixtureIds, courts)));
     const out = await aiPlanForDivision(auth, divisionId, {
@@ -519,10 +521,10 @@ describe.skipIf(!HAS_DB)("aiPlanForDivision gates (v4/00 §5, credit-metered v17
       mode: "generate",
     });
     expect(out.proposal).toHaveLength(fixtureIds.length);
-    expect(await balance(walletId)).toBe(PASS_CREDIT_GRANT.event_pass - 1);
+    expect(await balance(walletId)).toBe(granted - 1);
     // Drain the rest — a pass is a finite top-up, not an unlimited lift: once the
     // wallet empties the next run 402s at the reserve, before the LLM.
-    await reserve(walletId, auth.orgId, PASS_CREDIT_GRANT.event_pass - 1);
+    await reserve(walletId, auth.orgId, granted - 1);
     expect(await balance(walletId)).toBe(0);
     await expect(
       aiPlanForDivision(auth, divisionId, {

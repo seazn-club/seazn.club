@@ -138,8 +138,8 @@ describe("Event Pass checkout — the button that opens it", () => {
       <PassUpgradeButton
         competitionId="comp_1"
         options={[
-          { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10, credits: 25 },
-          { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20, credits: 25 },
+          { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 },
+          { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20 },
         ]}
         currency="usd"
         dict={ui as Dict}
@@ -159,8 +159,8 @@ describe("Event Pass checkout — the button that opens it", () => {
       <PassUpgradeButton
         competitionId="comp_1"
         options={[
-          { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10, credits: 25 },
-          { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20, credits: 25 },
+          { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 },
+          { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20 },
         ]}
         currency="usd"
         dict={ui as Dict}

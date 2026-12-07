@@ -32,7 +32,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import stripePlans from "@/config/stripe-plans.json";
 import { sql } from "@/lib/db";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { passGrantsByRung } from "./_plan-catalogue";
 import { FEATURE_REASONS } from "@/lib/feature-copy";
 import {
   HIDDEN_PASS_KEYS,
@@ -197,17 +197,11 @@ const FAQ_EXEMPT: Record<string, string> = {
 
 /** The one pass string that quantifies the credit grant. */
 const PASS_CREDIT_VALUES = across("marketing", "pricing.faq.eventPass.a");
-// W2 T5: the grant is per rung, so the figures come off the declaration rather
-// than being typed here — a repricing moves these proofs with it.
-const M_GRANT = PASS_CREDIT_GRANT.event_pass;
-const L_GRANT = PASS_CREDIT_GRANT.event_pass_l;
-const GRANTS: readonly number[] = Object.values(PASS_CREDIT_GRANT);
-// …and the subset the SHIPPED answer is a claim about. The FAQ describes what a
-// reader can buy, so it quotes the grants of the rungs on sale and no others
-// (owner decision 2026-09-05 took the L rung off sale). `GRANTS` above stays the
-// FULL declared set and is what the guard's own unit cases below exercise, so
-// the rule keeps its two-grant teeth while the corpus check narrows.
-const SELLABLE_GRANTS: readonly number[] = SELLABLE_PASS_KEYS.map((k) => PASS_CREDIT_GRANT[k]);
+// Inputs to the guard's own unit cases below (`localeCreditGrantFaults` is told what to judge against), not claims about the product:
+// distinct from each other and from any live figure. The product's own grants are read from the catalogue where the corpus is judged.
+const M_GRANT = 7;
+const L_GRANT = 9;
+const GRANTS: readonly number[] = [M_GRANT, L_GRANT];
 
 // `PLUS_VALUES` — `pricing.faq.proPlus.a`, the /pricing FAQ answer to "What's
 // in Pro Plus?" — is DELETED here with the key itself (retired-plan copy sweep).
@@ -2262,14 +2256,23 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     }
   });
 
-  it("quotes the one-time credit grant at its live size, not as a recurring one", () => {
-    expect(localeCreditGrantFaults(PASS_CREDIT_VALUES, SELLABLE_GRANTS)).toEqual([]);
-    // Anti-vacuity: the narrowed set is a real, non-empty subset. An empty one
-    // makes `localeCreditGrantFaults` fault by design, but a set that had
-    // silently grown back to every rung would make this line assert the old
-    // claim under a new name.
-    expect(SELLABLE_GRANTS.length).toBeGreaterThan(0);
-    expect(SELLABLE_GRANTS.length).toBeLessThan(GRANTS.length);
+  it.skipIf(!HAS_DB)("quotes the one-time credit grant at its live size, not as a recurring one", async () => {
+    // The FAQ answer types no figure: it carries a `{credits}` placeholder that the page fills from the pass's own `ai.credits.monthly`
+    // row (pricing-page.test.tsx drives that fill, in four locales, and moves the row). So the copy is judged twice here: raw, it has the
+    // placeholder and no typed `+N`; filled with the catalogue's own figure, it reads as the one-time grant and as nothing recurring.
+    const grants = await passGrantsByRung(sql);
+    const declared = SELLABLE_PASS_KEYS.map((k) => grants[k]);
+    // The answer describes what a reader can buy, so the sellable set only: a set that had silently grown back to every rung would
+    // make this assert the old claim under a new name, and an empty one makes `localeCreditGrantFaults` fault by design.
+    expect(declared.length).toBeGreaterThan(0);
+    expect(declared.length).toBeLessThan(Object.keys(grants).length);
+    expect(PASS_CREDIT_VALUES, "anti-vacuity: the answer in four locales").toHaveLength(DICTIONARY_LOCALES.length);
+    for (const { locale, value } of PASS_CREDIT_VALUES) {
+      expect(value, `${locale}: the figure is the placeholder`).toContain("+{credits} ");
+      expect(value, `${locale}: no typed credit figure`).not.toMatch(/\+\d/);
+    }
+    const filled = PASS_CREDIT_VALUES.map((v) => ({ ...v, value: v.value.replace("{credits}", String(declared[0])) }));
+    expect(localeCreditGrantFaults(filled, declared)).toEqual([]);
   });
 
   // The extra-organisation rate. The CLAIM comes from four dictionaries and the

@@ -36,7 +36,7 @@ import {
   passPrice,
   SUPPORTED_CURRENCIES,
 } from "@/lib/currency";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { passGrantsByRung } from "./_plan-catalogue";
 import { PASS_RUNG_NAME_KEY, passActiveLabel } from "@/lib/pass-ladder";
 import stripePlans from "@/config/stripe-plans.json";
 import enUi from "@/dictionaries/en/ui.json";
@@ -192,12 +192,13 @@ describe.skipIf(!HAS_DB)("an org holding an L pass keeps everything it bought", 
     expect(await hasFeature(orgId, "realtime")).toBe(false);
   });
 
-  it("keeps its own credit grant, distinct from M's", () => {
-    expect(PASS_CREDIT_GRANT.event_pass_l).toBeGreaterThan(0);
-    expect(PASS_CREDIT_GRANT.event_pass_l).not.toBe(PASS_CREDIT_GRANT.event_pass);
-    // Keyed by every rung, hidden ones included: a `Record<PassKey, number>`
-    // narrowed to the sellable set would deny a held L pass its top-up.
-    expect(Object.keys(PASS_CREDIT_GRANT).sort()).toEqual([...PASS_KEYS].sort());
+  it("keeps its own credit grant, distinct from M's", async () => {
+    // `passGrantsByRung` reads M's from the catalogue and L's from its constant, and has already proven each rung has exactly one source.
+    const grants = await passGrantsByRung(sql);
+    expect(grants.event_pass_l).toBeGreaterThan(0);
+    expect(grants.event_pass_l).not.toBe(grants.event_pass);
+    // Keyed by every rung, hidden ones included: a declaration narrowed to the sellable set would deny a held L pass its top-up.
+    expect(Object.keys(grants).sort()).toEqual([...PASS_KEYS].sort());
   });
 
   it("still NAMES its rung on the held ticket — 'Event Pass L active', not a bare family name", () => {

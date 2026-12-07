@@ -347,7 +347,7 @@ describe.skipIf(!HAS_DB)("I10: a session opened while on sale is fulfilled once 
         // The pass's credit grant is read off the plan rows the pass sells (the one-rung pass), never typed here.
         const [grant] = await sql<{ int_value: number | null }[]>`select int_value from plan_entitlements where plan_key = 'event_pass' and feature_key = 'ai.credits.monthly'`;
         expect(grant?.int_value ?? 0, "premise: the pass sells AI credits, so a fulfilment must have granted them").toBeGreaterThan(0);
-        expect(ai - aiBefore, "the pass's AI credits were granted").toBeGreaterThan(0);
+        expect(ai - aiBefore, "the pass's AI credits were granted, exactly the catalogue row").toBe(grant!.int_value);
         expect(await runEvent(ev), "a redelivery claims nothing").toBe(false);
         await processStripeEvent(ev); // past the claim: the writers' own floors
         h.retrieve.mockResolvedValue(ev.data.object);
