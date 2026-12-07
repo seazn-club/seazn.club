@@ -60,6 +60,8 @@ import {
   generatePagePlayoff,
   generateSingleElim,
   generateStepladder,
+  generateAmericano,
+  drawMexicanoRound,
   roundRobinFixtureCount,
   type GeneratedBracket,
 } from "@seazn/engine/scheduling";
@@ -653,6 +655,20 @@ const pairKnobs = (mode: (typeof PAIR_FORMATS)[number]) => {
   return { stage, courts: Number(stage.config.courtCount), rounds: Number(stage.config.rounds) };
 };
 const courtsUsed = (courts: number, n: number): number => Math.min(courts, Math.floor(n / 4));
+/** App PR B Task 11: the rows the ENGINE draws, never a typed table - `generateAmericano`'s own matches for `n` players at `courts`
+ *  courts over `rounds` rounds (ids are placeholders; a draw's size reads the counts only). Ruling 334's c* is cross-checked against it. */
+const engineAmericanoRows = (n: number, courts: number, rounds: number): number =>
+  generateAmericano(Array.from({ length: n }, (_, i) => `p${i + 1}`), { courtCount: courts, rounds, drawSeed: 1 }).reduce((s, r) => s + r.matches.length, 0);
+/** The courts the engine's `drawMexicanoRound` seats in round `roundNo` over `n` players with no results yet (the counts only). */
+const engineMexicanoCourts = (n: number, courts: number, roundNo: number): number =>
+  drawMexicanoRound({
+    roundNo,
+    courtCount: courts,
+    rows: Array.from({ length: n }, (_, i) => ({ playerId: `p${i + 1}`, pointsWon: 0, pointsConceded: 0, matchesWon: 0, gamesPlayed: 0, byes: 0, rotation: 0 })),
+    credit: "average",
+    partnerHistory: [],
+    drawSeed: 1,
+  }).matches.length;
 const refusalOf = async (p: Promise<unknown>): Promise<{ code?: string; reason?: unknown; players?: unknown } | null> => {
   try {
     await p;
@@ -680,7 +696,8 @@ describe("the pair formats on the timetable (W7a T12)", () => {
     sql<{ id: string; round_no: number; scheduled_at: Date | null; court_id: string | null }[]>`
       select id, round_no, scheduled_at, court_id from fixtures where stage_id = ${stageId} order by round_no, seq_in_round`;
 
-  it.skipIf(!HAS_DB)("RB7-A9 americano: every played row holds a time and a court; a sit-out is no row", async () => {
+  it.skipIf(!HAS_DB)("RB7-A9 every americano row Generate seats on the whist or 325-bar draw holds a time and a court after Auto-schedule; a sit-out is no row", async () => {
+    // differential: PR A's pivot generator (the app picked the courts and sitters; engine 12.0.0's generateAmericano is the oracle now).
     const { courts, rounds } = pairKnobs("americano");
     const tally = { combos: 0, rows: 0, sitOutsSeen: 0, reruns: 0, refused: new Map<string, number>() };
     const noteRefusal = (code: string) => bump(tally.refused, code);
@@ -707,7 +724,8 @@ describe("the pair formats on the timetable (W7a T12)", () => {
         await place(auth, stage!.id);
         const cStar = courtsUsed(courts, n);
         const rows = await placedRows(stage!.id);
-        expect(rows.length, `${sport.key} n=${n}: rows = c* x R (c*=${cStar}, R=${rounds})`).toBe(cStar * rounds);
+        expect(rows.length, `${sport.key} n=${n}: rows = the engine's own draw (generateAmericano)`).toBe(engineAmericanoRows(n, courts, rounds));
+        expect(engineAmericanoRows(n, courts, rounds), `${sport.key} n=${n}: ruling 334, rows = c* x R (c*=${cStar}, R=${rounds})`).toBe(cStar * rounds);
         for (const r of rows) expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} n=${n} ${r.id}: a time AND a court`).toEqual([true, true]);
         const fx = await fixturesOf(stage!.id);
         for (let round = 1; round <= rounds; round++) {
@@ -757,6 +775,84 @@ describe("the pair formats on the timetable (W7a T12)", () => {
     console.info(`pair sweep americano: sports ${OFFERED_PAIR_SPORTS.map((x) => x.key).join(",")}; ${tally.combos} combos, ${tally.rows} rows, ${tally.reruns} re-places, sit-out seats ${tally.sitOutsSeen}, refusals ${JSON.stringify([...tally.refused])}`);
   }, 600_000);
 
+  // App PR B Task 11 (ruling 334): c* = min(c, floor(n/4)). Where the session's court count is BELOW what the field fills (c < floor(n/4)),
+  // c* is c, not floor(n/4): rows = c x R, the engine's own draw, and a time AND a court on every one.
+  it.skipIf(!HAS_DB)("RB7-A9 americano: at fewer courts than the field fills, rows = c x R, each with a time and a court", async () => {
+    // differential: PR A's pivot generator (before engine 12.0.0 the app picked the courts itself; the engine's draw is the oracle now).
+    const { rounds } = pairKnobs("americano");
+    const tally = { combos: 0, rows: 0 };
+    const CASES = [
+      { n: 8, c: 1 },
+      { n: 12, c: 2 },
+    ] as const;
+    const indiv = OFFERED_PAIR_SPORTS.length;
+    for (const sport of PAIR_SPORTS.filter((s) => !isRefused(s))) {
+      for (const { n, c } of CASES) {
+        tally.combos++;
+        const { auth, divisionId } = await rig(sport, n, 0, { persons: true, config: sport.config });
+        const { stage } = pairKnobs("americano");
+        const [created] = await createStages(auth, divisionId, [{ ...stage, config: { ...stage.config, courtCount: c }, seq: 1 }] as CreateStages);
+        expect(c, `premise: ${n} players, ${c} court(s): c < floor(n/4), so c* is not floor(n/4)`).toBeLessThan(Math.floor(n / 4));
+        await generateStageFixtures(auth, created!.id);
+        await place(auth, created!.id);
+        const rows = await placedRows(created!.id);
+        expect(rows.length, `${sport.key} n=${n} c=${c}: rows = the engine's own draw`).toBe(engineAmericanoRows(n, c, rounds));
+        expect(rows.length, `${sport.key} n=${n} c=${c}: ruling 334, c* x R with c*=c`).toBe(c * rounds);
+        for (const r of rows) expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} n=${n} c=${c} ${r.id}: a time AND a court`).toEqual([true, true]);
+        tally.rows += rows.length;
+      }
+    }
+    expect(tally.combos, "combos = offered sports x cases").toBe(indiv * CASES.length);
+    expect(tally.rows, "rows checked").toBe(indiv * CASES.reduce((s, x) => s + x.c * rounds, 0));
+  }, 600_000);
+
+  // App PR B Task 8 (O6, O8, O9): a late arrival redraws the rounds with no started court IN PLACE. With 7 players and two courts the draw
+  // seats ONE court a round (c* = 1); the eighth fills the second, so the redraw UPDATES each round's first court (id and slot kept) and
+  // INSERTS its second, unslotted - the one row a second Auto-schedule must place.
+  it.skipIf(!HAS_DB)("RB7-A9 americano: after a late-join redraw updated rows keep their slots; inserted rows are placed by a second Auto-schedule", async () => {
+    // differential: PR A's pivot generator (it drew no redraw: a late arrival was seated in no round).
+    const { courts, rounds } = pairKnobs("americano");
+    const before = engineAmericanoRows(7, courts, rounds);
+    const after = engineAmericanoRows(8, courts, rounds);
+    expect([before, after], "the engine's draws: one court a round at 7, two at 8").toEqual([rounds, 2 * rounds]);
+    const tally = { sports: 0, updated: 0, inserted: 0 };
+    for (const sport of PAIR_SPORTS.filter((s) => !isRefused(s))) {
+      const { auth, divisionId, create } = await build("americano", sport, 7);
+      void divisionId;
+      const [stage] = await create();
+      await generateStageFixtures(auth, stage!.id);
+      await place(auth, stage!.id);
+      const placed = await placedRows(stage!.id);
+      expect(placed.length, `${sport.key}: seven players, ${before} rows, all placed`).toBe(before);
+      for (const r of placed) expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} ${r.id}: a time AND a court`).toEqual([true, true]);
+
+      const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${auth.orgId}, ${"Late " + sport.key}, ${sql.json({})}) returning id`;
+      await createEntrants(auth, divisionId, [{ kind: "individual", display_name: "Late eighth", members: [{ person_id: p!.id, is_captain: false, roles: [] }] }] as never);
+
+      const redrawn = await placedRows(stage!.id);
+      expect(redrawn.length, `${sport.key}: the redraw holds the engine's rows for eight`).toBe(after);
+      const was = new Map(placed.map((r) => [r.id, `${r.scheduled_at?.toISOString()}|${r.court_id}`]));
+      const kept = redrawn.filter((r) => was.has(r.id));
+      const fresh = redrawn.filter((r) => !was.has(r.id));
+      expect(kept.length, `${sport.key}: updated rows = the rows of the 7-draw`).toBe(before);
+      expect(fresh.length, `${sport.key}: inserted rows = the engine's difference`).toBe(after - before);
+      for (const r of kept) expect(`${r.scheduled_at?.toISOString()}|${r.court_id}`, `${sport.key} ${r.id}: an updated row keeps its slot`).toBe(was.get(r.id));
+      for (const r of fresh) expect([r.scheduled_at, r.court_id], `${sport.key} ${r.id}: an inserted row is unslotted`).toEqual([null, null]);
+
+      await place(auth, stage!.id); // the second Auto-schedule
+      const final = await placedRows(stage!.id);
+      expect(final.map((r) => r.id).sort(), `${sport.key}: the second Auto-schedule keeps the same rows`).toEqual(redrawn.map((r) => r.id).sort());
+      for (const r of final) expect([r.scheduled_at !== null, r.court_id !== null], `${sport.key} ${r.id}: a time AND a court after the second Auto-schedule`).toEqual([true, true]);
+      tally.sports++;
+      tally.updated += kept.length;
+      tally.inserted += fresh.length;
+    }
+    const indiv = PAIR_SPORTS.filter((s) => !isRefused(s)).length;
+    expect(OFFERED_PAIR_SPORTS.length, "the offered set is non-empty").toBeGreaterThan(0);
+    expect(tally, "anti-vacuity: every offered sport redrawn, rows counted").toEqual({ sports: indiv, updated: indiv * before, inserted: indiv * (after - before) });
+    expect(tally.inserted, "some row was inserted").toBeGreaterThan(0);
+  }, 600_000);
+
   it.skipIf(!HAS_DB)("RB7-M9 each press places its own round; no later round exists to place", async () => {
     const { courts } = pairKnobs("mexicano");
     const t = { combos: 0, presses: 0, pairs: 0, refused: new Map<string, number>() };
@@ -775,7 +871,9 @@ describe("the pair formats on the timetable (W7a T12)", () => {
           bump(t.refused, TOO_FEW);
           continue;
         }
-        const cStar = courtsUsed(courts, n);
+        const cStar = engineMexicanoCourts(n, courts, 1);
+        expect(cStar, `${sport.key} n=${n}: drawMexicanoRound seats c* = min(c, floor(n/4)) courts`).toBe(courtsUsed(courts, n));
+        expect(engineMexicanoCourts(n, courts, 2), `${sport.key} n=${n}: the engine's round 2 seats the same courts`).toBe(cStar);
         // Press 1: Generate draws round 1 only; BUILD + apply places it.
         await generateStageFixtures(auth, stage!.id);
         t.presses++;
