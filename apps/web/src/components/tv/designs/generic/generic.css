@@ -406,6 +406,11 @@
 .tv-board[data-qr="on"] .tv-vs {
   --tv-vs-room: 28cqw;
 }
+/* a name that needs more than its half takes what the other leaves (`versusFit`): the left column is its share of both halves' words,
+   plus its own bar and padding */
+.tv-board .tv-vs[data-share="true"] {
+  grid-template-columns: calc(var(--tv-vs-room) * 2 * var(--tv-vs-share) + 3.4cqw) auto minmax(0, 1fr);
+}
 .tv-board .tv-vs-side {
   min-width: 0;
   padding: 1cqw 0 1cqw 2.2cqw;

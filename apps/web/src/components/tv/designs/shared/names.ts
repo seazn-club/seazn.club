@@ -41,3 +41,19 @@ export function twoLineEm(name: string): number {
   if (players.length > 1) return Math.max(...players.map(nameEm));
   return Math.max(...name.split(/\s+/).map(nameEm), Math.round(nameEm(name) * 55) / 100);
 }
+
+/** What half of the up-next row holds, in em, at that screen's own size: the sheet's half-row of words (36cqw) over its size (5.6cqw),
+ *  the condensed face taking about 1.15 times the estimate's room. */
+export const HALF_ROW_EM = 7.35;
+
+/** The up-next row: two names side by side at one size. While each fits its half, the halves stay even (`share` null) and the size is
+ *  the screen's own. When one needs more, it takes what the other leaves: each side needs its whole name if that fits a half, else its
+ *  longest line; `share` is the left side's part of the row and `em` half of what the two need together, which is what the sheet divides
+ *  a half-row by. */
+export function versusFit(a: string, b: string): { em: number; share: number | null } {
+  const need = (name: string): number => (nameEm(name) <= HALF_ROW_EM ? nameEm(name) : twoLineEm(name));
+  const left = need(a);
+  const right = need(b);
+  if (Math.max(left, right) <= HALF_ROW_EM) return { em: Math.max(left, right), share: null };
+  return { em: Math.round((left + right) * 50) / 100, share: Math.round((left / (left + right)) * 1000) / 1000 };
+}

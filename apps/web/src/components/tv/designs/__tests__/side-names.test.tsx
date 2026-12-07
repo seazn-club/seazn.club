@@ -10,7 +10,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DESIGN_BY_SPORT, GENERIC_DESIGN } from "../index";
-import { nameEm, playerLines, twoLineEm } from "../shared/names";
+import { HALF_ROW_EM, nameEm, playerLines, twoLineEm, versusFit } from "../shared/names";
 import type { TvDesign, TvFrame } from "../types";
 import { cssRules, designSheetPaths } from "./_design-sheets";
 import { STANDINGS, countOf, frameOf, keyLabels, matchOf, partOf, partsOf, standingsFrame, textOf } from "./_frame";
@@ -40,6 +40,8 @@ describe("playerLines: a pair is two players, each a line of its own", () => {
       ["AC/DC Smashers", ["AC/DC Smashers"]],
       ["/ nobody", ["/ nobody"]],
       ["nobody /", ["nobody /"]],
+      [" / nobody", [" / nobody"]],
+      ["nobody / ", ["nobody / "]],
       ["", [""]],
     ];
     let checked = 0;
@@ -47,7 +49,7 @@ describe("playerLines: a pair is two players, each a line of its own", () => {
       expect(playerLines(name), JSON.stringify(name)).toEqual(lines);
       checked++;
     }
-    expect(checked).toBe(8);
+    expect(checked).toBe(10);
   });
 });
 
@@ -87,6 +89,26 @@ describe("nameEm: the width the sheet divides the room by", () => {
   });
 });
 
+describe("versusFit: the up-next row's two sides share one width, so a long name uses what a short one leaves", () => {
+  const long = twoLineEm(LONG);
+  it("both fit their halves: even halves at the screen's own size", () => {
+    for (const [a, b] of [["Li / Wu", SHORT], ["", ""]] as const) {
+      expect(versusFit(a, b).share).toBeNull();
+      expect(versusFit(a, b).em).toBeLessThanOrEqual(HALF_ROW_EM);
+    }
+  });
+  it("one side needs more than half: it takes the larger share, and the text is bigger than even halves would give", () => {
+    const fit = versusFit(LONG, "Li / Wu");
+    expect(fit.share).toBeGreaterThan(0.5);
+    expect(fit.em, "even halves would size the row for the long side's own width").toBeLessThan(long);
+    expect(fit.em).toBeCloseTo((long + nameEm("Li / Wu")) / 2, 2);
+    expect(versusFit("Li / Wu", LONG).share, "mirrored").toBeCloseTo(1 - fit.share!, 2);
+  });
+  it("both long: even halves again, sized for their longest lines", () => {
+    expect(versusFit(LONG, LONG)).toEqual({ em: long, share: 0.5 });
+  });
+});
+
 describe("a long name is given its width, and both sides of a row are one size", () => {
   it("board plates: one width for both, the wider side's; a pair is its two players; the name still reads as written (every design, counted)", () => {
     let checked = 0;
@@ -111,6 +133,7 @@ describe("a long name is given its width, and both sides of a row are one size",
       const c = cell(d, live(LONG, SHORT));
       expect(emsOf(c)).toHaveLength(1);
       expect(emsOf(c)[0]).toBeGreaterThanOrEqual(20.633);
+      expect(emsOf(cell(d, live(SHORT, LONG)))[0], "the away side counts as much as the home one").toBe(emsOf(c)[0]);
       expect(emsOf(cell(d, live(SHORT, SHORT)))[0]).toBeLessThan(9);
       expect(playersIn(c)).toEqual(["Rosenthal-Whitcombe /", "Featherstonehaugh", "Moro /", "Rossi"]);
       checked++;
@@ -124,6 +147,7 @@ describe("a long name is given its width, and both sides of a row are one size",
       const next = partOf(cell(d, upNext(SHORT, LONG)), "tv-cell-next")!;
       expect(emsOf(next)).toHaveLength(1);
       expect(emsOf(next)[0]).toBeGreaterThan(20.633);
+      expect(emsOf(partOf(cell(d, upNext(LONG, SHORT)), "tv-cell-next")!)[0], "the home line counts too").toBeGreaterThanOrEqual(20.633);
       expect(playersIn(next)).toEqual(["Moro /", "Rossi", `${keyLabels.versus} Rosenthal-Whitcombe /`, "Featherstonehaugh"]);
       expect(textOf(next)).toContain(`${keyLabels.versus} ${LONG}`);
       checked++;
@@ -131,14 +155,19 @@ describe("a long name is given its width, and both sides of a row are one size",
     expect(checked).toBeGreaterThanOrEqual(2);
   });
 
-  it("up next board: one width for both sides, the longest line either needs (every design, counted)", () => {
+  it("up next board: one size for both sides; a long name takes the room a short one leaves, and two short names keep today's even halves (every design, counted)", () => {
     let checked = 0;
     for (const d of DESIGNS) {
       const b = board(d, upNext(SHORT, LONG));
       expect(emsOf(b)).toHaveLength(1);
-      expect(emsOf(b)[0]).toBeGreaterThanOrEqual(nameEm("Rosenthal-Whitcombe /"));
-      expect(emsOf(b)[0], "a pair has two lines here: not the whole name's width").toBeLessThan(20);
+      expect(emsOf(b)[0]).toBe(versusFit(SHORT, LONG).em);
+      expect(Number(/--tv-vs-share:\s*([\d.]+)/.exec(b)![1]), "the left (short) side takes less than half").toBe(versusFit(SHORT, LONG).share);
+      expect(b).toContain('data-share="true"');
       expect(playersIn(b)).toEqual(["Moro /", "Rossi", "Rosenthal-Whitcombe /", "Featherstonehaugh"]);
+      const even = board(d, upNext("Li / Wu", SHORT));
+      expect(even, "two names that fit their halves: today's layout").not.toContain("data-share");
+      expect(even).not.toContain("--tv-vs-share");
+      expect(emsOf(even)[0]).toBeLessThanOrEqual(HALF_ROW_EM);
       checked++;
     }
     expect(checked).toBeGreaterThanOrEqual(2);
@@ -212,6 +241,21 @@ describe("what the sheet does with the width", () => {
       checked++;
     }
     expect(checked).toBe(6);
+  });
+
+  it("the up-next half-row is the sheet's own numbers, and a shared row gives the left side its share of the words' room", () => {
+    const room = Number(/^([\d.]+)cqw$/.exec(decls(".tv-board .tv-vs")["--tv-vs-room"] ?? "")![1]);
+    const size = /,\s*([\d.]+)cqw\s*\)$/.exec(decls(".tv-board .tv-vs-side b")["font-size"] ?? "")![1];
+    const half = (room * 1.15) / Number(size);
+    expect(HALF_ROW_EM).toBeLessThanOrEqual(half);
+    expect(HALF_ROW_EM).toBeGreaterThan(half - 0.2);
+    const side = decls(".tv-board .tv-vs-side");
+    const bar = Number(/^([\d.]+)cqw/.exec(side["border-left"]!)![1]);
+    const pad = Number(/([\d.]+)cqw$/.exec(side.padding!)![1]);
+    const columns = decls('.tv-board .tv-vs[data-share="true"]')["grid-template-columns"] ?? "";
+    const m = /^calc\(var\(--tv-vs-room\) \* 2 \* var\(--tv-vs-share\) \+ ([\d.]+)cqw\) auto minmax\(0, 1fr\)$/.exec(columns);
+    expect(m, columns).not.toBeNull();
+    expect(Number(m![1]), "the bar and its padding are not the words' room").toBeCloseTo(bar + pad, 5);
   });
 
   it("the wall's two names use the row's free width first: side by side when both fit, else a row each at its own side", () => {

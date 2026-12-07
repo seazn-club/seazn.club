@@ -1,9 +1,9 @@
 // The generic design's non-live screens (spec §5.2, §6b): between matches, the day over, and a link that opens nothing. A sport's own
 // design draws its own LIVE board and reuses these. None of them holds a countdown (no field of the frame can: the read model has
 // none), and the unavailable one holds none of the organisation's data.
-import type { ReactElement } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import { interpolate } from "@/lib/i18n-runtime";
-import { twoLineEm } from "../shared/names";
+import { versusFit } from "../shared/names";
 import { ScoringQr } from "../shared/scoring-qr";
 import { SeaznMark } from "../shared/seazn-mark";
 import { SideName, widthStyle } from "../shared/side-name";
@@ -28,6 +28,7 @@ export function BoardRoot({ frame, drawn, qr, children }: { frame: TvFrame; draw
 export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame; qr: string | null; Court?: CourtDrawing }): ReactElement {
   const match = frame.match;
   const tones = sideTonesOf(frame.sportKey);
+  const fit = versusFit(match?.sides[0].name ?? "", match?.sides[1].name ?? "");
   return (
     <BoardRoot frame={frame} drawn="upnext" qr={qr}>
       <Court className="tv-ghost" />
@@ -36,7 +37,11 @@ export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame
         <p className="tv-upnext-lead">{frame.labels.upNext}</p>
         {match !== null ? (
           <>
-            <div className="tv-vs" style={widthStyle(Math.max(...match.sides.map((side) => twoLineEm(side.name))))}>
+            <div
+              className="tv-vs"
+              data-share={fit.share === null ? undefined : "true"}
+              style={{ ...widthStyle(fit.em), ...(fit.share === null ? {} : ({ "--tv-vs-share": fit.share } as CSSProperties)) }}
+            >
               <div className="tv-vs-side" style={sideVars(match.sides[0], tones[0])}>
                 <SideName as="b" name={match.sides[0].name} className="tv-vs-name" />
               </div>
