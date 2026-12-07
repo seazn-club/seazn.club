@@ -476,14 +476,18 @@ export async function provideSealedLink(tx: Tx, fixtureId: string, issuer: strin
 export type TvScoringLink = { secret: string; linkId: string; minted: boolean };
 
 /**
- * The hall TV lane's mint (spec 2026-12-06 hall TV §5.4, §6c ruling 2; V579): the scoring link a court screen shows for its
- * current match. Called ONLY by `server/tv/scoring-qr.ts` `getScoringQrUrl`, which has already checked, against the court read
- * model, that `fixtureId` is the match the screen offers, and holds the screen link's row lock with its switch on. Here, in the
- * caller's tenant transaction, under the fixture's link lock, the fixture is checked AGAIN against the screen's own scope, from
- * the fixture row as it is now, and a fixture outside it is refused with `null` (nothing written):
- *  - it is a match of `competitionId` (another competition's on the same org-level court, another org's: refused; another
- *    org's is not even visible under the tenant);
- *  - it sits on `courtId` (a quick match's screen has no court: null skips it);
+ * The hall TV lane's mint (spec 2026-12-06 hall TV §5.4, §6c ruling 2; V579): the scoring link the court screen `tvLinkId`
+ * shows for its current match `fixtureId`. Called ONLY by `server/tv/scoring-qr.ts` `getScoringQrUrl`, which has already
+ * checked, against the court read model, that `fixtureId` is the match the screen offers now. Nothing else is taken from the
+ * caller: in the caller's tenant transaction this reads the screen link's OWN row and locks it (`for update`, the lock the
+ * switch, Revoke and Regenerate take first, so each of them either happens before this and nothing is minted, or after and
+ * stamps what was), and answers `null`, writing nothing, unless it is a court screen, not revoked, its switch on and a voucher
+ * on file (`scoring_qr_by`, the link's `issued_by`). Its competition (a quick match's, through the quick match) and its court
+ * are the scope. Then, under the fixture's link lock, the fixture is checked AGAIN against that scope, from the fixture row as
+ * it is now:
+ *  - it is a match of the screen's competition (another competition's on the same org-level court, another org's: refused;
+ *    another org's is not even visible under the tenant);
+ *  - it sits on the screen's court (a quick match's screen has none: skipped);
  *  - it is to be played or under way (`TV_SCORABLE_FIXTURE_STATUSES`), with both seats held (a TBD line is nobody's to score).
  * Then ONE live link per screen, the one returned: the screen's own live link for this fixture is re-shown if its envelope opens
  * AND hashes to the row; with none to re-show, every live link of THIS screen (an earlier match's, a swapped envelope's) is
@@ -491,18 +495,25 @@ export type TvScoringLink = { secret: string; linkId: string; minted: boolean };
  * stamps the screen's others first, a re-shown link is already the screen's only live one. No other lane's link is read,
  * re-shown or revoked. A missing DEVICE_LINK_KEK is the 503 `DEVICE_LINK_KEK_MISSING`, sealed before any write.
  */
-export async function provideTvScoringLink(
-  tx: Tx,
-  scope: { tvLinkId: string; fixtureId: string; competitionId: string; courtId: string | null; issuer: string },
-): Promise<TvScoringLink | null> {
-  const { tvLinkId, fixtureId } = scope;
+export async function provideTvScoringLink(tx: Tx, tvLinkId: string, fixtureId: string): Promise<TvScoringLink | null> {
+  const [screen] = await tx<{ issuer: string; competition_id: string | null; court_id: string | null }[]>`
+    select l.scoring_qr_by as issuer, coalesce(l.competition_id, q.competition_id) as competition_id, l.court_id
+      from tv_links l
+      left join quick_matches q on q.id = l.quick_match_id
+     where l.id = ${tvLinkId}
+       and l.kind = 'court'
+       and l.revoked_at is null
+       and l.scoring_qr
+       and l.scoring_qr_by is not null
+       for update of l`;
+  if (!screen || screen.competition_id === null) return null;
   await lockFixtureLinks(tx, fixtureId);
   const [f] = await tx<{ status: string; court_id: string | null; competition_id: string; home: string | null; away: string | null }[]>`
     select f.status, f.court_id, d.competition_id, f.home_entrant_id as home, f.away_entrant_id as away
       from fixtures f join divisions d on d.id = f.division_id
      where f.id = ${fixtureId}`;
-  if (!f || f.competition_id !== scope.competitionId) return null;
-  if (scope.courtId !== null && f.court_id !== scope.courtId) return null;
+  if (!f || f.competition_id !== screen.competition_id) return null;
+  if (screen.court_id !== null && f.court_id !== screen.court_id) return null;
   if (!TV_SCORABLE_FIXTURE_STATUSES.has(f.status) || f.home === null || f.away === null) return null;
   const [live] = await tx<{ id: string; secret_enc: Uint8Array | null; token_hash: string }[]>`
     select id, secret_enc, token_hash from device_links
@@ -519,7 +530,7 @@ export async function provideTvScoringLink(
   const [created] = await tx<{ id: string }[]>`
     insert into device_links (org_id, fixture_id, token_hash, secret_enc, label, issued_by, expires_at, tv_link_id)
     values ((select org_id from fixtures where id = ${fixtureId}), ${fixtureId}, ${hashDeviceLinkToken(secret)}, ${sealed},
-            null, ${scope.issuer}, null, ${tvLinkId})
+            null, ${screen.issuer}, null, ${tvLinkId})
     returning id`;
   return { secret, linkId: created!.id, minted: true };
 }

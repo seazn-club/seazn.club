@@ -268,8 +268,11 @@ export async function setScoringQr(auth: AuthCtx, linkId: string, on: boolean): 
 
 /**
  * Retire a live link and mint its replacement under a NEW code, in one transaction (the old code answers null from the
- * moment this commits). The replacement keeps the kind, the target and the scoring QR setting. A revoked, unknown or other
- * org's link is a 404. Two Regenerates of one link serialise on its row: the second finds it revoked and gets the 404.
+ * moment this commits). The replacement keeps the kind, the target and the scoring QR setting. With the switch on, the session
+ * that regenerates vouches for the new screen's scoring links (`scoring_qr_by`), as if it had turned the switch on; a quick
+ * match's only actor is the quick match system user (`systemAuth`), so its screen stays vouched for by that user. With the switch
+ * off the voucher is carried as it was. A revoked, unknown or other org's link is a 404. Two Regenerates of one link serialise
+ * on its row: the second finds it revoked and gets the 404.
  */
 export async function regenerateTvLink(auth: AuthCtx, linkId: string): Promise<TvLink> {
   requireManager(auth);
@@ -288,7 +291,7 @@ export async function regenerateTvLink(auth: AuthCtx, linkId: string): Promise<T
       courtId: old.court_id,
       quickMatchId: old.quick_match_id,
       scoringQr: old.scoring_qr,
-      scoringQrBy: old.scoring_qr_by,
+      scoringQrBy: old.scoring_qr ? auth.userId : old.scoring_qr_by,
     });
   });
   log.info({ orgId: auth.orgId, linkId: fresh.id, replaced: linkId }, "tv_link_regenerated");

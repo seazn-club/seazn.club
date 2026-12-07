@@ -44,7 +44,7 @@ import {
 } from "@/server/usecases/device-links";
 import { buildScorerSheet } from "@/server/usecases/scorer-sheets";
 import { createQuickMatchAnyFormat } from "@/server/usecases/__tests__/_quick-match-knockout";
-import { between, place, seedCompetition, seedDay, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
+import { at, between, place, seedCompetition, seedDay, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
 import { makeUser } from "@/server/usecases/__tests__/_seed";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { resolveQuickMatchToken, type QuickMatchRow } from "@/server/usecases/quick-match-home";
@@ -71,6 +71,10 @@ const HAS_DB = !!process.env.DATABASE_URL;
 const ORIGIN = "http://localhost:3000";
 /** The shape of what the screen gets: the pad's path and a `dl_` secret (32 random bytes, base64url). */
 const SCORE_PATH = /^\/score\/dl_[A-Za-z0-9_-]{43}$/;
+/** The clock every screen read here runs at: 11:05 on the rig's day in the org's zone (T0 + 5 min; the rig's matches sit at -10..60).
+ *  An organiser's court offers only a match in play or planned for TODAY (court-view.ts's day gate, owner ruling G1), so the
+ *  screen's clock is pinned, never the wall clock; the day gate's own tests move it across a local midnight. */
+const NOW = at(5);
 
 // ── rig ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** A court board is a schedule, and a division in `setup` has published none (court-view.ts's publish gate). */
@@ -111,7 +115,7 @@ function tokenOf(path: string | null): string {
   expect(path).toMatch(SCORE_PATH);
   return path!.slice("/score/".length);
 }
-const mint = async (link: TvLink, fixtureId: string): Promise<string> => tokenOf(await getScoringQrUrl(link, fixtureId));
+const mint = async (link: TvLink, fixtureId: string): Promise<string> => tokenOf(await getScoringQrUrl(link, fixtureId, NOW));
 
 /** What the scoring door says to a token: LIVE, or the refusal code the pad's dead-link screen keys on. */
 async function doorSays(token: string): Promise<string> {
@@ -197,6 +201,58 @@ async function raceOnLockedRow(linkId: string, calls: readonly (() => Promise<un
   return Promise.all(running);
 }
 
+/** Hold a user's row (`for update`) from a third session until `release()`. Every scoring link's insert checks its `issued_by`
+ *  foreign key with `for key share` on that row, so a mint parks there AFTER it has taken its own locks and made its own reads:
+ *  the one point where two racing transactions are both in flight. `pid` is the holding session, the root of the chain. */
+async function holdUserRow(userId: string): Promise<{ pid: number; release: () => Promise<void> }> {
+  let letGo!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  let ready!: (pid: number) => void;
+  const holding = new Promise<number>((resolve) => {
+    ready = resolve;
+  });
+  const holder = sql.begin(async (tx) => {
+    const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+    await tx`select id from users where id = ${userId} for update`;
+    ready(me!.pid);
+    await gate;
+  });
+  const pid = await holding;
+  return {
+    pid,
+    release: async () => {
+      letGo();
+      await holder;
+    },
+  };
+}
+
+/** Wait until `count` sessions wait on session `pid`, directly or behind another waiter (`pg_blocking_pids`), or until `unless`
+ *  settles (a call that never waits). Says which happened. */
+async function waitParkedBehind(pid: number, count: number, unless?: Promise<unknown>): Promise<"parked" | "settled"> {
+  let settled = false;
+  unless?.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    if (settled) return "settled";
+    const [r] = await sql<{ n: number }[]>`
+      with recursive chain(pid) as (
+        select a.pid from pg_stat_activity a where ${pid}::int = any(pg_blocking_pids(a.pid))
+        union
+        select a.pid from pg_stat_activity a join chain c on c.pid = any(pg_blocking_pids(a.pid))
+      )
+      select count(*)::int as n from chain`;
+    if (r!.n >= count) return "parked";
+    if (Date.now() > deadline) throw new Error(`precondition: ${count} call(s) never parked behind session ${pid} (saw ${r!.n})`);
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 let BADMINTON_V: string;
 const quickMatchCompetitions: string[] = [];
 async function makeQuickMatch(): Promise<QuickMatchRow> {
@@ -243,13 +299,13 @@ describe.skipIf(!HAS_DB)("(e)(h) nothing is minted while the switch is off, for 
     const r = await rig({ scoringQr: false });
     expect(r.link.scoringQr, "premise: an organiser court is off by default").toBe(false);
     const before = statementCount();
-    expect(await getScoringQrUrl(r.link, r.f1.id)).toBeNull();
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW)).toBeNull();
     expect(statementCount() - before, "the switch is read off the link: no query at all").toBe(0);
     expect(await fixtureLinkCount(r.f1.id)).toBe(0);
 
     const on = await setScoringQr(r.day.auth, r.link.id, true);
     const before2 = statementCount();
-    tokenOf(await getScoringQrUrl(on, r.f1.id));
+    tokenOf(await getScoringQrUrl(on, r.f1.id, NOW));
     expect(statementCount() - before2, "the positive pair: switched on, the database IS asked").toBeGreaterThan(0);
     expect(await screenRows(r.link.id)).toHaveLength(1);
   });
@@ -258,7 +314,7 @@ describe.skipIf(!HAS_DB)("(e)(h) nothing is minted while the switch is off, for 
     const r = await rig();
     await setScoringQr(r.day.auth, r.link.id, false);
     expect(r.link.scoringQr, "premise: the object the caller holds is stale").toBe(true);
-    expect(await getScoringQrUrl(r.link, r.f1.id)).toBeNull();
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW)).toBeNull();
     expect(await fixtureLinkCount(r.f1.id)).toBe(0);
   });
 
@@ -267,20 +323,20 @@ describe.skipIf(!HAS_DB)("(e)(h) nothing is minted while the switch is off, for 
     const wall = await createTvLink(r.day.auth, { kind: "wall", competitionId: r.day.comp.id, scoringQr: true });
     expect(wall.scoringQr, "premise: the API lets a wall carry the flag").toBe(true);
     const before = statementCount();
-    expect(await getScoringQrUrl(wall, r.f1.id)).toBeNull();
-    expect(await getScoringQrUrl(wall, r.f3.id)).toBeNull();
+    expect(await getScoringQrUrl(wall, r.f1.id, NOW)).toBeNull();
+    expect(await getScoringQrUrl(wall, r.f3.id, NOW)).toBeNull();
     expect(statementCount() - before).toBe(0);
     expect(await fixtureLinkCount(r.f1.id)).toBe(0);
     expect(await fixtureLinkCount(r.f3.id)).toBe(0);
-    tokenOf(await getScoringQrUrl(r.link, r.f1.id));
+    tokenOf(await getScoringQrUrl(r.link, r.f1.id, NOW));
   });
 
   it("a link object that says revoked: null, not one statement", async () => {
     const r = await rig();
     const before = statementCount();
-    expect(await getScoringQrUrl({ ...r.link, revokedAt: new Date() }, r.f1.id)).toBeNull();
+    expect(await getScoringQrUrl({ ...r.link, revokedAt: new Date() }, r.f1.id, NOW)).toBeNull();
     expect(statementCount() - before).toBe(0);
-    tokenOf(await getScoringQrUrl(r.link, r.f1.id));
+    tokenOf(await getScoringQrUrl(r.link, r.f1.id, NOW));
   });
 });
 
@@ -288,7 +344,7 @@ describe.skipIf(!HAS_DB)("(e)(h) nothing is minted while the switch is off, for 
 describe.skipIf(!HAS_DB)("on: the current match's link", () => {
   it("a /score/ link that the scoring door resolves to the current match, in the link's org, vouched for by the organiser who turned the switch on; a second call re-shows it", async () => {
     const r = await rig();
-    const path = await getScoringQrUrl(r.link, r.f1.id);
+    const path = await getScoringQrUrl(r.link, r.f1.id, NOW);
     const token = tokenOf(path);
     const resolved = await resolveDeviceLinkToken(token);
     expect(resolved).toMatchObject({ fixture_id: r.f1.id, org_id: r.day.orgId, issued_by: r.day.auth.userId });
@@ -296,7 +352,7 @@ describe.skipIf(!HAS_DB)("on: the current match's link", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ fixture_id: r.f1.id, revoked_at: null, expires_at: null, issued_by: r.day.auth.userId });
 
-    expect(await getScoringQrUrl(r.link, r.f1.id), "the same match twice: the same link").toBe(path);
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW), "the same match twice: the same link").toBe(path);
     expect(await screenRows(r.link.id)).toHaveLength(1);
     expect(await fixtureLinkCount(r.f1.id)).toBe(1);
   });
@@ -312,12 +368,97 @@ describe.skipIf(!HAS_DB)("on: the current match's link", () => {
 
   it("a match queued with both seats held is offered too (the screen shows it up next), and it is the same link once it starts", async () => {
     const r = await rig({ live: false });
-    expect((await getCourtView(r.link.code)).scoringQr.fixtureId, "premise: the screen offers the next match").toBe(r.f1.id);
-    const path = await getScoringQrUrl(r.link, r.f1.id);
+    expect((await getCourtView(r.link.code, NOW)).scoringQr.fixtureId, "premise: the screen offers the next match").toBe(r.f1.id);
+    const path = await getScoringQrUrl(r.link, r.f1.id, NOW);
     tokenOf(path);
     await setStatus(r.f1.id, "in_play");
-    expect(await getScoringQrUrl(r.link, r.f1.id)).toBe(path);
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW)).toBe(path);
     expect(await screenRows(r.link.id)).toHaveLength(1);
+  });
+
+  it("Regenerate with the switch on: the editor who regenerates vouches for the new screen; with it off the voucher is carried; a quick match's stays the system user", async () => {
+    const voucherOf = async (tvLinkId: string): Promise<string | null> =>
+      (await sql<{ by: string | null }[]>`select scoring_qr_by as by from tv_links where id = ${tvLinkId}`)[0]!.by;
+    // On: the owner turned it on, an admin regenerates.
+    const on = await rig();
+    const admin = await adminOf(on.day);
+    expect(await voucherOf(on.link.id), "premise: the owner vouches for the screen").toBe(on.day.auth.userId);
+    const fresh = await regenerateTvLink(admin, on.link.id);
+    expect(await voucherOf(fresh.id)).toBe(admin.userId);
+    expect((await resolveDeviceLinkToken(await mint(fresh, on.f1.id))).issued_by, "the new screen's link names the admin").toBe(admin.userId);
+
+    // Off: the owner turned it on, then off; an admin regenerates. The voucher is carried (the switch alone says off), and the
+    // screen mints nothing until somebody turns it on, who then vouches.
+    const off = await rig();
+    await setScoringQr(off.day.auth, off.link.id, false);
+    const admin2 = await adminOf(off.day);
+    const freshOff = await regenerateTvLink(admin2, off.link.id);
+    expect(freshOff.scoringQr).toBe(false);
+    expect(await voucherOf(freshOff.id)).toBe(off.day.auth.userId);
+    expect(await getScoringQrUrl(freshOff, off.f1.id, NOW)).toBeNull();
+
+    // A quick match: its only actor is the quick match system user (`systemAuth`), and its screen stays vouched for by that user.
+    const qm = await makeQuickMatch();
+    const qmLink = await createQuickMatchTvLink(qm);
+    const qmFresh = await regenerateTvLink(systemAuth(), qmLink.id);
+    expect(await voucherOf(qmFresh.id)).toBe(QUICK_MATCH_SYSTEM_USER_ID);
+    const fixtureId = (await getCourtView(qmFresh.code, NOW)).scoringQr.fixtureId;
+    expect(fixtureId, "premise: the quick match's screen offers its first match").not.toBeNull();
+    expect((await resolveDeviceLinkToken(await mint(qmFresh, fixtureId!))).issued_by).toBe(QUICK_MATCH_SYSTEM_USER_ID);
+  });
+});
+
+// ── the day gate: an organiser's screen offers today's matches only (owner ruling G1, 2026-12-07) ──────────────────────────
+/** The local midnight the day gate tests stand either side of: 2026-11-08 00:00 in Asia/Kolkata, which is UTC+05:30 all year (no
+ *  daylight saving), so 2026-11-07 18:30 UTC. In the org's zone (Europe/Amsterdam, UTC+01:00 in November) and in UTC, both
+ *  instants are the evening of the 7th: a gate read in either of those zones answers differently from the venue's. */
+const KOLKATA_MIDNIGHT = Date.parse("2026-11-07T18:30:00.000Z");
+const TONIGHT = new Date(KOLKATA_MIDNIGHT - 1); // 23:59:59.999 on the 7th, Kolkata
+const MORNING = new Date(KOLKATA_MIDNIGHT); // 00:00:00.000 on the 8th, Kolkata
+
+/** Put a fixture on `court` at the instant `isoUtc`, bypassing every gate (as `place` does, with an absolute time). */
+async function placeAtInstant(day: Day, fixtureId: string, isoUtc: string, court: string): Promise<void> {
+  await sql`update fixtures set scheduled_at = ${isoUtc}, court_id = ${court}, venue_id = ${day.venueOf[court]!} where id = ${fixtureId}`;
+}
+
+describe.skipIf(!HAS_DB)("the day gate: an organiser's screen mints for a match in play or planned for today, in the venue's zone", () => {
+  it("tomorrow's first match mints NO link tonight, and mints the moment the venue's day rolls; a live match across midnight keeps its link", async () => {
+    const day = await seedDay();
+    await publish(day.comp.id);
+    await sql`update schedule_settings set tz = 'Asia/Kolkata' where division_id = ${day.comp.divisionId}`;
+    const [p1, p2, p3, p4] = day.comp.pairs;
+    const tomorrow = between(day.comp, p1!, p2!);
+    const acrossMidnight = between(day.comp, p3!, p4!);
+    await placeAtInstant(day, tomorrow.id, "2026-11-08T03:30:00.000Z", day.courts.c1); // 09:00 on the 8th, Kolkata
+    await placeAtInstant(day, acrossMidnight.id, "2026-11-07T18:00:00.000Z", day.courts.c2); // 23:30 on the 7th, Kolkata
+    const c1 = await createTvLink(day.auth, { kind: "court", competitionId: day.comp.id, courtId: day.courts.c1, scoringQr: true });
+    const c2 = await createTvLink(day.auth, { kind: "court", competitionId: day.comp.id, courtId: day.courts.c2, scoringQr: true });
+
+    expect(await getScoringQrUrl(c1, tomorrow.id, TONIGHT), "tonight").toBeNull();
+    expect(await fixtureLinkCount(tomorrow.id), "nothing written tonight").toBe(0);
+    const rolled = tokenOf(await getScoringQrUrl(c1, tomorrow.id, MORNING));
+    expect(await resolveDeviceLinkToken(rolled)).toMatchObject({ fixture_id: tomorrow.id, issued_by: day.auth.userId });
+
+    // A match planned for 23:30: offered on its own day; still unplayed when the day rolls, it is not up next any more; in play, it
+    // shows (and is scored) whatever its planned day, through the same link.
+    const before = tokenOf(await getScoringQrUrl(c2, acrossMidnight.id, TONIGHT));
+    expect(await getScoringQrUrl(c2, acrossMidnight.id, MORNING), "an unplayed match of the day before").toBeNull();
+    await setStatus(acrossMidnight.id, "in_play");
+    expect(await getScoringQrUrl(c2, acrossMidnight.id, MORNING), "in play across midnight: the same link").toBe(`/score/${before}`);
+    expect(await doorSays(before)).toBe("LIVE");
+  });
+
+  it("a quick match has no schedule and no day gate: its screen mints whatever the clock says", async () => {
+    const qm = await makeQuickMatch();
+    const link = await createQuickMatchTvLink(qm);
+    let checked = 0;
+    for (const clock of [new Date("2020-01-01T00:00:00.000Z"), NOW, new Date("2031-06-30T23:59:59.999Z")]) {
+      const fixtureId = (await getCourtView(link.code, clock)).scoringQr.fixtureId;
+      expect(fixtureId, `the screen offers its first match at ${clock.toISOString()}`).not.toBeNull();
+      expect(await doorSays(tokenOf(await getScoringQrUrl(link, fixtureId!, clock)))).toBe("LIVE");
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 });
 
@@ -332,7 +473,7 @@ describe.skipIf(!HAS_DB)("(a)(f) only the match the screen shows, whatever the c
     const g = comp2.fixtures[0]!;
     await place(r.day, g.id, -10, r.day.courts.c1);
     await setStatus(g.id, "in_play");
-    expect((await getCourtView(r.link.code)).scoringQr.fixtureId, "premise: the screen shows f1").toBe(r.f1.id);
+    expect((await getCourtView(r.link.code, NOW)).scoringQr.fixtureId, "premise: the screen shows f1").toBe(r.f1.id);
 
     const refused: { why: string; id: string }[] = [
       { why: "queued behind the live match", id: r.f2.id },
@@ -344,7 +485,7 @@ describe.skipIf(!HAS_DB)("(a)(f) only the match the screen shows, whatever the c
       { why: "empty", id: "" },
     ];
     for (const c of refused) {
-      expect(await getScoringQrUrl(r.link, c.id), c.why).toBeNull();
+      expect(await getScoringQrUrl(r.link, c.id, NOW), c.why).toBeNull();
     }
     expect(refused).toHaveLength(7);
     for (const id of [r.f2.id, r.f3.id, g.id, stranger.f1.id]) expect(await fixtureLinkCount(id)).toBe(0);
@@ -362,10 +503,10 @@ describe.skipIf(!HAS_DB)("(b) the match ends, and the next match (review focus 4
     const t1 = await mint(r.link, r.f1.id);
     await setStatus(r.f1.id, "decided"); // straight into the table: no completion hook exists, and none is needed
     expect(await doorSays(t1)).toBe("LINK_EXPIRED");
-    expect(await getScoringQrUrl(r.link, r.f1.id)).toBeNull();
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW)).toBeNull();
     expect(await screenRows(r.link.id)).toHaveLength(1);
 
-    expect((await getCourtView(r.link.code)).scoringQr.fixtureId, "premise: the screen moved on to f2").toBe(r.f2.id);
+    expect((await getCourtView(r.link.code, NOW)).scoringQr.fixtureId, "premise: the screen moved on to f2").toBe(r.f2.id);
     const t2 = await mint(r.link, r.f2.id);
     expect(t2).not.toBe(t1);
     expect((await resolveDeviceLinkToken(t2)).fixture_id).toBe(r.f2.id);
@@ -382,7 +523,7 @@ describe.skipIf(!HAS_DB)("(b) the match ends, and the next match (review focus 4
     await mint(r.link, r.f1.id);
     await setStatus(r.f1.id, "decided");
     await setScoringQr(r.day.auth, r.link.id, false);
-    expect(await getScoringQrUrl(r.link, r.f2.id), "the stale object still says on").toBeNull();
+    expect(await getScoringQrUrl(r.link, r.f2.id, NOW), "the stale object still says on").toBeNull();
     expect(await fixtureLinkCount(r.f2.id)).toBe(0);
     const on = await setScoringQr(r.day.auth, r.link.id, true);
     expect((await resolveDeviceLinkToken(await mint(on, r.f2.id))).fixture_id).toBe(r.f2.id);
@@ -394,7 +535,7 @@ describe.skipIf(!HAS_DB)("(b) the match ends, and the next match (review focus 4
     await setStatus(r.f1.id, "decided");
     const t2 = await mint(r.link, r.f2.id);
     await setStatus(r.f1.id, "in_play"); // an organiser's correction reopens it
-    expect((await getCourtView(r.link.code)).scoringQr.fixtureId, "premise: the screen shows f1 again").toBe(r.f1.id);
+    expect((await getCourtView(r.link.code, NOW)).scoringQr.fixtureId, "premise: the screen shows f1 again").toBe(r.f1.id);
     expect(await doorSays(t1), "stamped when the screen moved on").toBe("LINK_REVOKED");
     const t3 = await mint(r.link, r.f1.id);
     expect(new Set([t1, t2, t3]).size).toBe(3);
@@ -411,7 +552,7 @@ describe.skipIf(!HAS_DB)("(b) the match ends, and the next match (review focus 4
     let dead = 0;
     for (const s of statuses) {
       await setStatus(r.f1.id, s);
-      const offered = (await getCourtView(r.link.code)).scoringQr.fixtureId === r.f1.id;
+      const offered = (await getCourtView(r.link.code, NOW)).scoringQr.fixtureId === r.f1.id;
       const says = await doorSays(token);
       expect(says, `${s}: the screen ${offered ? "offers" : "no longer offers"} the match`).toBe(offered ? "LIVE" : "LINK_EXPIRED");
       if (offered) alive++;
@@ -440,7 +581,7 @@ describe.skipIf(!HAS_DB)("(c)(d) Revoke, Regenerate and the switch kill the scre
     await revokeTvLink(r.day.auth, r.link.id);
     expect((await screenRows(r.link.id)).map((x) => x.revoked_at !== null)).toEqual([true]);
     expect(await doorSays(token)).toBe("LINK_REVOKED");
-    expect(await getScoringQrUrl(r.link, r.f1.id)).toBeNull();
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW)).toBeNull();
     expect(await screenRows(r.link.id)).toHaveLength(1);
   });
 
@@ -450,7 +591,7 @@ describe.skipIf(!HAS_DB)("(c)(d) Revoke, Regenerate and the switch kill the scre
     const fresh = await regenerateTvLink(r.day.auth, r.link.id);
     expect((await screenRows(r.link.id)).map((x) => x.revoked_at !== null)).toEqual([true]);
     expect(await doorSays(token)).toBe("LINK_REVOKED");
-    expect(await getScoringQrUrl(r.link, r.f1.id)).toBeNull();
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW)).toBeNull();
     const next = await mint(fresh, r.f1.id);
     expect(next).not.toBe(token);
     expect(await resolveDeviceLinkToken(next)).toMatchObject({ fixture_id: r.f1.id, issued_by: r.day.auth.userId });
@@ -500,14 +641,14 @@ describe.skipIf(!HAS_DB)("(c)(d) Revoke, Regenerate and the switch kill the scre
   it("the switch going off while the screen is minting: whichever runs first, no live link is left behind", async () => {
     // The switch first, the mint second: the mint must see the switch off.
     const a = await rig();
-    const [off, minted] = await raceOnLockedRow(a.link.id, [() => setScoringQr(a.day.auth, a.link.id, false), () => getScoringQrUrl(a.link, a.f1.id)]);
+    const [off, minted] = await raceOnLockedRow(a.link.id, [() => setScoringQr(a.day.auth, a.link.id, false), () => getScoringQrUrl(a.link, a.f1.id, NOW)]);
     expect(off!.status).toBe("fulfilled");
     expect(minted).toEqual({ status: "fulfilled", value: null });
     expect(await screenRows(a.link.id)).toHaveLength(0);
 
     // The mint first, the switch second: the switch must stamp what was just minted.
     const b = await rig();
-    const [got, off2] = await raceOnLockedRow(b.link.id, [() => getScoringQrUrl(b.link, b.f1.id), () => setScoringQr(b.day.auth, b.link.id, false)]);
+    const [got, off2] = await raceOnLockedRow(b.link.id, [() => getScoringQrUrl(b.link, b.f1.id, NOW), () => setScoringQr(b.day.auth, b.link.id, false)]);
     expect(off2!.status).toBe("fulfilled");
     expect(got!.status).toBe("fulfilled");
     const token = tokenOf((got as PromiseFulfilledResult<string | null>).value);
@@ -523,13 +664,13 @@ describe.skipIf(!HAS_DB)("(c)(d) Revoke, Regenerate and the switch kill the scre
     let checked = 0;
     for (const door of doors) {
       const first = await rig();
-      const [done, minted] = await raceOnLockedRow(first.link.id, [() => door.run(first), () => getScoringQrUrl(first.link, first.f1.id)]);
+      const [done, minted] = await raceOnLockedRow(first.link.id, [() => door.run(first), () => getScoringQrUrl(first.link, first.f1.id, NOW)]);
       expect(done!.status, door.name).toBe("fulfilled");
       expect(minted, `${door.name} first: the mint sees the screen gone`).toEqual({ status: "fulfilled", value: null });
       expect(await screenRows(first.link.id), door.name).toHaveLength(0);
 
       const second = await rig();
-      const [got, done2] = await raceOnLockedRow(second.link.id, [() => getScoringQrUrl(second.link, second.f1.id), () => door.run(second)]);
+      const [got, done2] = await raceOnLockedRow(second.link.id, [() => getScoringQrUrl(second.link, second.f1.id, NOW), () => door.run(second)]);
       expect(done2!.status, door.name).toBe("fulfilled");
       const token = tokenOf((got as PromiseFulfilledResult<string | null>).value);
       expect((await screenRows(second.link.id)).map((x) => x.revoked_at !== null), `${door.name} second: it stamps the mint`).toEqual([true]);
@@ -537,6 +678,52 @@ describe.skipIf(!HAS_DB)("(c)(d) Revoke, Regenerate and the switch kill the scre
       checked++;
     }
     expect(checked).toBe(2);
+  });
+});
+
+// ── two at once: the locks a mint takes (the screen link's row, then the fixture's link lock) ─────────────────────────────
+describe.skipIf(!HAS_DB)("two calls at once on one match: one live link, never a dead one on the screen", () => {
+  it("two polls of the same screen on the same match, both in flight: ONE link, and both are shown it", async () => {
+    const r = await rig();
+    const held = await holdUserRow(r.day.auth.userId!); // the voucher: the first poll's insert parks on it
+    let a!: Promise<string | null>;
+    let b!: Promise<string | null>;
+    try {
+      a = getScoringQrUrl(r.link, r.f1.id, NOW);
+      expect(await waitParkedBehind(held.pid, 1), "premise: the first poll is at its insert").toBe("parked");
+      b = getScoringQrUrl(r.link, r.f1.id, NOW);
+      expect(await waitParkedBehind(held.pid, 2), "premise: the second poll is in flight behind it").toBe("parked");
+    } finally {
+      await held.release();
+    }
+    const [pa, pb] = await Promise.all([a, b]);
+    expect(pb).toBe(pa);
+    const rows = await screenRows(r.link.id);
+    expect(rows.map((x) => x.revoked_at)).toEqual([null]);
+    expect(await doorSays(tokenOf(pa))).toBe("LIVE");
+  });
+
+  it("the console's Revoke & reissue in flight while the screen polls: the screen is shown a link that outlives the reissue, never the one it kills", async () => {
+    const r = await rig();
+    const old = await mint(r.link, r.f1.id);
+    const held = await holdUserRow(r.day.auth.userId!); // the reissue's insert parks on it, its revoke already written
+    let reissue!: Promise<Awaited<ReturnType<typeof createDeviceLink>>>;
+    let poll!: Promise<string | null>;
+    try {
+      reissue = createDeviceLink(r.day.auth, r.f1.id, null);
+      expect(await waitParkedBehind(held.pid, 1), "premise: the reissue has revoked and is at its insert").toBe("parked");
+      poll = getScoringQrUrl(r.link, r.f1.id, NOW);
+      // The poll either waits for the reissue (the fixture's link lock) or, if nothing makes it wait, answers at once.
+      await waitParkedBehind(held.pid, 2, poll);
+    } finally {
+      await held.release();
+    }
+    const reissued = await reissue;
+    const shown = tokenOf(await poll);
+    expect(await doorSays(old), "the reissue killed the screen's old link").toBe("LINK_REVOKED");
+    expect(shown, "the screen is not shown the link the reissue killed").not.toBe(old);
+    expect(await doorSays(shown)).toBe("LIVE");
+    expect(await doorSays(reissued.secret)).toBe("LIVE");
   });
 });
 
@@ -553,7 +740,7 @@ describe.skipIf(!HAS_DB)("the match's other scoring links live in their own lane
     expect((await getActiveDeviceLink(r.day.auth, r.f1.id))?.id).toBe(handed.row.id);
     const again = await ensureDeviceLink(r.day.auth, r.f1.id);
     expect([again.minted, again.secret]).toEqual([false, handed.secret]);
-    expect(await getScoringQrUrl(r.link, r.f1.id), "and the screen never re-shows the console's").toBe(`/score/${tv}`);
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW), "and the screen never re-shows the console's").toBe(`/score/${tv}`);
     expect(await doorSays(tv)).toBe("LIVE");
   });
 
@@ -593,7 +780,7 @@ describe.skipIf(!HAS_DB)("the match's other scoring links live in their own lane
     const qm = await makeQuickMatch();
     const link = await createQuickMatchTvLink(qm);
     expect(link.scoringQr, "premise: a quick match's screen is on by default").toBe(true);
-    const fixtureId = (await getCourtView(link.code)).scoringQr.fixtureId;
+    const fixtureId = (await getCourtView(link.code, NOW)).scoringQr.fixtureId;
     expect(fixtureId, "premise: the screen offers the first match").not.toBeNull();
     const tv = await mint(link, fixtureId!);
     expect(await resolveDeviceLinkToken(tv)).toMatchObject({ fixture_id: fixtureId, org_id: QUICK_MATCH_SYSTEM_ORG_ID, issued_by: QUICK_MATCH_SYSTEM_USER_ID });
@@ -619,7 +806,6 @@ describe.skipIf(!HAS_DB)("inside the minting transaction (provideTvScoringLink),
     const f4 = r.day.comp.fixtures.find((f) => ![r.f1.id, r.f2.id, r.f3.id].includes(f.id))!;
     await place(r.day, f4.id, 60, r.day.courts.c1);
     await setStatus(f4.id, "decided");
-    const scope = { tvLinkId: r.link.id, competitionId: r.day.comp.id, courtId: r.day.courts.c1, issuer: r.day.auth.userId! };
     const cases: { why: string; fixtureId: string }[] = [
       { why: "another competition on the same court", fixtureId: g.id },
       { why: "another court", fixtureId: r.f3.id },
@@ -629,13 +815,39 @@ describe.skipIf(!HAS_DB)("inside the minting transaction (provideTvScoringLink),
       { why: "unknown", fixtureId: randomUUID() },
     ];
     for (const c of cases) {
-      expect(await withTenant(r.day.orgId, (tx) => provideTvScoringLink(tx, { ...scope, fixtureId: c.fixtureId })), c.why).toBeNull();
+      expect(await withTenant(r.day.orgId, (tx) => provideTvScoringLink(tx, r.link.id, c.fixtureId)), c.why).toBeNull();
     }
     expect(cases).toHaveLength(6);
     expect(await screenRows(r.link.id)).toHaveLength(0);
-    const got = await withTenant(r.day.orgId, (tx) => provideTvScoringLink(tx, { ...scope, fixtureId: r.f1.id }));
+    const got = await withTenant(r.day.orgId, (tx) => provideTvScoringLink(tx, r.link.id, r.f1.id));
     expect(got).toMatchObject({ minted: true });
     expect((await resolveDeviceLinkToken(got!.secret)).fixture_id).toBe(r.f1.id);
+  });
+
+  it("takes two ids and nothing else: a screen switched off, without a voucher, revoked, or a wall answers null and writes nothing; the screen's own row is the scope (positive pair)", async () => {
+    const r = await rig();
+    const provide = (tvLinkId: string) => withTenant(r.day.orgId, (tx) => provideTvScoringLink(tx, tvLinkId, r.f1.id));
+    // A wall's switch is never turned on through the doors (Task 2): written straight into its row, so only this function's own
+    // reading of the row stands between a wall and a link for every match of the competition.
+    const wall = await createTvLink(r.day.auth, { kind: "wall", competitionId: r.day.comp.id });
+    await sql`update tv_links set scoring_qr = true, scoring_qr_by = ${r.day.auth.userId!} where id = ${wall.id}`;
+    const cases: { why: string; id: string; set: () => Promise<unknown>; undo: () => Promise<unknown> }[] = [
+      { why: "the switch off", id: r.link.id, set: () => sql`update tv_links set scoring_qr = false where id = ${r.link.id}`, undo: () => sql`update tv_links set scoring_qr = true where id = ${r.link.id}` },
+      { why: "no voucher", id: r.link.id, set: () => sql`update tv_links set scoring_qr_by = null where id = ${r.link.id}`, undo: () => sql`update tv_links set scoring_qr_by = ${r.day.auth.userId!} where id = ${r.link.id}` },
+      { why: "revoked", id: r.link.id, set: () => sql`update tv_links set revoked_at = now() where id = ${r.link.id}`, undo: () => sql`update tv_links set revoked_at = null where id = ${r.link.id}` },
+      { why: "a wall", id: wall.id, set: async () => undefined, undo: async () => undefined },
+      { why: "an unknown screen", id: randomUUID(), set: async () => undefined, undo: async () => undefined },
+    ];
+    for (const c of cases) {
+      await c.set();
+      expect(await provide(c.id), c.why).toBeNull();
+      await c.undo();
+    }
+    expect(cases).toHaveLength(5);
+    expect(await fixtureLinkCount(r.f1.id), "nothing written").toBe(0);
+    const got = await provide(r.link.id);
+    expect(got, "the screen as it is: a link").toMatchObject({ minted: true });
+    expect(await resolveDeviceLinkToken(got!.secret)).toMatchObject({ fixture_id: r.f1.id, issued_by: r.day.auth.userId });
   });
 
   it("re-shows the screen's own link only when its sealed secret IS that row's: a swapped envelope is stamped and replaced, never shown", async () => {
@@ -658,7 +870,7 @@ describe.skipIf(!HAS_DB)("inside the minting transaction (provideTvScoringLink),
   it("a screen whose switch is on but whose voucher is gone mints nothing until somebody turns the switch on again", async () => {
     const r = await rig();
     await sql`update tv_links set scoring_qr_by = null where id = ${r.link.id}`; // what `on delete set null` leaves behind
-    expect(await getScoringQrUrl(r.link, r.f1.id)).toBeNull();
+    expect(await getScoringQrUrl(r.link, r.f1.id, NOW)).toBeNull();
     expect(await fixtureLinkCount(r.f1.id)).toBe(0);
     const on = await setScoringQr(r.day.auth, r.link.id, true);
     expect((await resolveDeviceLinkToken(await mint(on, r.f1.id))).issued_by).toBe(r.day.auth.userId);
@@ -668,12 +880,12 @@ describe.skipIf(!HAS_DB)("inside the minting transaction (provideTvScoringLink),
     const r = await rig();
     vi.stubEnv("DEVICE_LINK_KEK", "");
     try {
-      await expect(getScoringQrUrl(r.link, r.f1.id)).rejects.toMatchObject({ status: 503, code: "DEVICE_LINK_KEK_MISSING" });
+      await expect(getScoringQrUrl(r.link, r.f1.id, NOW)).rejects.toMatchObject({ status: 503, code: "DEVICE_LINK_KEK_MISSING" });
     } finally {
       vi.stubEnv("DEVICE_LINK_KEK", KEK);
     }
     expect(await fixtureLinkCount(r.f1.id)).toBe(0);
-    tokenOf(await getScoringQrUrl(r.link, r.f1.id));
+    tokenOf(await getScoringQrUrl(r.link, r.f1.id, NOW));
   });
 });
 
@@ -685,7 +897,7 @@ describe.skipIf(!HAS_DB)("(g) nothing secret reaches a log", () => {
     const t1 = await mint(r.link, r.f1.id);
     await mint(r.link, r.f1.id);
     await setStatus(r.f1.id, "decided");
-    await getScoringQrUrl(r.link, r.f1.id);
+    await getScoringQrUrl(r.link, r.f1.id, NOW);
     const t2 = await mint(r.link, r.f2.id);
     await setScoringQr(r.day.auth, r.link.id, false);
     const fresh = await regenerateTvLink(r.day.auth, r.link.id);
@@ -695,6 +907,22 @@ describe.skipIf(!HAS_DB)("(g) nothing secret reaches a log", () => {
     // The positive pair: the lifecycle WAS logged, by ids.
     expect(text).toContain(r.link.id);
     expect(logged.calls.length).toBeGreaterThan(0);
+  });
+
+  it("a mint is logged once, by ids; a re-show (every poll of a screen) logs nothing at all", async () => {
+    const r = await rig();
+    logged.calls.length = 0;
+    const minted = (): number =>
+      logged.calls.filter((c) => c.level === "info" && c.args.some((a) => typeof a === "string" && a === "tv_scoring_link_minted")).length;
+    await mint(r.link, r.f1.id);
+    expect(minted(), "the mint").toBe(1);
+    const afterMint = logged.calls.length;
+    await mint(r.link, r.f1.id);
+    await mint(r.link, r.f1.id);
+    expect(logged.calls.length, "two re-shows: not one log call").toBe(afterMint);
+    await setStatus(r.f1.id, "decided");
+    await mint(r.link, r.f2.id);
+    expect(minted(), "the next match's mint").toBe(2);
   });
 });
 

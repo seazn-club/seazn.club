@@ -415,7 +415,8 @@ describe.skipIf(!HAS_DB)("getCourtView: up next and standings (c, d)", () => {
     await place(day, late.id, 60, day.courts.c1);
     await place(day, early.id, 30, day.courts.c1);
     await place(day, unscheduled.id, null, day.courts.c1);
-    // `unscheduled` has no time: it sorts after every timed one. `early` is not first by id or by round, only by scheduled_at.
+    // `unscheduled` has no time: planned for no day, an organiser's court never offers it (the day gate, owner ruling G1). `early` is
+    // not first by id or by round, only by scheduled_at.
     const next = await view(0);
     expect(next.state).toBe("upnext");
     expect(next.match).toMatchObject({ fixtureId: early.id, status: "scheduled", elapsed: null, serving: null, levels: null, lines: null });
@@ -427,11 +428,12 @@ describe.skipIf(!HAS_DB)("getCourtView: up next and standings (c, d)", () => {
     await finish(early.id);
     const afterOne = await view(60);
     expect(afterOne.state).toBe("upnext");
-    expect(afterOne.match!.fixtureId).toBe(late.id); // 60 before the unscheduled one
+    expect(afterOne.match!.fixtureId).toBe(late.id);
 
     await start(day, late.id, 61);
     await finish(late.id);
-    expect((await view(90)).match!.fixtureId, "only the unscheduled one is left").toBe(unscheduled.id);
+    // Only the unscheduled one is left to play: nothing is left for TODAY, so the court shows the standings (G1).
+    expect(await view(90), "the unscheduled match is never up next").toMatchObject({ state: "standings", match: null });
     await finish(unscheduled.id);
     expect(await view(100)).toMatchObject({ state: "standings", match: null, sportKey: "generic", courtName: "Court 1" });
 
@@ -478,6 +480,91 @@ describe.skipIf(!HAS_DB)("getCourtView: up next and standings (c, d)", () => {
     expect((await getCourtView(link.code, at(1))).state).toBe("standings");
     await setStatus(y.id, "scheduled");
     expect((await getCourtView(link.code, at(1))).match!.fixtureId).toBe(y.id);
+  });
+});
+
+// ── the day gate (owner ruling G1, 2026-12-07) ─────────────────────────────────────────────────────────────────────────
+// An organiser's court and wall offer as "up next" only a match planned for TODAY, on its division's local day (Match Day's
+// "today": the venue zone, else the org's, else UTC). A match in play shows whatever its day; a quick match has no schedule and is
+// exempt. Sport: the gate reads only times and statuses, so the organiser rig is generic and the quick match badminton.
+/** 2026-11-08 00:00 in Asia/Kolkata, which is UTC+05:30 all year (no daylight saving): 2026-11-07 18:30 UTC. The rig's org zone is
+ *  Europe/Amsterdam (UTC+01:00 in November): there, and in UTC, both instants below are the evening of the 7th, so a gate that read
+ *  either zone instead of the venue's would say "not today" at MORNING too. */
+const KOLKATA_MIDNIGHT = Date.parse("2026-11-07T18:30:00.000Z");
+const TONIGHT = new Date(KOLKATA_MIDNIGHT - 1); // 23:59:59.999 on the 7th, Kolkata
+const MORNING = new Date(KOLKATA_MIDNIGHT); // 00:00:00.000 on the 8th, Kolkata
+
+/** Put a fixture on `court` at the instant `isoUtc`, bypassing every gate (as `place` does, with an absolute time). */
+async function placeAtInstant(day: Day, fixtureId: string, isoUtc: string, court: string): Promise<void> {
+  await sql`update fixtures set scheduled_at = ${isoUtc}, court_id = ${court}, venue_id = ${day.venueOf[court]!} where id = ${fixtureId}`;
+}
+const toKolkata = (day: Day) => sql`update schedule_settings set tz = 'Asia/Kolkata' where division_id = ${day.comp.divisionId}`;
+const cellOf = (wall: { courts: CourtView[] }, courtName: string) => {
+  const cells = wall.courts.filter((c) => c.courtName === courtName);
+  expect(cells, `one wall cell for ${courtName}`).toHaveLength(1);
+  return { state: cells[0]!.state, fixtureId: cells[0]!.match?.fixtureId ?? null };
+};
+
+describe.skipIf(!HAS_DB)("the day gate: an organiser's court and wall offer as up next only a match planned for today, in its venue's zone (G1)", () => {
+  it("tomorrow's first match is not up next tonight and is the moment the venue's day rolls; until then the court shows the standings, and the wall agrees", async () => {
+    const day = await seedDay();
+    await toKolkata(day);
+    const { p1, p2, p3, p4 } = pairsOf(day);
+    const played = between(day.comp, p1, p2);
+    const stale = between(day.comp, p3, p4);
+    const tomorrow = between(day.comp, p1, p3);
+    await placeAtInstant(day, played.id, "2026-11-07T14:30:00.000Z", day.courts.c1); // 20:00 on the 7th, Kolkata
+    await setStatus(played.id, "decided");
+    // Earliest of all by scheduled_at, never played: without the gate it would be up next on both sides of midnight.
+    await placeAtInstant(day, stale.id, "2026-11-06T04:30:00.000Z", day.courts.c1); // 10:00 on the 6th
+    await placeAtInstant(day, tomorrow.id, "2026-11-08T03:30:00.000Z", day.courts.c1); // 09:00 on the 8th
+    const link = await courtLink(day, day.courts.c1, true);
+    const wall = await wallLink(day);
+
+    expect(await getCourtView(link.code, TONIGHT)).toMatchObject({ state: "standings", match: null, scoringQr: { enabled: true, fixtureId: null } });
+    expect(cellOf(await getWallView(wall.code, TONIGHT), "Court 1")).toEqual({ state: "standings", fixtureId: null });
+
+    expect(await getCourtView(link.code, MORNING)).toMatchObject({
+      state: "upnext",
+      match: { fixtureId: tomorrow.id, status: "scheduled" },
+      scoringQr: { enabled: true, fixtureId: tomorrow.id },
+    });
+    expect(cellOf(await getWallView(wall.code, MORNING), "Court 1")).toEqual({ state: "upnext", fixtureId: tomorrow.id });
+  });
+
+  it("a match in play shows whatever its planned day, across the venue's midnight; still unplayed, the same match is not up next once its day has gone", async () => {
+    const day = await seedDay();
+    await toKolkata(day);
+    const { p1, p2 } = pairsOf(day);
+    const f = between(day.comp, p1, p2);
+    await placeAtInstant(day, f.id, "2026-11-07T18:00:00.000Z", day.courts.c1); // 23:30 on the 7th, Kolkata
+    const link = await courtLink(day, day.courts.c1, true);
+
+    expect(await getCourtView(link.code, TONIGHT), "on its own day: up next").toMatchObject({ state: "upnext", scoringQr: { fixtureId: f.id } });
+    expect(await getCourtView(link.code, MORNING), "its day gone, unplayed").toMatchObject({ state: "standings", match: null, scoringQr: { fixtureId: null } });
+    await start(day, f.id, 480); // kicked off at 18:00 UTC, its planned 23:30
+    expect(await getCourtView(link.code, MORNING), "in play: live, past midnight").toMatchObject({
+      state: "live",
+      match: { fixtureId: f.id, status: "in_play", elapsed: 30 * 60 },
+      scoringQr: { enabled: true, fixtureId: f.id },
+    });
+  });
+
+  it("a quick match has no schedule and no day gate: its screen offers its next match at any clock, even with its matches dated on a long-gone day", async () => {
+    const qm = await makeQuickMatch();
+    const link = await createQuickMatchTvLink(qm);
+    await sql`
+      update fixtures f set scheduled_at = '2020-01-01T09:00:00Z'
+        from divisions d where d.id = f.division_id and d.competition_id = ${qm.competitionId}`;
+    let checked = 0;
+    for (const clock of [new Date("2020-06-30T12:00:00.000Z"), TONIGHT, MORNING, new Date("2031-06-30T23:59:59.999Z")]) {
+      const view = await getCourtView(link.code, clock);
+      expect(view.state, clock.toISOString()).toBe("upnext");
+      expect(view.match, clock.toISOString()).not.toBeNull();
+      expect(view.scoringQr.fixtureId, clock.toISOString()).toBe(view.match!.fixtureId);
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 });
 

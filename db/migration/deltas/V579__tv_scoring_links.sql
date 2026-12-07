@@ -21,8 +21,8 @@ create index device_links_tv_link_idx on device_links (tv_link_id) where tv_link
 -- A scoring link's `issued_by` is the person who vouches for whoever scores with it (doc 13 §7: recorded_by = issued_by, the
 -- issuer vouches for the device), and it is the name the event log and the exports print. A screen has no session when it asks
 -- for its link, so the vouching is done when the switch is turned on: the organiser whose session turned it on (a quick match's
--- guest acts as the quick match system user). It is the LAST person to turn it on: switching off leaves it (the switch alone
--- says off). Null for a screen never switched on, and null after that user is deleted, which turns the screen's scoring OFF in
+-- guest acts as the quick match system user). It is the LAST person to turn it on, or to regenerate the screen while it is on:
+-- switching off leaves it (the switch alone says off). Null for a screen never switched on, and null after that user is deleted, which turns the screen's scoring OFF in
 -- effect: nothing is minted until somebody turns the switch on again (and the user's own links were deleted with them,
 -- `device_links.issued_by` cascades).
 alter table tv_links add column scoring_qr_by uuid null references users (id) on delete set null;

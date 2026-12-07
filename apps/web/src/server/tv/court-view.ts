@@ -20,7 +20,14 @@ import "server-only";
 //   1. the match IN PLAY. A court holds one at a time; two is bad data, and the EARLIEST KICK-OFF is shown alone (§6b). The
 //      kick-off is the match's last active `core.start` (`kickoffsOf`: `fixtures` has no such column, and `scheduled_at` is a plan);
 //   2. else the NEXT match not yet played, by `scheduled_at` (a match with no time sorts last), then the stage and round order;
-//   3. else, every match played: the standings. A court with no match at all is "up next" with nothing, not an error.
+//      on an organiser's court or wall, only a match planned for TODAY (THE DAY GATE, below);
+//   3. else, nothing left to play today: the standings. A court with no match at all is "up next" with nothing, not an error.
+// THE DAY GATE (owner ruling 2026-12-07, hall TV Task 3 review G1). An organiser's screen offers as "up next" (and so for its
+// scoring QR) only a match planned within its own division's local day at `now`: Match Day's "today" (`divisionDays`, the
+// division's venue zone, else the organisation's, else UTC, the zone the competition desk reads the same day in). Tomorrow's
+// first match is not up next tonight, a match with no planned time is never up next, and an unplayed match from an earlier day
+// is not either. A match IN PLAY shows whatever its planned day (a match across midnight stays on the screen). A quick match has
+// no schedule and is exempt.
 // Not a match, so never shown and never counted: a cancelled one, a bye line or a stored void line (`byeLineSql`,
 // `storedVoidLineSql`: a bracket's bye is no match and a double elimination's draw-dead line is no match), one of an archived
 // division, and one of a division still in `setup`. THE PUBLISH GATE: a division in setup has published no schedule (the public
@@ -39,6 +46,7 @@ import { servingSideOf, sportReadsServe } from "@/server/engine-db/serving";
 import { byeLineSql, storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
 import { log } from "@/server/logger";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
+import { divisionDays } from "@/server/usecases/match-day-call";
 import { resolveTvCode, type TvLink } from "./links";
 
 export type CourtState = "live" | "upnext" | "standings" | "unavailable";
@@ -111,7 +119,8 @@ const unavailableWall = (): WallView => ({ state: "unavailable", courts: [], com
 
 // ── what a link points at ───────────────────────────────────────────────────────────────────────────────────────────────
 
-type Scope = { orgId: string; competitionId: string; competitionName: string };
+/** `orgTz` is the organisation's zone (`organizations.timezone`), read for an organiser's link: the day gate's fallback zone. */
+type Scope = { orgId: string; competitionId: string; competitionName: string; orgTz: string | null };
 
 /** The competition a link may read, or null. The org of the link must be the org of the competition (and of the court): the managing
  *  doors can never write a link that disagrees, so a disagreement is a corrupt row, and this door reads nothing for it. A quick
@@ -125,13 +134,13 @@ async function competitionOf(link: TvLink): Promise<Scope | null> {
         join competitions c on c.id = q.competition_id and c.org_id = q.org_id
        where q.id = ${link.quickMatchId} and q.org_id = ${link.orgId}
          and (q.expires_at is null or q.expires_at > now())`;
-    return row ? { orgId: link.orgId, competitionId: row.id, competitionName: row.name } : null;
+    return row ? { orgId: link.orgId, competitionId: row.id, competitionName: row.name, orgTz: null } : null;
   }
   if (link.competitionId === null) return null;
-  const [row] = await sql<{ id: string; name: string }[]>`
-    select c.id, c.name from competitions c
+  const [row] = await sql<{ id: string; name: string; timezone: string | null }[]>`
+    select c.id, c.name, o.timezone from competitions c join organizations o on o.id = c.org_id
      where c.id = ${link.competitionId} and c.org_id = ${link.orgId} and c.status <> 'archived'`;
-  return row ? { orgId: link.orgId, competitionId: row.id, competitionName: row.name } : null;
+  return row ? { orgId: link.orgId, competitionId: row.id, competitionName: row.name, orgTz: row.timezone } : null;
 }
 
 type Row = {
@@ -168,6 +177,22 @@ async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: t
 
 // ── what a court shows ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Whether a match may be "up next" on an organiser's screen (THE DAY GATE, header): null for a quick match, which is exempt. */
+type DayGate = ((r: Row) => boolean) | null;
+
+/** The day gate of an organiser's competition at `now`: a match is today's when its `scheduled_at` lies in its OWN division's
+ *  local day, [from, to), read by Match Day's authority (`divisionDays`). A match with no planned time, or of a division the read
+ *  did not return, is not today's: the gate fails closed. */
+async function dayGateOf(scope: Scope, now: Date): Promise<(r: Row) => boolean> {
+  const days = new Map(
+    (await sql.begin((tx) => divisionDays(tx, scope.orgTz, now, tx`d.competition_id = ${scope.competitionId}`))).map((d) => [d.division_id, d]),
+  );
+  return (r) => {
+    const day = days.get(r.division_id);
+    return r.scheduled_at !== null && day !== undefined && r.scheduled_at >= day.from && r.scheduled_at < day.to;
+  };
+}
+
 const byPlan = (a: Row, b: Row): number =>
   a.stage_seq - b.stage_seq || a.round_no - b.round_no || a.seq_in_round - b.seq_in_round || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -180,15 +205,16 @@ const byScheduled = (a: Row, b: Row): number => {
 
 type Chosen = { state: "live" | "upnext" | "standings"; row: Row | null; sportKey: string };
 
-/** One court's pick from its matches (cancelled ones are already out). `kickoffs` covers every in-play match of the batch. */
-function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>): Chosen {
+/** One court's pick from its matches (cancelled ones are already out). `kickoffs` covers every in-play match of the batch; `today`
+ *  is the day gate (null: none, a quick match). */
+function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>, today: DayGate): Chosen {
   const ordered = [...rows].sort(byPlan);
   const sportKey = ordered[0]?.sport_key ?? "generic";
   const live: Row[] = [];
   const queued: Row[] = [];
   for (const r of rows) {
     if (r.status === "in_play") live.push(r);
-    if (r.status === "scheduled") queued.push(r);
+    if (r.status === "scheduled" && (today === null || today(r))) queued.push(r);
   }
   if (live.length > 0) {
     // The earliest kick-off; a match in play with none recorded sorts after every one that has.
@@ -205,7 +231,7 @@ function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>): C
     const row = [...queued].sort(byScheduled)[0]!;
     return { state: "upnext", row, sportKey: row.sport_key };
   }
-  // Every match is over, or the court holds none: no match to show either way.
+  // Nothing left to play today (every match over, or the rest on another day), or the court holds none: no match to show.
   return { state: rows.length > 0 ? "standings" : "upnext", row: null, sportKey };
 }
 
@@ -315,13 +341,15 @@ async function describeMatches(
 
 type CourtRef = { id: string | null; name: string };
 
-/** One view per court of `courts`, from `rows` (the matches of those courts). `scoringQr` is the link's own flag. */
+/** One view per court of `courts`, from `rows` (the matches of those courts). `scoringQr` is the link's own flag; `today` the day
+ *  gate (null for a quick match). */
 async function viewsOf(
   scoringQr: boolean,
   realtime: boolean,
   courts: readonly CourtRef[],
   rows: readonly Row[],
   now: Date,
+  today: DayGate,
 ): Promise<CourtView[]> {
   const kickoffs = await kickoffsOf(
     sql,
@@ -329,7 +357,7 @@ async function viewsOf(
   );
   const picks = courts.map((c) => {
     const mine = rows.filter((r) => (c.id === null ? true : r.court_id === c.id));
-    return { court: c, mine, pick: choose(mine, kickoffs) };
+    return { court: c, mine, pick: choose(mine, kickoffs, today) };
   });
   const matches = await describeMatches(
     picks.flatMap((p) => (p.pick.row === null ? [] : [p.pick.row])),
@@ -362,8 +390,8 @@ async function viewsOf(
 
 // ── the two doors ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** What a court link's screen shows now. `now` is injectable for the clock (elapsed time); a quick match's link has no court, and
- *  reads its competition's matches whatever court they sit on. */
+/** What a court link's screen shows now. `now` is injectable for the clock (elapsed time, the day gate); a quick match's link has
+ *  no court, reads its competition's matches whatever court they sit on, and has no day gate. */
 export async function getCourtView(code: string, now: Date = new Date()): Promise<CourtView> {
   const link = await resolveTvCode(code);
   // A wall row already has no court and no quick match (the table's `tv_links_shape` check), so `link.courtId === null` below would
@@ -373,7 +401,7 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   if (scope === null) return unavailable();
   if (link.quickMatchId !== null) {
     const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-    const [view] = await viewsOf(link.scoringQr, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now);
+    const [view] = await viewsOf(link.scoringQr, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now, null);
     return view ?? unavailable();
   }
   if (link.courtId === null) return unavailable();
@@ -381,7 +409,8 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
     select name from courts where id = ${link.courtId} and archived_at is null`;
   if (!court) return unavailable();
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-  const [view] = await viewsOf(link.scoringQr, realtime, [{ id: link.courtId, name: court.name }], await matchesOf(scope, { courtId: link.courtId }), now);
+  const rows = await matchesOf(scope, { courtId: link.courtId });
+  const [view] = await viewsOf(link.scoringQr, realtime, [{ id: link.courtId, name: court.name }], rows, now, await dayGateOf(scope, now));
   return view ?? unavailable();
 }
 
@@ -405,7 +434,7 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
            order by v.sort, v.name, ct.sort, ct.name, ct.id`;
   const shown = new Set(courts.map((c) => c.id));
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-  const views = await viewsOf(false, realtime, courts, rows, now);
+  const views = await viewsOf(false, realtime, courts, rows, now, await dayGateOf(scope, now));
   return {
     state: "ready",
     courts: views,
