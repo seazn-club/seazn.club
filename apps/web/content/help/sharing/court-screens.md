@@ -52,7 +52,7 @@ The wall shows up to nine courts in a grid. With more courts it turns the page e
 
 ## How quickly the score changes
 
-With the realtime scoreboard, a point appears on the screen as it is entered. Without it, the screen checks for a new score every 5 seconds while a match is in play, and every 10 seconds otherwise. A **Private** competition's screen on the realtime scoreboard checks every 10 seconds.
+With the realtime scoreboard, a point appears on the screen as it is entered. Without it, and on a **Private** competition's screen, the screen checks for a new score every 5 seconds while a match is in play, and every 10 seconds otherwise.
 
 ## Score from a phone by scanning the QR
 

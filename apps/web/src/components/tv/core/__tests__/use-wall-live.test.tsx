@@ -5,7 +5,7 @@
 //   (a) it listens to `division:{id}` for EVERY division its courts touch, by the competition's id: one subscription for the whole set;
 //   (b) the same set in any order is the same subscription; a division joining or leaving the wall is a new one;
 //   (c) a wall with nothing placed (no division, no competition) has nothing to hear: the slow read, no channel, never `replaced`;
-//   (d) push off: no subscription, the 10 s poll, 5 s while any court is live (owner, 2026-12-07); (e) a revoked wall link is `replaced`.
+//   (d) no push (off, or refused): the 10 s poll, 5 s while any court is live (owner, 2026-12-07); (e) a revoked wall link is `replaced`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import type { CourtState, CourtView, WallView } from "@/server/tv/court-view";
@@ -190,6 +190,21 @@ describe("useWallLive", () => {
     expect(reads).toBe(5);
     expect(ledger.made).toEqual([POLL_MS, LIVE_POLL_MS, POLL_MS]);
     expect(ledger.peak()).toBe(1);
+    screen.unmount();
+  });
+
+  it("push asked for and refused: a wall with a court in play polls at 5 s, and at 10 s once none is", async () => {
+    const f = fakes();
+    const ledger = intervalLedger();
+    f.connect.mockRejectedValue(new Error("a private competition"));
+    f.server.view = { ...courts("upnext", "live"), realtime: true };
+    const screen = mount(f);
+    await settle();
+    expect(ledger.made).toEqual([LIVE_POLL_MS]);
+    f.server.view = { ...courts("upnext", "standings"), realtime: true };
+    await advance(LIVE_POLL_MS);
+    expect(f.read).toHaveBeenCalledTimes(1);
+    expect(ledger.made).toEqual([LIVE_POLL_MS, POLL_MS]);
     screen.unmount();
   });
 

@@ -247,7 +247,7 @@ describe("useCourtLive: push on (the org has `realtime`)", () => {
     const screen = mount(f);
     await settle();
     expect(f.connect).toHaveBeenCalledTimes(1);
-    expect(ledger.made, "the poll stands in for the channel that is not there").toEqual([POLL_MS]);
+    expect(ledger.made, "the poll stands in for the channel that is not there: a match is live, so the quick one").toEqual([LIVE_POLL_MS]);
 
     await advance(RECONNECT_MS[0]! - 1);
     expect(f.connect, "not before the first rung").toHaveBeenCalledTimes(1);
@@ -303,9 +303,9 @@ describe("useCourtLive: push on (the org has `realtime`)", () => {
     expect(ledger.made, "a drop the connector may heal in a moment is not a poll yet").toEqual([]);
     expect(f.read.mock.calls.length).toBe(joined);
     await advance(1);
-    expect(ledger.made, "a whole poll's wait without it: polling").toEqual([POLL_MS]);
+    expect(ledger.made, "a whole poll's wait without it: polling, the match live").toEqual([LIVE_POLL_MS]);
     expect(f.read.mock.calls.length, "and one read at once, for the gap").toBe(joined + 1);
-    await advance(POLL_MS);
+    await advance(LIVE_POLL_MS);
     expect(f.read.mock.calls.length).toBe(joined + 2);
 
     f.current().on.joined();
@@ -327,7 +327,7 @@ describe("useCourtLive: push on (the org has `realtime`)", () => {
     expect(f.read, "connecting: the page was just rendered, nothing to read yet").not.toHaveBeenCalled();
     await advance(1);
     expect(f.read).toHaveBeenCalledTimes(1);
-    expect(ledger.made).toEqual([POLL_MS]);
+    expect(ledger.made).toEqual([LIVE_POLL_MS]);
     f.current().on.joined();
     await settle();
     expect(ledger.live.size).toBe(0);
@@ -339,7 +339,7 @@ describe("useCourtLive: push on (the org has `realtime`)", () => {
     f.current().on.joined();
     await settle();
     await advance(10 * POLL_MS);
-    expect(ledger.made, "still the one interval, from before").toEqual([POLL_MS]);
+    expect(ledger.made, "still the one interval, from before").toEqual([LIVE_POLL_MS]);
     expect(f.read.mock.calls.length, "only the rejoin's read").toBe(reads + 1);
     screen.unmount();
   });
@@ -404,8 +404,8 @@ describe("useCourtLive: push off (the org has no `realtime`)", () => {
   });
 });
 
-// Owner, 2026-12-07: a screen with no `realtime` reads every 5 s while a match is in play on it, and every 10 s otherwise. A screen
-// with push that is not up keeps its 10 s (the "push unobtainable" tests above run on a live view).
+// Owner, 2026-12-07: a screen with no push (no `realtime`, or its channel refused or not up) reads every 5 s while a match is in play
+// on it, and every 10 s otherwise.
 describe("useCourtLive: push off, the poll quickens while a match is live", () => {
   const PUSH_OFF = (over: Partial<CourtView> = {}): CourtView => viewOf({ realtime: false, ...over });
 
@@ -432,6 +432,42 @@ describe("useCourtLive: push off, the poll quickens while a match is live", () =
     expect(ledger.peak()).toBe(1);
     screen.unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("push asked for and not had (a private competition's door says no): the same two cadences following the view, through a change of channel; a join ends the poll", async () => {
+    const f = fakes();
+    const ledger = intervalLedger();
+    f.connectBehaviour.reject = true;
+    const court = (over: Partial<CourtView>) => viewOf({ competitionId: "co-1", divisionIds: ["dv-1"], ...over });
+    f.server.view = court({ state: "upnext" });
+    const screen = mount(f);
+    await settle();
+    const steps: { next: CourtView; after: number; cadence: number }[] = [
+      { next: court({ state: "live" }), after: POLL_MS, cadence: LIVE_POLL_MS },
+      { next: court({ state: "standings", match: null }), after: LIVE_POLL_MS, cadence: POLL_MS },
+      { next: court({ state: "live" }), after: POLL_MS, cadence: LIVE_POLL_MS },
+    ];
+    expect(ledger.made, "up next: the slow one").toEqual([POLL_MS]);
+    let reads = 0;
+    for (const [i, step] of steps.entries()) {
+      f.server.view = step.next;
+      await advance(step.after - 1);
+      expect(f.read, `step ${i}: not before its time`).toHaveBeenCalledTimes(reads);
+      await advance(1);
+      reads += 1;
+      expect(f.read, `step ${i}`).toHaveBeenCalledTimes(reads);
+      expect(ledger.made.at(-1), `step ${i}: the cadence in force`).toBe(step.cadence);
+      expect(ledger.live.size, `step ${i}`).toBe(1);
+    }
+    expect(reads).toBe(3);
+    expect(ledger.peak()).toBe(1);
+
+    f.connectBehaviour.reject = false;
+    await advance(RECONNECT_MS.at(-1)! * 2);
+    f.current().on.joined();
+    await settle();
+    expect(ledger.live.size, "joined: no polling").toBe(0);
+    screen.unmount();
   });
 
   it("up next, live, standings, the next match live, link revoked: the interval follows the view, one at a time, and changes only when the cadence does", async () => {

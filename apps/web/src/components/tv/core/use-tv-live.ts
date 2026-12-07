@@ -1,6 +1,6 @@
 "use client";
-// The hall TV's live module (hall TV court screens, Task 6a; owner: orgs with `realtime` get push and NO polling, the rest a
-// poll, 5 s while a match is live and 10 s otherwise), for BOTH screens: `use-court-live.ts` and `use-wall-live.ts` say only which channel a view listens to. It hands back the
+// The hall TV's live module (hall TV court screens, Task 6a; owner: orgs with `realtime` get push and NO polling, a screen without
+// push a poll, 5 s while a match is live and 10 s otherwise), for BOTH screens: `use-court-live.ts` and `use-wall-live.ts` say only which channel a view listens to. It hands back the
 // view, the scoring link that came with it, how the feed is doing, and whether the link stopped opening; it knows no sport or layout.
 // Its I/O edges are ACCEPTED, not created (`TvLiveDeps`, the overlay hook's seam), so a test hands it a fake read and a fake channel.
 //
@@ -11,7 +11,8 @@
 //   push off          -> no subscription and an interval (spec §6c ruling 1): `LIVE_POLL_MS` (5 s) while the view has a match in play
 //                        (`liveOf`: a court's own, any court of a wall), `POLL_MS` (10 s) otherwise (owner, 2026-12-07). The interval is
 //                        rebuilt only when an answer changes which of the two it is.
-//   push asked for    -> and not up (refused by the door, never joined, dropped for a whole poll's wait): a `POLL_MS` poll, until the
+//   push asked for    -> and not up (refused by the door, never joined, dropped for `POLL_MS`): the same poll, at the same two
+//                        cadences (owner, 2026-12-07: a private competition's screen is not slower than a free one's), until the
 //                        channel joins, and a reconnect is tried on a backoff ladder (each wait spread by `RECONNECT_JITTER`, so a hall
 //                        of screens does not ask the door together). A drop that heals inside a poll's wait never polls.
 //                        THE ONE TIMED POLL OF A PUSH SCREEN: a view with nothing to subscribe to (a court with no match AND no
@@ -40,10 +41,10 @@ import { healthThresholds } from "./tv-health";
 import { midnightDelayMs, type MidnightBasis } from "./tv-midnight";
 import { connectTv, readTvView, type TvAnswer, type TvChannelEvents, type TvConnect, type TvRead, type TvTarget } from "./tv-transport";
 
-/** The owner's number (spec §6c ruling 1): an org without `realtime` re-reads every 10 s between matches, and so does a screen whose push
- *  is not up, live or not. */
+/** The owner's number (spec §6c ruling 1): a screen without push (no `realtime`, or its channel not up) re-reads every 10 s between
+ *  matches. Also how long a push screen waits for its channel before it starts polling. */
 export const POLL_MS = 10_000;
-/** An org without `realtime`, while a match is in play on the screen (owner, 2026-12-07): the score is what the hall is watching. */
+/** The same screen while a match is in play on it (owner, 2026-12-07): the score is what the hall is watching. */
 export const LIVE_POLL_MS = 5_000;
 /** A screen with nothing to listen to, or whose link stopped opening: one read a minute is all it needs. */
 export const IDLE_POLL_MS = 60_000;
@@ -107,7 +108,7 @@ export interface TvLiveOptions<V> {
   realtime: boolean;
   /** What a view listens to: null for a view with nothing to hear. Module-level and pure. */
   targetOf: (view: V) => TvTarget | null;
-  /** Whether a match is in play on this view: what quickens the poll of a screen without `realtime`. Module-level and pure. */
+  /** Whether a match is in play on this view: what quickens the poll of a screen without push. Module-level and pure. */
   liveOf: (view: V) => boolean;
 }
 
@@ -221,9 +222,10 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     const wantedPollMs = (): number | null => {
       if (paused || cancelled) return null;
       if (latest.current!.state === "unavailable") return IDLE_POLL_MS;
-      if (!realtime) return latest.current!.live ? LIVE_POLL_MS : POLL_MS;
+      const cadence = latest.current!.live ? LIVE_POLL_MS : POLL_MS;
+      if (!realtime) return cadence;
       if (channelTarget === null) return IDLE_POLL_MS;
-      return refused || graceOver ? POLL_MS : null; // joined clears both (the `joined` handler), so a joined screen never polls
+      return refused || graceOver ? cadence : null; // joined clears both (the `joined` handler), so a joined screen never polls
     };
     const syncPoll = () => {
       const ms = wantedPollMs();
