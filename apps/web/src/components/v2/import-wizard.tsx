@@ -271,7 +271,7 @@ export function ImportWizard({ viewerPlan }: { viewerPlan: ViewerPlan }) {
         // was written). The server's words are English only: say it in the organiser's language, naming the file rows. The
         // preview stays, so the same file imports again once those players have linked or reconnected.
         if (payload.error) {
-          const { code, message: _english, ...extra } = payload.error;
+          const { code, ...extra } = payload.error;
           const deps = {
             list: (labels: string[]) => new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(labels),
             plural: msgPlural,

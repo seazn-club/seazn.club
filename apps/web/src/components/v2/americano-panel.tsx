@@ -185,7 +185,7 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
 export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit: boolean; onRecorded: () => Promise<void> }) {
   const msg = useMsg();
   const walkover = match.walkover === true || match.status === "forfeited";
-  const decided = !walkover && (match.status === "decided" || match.status === "finalized");
+  const decided = match.status === "decided" || match.status === "finalized";
   // A cancelled or expunged court is no match: no door. A court still to play (the no-show statuses, a walkover apart) says Score to an editor.
   const hasDoor = !match.expunged && match.status !== "cancelled";
   const chip = canEdit && NO_SHOW_STATUSES.has(match.status) && match.status !== "forfeited" ? msg("americano.score") : msg("americano.open");
@@ -229,7 +229,7 @@ export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit
       <div className="mb-1 flex items-center gap-2 text-xs text-slate-400">
         {msg("americano.court", { n: match.court })}
         {/* Fix round 1 (m2): an unreadable court is not shown as scored - its red line below says what it is. */}
-        {decided && match.unreadable == null && <span className="text-emerald-600">{msg("americano.scored")}</span>}
+        {decided && !walkover && match.unreadable == null && <span className="text-emerald-600">{msg("americano.scored")}</span>}
         {walkover && <span className="text-amber-700">{msg("americano.walkover")}</span>}
       </div>
       {match.unreadable != null && (
