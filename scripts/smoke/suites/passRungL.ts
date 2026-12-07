@@ -150,6 +150,13 @@ export async function passRungLSuite(): Promise<void> {
       `pass L/paid: each rung grants its OWN credit top-up — L ${lGrant}, M ${mGrant}, both positive and NOT equal`,
       mGrant > 0 && lGrant > 0 && lGrant !== mGrant,
     );
+    // F6 m5 (plan-limits PR 1 gate fix): the M top-up is its catalogue row, read here from the table and not from the code that grants it.
+    // "Positive and not equal to L" alone is satisfied by any figure, so a grant that stopped reading the row would stay green.
+    const mRowCredits = await planCap("event_pass", "ai.credits.monthly");
+    check(
+      `pass L/paid: M's one-time AI credit top-up (${mGrant}) is the pass's catalogue row (ai.credits.monthly = ${mRowCredits})`,
+      mGrant === mRowCredits,
+    );
   } else {
     await grantPass(orgId, lComp.id, "event_pass_l");
     await grantPass(orgId, mComp.id, "event_pass");
@@ -329,6 +336,12 @@ export async function passRungLSuite(): Promise<void> {
   // table this suite reads is the table the resolver reads).
   const proDivPlan = await planCap("pro", "divisions.per_competition.max");
   const proEntPlan = await planFigure("pro", "entrants.per_division.max");
+  // F6 m1: a missing row is `undefined`, a row that states no cap is NULL. Both were read as "no cap" below (`?? null`), so a deleted
+  // row would have turned the cross-check and the entrant figures into comparisons of nothing with nothing.
+  check(
+    `pass L/pro: the catalogue carries Pro's entrants row (${proEntPlan === undefined ? "MISSING" : proEntPlan === null ? "NULL: no cap of its own" : proEntPlan}) — a missing row is not "no cap"`,
+    proEntPlan !== undefined,
+  );
   const proEnt = (await call(pro, `/api/orgs/${proOrgId}/entitlements`)) as {
     entitlements: Record<string, { limit?: number | null }>;
   };
@@ -412,8 +425,10 @@ export async function passRungLSuite(): Promise<void> {
   let cells = 0;
   let refusedCells = 0;
   const wrong: string[] = [];
+  const swept: string[] = [];
   for (const planKey of ["pro", "enterprise"]) {
     if (!plansInDb.has(planKey)) continue;
+    swept.push(planKey);
     await setPlan(proOrgId, planKey, pro);
     for (const rung of PASS_RUNGS) {
       const expectRefused = !(await passRungBeatsPlan(rung, planKey));
@@ -426,8 +441,8 @@ export async function passRungLSuite(): Promise<void> {
     }
   }
   check(
-    `pass L/pro: the buy gate refuses a rung on coverage exactly when it beats the plan nowhere — ${cells} plan x rung cells checked, ${refusedCells} expected refused${wrong.length ? `; WRONG: ${wrong.join("; ")}` : ""}`,
-    cells >= PASS_RUNGS.length && wrong.length === 0,
+    `pass L/pro: the buy gate refuses a rung on coverage exactly when it beats the plan nowhere — ${cells} plan x rung cells checked, ${refusedCells} expected refused, swept ${swept.join("+") || "NO plan"} (Pro must be one)${wrong.length ? `; WRONG: ${wrong.join("; ")}` : ""}`,
+    cells >= PASS_RUNGS.length && swept.includes("pro") && wrong.length === 0,
   );
 }
 

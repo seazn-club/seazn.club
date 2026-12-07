@@ -90,9 +90,9 @@ async function resolve(
  * under any paid plan the Event Pass is moot, because every key the pass lifts
  * the paid matrix lifts further. Anything that decides whether to OFFER a pass
  * must therefore ask exactly this question of exactly this plan key, or it will
- * offer a downgrade (event_pass grants 128 entrants per division against pro's
- * 256, and neither pass rung lifts player stats, the brand colour, officials or
- * API access at all).
+ * offer a downgrade (a pass rung's caps can sit below the paid plan's, and
+ * neither pass rung lifts player stats, the brand colour, officials or API
+ * access at all).
  *
  * Note what this is NOT: `hasLiveSubscription`. That answers "is Stripe billing
  * this org", which is false for a staff comp — an org holding the Pro matrix
@@ -364,17 +364,18 @@ async function resolveFromDb(
   //
   // Applied under ANY plan since v17 gap #327/#337. It used to be gated on
   // `!isPaidPlan(planKey)`, on the premise that Pro's matrix was a strict
-  // superset and the pass was therefore moot. The L rung (#294) ended that:
-  // `entrants.per_division.max` is unlimited on L and 256 on Pro. Under the old
-  // gate an L holder who subscribed to Pro silently lost unlimited entrants on
-  // the competition they had already paid to unlock (#337) — a PAID action that
+  // superset and the pass was therefore moot. The L rung (#294) ended that: its
+  // `entrants.per_division.max` reached past Pro's. Under the old gate an L
+  // holder who subscribed to Pro silently lost the higher entrants cap on the
+  // competition they had already paid to unlock (#337) — a PAID action that
   // took something away, with no warning anywhere.
   //
   // The overlay below is therefore the BETTER of the two, per axis, and never
-  // the pass wholesale: L's 20-division cap must not claw back Pro's unlimited
-  // divisions on the way past. `betterInt` also knows the one key where better
-  // means smaller (`registration.fee_bps`), which a plain max would get
-  // backwards and charge a Pro organiser 5% instead of 2%.
+  // the pass wholesale: a rung's division cap must not claw back a plan's
+  // higher or unlimited one on the way past. `betterInt` also knows the one key
+  // where better means smaller (`registration.fee_bps`), which a plain max would
+  // get backwards and charge a Pro organiser the higher rate instead of the
+  // lower.
   if (competitionId) {
     // Also load the competition's lifecycle so a pass on an ARCHIVED or
     // long-ended competition stops applying (v17 SPEC-4 §7). Compute-at-read:
@@ -400,7 +401,7 @@ async function resolveFromDb(
       //
       // With NO plan row the pass is taken wholesale, as before. That is not the
       // same as merging against a missing row: `betterInt` would read the
-      // absent side as null and call it unlimited, turning a 128-entrant pass
+      // absent side as null and call it unlimited, turning a finite pass
       // cap into no cap at all.
       base = base
         ? {

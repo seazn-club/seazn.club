@@ -7,17 +7,15 @@ import { sql } from "@/lib/db";
  *
  * Shipping the L rung (#294) broke the assumption every pass surface was built
  * on. Pro was a strict superset of the pass, so under a paid plan the pass was
- * moot and the product refused to sell one. That stopped being true:
+ * moot and the product refused to sell one. That stopped being true: on the
+ * entrants and divisions caps a rung could reach past the plan, and the plan
+ * past the rung on others, so neither contained the other. The figures live in
+ * `plan_entitlements` and are not copied here, because a number typed into a
+ * comment is wrong the next time the catalogue moves.
  *
- *   | | entrants.per_division.max | divisions.per_competition.max |
- *   |---|---|---|
- *   | Pro | 256 | unlimited |
- *   | Event Pass M | 128 | 10 |
- *   | Event Pass L | **unlimited** | 20 |
- *
- * Neither contains the other. A Pro organiser running one division with more
- * than 256 entrants had no self-serve path at all: the checkout refused them and
- * the upgrade page told them their plan already covered it.
+ * A Pro organiser running one division with more entrants than their plan's
+ * ceiling had no self-serve path at all: the checkout refused them and the
+ * upgrade page told them their plan already covered it.
  *
  * Owner decision: open the gate where — and only where — the rung genuinely
  * exceeds the plan. Not "L is special": the comparison is computed from

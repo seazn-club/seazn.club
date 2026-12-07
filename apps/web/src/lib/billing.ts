@@ -1037,7 +1037,7 @@ export async function refundDuplicatePassPayment(intent: string): Promise<void> 
  * Streaming R1: the pass's MATCH credits are NOT taken back (Task 14b fix round
  * 2 ruling, 2026-09-29). They sit in the pack beside any bought pack, so a
  * `min(grant, pack)` claw-back could take a later-bought pack's PAID credits;
- * forgiving one pass's grant (at most 5) is the better trade.
+ * forgiving one pass's grant is the better trade.
  *
  * `inRevoke` is the caller's write that must exist exactly when the revoke does
  * (the owner's notice, phase 3 wave 2): it runs on the delete's own

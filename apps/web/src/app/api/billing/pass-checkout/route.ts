@@ -69,9 +69,9 @@ export async function POST(req: Request) {
     //
     // This used to refuse every paid org outright, on the premise that a plan
     // was a strict superset of any pass. The L rung (#294) ended that: Pro caps
-    // a division at 256 entrants and L caps it at nothing, so a Pro organiser
-    // running one division of 300 had no self-serve path — refused here, and
-    // told by the upgrade page that their plan already covered it.
+    // a division's entrants and L caps it at nothing, so a Pro organiser with
+    // a division past the plan's ceiling had no self-serve path — refused here,
+    // and told by the upgrade page that their plan already covered it.
     //
     // Owner decision (2026-07-29): sell the rung when it genuinely exceeds the
     // plan, and only then. `passExceedsPlan` computes that from

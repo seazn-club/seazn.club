@@ -407,7 +407,7 @@ export async function w5RoundRobinBSuite(): Promise<void> {
   // Checks 9-10 - Task 7 (C5; X-ADJ-4): Adjust points, over HTTP. A PUBLIC competition (the hub is read anonymously), a generic league of four,
   // Started; Ad1 beats Ad2 2-0 and Ad3 beats Ad4 2-0, so the two winners are level on everything generic counts (points 3, diff +2, for 2) and the
   // cascade's last step (lots) splits them. Expected values are the rule's: 3 for a win, and −3 leaves the adjusted winner on 0, below the other.
-  // Its division joins Check 4's public competition (the owner's plan caps competitions; a fifth answers 402).
+  // Its division joins Check 4's public competition, which is already open and public.
   {
     const pub = notePub;
     const dRes = await v1(owner, `/api/v1/competitions/${pub?.id ?? "no-competition"}/divisions`, "POST", {

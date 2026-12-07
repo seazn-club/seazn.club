@@ -45,8 +45,8 @@ import { formatMaxEntrants } from "../../../apps/web/src/lib/format-max-entrants
  * division to stay keyless-safe) was retired (V322): AI runs are now metered by
  * a prepaid, ORG-WIDE credit wallet (`ai_credit_ledger`, V320+). The pass DOES
  * carry an `ai.credits.monthly` row (V577), but it is a ONE-OFF top-up that a
- * purchase credits to that wallet and that expires with the pass, not a
- * competition-scoped cap, so there is still no pass-vs-sibling pair to assert
+ * purchase credits to that wallet, not a competition-scoped cap, so there
+ * is still no pass-vs-sibling pair to assert
  * here (the grant is proven through every real fulfilment path in
  * billing-pass-ai-credits.test.ts, and passRungL's leg 1 buys a pass over the
  * wire and reads the wallet's delta). The wallet's
@@ -177,6 +177,12 @@ export async function passGrantsSuite(): Promise<void> {
   // leak to the sibling.
   const communityDivisionCap = await planCap("community", "divisions.per_competition.max");
   const passDivisionCap = await planCap("event_pass", "divisions.per_competition.max");
+  // F6 m3 (plan-limits PR 1 gate fix): the premise the two halves below stand on. If the pass's ceiling equalled community's, "the sibling
+  // is refused at community's cap" and "the passed competition takes the pass's cap" would both pass with no lift to prove.
+  check(
+    `pass grants/divisions: premise — the pass's ${passDivisionCap} divisions per competition differ from community's ${communityDivisionCap}, so a leaked lift would show`,
+    passDivisionCap !== communityDivisionCap,
+  );
   let plainDivisionsOk = true;
   for (let n = 3; n <= communityDivisionCap; n++) {
     const r = await v1(s, `/api/v1/competitions/${plainComp.id}/divisions`, "POST", { name: `Plain ${n}`, ...genericDiv });
@@ -656,6 +662,11 @@ export async function passGrantsSuite(): Promise<void> {
     ent.entitlements["dashboard.player_profiles"]?.enabled === false,
   );
   const communityAiCredits = await planCap("community", "ai.credits.monthly");
+  const passAiCredits = await planFigure("event_pass", "ai.credits.monthly");
+  check(
+    `pass grants/scope: premise — the pass's AI credits (${passAiCredits}) differ from community's (${communityAiCredits}), so "stays at community's" can tell a leak from no lift`,
+    passAiCredits !== undefined && passAiCredits !== communityAiCredits,
+  );
   check(
     `pass grants/scope: every quota stays at the community figure org-wide (${communityEntrantCap}/${communityDivisionCap}/${communityAiCredits} entrants/divisions/AI credits, fee ${communityFee} bps)`,
     ent.entitlements["entrants.per_division.max"]?.limit === communityEntrantCap &&
@@ -668,6 +679,11 @@ export async function passGrantsSuite(): Promise<void> {
       ent.entitlements["registration.fee_bps"]?.limit === communityFee,
   );
   const communityCheckpoints = await planCap("community", "schedule.checkpoints.max");
+  const passCheckpoints = await planFigure("event_pass", "schedule.checkpoints.max");
+  check(
+    `pass grants/scope: premise — the pass's save-point cap (${passCheckpoints === null ? "none" : passCheckpoints}) differs from community's (${communityCheckpoints})`,
+    passCheckpoints !== undefined && passCheckpoints !== communityCheckpoints,
+  );
   check(
     `pass grants/scope: the save-point cap stays at the community figure org-wide (${communityCheckpoints}), and the stage count reads unlimited (V471)`,
     ent.entitlements["schedule.checkpoints.max"]?.limit === communityCheckpoints &&

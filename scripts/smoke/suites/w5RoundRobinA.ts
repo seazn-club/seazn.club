@@ -592,7 +592,7 @@ export async function w5RoundRobinASuite(): Promise<void> {
     // Check 14 - Task 11 (X-CUT-4 <- RB5-K6): the SAME division, its seeding confirmed and the finals not started. The champion (1st) now
     // leaves: her confirmed cut is no longer the cut, so the proposal goes stale and her seat is given back (the public schedule shows
     // the finals unseated, not seated with a departed entrant); a fresh proposal offers the next eligible and its confirm seats them.
-    // (Own division: both competitions that could take a fifth division are full - `comp` and `pub` hold four each, a fourth competition is 402.)
+    // (Own division: `comp` and `pub` each hold as many divisions as the plan allows one competition, so neither takes another.)
     {
       const first = field[0]?.id;
       const left1 = await v1(owner, `/api/v1/entrants/${first}/withdraw`, "POST");

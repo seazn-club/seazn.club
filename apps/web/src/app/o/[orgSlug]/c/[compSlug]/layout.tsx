@@ -174,7 +174,7 @@ async function passState(
   // to this competition", which is what every consumer of the flag actually
   // uses it for: `usePassGateState` returns `paid_plan` and the buy chip
   // disappears. Since v17 #327 that is no longer the same as "the org pays" —
-  // the L rung lifts Pro's 256-entrant ceiling — and treating them as the same
+  // the L rung lifts Pro's entrant ceiling — and treating them as the same
   // would leave the sale the checkout now accepts with no way to reach it.
   //
   // Asked only when the org IS on a paid plan, so a community competition pays
