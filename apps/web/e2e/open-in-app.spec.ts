@@ -640,9 +640,10 @@ test.describe("Open in app, on an Android browser", () => {
       .poll(() => asked)
       .toEqual([`intent://${new URL(baseURL!).host}/app/score#${SECRET}#Intent;scheme=https;package=com.seazn.capture;end`]);
     // Desktop Chromium has no app to give it to: the page stays, and nothing was sent to a server with the code in it.
+    // Playwright also lists the tap's own `intent:` navigation, which goes to no server; the code is in neither.
     await expect(page).toHaveURL(`${baseURL}/app/score`);
     await requests.settled();
-    expect(requests.all.map((r) => new URL(r.url).pathname)).toEqual(["/app/score"]);
+    expect(requests.all.filter((r) => r.url.startsWith("http")).map((r) => new URL(r.url).pathname)).toEqual(["/app/score"]);
     for (const r of requests.all) expect(JSON.stringify(r)).not.toContain(SECRET);
     expect(errors).toEqual([]);
 
