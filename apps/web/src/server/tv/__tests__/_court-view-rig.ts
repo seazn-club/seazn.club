@@ -59,7 +59,18 @@ export async function rename(entrantId: string, name: string): Promise<void> {
 let BADMINTON_V: string;
 export const createdQuickMatchCompetitions: string[] = [];
 export const SIDES = ["Ravi & Sam", "Priya & Tom", "Lee & Ana", "Jo & Max"];
-export async function makeQuickMatch(format: "league" | "league_knockout" = "league"): Promise<Awaited<ReturnType<typeof resolveQuickMatchToken>> & object> {
+/** `over` replaces any field of the create (a sport, its variant and kind, the guests' typed names): the badminton league of four pairs by default. */
+export async function makeQuickMatch(
+  format: "league" | "league_knockout" = "league",
+  over: Partial<CreateQuickMatch> = {},
+): Promise<Awaited<ReturnType<typeof resolveQuickMatchToken>> & object> {
+  return (await makeQuickMatchWithToken(format, over)).qm;
+}
+/** The same, with the home token the guest holds (the credential a `/q/<token>` route is driven with). */
+export async function makeQuickMatchWithToken(
+  format: "league" | "league_knockout" = "league",
+  over: Partial<CreateQuickMatch> = {},
+): Promise<{ qm: NonNullable<Awaited<ReturnType<typeof resolveQuickMatchToken>>>; token: string }> {
   const input: CreateQuickMatch = {
     name: `TV qm ${randomUUID().slice(0, 8)}`,
     sport_key: "badminton",
@@ -71,12 +82,13 @@ export async function makeQuickMatch(format: "league" | "league_knockout" = "lea
     plays: 1,
     email: null,
     locale: "en",
+    ...over,
   };
   const out = await createQuickMatchAnyFormat(input, { visitorHash: hashVisitorKey(mintVisitorKey()) });
   createdQuickMatchCompetitions.push(out.competitionId);
   const row = await resolveQuickMatchToken(out.token);
   if (!row) throw new Error(`precondition: quick match ${out.id} does not resolve`);
-  return row;
+  return { qm: row, token: out.token };
 }
 
 

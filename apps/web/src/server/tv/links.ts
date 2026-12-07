@@ -196,6 +196,16 @@ export async function tvLinkInCompetition(tx: Tx, competitionId: string, linkId:
   return row ? toLink(row) : null;
 }
 
+/** A link by id, LIVE OR REVOKED, but only if it is THIS quick match's own (`quick_match_id`, set on a quick match's link and
+ *  nowhere else): the guest's scoping check, as `tvLinkInCompetition` is the organiser's. The tenant is the quick match system org,
+ *  so an organiser's link is not found through RLS either; the predicate is what keeps one guest off another's link, which sits
+ *  in the same org. Null when it is none of those: the caller answers 404, never saying which. */
+export async function tvLinkInQuickMatch(tx: Tx, quickMatchId: string, linkId: string): Promise<TvLink | null> {
+  const [row] = await tx<TvLinkRow[]>`
+    select ${tx(COLS)} from tv_links where id = ${linkId} and quick_match_id = ${quickMatchId}`;
+  return row ? toLink(row) : null;
+}
+
 // ── the managing doors ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
