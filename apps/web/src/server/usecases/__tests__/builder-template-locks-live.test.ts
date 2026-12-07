@@ -27,10 +27,14 @@ afterAll(async () => {
   await client?.end();
 });
 
-/** What both builder pages call, with a real competition of the org (the Event Pass arm is competition-scoped). */
-async function locksFor(auth: Awaited<ReturnType<typeof seedOrg>>["auth"]): Promise<Record<string, string>> {
-  const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Locks " + Math.random().toString(36).slice(2, 8), visibility: "private", branding: {} });
-  return templateLocksForOrg(auth.orgId, comp.id);
+type Auth = Awaited<ReturnType<typeof seedOrg>>["auth"];
+async function aCompetition(auth: Auth): Promise<string> {
+  return (await createCompetition(auth, { ends_on: "2030-12-31", name: "Locks " + Math.random().toString(36).slice(2, 8), visibility: "private", branding: {} })).id;
+}
+/** What both builder pages call, with a real competition of the org (the Event Pass arm is competition-scoped). A case that reads the
+ *  locks more than twice passes ONE competition: a Community org may hold only two live ones, and each read of a new one would count. */
+async function locksFor(auth: Auth, competitionId?: string): Promise<Record<string, string>> {
+  return templateLocksForOrg(auth.orgId, competitionId ?? (await aCompetition(auth)));
 }
 
 async function planRow(plan: string, feature: string): Promise<boolean | null> {
@@ -63,13 +67,14 @@ describe.skipIf(!HAS_DB)("builder format locks follow the org's live entitlement
 
   it("a plan change moves the locks: Community -> Pro unlocks, Pro -> Community locks again (the sequence, not one read)", async () => {
     const { auth } = await seedOrg("community");
-    expect(Object.keys(await locksFor(auth)).length).toBeGreaterThan(0);
+    const competitionId = await aCompetition(auth);
+    expect(Object.keys(await locksFor(auth, competitionId)).length).toBeGreaterThan(0);
     await setOrgPlan(auth.orgId, "pro");
     await invalidateOrgEntitlements(auth.orgId);
-    expect(await locksFor(auth)).toEqual({});
+    expect(await locksFor(auth, competitionId)).toEqual({});
     await setOrgPlan(auth.orgId, "community");
     await invalidateOrgEntitlements(auth.orgId);
-    expect(Object.keys(await locksFor(auth)).sort()).toEqual(["americano", "ladder", "mexicano"]);
+    expect(Object.keys(await locksFor(auth, competitionId)).sort()).toEqual(["americano", "ladder", "mexicano"]);
   });
 });
 
