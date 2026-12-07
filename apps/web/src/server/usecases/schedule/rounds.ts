@@ -116,8 +116,14 @@ export function roundBarrierFor(stageKind: string): "end" | undefined {
  * there is none. The "Max matches per day" box on the division's constraints
  * panel writes a DIVISION-scoped rule, one counter for the whole division (the
  * count of matches that day across everybody), which is a different quantity and
- * is deliberately not read here. A Swiss round seats each player once, so rounds
- * per day IS matches per player per day.
+ * is deliberately not read here. A SWISS round seats each player once, so there
+ * rounds per day IS matches per player per day, and {@link roundFieldsFor} turns
+ * this cap into a rounds-per-day cap for a Swiss stage only. An americano round
+ * does NOT seat each player once: with sit-outs (12 players on 2 courts, 4 sit
+ * out each round) a player plays fewer matches than there are rounds, so a
+ * rounds-per-day cap would over-refuse. An americano stage carries
+ * `roundsPerDayCap: 0` and the typed per-person rule caps each person exactly,
+ * as it did before americano joined the round sequences (fix round 1, I-1).
  */
 export function perPlayerDailyCap(hard: readonly HardConstraint[] | undefined): number {
   const caps = (hard ?? []).flatMap((h) =>
@@ -133,8 +139,9 @@ export function perPlayerDailyCap(hard: readonly HardConstraint[] | undefined): 
  * an end-barrier kind: the barrier, the gap (the division's minimum rest, the
  * strictest of the four sources the placer and verifier already take, via the
  * engine's own `restFloor`) and the cap - both 0 when unset, which the engine
- * reads as none. Stamped as numbers on EVERY row of the sequence, 0 included, so
- * the rows agree.
+ * reads as none. The cap is {@link perPlayerDailyCap} for a Swiss stage and 0 for
+ * an americano stage (see there: an americano round does not seat every player).
+ * Stamped as numbers on EVERY row of the sequence, 0 included, so the rows agree.
  */
 export function roundFieldsFor(
   stageKind: string,
@@ -164,7 +171,8 @@ export function roundFieldsFor(
           },
           { divisionId },
         ).minutes;
-  return { roundBarrier: barrier, roundGapMinutes: rest, roundsPerDayCap: perPlayerDailyCap(c?.hard) };
+  const roundsPerDayCap = stageKind === "swiss" ? perPlayerDailyCap(c?.hard) : 0;
+  return { roundBarrier: barrier, roundGapMinutes: rest, roundsPerDayCap };
 }
 
 /** A round-sequence stage's rules alone (`{}` for a stage outside every sequence or a start-floor kind): what a packed

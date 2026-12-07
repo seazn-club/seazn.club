@@ -146,7 +146,9 @@ test("W7 an organiser runs an Americano Night of twelve: scores round 1 from the
   const placed = async () => (await apiJson<{ scheduled_at: string | null; round_no: number }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!.filter((f) => f.scheduled_at !== null && f.round_no === 1).length;
   await expect.poll(placed, { timeout: STEP_MS, message: "Auto-schedule placed round 1's courts" }).toBe(COURTS);
   // The template's slots reach the placed times, IN ROUND ORDER (ruling "round order": players play round after round): every round's courts
-  // share one start, and round n starts one slot plus one gap after round n-1 (the template's minutes).
+  // share one start, and round n starts one slot plus one gap after round n-1 (the template's minutes). Premise: +25+5 holds because all
+  // 3 courts are used each round (12 players, courtCount 3, a 3-court venue); gapMinutes is the per-court changeover, not a round gap
+  // (ledger ruling). With an idle court a round may start the minute the previous one ends.
   const placedFixtures = (await apiJson<{ scheduled_at: string | null; round_no: number }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
   const roundStarts: number[] = [];
   for (let round = 1; round <= ROUNDS; round++) {

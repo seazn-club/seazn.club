@@ -18,15 +18,17 @@
 // differential: today (before the fix) the americano stage kind is outside the scheduler's round sequences
 // (schedule/rounds.ts ROUND_SEQUENCE_STAGE_KINDS), so its round_no reaches no placer and the rounds land in any order.
 import { afterAll, describe, expect, it } from "vitest";
-import { generateAmericano } from "@seazn/engine/scheduling";
+import { EngineError } from "@seazn/engine/core";
+import { generateAmericano, type HardConstraint } from "@seazn/engine/scheduling";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import type { ScheduleConflict } from "@/server/api-v1/schemas";
 import night from "@/server/templates/catalog/americano-night.json";
 import { createEntrants } from "../entrants";
-import { applySchedule, autoSchedule, putScheduleSettings, startDivision } from "../schedule";
+import { applySchedule, autoSchedule, moveFixture, putScheduleSettings, startDivision, validateSchedule } from "../schedule";
 import { drawNextMexicanoRound } from "../stages";
 import { createCourt, createVenue } from "../venues";
-import { playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
+import { fixturesOf, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -59,13 +61,36 @@ const rowsOf = (stageId: string) =>
 const engineRows = (n: number, courts: number, rounds: number): number =>
   generateAmericano(Array.from({ length: n }, (_, i) => `p${i + 1}`), { courtCount: courts, rounds, drawSeed: 1 }).reduce((s, r) => s + r.matches.length, 0);
 
-/** A venue with `n` courts and the division's settings: americano-night's slot and gap, those courts, a fixed start day. */
-async function seatCourts(r: TruthRig, n: number): Promise<string[]> {
+/** A venue with `n` courts and the division's settings: americano-night's slot and gap, those courts, a fixed start day.
+ *  `hard` adds durable hard rules (with a window of `endAt`, and a loose whole-division cap so the auto pass's default day
+ *  spread - applied only when an end date is set and no division cap is - stays out of the way). */
+async function seatCourts(r: TruthRig, n: number, opts: { hard?: HardConstraint[]; endAt?: string } = {}): Promise<string[]> {
   const venue = await createVenue(r.auth, { name: "Club", sort: 0 });
   const courts: string[] = [];
   for (let i = 0; i < n; i++) courts.push((await createCourt(r.auth, venue.id, { name: `Court ${i + 1}`, sort: i, tags: [] })).id);
   await putScheduleSettings(r.auth, r.divisionId, {
-    config: { startAt: START, matchMinutes: MATCH_MINUTES, gapMinutes: GAP_MINUTES, courts, perEntrantMinRest: 0, blackouts: [], sessionWindows: [] },
+    config: {
+      startAt: START,
+      ...(opts.endAt !== undefined ? { endAt: opts.endAt } : {}),
+      matchMinutes: MATCH_MINUTES,
+      gapMinutes: GAP_MINUTES,
+      courts,
+      perEntrantMinRest: 0,
+      blackouts: [],
+      sessionWindows: [],
+      ...(opts.hard !== undefined
+        ? {
+            constraints: {
+              noBackToBack: false,
+              startWindows: [],
+              fieldFairness: "off" as const,
+              parallelism: "mixed" as const,
+              crossPersonClash: "warn" as const,
+              hard: [{ type: "max_fixtures_per_day" as const, count: 1000, scope: { kind: "division" as const, divisionId: r.divisionId } }, ...opts.hard],
+            },
+          }
+        : {}),
+    },
     tz: "UTC",
   });
   return courts;
@@ -119,11 +144,15 @@ describe("americano and mexicano rounds keep their order on the timetable (rulin
   });
 
   // 12 players: three courts seat all twelve (c* = 3); two courts seat eight and four sit out, and a sit-out quartet can fill
-  // a free court early - so two courts are drawn on a two-court venue AND on a three-court venue.
+  // a free court early - so two courts are drawn on a two-court venue AND on a three-court venue. The last row draws three
+  // courts on a two-court venue (m-2).
   const AMERICANO_CASES = [
     { players: 12, courtCount: 3, venueCourts: 3, rounds: 11 },
     { players: 12, courtCount: 2, venueCourts: 2, rounds: 11 },
     { players: 12, courtCount: 2, venueCourts: 3, rounds: 11 },
+    // More matches a round than courts (3 on 2): a round runs in two waves, and its last wave gates the next round. No
+    // deadlock (every row placed) and no breach.
+    { players: 12, courtCount: 3, venueCourts: 2, rounds: 11 },
   ] as const;
 
   it.skipIf(!HAS_DB)("RB7-A9 americano: Auto-schedule places round N+1 no earlier than round N's slot ends (12 players; 3 and 2 courts; 11 rounds)", async () => {
@@ -277,5 +306,67 @@ describe("americano and mexicano rounds keep their order on the timetable (rulin
     expect(v.checked, "rounds checked").toBe(ROUNDS - 1);
     expect(v.breaches, "in order").toEqual([]);
     console.info(`late join after round ${PLAYED}: ${kept} played rows kept, ${v.checked} rounds checked; ${layout(final, courts)}`);
+  }, 600_000);
+
+  // Fix round 1, I-1: the round order must not bring Swiss's rounds-per-day cap with it. A Swiss round seats every player
+  // once, so there "rounds a day" IS "matches a player a day"; an americano with sit-outs is not (12 players on 2 courts: 4 sit
+  // out each round). An every_person cap of `cap` matches a day must stay a per-PERSON cap: all 11 rounds fit one evening.
+  it.skipIf(!HAS_DB)("RB7-A9 americano: an every_person cap of 8 matches a day stays per person - 12 players, 2 courts, 11 rounds all on one day", async () => {
+    const PLAYERS = 12;
+    const COURTS = 2;
+    const ROUNDS = 11;
+    // The case's own arithmetic (rulebook RB7-B1: nobody sits twice before everyone has sat once, so matches per person are
+    // within one of each other): seats = R x 4c, and the most any person plays is ceil(seats / n).
+    const seats = ROUNDS * 4 * COURTS;
+    const cap = Math.ceil(seats / PLAYERS);
+    expect([seats, cap], "88 seats over 12 players: at most 8 matches each").toEqual([88, 8]);
+    expect(cap, "premise: a rounds-per-day reading of the cap would split the night").toBeLessThan(ROUNDS);
+    const r = await truthRig({ mode: "americano", players: PLAYERS, rounds: ROUNDS, stageConfig: { courtCount: COURTS }, start: false });
+    await seatCourts(r, COURTS, { endAt: "2030-08-04T23:00:00.000Z", hard: [{ type: "max_fixtures_per_day", count: cap, scope: { kind: "every_person" } }] });
+    await autoPlace(r.auth, r.stageId);
+    const rows = await rowsOf(r.stageId);
+    expect(rows.length, "rows = the engine's own draw").toBe(engineRows(PLAYERS, COURTS, ROUNDS));
+    expect(rows.filter((x) => x.scheduled_at === null || x.court_id === null), "every row placed").toEqual([]);
+    const days = [...new Set(rows.map((x) => x.scheduled_at!.toISOString().slice(0, 10)))];
+    expect(days, "all 11 rounds on one day").toEqual([START.slice(0, 10)]);
+    const perPerson = new Map<string, number>();
+    for (const f of await fixturesOf(r.stageId)) for (const p of f.people) perPerson.set(p, (perPerson.get(p) ?? 0) + 1);
+    expect(perPerson.size, "anti-vacuity: every player counted").toBe(PLAYERS);
+    expect(Math.max(...perPerson.values()), "no person over the cap").toBeLessThanOrEqual(cap);
+    const v = roundOrder(rows, "cap 8");
+    expect(v.checked, "rounds checked").toBe(ROUNDS - 1);
+    expect(v.breaches, "in order").toEqual([]);
+  }, 600_000);
+
+  // Fix round 1, m-3: the move and validate producers reach an americano stage through the same seam. A drag of a round's court
+  // to before the previous round has ended is refused by name; a board already out of order is flagged on validate.
+  it.skipIf(!HAS_DB)("RB7-A9 americano: a move before the previous round ends is refused SCHEDULE_CONFLICT / round_order_end; validate flags an out-of-order board", async () => {
+    const ROUNDS = 3;
+    const r = await truthRig({ mode: "americano", players: 12, rounds: ROUNDS, stageConfig: { courtCount: 2 }, start: false });
+    const courts = await seatCourts(r, 3);
+    await autoPlace(r.auth, r.stageId);
+    const rows = await rowsOf(r.stageId);
+    expect(roundOrder(rows, "placed").breaches, "premise: placed in order").toEqual([]);
+    const r1 = rows.filter((x) => x.round_no === 1);
+    const r1LastStart = Math.max(...r1.map((x) => x.scheduled_at!.getTime()));
+    const r1End = Math.max(...r1.map((x) => x.scheduled_at!.getTime() + MATCH_MINUTES * MIN));
+    const target = rows.find((x) => x.round_no === 2)!;
+    // Round 1's last start: a start floor alone would allow it, the end barrier does not.
+    expect(r1LastStart, "premise: the target time is before round 1 ends").toBeLessThan(r1End);
+    const free = courts.find((c) => !r1.some((x) => x.court_id === c)) ?? courts[2]!;
+    const err = await moveFixture(r.auth, target.id, { scheduled_at: new Date(r1LastStart).toISOString(), court_id: free }).catch((e: unknown) => e);
+    expect(EngineError.is(err, "SCHEDULE_CONFLICT"), "the move is refused").toBe(true);
+    const named = ((err as EngineError).data as { conflicts: ScheduleConflict[] }).conflicts.filter((c) => c.details?.kind === "round_order_end" && c.fixture_id === target.id);
+    expect(named.length, "the refusal names the end barrier on the moved court").toBeGreaterThan(0);
+    expect(named[0]!.details).toMatchObject({ round_no: 2, other_round_no: 1 });
+    const [kept] = await sql<{ scheduled_at: Date }[]>`select scheduled_at from fixtures where id = ${target.id}`;
+    expect(kept!.scheduled_at.toISOString(), "nothing was written").toBe(target.scheduled_at!.toISOString());
+
+    expect((await validateSchedule(r.auth, r.divisionId)).conflicts.filter((c) => c.details?.kind === "round_order_end"), "the placed board is clean").toEqual([]);
+    // Out of order by a write the move gate never saw: round 3's first court at round 1's start, on round 1's... free court.
+    const r3 = rows.find((x) => x.round_no === 3)!;
+    await sql`update fixtures set scheduled_at = ${new Date(r1[0]!.scheduled_at!.getTime()).toISOString()}, court_id = ${free} where id = ${r3.id}`;
+    const flagged = (await validateSchedule(r.auth, r.divisionId)).conflicts.filter((c) => c.details?.kind === "round_order_end" && c.fixture_id === r3.id);
+    expect(flagged.length, "validate flags the out-of-order board").toBeGreaterThan(0);
   }, 600_000);
 });

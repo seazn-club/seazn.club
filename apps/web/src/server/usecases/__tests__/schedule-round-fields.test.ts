@@ -14,6 +14,7 @@ import { EngineError } from "@seazn/engine/core";
 import { makeClock, validateAssignments } from "@seazn/engine/scheduling";
 import type { HardConstraint } from "@seazn/engine/scheduling";
 import { StageKind } from "@/server/api-v1/schemas";
+import { ROUND_SEQUENCE_STAGE_KINDS as RUN_SHEET_ROUND_SEQUENCE_STAGE_KINDS } from "@/lib/run-sheet-groups";
 import type { AiSchedulePlan } from "../schedule-ai-prompt";
 import { toEngineAssignments, toSchedulableFixtures, verifyConfig, type PackFixture, type SchedulePack } from "../schedule-ai";
 import {
@@ -47,6 +48,16 @@ describe("roundBarrierFor: the one helper (X-SW-31, ruling round order)", () => 
 
   it("swiss and americano are round-sequence stages (the barrier needs a round to bar)", () => {
     for (const k of END_KINDS) expect(ROUND_SEQUENCE_STAGE_KINDS, k).toContain(k);
+  });
+});
+
+describe("the two ROUND_SEQUENCE_STAGE_KINDS literals agree (fix round 1, m-4)", () => {
+  it("schedule/rounds.ts (placement) and lib/run-sheet-groups.ts (the run sheet's round bars) name the same kinds", () => {
+    const placement = [...ROUND_SEQUENCE_STAGE_KINDS].sort();
+    const runSheet = [...RUN_SHEET_ROUND_SEQUENCE_STAGE_KINDS].sort();
+    expect(placement.length, "anti-vacuity").toBeGreaterThan(0);
+    expect(runSheet, "the run sheet bars exactly the kinds placement orders").toEqual(placement);
+    for (const k of placement) expect(StageKind.options as readonly string[], `${k} is a real kind`).toContain(k);
   });
 });
 
@@ -104,15 +115,28 @@ describe("roundFieldsFor: the fields a round sequence of one stage kind carries"
     expect(swept, "anti-vacuity: the sweep reached at least one start-floor kind").toBeGreaterThan(0);
   });
 
-  it("an americano stage carries the same fields as a Swiss stage under the same settings (one barrier, one rest, one cap)", () => {
+  // Fix round 1, I-1: the barrier and the rest are Swiss's; the rounds-per-day cap is NOT. A Swiss round seats every player once,
+  // so a per-player cap of 2 matches a day is a cap of 2 rounds a day; an americano round with sit-outs does not, so the typed
+  // per-person rule stays the only cap (the engine tallies it per person) and the round carries 0.
+  it("an americano stage: Swiss's barrier and rest, but no rounds-per-day cap (a sit-out round does not seat every player)", () => {
     const cap: HardConstraint[] = [{ type: "max_fixtures_per_day", count: 2, scope: { kind: "every_person" } }];
+    const cases = [
+      { config: cfg(), americano: { roundBarrier: "end", roundGapMinutes: 0, roundsPerDayCap: 0 }, swiss: { roundBarrier: "end", roundGapMinutes: 0, roundsPerDayCap: 0 } },
+      { config: cfg({ perEntrantMinRest: 20 }), americano: { roundBarrier: "end", roundGapMinutes: 20, roundsPerDayCap: 0 }, swiss: { roundBarrier: "end", roundGapMinutes: 20, roundsPerDayCap: 0 } },
+      {
+        config: cfg({ perEntrantMinRest: 30, constraints: constraints({ hard: cap }) }),
+        americano: { roundBarrier: "end", roundGapMinutes: 30, roundsPerDayCap: 0 },
+        swiss: { roundBarrier: "end", roundGapMinutes: 30, roundsPerDayCap: 2 },
+      },
+    ];
     let compared = 0;
-    for (const config of [cfg(), cfg({ perEntrantMinRest: 20 }), cfg({ perEntrantMinRest: 30, constraints: constraints({ hard: cap }) })]) {
-      expect(roundFieldsFor("americano", config, DIV)).toEqual(roundFieldsFor("swiss", config, DIV));
-      expect(roundFieldsFor("americano", config, DIV).roundBarrier).toBe("end");
+    for (const c of cases) {
+      expect(roundFieldsFor("americano", c.config, DIV), "americano").toEqual(c.americano);
+      expect(roundFieldsFor("swiss", c.config, DIV), "swiss").toEqual(c.swiss);
       compared++;
     }
     expect(compared, "anti-vacuity").toBe(3);
+    expect(cases.some((c) => c.americano.roundsPerDayCap !== c.swiss.roundsPerDayCap), "a case where the two kinds differ on the cap").toBe(true);
   });
 
   it("a Swiss stage with nothing set: the barrier and two explicit zeros", () => {
