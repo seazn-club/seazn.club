@@ -3,6 +3,7 @@ import "server-only";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { log } from "@/server/logger";
+import { healSubscriptionDefault } from "../billing-cards";
 import { queuePaidInvoiceMail } from "./lifecycle-mail";
 
 /**
@@ -35,5 +36,24 @@ export async function settleSubscriptionLink(stripeSub: Stripe.Subscription, lin
     await queuePaidInvoiceMail(invoice, fresh.id);
   } catch (err) {
     log.error({ stripeSubscriptionId: stripeSub.id, invoiceId: invoice.id, err }, "billing: could not queue the activation mail from the link — the invoice event sends it");
+  }
+}
+
+/**
+ * A subscription Checkout made carries its own default card, and Stripe charges that before the customer's default, which is the one
+ * the billing page writes. Moves it to the customer and clears it (the card charged does not change), so the customer default is the
+ * only authority from the first event on.
+ *
+ * The payload only says whether there is anything to look at; `healSubscriptionDefault` reads the subscription FRESH before it writes,
+ * so a replayed or late event cannot put a card back that the person has since replaced. Best-effort: the page reads the card really
+ * charged until this has run, and the next event or page visit runs it again.
+ */
+export async function settleSubscriptionDefaultCard(stripeSub: Stripe.Subscription): Promise<void> {
+  if (!stripeSub.default_payment_method) return;
+  const customerId = typeof stripeSub.customer === "string" ? stripeSub.customer : stripeSub.customer.id;
+  try {
+    await healSubscriptionDefault(getStripe(), { customerId, subscriptionId: stripeSub.id });
+  } catch (err) {
+    log.error({ stripeSubscriptionId: stripeSub.id, err }, "billing: could not move the subscription's own default card to the customer");
   }
 }

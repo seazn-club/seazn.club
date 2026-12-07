@@ -15,6 +15,7 @@ import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { passExceedsPlan } from "@/lib/pass-vs-plan";
 import { requireOnSale } from "@/lib/on-sale";
 import { PassPriceDriftError, requirePassPriceInSync } from "@/lib/pass-price-guard";
+import { customerForCheckout } from "@/server/usecases/billing-cards";
 
 const schema = z
   .object({
@@ -241,6 +242,8 @@ export async function POST(req: Request) {
         competitionName: comp.name,
         returnUrl,
         currency: await preferredCurrency(orgId, req),
+        // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+        customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
         customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
         customerEmail: user.email,
       })),

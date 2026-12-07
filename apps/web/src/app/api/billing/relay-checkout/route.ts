@@ -17,6 +17,7 @@ import { captureError } from "@/lib/sentry";
 import { relayUnavailable } from "@/server/relay/drivers";
 import { log } from "@/server/logger";
 import { requireOnSale } from "@/lib/on-sale";
+import { customerForCheckout } from "@/server/usecases/billing-cards";
 
 /** Every error the Stripe SDK raises for a request carries a `type` of `Stripe…Error` (invalid request, API, connection,
  *  rate limit, authentication, permission, idempotency). Read by shape, as billing-manage.ts reads it — a genuine bug
@@ -194,6 +195,8 @@ export async function POST(req: Request) {
         size: body.pack,
         returnUrl,
         currency,
+        // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+        customerFacts: await customerForCheckout(sub?.stripe_customer_id, { name: user.display_name, email: user.email }),
         customerId: sub?.stripe_customer_id,
         customerEmail: user.email,
       });

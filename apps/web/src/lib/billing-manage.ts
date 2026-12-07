@@ -261,35 +261,8 @@ export function invoiceRows(
     .sort((a, b) => (a.createdIso < b.createdIso ? 1 : -1));
 }
 
-export interface PaymentMethodRow {
-  id: string;
-  brand: string;
-  last4: string;
-  expMonth: number;
-  expYear: number;
-  isDefault: boolean;
-}
-
-export function paymentMethodRows(
-  pms: Array<{
-    id: string;
-    type?: string | null;
-    card?: { brand?: string | null; last4?: string | null; exp_month?: number; exp_year?: number } | null;
-  }>,
-  defaultId: string | null,
-): PaymentMethodRow[] {
-  return pms
-    .filter((pm) => pm.type === "card" && pm.card)
-    .map((pm) => ({
-      id: pm.id,
-      brand: pm.card?.brand ?? "card",
-      last4: pm.card?.last4 ?? "····",
-      expMonth: pm.card?.exp_month ?? 0,
-      expYear: pm.card?.exp_year ?? 0,
-      isDefault: pm.id === defaultId,
-    }))
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
-}
+// The card rules (one row per physical card, which card is charged, what makes a saved card offerable) live in ./billing-cards.
+export { paymentMethodRows, type PaymentMethodRow } from "./billing-cards";
 
 /**
  * Staff card-removal consequence copy (Task 6C) — shown in the confirm

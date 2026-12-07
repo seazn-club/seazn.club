@@ -41,7 +41,7 @@ export default async function AdminOrgPage({
   // the plain-DB planPanel read — planPanel is also the shared "before"
   // snapshot for compToPro/adminDowngrade/extendTrial, none of which touch
   // cards, so this Stripe round trip must not ride along with theirs.
-  const cards = await cardsForCustomer(plan.stripe_customer_id);
+  const cards = await cardsForCustomer(plan.stripe_customer_id, plan.stripe_subscription_id);
 
   const members = await sql<{
     user_id: string; email: string; display_name: string; role: string; joined_at: string;

@@ -11,6 +11,7 @@ import { downgradeToCommunity, hasLiveSubscription } from "@/lib/billing";
 import { getStripe } from "@/lib/stripe";
 import { logStaffAction } from "@/lib/admin";
 import { paymentMethodRows, type PaymentMethodRow } from "@/lib/billing-manage";
+import { chargedFrom } from "./billing-cards";
 import {
   ACTIVE_COMPETITION_STATUSES,
   selectFrozen,
@@ -79,18 +80,22 @@ export interface PlanPanel extends SubRow {
  *  of which ever look at cards — folding this in there would have put a
  *  Stripe round trip on every comp/downgrade/extend-trial call, forever.
  *  The admin org page calls this directly, alongside planPanel. */
-export async function cardsForCustomer(customerId: string | null): Promise<PaymentMethodRow[]> {
+export async function cardsForCustomer(customerId: string | null, stripeSubscriptionId?: string | null): Promise<PaymentMethodRow[]> {
   if (!customerId) return [];
   try {
     const stripe = getStripe();
-    const [customer, pms] = await Promise.all([
+    const [customer, pms, sub] = await Promise.all([
       stripe.customers.retrieve(customerId),
-      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 10 }),
+      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }),
+      // Best-effort: a subscription that cannot be read must not hide the cards (the badge then names the customer's default).
+      stripeSubscriptionId ? stripe.subscriptions.retrieve(stripeSubscriptionId).catch(() => null) : Promise.resolve(null),
     ]);
     if (customer.deleted) return [];
     const rawDefault = customer.invoice_settings?.default_payment_method;
     const defaultId = typeof rawDefault === "string" ? rawDefault : (rawDefault?.id ?? null);
-    return paymentMethodRows(pms.data, defaultId);
+    // The badge names the card that is CHARGED (the subscription's own default outranks the customer's), the same as the customer's page.
+    const { chargedId } = await chargedFrom(stripe, { customerId, customerDefaultId: defaultId, sub, listedIds: pms.data.map((p) => p.id) });
+    return paymentMethodRows(pms.data, chargedId);
   } catch {
     return [];
   }

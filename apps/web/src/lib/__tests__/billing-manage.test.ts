@@ -299,6 +299,7 @@ describe("paymentMethodRows", () => {
       expMonth: 12,
       expYear: 2030,
       isDefault: true,
+      copyIds: ["pm_a"],
     });
     expect(rows[1].isDefault).toBe(false);
   });

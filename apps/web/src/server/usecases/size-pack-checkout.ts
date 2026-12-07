@@ -9,6 +9,7 @@ import { baseUrl } from "@/lib/oauth";
 import { routes } from "@/lib/routes";
 import { preferredCurrency } from "@/lib/currency-server";
 import { buildSizePackCheckoutParams, getSizePack, resolveSizePackPriceId } from "@/lib/size-packs";
+import { customerForCheckout } from "@/server/usecases/billing-cards";
 
 /**
  * Open a one-time size-pack Checkout Session for ONE competition (v17 Phase 3
@@ -78,6 +79,8 @@ export async function createSizePackCheckout(args: {
       competitionName: comp.name,
       returnUrl,
       currency: await preferredCurrency(orgId, args.req),
+      // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+      customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
       customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
       customerEmail: user.email,
     })),

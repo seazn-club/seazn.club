@@ -24,7 +24,7 @@ import { syncSeatAddonsForSubscription, syncOrgAddonsForSubscription, orgAddonPl
 import { syncGroupQuantity } from "@/server/usecases/billing-groups";
 import { getStripe } from "@/lib/stripe";
 import { convergeOrgAddonPrices } from "./addon-pricing";
-import { settleSubscriptionLink } from "./subscription-link";
+import { settleSubscriptionDefaultCard, settleSubscriptionLink } from "./subscription-link";
 import {
   billingPayer,
   queueSubscriptionChangedMail,
@@ -134,6 +134,8 @@ export async function handleSubscriptionChanged(stripeSub: Stripe.Subscription) 
 
   // The link itself: the activation mail for a first payment that already happened (subscription-link.ts).
   await settleSubscriptionLink(stripeSub, linkedNow);
+  // And the card: the customer default becomes the one authority (subscription-link.ts).
+  await settleSubscriptionDefaultCard(stripeSub);
 
   // Pass-to-Pro credit (v3/07 D12; grant timing moved 2026-07-26 — see
   // docs/superpowers/specs/2026-07-26-pass-credit-redemption-design.md §1). This

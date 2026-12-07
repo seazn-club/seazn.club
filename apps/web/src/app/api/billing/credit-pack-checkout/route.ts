@@ -9,6 +9,7 @@ import { preferredCurrency } from "@/lib/currency-server";
 import { requireBillingOwner } from "@/server/usecases/billing-manage";
 import { routes } from "@/lib/routes";
 import { requireOnSale } from "@/lib/on-sale";
+import { customerForCheckout } from "@/server/usecases/billing-cards";
 
 const schema = z
   .object({
@@ -54,6 +55,8 @@ export async function POST(req: Request) {
       // and pass checkouts, so a pack purchase is never quoted in a currency
       // Stripe would then reject as a currency_options mismatch.
       currency: await preferredCurrency(orgId, req),
+      // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+      customerFacts: await customerForCheckout(sub?.stripe_customer_id, { name: user.display_name, email: user.email }),
       customerId: sub?.stripe_customer_id,
       customerEmail: user.email,
     });
