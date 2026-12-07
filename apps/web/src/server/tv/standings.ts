@@ -20,8 +20,10 @@ import "server-only";
 //
 // WHO IS ON IT. A leader board shows who is competing: an entrant who has left the field (withdrawn, disqualified: the table's one
 // departed vocabulary, `DEPARTED_STATUS_KEYS`) is left out BEFORE the cut and the count, so a departed second place costs a competing
-// ninth nothing. The places are the engine's own, untouched: the rows after a departed one keep the places they hold (1, 3, 4), no
-// number is made here.
+// ninth nothing. And the places close up behind it (`competingPlaces`): a hall screen that reads 1, 3, 4 looks like a rendering bug,
+// so each remaining row's place is the engine's stored place less the departed rows strictly ahead of it (standard competition
+// ranking: ties stay ties, nothing is invented). The text of a place is still the engine's own `rankText`, handed the row with its
+// closed-up place, so a level table keeps its dash and a row the ranking pass left no place for keeps none.
 import { sql } from "@/lib/db";
 import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { poolNaming } from "@/lib/pool-label";
@@ -66,6 +68,17 @@ export type SnapshotRow = Omit<StandingsRow, "metrics"> & { metrics?: Record<str
 export function withoutDeparted<T extends { entrantId: string }>(rows: readonly T[], statusOf: ReadonlyMap<string, string>): T[] {
   const departed: readonly string[] = DEPARTED_STATUS_KEYS;
   return rows.filter((r) => !departed.includes(statusOf.get(r.entrantId) ?? ""));
+}
+
+/** The rows of the entrants still competing, each with its place closed up behind the departed: the stored place less the number of
+ *  DEPARTED rows whose stored place is strictly better (a departed row tied with it is not ahead of it, so a tied pair stays level
+ *  until a row above leaves; a departed row that had no place is ahead of nobody; a row with no place keeps none). Pure: the rows
+ *  it is given are not changed. Order is the input's. The engine writes distinct places, but a tied table closes up the same way. */
+export function competingPlaces<T extends { entrantId: string; rank?: number }>(rows: readonly T[], statusOf: ReadonlyMap<string, string>): T[] {
+  const competing = withoutDeparted(rows, statusOf);
+  const left = new Set(rows.filter((r) => !competing.includes(r)));
+  const goneAhead = (rank: number): number => [...left].filter((g) => g.rank !== undefined && g.rank < rank).length;
+  return competing.map((r) => (r.rank === undefined ? r : { ...r, rank: r.rank - goneAhead(r.rank) }));
 }
 
 /** Best first by the engine's own `rank`; a row with none (a level table) keeps its stored position after the ranked ones. Stable,
@@ -124,7 +137,7 @@ export async function tvStandingsOf(pick: TablePick | null): Promise<TvStandings
   // Who is competing: the whole table's entrants (the cut comes AFTER the departed are out), their statuses read with their names.
   const entrants = await sql<{ id: string; kind: string; display_name: string; status: string }[]>`
     select id, kind, display_name, status from entrants where division_id = ${pick.division_id} and id in ${sql(snapshot.rows.map((r) => r.entrantId))}`;
-  const competing = withoutDeparted(snapshot.rows, new Map(entrants.map((e) => [e.id, e.status])));
+  const competing = competingPlaces(snapshot.rows, new Map(entrants.map((e) => [e.id, e.status])));
   if (competing.length === 0) return null;
   // The shown rows decide whose names are read (a table of 24 masks 8); the mask is per entrant, so a smaller set masks the same.
   const shown = new Set(byRank(competing).slice(0, STANDINGS_ROWS).map((r) => r.entrantId));

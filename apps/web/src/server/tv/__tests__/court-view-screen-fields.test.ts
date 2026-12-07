@@ -684,7 +684,7 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     expect(checked).toBe(3);
   });
 
-  it("a withdrawn or disqualified entrant is not on the table: the leader board shows who is competing, the engine's places for the rest, and the total counts them only", async () => {
+  it("a withdrawn or disqualified entrant is not on the table: the leader board shows who is competing, the places closed up behind the departed (standard competition rank), and the total counts them only", async () => {
     const day = await seedDay();
     await playRoundRobin(day, day.comp, day.courts.c1);
     const link = await courtLink(day, day.courts.c1);
@@ -697,6 +697,7 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
       const view = await getCourtView(link.code, at(60));
       expect(view.standings!.rows.map((r) => r.name), `${status}: the departed pair is off`).toEqual(day.comp.pairs.filter((p) => p.id !== second!.id).map((p) => p.name));
       expect([view.standings!.total, view.standings!.rows.length], `${status}: three are competing`).toEqual([3, 3]);
+      expect(view.standings!.rows.map((r) => r.rank), `${status}: the places close up behind the departed second (no 1, 3, 4)`).toEqual(["1", "2", "3"]);
       checked++;
     }
     expect(checked, "both departed statuses checked").toBe(DEPARTED_STATUS_KEYS.length);
@@ -711,11 +712,30 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     await sql`update entrants set status = 'withdrawn' where id = ${ents[1]!.id}`;
     const view = await getCourtView(link.code, at(60));
     expect(view.standings!.rows.map((r) => r.name)).toEqual(["Side 1", "Side 3", "Side 4", "Side 5", "Side 6", "Side 7", "Side 8", "Side 9"]);
-    expect(view.standings!.rows.map((r) => r.rank), "the engine's own places, no renumbering").toEqual(["1", "3", "4", "5", "6", "7", "8", "9"]);
+    expect(view.standings!.rows.map((r) => r.rank), "no hole where the departed second place was: eight competing sides, places 1 to 8").toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
     expect(view.standings!.total, "nine are competing").toBe(9);
     // Everyone departed: nobody is competing, so no table (the message).
     for (const e of ents) await sql`update entrants set status = 'disqualified' where id = ${e.id}`;
     expect((await getCourtView(link.code, at(60))).standings).toBeNull();
+  });
+
+  it("a departed LEADER makes the next entrant first, a departed last place moves nobody, and a withdrawal undone puts every place back (a second read)", async () => {
+    const day = await seedDay();
+    await playRoundRobin(day, day.comp, day.courts.c1);
+    const link = await courtLink(day, day.courts.c1);
+    const field = await getCourtView(link.code, at(60));
+    expect(field.standings!.rows.map((r) => r.rank), "premise: the engine's own places, before anyone leaves").toEqual(["1", "2", "3", "4"]);
+    const byPlace = field.standings!.rows.map((r) => day.comp.pairs.find((p) => p.name === r.name)!);
+    expect(new Set(byPlace.map((p) => p.id)).size, "premise: four distinct sides read off the table").toBe(4);
+    await sql`update entrants set status = 'withdrawn' where id = ${byPlace[0]!.id}`;
+    const noLeader = await getCourtView(link.code, at(60));
+    expect([noLeader.standings!.rows.map((r) => r.name), noLeader.standings!.rows.map((r) => r.rank)], "the second place is first now").toEqual([byPlace.slice(1).map((p) => p.name), ["1", "2", "3"]]);
+    await sql`update entrants set status = 'confirmed' where id = ${byPlace[0]!.id}`;
+    await sql`update entrants set status = 'disqualified' where id = ${byPlace[3]!.id}`;
+    const noLast = await getCourtView(link.code, at(60));
+    expect([noLast.standings!.rows.map((r) => r.name), noLast.standings!.rows.map((r) => r.rank)], "the places above a departed last do not move").toEqual([byPlace.slice(0, 3).map((p) => p.name), ["1", "2", "3"]]);
+    await sql`update entrants set status = 'confirmed' where id = ${byPlace[3]!.id}`;
+    expect(await getCourtView(link.code, at(60)), "everyone back: the table is as it was, places and all").toEqual(field);
   });
 
   it("a standings read that fails is no table, never a failed screen: the message, a warning of ids only, and the next read recovers", async () => {

@@ -40,8 +40,10 @@ import "server-only";
 // `scheduled_at` (an absolute instant, ISO) and `timeZone` the zone the day gate read it in (the division's venue zone, else the
 // organisation's, else UTC), for the screen to print as a wall-clock time. Only a match the day gate let through carries one, so it
 // is always today's; a quick match has no schedule and no zone, so it carries neither (no clock is ever guessed).
-// THE TABLE (Task 6b). A court whose day is over carries the compact standings table of the last table-stage match it played
-// (`./standings.ts`); the wall's cells never do (a cell is too small to draw one).
+// THE TABLE (Task 6b). A court whose day is over carries the compact standings table of the last table-stage match planned on the
+// COURT'S DAY (the same day gate as up next: a quick match, which has no day, takes any), whether played or not
+// (`./standings.ts`); no table-stage match today means no table, and the screen keeps its message. The wall's cells never carry
+// one (a cell is too small to draw one).
 import { contrastRatio } from "@/lib/contrast";
 import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
@@ -440,8 +442,9 @@ async function tableOf(pick: Row | null): Promise<TvStandings | null> {
   }
 }
 
-/** The court's LAST planned table-stage match: the stage and pool whose table the court shows when its day is over. Null when the
- *  court holds no such match (a knockout alone is no table). */
+/** The LAST planned table-stage match among `rows`: the stage and pool whose table the court shows when its day is over. The caller
+ *  passes the rows of the court's DAY (`todaysOf`; every row for a quick match, which has no day), so a match of another day never
+ *  picks the table. Null when none of them is a table-stage match (a knockout alone is no table). */
 function lastTableMatch(rows: readonly Row[]): Row | null {
   const tables = rows.filter((r) => r.stage_kind !== null && TV_TABLE_KINDS.has(r.stage_kind));
   return tables.length === 0 ? null : [...tables].sort(byPlannedTime).at(-1)!;
