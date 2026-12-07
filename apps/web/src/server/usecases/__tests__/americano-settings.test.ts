@@ -25,12 +25,14 @@ vi.mock("@/server/api-v1/auth", async (orig) => ({
 
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
+import { z } from "zod";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CompetitionTemplate } from "@/server/templates/schema";
 import { appendEventInTx } from "@/server/engine-db/append-event";
 import { POST as stagesPost, PUT as stagesPut } from "@/app/api/v1/divisions/[id]/stages/route";
 import { PATCH as stagePatch } from "@/app/api/v1/stages/[id]/route";
+import { AmericanoViewReply } from "@/server/api-v1/schemas";
 import { createFromTemplate, instantiateTemplate } from "../templates";
 import { createStages, generateStageFixtures, patchAmericanoStage, replaceStages } from "../stages";
 import { americanoView } from "../americano";
@@ -39,6 +41,13 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+/** `schema` with every object in it refusing an unknown key, so a field the view gained and the API does not document is a red. */
+function deepStrict(schema: z.ZodType): z.ZodType {
+  if (schema instanceof z.ZodObject) return z.strictObject(Object.fromEntries(Object.entries(schema.shape).map(([k, v]) => [k, deepStrict(v as z.ZodType)])));
+  if (schema instanceof z.ZodArray) return z.array(deepStrict(schema.element as z.ZodType));
+  if (schema instanceof z.ZodNullable) return deepStrict(schema.unwrap() as z.ZodType).nullable();
+  return schema;
+}
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -629,5 +638,29 @@ describe("T15 F9 the settings doors name the range", () => {
       }
     }
     expect(checked).toBe(4);
+  });
+});
+
+describe("T15 F12 the view is what the API says it is", () => {
+  it.skipIf(!HAS_DB)("I10 a drawn, a played and an undrawn view of each mode parse under the documented schema with no key left over", async () => {
+    const strict = deepStrict(AmericanoViewReply);
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const undrawn = await truthRig({ mode, players: 8, rounds: 3, generate: false, start: false });
+      const r = await truthRig({ mode, players: 9, rounds: 3 });
+      const views = [await americanoView(undrawn.auth, undrawn.stageId), await americanoView(r.auth, r.stageId)];
+      const first = (await fixturesOf(r.stageId)).find((f) => f.round_no === 1)!;
+      await scoreEvent(r.auth, first.id, { expected_seq: 0, type: "core.start", payload: {} });
+      await scoreEvent(r.auth, first.id, { expected_seq: 1, type: "generic.result", payload: { p1Score: 11, p2Score: 7 } } as never);
+      await withdrawEntrantCascade(r.auth, r.ids[8]!);
+      views.push(await americanoView(r.auth, r.stageId));
+      expect([views[0]!.rounds.length, views[1]!.rounds.length > 0, views[2]!.field_changes.length > 0], `${mode}: premise`).toEqual([0, true, true]);
+      for (const v of views) {
+        const parsed = strict.safeParse(JSON.parse(JSON.stringify(v)));
+        expect(parsed.success ? null : parsed.error.issues, mode).toBeNull();
+        checked++;
+      }
+    }
+    expect(checked).toBe(6);
   });
 });

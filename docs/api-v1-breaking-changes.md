@@ -7,6 +7,21 @@ This file starts at the first breaking change the v1 contract has taken. It
 is not a full changelog: additive fields do not appear here, because a reader
 that ignores an unknown field is unaffected by one.
 
+## 2026-12-07 — americano and mexicano: raised engine epochs, and what a withdrawal does
+
+| Case | Before | Now |
+|---|---|---|
+| A score write sending `engine_epoch` below the sport's minimum | minimum: badminton 2, carrom 4, generic 4, tabletennis 2, tennis 4 | minimum: badminton 3, carrom 5, generic 5, tabletennis 3, tennis 5. Below it: `426 ENGINE_OUTDATED` with `sport`, `required`, `got`; nothing written. A write with no `engine_epoch` is unaffected |
+| `POST /api/v1/entrants/{id}/withdraw` in a started americano or mexicano | every open match of the player voided | the leave is recorded by round: unplayed rounds are drawn again without them, an unstarted court in a round they stayed for is a no-show, a court in play is abandoned |
+| `PATCH /api/v1/stages/{id}` with `matchLength: "timed"` | `422 AMERICANO_TIMED_NOT_YET` | stored, when the stage holds or the body sends `roundMinutes` 5-120; else `422 AMERICANO_ROUND_MINUTES_REQUIRED` |
+| `roundMinutes` out of 5-120 | `400` | `422 AMERICANO_ROUND_MINUTES_REQUIRED` with `min`, `max` |
+| Confirming, approving, marking paid or waiving a registration into a drawn session of 32 | 200 | `422 AMERICANO_FIELD_CAP` with `players`, `max`; nothing confirmed |
+
+The additive fields and the other named refusals are on the developer changelog page (2026-12-07).
+
+Pinning tests: `apps/web/src/server/usecases/__tests__/scoring-engine-epoch.test.ts`, `withdrawal-americano.test.ts`, `americano-settings.test.ts` and
+`americano-roster-doors-db.test.ts` in the same folder.
+
 ## 2026-11-18 — promoting, confirming or waiving a waitlisted entry is checked for room
 
 An organiser could seat a waitlisted entry past the division's capacity, and past the plan's per-division entrant limit, with no

@@ -194,6 +194,73 @@ export const PatchAmericanoStageResult = z.object({
 });
 export type PatchAmericanoStageResult = z.infer<typeof PatchAmericanoStageResult>;
 
+/** T15 F12 (review I10): `GET /stages/{id}/americano`, typed. It documents `AmericanoView` (usecases/americano.ts), whose comments say what each
+ *  field means; a test parses real views with every object strict, so a field added there and not here is a red. */
+const AmericanoSideReply = z.object({
+  entrant_id: z.string(),
+  label: z.string(),
+  score: z.number().int().nullable(),
+  players: z.array(z.object({ person_id: z.string(), name: z.string() })),
+});
+export const AmericanoViewReply = z.object({
+  stage_id: z.string(),
+  mode: z.enum(["americano", "mexicano"]),
+  settings: PatchAmericanoStageResult.shape.settings,
+  settings_locked: z.boolean(),
+  rounds: z.array(
+    z.object({
+      round_no: z.number().int(),
+      matches: z.array(
+        z.object({
+          fixture_id: z.string(),
+          fixture_no: z.number().int(),
+          href: z.string(),
+          expunged: z.boolean(),
+          unreadable: z.literal("AMERICANO_COURT_UNREADABLE").nullable(),
+          walkover: z.boolean(),
+          court: z.number().int(),
+          status: z.string(),
+          team1: AmericanoSideReply,
+          team2: AmericanoSideReply,
+        }),
+      ),
+    }),
+  ),
+  leaderboard: z.array(
+    z.object({
+      person_id: z.string(),
+      name: z.string(),
+      place: z.number().int(),
+      shared: z.boolean(),
+      points: z.number(),
+      credit: z.number(),
+      total: z.number(),
+      pointsTenths: z.number().int(),
+      creditTenths: z.number().int(),
+      split: z.boolean(),
+      diff: z.number().int(),
+      won: z.number().int(),
+      drawn: z.number().int(),
+      games: z.number().int(),
+      byes: z.number().int(),
+      credits: z.number().int(),
+    }),
+  ),
+  late_join_round: z.number().int(),
+  field_changes: z.array(
+    z.object({
+      person_id: z.string(),
+      joined_before_round: z.number().int(),
+      left_after_round: z.number().int().nullable(),
+      returned_before_round: z.number().int().nullable(),
+    }),
+  ),
+  planned_rounds: z.number().int().nullable(),
+  court_count: z.number().int().nullable(),
+  field_size: z.number().int(),
+});
+export type AmericanoViewReply = z.infer<typeof AmericanoViewReply>;
+
 export const PatchKnockoutStageResult = z.object({
   stage_id: z.string(),
   thirdPlace: z.enum(["shared", "playoff"]),

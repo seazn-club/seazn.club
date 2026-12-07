@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { buildOpenApiDocument, ROUTES } from "../openapi";
+import { AmericanoViewReply } from "../schemas";
 
 const API_ROOT = join(__dirname, "..", "..", "..", "app", "api", "v1");
 const METHOD_RE = /export async function (GET|POST|PUT|PATCH|DELETE)/g;
@@ -129,5 +130,49 @@ describe("openapi coverage", () => {
     const otherRoute = doc.paths["/api/v1/competitions"]!.post!;
     const otherErr409 = otherRoute.responses["409"]!.content["application/json"].schema.properties.error;
     expect(Object.keys(otherErr409.properties ?? {})).not.toContain("live_version");
+  });
+});
+
+// T15 F12 (review I10): what W7a app PR B changed is in the spec and on the changelog page. The sweep reads the summaries a client reads.
+describe("W7a app PR B is documented", () => {
+  const route = (method: string, path: string) => {
+    const r = ROUTES.find((x) => x.method === method && x.path === path);
+    if (r === undefined) throw new Error(`no ${method} ${path}`);
+    return r;
+  };
+
+  it("GET /stages/{id}/americano has a typed response: the view's own keys, down to a court's side", () => {
+    // differential: today no `response`, so the spec advertised an untyped `data`.
+    const response = route("get", "/stages/{id}/americano").response;
+    expect(response).toBe(AmericanoViewReply);
+    expect(Object.keys(AmericanoViewReply.shape)).toContain("settings_locked");
+  });
+
+  it("the summaries say what is true: a shared place needs equal diff and wins, a one-member team is seated, a template writes its slot", () => {
+    const view = route("get", "/stages/{id}/americano").summary;
+    expect(view).not.toContain("are both 263 and share a place");
+    expect(view).toContain("level on diff and matches won too");
+    const add = route("post", "/divisions/{id}/entrants").summary;
+    expect(add).not.toContain("(a name with no `members`, a pair, a team)");
+    expect(add).toContain("a team of several");
+    expect(route("post", "/competitions/from-template").summary).toContain("`schedule_settings`");
+    const patch = route("patch", "/stages/{id}").summary;
+    expect(patch).not.toContain("`rounds` (a whole number from 1)");
+    expect(patch).toContain("AMERICANO_ROUNDS_INVALID");
+    expect(patch).toContain("AMERICANO_COURTS_DRAWN");
+    for (const verb of ["approve", "confirm", "mark-paid", "waive"]) expect(route("post", `/registrations/{id}/${verb}`).summary, verb).toContain("AMERICANO_FIELD_CAP");
+    expect(route("post", "/stages/{id}/complete").summary).toContain("americano_court_unreadable");
+  });
+
+  it("the developer changelog names every code and key the PR added or changed", () => {
+    const page = readFileSync(join(__dirname, "..", "..", "..", "app", "developers", "changelog", "page.tsx"), "utf8");
+    const owed = [
+      "core.time_called", "TIME_CALLED_NOT_OFFERED", "426", "RESULT_CARRIED_FORWARD", "AMERICANO_ROUND_MINUTES_REQUIRED", "AMERICANO_ROUNDS_INVALID",
+      "AMERICANO_ROUNDS_DRAWN", "MEXICANO_NO_ROUND_COUNT", "AMERICANO_COURTS_INVALID", "AMERICANO_COURTS_DRAWN", "AMERICANO_NEEDS_COURT", "AMERICANO_FIELD_CAP",
+      "AMERICANO_LATE_ENTRY_NEEDS_PERSON", "AMERICANO_REDRAW_NOT_UNDOABLE", "FORMAT_TOO_MANY_ENTRANTS", "PAIR_FORMAT_NO_POINTS_UNIT", "americano_court_unreadable",
+      "americano_unseated", "settings_locked", "schedule_settings", "matchMinutes",
+    ];
+    expect(owed.filter((code) => !page.includes(code)), "missing from the changelog").toEqual([]);
+    expect(owed.length).toBe(21);
   });
 });
