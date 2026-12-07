@@ -803,6 +803,40 @@ export function capClaimFaults(rungs: Rung[], caps: RungCaps[]): string[] {
 }
 
 /**
+ * A pass rung's name and description type NO cap, NO fee rate and NO credit grant (plan-limits F4).
+ *
+ * `capClaimFaults` and `passCreditGrantFaults` judge a figure the copy chose to type, and for years the seed typed three ("10 divisions,
+ * 128 entrants per division", "a 3% entry-fee rate instead of 5%", "+5 AI credits"). Each is a SECOND copy of a number that already has
+ * one authority (`plan_entitlements`; `PASS_CREDIT_GRANT` until C3 moves the grant into the catalogue), and every second copy drifted:
+ * V577 made the pass's entrant cap NULL (no plan cap, the format decides) and left "128 entrants" on the Checkout page, and the live pass
+ * fee carries a decimal the typed "3%" could never say. Checkout cannot read the matrix, so the description names what the pass changes
+ * in words ("higher division and entrant limits", "a lower entry-fee rate", "a one-time top-up of AI credits") and quotes nothing.
+ *
+ * What it scans is the same text a buyer reads (`rungText`: the Checkout line-item label and the description). One fault per typed
+ * figure, whichever number it is: a RIGHT typed figure is still a second copy, so this is not a correctness check on the number.
+ */
+export const PASS_TYPED_FIGURE_PATTERNS: ReadonlyArray<readonly [what: string, pattern: RegExp]> = [
+  ["a cap", /\b\d[\d,]*\s+(?:entrants?|divisions?)\b/i],
+  ["a cap in words", /\bunlimited\s+(?:entrants?|divisions?)\b/i],
+  ["a credit grant", /\+?\d[\d,]*\s+(?:AI\s+)?credits?\b/i],
+  ["a fee rate", /\d+(?:\.\d+)?\s*%/],
+];
+
+export function passRungTypedFigureFaults(rungs: Rung[]): string[] {
+  const faults: string[] = [];
+  for (const rung of rungs) {
+    const text = rungText(rung);
+    for (const [what, pattern] of PASS_TYPED_FIGURE_PATTERNS) {
+      // The exported patterns carry no `g` flag (a shared global regex keeps `lastIndex` between tests); the scan makes its own.
+      for (const match of text.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
+        faults.push(`${rung.key}: types ${what} ("${match[0].trim()}"); read it from the plan table, never type it`);
+      }
+    }
+  }
+  return faults;
+}
+
+/**
  * WHICH PLAN a paywall sentence attributes a feature to, against the row.
  *
  * `lib/feature-copy.ts`'s `FEATURE_REASONS` is the one map every 402 and every

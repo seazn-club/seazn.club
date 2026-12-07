@@ -31,7 +31,7 @@ import {
 } from "@/lib/copy-truth";
 import { sql } from "@/lib/db";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
-import { resolveHelpTokens } from "@/server/help-tokens";
+import { NULL_CELL_PHRASES, resolveHelpTokens } from "@/server/help-tokens";
 import { feeNumber } from "@/lib/fee-rate";
 import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
 import { t } from "@/lib/i18n-runtime";
@@ -1728,6 +1728,23 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(value, label).toMatch(wholeNumber(cap!));
   };
 
+  // PLAN-LIMITS F4: a stored NULL entrant cap is a real value (Pro's and the pass's are NULL since V577: no plan cap, the format
+  // decides), and a help page says it in words, not as a number. The phrase is the resolver's own declaration (`NULL_CELL_PHRASES`),
+  // never one typed here, so a change to it moves these pins with it; a NULL on a feature with no declared phrase is a fault, not a
+  // skip. Both branches live in these helpers: a number is matched as a whole token, a NULL as its phrase.
+  const cellWords = (feature: string, cap: number | null): string => {
+    if (cap !== null) return String(cap);
+    const phrase = NULL_CELL_PHRASES[feature];
+    expect(phrase, `${feature}: a NULL cap has a declared phrase`).toBeDefined();
+    return phrase!;
+  };
+  const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** "entrants per division up to <cap>", the form plans.md and event-pass.md print for a rung whose cap may be NULL. */
+  const entrantsUpTo = (cap: number | null): RegExp =>
+    new RegExp(
+      `entrants per division up to ${cap === null ? escapeRe(cellWords("entrants.per_division.max", null)) : wholeNumber(cap).source}`,
+    );
+
   // F2 (plan-limits): the billing panel's five figure rows used to TYPE their caps ("3 active competitions", "256 entrants per
   // division"), which is how V577 left four of them false. They now carry placeholders, and the page fills them from the same rows the
   // resolver enforces (`lib/billing-plan-rows.ts` over `loadPricingMatrix`). So the proof has two halves, per locale: the dictionary
@@ -1910,37 +1927,22 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
   });
 
-  // GAP B from T3's sweep: this tip said "64 entrants per division" while the
-  // live matrix has said 128 since V319 — a PRE-EXISTING content bug, wrong by
-  // half, independent of the L rung. Pinning it against the matrix is what
-  // stops it recurring; naming L is what this wave adds.
-  it("the Event Pass tip quotes the live caps of the rung on sale, and no other's", async () => {
-    const communityEntrants = await capFor("entrants.per_division.max", "community");
+  // GAP B from T3's sweep: this tip said "64 entrants per division" while the live matrix said 128 (V319), and V577 then made the
+  // pass's entrant cap NULL. A tip beside the buy link that types a cap is wrong twice over, so PLAN-LIMITS F4 made it figure-free:
+  // it names what the pass changes ("its division and entrant limits") and leaves the figures to the comparison on the same page.
+  // The pin that stops the typed figure coming back is the figure itself: no digit of any kind, in any of the four locales, apart
+  // from the {placeholders} the page fills from the live rows (`{passFee}` and `{fee}`).
+  it("the Event Pass tip types no cap, no fee and no count of its own, in all four locales", async () => {
+    let checked = 0;
     for (const locale of LOCALES) {
       const body = dict(locale)["tips.billing.event-pass.body"];
-      expect(body, `${locale}: no tip body`).toBeTruthy();
-      for (const rung of SELLABLE_PASS_KEYS) {
-        // Whole tokens: `toContain("128")` was satisfied by "1280 entrants".
-        quotesCap(body, await capFor("entrants.per_division.max", rung), `${locale}: ${rung} entrants`);
-        quotesCap(body, await capFor("divisions.per_competition.max", rung), `${locale}: ${rung} divisions`);
-      }
-      // The tip sits directly beside the buy link, so a withdrawn rung's
-      // figures in it are an offer (owner decision 2026-09-05).
-      for (const rung of HIDDEN_PASS_KEYS) {
-        expect(body, `${locale}: ${rung}'s entrant cap is off sale`).not.toMatch(
-          wholeNumber((await capFor("entrants.per_division.max", rung))!),
-        );
-        expect(body, `${locale}: ${rung}'s division cap is off sale`).not.toMatch(
-          wholeNumber((await capFor("divisions.per_competition.max", rung))!),
-        );
-      }
-      // The bug itself: the tip must never quote COMMUNITY's cap as the
-      // pass's. The tip describes only what the pass grants, so this figure
-      // has no legitimate reason to appear in it.
-      expect(body, `${locale}: must not quote community's cap`).not.toContain(
-        String(communityEntrants),
-      );
+      noTypedFigure(body, `${locale} tips.billing.event-pass.body`);
+      // The fee still reaches the tip, through the page's vars.
+      expect(body, `${locale}: the tip still carries both fee placeholders`).toMatch(/\{passFee\}[\s\S]*\{fee\}/);
+      checked += 1;
     }
+    expect(checked, "anti-vacuity: one tip body per locale").toBe(LOCALES.length);
+    expect(LOCALES.length).toBeGreaterThan(0);
   });
 
   it("the Event Pass help article presents the rung on sale with its live caps", async () => {
@@ -1953,7 +1955,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     const lead = resolved[0]!;
     const article = resolved.join("\n\n");
     for (const rung of SELLABLE_PASS_KEYS) {
-      expect(lead).toContain(`**${await capFor("entrants.per_division.max", rung)} entrants**`);
+      expect(lead, `${rung}: entrants per division`).toMatch(entrantsUpTo(await capFor("entrants.per_division.max", rung)));
       expect(lead).toContain(
         `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
       );
@@ -2019,7 +2021,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         ...(await Promise.all(SELLABLE_PASS_KEYS.map((r) => capFor(feature, r)))),
         await capFor(feature, "pro"),
       ];
-      expect(cells.map(Number), `${feature}: each column carries its own plan's cap`).toEqual(expected);
+      expect(cells, `${feature}: each column carries its own plan's cap`).toEqual(expected.map((cap) => cellWords(feature, cap)));
       // "Enterprise sets no limit on either" — the page's words, against the row.
       expect(await capFor(feature, "enterprise"), `${feature}: enterprise is uncapped`).toBeNull();
     }
@@ -2191,9 +2193,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     it("gives the Event Pass section the live caps of the rung on sale, and no other's", async () => {
       const pass = section("Event Pass");
       for (const rung of SELLABLE_PASS_KEYS) {
-        expect(pass, `${rung}'s entrant cap`).toContain(
-          `**${await capFor("entrants.per_division.max", rung)} entrants**`,
-        );
+        expect(pass, `${rung}'s entrant cap`).toMatch(entrantsUpTo(await capFor("entrants.per_division.max", rung)));
         expect(pass, `${rung}'s division cap`).toContain(
           `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
         );
@@ -2226,15 +2226,15 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     });
 
     it("quotes each plan's own live entrant cap in its own section", async () => {
-      const cases: Array<[string, string]> = [
-        ["Community", "community"],
-        ["Pro", "pro"],
+      // Community's cap is a number and the article says "N entrants per division"; Pro's is NULL (no plan cap) and the article
+      // says "entrants per division up to the format's maximum". Each form is a whole-token match, never a bare substring.
+      const cases: Array<[string, string, (cap: number | null) => RegExp]> = [
+        ["Community", "community", (cap) => new RegExp(`${wholeNumber(cap!).source} entrants per division`)],
+        ["Pro", "pro", entrantsUpTo],
       ];
-      for (const [heading, planKey] of cases) {
+      for (const [heading, planKey, form] of cases) {
         const entrants = await capFor("entrants.per_division.max", planKey);
-        expect(section(heading), `${heading} entrants`).toContain(
-          `${entrants} entrants per division`,
-        );
+        expect(section(heading), `${heading} entrants`).toMatch(form(entrants));
       }
       // Enterprise's cap is NULL in the matrix, so the article must say so in
       // words rather than print a number. It was Pro Plus's section until W2;

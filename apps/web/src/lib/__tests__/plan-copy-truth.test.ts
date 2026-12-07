@@ -30,6 +30,7 @@ import {
   orgAddonRiderFaults,
   passCreditGrantFaults,
   passDurationFaults,
+  passRungTypedFigureFaults,
   productNameQuantityFaults,
   retiredRunCapFaults,
   riderRateFaults,
@@ -191,8 +192,43 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     expect(passDurationFaults(passRungs)).toEqual([]);
   });
 
-  it("every Event Pass rung states ITS OWN one-time credit grant, and only that", () => {
-    expect(passCreditGrantFaults(passRungs)).toEqual([]);
+  // PLAN-LIMITS F4: the seed no longer types a pass's caps, its fee rate or its credit grant. It said "10 divisions, 128 entrants per
+  // division", "a 3% entry-fee rate instead of 5%" and "+5 AI credits", each a second copy of a number with its own authority, and each
+  // wrong by the time V577 made the entrant cap NULL. The rung still says IN WORDS that it lifts the limits, lowers the fee and tops up
+  // credits once (the positive pairing: a description that dropped the claim would also be clean of figures), and quotes nothing.
+  it("every Event Pass rung types no cap, fee rate or credit grant, and still says what it adds", () => {
+    expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
+    // Anti-vacuity: the rule looked at every rung the seed sells, each with a real description, and the words are still there.
+    expect(passRungs.length, "the seed sells at least the two pass rungs").toBeGreaterThanOrEqual(2);
+    for (const rung of passRungs) {
+      expect(rung.description, `${rung.key}: still announces higher limits`).toMatch(/\blimits\b/i);
+      expect(rung.description, `${rung.key}: still announces a lower entry-fee rate`).toMatch(/\blower entry-fee rate\b/i);
+      expect(rung.description, `${rung.key}: still announces the one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
+    }
+  });
+
+  it("the typed-figure rule catches a cap, a fee rate, a credit grant and an uncapped claim, in name and description", () => {
+    const clean = "One-time upgrade for a single competition, while it's active: higher division and entrant limits, a lower entry-fee rate, and a one-time top-up of AI credits.";
+    expect(passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Club Event Pass", description: clean }])).toEqual([]);
+    const cases: Array<[string, string, string]> = [
+      ["a cap", "10 divisions, 128 entrants per division", "128 entrants"],
+      ["a cap", "up to 64 entrants", "64 entrants"],
+      ["a cap in words", "unlimited entrants per division", "unlimited entrants"],
+      ["a fee rate", "a 3% entry-fee rate instead of 5%", "3%"],
+      ["a fee rate", "a 2.5% entry-fee rate", "2.5%"],
+      ["a credit grant", "a one-time +5 AI credits added to your wallet", "+5 AI credits"],
+    ];
+    for (const [what, typed, quoted] of cases) {
+      const faults = passRungTypedFigureFaults([{ key: "event_pass", description: `${clean} ${typed}.` }]);
+      expect(faults.join(" | "), `${typed}: caught as ${what}`).toContain(`types ${what} ("${quoted}")`);
+    }
+    // The NAME is scanned too: it is the Checkout line-item label.
+    expect(
+      passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Club Event Pass, 128 entrants", description: clean }]).join(" | "),
+      "a figure in the label",
+    ).toContain('types a cap ("128 entrants")');
+    // A typed figure is a fault whichever number it is, so a RIGHT one is not waved through (one fault per figure, none lost).
+    expect(passRungTypedFigureFaults([{ key: "event_pass", description: `${clean} 5 divisions and 7 divisions.` }])).toHaveLength(2);
   });
 
   // The rungs are told apart ONLY by size, so everything else about them must
@@ -233,18 +269,6 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
 });
 
 describe.skipIf(!HAS_DB)("stripe-plans.json quotes the numbers the matrix enforces", () => {
-  it("every Event Pass rung quotes its OWN live caps, and no other rung's", async () => {
-    const caps: RungCaps[] = [];
-    for (const { key } of passRungs) {
-      caps.push({
-        key,
-        entrants: await capFor("entrants.per_division.max", key),
-        divisions: await capFor("divisions.per_competition.max", key),
-      });
-    }
-    expect(capClaimFaults(passRungs, caps)).toEqual([]);
-  });
-
   // The pass grant is a ONE-TIME top-up: neither rung has an
   // `ai.credits.monthly` row, which is what makes "monthly" a false word in
   // that copy rather than a stylistic one, and PASS_CREDIT_GRANT its single

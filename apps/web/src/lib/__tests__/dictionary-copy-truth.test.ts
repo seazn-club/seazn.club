@@ -651,6 +651,11 @@ const KNOWN_POSITIVES: string[] = [
   // ── The pass's credit grant stated by reference (final review m4) ──
   "a one-time top-up of AI credits",
   "the amounts are on the pricing page",
+  // ── A pass rung types no cap, fee rate or credit grant (plan-limits F4): one fixture per pattern of PASS_TYPED_FIGURE_PATTERNS ──
+  "10 divisions, 128 entrants per division",
+  "unlimited entrants per division",
+  "a one-time +5 AI credits added to your wallet",
+  "a 3% entry-fee rate instead of 5%",
   // ── Retired AI-run cap (task 1/3) ──
   "10 AI schedule runs per division",
   "three runs a division",

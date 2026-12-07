@@ -24,7 +24,7 @@
 import { describe, expect, it } from "vitest";
 import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import { PASS_KEYS } from "@/lib/currency";
-import { passCreditGrantFaults, type Rung } from "@/lib/copy-truth";
+import { passCreditGrantFaults, passRungTypedFigureFaults, type Rung } from "@/lib/copy-truth";
 import stripePlans from "@/config/stripe-plans.json";
 
 /** The rungs as Checkout renders them — the same mapping plan-copy-truth uses:
@@ -65,21 +65,21 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
   // SEED's own description (what stripe:sync pushes to Stripe and what Checkout
   // renders), and the number is the constant the wallet is actually credited
   // from. Nothing in between is written twice.
-  it("passes the live seed, whose two rungs now quote two different figures", () => {
-    expect(passCreditGrantFaults(passRungs)).toEqual([]);
-    // …and the fixture is real: two rungs, each quoting its own number, so the
-    // assertion above is not satisfied by an empty list.
+  // PLAN-LIMITS F4: the seed no longer types the grant at all ("+5 AI credits" is gone from both descriptions: a second copy of a number
+  // that C3 moves into the catalogue, and the Checkout page cannot read it). What this witness still proves about the LIVE seed is the
+  // two halves of "the grant is not typed wrongly": no rung quotes a credit figure (so none can quote the OTHER rung's), and each still
+  // announces a one-time top-up in words. The per-rung judgement of a figure that IS typed stays pinned by the cases below.
+  it("the live seed types no grant on either rung, and still announces the top-up", () => {
+    expect(passCreditGrantFaults(passRungs).filter((f) => !f.includes("does not state"))).toEqual([]);
+    expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
+    // …and the fixture is real: two rungs, so the assertions above are not satisfied by an empty list.
     expect(passRungs).toHaveLength(2);
     for (const rung of passRungs) {
-      const grant = PASS_CREDIT_GRANT[rung.key as keyof typeof PASS_CREDIT_GRANT];
-      expect(rung.description, `${rung.key} must quote its own grant`).toContain(
-        `+${grant} AI credits`,
-      );
+      expect(rung.description, `${rung.key}: announces a one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
+      for (const grant of Object.values(PASS_CREDIT_GRANT)) {
+        expect(rung.description, `${rung.key}: quotes no grant figure`).not.toContain(`+${grant} AI credits`);
+      }
     }
-    // The discriminator: the two descriptions do NOT quote the same figure.
-    const [m, l] = passRungs;
-    expect(m!.description).not.toContain(`+${PASS_CREDIT_GRANT.event_pass_l} AI credits`);
-    expect(l!.description).not.toContain(`+${PASS_CREDIT_GRANT.event_pass} AI credits`);
   });
 
   const M = "event_pass";
