@@ -188,7 +188,7 @@ test.describe("W7a T6 settings", () => {
   });
 });
 
-// T6b (owner ruling 2026-12-04): a withdrawal BEFORE round 1 expunges the leaver's unplayed matches through the scoring ledger, and that
+// T6b (owner ruling 2026-12-04): a withdrawal BEFORE round 1 (since app PR B Task 8: redraws the rounds without the leaver), and that
 // must not lock the stage's rules, the division's format or the session settings - only a start does. Over the real routes: the
 // organiser's withdrawal (`POST /entrants/{id}/withdraw`, the cascade's route), then each door; then a real start through the scorer's events route,
 // and each door is locked as before. The open answers are the no-withdrawal ones: the rules save lands, and the Format change asks for its
@@ -224,7 +224,14 @@ test.describe("W7a T6b withdrawal before round 1", () => {
     expect(withdrawn.status, JSON.stringify(withdrawn.error)).toBeLessThan(300);
     type Fx = { id: string; round_no: number; status: string };
     const fixtures = async () => (await apiJson<Fx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
-    expect((await fixtures()).filter((f) => f.status === "abandoned").length, "premise: the withdrawal expunged the leaver's matches").toBeGreaterThan(0);
+    // App PR B Task 8 (RB7-O8; americano-withdrawal-format-locks.test.ts `withdrawBeforeRoundOne`): nothing was played, so the withdrawal
+    // REDRAWS the rounds without her - nothing is expunged, and she is seated nowhere. (App PR A's cascade expunged her matches instead.)
+    expect((await fixtures()).filter((f) => f.status === "abandoned").length, "premise: the withdrawal redrew instead of expunging").toBe(0);
+    type Seats = { rounds: { matches: { team1: { players: { person_id: string }[] }; team2: { players: { person_id: string }[] } }[] }[] };
+    const seats = (await apiJson<Seats>(request, `/api/v1/stages/${stageId}/americano`)).data!;
+    const seated = seats.rounds.flatMap((r) => r.matches.flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id)));
+    expect(seated.length, "premise: the redraw seats the others").toBeGreaterThan(0);
+    expect(seated, "premise: she is redrawn out").not.toContain(players[0]!.members[0]!.person_id);
 
     const rules = () => apiJson(request, `/api/v1/stages/${stageId}/rules`, "PUT", { rules: {} });
     const format = () => apiJson(request, `/api/v1/divisions/${divisionId}/stages`, "PUT", [americano()]);
@@ -409,7 +416,9 @@ test.describe("W7a T11 screens", () => {
     await expect(settings.locator('input[value="average"]')).toBeChecked();
     await expect(settings.locator('input[value="game_out"]')).toBeChecked();
     await expect(settings.locator('input[value="none"]')).toBeEnabled();
-    await expect(settings.locator('input[value="timed"]')).toBeDisabled();
+    // App PR B Task 9/10 (RB7-T1): timed rounds are offered, and the settings lock at the first event, not at Start - so before any score
+    // the timed choice is open (app PR A held it disabled while TIMED_ROUNDS_OPEN was false).
+    await expect(settings.locator('input[value="timed"]')).toBeEnabled();
 
     // Score round 1 in the panel.
     const panel = page.getByLabel(say("americano.rotationAria"), { exact: true });
