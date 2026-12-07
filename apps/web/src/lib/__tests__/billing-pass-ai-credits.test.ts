@@ -31,7 +31,15 @@ const stripeMock = vi.hoisted(() => {
   return {
     retrieve,
     stripe: {
-      checkout: { sessions: { retrieve, listLineItems: vi.fn(async () => ({ data: [] })) } },
+      // Throws on purpose: see `passSession` below. The rung guard reads this as "the line items cannot be read" and mints unverified.
+      checkout: {
+        sessions: {
+          retrieve,
+          listLineItems: vi.fn(async () => {
+            throw new Error("this suite builds sessions with no line items");
+          }),
+        },
+      },
       refunds: { create: vi.fn(async () => ({ id: "re_test" })) },
       paymentMethods: { list: vi.fn(async () => ({ data: [] })) },
       paymentIntents: { retrieve: vi.fn(async () => ({ metadata: {} })) },
@@ -91,16 +99,18 @@ async function withTempRung(
   }
 }
 
-/** A paid pass checkout session. When this database has a price configured for the rung, the session carries it as its one line
- *  item, so the webhook's rung guard compares a real price rather than refusing a session with none. */
+/** A paid pass checkout session with NO line items. The rung guard (`passSessionRungMatchesPrice`) compares a session's price with the
+ *  GLOBAL `plans.stripe_price_id_onetime` row, which other test files stub and restore while they run in parallel workers. A session
+ *  built from that row, then judged against it a few statements later, straddles a sibling's stub or restore and is refused
+ *  (`reconcilePassCheckout` answers false, nothing is granted). So this file reads the row nowhere: a session carries no line items,
+ *  `listLineItems` throws, and the guard takes its documented "cannot read the line items" branch and mints unverified. The guard's own
+ *  verdicts are pinned where the price writes live: pass-checkout-plan-gate.test.ts, "Event Pass mint refuses a rung/price desync". */
 async function passSession(
   orgId: string,
   compId: string,
   passKey: PassKey,
   over?: { payment_intent?: string | null; payment_status?: string },
 ): Promise<Stripe.Checkout.Session> {
-  const [plan] = await sql<{ price_id: string | null }[]>`
-    select stripe_price_id_onetime as price_id from plans where key = ${passKey}`;
   return {
     id: "cs_ai_pass_" + uniq(),
     metadata: { org_id: orgId, competition_id: compId, pass_key: passKey },
@@ -108,7 +118,6 @@ async function passSession(
     payment_intent: over && "payment_intent" in over ? over.payment_intent : "pi_ai_pass_" + uniq(),
     customer: "cus_ai_pass_" + uniq(),
     currency: "gbp",
-    ...(plan?.price_id ? { line_items: { data: [{ price: { id: plan.price_id } }] } } : {}),
   } as unknown as Stripe.Checkout.Session;
 }
 
