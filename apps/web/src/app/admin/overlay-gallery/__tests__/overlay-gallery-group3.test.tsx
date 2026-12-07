@@ -28,7 +28,7 @@ describe("the gallery draws every group 3 state cell, captioned in words", () =>
   it("each state, toss and side-variant cell of chess, carrom and generic is one figure on the other design's root, its caption a dictionary string", async () => {
     const { OverlayGallery } = await import("../overlay-gallery");
     const { default: Page } = await import("../page");
-    const tree = (await Page({ searchParams: Promise.resolve({}) })) as ReactElement;
+    const tree = (await Page({ searchParams: Promise.resolve({ sport: "all" }) })) as ReactElement;
     const gallery = findElement(tree, (el) => el.type === OverlayGallery);
     expect(gallery, "the page renders an <OverlayGallery>").toBeDefined();
     const props = gallery!.props as Parameters<typeof OverlayGallery>[0];

@@ -33,6 +33,7 @@ import {
 } from "@/components/overlay/gallery-matrix";
 import { SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
 import { galleryCardMoment } from "@/components/overlay/gallery-cards";
+import { GALLERY_ALL_SPORTS } from "./gallery-stress";
 
 export type GalleryFrame = "full" | "844" | "390";
 
@@ -265,10 +266,11 @@ export function OverlayGallery(props: OverlayGalleryProps) {
     const sport = over.sport === undefined ? props.sport : over.sport;
     const frame = over.frame ?? props.frame;
     const q = new URLSearchParams();
-    if (sport !== null) q.set("sport", sport);
+    // Every sport is asked for by name (`all`): no `sport` at all is the default sport (`resolveGallerySports`).
+    q.set("sport", sport ?? GALLERY_ALL_SPORTS);
     if (frame !== "full") q.set("frame", frame);
     const s = q.toString();
-    return s.length > 0 ? `/admin/overlay-gallery?${s}` : "/admin/overlay-gallery";
+    return `/admin/overlay-gallery?${s}`;
   };
   const chip = (active: boolean) =>
     `rounded-full border px-3 py-1 ${

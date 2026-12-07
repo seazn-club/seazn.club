@@ -12,7 +12,10 @@ import { describe, expect, it } from "vitest";
 import { interpolate } from "@/lib/i18n-runtime";
 import { decidedOutcomeTemplates, renderDecidedOutcome } from "@/lib/scoring-vocab";
 import {
+  GALLERY_ALL_SPORTS,
+  GALLERY_DEFAULT_SPORT,
   parseGallerySports,
+  resolveGallerySports,
   parseGalleryStress,
   parseStressClock,
   parseStressElapsed,
@@ -217,7 +220,7 @@ describe("?sport= — one sport or a comma list of them, so a sweep hydrates onl
     expect(OVERLAY_SPORT_KEYS.length).toBeGreaterThanOrEqual(10);
   });
 
-  it("the empty case: nothing, an empty value or only unknown keys is NO filter (every sport), never an empty page", () => {
+  it("the empty case: nothing, an empty value or only unknown keys names no sport (null) — the page then draws the default sport, never an empty page", () => {
     for (const raw of [undefined, "", " ", ",", "nope", "nope,also-nope", "__proto__", "toString"]) {
       expect(parseGallerySports(raw, OVERLAY_SPORT_KEYS), `${JSON.stringify(raw)}`).toBeNull();
     }
@@ -234,5 +237,15 @@ describe("?sport= — one sport or a comma list of them, so a sweep hydrates onl
   it("an unknown key beside a known one is dropped, the known one kept (never guessed at)", () => {
     expect(parseGallerySports("cricket,nope", OVERLAY_SPORT_KEYS)).toEqual(["cricket"]);
     expect(parseGallerySports("nope,carrom,", OVERLAY_SPORT_KEYS)).toEqual(["carrom"]);
+  });
+
+  it("resolveGallerySports: `all` is every sport (null), a named sport is itself, and nothing named is the default sport, never every sport", () => {
+    expect(OVERLAY_SPORT_KEYS, "premise: the default is a sport the registry declares").toContain(GALLERY_DEFAULT_SPORT);
+    expect(resolveGallerySports(GALLERY_ALL_SPORTS, OVERLAY_SPORT_KEYS)).toBeNull();
+    expect(resolveGallerySports(` ${GALLERY_ALL_SPORTS} `, OVERLAY_SPORT_KEYS), "spaces around it").toBeNull();
+    expect(resolveGallerySports("cricket,carrom", OVERLAY_SPORT_KEYS)).toEqual(["cricket", "carrom"]);
+    for (const raw of [undefined, "", ",", "nope", "__proto__"]) {
+      expect(resolveGallerySports(raw, OVERLAY_SPORT_KEYS), `${JSON.stringify(raw)}`).toEqual([GALLERY_DEFAULT_SPORT]);
+    }
   });
 });

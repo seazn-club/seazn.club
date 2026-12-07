@@ -20,7 +20,10 @@
 //   ?sport=<key>[,<key>...]           only those sports' cells are drawn (the header chips link ONE; a sweep that reads
 //                                     four sports' cards asks for the four): a load of the whole page hydrates every
 //                                     cell (CI, run 47705654742: ~9.5 s) and a one-sport load ~1 s, so gallery check 4c,
-//                                     which loads the page ~70 times, loads only the sports it reads
+//                                     which loads the page ~70 times, loads only the sports it reads. Absent, empty or
+//                                     only unknown keys is the DEFAULT sport (badminton), never every sport: the whole
+//                                     page is a heavy load staff rarely want (owner, 2026-12-07)
+//   ?sport=all                        every sport's cells (the "All sports" chip; every e2e sweep over the whole page)
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { DecidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -40,13 +43,25 @@ export interface GalleryStress {
   code: string | null;
 }
 
+/** The `?sport=` value that asks for every sport's cells (the "All sports" chip's link). */
+export const GALLERY_ALL_SPORTS = "all";
+/** The sport the gallery draws when `?sport=` names none that exists: one sport's cells hydrate in ~1 s, the whole page in ~9.5 s. */
+export const GALLERY_DEFAULT_SPORT = "badminton";
+
 /** `?sport=` as a list: the known sports named, in the order asked, each once; an unknown key is dropped. Nothing known named
- *  (absent, empty, only unknown keys) is `null` — no filter, every sport — never an empty page, so a typo costs the staff nothing but
- *  the filter. `known` is the sport registry (`OVERLAY_SPORT_KEYS`), passed in so the parse holds no list of its own. */
+ *  (absent, empty, only unknown keys) is `null`. `known` is the sport registry (`OVERLAY_SPORT_KEYS`), passed in so the parse
+ *  holds no list of its own. */
 export function parseGallerySports(raw: string | undefined, known: readonly string[]): string[] | null {
   const named = (raw ?? "").split(",").map((k) => k.trim());
   const keep = [...new Set(named.filter((k) => known.includes(k)))];
   return keep.length === 0 ? null : keep;
+}
+
+/** The sports the page draws: `all` is every sport (`null`, no filter); a list of known sports is those; anything else (absent,
+ *  empty, a typo) is the default sport — never an empty page, and never the whole heavy page by accident. */
+export function resolveGallerySports(raw: string | undefined, known: readonly string[]): string[] | null {
+  if ((raw ?? "").trim() === GALLERY_ALL_SPORTS) return null;
+  return parseGallerySports(raw, known) ?? [GALLERY_DEFAULT_SPORT];
 }
 
 const bounded = (v: string | undefined, max: number): string | null => {

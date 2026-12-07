@@ -322,9 +322,13 @@ interface CellProbe {
   previewWidth: number;
 }
 
+/** Opens the gallery with `query`. The page's own default (no `?sport=`) is ONE sport, badminton (owner, 2026-12-07: the whole page is a heavy
+ *  load), so a caller that names no sport gets `sport=all` here — every sweep that reads every sport keeps reading every sport; a caller that
+ *  names its own (`?sport=football`, check 4c's lists) is passed through untouched. */
 async function openGallery(page: Page, query = ""): Promise<number> {
-  const res = await page.goto(`/admin/overlay-gallery${query}`);
-  expect(res?.status(), `/admin/overlay-gallery${query}`).toBe(200);
+  const asked = /(^|[?&])sport=/.test(query) ? query : `${query === "" ? "?" : `${query}&`}sport=all`;
+  const res = await page.goto(`/admin/overlay-gallery${asked}`);
+  expect(res?.status(), `/admin/overlay-gallery${asked}`).toBe(200);
   const root = page.locator('[data-testid="overlay-gallery"]');
   await expect(root).toHaveCount(1, { timeout: 60_000 });
   const declared = Number(await root.getAttribute("data-cell-count"));
