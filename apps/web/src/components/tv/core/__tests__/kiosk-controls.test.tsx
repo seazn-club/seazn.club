@@ -1,0 +1,218 @@
+// The kiosk chrome of a hall TV screen (hall TV court screens, Task 7): the full-screen button, the polite "may sleep" note and the
+// reveal clock that shows them for a few seconds and then hides them with the pointer. Driven through `renderIsland` (no DOM here), with
+// the browser's full screen, wake lock and input all injected, so each case below is a thing a real TV does:
+//  - a browser that cannot do full screen shows no button at all (and the same browser, on a button that can, shows it: the pair);
+//  - a tap enters full screen, a second tap leaves it, and the button says which; the browser's own change (the remote's Back key) moves
+//    the button without a tap;
+//  - a request the browser refuses changes nothing and throws nothing;
+//  - the note shows when the screen cannot be held awake, goes when a tap recovers it, and is absent where the lock is held;
+//  - the chrome is up at load, down `REVEAL_MS` later, up again on input, and a second input moves the deadline.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactElement } from "react";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
+import { KioskControls, REVEAL_MS, useIdleReveal, type ActivitySource, type FullscreenEnv } from "../kiosk-controls";
+import type { WakeLockEnv, WakeLockSentinelLike } from "../wake-lock";
+
+const CHROME = { fullscreenEnter: "⟦enter⟧", fullscreenExit: "⟦exit⟧", wakeLockUnsupported: "⟦asleep⟧" };
+
+/** A browser's full screen as plain state the test drives, every call counted. */
+function fakeFullscreen(opts: { supported?: boolean; active?: boolean } = {}) {
+  const state = { supported: opts.supported ?? true, active: opts.active ?? false };
+  const listeners = new Set<() => void>();
+  const env = {
+    supported: () => state.supported,
+    active: () => state.active,
+    request: vi.fn(async () => {
+      state.active = true;
+      for (const cb of [...listeners]) cb();
+    }),
+    exit: vi.fn(async () => {
+      state.active = false;
+      for (const cb of [...listeners]) cb();
+    }),
+    subscribe: (cb: () => void) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+  } satisfies FullscreenEnv;
+  /** The browser changes it by itself (the remote's Back key). */
+  const browserSets = (active: boolean) => {
+    state.active = active;
+    for (const cb of [...listeners]) cb();
+  };
+  return { env, browserSets, listenerCount: () => listeners.size };
+}
+
+/** A wake-lock environment for the chrome: a stable factory (the hook keys its effect on it). */
+function fakeAwake(opts: { supported?: boolean } = {}) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the typed parameter is what `mock.calls` reports
+  const request = vi.fn(async (_t: "screen"): Promise<WakeLockSentinelLike> => ({ release: async () => {}, addEventListener: () => {} }));
+  const env: WakeLockEnv = { ...((opts.supported ?? true) ? { wakeLock: { request } } : {}), visible: () => true, onVisible: () => () => {} };
+  return { make: () => env, request };
+}
+
+/** A tap: the element's own `onClick`, called the way a browser calls it. */
+const tap = (el: ReactElement): void => (propsOf(el)["onClick"] as () => void)();
+const byId = (island: { tree: () => ReactElement[] }, id: string): ReactElement | undefined => island.tree().find((el) => propsOf(el)["data-testid"] === id);
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+function mount(opts: { fullscreen?: ReturnType<typeof fakeFullscreen>; awake?: ReturnType<typeof fakeAwake>; revealed?: boolean } = {}) {
+  const fullscreen = opts.fullscreen ?? fakeFullscreen();
+  const awake = opts.awake ?? fakeAwake();
+  // `hydrate`: the full-screen facts are browser stores, read after hydration exactly as a browser does.
+  const island = renderIsland(KioskControls, { chrome: CHROME, revealed: opts.revealed ?? true, fullscreenEnv: fullscreen.env, wakeLockEnv: awake.make }, (n) => walk(n), { hydrate: true });
+  return { island, fullscreen, awake };
+}
+
+describe("the full-screen button", () => {
+  it("is drawn where the browser can do full screen, and absent where it cannot (the pair), in the caller's words", () => {
+    const can = mount();
+    const button = byId(can.island, "tv-fullscreen");
+    expect(button, "a browser that can").toBeDefined();
+    expect(JSON.stringify(propsOf(button!).children), "the enter words").toContain(CHROME.fullscreenEnter);
+    expect(propsOf(button!)["aria-pressed"]).toBe(false);
+    const cannot = mount({ fullscreen: fakeFullscreen({ supported: false }) });
+    expect(byId(cannot.island, "tv-fullscreen"), "a browser that cannot").toBeUndefined();
+    expect(byId(cannot.island, "tv-kiosk"), "the chrome itself is still there (it may hold the note)").toBeDefined();
+  });
+
+  it("a tap enters full screen, the button then says exit and is pressed; a second tap leaves it (a sequence, never a one-way)", async () => {
+    const { island, fullscreen } = mount();
+    tap(byId(island, "tv-fullscreen")!);
+    await settle();
+    expect(fullscreen.env.request).toHaveBeenCalledTimes(1);
+    expect(fullscreen.env.exit).not.toHaveBeenCalled();
+    let button = byId(island, "tv-fullscreen")!;
+    expect(propsOf(button)["aria-pressed"], "pressed while in full screen").toBe(true);
+    expect(JSON.stringify(propsOf(button).children)).toContain(CHROME.fullscreenExit);
+    tap(button);
+    await settle();
+    expect(fullscreen.env.exit).toHaveBeenCalledTimes(1);
+    button = byId(island, "tv-fullscreen")!;
+    expect(propsOf(button)["aria-pressed"]).toBe(false);
+    expect(JSON.stringify(propsOf(button).children)).toContain(CHROME.fullscreenEnter);
+  });
+
+  it("follows the browser's own change (the remote's Back key leaves full screen) with no tap", () => {
+    const { island, fullscreen } = mount();
+    fullscreen.browserSets(true);
+    expect(propsOf(byId(island, "tv-fullscreen")!)["aria-pressed"]).toBe(true);
+    fullscreen.browserSets(false);
+    expect(propsOf(byId(island, "tv-fullscreen")!)["aria-pressed"]).toBe(false);
+  });
+
+  it("a request the browser refuses changes nothing and throws nothing; the button is still there for the next tap", async () => {
+    const fullscreen = fakeFullscreen();
+    fullscreen.env.request.mockRejectedValueOnce(Object.assign(new Error("not allowed"), { name: "NotAllowedError" }));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => void unhandled.push(e);
+    process.on("unhandledRejection", onUnhandled);
+    const { island } = mount({ fullscreen });
+    tap(byId(island, "tv-fullscreen")!);
+    await settle();
+    process.off("unhandledRejection", onUnhandled);
+    expect(unhandled, "no unhandled rejection").toEqual([]);
+    expect(propsOf(byId(island, "tv-fullscreen")!)["aria-pressed"], "still not full screen").toBe(false);
+    tap(byId(island, "tv-fullscreen")!);
+    await settle();
+    expect(propsOf(byId(island, "tv-fullscreen")!)["aria-pressed"], "the next tap works").toBe(true);
+  });
+
+  it("lets go of the browser's full-screen event when the screen is closed", () => {
+    const { island, fullscreen } = mount();
+    expect(fullscreen.listenerCount(), "premise: it listens while mounted").toBeGreaterThan(0);
+    island.unmount();
+    expect(fullscreen.listenerCount()).toBe(0);
+  });
+
+  it("is the SERVER'S markup before hydration: no button (the server cannot know the browser), and the same chrome element", () => {
+    const fullscreen = fakeFullscreen();
+    const server = renderIsland(KioskControls, { chrome: CHROME, revealed: true, fullscreenEnv: fullscreen.env, wakeLockEnv: fakeAwake().make }, (n) => walk(n));
+    expect(byId(server, "tv-fullscreen"), "no hydration, no guess").toBeUndefined();
+    expect(byId(server, "tv-kiosk")).toBeDefined();
+  });
+});
+
+describe("the screen-awake note", () => {
+  it("shows, in the caller's words, where the browser cannot hold the screen awake, and is absent where it can (the pair)", async () => {
+    const cannot = mount({ awake: fakeAwake({ supported: false }) });
+    await settle();
+    const note = byId(cannot.island, "tv-wake-note");
+    expect(note, "a browser with no wake lock").toBeDefined();
+    expect(propsOf(note!).role, "a polite status, not an alert").toBe("status");
+    expect(JSON.stringify(propsOf(note!).children)).toContain(CHROME.wakeLockUnsupported);
+    const can = mount();
+    await settle();
+    expect(byId(can.island, "tv-wake-note"), "a browser that holds it").toBeUndefined();
+  });
+
+  it("a refused lock shows the note, and the person's tap on the button asks again and takes it away", async () => {
+    const awake = fakeAwake();
+    awake.request.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+    const { island } = mount({ awake });
+    await settle();
+    expect(byId(island, "tv-wake-note"), "refused at load").toBeDefined();
+    tap(byId(island, "tv-fullscreen")!);
+    await settle();
+    expect(awake.request, "the tap asked again").toHaveBeenCalledTimes(2);
+    expect(byId(island, "tv-wake-note"), "and the second ask held").toBeUndefined();
+  });
+
+  it("is drawn in the chrome that fades with it: its parent carries the reveal state", () => {
+    const shown = mount({ revealed: true });
+    expect(propsOf(byId(shown.island, "tv-kiosk")!)["data-revealed"]).toBe("true");
+    const hidden = mount({ revealed: false });
+    expect(propsOf(byId(hidden.island, "tv-kiosk")!)["data-revealed"]).toBe("false");
+  });
+});
+
+describe("useIdleReveal", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** An input source the test fires by hand, counting who is listening. */
+  function fakeInput() {
+    const listeners = new Set<() => void>();
+    const source: ActivitySource = (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    };
+    return { source, fire: () => [...listeners].forEach((cb) => cb()), listenerCount: () => listeners.size };
+  }
+  function Probe({ source, ms }: { source: ActivitySource; ms: number }): ReactElement {
+    return createElement("i", { "data-up": String(useIdleReveal(source, ms)) });
+  }
+  const up = (island: { tree: () => ReactElement[] }) => propsOf(island.tree().find((e) => e.type === "i")!)["data-up"];
+
+  it("is up at load, down after the deadline, up on input, and down again a deadline after the LAST input (never early)", () => {
+    const input = fakeInput();
+    const island = renderIsland(Probe, { source: input.source, ms: 1000 });
+    expect(up(island), "at load").toBe("true");
+    vi.advanceTimersByTime(999);
+    expect(up(island), "one tick before the deadline").toBe("true");
+    vi.advanceTimersByTime(1);
+    expect(up(island), "at the deadline").toBe("false");
+    input.fire();
+    expect(up(island), "an input").toBe("true");
+    vi.advanceTimersByTime(900);
+    input.fire(); // a second input moves the deadline
+    vi.advanceTimersByTime(900);
+    expect(up(island), "900 ms after the second input: its deadline, not the first's").toBe("true");
+    vi.advanceTimersByTime(100);
+    expect(up(island), "a deadline after the last input").toBe("false");
+  });
+
+  it("lets go of its listener and its timer when the screen is closed (nothing fires into a closed screen)", () => {
+    const input = fakeInput();
+    const island = renderIsland(Probe, { source: input.source, ms: 1000 });
+    expect(input.listenerCount(), "premise: listening").toBe(1);
+    island.unmount();
+    expect(input.listenerCount()).toBe(0);
+    expect(vi.getTimerCount(), "no timer left behind").toBe(0);
+  });
+
+  it("the default deadline is a few seconds, not a blink and not a minute", () => {
+    expect(REVEAL_MS).toBeGreaterThanOrEqual(3000);
+    expect(REVEAL_MS).toBeLessThanOrEqual(10_000);
+  });
+});
