@@ -636,36 +636,55 @@ test.describe("W7a-B T10 timed screens", () => {
   });
 });
 
-// S7 (R26; RB7-S1, S2, S4, S8, T2, T5): EVERY offered sport, driven THROUGH THE PANEL. The offered set is derived off the engine's registry (the modules
-// declaring an `americano` points entry) and asserted to be the five sports this wave ships; per sport:
-//   americano of 4 on the division's first variant (tennis: its `short-sets`, the one short set) -> the stage's `bestOf: 1` through the stage-rules
-//   editor -> Generate -> court 1's scorer opened FROM THE PANEL (the court row's own link) -> the real scorer driven to a decided match (its own
-//   sheet) -> back on the panel, the four rows equal the scripted units.
-// Plus a badminton MEXICANO the same way, and a TIMED session per offered sport: Time called on court 1 through the pad's Match actions panel at a
-// level score -> a draw on the table (no win, M7). Generic has no match-scope rule key (Task 0 finding 2), so its stage has no editor step: its
-// result card is the one-event path.
+// S7 (R26; RB7-S1, S2, S4, S8, T2, T5): EVERY offered sport, driven THROUGH THE PANEL, in the brief's order. The offered set is derived off the engine's
+// registry (the modules declaring an `americano` points entry) and asserted to be the five sports this wave ships; per sport:
+//   an americano of 4 on the division's first variant (tennis: its `short-sets`, the one short set), created UNGENERATED -> the stage's `bestOf: 1`
+//   through the stage-rules editor -> Generate (the panel's own button) -> Start (the launch button) -> court 1's scorer opened FROM THE PANEL (the court
+//   row's own link) and the match started THERE (its own Start match, the toss answered where the sport asks) -> the real scorer driven to a decided
+//   match (its own sheet) -> back on the panel, each of the four rows holds ITS pair's scripted units.
+// Plus a badminton MEXICANO the same way, and a TIMED session per offered sport: a non-zero LEVEL score tapped through the pad (two games or sets, one
+// won each way, or a tally point each; two boards for carrom), then Time called through Match actions -> a draw on the table (the level total on all
+// four rows, no win, M7). Generic has no match-scope rule key (Task 0 finding 2), so its stage has no editor step; carrom's `bestOf` step cannot change
+// its path (three boards reach the game whatever the stage's `bestOf` is), so for carrom the editor step proves the editor, not the match length.
 //
-// THE SCRIPTED UNITS are this test's own arithmetic over the events it drives, never read off the product: the sheet values typed below. Carrom
-// banks the winner's opponent's coins left per board (9 each, the stepper's max read off nothing but the sheet's own bound), so three boards = 27.
+// THE SCRIPTED UNITS are this test's own arithmetic over the events it drives, never read off the product: the sheet values typed below (the games'
+// targets and the short set's `gamesTo` come off the engine's variants). Carrom banks the winner's opponent's coins left per board (9 each, the sheet's
+// own stepper), so three boards = 27 and a board each way = 9 apiece.
 test.describe("W7a-B S7 every offered sport through the panel", () => {
+  type Page = import("@playwright/test").Page;
+  type Request = import("@playwright/test").APIRequestContext;
   const STEP_MS = 20_000;
   const offered = builtinModules.filter((m) => m.americano !== undefined);
   const OFFERED_KEYS = ["badminton", "carrom", "generic", "tabletennis", "tennis"];
   /** The soft-commit wait per scorer event (class 20): every sheet commit waits out HOLD_MS before the ledger can be polled. */
   const SLACK_MS = 5_000;
-  /** Scorer commits per test: carrom's three boards are the most (the others commit one sheet, or two taps). */
+  /** Scorer commits per test: carrom's three boards are the most (the others commit one or two sheets, or two taps). */
   const SCORER_COMMITS = 6;
-  const BUDGET_MS = Math.max(240_000, 150_000 + SCORER_COMMITS * (HOLD_MS + SLACK_MS));
-  type Side = { entrant_id: string; score: number | null };
+  const BUDGET_MS = Math.max(300_000, 180_000 + SCORER_COMMITS * (HOLD_MS + SLACK_MS));
+  type Player = { person_id: string };
+  type Side = { entrant_id: string; score: number | null; players: Player[] };
   type Court = { fixture_id: string; court: number; team1: Side; team2: Side };
   type View = { rounds: { round_no: number; matches: Court[] }[]; leaderboard: { person_id: string; total: number; won: number }[] };
+  const variantsOf = (key: string) => builtinModules.find((m) => m.key === key)!.variants as Record<string, { finalSetTo?: number; set?: { gamesTo?: number } }>;
 
   test("the offered set is the five sports declaring an americano points entry (anti-vacuity)", () => {
     expect(offered.map((m) => m.key).sort()).toEqual(OFFERED_KEYS);
   });
 
   /** The division's own first variant; generic's is `score` (Win/Loss carries no points: refused). Tennis plays its short set. */
-  const variantOf = (key: string): string => (key === "generic" ? "score" : key === "tennis" ? "short-sets" : Object.keys(builtinModules.find((m) => m.key === key)!.variants)[0]!);
+  const variantOf = (key: string): string => (key === "generic" ? "score" : key === "tennis" ? "short-sets" : Object.keys(variantsOf(key))[0]!);
+  /** A game's target (the engine's variant, else the sport's own default of 11 for table tennis) and tennis's short set. */
+  const gameTo = (key: string, variant: string): number => {
+    const v = variantsOf(key)[variant]?.finalSetTo;
+    if (v !== undefined) return v;
+    expect(key, "only table tennis's bo5 declares no game target (the ITTF 11 default)").toBe("tabletennis");
+    return 11;
+  };
+  const shortSetGames = (): number => {
+    const g = variantsOf("tennis")["short-sets"]?.set?.gamesTo;
+    expect(g, "premise: the short-sets variant declares its games").toBeDefined();
+    return g!;
+  };
 
   async function number(sheet: import("@playwright/test").Locator, value: number): Promise<void> {
     const field = sheet.getByRole("spinbutton");
@@ -675,33 +694,75 @@ test.describe("W7a-B S7 every offered sport through the panel", () => {
     }).toPass({ timeout: STEP_MS });
     await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
   }
-  const statusOf = async (request: import("@playwright/test").APIRequestContext, id: string) => (await apiJson<{ status: string }>(request, `/api/v1/fixtures/${id}/state`)).data?.status;
-  async function court1(request: import("@playwright/test").APIRequestContext, stageId: string): Promise<Court> {
+  const statusOf = async (request: Request, id: string) => (await apiJson<{ status: string }>(request, `/api/v1/fixtures/${id}/state`)).data?.status;
+  const countOf = async (request: Request, id: string, type: string) => (await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${id}/events?since_seq=0`)).data!.filter((e) => e.type === type).length;
+  async function court1(request: Request, stageId: string): Promise<Court> {
     return (await apiJson<View>(request, `/api/v1/stages/${stageId}/americano`)).data!.rounds.find((r) => r.round_no === 1)!.matches.find((m) => m.court === 1)!;
   }
 
+  /** Stage Best of 1 through the stage-rules editor (not for generic: it has no match-scope key), read back off the stage. */
+  async function bestOfOne(page: Page, request: Request, s: { divisionId: string; stageId: string }): Promise<void> {
+    await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const row = page.getByTestId(`stage-format-row-${s.stageId}`);
+    await expect(row).toBeVisible({ timeout: STEP_MS });
+    await openStagePanel(enclosingStageCard(row), "format");
+    await expect(row.getByTestId("stage-format-editor")).toBeVisible({ timeout: STEP_MS });
+    await row.getByTestId("stage-rule-field-bestOf").getByRole("combobox").selectOption("1");
+    await row.getByTestId("stage-format-save").click();
+    await expect.poll(async () => (await apiJson<{ config: { rules?: { bestOf?: number } } }>(request, `/api/v1/stages/${s.stageId}`)).data?.config.rules?.bestOf, { timeout: STEP_MS }).toBe(1);
+  }
+  /** Generate through the stage card's own button, then Start through the launch button and its confirm. */
+  async function generateAndStart(page: Page, request: Request, s: { divisionId: string }): Promise<void> {
+    const generate = page.getByTestId("stage-generate");
+    await expect(generate).toBeVisible({ timeout: STEP_MS });
+    await generate.click();
+    await expect.poll(async () => (await apiJson<unknown[]>(request, `/api/v1/divisions/${s.divisionId}/fixtures`)).data!.length, { timeout: STEP_MS, message: "Generate drew round 1" }).toBeGreaterThan(0);
+    await page.getByTestId("launch-start-division").click();
+    await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
+    await expect.poll(async () => (await apiJson<{ status: string }>(request, `/api/v1/divisions/${s.divisionId}`)).data?.status, { timeout: STEP_MS, message: "the division started" }).toBe("active");
+  }
+  /** Open court 1's scorer FROM THE PANEL and start the match THERE (the toss, where the sport asks for one, answered with its first option). */
+  async function openAndStart(page: Page, request: Request, s: { divisionId: string; stageId: string }): Promise<string> {
+    await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const c1 = await court1(request, s.stageId);
+    const link = page.locator(`[data-testid="americano-score-${c1.fixture_id}"]`);
+    await expect(link, "court 1's row is a link to the scorer").toBeVisible({ timeout: STEP_MS });
+    await link.click();
+    await expect(page).toHaveURL(/\/f\/\d+$/, { timeout: STEP_MS });
+    await page.getByTestId("score-start-match").click();
+    const toss = page.getByTestId("score-start-toss");
+    if (await toss.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false)) await toss.locator('[data-testid="pad-dock-choice"] button:not([data-testid="pad-dock-cancel"])').first().click();
+    await expect.poll(() => countOf(request, c1.fixture_id, "core.start"), { timeout: STEP_MS, message: "the scorer's own Start match wrote core.start" }).toBe(1);
+    await page.reload();
+    await dismissCookieBanner(page);
+    return c1.fixture_id;
+  }
+
   /** Drive the sport's own scorer from a live court to a decided match; returns the scripted [home, away] points the table must bank. */
-  async function decide(page: import("@playwright/test").Page, request: import("@playwright/test").APIRequestContext, key: string, fixtureId: string, variant: string): Promise<[number, number]> {
+  async function decide(page: Page, request: Request, key: string, fixtureId: string, variant: string): Promise<[number, number]> {
     const pad = page.locator('[data-testid="score-pad"]');
     const sheet = pad.locator('[data-role="v3-sheet"]');
     const tile = (id: string) => pad.locator(`[data-tile-id="${id}"]`);
     const decided = async (what: string) => expect.poll(() => statusOf(request, fixtureId), { timeout: HOLD_MS + STEP_MS, message: what }).toBe("decided");
     if (key === "badminton" || key === "tabletennis") {
-      const finalSetTo = (builtinModules.find((m) => m.key === key)!.variants as Record<string, { finalSetTo?: number }>)[variant]?.finalSetTo ?? (key === "badminton" ? 21 : 11);
+      const target = gameTo(key, variant);
       await tile("setScore").click();
       await expect(sheet).toBeVisible({ timeout: STEP_MS });
-      await number(sheet, finalSetTo);
+      await number(sheet, target);
       await number(sheet, 7);
-      await decided(`${key}: one game to ${finalSetTo} decides the court under Best of 1`);
-      return [finalSetTo, 7];
+      await decided(`${key}: one game to ${target} decides the court under Best of 1`);
+      return [target, 7];
     }
     if (key === "tennis") {
+      const games = shortSetGames();
       await tile("setScore").click();
       await expect(sheet).toBeVisible({ timeout: STEP_MS });
-      await number(sheet, 4);
+      await number(sheet, games);
       await number(sheet, 2);
-      await decided("tennis: the one short set (4-2) decides the court");
-      return [4, 2];
+      await decided(`tennis: the one short set (${games}-2) decides the court`);
+      return [games, 2];
     }
     if (key === "carrom") {
       const boards = 3;
@@ -710,7 +771,7 @@ test.describe("W7a-B S7 every offered sport through the panel", () => {
         await expect(sheet).toBeVisible({ timeout: STEP_MS });
         await sheet.locator('[data-choice-option-id="home"]').click();
         await number(sheet, 9);
-        if (i < boards - 1) await expect.poll(async () => (await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fixtureId}/events?since_seq=0`)).data!.filter((e) => e.type === "carrom.board.summary").length, { timeout: HOLD_MS + STEP_MS }).toBe(i + 1);
+        if (i < boards - 1) await expect.poll(() => countOf(request, fixtureId, "carrom.board.summary"), { timeout: HOLD_MS + STEP_MS }).toBe(i + 1);
       }
       await decided("carrom: three boards of 9 reach the game");
       return [27, 0];
@@ -723,51 +784,82 @@ test.describe("W7a-B S7 every offered sport through the panel", () => {
     return [21, 15];
   }
 
-  /** Stage Best of 1 through the stage-rules editor (not for generic: it has no match-scope key). */
-  async function bestOfOne(page: import("@playwright/test").Page, request: import("@playwright/test").APIRequestContext, s: { divisionId: string; stageId: string }): Promise<void> {
-    await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
-    await dismissCookieBanner(page);
-    const row = page.getByTestId(`stage-format-row-${s.stageId}`);
-    await expect(row).toBeVisible({ timeout: STEP_MS });
-    await openStagePanel(enclosingStageCard(row), "format");
-    await expect(row.getByTestId("stage-format-editor")).toBeVisible({ timeout: STEP_MS });
-    await row.getByTestId("stage-rule-field-bestOf").getByRole("combobox").selectOption("1");
-    await row.getByTestId("stage-format-save").click();
-    await expect.poll(async () => (await apiJson<{ config: { rules?: { bestOf?: number } } }>(request, `/api/v1/stages/${s.stageId}`)).data?.config.rules?.bestOf, { timeout: STEP_MS }).toBe(1);
+  /** Tap a non-zero LEVEL score through the pad, never deciding the match; returns the units each side holds (the same for both). */
+  async function level(page: Page, request: Request, key: string, fixtureId: string, variant: string): Promise<number> {
+    const pad = page.locator('[data-testid="score-pad"]');
+    const sheet = pad.locator('[data-role="v3-sheet"]');
+    const tile = (id: string) => pad.locator(`[data-tile-id="${id}"]`);
+    const commit = async (type: string, n: number) => expect.poll(() => countOf(request, fixtureId, type), { timeout: HOLD_MS + STEP_MS, message: `${type} #${n} reached the ledger` }).toBe(n);
+    const twice = async (open: () => Promise<void>, first: [number, number], second: [number, number], type: string) => {
+      for (const [n, [h, a]] of [first, second].entries()) {
+        await open();
+        await expect(sheet).toBeVisible({ timeout: STEP_MS });
+        await number(sheet, h);
+        await number(sheet, a);
+        await commit(type, n + 1);
+      }
+    };
+    if (key === "badminton" || key === "tabletennis") {
+      const target = gameTo(key, variant);
+      await twice(() => tile("setScore").click(), [target, 7], [7, target], `${key}.game.summary`);
+      return target + 7;
+    }
+    if (key === "tennis") {
+      const games = shortSetGames();
+      await twice(() => tile("setScore").click(), [games, 2], [2, games], "tennis.set_summary");
+      return games + 2;
+    }
+    if (key === "carrom") {
+      for (const [n, side] of ["home", "away"].entries()) {
+        await tile("board").click();
+        await expect(sheet).toBeVisible({ timeout: STEP_MS });
+        await sheet.locator(`[data-choice-option-id="${side}"]`).click();
+        await number(sheet, 9);
+        await commit("carrom.board.summary", n + 1);
+      }
+      return 9;
+    }
+    // generic: the running tally, one point each (its halves are buttons).
+    const halves = pad.locator('[data-role="v3-scorebug"] .grid > button');
+    await expect(halves).toHaveCount(2, { timeout: STEP_MS });
+    for (const [n, h] of [0, 1].entries()) {
+      await halves.nth(h).click();
+      await commit("generic.score", n + 1);
+    }
+    return 1;
   }
 
-  async function throughThePanel(page: import("@playwright/test").Page, request: import("@playwright/test").APIRequestContext, key: string, mode: "americano" | "mexicano") {
+  async function throughThePanel(page: Page, request: Request, key: string, mode: "americano" | "mexicano") {
     test.setTimeout(BUDGET_MS);
     const variant = variantOf(key);
-    const s = await startedSession(request, { mode, name: `W7B S7 ${key} ${mode}`, tag: TAG, sport: key, variant, players: 4, courtCount: 1, rounds: 3, start: false });
+    const s = await startedSession(request, { mode, name: `W7B S7 ${key} ${mode}`, tag: TAG, sport: key, variant, players: 4, courtCount: 1, rounds: 3, start: false, generate: false });
     if (key !== "generic") await bestOfOne(page, request, s);
-    expect((await apiJson(request, `/api/v1/divisions/${s.divisionId}/start`, "POST")).status).toBeLessThan(300);
-    // Court 1's scorer, opened FROM THE PANEL.
-    await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
-    await dismissCookieBanner(page);
-    const c1 = await court1(request, s.stageId);
-    const link = page.locator(`[data-testid="americano-score-${c1.fixture_id}"]`);
-    await expect(link, "court 1's row is a link to the scorer").toBeVisible({ timeout: STEP_MS });
-    await link.click();
-    await expect(page).toHaveURL(/\/f\/\d+$/, { timeout: STEP_MS });
-    expect((await apiJson(request, `/api/v1/fixtures/${c1.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} })).status).toBeLessThan(300);
-    await page.reload();
-    await dismissCookieBanner(page);
-    const [home, away] = await decide(page, request, key, c1.fixture_id, variant);
-    // Back on the panel: the four rows equal the scripted units.
+    else {
+      await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
+      await dismissCookieBanner(page);
+    }
+    await generateAndStart(page, request, s);
+    const fixtureId = await openAndStart(page, request, s);
+    const [home, away] = await decide(page, request, key, fixtureId, variant);
+    // Back on the panel: each of the four rows holds ITS pair's scripted units.
     await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
     const view = (await apiJson<View>(request, `/api/v1/stages/${s.stageId}/americano`)).data!;
-    const scored = view.rounds.flatMap((r) => r.matches).find((m) => m.fixture_id === c1.fixture_id)!;
+    const scored = view.rounds.flatMap((r) => r.matches).find((m) => m.fixture_id === fixtureId)!;
     expect([scored.team1.score, scored.team2.score], `${key}: the court prints the scripted units`).toEqual([home, away]);
-    expect(view.leaderboard.map((l) => l.total).sort((a, b) => a - b), `${key}: the four rows`).toEqual([away, away, home, home].sort((a, b) => a - b));
-    const totals = page.locator('[data-testid^="americano-total-"]');
-    await expect(totals.filter({ hasText: new RegExp(`^${home}$`) }), `${key}: the home pair's rows on screen`).toHaveCount(2, { timeout: STEP_MS });
-    if (away !== 0) await expect(totals.filter({ hasText: new RegExp(`^${away}$`) }), `${key}: the away pair's rows on screen`).toHaveCount(2);
+    const rows = new Map(view.leaderboard.map((l) => [l.person_id, l.total]));
+    for (const [side, units] of [["team1", home], ["team2", away]] as const) {
+      expect(scored[side].players.length, `${key}: a pair is two players`).toBe(2);
+      for (const p of scored[side].players) {
+        expect(rows.get(p.person_id), `${key}: ${side}'s player banks ${side === "team1" ? "home" : "away"}'s units`).toBe(units);
+        await expect(page.locator(`[data-testid="americano-total-${p.person_id}"]`), `${key}: the screen's row for that player`).toHaveText(String(units), { timeout: STEP_MS });
+      }
+    }
+    expect(rows.size, `${key}: four rows`).toBe(4);
     await expectNoHorizontalScroll(page);
   }
 
   for (const key of OFFERED_KEYS) {
-    test(`${key}: an americano of 4, stage Best of 1, court 1 from the panel scored on the real scorer to a decided match`, async ({ page, request }) => {
+    test(`${key}: an americano of 4, stage Best of 1, Generate in the panel, court 1 from the panel scored on the real scorer to a decided match`, async ({ page, request }) => {
       await throughThePanel(page, request, key, "americano");
     });
   }
@@ -776,9 +868,10 @@ test.describe("W7a-B S7 every offered sport through the panel", () => {
   });
 
   for (const key of OFFERED_KEYS) {
-    test(`${key}: a timed session - Time called through the pad at a level score is a draw on the table`, async ({ page, request }) => {
+    test(`${key}: a timed session - a level score tapped on the pad, Time called through Match actions, is a draw on the table`, async ({ page, request }) => {
       test.setTimeout(BUDGET_MS);
-      const s = await startedSession(request, { mode: "americano", name: `W7B S7 timed ${key}`, tag: TAG, sport: key, variant: variantOf(key), players: 4, courtCount: 1, rounds: 2, start: false });
+      const variant = variantOf(key);
+      const s = await startedSession(request, { mode: "americano", name: `W7B S7 timed ${key}`, tag: TAG, sport: key, variant, players: 4, courtCount: 1, rounds: 2, start: false, generate: false });
       await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
       await dismissCookieBanner(page);
       const card = page.getByTestId("americano-settings");
@@ -787,15 +880,12 @@ test.describe("W7a-B S7 every offered sport through the panel", () => {
       await expect(card.getByTestId("americano-round-minutes"), "the minutes open at 12").toHaveAttribute("data-minutes", "12");
       await card.getByTestId("americano-settings-save").click();
       await expect.poll(async () => (await apiJson<{ config: { matchLength?: string } }>(request, `/api/v1/stages/${s.stageId}`)).data?.config.matchLength, { timeout: STEP_MS }).toBe("timed");
-      expect((await apiJson(request, `/api/v1/divisions/${s.divisionId}/start`, "POST")).status).toBeLessThan(300);
-      await page.reload();
-      const c1 = await court1(request, s.stageId);
-      await page.locator(`[data-testid="americano-score-${c1.fixture_id}"]`).click();
-      await expect(page).toHaveURL(/\/f\/\d+$/, { timeout: STEP_MS });
-      expect((await apiJson(request, `/api/v1/fixtures/${c1.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} })).status).toBeLessThan(300);
-      await page.reload();
-      await dismissCookieBanner(page);
-      // Level: nothing scored yet (0-0 on every sport), then Match actions -> Call time -> the inline confirm.
+      await generateAndStart(page, request, s);
+      const fixtureId = await openAndStart(page, request, s);
+      const units = await level(page, request, key, fixtureId, variant);
+      expect(units, "premise: the level score is not nil").toBeGreaterThan(0);
+      expect(await statusOf(request, fixtureId), "a level score leaves the match in play").toBe("in_play");
+      // Match actions -> Call time -> the inline confirm.
       const toggle = page.getByTestId("match-actions-toggle");
       await expect(toggle).toBeAttached({ timeout: STEP_MS });
       if (await toggle.isVisible()) await toggle.click();
@@ -804,13 +894,41 @@ test.describe("W7a-B S7 every offered sport through the panel", () => {
       await call.click();
       await expect(page.getByTestId("pad-time-confirm-panel")).toContainText(say("pad.timeCall.confirmDraw"));
       await page.getByTestId("pad-time-confirm").click();
-      await expect.poll(() => statusOf(request, c1.fixture_id), { timeout: STEP_MS }).toBe("decided");
+      await expect.poll(() => statusOf(request, fixtureId), { timeout: STEP_MS }).toBe("decided");
       const view = (await apiJson<View>(request, `/api/v1/stages/${s.stageId}/americano`)).data!;
-      const scored = view.rounds.flatMap((r) => r.matches).find((m) => m.fixture_id === c1.fixture_id)!;
-      expect(scored.team1.score, `${key}: the Time banked a score (a draw is read, not absent)`).not.toBeNull();
-      expect(scored.team1.score, `${key}: level`).toBe(scored.team2.score);
-      expect(view.leaderboard.every((l) => l.won === 0), `${key}: a level Time is a draw: nobody won`).toBe(true);
-      expect(view.leaderboard.length, "the four are on the table").toBe(4);
+      const scored = view.rounds.flatMap((r) => r.matches).find((m) => m.fixture_id === fixtureId)!;
+      expect([scored.team1.score, scored.team2.score], `${key}: the court stands level at the scripted units`).toEqual([units, units]);
+      expect(view.leaderboard.map((l) => [l.total, l.won]), `${key}: a level Time is a draw - the level total on all four rows, nobody won`).toEqual(Array(4).fill([units, 0]));
     });
   }
+});
+
+// Step 5 of the brief (truth run): C9 (team-only sports) and boardgame stay refused. `americano-truth-b.test.ts` carries no such cell, so the
+// evidence is this counted sweep over the registry: every module that declares NO americano points entry - derived, never listed - is refused
+// 422 on BOTH modes at the stage door, and nothing is written. The count is asserted, and the five sports that DO declare it are the S7 set.
+test.describe("W7a-B S7 refusals stay (C9 and boardgame)", () => {
+  test("every sport without an americano points entry is refused 422 for americano and mexicano, and no stage is written", async ({ request }) => {
+    const refused = builtinModules.filter((m) => m.americano === undefined);
+    expect(refused.map((m) => m.key), "premise: the C9 team sports and boardgame are among them").toEqual(expect.arrayContaining(["football", "cricket", "volleyball", "icehockey", "hockey", "boardgame"]));
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W7B refusals ${TAG}`, visibility: "private" });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    let checked = 0;
+    const seen: string[] = [];
+    for (const m of refused) {
+      const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: `${m.key} refused`, sport_key: m.key, variant_key: Object.keys(m.variants)[0]!, config: {} });
+      if (div.status !== 201) {
+        seen.push(`${m.key}: division ${div.status}`);
+        continue;
+      }
+      for (const mode of ["americano", "mexicano"]) {
+        const res = await apiJson(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", { seq: 1, kind: "americano", name: "Rotation", config: { mode, courtCount: 2, rounds: 3 } });
+        expect(res.status, `${m.key} x ${mode}: ${JSON.stringify(res.error)}`).toBe(422);
+        seen.push(`${m.key}/${mode}: ${res.error?.code}`);
+        checked++;
+      }
+      expect((await apiJson<unknown[]>(request, `/api/v1/divisions/${div.data!.id}/stages`)).data, `${m.key}: nothing written`).toEqual([]);
+    }
+    test.info().annotations.push({ type: "refusals", description: seen.join("; ") });
+    expect(checked, `anti-vacuity: both modes of every refused sport were judged (${seen.join("; ")})`).toBe(refused.length * 2);
+  });
 });

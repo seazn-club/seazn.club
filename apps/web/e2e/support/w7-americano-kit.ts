@@ -27,9 +27,10 @@ export interface Session {
  *  (generic `score` records points, so its panel boxes score; badminton's panel boxes are refused until app PR B - Task 4's D1). */
 export async function startedSession(
   request: APIRequestContext,
-  opts: { mode: "americano" | "mexicano"; name: string; tag: string; sport?: string; variant?: string; players?: number; start?: boolean; courtCount?: number; rounds?: number },
+  opts: { mode: "americano" | "mexicano"; name: string; tag: string; sport?: string; variant?: string; players?: number; start?: boolean; generate?: boolean; courtCount?: number; rounds?: number },
 ): Promise<Session> {
-  const { mode, name, tag, sport = "generic", variant = "score", players = 8, start = true, courtCount = 2, rounds = 3 } = opts;
+  const { mode, name, tag, sport = "generic", variant = "score", players = 8, start = true, generate = true, courtCount = 2, rounds = 3 } = opts;
+  expect(generate || !start, "a session cannot be started before it is generated").toBe(true);
   const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${name} ${TAG} ${tag}`, visibility: "private" });
   expect(comp.status, JSON.stringify(comp.error)).toBe(201);
   const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
@@ -51,8 +52,10 @@ export async function startedSession(
   expect((await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", entrants)).status).toBe(201);
   const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "americano", name: "Rotation", config: { mode, courtCount, rounds } });
   expect(stage.status, JSON.stringify(stage.error)).toBe(201);
-  const gen = await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");
-  expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);
+  if (generate) {
+    const gen = await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");
+    expect(gen.status, JSON.stringify(gen.error)).toBeLessThan(300);
+  }
   if (start) expect((await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST")).status).toBeLessThan(300);
   return { divisionId, stageId: stage.data!.id, names };
 }

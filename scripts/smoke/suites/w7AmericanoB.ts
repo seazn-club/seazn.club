@@ -38,7 +38,8 @@ import { builtinModules } from "@seazn/engine/sports";
  * SMOKE_ONLY=w7AmericanoB runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoBSuite(): Promise<void> {
-  // T2: 4. T4: 1. T6: 1. T7: 1. T8: 2 (fix round 1, I1: the Undo barrier). T9: 3. T10: 1.
+  // T2: 4. T4: 1. T6: 1. T7: 1. T8: 2 (fix round 1, I1: the Undo barrier). T9: 3 by label (the PATCH, the Time, the game-out refusal) and T10: 1; by position in
+  // this file that is 2 + 2, because the game-out refusal (a T9 check) is written after the T10 device-link check. Total 13.
   const EXPECTED_CHECKS = 13;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
