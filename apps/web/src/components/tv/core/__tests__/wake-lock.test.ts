@@ -109,6 +109,7 @@ describe("holdScreenAwake", () => {
     b.setVisible(true);
     await settle();
     expect(b.request, "still holding one: a second 'shown' asks for nothing").toHaveBeenCalledTimes(2);
+    expect(r.seen, "the browser's own release on hide is no news, and the second hold is the same state: reported once").toEqual(["on"]);
     hold.stop();
   });
 
@@ -148,6 +149,18 @@ describe("holdScreenAwake", () => {
     await settle();
     expect(late.release, "the late lock is let go").toHaveBeenCalledTimes(1);
     expect(r.seen, "nothing is reported after stop").toEqual([]);
+  });
+
+  it("a request refused AFTER the screen was closed reports nothing either", async () => {
+    const b = fakeBrowser();
+    let reject!: (e: Error) => void;
+    b.request.mockImplementationOnce(() => new Promise<WakeLockSentinelLike>((_res, rej) => (reject = rej)));
+    const r = reports();
+    const hold = holdScreenAwake(b.env, r.report);
+    hold.stop();
+    reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+    await settle();
+    expect(r.seen).toEqual([]);
   });
 
   it("never asks twice at once: a retry while a request is in flight is folded", async () => {

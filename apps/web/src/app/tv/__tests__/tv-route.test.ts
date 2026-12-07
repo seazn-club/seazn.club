@@ -4,7 +4,8 @@
 //  (a) a court's code draws the court's board server-side (the first paint is real markup, not an empty shell), in a <main> whose
 //      `lang` is the screen's locale (the org's, or `?lang=`), and carries the scoring QR ONLY while the court's switch is on and
 //      the screen offers a match - the QR decodes to the page's own origin + the scoring path the poll's door hands out (pair);
-//  (b) neither the code nor the scoring link is text or an attribute anywhere in the HTML;
+//  (b) neither the code nor the scoring link is text or an attribute anywhere in the MARKUP the page draws (the code and the path are
+//      props of the client shell, so the framework's own payload carries them; what the live DOM holds is the e2e spec's to read);
 //  (c) a code that opens nothing (unknown, revoked, regenerated, archived) is a 404 and nothing else, and a lowercase code that would
 //      be a code once uppercased is sent to its uppercase address WITHOUT looking anything up (no oracle);
 //  (d) a visit over its budget still draws a screen (it recovers on its own), carrying none of the org's data;
@@ -20,6 +21,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sql } from "@/lib/db";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { SEAZN_QR_LOGO_PATH, seaznQrModules } from "@/lib/seazn-qr";
@@ -175,7 +177,7 @@ describe.skipIf(!HAS_DB)("/tv/{code}: a court's board (a)", () => {
     expect(qrOf(await htmlOf(r.link.code)), "the organiser turned it off").toBeNull();
   });
 
-  it("neither the code nor the scoring link is text or an attribute anywhere in the HTML (b), while a QR IS drawn", async () => {
+  it("neither the code nor the scoring link is text or an attribute anywhere in the markup (b), while a QR IS drawn", async () => {
     const r = await rig({ scoringQr: true });
     const poll = await tvViewAnswer(new Request("http://localhost:3000/x", { headers: { "x-forwarded-for": "203.0.113.251" } }), r.link.code);
     const html = await htmlOf(r.link.code);
@@ -195,6 +197,36 @@ describe.skipIf(!HAS_DB)("/tv/{code}: a court's board (a)", () => {
       checked++;
     }
     expect(checked, "anti-vacuity: six cases").toBe(6);
+  });
+});
+
+describe.skipIf(!HAS_DB)("/tv/{code}: what the shell is handed", () => {
+  /** The props the page hands the client shell (the element the page returned, before it is drawn). */
+  async function shellProps(code: string): Promise<Record<string, unknown>> {
+    const element = (await TvPage({ params: Promise.resolve({ code }), searchParams: Promise.resolve({}) })) as { props: { children: { props: Record<string, unknown> }[] } };
+    return element.props.children[1]!.props;
+  }
+
+  it("the org's `realtime` reaches the shell as the org has it, on BOTH polarities, and a screen over its budget polls (never push)", async () => {
+    const r = await rig();
+    let checked = 0;
+    for (const on of [true, false, true]) {
+      await sql`
+        insert into org_entitlement_overrides (org_id, feature_key, bool_value) values (${r.day.orgId}, 'realtime', ${on})
+        on conflict (org_id, feature_key) do update set bool_value = ${on}, int_value = null`;
+      await invalidateOrgEntitlements(r.day.orgId);
+      visitor();
+      expect((await shellProps(r.link.code))["realtime"], `override ${on}`).toBe(on);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: three reads, both polarities").toBe(3);
+    // Over the budget: no org was read, so there is no push to ask for, whatever the org has.
+    const ip = visitor();
+    for (let i = 0; i < TV_PAGE_CODE_LIMIT.max; i++) await shellProps(r.link.code);
+    expect(buckets.get(`rl:tvpage:code:${ip}:${r.link.code}`)).toBe(TV_PAGE_CODE_LIMIT.max);
+    const over = await shellProps(r.link.code);
+    expect(over["realtime"], "over the budget").toBe(false);
+    expect((over["init"] as { view: { state: string } }).view.state).toBe("unavailable");
   });
 });
 

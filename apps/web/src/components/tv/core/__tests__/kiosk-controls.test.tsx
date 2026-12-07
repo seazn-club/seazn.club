@@ -44,11 +44,19 @@ function fakeFullscreen(opts: { supported?: boolean; active?: boolean } = {}) {
 }
 
 /** A wake-lock environment for the chrome: a stable factory (the hook keys its effect on it). */
-function fakeAwake(opts: { supported?: boolean } = {}) {
+function fakeAwake(opts: { supported?: boolean; visible?: boolean } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the typed parameter is what `mock.calls` reports
   const request = vi.fn(async (_t: "screen"): Promise<WakeLockSentinelLike> => ({ release: async () => {}, addEventListener: () => {} }));
-  const env: WakeLockEnv = { ...((opts.supported ?? true) ? { wakeLock: { request } } : {}), visible: () => true, onVisible: () => () => {} };
-  return { make: () => env, request };
+  const listeners = new Set<() => void>();
+  const env: WakeLockEnv = {
+    ...((opts.supported ?? true) ? { wakeLock: { request } } : {}),
+    visible: () => opts.visible ?? true,
+    onVisible: (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+  };
+  return { make: () => env, request, listenerCount: () => listeners.size };
 }
 
 /** A tap: the element's own `onClick`, called the way a browser calls it. */
@@ -125,6 +133,14 @@ describe("the full-screen button", () => {
     expect(fullscreen.listenerCount()).toBe(0);
   });
 
+  it("lets go of the wake lock's tab listener too when the screen is closed", async () => {
+    const { island, awake } = mount();
+    await settle();
+    expect(awake.listenerCount(), "premise: it listens for the tab being shown").toBeGreaterThan(0);
+    island.unmount();
+    expect(awake.listenerCount()).toBe(0);
+  });
+
   it("is the SERVER'S markup before hydration: no button (the server cannot know the browser), and the same chrome element", () => {
     const fullscreen = fakeFullscreen();
     const server = renderIsland(KioskControls, { chrome: CHROME, revealed: true, fullscreenEnv: fullscreen.env, wakeLockEnv: fakeAwake().make }, (n) => walk(n));
@@ -156,6 +172,13 @@ describe("the screen-awake note", () => {
     await settle();
     expect(awake.request, "the tap asked again").toHaveBeenCalledTimes(2);
     expect(byId(island, "tv-wake-note"), "and the second ask held").toBeUndefined();
+  });
+
+  it("a tab that STARTS hidden has said nothing yet, so there is no note (silence is not 'unsupported')", async () => {
+    const { island, awake } = mount({ awake: fakeAwake({ visible: false }) });
+    await settle();
+    expect(awake.request, "nothing was asked while hidden").not.toHaveBeenCalled();
+    expect(byId(island, "tv-wake-note")).toBeUndefined();
   });
 
   it("is drawn in the chrome that fades with it: its parent carries the reveal state", () => {

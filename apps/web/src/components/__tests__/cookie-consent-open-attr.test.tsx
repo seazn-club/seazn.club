@@ -94,4 +94,11 @@ describe("CookieConsent sets data-consent-open on <html> exactly while it is pai
     expect(island.tree()).toHaveLength(0);
     expect(open()).toBe(false);
   });
+
+  it("a hall TV screen paints no banner, so it sets no attribute, though the visitor has never chosen (hall TV Task 7)", () => {
+    nav.pathname = "/tv/K7M2QX9P";
+    const island = mount();
+    expect(island.tree()).toHaveLength(0);
+    expect(open()).toBe(false);
+  });
 });

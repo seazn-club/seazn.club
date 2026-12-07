@@ -314,6 +314,16 @@ describe("TvScreen: transport and the dictionary's locale", () => {
     expect(checked, "anti-vacuity: two venues x four locales").toBe(8);
   });
 
+  it("the locale PROP is the one the clock is written in: a locale with its own digits (here Persian, a probe the product does not ship) reads in them, not in the Latin ones", () => {
+    const at = "2026-12-07T13:50:00.000Z";
+    const next = viewOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }), scoringQr: { enabled: false, fixtureId: null }, nextAt: at, timeZone: "Europe/Amsterdam" });
+    const persian = new Intl.DateTimeFormat("fa", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Amsterdam" }).format(new Date(at));
+    const latin = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Amsterdam" }).format(new Date(at));
+    expect(persian, "premise: Persian writes the same time in other digits").not.toBe(latin);
+    const s = mount(props({ view: next, scoring: null, locale: "fa" as Locale }));
+    expect(s.frame().nextAt).toBe(persian);
+  });
+
   it("the viewer's reduced-motion query reaches the frame, and no query reads as motion allowed (the pair)", () => {
     vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q.includes("reduce"), addEventListener: () => {}, removeEventListener: () => {} }) });
     const reduced = mount(props(), { clientMount: true });
