@@ -49,7 +49,7 @@ import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from ".
 // W4 T9: and while its root knockout is drawn (X-LE-1).
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
 import { AMERICANO_LATE_ENTRY_NEEDS_PERSON } from "@/lib/americano-setup-refusals";
-import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, changeAmericanoPlayer, markAmericanoLeave, refoldAmericanoStages } from "./americano-roster"; // W7a app PR B T8
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, changeAmericanoPlayer, holdsAmericano, markAmericanoLeave, refoldAmericanoStages } from "./americano-roster"; // W7a app PR B T8
 import { refuseSessionPair } from "./americano-session-pairs";
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
@@ -1218,7 +1218,10 @@ export async function writeEntrantPatch(
     // row's update for the same order (`division:` -> rows).
     const departing =
       prior !== undefined && !DEPARTED_STATUSES.has(prior.status) && fields.status !== undefined && DEPARTED_STATUSES.has(fields.status);
-    if (reinstating || departing) await lockDivisionForCap(tx, prior!.division_id);
+    // T15 fix round 3 (N-3): a new roster in a drawn americano or mexicano takes the division lock too (`changeAmericanoPlayer`, below), so a name or
+    // a seed sent with it must not hold the row first: same order.
+    const rosterEdit = prior !== undefined && members !== undefined && (await holdsAmericano(tx, prior.division_id));
+    if (reinstating || departing || rosterEdit) await lockDivisionForCap(tx, prior!.division_id);
     // Owner ruling 2026-11-21 (review I1): bringing a withdrawn / disqualified entrant back is a door that takes a place again, judged by
     // the same held count as every other door, under the lock just taken. A division that filled while they were away (a waitlisted
     // sign-up was promoted into their place) refuses them: the plan's 402 before Start, and for an online chess division the online cap

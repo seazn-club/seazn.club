@@ -305,7 +305,7 @@ async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: strin
 }
 
 /** Whether the division holds a drawn americano or mexicano, a COMPLETE one included: its table still names its players through their entries. */
-async function holdsAmericano(tx: Tx, divisionId: string): Promise<boolean> {
+export async function holdsAmericano(tx: Tx, divisionId: string): Promise<boolean> {
   const [row] = await tx`
     select 1 from stages s where s.division_id = ${divisionId} and s.kind = 'americano' and exists (select 1 from fixtures f where f.stage_id = s.id) limit 1`;
   return row !== undefined;

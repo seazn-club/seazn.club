@@ -1,6 +1,7 @@
-// W7a app PR B, T15 fix round 3 (re-review 2: N-2, N-1): who a draw is for. A player swapped before Start is one change of the field, and the next
+// W7a app PR B, T15 fix round 3 (re-review 2: N-2, N-1, N-3): who a draw is for. A player swapped before Start is one change of the field, and the next
 // mexicano draw takes players no round has recorded yet. Driven through the real doors; the rows are read back from the database.
 // Expected values: the rulebook (RB7-O5, O7, O8, B7, B9, E14), never the code under test.
+import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, withTenant } from "@/lib/db";
@@ -32,6 +33,7 @@ afterAll(async () => {
 const newPerson = async (r: TruthRig, name: string) => (await sql<{ id: string }[]>`insert into persons (org_id, full_name) values (${r.auth.orgId}, ${name}) returning id`)[0]!.id;
 const one = (person_id: string) => [{ person_id, is_captain: false, roles: [] }];
 const open = async (r: TruthRig) => (await fixturesOf(r.stageId)).filter((f) => f.status !== "cancelled");
+const membersOf = async (entrantId: string) => (await sql<{ person_id: string }[]>`select person_id from entrant_members where entrant_id = ${entrantId}`).map((m) => m.person_id);
 const redraws = async (r: TruthRig) => (await sql<{ n: number }[]>`select count(*)::int as n from division_events where division_id = ${r.divisionId} and type = 'americano_redraw'`)[0]!.n;
 
 describe("N-2 a player swapped before Start is one redraw", () => {
@@ -163,4 +165,28 @@ describe("N-1 the next mexicano draw takes a player the session's field does not
       expect((await fieldAt(r, 3)).rotation.get(her), "one more, either way").toBe(2);
     }, 180_000);
   }
+});
+
+describe("N-3 one PATCH's lock order", () => {
+  it.skipIf(!HAS_DB)("a rename sent with a new roster waits for the division before it holds the entry's row", async () => {
+    // Every other roster writer takes `division:` and then rows. differential: the row is updated first, so a writer holding the division and
+    // waiting on that row deadlocks with this PATCH.
+    const r = await truthRig({ players: 8, rounds: 3, start: false });
+    const next = await newPerson(r, "Bea");
+    let patch: Promise<unknown> | undefined;
+    await sql.begin(async (holder) => {
+      await holder`select pg_advisory_xact_lock(hashtext(${"division:" + r.divisionId}))`;
+      const [{ pid }] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      patch = patchEntrant(r.auth, r.ids[0]!, { display_name: "Renamed " + randomUUID().slice(0, 4), members: one(next) } as never);
+      patch.catch(() => undefined);
+      await vi.waitFor(async () => {
+        const [w] = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`;
+        expect(w!.n).toBe(1);
+      }, { timeout: 10_000, interval: 50 });
+      const free = await holder`select id from entrants where id = ${r.ids[0]!} for update skip locked`;
+      expect(free.length, "the entry's row is not held while the PATCH waits").toBe(1);
+    });
+    await patch;
+    expect(await membersOf(r.ids[0]!)).toEqual([next]);
+  });
 });
