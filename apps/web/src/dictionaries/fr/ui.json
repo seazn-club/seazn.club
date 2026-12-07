@@ -9247,6 +9247,7 @@
   "quickMatch.home.waits": "en attente",
   "quickMatch.home.share": "Partager le lien",
   "quickMatch.home.shareNative": "{name} : notre match rapide sur Seazn. Ouvrez le lien pour marquer les points ou suivre les résultats.",
+  "quickMatch.tv.hint": "Ouvrez ce lien dans le navigateur de la télé. Il affiche le match en cours, puis le suivant, puis le classement. Aucune connexion nécessaire.",
   "quickMatch.home.copy": "Copier le lien",
   "quickMatch.home.copied": "Copié",
   "quickMatch.home.qrAlt": "QR code du lien de ce match rapide",

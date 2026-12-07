@@ -9247,6 +9247,7 @@
   "quickMatch.home.waits": "wacht",
   "quickMatch.home.share": "Link delen",
   "quickMatch.home.shareNative": "{name}: onze snelle wedstrijd op Seazn. Open de link om te scoren of de uitslagen te volgen.",
+  "quickMatch.tv.hint": "Open deze link in de browser van de tv. Je ziet de lopende wedstrijd, daarna de volgende en dan de stand. Inloggen is niet nodig.",
   "quickMatch.home.copy": "Link kopiëren",
   "quickMatch.home.copied": "Gekopieerd",
   "quickMatch.home.qrAlt": "QR-code met de link naar deze snelle wedstrijd",

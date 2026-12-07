@@ -7769,6 +7769,7 @@ export type DictionaryKey =
   | "quickMatch.skip.partial"
   | "quickMatch.skip.started"
   | "quickMatch.skip.title"
+  | "quickMatch.tv.hint"
   | "quickMatchLink.body"
   | "quickMatchLink.button"
   | "quickMatchLink.eyebrow"
