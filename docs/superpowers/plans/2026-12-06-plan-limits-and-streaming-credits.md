@@ -7,7 +7,7 @@
 > **Revision 2 (2026-12-06):** the owner's answers to Q1–Q6 and the Opus approvals, in **Owner rulings**. Where a ruling differs from the design, the ruling wins. Q4 is the main case: free streaming on the pass covers every own channel, not only YouTube. A new owner requirement was added: the Seazn badge and watermark stay on every surface that shows them today (task E1b).
 >
 > **Revision 3 (2026-12-06):** the Fable plan review (verdict "Ready after fixes"; summary at `.superpowers/sdd/plan-limits/plan-review-fable-2026-12-06.md` in the main checkout), folded in whole.
-> - The work is now **two PRs**. PR 1 is batches A–F and carries an **expand-only** V577. PR 2 is batch G, the contract.
+> - **Superseded by the "PR split" section: the work ships as six PRs, and where this plan says "PR 2" for the contract (batch G), read PR 6.** The review had made it **two PRs**. PR 1 is batches A–F and carries an **expand-only** V577. PR 2 is batch G, the contract.
 > - Prod syncs Stripe **after** deploy. The pass checkout gains a price-drift guard (A4).
 > - The pass-credit buckets carry no foreign key (C3).
 > - The clock-start predicate is one SQL function, run on every append (C2).

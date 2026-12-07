@@ -979,7 +979,7 @@ function Comparison({
                   // the heading text (f70b8e52). A guard has to name the thing
                   // that is being sold, and that is the key.
                   data-compare-col={planKey}
-                  className={`px-2 py-2 text-center text-xs font-semibold uppercase tracking-wider max-md:w-auto w-20 sm:w-24 ${
+                  className={`px-2 py-2 text-center text-xs font-semibold uppercase tracking-wider md:w-24 ${
                     sold(planKey) ? "text-purple-700" : "text-slate-400"
                   }`}
                 >

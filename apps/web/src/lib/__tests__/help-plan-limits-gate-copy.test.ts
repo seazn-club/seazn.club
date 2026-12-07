@@ -30,7 +30,7 @@ function workedExample(md: string): string {
 
 describe("entrants/team-badges-and-bulk-enrolment.md: the format's maximum is checked at Start, not at the add (m1)", () => {
   const ADD_DOORS = ["server/usecases/entrants.ts", "server/external-play/online-entrant-cap.ts", "server/usecases/imports.ts"];
-  const READS_FORMAT_MAX = /\bformatMaxEntrants\b|FORMAT_TOO_MANY_ENTRANTS/;
+  const READS_FORMAT_MAX = /\bformatMaxEntrants\b|\bformatMaxGate\b|FORMAT_TOO_MANY_ENTRANTS/;
 
   it("no add door reads a format's maximum, and the draw does (known positive beside the negatives)", () => {
     expect(READS_FORMAT_MAX.test(code(webSource("server/usecases/stages/generate-tx.ts"))), "the draw refuses a field past its format's maximum").toBe(true);
@@ -40,13 +40,19 @@ describe("entrants/team-badges-and-bulk-enrolment.md: the format's maximum is ch
     expect(ADD_DOORS.length, "anti-vacuity: three add doors looked at").toBe(3);
   });
 
+  it("a late add into a running league or group goes through the door that does read it", () => {
+    expect(code(webSource("server/usecases/entrants.ts")), "the add door hands a late add on").toMatch(/\badmitTableLateEntrant\(/);
+    expect(READS_FORMAT_MAX.test(code(webSource("server/usecases/roundrobin-late-entry.ts"))), "the late-entry door refuses past the format's maximum").toBe(true);
+  });
+
   it("the page says the limit is checked when the division starts, and never says the bulk request is refused for the Pro limit", () => {
     const md = helpArticleBySlug("entrants/team-badges-and-bulk-enrolment");
     const para = md.split("\n").find((l) => l.includes("A request that would go over it"));
     expect(para, "the plan-limit paragraph exists").toBeDefined();
     const text = para!.replace(/\s+/g, " ");
     expect(text, "names the Community limit by token").toContain("{{plan:entrants.per_division.max:community}} on Community");
-    expect(text, "says where the format's limit bites").toContain("checked when you start the division, not when you add entrants");
+    expect(text, "says where the format's limit bites").toContain("Before the division starts, that limit is checked when you start the division, not when you add entrants");
+    expect(text, "says what a running stage does").toContain("Once a league or group stage is running, a bulk request that would take it past that limit is refused as a whole");
     // The old sentence put Pro inside "refused as a whole": the Pro token may only appear after the Start sentence's lead.
     const refusal = text.slice(text.indexOf("A request that would go over it"), text.indexOf("On Pro"));
     expect(refusal, "the whole-request refusal is the Community one").not.toContain("{{plan:entrants.per_division.max:pro}}");

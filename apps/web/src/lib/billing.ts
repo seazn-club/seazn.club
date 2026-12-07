@@ -918,7 +918,7 @@ function isUnknownCompetitionFk(err: unknown): boolean {
  * `pass_key` entirely while V271 declares the column `not null default
  * 'event_pass'`, so an L purchase would have been stored as M — no FK error, no
  * exception, no failing test, just a $59 sale filed as the $29 product and an
- * L-sized competition capped at M's 10 divisions / 128 entrants.
+ * L-sized competition capped at M's limits.
  *
  * The grant is sized BY that rung, so `passKey` is no longer only what the row
  * records; it is what the buyer is credited. Read straight off the required
