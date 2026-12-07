@@ -30,11 +30,22 @@ const code = (rel: string) => read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace
 
 const FILES = walkSrc();
 
+/** The files that may call `creditPackOptions()` (the whole ladder, on sale or not), each with why. Every other reader of the ladder
+ *  goes through `onSaleCreditPackOptions`. An entry must still call it (the scan below equates the two lists), so a stale one reds. */
+const CATALOGUE_LADDER_READERS: Record<string, string> = {
+  "lib/currency.ts": "the catalogue module itself: it builds the ladder and the on-sale filter over it",
+  "server/help-switches.ts":
+    "prints ONE pack's amount for {{price:credits_<n>}}, and only after its own `onSale(id, opts.registry)` check passed (priceOf throws for an " +
+    "off-sale id). It is not an offer list, and it applies the page's injectable registry, which the shipped-registry filter would not",
+};
+
 describe("an offer never draws from the catalogue directly", () => {
-  it("only lib/currency.ts calls creditPackOptions(): every other reader goes through onSaleCreditPackOptions", () => {
+  it("only lib/currency.ts and the one named exception call creditPackOptions(): every other reader goes through onSaleCreditPackOptions", () => {
     const callers = FILES.filter((f) => /\bcreditPackOptions\(/.test(code(f)));
     expect(FILES.length, "the scan walked the tree").toBeGreaterThan(500);
-    expect(callers, "AI-pack readers outside the catalogue module").toEqual(["lib/currency.ts"]);
+    expect(callers, "AI-pack readers outside the catalogue module").toEqual(Object.keys(CATALOGUE_LADDER_READERS).sort());
+    // The exception's reason holds: its read sits behind the sale switch it names (the registry-aware `onSale`), or it would be an offer.
+    expect(/!onSale\(id, opts\.registry\)/.test(code("server/help-switches.ts")), "help-switches refuses an off-sale id before it prices").toBe(true);
     // ...and the surfaces that sell AI packs do read the on-sale list (the positive pair of the negative above).
     const sellers = FILES.filter((f) => /\bonSaleCreditPackOptions\(/.test(code(f)));
     expect(sellers.sort()).toEqual(
