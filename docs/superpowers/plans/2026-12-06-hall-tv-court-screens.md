@@ -145,6 +145,7 @@
 
 - [ ] **Step 1:** Failing tests: N courts -> N cells in a grid with columns `ceil(sqrt(N))`, N from 1 to 9 enumerated (anti-vacuity: assert 9 cases ran); N of 10..27 -> `ceil(N/9)` pages of at most 9 cells, the page index advances every 15 s and wraps (fake timers; assert every court appears on exactly one page); idle court cell is dashed variant and shows next fixture; each cell uses its own sport's design; wall shows NO scoring QR slot at all.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** Pass; mutate grid column formula, confirm red. **Step 5:** Commit.
+- [ ] **Carried from the Task 7 review (controller rulings):** (a) own `app/tv/[code]/page.tsx`: mount `WallStage` for wall codes, flipping the existing "wall code is a 404" test in `tv-route.test` deliberately (positive: wall code renders; negative: unknown/revoked still neutral), and stop `readTvAnswer` running the wall read then discarding it; (b) own the sponsor producer end to end: a sponsor field on `CourtView`/`WallView`, the `/api/tv/[code]/view` field, and the `TvScreen`/`WallStage` prop feeding `buildTvFrame` `extras.sponsor` (negative: no sponsor => lockup slot empty; positive pair), masking and org-brand slot per spec 5.2; (c) wall never carries a scoring QR (already in Step 1); (d) re-use `useIdleReveal` pattern lessons: any hook with a default-parameter seam keeps it in `useState(() => given)` (the minifier inlines defaults as fresh functions per render).
 
 ### Task 9: Organiser "Show on a TV" panel
 
