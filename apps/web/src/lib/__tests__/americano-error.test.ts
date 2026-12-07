@@ -39,6 +39,8 @@ const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   // Fix round 2: more courts than a session fills (N2), and a late add the started session cannot seat (m5).
   AMERICANO_COURTS_INVALID: { code: "AMERICANO_COURTS_INVALID", extra: { field: "config.courtCount" }, key: "americano.err.AMERICANO_COURTS_INVALID" },
   AMERICANO_LATE_ENTRY_NEEDS_PERSON: { code: "AMERICANO_LATE_ENTRY_NEEDS_PERSON", extra: { entrant_id: "e" }, key: "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON" },
+  // T15 fix round 2: an edit that would make a started session's entry another player.
+  AMERICANO_ROSTER_LOCKED: { code: "AMERICANO_ROSTER_LOCKED", extra: { entrant_id: "e" }, key: "americano.err.AMERICANO_ROSTER_LOCKED" },
   STAGE_NOT_AMERICANO: { code: "STAGE_NOT_AMERICANO", extra: { stageId: "s", kind: "league" }, key: "americano.err.STAGE_NOT_AMERICANO" },
   // App PR B Task 9 (RB7-T1, R24 pick 3): timed rounds with no round length; the door sends the range (Other: 5-120).
   AMERICANO_ROUND_MINUTES_REQUIRED: { code: "AMERICANO_ROUND_MINUTES_REQUIRED", extra: { min: 5, max: 120 }, key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 } },
@@ -112,9 +114,9 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
     // 21 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED; Task 4
     // PAIR_FORMAT_NO_POINTS_UNIT; Task 9 swaps AMERICANO_TIMED_NOT_YET for AMERICANO_ROUND_MINUTES_REQUIRED; Task 10 the round count's
     // AMERICANO_ROUNDS_DRAWN and MEXICANO_NO_ROUND_COUNT; fix round 1 AMERICANO_COURTS_DRAWN; fix round 2 AMERICANO_COURTS_INVALID and
-    // AMERICANO_LATE_ENTRY_NEEDS_PERSON) = 26 codes + 17 shapes (Task 9 +1; T15 F1 +2, the unreadable court named and unnamed; T15 F9 +1), × 4 locales.
+    // AMERICANO_LATE_ENTRY_NEEDS_PERSON; T15 fix round 2 AMERICANO_ROSTER_LOCKED) = 27 codes + 17 shapes (Task 9 +1; T15 F1 +2, the unreadable court named and unnamed; T15 F9 +1), × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(172);
+    expect(checked).toBe(176);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {

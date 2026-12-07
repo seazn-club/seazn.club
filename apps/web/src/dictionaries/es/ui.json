@@ -4604,6 +4604,8 @@
   "import.issueCode.chessIndividualOnly": "Ajedrez: solo individual",
   "import.error.americanoLateEntryNeedsPerson": "la división «{division}» es una sesión que ya ha empezado: quien llega tarde se une como un jugador, así que inscribe aquí exactamente a un jugador",
   "import.issueCode.americanoLateEntryNeedsPerson": "Un jugador por inscripción",
+  "import.error.americanoRosterLocked": "la división «{division}» es una sesión que ya ha empezado y esta inscripción es uno de sus jugadores: retíralo primero y luego inscribe al otro jugador como una inscripción nueva",
+  "import.issueCode.americanoRosterLocked": "Jugador ya en juego",
   "import.error.americanoFieldCap": "la división «{division}» ya tiene {max} jugadores, el máximo de una sesión: divide el grupo en dos sesiones",
   "import.issueCode.americanoFieldCap": "Sesión completa",
   "import.refusedRows.one": "No se importó nada. Fila {rows}: {reason}",
@@ -9624,5 +9626,6 @@
   "americano.err.AMERICANO_COURTS_DRAWN": "Las rondas ya están sorteadas en estas pistas, así que el número de pistas no puede cambiar. Deshaz primero el sorteo para cambiarlo.",
   "americano.err.AMERICANO_COURTS_INVALID": "Elige como máximo 8 pistas: los 32 jugadores que admite una sesión llenan 8.",
   "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "La sesión ya ha empezado, así que quien llega tarde se une como un jugador. Elige una persona de Jugadores y añádela.",
+  "americano.err.AMERICANO_ROSTER_LOCKED": "La sesión ya ha empezado, así que esta inscripción conserva a su jugador. Retíralo y añade al otro jugador como una inscripción nueva.",
   "entrants.americanoLate.pickPerson": "Para sentar a quien llega tarde en la rotación, elige una persona de Jugadores."
 }

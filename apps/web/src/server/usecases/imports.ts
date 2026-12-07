@@ -16,7 +16,7 @@ import {
 } from "@seazn/engine/import";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 import { AMERICANO_ENGINE_REFUSAL_EN, AMERICANO_FIELD_CAP } from "@/lib/americano-engine-refusal";
-import { AMERICANO_LATE_ENTRY_NEEDS_PERSON, AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN } from "@/lib/americano-setup-refusals";
+import { AMERICANO_LATE_ENTRY_NEEDS_PERSON, AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN, AMERICANO_ROSTER_LOCKED, AMERICANO_ROSTER_LOCKED_EN } from "@/lib/americano-setup-refusals";
 import { withTenant } from "@/lib/db";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
 import { bulkImportRowsReason } from "@/lib/feature-copy";
@@ -49,7 +49,7 @@ import { admitKnockoutLateEntrant } from "./knockout-late-entry";
 import { admitTableLateEntrant } from "./roundrobin-late-entry";
 import { admitSwissLateEntrant } from "./swiss-late-entry";
 import { appendToLadderOrder } from "./ladder-late-entry";
-import { admitAmericanoLateEntrant, afterAmericanoLateEntry, readAmericanoArrivalLimits } from "./americano-roster";
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoRosterLocked, changeAmericanoPlayer, readAmericanoArrivalLimits, refoldAmericanoStages } from "./americano-roster";
 import { heldMemberships, personOnOtherTeamError, startedPair, type HeldMembershipRow } from "./entrants";
 import { roundRobinRefusal } from "./roundrobin-refusal";
 
@@ -142,9 +142,32 @@ async function americanoArrivalIssues(tx: Tx, plan: ImportPlan, snapshot: Import
   return issues.sort((a, b) => a.rowNo - b.rowNo);
 }
 
+/** T15 fix round 2 (the O-1 sweep): the rows that add a player to an entry a started americano or mexicano already seats as one player
+ *  (`americanoRosterLocked`, the writer's own rule): an error on each, so the preview says it before the commit refuses the file. */
+async function americanoRosterIssues(tx: Tx, plan: ImportPlan, snapshot: ImportSnapshot): Promise<ImportIssue[]> {
+  const rows = new Map<string, Set<number>>();
+  for (const op of plan.ops) {
+    if (op.kind !== "roster.add" || !("id" in op.entrant)) continue;
+    const of = rows.get(op.entrant.id) ?? new Set<number>();
+    for (const row of op.sourceRows) of.add(row);
+    rows.set(op.entrant.id, of);
+  }
+  if (rows.size === 0) return [];
+  const entries = await tx<{ id: string; division_id: string }[]>`select id, division_id from entrants where id in ${tx([...rows.keys()])}`;
+  const issues: ImportIssue[] = [];
+  for (const e of entries) {
+    if (!(await americanoRosterLocked(tx, e.division_id, e.id))) continue;
+    const division = snapshot.divisions.find((d) => d.id === e.division_id)?.name ?? "";
+    for (const rowNo of rows.get(e.id)!) {
+      issues.push({ rowNo, column: "divisionSlug", severity: "error", code: AMERICANO_ROSTER_LOCKED, message: AMERICANO_ROSTER_LOCKED_EN, messageArgs: { division } });
+    }
+  }
+  return issues.sort((a, b) => a.rowNo - b.rowNo);
+}
+
 /** The commit's refusal of those rows: whole, 422, by the code the late-entry writer answers, naming the file rows (`rows`). */
 function refuseAmericanoArrivals(plan: ImportPlan): void {
-  const first = plan.issues.find((i) => i.code === AMERICANO_LATE_ENTRY_NEEDS_PERSON || i.code === AMERICANO_FIELD_CAP);
+  const first = plan.issues.find((i) => i.code === AMERICANO_LATE_ENTRY_NEEDS_PERSON || i.code === AMERICANO_FIELD_CAP || i.code === AMERICANO_ROSTER_LOCKED);
   if (first === undefined) return;
   const rows = plan.issues.filter((i) => i.code === first.code).map((i) => i.rowNo);
   throw new HttpError(422, first.message, first.code, { rows, ...(first.code === AMERICANO_FIELD_CAP ? { max: AMERICANO_MAX_PLAYERS } : {}) });
@@ -160,7 +183,7 @@ async function planChecked(
   config: Parameters<typeof planImport>[2],
 ): Promise<ImportPlan> {
   const plan = planImport(rows, snapshot, config);
-  const ruled = [...chessEntrantIssues(plan, snapshot), ...(await americanoArrivalIssues(tx, plan, snapshot))];
+  const ruled = [...chessEntrantIssues(plan, snapshot), ...(await americanoArrivalIssues(tx, plan, snapshot)), ...(await americanoRosterIssues(tx, plan, snapshot))];
   return ruled.length === 0 ? plan : { ...plan, issues: [...plan.issues, ...ruled] };
 }
 
@@ -463,6 +486,7 @@ export async function commitImport(
   const entrantCaps = await importEntrantCaps(auth.orgId, id);
 
   const americanoLates: AmericanoLateEntryResult[] = [];
+  const americanoStages: string[] = [];
   const result = await withTenant(auth.orgId, async (tx) => {
     // One import commit at a time per org — serialises the club/team upsert
     // keys without relying on constraint races.
@@ -641,7 +665,7 @@ export async function commitImport(
     for (const op of plan.ops) if (op.kind === "entrant.create") addedPerDivision.set(op.divisionId, (addedPerDivision.get(op.divisionId) ?? 0) + 1);
     await assertImportEntrantRoom(tx, addedPerDivision, entrantCaps);
 
-    const divisionIds = await executePlan(tx, auth, plan.ops, americanoLates);
+    const divisionIds = await executePlan(tx, auth, plan.ops, americanoLates, americanoStages);
 
     // Ledger + audit (Jul3/01 §6): one division_events row per touched
     // division (hash-chained by trigger), one competition_events row per
@@ -675,6 +699,7 @@ export async function commitImport(
   }, seatGate.tenant);
   // I4: each americano/mexicano session an imported late player joined refolds its stored table (their row at 0), after the commit.
   await afterAmericanoLateEntry(auth.orgId, americanoLates);
+  await refoldAmericanoStages(auth.orgId, americanoStages);
 
   if (idemKey) await cacheSet(idemKey, result, IDEM_TTL_SECONDS);
   return result;
@@ -757,7 +782,7 @@ async function assertImportRostersKeepStartedPairs(tx: Tx, candidates: readonly 
 
 // Execute ops in bucket order (clubs → teams → persons → entrants → rosters,
 // Jul3/01 §9), resolving each op's synthetic ref to the uuid it minted.
-async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[], americanoLates: AmericanoLateEntryResult[] = []): Promise<string[]> {
+async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[], americanoLates: AmericanoLateEntryResult[] = [], americanoStages: string[] = []): Promise<string[]> {
   const ids = new Map<string, string>();
   const resolve = (t: ImportTarget): string => {
     if ("id" in t) return t.id;
@@ -839,12 +864,20 @@ async function executePlan(tx: Tx, auth: AuthCtx, ops: ImportOp[], americanoLate
       }
       case "roster.add": {
         const entrantId = resolve(op.entrant);
-        await tx`
+        const add = () => tx`
           insert into entrant_members (entrant_id, person_id, squad_number,
                                        default_position_key, is_captain)
           values (${entrantId}, ${resolve(op.person)}, ${op.after.squadNumber ?? null},
                   ${op.after.positionKey ?? null}, ${op.after.isCaptain})
           on conflict (entrant_id, person_id) do nothing`;
+        // T15 fix round 2: onto an entry that was there before, a drawn americano or mexicano follows its player (an entry this import
+        // created is admitted below, its roster whole).
+        const [home] = "id" in op.entrant ? await tx<{ division_id: string }[]>`select division_id from entrants where id = ${entrantId}` : [];
+        if (home === undefined) await add();
+        else {
+          const changed = await changeAmericanoPlayer(tx, auth.userId, home.division_id, entrantId, () => false, add);
+          americanoStages.push(...changed.stageIds);
+        }
         rosterEntrantIds.add(entrantId);
         break;
       }

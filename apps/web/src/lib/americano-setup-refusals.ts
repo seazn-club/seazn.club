@@ -18,12 +18,19 @@ export const AMERICANO_COURTS_INVALID = "AMERICANO_COURTS_INVALID";
  *  typed with no person picked, a pair, a team) - is refused by name instead of sitting out the whole night with no message. */
 export const AMERICANO_LATE_ENTRY_NEEDS_PERSON = "AMERICANO_LATE_ENTRY_NEEDS_PERSON";
 
+/** T15 fix round 2 (the O-1 sweep): an edit that would make a started session's entry another player. The points already played belong to the
+ *  one it holds, so the entry keeps them: withdraw them, then add the other. */
+export const AMERICANO_ROSTER_LOCKED = "AMERICANO_ROSTER_LOCKED";
+
 /** The server's English for each (the envelope carries no locale). */
 export const AMERICANO_NEEDS_COURT_EN = "Choose at least one court.";
 export const AMERICANO_ROUNDS_INVALID_EN = `Choose between ${AMERICANO_ROUNDS.min} and ${AMERICANO_ROUNDS.max} rounds.`;
 export const AMERICANO_COURTS_INVALID_EN = `Choose at most ${AMERICANO_MAX_COURTS} courts: ${AMERICANO_MAX_COURTS * 4} players fill ${AMERICANO_MAX_COURTS}.`;
 export const AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN =
   "The session has started, so a late arrival joins it as one player: pick one person from Players for them.";
+
+export const AMERICANO_ROSTER_LOCKED_EN =
+  "The session has started, so this entry keeps its player. Withdraw them, then add the other player as a new entry.";
 
 /** The most courts `players` can fill - four a court, at least one, at most AMERICANO_MAX_COURTS. The settings card's Courts stepper's top. */
 export function americanoCourtsMax(players: number): number {

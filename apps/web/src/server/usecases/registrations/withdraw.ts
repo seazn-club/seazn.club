@@ -1,5 +1,6 @@
 import "server-only";
 // Withdrawal core shared by the public and organiser paths, and the solo placement release (see ./index.ts).
+import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import { sql } from "@/lib/db";
 import { ownPaymentRefundedCents } from "@/lib/registration-status";
 import { HttpError } from "@/lib/errors";
@@ -74,6 +75,9 @@ export async function releaseSoloSignUpPlacement(
    *  the caller to dissolve through the withdrawal cascade AFTER its transaction commits (the cascade is many transactions).
    *  A caller that passes none cannot run the cascade, so such a release is refused instead (`RR_SUBSTITUTE_PARTNER_REFUSED`). */
   pairLosses?: string[],
+  /** T15 fix round 2: what the release admitted to a drawn americano or mexicano, for the caller to refold after its commit
+   *  (`afterAmericanoLateEntry`). */
+  arrivals?: AmericanoLateEntryResult[],
 ): Promise<string | null> {
   // BOTH directions, because a registration can be either end of a
   // placement:
@@ -109,9 +113,19 @@ export async function releaseSoloSignUpPlacement(
       const { pairRosterVerdictTx } = await import("../entrants");
       const verdict = await pairRosterVerdictTx(tx, target.entrant_id, members);
       if (verdict === "none") {
-        await tx`
+        const gone = await tx`
           delete from entrant_members
-          where entrant_id = ${target.entrant_id} and person_id = ${placement.person_id}`;
+          where entrant_id = ${target.entrant_id} and person_id = ${placement.person_id} returning person_id`;
+        // T15 fix round 2 (RB7-O5): placing them took the entry's own player out of a drawn americano or mexicano (an entry of two seats nobody,
+        // `changeAmericanoPlayer`). One person again, that player arrives - the automatic door, so nothing here refuses the release. Only when
+        // the PLACED person is the one leaving (a team withdrawing releases its borrowed players through here too, and must not be seated), and
+        // only for an entry still in the field.
+        if (gone.length > 0 && placement.registration_id !== registrationId) {
+          const [entry] = await tx`select 1 from entrants where id = ${target.entrant_id} and status in ('registered', 'confirmed')`;
+          const { admitAmericanoArrival } = await import("../americano-roster");
+          const late = entry === undefined ? null : await admitAmericanoArrival(tx, target.division_id, target.entrant_id);
+          if (late !== null) arrivals?.push(late);
+        }
       } else if (verdict === "dissolve") {
         if (pairLosses === undefined) throw roundRobinRefusal("RR_SUBSTITUTE_PARTNER_REFUSED");
         if (!pairLosses.includes(target.entrant_id)) {
@@ -299,7 +313,8 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // withdrawing must take them OFF that roster. Marking their own entrant
     // withdrawn (above) does not touch it — that is a different entrant.
     const pairLosses: string[] = [];
-    const releasedFrom = await releaseSoloSignUpPlacement(tx, reg.id, pairLosses);
+    const arrivals: AmericanoLateEntryResult[] = [];
+    const releasedFrom = await releaseSoloSignUpPlacement(tx, reg.id, pairLosses, arrivals);
     // RS002 W5 whole-branch review MAJOR: withdrawing the cart's LAST
     // `pending` entry used to leave `registration_groups.expires_at` stale
     // forever — only `materialise`'s confirm path ever cleared it. Safe to
@@ -330,9 +345,9 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // Polish wave P2 (W11): the ORGANISER's withdrawal is news to the registrant; their own is not (the status page and the reference page,
     // which refund and receipt on their own). Queued with the fact, so the two commit together.
     const mailIds = by === "organiser" ? await queueRegistrationWithdrawnMails(tx, { reg: locked }) : [];
-    return { locked, promoted, mailIds, cascadeOwed, pairLosses, americanoLeaves };
+    return { locked, promoted, mailIds, cascadeOwed, pairLosses, americanoLeaves, arrivals };
   })) as unknown as
-    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[]; americanoLeaves: { stageId: string }[] }
+    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[]; americanoLeaves: { stageId: string }[]; arrivals: AmericanoLateEntryResult[] }
     | null;
   // Idempotent: only the call whose transaction moved the row to `withdrawn` (under its `for update`) gets here, so a double
   // POST or a retry runs no second cascade.
@@ -346,6 +361,7 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     await settleStartedWithdrawal(ctx.org_id, reg.id, outcome.locked.entrant_id, by, actorId);
   }
   // The session's stored table, off the rounds as they stand now (the cascade refolds its own).
+  if (outcome.arrivals.length > 0) await (await import("../americano-roster")).afterAmericanoLateEntry(ctx.org_id, outcome.arrivals);
   for (const stageId of new Set(outcome.americanoLeaves.map((l) => l.stageId))) await refoldStageTable(ctx.org_id, { id: stageId, kind: "americano" }, "skip");
   // W5 T10 fix round 1 (R12): the pairs this placed solo's leaving left a partner short withdraw too (the entrant's own pair, when
   // she was a team's target, was settled just above).

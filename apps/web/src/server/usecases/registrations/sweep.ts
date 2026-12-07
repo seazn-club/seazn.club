@@ -1,5 +1,6 @@
 import "server-only";
 // The hourly pay-window sweep: reminders, expiries, promotions (see ./index.ts).
+import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import { sql } from "@/lib/db";
 import { SPOT_HOLDERS, ownPaymentRefundedCents } from "@/lib/registration-status";
 import { enqueueEmailOnce } from "@/server/email-outbox";
@@ -294,7 +295,8 @@ export async function sweepRegistrations(
       // entry that created it.
       // W5 T10 fix round 1 (R12): a pair of a started division (any format, ruling 292) that loses its placed solo withdraws, after the commit.
       const pairLosses: string[] = [];
-      await releaseSoloSignUpPlacement(tx, id, pairLosses);
+      const arrivals: AmericanoLateEntryResult[] = [];
+      await releaseSoloSignUpPlacement(tx, id, pairLosses, arrivals);
       // RS002 W5 whole-branch review MAJOR: expiring the cart's LAST
       // `pending` entry used to leave `expires_at` stale forever — same gap
       // as withdrawCore, same fix.
@@ -324,17 +326,19 @@ export async function sweepRegistrations(
       // Polish wave P2 (W10): tell the registrant their unpaid place was released, in the transaction that releases it. The sweep has no
       // response to defer behind, so the retry worker makes the first attempt.
       await queueRegistrationExpiredMails(tx, { reg: locked, origin });
-      return { promoted, settings, competitionId: div.competition_id, orgId: div.org_id, pairLosses };
+      return { promoted, settings, competitionId: div.competition_id, orgId: div.org_id, pairLosses, arrivals };
     })) as unknown as {
       promoted: RegistrationWithGroupRow | null;
       settings: RegistrationSettingsRow | null;
       competitionId: string;
       orgId: string;
       pairLosses: string[];
+      arrivals: AmericanoLateEntryResult[];
     } | null;
     if (!outcome) continue;
     expired++;
     await dissolvePairsAfterRelease(outcome.orgId, id, outcome.pairLosses, "organiser", null);
+    if (outcome.arrivals.length > 0) await (await import("../americano-roster")).afterAmericanoLateEntry(outcome.orgId, outcome.arrivals);
     fireDivisionRevalidate(division_id, outcome.competitionId);
     if (outcome.promoted) {
       promotedCount++;

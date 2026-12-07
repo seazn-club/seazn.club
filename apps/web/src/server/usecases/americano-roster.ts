@@ -30,7 +30,7 @@ import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import { americanoFieldAt, americanoFieldEntrantSql } from "./americano";
 import { writeJoin, writeLeave } from "./americano-presence";
 import { fixtureStartedSql } from "./fixture-started-sql";
-import { AMERICANO_LATE_ENTRY_NEEDS_PERSON, AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN } from "@/lib/americano-setup-refusals";
+import { AMERICANO_LATE_ENTRY_NEEDS_PERSON, AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN, AMERICANO_ROSTER_LOCKED, AMERICANO_ROSTER_LOCKED_EN } from "@/lib/americano-setup-refusals";
 import { divisionHasStarted, lockAmericanoSession, redrawAmericanoRemaining, redrawMexicanoOpenRound, refoldStageTable } from "./stages";
 
 interface DrawnStage {
@@ -271,9 +271,96 @@ export async function markAmericanoLeave(tx: Tx, actorId: string | null, divisio
   return out;
 }
 
+/** Whether the division holds a drawn americano or mexicano, a COMPLETE one included: its table still names its players through their entries. */
+async function holdsAmericano(tx: Tx, divisionId: string): Promise<boolean> {
+  const [row] = await tx`
+    select 1 from stages s where s.division_id = ${divisionId} and s.kind = 'americano' and exists (select 1 from fixtures f where f.stage_id = s.id) limit 1`;
+  return row !== undefined;
+}
+
+/** T15 fix round 2 (the O-1 sweep): whether `entrantId` is one player of a drawn session that has started, so it keeps that player - the
+ *  points they earned are named through this entry (`americanoStoredTable`). Read by the import's preview and the join page's offer; the
+ *  writers ask it through `changeAmericanoPlayer`, under the division's lock. */
+export async function americanoRosterLocked(tx: Tx, divisionId: string, entrantId: string): Promise<boolean> {
+  return (await holdsAmericano(tx, divisionId)) && (await divisionHasStarted(tx, divisionId)) && (await fieldPersonOf(tx, entrantId)) !== null;
+}
+
+/** What `changeAmericanoPlayer` did besides the write: the sessions to refold after the commit, and the arrival's answer. */
+export interface AmericanoPlayerChange<T> {
+  value: T;
+  stageIds: string[];
+  late: AmericanoLateEntryResult | null;
+}
+
+/**
+ * T15 fix round 2 (the O-1 sweep; RB7-O5, O8): a door that changes WHO an entry is - a roster replaced (PATCH, the squad sync) or added to (an
+ * import, the join link, a placed solo sign-up) - on a division with a drawn americano or mexicano. The session seats persons, in pairs of its
+ * own, so the roster `write` alone never reached it. An entry that keeps its one player (`keeps`) changes nothing here. Otherwise:
+ *  - before Start the old player leaves (the rounds are drawn again without them) and, when the entry is one person again, the new one arrives;
+ *  - after Start an entry with a player keeps them: 422 AMERICANO_ROSTER_LOCKED, nothing written. An entry with none gains one (an arrival).
+ * The SAME human under another record is not a change of player: `repointAmericanoPlayer`.
+ */
+export async function changeAmericanoPlayer<T>(
+  tx: Tx,
+  actorId: string | null,
+  divisionId: string,
+  entrantId: string,
+  keeps: (current: string) => boolean,
+  write: () => Promise<T>,
+): Promise<AmericanoPlayerChange<T>> {
+  if (!(await holdsAmericano(tx, divisionId))) return { value: await write(), stageIds: [], late: null };
+  await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
+  const sessions = await drawnSessions(tx, divisionId);
+  const before = await fieldPersonOf(tx, entrantId);
+  if (before !== null && keeps(before)) return { value: await write(), stageIds: [], late: null };
+  if (before !== null && (await divisionHasStarted(tx, divisionId))) {
+    throw new HttpError(422, AMERICANO_ROSTER_LOCKED_EN, AMERICANO_ROSTER_LOCKED, { entrant_id: entrantId });
+  }
+  const [entry] = await tx<{ status: string }[]>`select status from entrants where id = ${entrantId}`;
+  const active = entry !== undefined && (entry.status === "registered" || entry.status === "confirmed");
+  if (active && before !== null) await markAmericanoLeave(tx, actorId, divisionId, entrantId);
+  const value = await write();
+  const late = !active ? null : await admitAmericanoLateEntrant(tx, actorId, divisionId, entrantId);
+  return { value, stageIds: sessions.map((s) => s.id), late };
+}
+
+/**
+ * T15 fix round 2 (coordinator's limit 1): the player behind `from` proves to be the directory's `to` (a claimed roster slot): the same human, so
+ * nothing is drawn again and nobody is refused, before or after Start - their seats, their absences and their place in the field follow them, as a
+ * person merge's do (`person-merge.ts`), in this division only (a claim owns no more). False, and nothing moved, when `to` is already somebody in
+ * this division: that is two records in one field, which only the organiser's merge can judge (MERGE_SEATED_TOGETHER). True with no drawn session.
+ */
+export async function repointAmericanoPlayer(tx: Tx, divisionId: string, from: string, to: string): Promise<boolean> {
+  if (!(await holdsAmericano(tx, divisionId))) return true;
+  await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
+  const [there] = await tx`
+    select 1 from entrants e join entrant_members em on em.entrant_id = e.id where e.division_id = ${divisionId} and em.person_id = ${to}
+    union all
+    select 1 from americano_presence p join stages s on s.id = p.stage_id where s.division_id = ${divisionId} and p.person_id = ${to}
+    limit 1`;
+  if (there !== undefined) return false;
+  await tx`
+    update entrant_members em set person_id = ${to} from entrants e
+     where e.id = em.entrant_id and e.division_id = ${divisionId} and e.kind = 'pair' and em.person_id = ${from}`;
+  // By delete and re-insert: app_user holds no UPDATE on fixture_absences (a row is replaced, never edited).
+  await tx`
+    with moved as (delete from fixture_absences a using fixtures f where f.id = a.fixture_id and f.division_id = ${divisionId} and a.person_id = ${from}
+                   returning a.fixture_id, a.org_id, a.forfeit_event_id, a.recorded_by, a.created_at)
+    insert into fixture_absences (fixture_id, person_id, org_id, forfeit_event_id, recorded_by, created_at)
+    select fixture_id, ${to}, org_id, forfeit_event_id, recorded_by, created_at from moved`;
+  await tx`
+    update americano_presence p set person_id = ${to}, updated_at = now() from stages s
+     where s.id = p.stage_id and s.division_id = ${divisionId} and p.person_id = ${from}`;
+  return true;
+}
+
+/** After the commit: each session refolds its stored table. Best-effort, as every after-commit refold is. */
+export async function refoldAmericanoStages(orgId: string, stageIds: readonly string[]): Promise<void> {
+  for (const id of new Set(stageIds)) await refoldStageTable(orgId, { id, kind: "americano" }, "skip");
+}
+
 /** After the add's or the Reinstate's commit: each americano/mexicano session a late arrival changed refolds its stored table (the new
  *  player's row at 0; a redraw moved nobody's points, so nothing else moves). Best-effort, as every after-commit refold is. */
 export async function afterAmericanoLateEntry(orgId: string, lates: readonly ({ format: string; stage_id?: string } | undefined)[]): Promise<void> {
-  const stages = new Set(lates.flatMap((l) => (l?.format === "americano" && l.stage_id !== undefined ? [l.stage_id] : [])));
-  for (const id of stages) await refoldStageTable(orgId, { id, kind: "americano" }, "skip");
+  await refoldAmericanoStages(orgId, lates.flatMap((l) => (l?.format === "americano" && l.stage_id !== undefined ? [l.stage_id] : [])));
 }

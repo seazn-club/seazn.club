@@ -9,6 +9,7 @@ import "server-only";
 // from `registrations/` only. Never add an edge back — that is the cycle
 // the three-way split (`registration-eligibility.ts` / `registration-
 // submit.ts` / this file) exists to avoid.
+import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -235,6 +236,7 @@ export async function rejectRegistration(
   // entitlement read, so out here too. The division is read plainly (the tenant read below is what answers a stranger's id).
   const [preReg] = await sql<{ division_id: string }[]>`select division_id from registrations where id = ${regId}`;
   const capGuard = preReg ? await openPromotionCapGuard(preReg.division_id) : undefined;
+  const arrivals: AmericanoLateEntryResult[] = [];
   const result = await withTenant(auth.orgId, async (tx) => {
     const reg = await orgReg(tx, regId);
     if (reg.status === "rejected") {
@@ -267,7 +269,7 @@ export async function rejectRegistration(
     // placement would outlive the entry that created it.
     // W5 T10 fix round 1 (R12): a pair of a started league or group that loses its placed solo withdraws, after this commits.
     const pairLosses: string[] = [];
-    await releaseSoloSignUpPlacement(tx, regId, pairLosses);
+    await releaseSoloSignUpPlacement(tx, regId, pairLosses, arrivals);
     await clearExpiresIfNoLongerNeeded(tx, reg.group_id, reg.id);
     // RS012 `/code-review high` finding 1 (Site B) — `reg` is read once
     // before the lock above and never mutates its own `free_agent` (that
@@ -315,6 +317,7 @@ export async function rejectRegistration(
     };
   });
   await dissolvePairsAfterRelease(auth.orgId, regId, result.pairLosses, "organiser", auth.userId);
+  if (arrivals.length > 0) await (await import("./americano-roster")).afterAmericanoLateEntry(auth.orgId, arrivals);
   // I-1 (fix round 2): a rejection POSTed again (already `rejected`: no transition, so nothing above ran) retries a dissolve its
   // first run left owed.
   if (result.competitionId === null) await retryOwedPairDissolves(regId, "organiser", auth.userId);

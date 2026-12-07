@@ -4657,6 +4657,8 @@
   "import.issueCode.chessIndividualOnly": "Échecs : individuel uniquement",
   "import.error.americanoLateEntryNeedsPerson": "la division « {division} » est une session déjà commencée : un retardataire la rejoint comme un seul joueur, inscrivez donc ici exactement un joueur",
   "import.issueCode.americanoLateEntryNeedsPerson": "Un joueur par inscription",
+  "import.error.americanoRosterLocked": "la division « {division} » est une session déjà commencée et cette inscription est l’un de ses joueurs : retirez-le d’abord, puis inscrivez l’autre joueur comme nouvelle inscription",
+  "import.issueCode.americanoRosterLocked": "Joueur déjà en jeu",
   "import.error.americanoFieldCap": "la division « {division} » compte déjà {max} joueurs, le maximum d'une session : répartissez-les en deux sessions",
   "import.issueCode.americanoFieldCap": "Session complète",
   "import.refusedRows.one": "Rien n'a été importé. Ligne {rows} : {reason}",
@@ -9624,5 +9626,6 @@
   "americano.err.AMERICANO_COURTS_DRAWN": "Les manches sont déjà tirées sur ces terrains, le nombre de terrains ne peut donc pas changer. Annulez d'abord le tirage pour le modifier.",
   "americano.err.AMERICANO_COURTS_INVALID": "Choisissez au plus 8 terrains : les 32 joueurs qu'accepte une session en remplissent 8.",
   "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "La session a commencé : un retardataire la rejoint comme un seul joueur. Choisissez une personne parmi les Joueurs, puis ajoutez-la.",
+  "americano.err.AMERICANO_ROSTER_LOCKED": "La session a commencé : cette inscription garde son joueur. Retirez-le, puis ajoutez l’autre joueur comme nouvelle inscription.",
   "entrants.americanoLate.pickPerson": "Pour placer un retardataire dans la rotation, choisissez une personne parmi les Joueurs."
 }

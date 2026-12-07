@@ -64,14 +64,16 @@ const say = (l: Loc, key: string, vars?: Record<string, string | number>) => tRu
 type Tree = ReturnType<ReturnType<typeof renderIsland>["tree"]>;
 const banner = (tree: Tree) => tree.find((e) => e.type === "p" && String(propsOf(e).className ?? "").includes("bg-red-50"));
 
-/** The two refusals, with the sentence each owes (the cap names its number). */
+/** The three refusals, with the sentence each owes (the cap names its number). */
 const REFUSALS = [
   { code: "AMERICANO_LATE_ENTRY_NEEDS_PERSON", extra: { entrant_id: "e1" }, vars: undefined },
   { code: "AMERICANO_FIELD_CAP", extra: { players: 33, max: 32 }, vars: { max: 32 } },
+  // T15 fix round 2: an edit of who a started session's entry is.
+  { code: "AMERICANO_ROSTER_LOCKED", extra: { entrant_id: "e1" }, vars: undefined },
 ] as const;
 
 describe("T15 F11 the Entrants panel says a refused late arrival in the organiser's language (I11)", () => {
-  it("RB7-R4 both refusals, four locales: the dictionary's sentence, never the server's English", async () => {
+  it("RB7-R4 each refusal, four locales: the dictionary's sentence, never the server's English", async () => {
     const model = { kinds: ["individual"], defaultKind: "individual", squadNumbers: false, captain: false, maxTeamMembers: null } as unknown as EffectiveEntrantModel;
     let checked = 0;
     for (const locale of LOCALES) {
@@ -91,7 +93,7 @@ describe("T15 F11 the Entrants panel says a refused late arrival in the organise
         checked++;
       }
     }
-    expect(checked).toBe(8);
+    expect(checked).toBe(12);
   });
 });
 
@@ -121,6 +123,7 @@ describe("T15 F11 the import wizard names a refused late arrival by row (I13)", 
     const cases: { code: string; key: string; args: Record<string, string> }[] = [
       { code: "AMERICANO_LATE_ENTRY_NEEDS_PERSON", key: "americanoLateEntryNeedsPerson", args: { division: "Friday Night" } },
       { code: "AMERICANO_FIELD_CAP", key: "americanoFieldCap", args: { division: "Friday Night", max: "32" } },
+      { code: "AMERICANO_ROSTER_LOCKED", key: "americanoRosterLocked", args: { division: "Friday Night" } },
     ];
     let checked = 0;
     for (const locale of LOCALES) {
@@ -139,7 +142,7 @@ describe("T15 F11 the import wizard names a refused late arrival by row (I13)", 
         checked++;
       }
     }
-    expect(checked).toBe(8);
+    expect(checked).toBe(12);
   });
 
   it("RB7-R4 the commit's refusal: the same sentence the panel says, naming the rows; with no rows it still says nothing was imported", async () => {
@@ -163,6 +166,6 @@ describe("T15 F11 the import wizard names a refused late arrival by row (I13)", 
         }
       }
     }
-    expect(checked).toBe(24);
+    expect(checked).toBe(36);
   });
 });

@@ -49,7 +49,7 @@ import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from ".
 // W4 T9: and while its root knockout is drawn (X-LE-1).
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
 import { AMERICANO_LATE_ENTRY_NEEDS_PERSON } from "@/lib/americano-setup-refusals";
-import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, markAmericanoLeave } from "./americano-roster"; // W7a app PR B T8
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, changeAmericanoPlayer, markAmericanoLeave, refoldAmericanoStages } from "./americano-roster"; // W7a app PR B T8
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
@@ -1194,7 +1194,7 @@ export async function writeEntrantPatch(
       : undefined;
   // undefined when nothing is reinstated, or the entrant has no division to ask about (it is then not found, below).
   const capGuard = mayReinstate && home && DEPARTED_STATUSES.has(home.status) ? await openPlanCapGuard(home.division_id) : undefined;
-  const { out, fieldChanged, departed, pinsDroppedIn, refresh } = await withTenant(auth.orgId, async (tx) => {
+  const { out, fieldChanged, departed, pinsDroppedIn, refresh, americanoStages } = await withTenant(auth.orgId, async (tx) => {
     // RS011: `eligibility_override` is request metadata for the gate below,
     // never an `entrants` column — destructured out alongside `members` so
     // it never reaches the `update entrants set ...` below.
@@ -1264,6 +1264,7 @@ export async function writeEntrantPatch(
     // desk can say "waiting to join the bracket" or "their place has been played on" instead of a silent flip.
     let late: LateEntryResult | null = null;
     let americanoUnseated = false;
+    let americanoStages: string[] = [];
     // An automatic arrival (case (c) only, never a refusal): the rounds they were away for are missed and score 0
     // (ruling 251), and they rejoin at the next round's Pair. Null before Start or with no running Swiss.
     if (reinstating && !DEPARTED_STATUSES.has(row.status)) {
@@ -1306,13 +1307,18 @@ export async function writeEntrantPatch(
             from entrant_members em join persons p on p.id = em.person_id
             where em.entrant_id = ${id}`
         : [];
-      await tx`delete from entrant_members where entrant_id = ${id}`;
-      await insertMembers(tx, id, members, {
-        divisionId: row.division_id,
-        override: eligibility_override,
-        actorId: auth.userId,
-        context: "patch_entrant",
+      // T15 fix round 2: a drawn americano or mexicano follows the entry's player, or refuses the change once it has started.
+      const changed = await changeAmericanoPlayer(tx, auth.userId, row.division_id, id, (p) => members.length === 1 && members[0]!.person_id === p, async () => {
+        await tx`delete from entrant_members where entrant_id = ${id}`;
+        await insertMembers(tx, id, members, {
+          divisionId: row!.division_id,
+          override: eligibility_override,
+          actorId: auth.userId,
+          context: "patch_entrant",
+        });
       });
+      americanoStages = changed.stageIds;
+      late = changed.late ?? late;
       if (followName) {
         // `insertMembers` has already proved every id visible and distinct. An
         // emptied roster reads no one, and `followRosterEdit` then keeps the
@@ -1353,6 +1359,7 @@ export async function writeEntrantPatch(
       // W5 T11: this write took her OUT of the field (the other direction of `fieldChanged` is a Reinstate).
       departed: fieldChanged && DEPARTED_STATUSES.has(row.status),
       pinsDroppedIn,
+      americanoStages,
       refresh: await entrantPublicScope(tx, row),
     };
   }, seatGate?.tenant);
@@ -1361,6 +1368,7 @@ export async function writeEntrantPatch(
   // cache ran out.
   refreshEntrantPublicPages(refresh, { entrantId: id });
   await afterAmericanoLateEntry(auth.orgId, [out.late_entry]);
+  await refoldAmericanoStages(auth.orgId, americanoStages);
   // W5 T13 fix round 1: a table whose pin went with her reads its pins again (the stored snapshot still holds her pinned place).
   // Best-effort: the status write has committed, and the next result recomputes it anyway.
   for (const stageId of pinsDroppedIn) {
@@ -1426,7 +1434,7 @@ export async function syncEntrantRosterFromSquad(
   const [home] = await sql<{ division_id: string; team_id: string | null }[]>`
     select division_id, team_id from entrants where id = ${id}`;
   const seatGate = home?.team_id ? await openRosterSeatGate(auth, { divisionId: home.division_id }) : undefined;
-  const { out, refresh } = await withTenant(auth.orgId, async (tx) => {
+  const { out, refresh, stageIds } = await withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<EntrantRow[]>`select ${tx(COLS)} from entrants where id = ${id}`;
     if (!row) throw new HttpError(404, "entrant not found");
     if (!row.team_id) {
@@ -1450,12 +1458,15 @@ export async function syncEntrantRosterFromSquad(
       throw roundRobinRefusal("RR_SUBSTITUTE_PARTNER_REFUSED");
     }
     await seatGate?.assertRoster(tx, row.division_id, members.map((m) => m.person_id));
-    await tx`delete from entrant_members where entrant_id = ${id}`;
-    const warnings = await insertMembers(tx, id, members, {
-      divisionId: row.division_id,
-      override,
-      actorId: auth.userId,
-      context: "roster_sync",
+    // T15 fix round 2: as the PATCH above - the session follows the entry's player, or refuses once it has started.
+    const { value: warnings, stageIds } = await changeAmericanoPlayer(tx, auth.userId, row.division_id, id, (p) => members.length === 1 && members[0]!.person_id === p, async () => {
+      await tx`delete from entrant_members where entrant_id = ${id}`;
+      return insertMembers(tx, id, members, {
+        divisionId: row.division_id,
+        override,
+        actorId: auth.userId,
+        context: "roster_sync",
+      });
     });
     const synced = await withMembers(tx, row);
     return {
@@ -1465,9 +1476,11 @@ export async function syncEntrantRosterFromSquad(
         ...(warnings.length > 0 ? { eligibility_warnings: warnings } : {}),
       },
       refresh: await entrantPublicScope(tx, row),
+      stageIds,
     };
   }, seatGate?.tenant);
   refreshEntrantPublicPages(refresh, { entrantId: id, synced: true });
+  await refoldAmericanoStages(auth.orgId, stageIds);
   return out;
 }
 

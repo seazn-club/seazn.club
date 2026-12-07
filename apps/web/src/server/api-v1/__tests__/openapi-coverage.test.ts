@@ -161,6 +161,9 @@ describe("W7a app PR B is documented", () => {
     expect(patch).toContain("AMERICANO_ROUNDS_INVALID");
     expect(patch).toContain("AMERICANO_COURTS_DRAWN");
     for (const verb of ["approve", "confirm", "mark-paid", "waive"]) expect(route("post", `/registrations/{id}/${verb}`).summary, verb).toContain("AMERICANO_FIELD_CAP");
+    // T15 fix round 2: every door that changes who an entry is names the refusal.
+    for (const [verb, path] of [["patch", "/entrants/{id}"], ["post", "/entrants/{id}/roster/sync"], ["post", "/imports/{id}/commit"], ["post", "/registrations/{id}/assign"],
+      ["post", "/public/orgs/{orgSlug}/competitions/{slug}/register/join"]] as const) expect(route(verb, path).summary, path).toContain("AMERICANO_ROSTER_LOCKED");
     expect(route("post", "/stages/{id}/complete").summary).toContain("americano_court_unreadable");
   });
 
@@ -169,10 +172,10 @@ describe("W7a app PR B is documented", () => {
     const owed = [
       "core.time_called", "TIME_CALLED_NOT_OFFERED", "426", "RESULT_CARRIED_FORWARD", "AMERICANO_ROUND_MINUTES_REQUIRED", "AMERICANO_ROUNDS_INVALID",
       "AMERICANO_ROUNDS_DRAWN", "MEXICANO_NO_ROUND_COUNT", "AMERICANO_COURTS_INVALID", "AMERICANO_COURTS_DRAWN", "AMERICANO_NEEDS_COURT", "AMERICANO_FIELD_CAP",
-      "AMERICANO_LATE_ENTRY_NEEDS_PERSON", "AMERICANO_REDRAW_NOT_UNDOABLE", "FORMAT_TOO_MANY_ENTRANTS", "PAIR_FORMAT_NO_POINTS_UNIT", "americano_court_unreadable",
+      "AMERICANO_LATE_ENTRY_NEEDS_PERSON", "AMERICANO_ROSTER_LOCKED", "AMERICANO_REDRAW_NOT_UNDOABLE", "FORMAT_TOO_MANY_ENTRANTS", "PAIR_FORMAT_NO_POINTS_UNIT", "americano_court_unreadable",
       "americano_unseated", "settings_locked", "schedule_settings", "matchMinutes",
     ];
     expect(owed.filter((code) => !page.includes(code)), "missing from the changelog").toEqual([]);
-    expect(owed.length).toBe(21);
+    expect(owed.length).toBe(22);
   });
 });

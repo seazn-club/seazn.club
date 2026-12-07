@@ -4604,6 +4604,8 @@
   "import.issueCode.chessIndividualOnly": "Schaken is alleen individueel",
   "import.error.americanoLateEntryNeedsPerson": "divisie '{division}' is een sessie die al is begonnen — wie laat komt doet mee als één speler, dus schrijf hier precies één speler in",
   "import.issueCode.americanoLateEntryNeedsPerson": "Eén speler per inschrijving",
+  "import.error.americanoRosterLocked": "divisie '{division}' is een sessie die al is begonnen en deze inschrijving is een van de spelers — trek die speler eerst terug en schrijf de andere speler daarna in als nieuwe inschrijving",
+  "import.issueCode.americanoRosterLocked": "Speler speelt al mee",
   "import.error.americanoFieldCap": "divisie '{division}' heeft al {max} spelers, het maximum van een sessie — verdeel het veld over twee sessies",
   "import.issueCode.americanoFieldCap": "Sessie vol",
   "import.refusedRows.one": "Er is niets geïmporteerd. Rij {rows}: {reason}",
@@ -9624,5 +9626,6 @@
   "americano.err.AMERICANO_COURTS_DRAWN": "De rondes zijn al op deze banen geloot, dus het aantal banen kan niet veranderen. Maak eerst de loting ongedaan om het te wijzigen.",
   "americano.err.AMERICANO_COURTS_INVALID": "Kies hoogstens 8 banen: de 32 spelers die een sessie toelaat vullen er 8.",
   "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "De sessie is begonnen, dus wie laat komt doet mee als één speler. Kies één persoon uit Spelers en voeg die toe.",
+  "americano.err.AMERICANO_ROSTER_LOCKED": "De sessie is begonnen, dus deze inschrijving houdt haar speler. Trek die speler terug en voeg de andere speler toe als nieuwe inschrijving.",
   "entrants.americanoLate.pickPerson": "Kies één persoon uit Spelers om een laatkomer in de rotatie te plaatsen."
 }

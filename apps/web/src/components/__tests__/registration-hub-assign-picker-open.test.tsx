@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 
-const h = vi.hoisted(() => ({ reads: 0, refuse: false }));
+const h = vi.hoisted(() => ({ reads: 0, refuse: false, refusal: null as Error | null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -30,6 +30,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => ({
       };
     }
     if (url.endsWith("/assign") && options?.method === "POST") {
+      if (h.refusal) throw h.refusal;
       if (h.refuse) throw new Error("ZqRefused: that team just filled up");
       return {};
     }
@@ -38,6 +39,8 @@ vi.mock("@/lib/client-v1", async (importOriginal) => ({
 }));
 
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { ApiV1Error } from "@/lib/client-v1";
+import en from "@/dictionaries/en/ui.json";
 import { RegistrationHubAssignPicker } from "../registration-hub-assign-picker";
 
 async function flush() {
@@ -56,6 +59,7 @@ const PROPS = {
 beforeEach(() => {
   h.reads = 0;
   h.refuse = false;
+  h.refusal = null;
   // The open sheet's Esc listener lives on `document`.
   vi.stubGlobal("document", { addEventListener: () => {}, removeEventListener: () => {} });
 });
@@ -105,5 +109,16 @@ describe("assign sheet — the targets are read when it is opened", () => {
     expect(h.reads).toBe(2);
     expect(island.text()).toContain("ZqRefused");
     expect(target(island.tree(), "t1")).toBeDefined();
+  });
+
+  it("T15 fix round 2: a running americano's refusal is said from its code (the dictionary's sentence), never the server's English", async () => {
+    h.refusal = new ApiV1Error("SERVER ENGLISH", 422, "AMERICANO_ROSTER_LOCKED", { entrant_id: "e1" });
+    const island = renderIsland(RegistrationHubAssignPicker, PROPS);
+    tap(byAction(island.tree(), "open"), "the open button");
+    await flush();
+    tap(target(island.tree(), "t1"), "the team row");
+    await flush();
+    expect(island.text()).toContain(en["americano.err.AMERICANO_ROSTER_LOCKED"]);
+    expect(island.text()).not.toContain("SERVER ENGLISH");
   });
 });

@@ -146,6 +146,7 @@ export async function assignSoloSignUp(
   // seat gate (online-seat-gate.ts) is asked about them as it is at every other door; a team not materialised yet is asked when
   // `materialise` seats the whole roster. Opened out here, before the transaction: the link table is sealed from the tenant role.
   const seatGate = await openRegistrationSeatGateFor(auth, sourceId);
+  let americanoStages: string[] = [];
 
   const result = await withTenant(auth.orgId, async (tx) => {
     // LOCK ORDER: source, then target. Both functions in this file must use
@@ -338,14 +339,20 @@ export async function assignSoloSignUp(
     // `joinExistingEntrant` is the shared path for precisely this, and its
     // docstring names RS009 as a caller.
     if (target.entrant_id) {
-      const seated = await joinExistingEntrant(tx, auth.orgId, target.entrant_id, {
-        id: inserted.id,
-        full_name: player.full_name,
-        dob: player.dob,
-        gender: player.gender,
-        email: player.email,
-        user_id: player.user_id,
-      });
+      // T15 fix round 2: a second person on an entry a drawn americano or mexicano seats as one player (`changeAmericanoPlayer`).
+      const entrantId = target.entrant_id;
+      const { changeAmericanoPlayer } = await import("./americano-roster");
+      const { value: seated, stageIds } = await changeAmericanoPlayer(tx, auth.userId, target.division_id, entrantId, () => false, () =>
+        joinExistingEntrant(tx, auth.orgId, entrantId, {
+          id: inserted.id,
+          full_name: player.full_name,
+          dob: player.dob,
+          gender: player.gender,
+          email: player.email,
+          user_id: player.user_id,
+        }),
+      );
+      americanoStages = stageIds;
       // A refusal rolls the whole placement back: the roster row above, the person made for it, the seat.
       if (seated) await seatGate?.assertRoster(tx, target.division_id, [seated]);
     }
@@ -403,6 +410,7 @@ export async function assignSoloSignUp(
     };
   }, seatGate?.tenant);
 
+  if (americanoStages.length > 0) await (await import("./americano-roster")).refoldAmericanoStages(auth.orgId, americanoStages);
   // The first attempt is the request's, after the commit: the registrant is not kept waiting on the provider, a send never holds the roster
   // lock, and a placement that succeeded is not rolled back by a mail server having a bad day (a failed attempt is the outbox's retry).
   if (result.emailId !== null) {

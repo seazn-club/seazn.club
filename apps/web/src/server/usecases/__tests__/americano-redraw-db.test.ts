@@ -1836,7 +1836,8 @@ describe("T15 fix round 2: every door out between Generate and Start (re-review 
     await playRoundGeneric(r, 1);
     const before = await rowsOf(r.stageId);
     const err = await refused(patchEntrant(r.auth, r.ids[0]!, { status: "withdrawn", members: [{ person_id: r.persons[1]!, is_captain: false, roles: [] }] }));
-    expect([err.status, err.code], "premise: the other field is what is refused").toEqual([409, "PERSON_ON_OTHER_TEAM"]);
+    // T15 fix round 2: a started session's entry keeps its player, so the roster is refused by that name before the person is looked for elsewhere.
+    expect([err.status, err.code], "premise: the other field is what is refused").toEqual([422, "AMERICANO_ROSTER_LOCKED"]);
     expect(await rowsOf(r.stageId), "the rounds stand").toEqual(before);
     expect((await presenceOf(r.stageId, r.persons[0]!))[0]).toMatchObject({ left_after_round: null });
     const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${r.ids[0]!}`;

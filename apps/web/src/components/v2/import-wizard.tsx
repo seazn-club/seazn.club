@@ -64,6 +64,10 @@ const ISSUE_I18N: Record<string, { messageKey: MessageKey; badgeKey: MessageKey 
     messageKey: "import.error.americanoLateEntryNeedsPerson",
     badgeKey: "import.issueCode.americanoLateEntryNeedsPerson",
   },
+  AMERICANO_ROSTER_LOCKED: {
+    messageKey: "import.error.americanoRosterLocked",
+    badgeKey: "import.issueCode.americanoRosterLocked",
+  },
   AMERICANO_FIELD_CAP: {
     messageKey: "import.error.americanoFieldCap",
     badgeKey: "import.issueCode.americanoFieldCap",
