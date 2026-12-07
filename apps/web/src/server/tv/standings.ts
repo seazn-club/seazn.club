@@ -72,7 +72,7 @@ export function standingLinesOf(
   const engineRows: StandingsRow[] = rows.map((r) => ({ ...r, metrics: r.metrics ?? {} }));
   const level = isLevelTable(engineRows);
   return byRank(engineRows)
-    .slice(0, Math.max(0, limit))
+    .slice(0, limit)
     .map((row, i) => ({
       rank: rankText({ rank: row.rank ?? i + 1 }, level),
       name: names.get(row.entrantId) ?? "—",
@@ -110,7 +110,6 @@ export async function tvStandingsOf(pick: TablePick | null): Promise<TvStandings
     select id, kind, display_name from entrants where division_id = ${pick.division_id} and id in ${sql(shownIds)}`;
   const masked = await maskPublicEntrantNames(entrants, { youth: division.youth, player_name_display: division.player_name_display });
   const lines = standingLinesOf(snapshot.rows, new Map(masked.map((m) => [m.id, m.display_name])), layout);
-  if (lines.length === 0) return null;
 
   // A pool is named only on a stage of several (`poolNaming`, X-BD-7): a one-pool stage's table is the stage's.
   let pool: string | null = null;

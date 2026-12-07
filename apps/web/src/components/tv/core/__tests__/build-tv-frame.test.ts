@@ -166,6 +166,11 @@ describe("buildTvFrame: nextAt, the planned start as a clock time in the venue's
       checked++;
     }
     expect(checked).toBe(4);
+    // The locale reaches the formatter: the one 12-hour tag the product does not ship reads differently from en, so a locale ignored
+    // on the way would show (every shipped locale writes the same 24-hour digits, which alone could not tell).
+    const twelve = frameAt(upnextView("2026-11-07T13:50:00.000Z", "Europe/Amsterdam"), "en-US").nextAt;
+    expect(twelve, "premise: en-US prints something").not.toBeNull();
+    expect(twelve).not.toBe(frameAt(upnextView("2026-11-07T13:50:00.000Z", "Europe/Amsterdam"), "en").nextAt);
     // An afternoon time reads 14:50 and never "2:50 pm".
     expect(frameAt(upnextView("2026-11-07T13:50:00.000Z", "Europe/Amsterdam")).nextAt).toBe("14:50");
   });

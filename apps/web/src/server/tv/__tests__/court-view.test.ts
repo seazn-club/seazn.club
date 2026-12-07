@@ -42,6 +42,7 @@ import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { putScheduleSettings, startDivision } from "@/server/usecases/schedule";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
+import { tvStandingsOf } from "@/server/tv/standings";
 import { createCourt, createVenue } from "@/server/usecases/venues";
 import { createQuickMatchAnyFormat } from "@/server/usecases/__tests__/_quick-match-knockout";
 import { ORG_TZ, at, between, iso, person, place, seedCompetition as seedCompetitionRaw, seedDay as seedDayRaw, setStatus, type Day, type Pair } from "@/server/usecases/__tests__/_match-day-seed";
@@ -1483,6 +1484,8 @@ describe.skipIf(!HAS_DB)("a court's state and its match come from one read (mino
     expect(race.ran).toBe(1);
     expectCoherent(view);
     expect(view).toMatchObject({ state: "upnext", match: null });
+    // The vanished match had a planned time and its division a zone; with no match to name, no time is offered to name it.
+    expect(view).toMatchObject({ nextAt: null, timeZone: null, standings: null });
     expect(view.scoringQr).toEqual({ enabled: false, fixtureId: null });
   });
 
@@ -1895,6 +1898,18 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     for (const f of cupFixtures) await place(day, f.id, 500, day.courts.c1);
     const both = await getCourtView((await courtLink(day, day.courts.c1)).code, at(60));
     expect(both.standings!.divisionName, "the knockout (planned last) is not a table").toBe("Doubles");
+    // The pick's own kind is the SECOND guard (the view's pick already skips a knockout): the league's stored table is no table under
+    // a kind that has none, and is one under its own.
+    const [leagueRow] = await sql<{ division_id: string; stage_id: string; pool_id: string | null }[]>`
+      select f.division_id, f.stage_id, f.pool_id from fixtures f join divisions d on d.id = f.division_id
+       where d.competition_id = ${day.comp.id} and d.name = 'Doubles' limit 1`;
+    expect(leagueRow, "premise: the league's fixtures are there").toBeDefined();
+    expect(await tvStandingsOf({ ...leagueRow!, stage_kind: "league" }), "its own kind reads its stored table").not.toBeNull();
+    const refused = ["knockout", "americano", "unknown-kind", null];
+    for (const kind of refused) expect(await tvStandingsOf({ ...leagueRow!, stage_kind: kind }), `a ${String(kind)} stage has no table`).toBeNull();
+    expect(refused.length, "anti-vacuity: four kinds refused").toBe(4);
+    expect(await tvStandingsOf(null), "no pick, no table").toBeNull();
+    expect(await tvStandingsOf({ ...leagueRow!, stage_id: null, stage_kind: "league" }), "no stage, no table").toBeNull();
   });
 
   it("two divisions on one court: the table of the division whose table match was planned LAST, both orders", async () => {
@@ -1943,6 +1958,35 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
       const poolNames = (await sql<{ display_name: string }[]>`select display_name from entrants where id in ${sql(members)}`).map((e) => e.display_name).sort();
       expect(view.standings!.rows.map((r) => r.name).sort(), `pool ${key}'s table lists its own three sides and no other`).toEqual(poolNames);
     }
+  });
+
+  it("a group stage of ONE pool names no pool: its table is the stage's (the pool is named only when the stage has several)", async () => {
+    const day = await seedDay();
+    const d = await createDivision(day.auth, day.comp.id, { name: "One group", sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } });
+    await createEntrants(
+      day.auth,
+      d.id,
+      ["H1", "H2", "H3", "H4"].map((n, i) => ({ kind: "individual" as const, display_name: n, seed: i + 1, members: [] })),
+    );
+    const [stage] = await createStages(day.auth, d.id, { seq: 1, kind: "group", name: "Group", config: { legs: 1, pools: { count: 1 } } } as never);
+    await generateStageFixtures(day.auth, stage!.id);
+    await startDivision(day.auth, d.id);
+    const fixtures = await sql<{ id: string; pool_id: string | null }[]>`select id, pool_id from fixtures where stage_id = ${stage!.id} order by round_no, seq_in_round`;
+    expect(fixtures.length, "premise: four sides play six matches").toBe(6);
+    expect(
+      fixtures.every((f) => f.pool_id !== null),
+      "premise: the matches DO sit in a pool (so the naming rule, not an absent pool, is what answers)",
+    ).toBe(true);
+    for (const [k, f] of fixtures.entries()) {
+      await place(day, f.id, k * 5, day.courts.c1);
+      await post(day.auth, f.id, "core.start");
+      await post(day.auth, f.id, "generic.result", { p1Score: 2, p2Score: 0 });
+    }
+    const view = await getCourtView((await courtLink(day, day.courts.c1)).code, at(120));
+    expect(view.state).toBe("standings");
+    expect(view.standings!.divisionName).toBe("One group");
+    expect(view.standings!.pool, "one pool: no pool named").toBeNull();
+    expect(view.standings!.rows.length, "anti-vacuity: its four sides").toBe(4);
   });
 
   it("empty and one-row tables: a stored table with no rows draws no table; one row draws one line", async () => {

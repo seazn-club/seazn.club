@@ -32,7 +32,7 @@ const usable = (url: unknown): url is string => typeof url === "string" && url.t
  *  instant, no zone, a zone `Intl` does not know (`formatPublicInstant` would read it as UTC: a guessed clock, which a hall screen must
  *  never print), or an instant that is not a time. */
 function clockAt(locale: string, instant: string | null, zone: string | null): string | null {
-  if (instant === null || zone === null || zone === "") return null;
+  if (instant === null || zone === null) return null;
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone });
   } catch {

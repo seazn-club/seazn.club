@@ -470,6 +470,8 @@ async function viewsOf(
     // no day (no gate, no zone), so it has no time: nothing is guessed.
     const plannedAt = state === "upnext" && found !== undefined && p.row !== null ? p.row.scheduled_at : null;
     const zone = plannedAt !== null && day !== null && p.row !== null ? day.tzOf(p.row.division_id) : null;
+    // An instant is offered only WITH the zone to read it in: the two arrive together or not at all.
+    const when = plannedAt !== null && zone !== null ? { at: plannedAt.toISOString(), zone } : null;
     return {
       state,
       sportKey: p.sportKey,
@@ -486,8 +488,8 @@ async function viewsOf(
       competitionId,
       divisionIds,
       nextRefreshAt: day?.rollsAt(divisionIds) ?? null,
-      nextAt: plannedAt !== null && zone !== null ? plannedAt.toISOString() : null,
-      timeZone: plannedAt !== null && zone !== null ? zone : null,
+      nextAt: when === null ? null : when.at,
+      timeZone: when === null ? null : when.zone,
       standings: state === "standings" ? (tables[index] ?? null) : null,
     };
   });

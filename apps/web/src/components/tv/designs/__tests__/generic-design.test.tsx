@@ -403,6 +403,7 @@ describe("standings: the compact table of the day's division", () => {
     STANDINGS.rows.forEach((row, i) => expect(drawn[i], `row ${i}`).toBe(`${row.rank} ${row.name} ${row.played} ${row.points}`));
     for (const key of ["standingsName", "standingsPlayed", "standingsPoints"] as const) expect(table, key).toContain(keyLabels[key]);
     expect(partOf(b, "tv-standings")).toContain(keyLabels.standingsTitle);
+    expect(partOf(b, "tv-standings"), "the sheet keys the table layout on this flag").toContain('data-table="on"');
     expect(textOf(partOf(b, "tv-standings-for")!)).toBe(STANDINGS.divisionName);
     expect(b, "a table replaces the message").not.toContain(keyLabels.standingsBody);
     expect(partOf(b, "tv-board")).toContain('data-state="standings"');
@@ -418,6 +419,7 @@ describe("standings: the compact table of the day's division", () => {
   it("with no table the screen keeps its message (a knockout, an empty table): the caller's two sentences, no table", () => {
     const b = board(standingsFrame(null));
     expect(partOf(b, "tv-standings")).toContain(keyLabels.standingsBody);
+    expect(partOf(b, "tv-standings"), "the message layout, not the table's").toContain('data-table="off"');
     for (const id of ["tv-table", "tv-table-row", "tv-standings-for"]) expect(countOf(b, id), id).toBe(0);
   });
 
