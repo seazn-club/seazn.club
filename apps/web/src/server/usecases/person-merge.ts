@@ -694,7 +694,8 @@ export async function reverseMerge(
     //    SLOTS the snapshot occupies (the row's key minus person_id), never to
     //    "everything these two people own" — that is what leaves post-merge rows
     //    alone.
-    await restoreSlots(tx, "entrant_members", ids, rowsOf("entrant_members"), "entrant_id");
+    // T15 fix round 3 (D-2): a seat whose entrant is gone (a pair an americano redraw left on no court) is not put back, as an absence is not.
+    await restoreSlots(tx, "entrant_members", ids, await stillPlaced(tx, rowsOf("entrant_members"), "entrant_id", "entrants"), "entrant_id");
     // The names the merge moved with those seats (review item 13) go back, but
     // only where the name is still the one the merge wrote. A name the
     // organiser gave after the merge is theirs. A merge recorded before this
@@ -706,17 +707,17 @@ export async function reverseMerge(
     }
     await restoreSlots(tx, "player_profiles", ids, rowsOf("player_profiles"), "sport_key");
     await restoreSlots(tx, "team_members", ids, rowsOf("team_members"), "team_id");
-    await restoreSlots(tx, "fixture_availability", ids, rowsOf("fixture_availability"), "fixture_id");
+    await restoreSlots(tx, "fixture_availability", ids, await stillPlaced(tx, rowsOf("fixture_availability"), "fixture_id", "fixtures"), "fixture_id");
     // An absence rides a fixture and the forfeit event that recorded it (both CASCADE away with a deleted stage): the snapshot's rows for a
     // match or an event that no longer exists are not put back - they would break the foreign keys and refuse an undo that has no expiry.
     await restoreSlots(tx, "fixture_absences", ids, await absencesStillPlaced(tx, rowsOf("fixture_absences")), "fixture_id");
     // A presence row rides its stage (CASCADE away with a deleted stage): one whose stage is gone is not put back, as an absence is not.
-    await restoreSlots(tx, "americano_presence", ids, await presenceStillPlaced(tx, rowsOf("americano_presence")), "stage_id");
+    await restoreSlots(tx, "americano_presence", ids, await stillPlaced(tx, rowsOf("americano_presence"), "stage_id", "stages"), "stage_id");
     await restoreSlots(tx, "suspensions", ids, rowsOf("suspensions"), "id");
     // lineups is the one two-column slot: (fixture_id, entrant_id). The keys are
     // compared as one concatenated text value rather than a row constructor —
     // these sets are a handful of rows, and it keeps the statement literal.
-    const lineups = rowsOf("lineups");
+    const lineups = await stillPlaced(tx, await stillPlaced(tx, rowsOf("lineups"), "fixture_id", "fixtures"), "entrant_id", "entrants");
     if (lineups.length > 0) {
       const slots = [...new Set(lineups.map((r) => `${r.fixture_id as string}:${r.entrant_id as string}`))];
       await tx`
@@ -882,12 +883,12 @@ async function absencesStillPlaced(tx: Tx, rows: Record<string, unknown>[]): Pro
   return rows.filter((r) => stands.has(`${r.fixture_id as string}:${r.forfeit_event_id as string}`));
 }
 
-/** W7a app PR B T7: the snapshot's `americano_presence` rows whose stage still stands. */
-async function presenceStillPlaced(tx: Tx, rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+/** The snapshot's rows whose `column` still names a row of `parent` (W7a app PR B T7: a presence row's stage; T15 fix round 3: the rest). */
+async function stillPlaced(tx: Tx, rows: Record<string, unknown>[], column: string, parent: "stages" | "entrants" | "fixtures"): Promise<Record<string, unknown>[]> {
   if (rows.length === 0) return rows;
-  const live = await tx<{ id: string }[]>`select id from stages where id in ${tx([...new Set(rows.map((r) => r.stage_id as string))])}`;
+  const live = await tx<{ id: string }[]>`select id from ${tx(parent)} where id in ${tx([...new Set(rows.map((r) => r[column] as string))])}`;
   const stands = new Set(live.map((l) => l.id));
-  return rows.filter((r) => stands.has(r.stage_id as string));
+  return rows.filter((r) => stands.has(r[column] as string));
 }
 
 /** Snapshot rows go back through `jsonb_populate_recordset`, which rebuilds them
