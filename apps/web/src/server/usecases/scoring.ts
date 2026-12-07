@@ -157,6 +157,12 @@ export async function humanizeEngineMessage(orgId: string, message: string): Pro
   }
 }
 
+/** A quick match guest's own link (`ensureGuestDeviceLink`): a device link in the quick match system org that did NOT come off a
+ *  court screen. `=== false`, not falsy: a device-link ctx without the field is no guest (fail closed). */
+function isQuickMatchGuestLink(auth: AuthCtx): boolean {
+  return auth.via === "device_link" && auth.orgId === QUICK_MATCH_SYSTEM_ORG_ID && auth.deviceLinkFromScreen === false;
+}
+
 /** A device link, or a Match Day code's actor (capture S4 design §3; MD-1 batch 1 review m6): neither is a human with a
  *  name, so neither records an organiser-only event or finalizes, and a code's actor is refused every gate a link is,
  *  with the same status and words. Keyed on the actor's KIND, never its role. */
@@ -813,7 +819,13 @@ async function assertEntitledToScore(
         throw new HttpError(403, "This fixture is finalized — a finalized result can't be changed");
       }
       const target = await voidTargetOf(auth.orgId, fixtureId, input.payload);
-      if (!target || target.device_link_id !== auth.deviceLinkId) {
+      // Its own events; and (task 10 re-review, owner 2026-12-07) a quick match's guest also undoes what a court screen's scan
+      // recorded on this match: the scan dies with the result, so a wrong deciding point from it would otherwise be permanent
+      // (the quick match has no organiser). Never the other way round, never another org's, never another match's (the target
+      // is read on THIS fixture's ledger).
+      const own = target !== null && target.device_link_id === auth.deviceLinkId;
+      const guestUndoesScreen = target !== null && target.from_screen && isQuickMatchGuestLink(auth);
+      if (!own && !guestUndoesScreen) {
         throw new HttpError(403, "A device link can only undo its own events");
       }
     }
@@ -873,19 +885,21 @@ async function refuseIfCarriedForward(
 /** The row a `core.void` names (`payload.event_id`) on THIS fixture's ledger, or null when it names none (a missing or
  *  malformed id, or another fixture's event — the engine refuses those). Read by the device-link path (its own events
  *  only) and by a below-`manage` API key (the scope of what it undoes). Ledger rows are append-only, so reading it ahead
- *  of the append cannot go stale. */
+ *  of the append cannot go stale. `from_screen`: the event was recorded through a court screen's scan (its device link
+ *  carries `tv_link_id`, and is this fixture's). */
 async function voidTargetOf(
   orgId: string,
   fixtureId: string,
   payload: unknown,
-): Promise<{ device_link_id: string | null; type: string; payload: unknown } | null> {
+): Promise<{ device_link_id: string | null; from_screen: boolean; type: string; payload: unknown } | null> {
   const eventId = (payload as { event_id?: unknown } | null)?.event_id;
   const isUuid =
     typeof eventId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId);
   if (!isUuid) return null;
-  const [target] = await withTenant(orgId, (tx) => tx<{ device_link_id: string | null; type: string; payload: unknown }[]>`
-    select device_link_id, type, payload from score_events
-    where id = ${eventId} and fixture_id = ${fixtureId}`);
+  const [target] = await withTenant(orgId, (tx) => tx<{ device_link_id: string | null; from_screen: boolean; type: string; payload: unknown }[]>`
+    select se.device_link_id, (dl.tv_link_id is not null) as from_screen, se.type, se.payload from score_events se
+      left join device_links dl on dl.id = se.device_link_id and dl.fixture_id = se.fixture_id
+     where se.id = ${eventId} and se.fixture_id = ${fixtureId}`);
   return target ?? null;
 }
 

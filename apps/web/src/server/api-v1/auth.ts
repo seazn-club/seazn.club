@@ -38,6 +38,11 @@ export interface AuthCtx {
   keyScopes?: readonly string[];
   /** Set only for via='device_link' — rides onto score_events.device_link_id. */
   deviceLinkId?: string;
+  /** Set only for via='device_link': the link came off a hall TV screen's scoring QR (`device_links.tv_link_id`, minted by
+   *  `provideTvScoringLink`). Whoever can see the screen holds it, so it scores its match and nothing beyond: never the ending of a
+   *  match-ending sanction (D13), never the withdrawal preview; and a quick match's guest may undo what it recorded (task 10
+   *  re-review, owner 2026-12-07). */
+  deviceLinkFromScreen?: boolean;
 }
 
 /** Every AuthCtx passes through here so the request-context ALS (and thus
@@ -301,6 +306,7 @@ export async function requireFixtureActor(
       role: null,
       keyId: null,
       deviceLinkId: link.id,
+      deviceLinkFromScreen: link.tv_link_id !== null,
     });
   }
   // A dl_ token was handled above; this refuses an md_ one before any lookup or session read.
