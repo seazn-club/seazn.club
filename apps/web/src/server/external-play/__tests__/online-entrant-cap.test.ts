@@ -6,6 +6,12 @@
 //
 // The doors that call these (createEntrants, sign-up, promote, the online switch, ...) are driven through their real usecases in
 // usecases/__tests__/online-entrant-cap-doors.test.ts; this file is the table they all share.
+//
+// The plan caps typed below (32, 64, 96, 128, 255, 256, 512, null) are INPUTS to pure arithmetic - stand-ins for "a plan cap of this size" -
+// and never a claim about what a plan declares: a plan's figure lives in `plan_entitlements` and is read there by the door tests
+// (online-entrant-cap-doors, online-entrant-size-doors, registration-settings-capacity), not by this table. A row that needs a figure
+// distinct from any plan's would be wrong to derive from one; the 64s below were Community's before the plan-limits re-cut, which is why
+// no row is labelled with a plan any more.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { forEachSport } from "@seazn/engine/testkit";
@@ -72,7 +78,7 @@ describe("effectiveEntrantCap: min(plan cap, 256) for an online division, the pl
   it("the table, from the ruling (every plan cap the catalogue holds, and unlimited)", () => {
     // [online, plan cap, effective cap]
     const table: [boolean, number | null, number | null][] = [
-      [true, 64, 64], // Community: the plan binds
+      [true, 64, 64], // a plan cap below 256: the plan binds (a stand-in number, see the header)
       [true, 128, 128], // an Event Pass's 128: the plan binds now (at a cap of 128 it was the tie)
       [true, 255, 255],
       [true, 256, 256], // Pro: exactly the online cap
@@ -108,7 +114,7 @@ describe("assertEntrantRoom: which refusal answers, and where the line falls", (
     // [plan cap, would-be count, verdict]
     const table: [number | null, number, Verdict][] = [
       [64, 64, "ok"],
-      [64, 65, "plan"], // Community: still refused at 65, with the plan message - the min
+      [64, 65, "plan"], // a plan cap of 64: still refused at 65, with the plan message - the min
       [64, 257, "plan"],
       [128, 128, "ok"],
       [128, 129, "plan"], // an Event Pass's 128 is below the online cap now: the plan answers, and an upgrade lifts it
@@ -160,7 +166,7 @@ describe("assertEntrantRoom: which refusal answers, and where the line falls", (
       [512, 255, 2, "online"], // a batch of two on 255 held
       [256, 256, 1, "online"], // the tie (Pro): both full, the online cap answers (no upgrade changes anything)
       [128, 128, 1, "plan"], // an Event Pass's 128, below the online cap: the PLAN's refusal, on the places held
-      [64, 64, 1, "plan"], // Community: its own 64, on the places held
+      [64, 64, 1, "plan"], // a plan cap of 64, on the places held
       [64, 10, 1, "ok"], // 64 rows of which 54 are withdrawn hold 10 places: room, where the row count used to refuse
       [96, 95, 1, "ok"], // a size pack's 96: the 96th place
       [96, 96, 1, "plan"], // ...the 97th is the PLAN's refusal, on the places held (96 added and 96 signed up is 192)
@@ -372,7 +378,7 @@ describe("Task 7: effectiveEntrantCap and capBinder with the size", () => {
     [true, 64, 64, 64, "plan"], // the tie between plan and size goes to the plan
     [true, 256, 256, 256, "online"], // Pro's 256 and a 256 size: both ARE the online cap
     [true, 300, 256, 256, "online"],
-    [true, 64, 16, 16, "size"], // Community's 64 over a 16: the size
+    [true, 64, 16, 16, "size"], // a plan cap of 64 over a size of 16: the size
     [true, 64, 128, 64, "plan"],
     [true, 512, null, 256, "online"], // no live row: today's cap, min(plan, 256)
     [true, 64, null, 64, "plan"],
