@@ -31,6 +31,7 @@ import {
   ONLINE_DIVISION_FULL,
   ONLINE_PLAY_TOO_MANY_ENTRANTS,
 } from "@/lib/online-chess";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import { PROMOTE_PLAN_LIMIT_CODE } from "@/lib/registration-promote";
 import { logOnlineCapBreach } from "@/server/external-play/online-entrant-cap";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -67,20 +68,20 @@ afterAll(async () => {
 
 // ─── The rig ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The plan sizes of the ruling, each made real the way production makes them: Community and Pro are the catalogue's own rows, and the
- *  ones the catalogue has no org plan for here (an Event Pass's 128, Event Pass L's 512, and an unlimited plan) are an override row, the
+/** The plan sizes of the ruling, each made real the way production makes them: Community is the catalogue's own row, and every other
+ *  cap here (a plan cap of 96, 128, 256 or 512, and an unlimited plan) is an override row, the
  *  production shape of "the plan allows this many" (a staff cap, size packs). `cap` is what `getLimit` must read back: the premise.
- *  Since the cap is 256, Pro's own 256 is the TIE (the online cap answers, no upgrade changes anything), an Event Pass's 128 is BELOW it
- *  (the plan answers), and the plan ABOVE it that the old Pro row used to stand for is Event Pass L's 512. */
-type PlanName = "community" | "size-pack-96" | "event-pass-sized" | "pro" | "event-pass-l-sized" | "unlimited";
+ *  Since the online cap is 256, a plan cap of 256 is the TIE (the online cap answers, no upgrade changes anything), a plan cap of 128 is BELOW
+ *  it (the plan answers), and a plan cap of 512 is ABOVE it (the online cap binds). */
+type PlanName = "community" | "size-pack-96" | "cap-128" | "cap-256" | "cap-512" | "unlimited";
 const PLANS: Record<PlanName, { plan: "community" | "pro"; override?: number | null; cap: number | null }> = {
   community: { plan: "community", cap: 0 }, // READ from the catalogue's community row in the beforeAll below, never typed here
   "size-pack-96": { plan: "pro", override: 96, cap: 96 }, // a plan BELOW the online cap that is not Community: a size pack, a staff cap
-  "event-pass-sized": { plan: "pro", override: 128, cap: 128 }, // below the online cap since 2026-11-23
+  "cap-128": { plan: "pro", override: 128, cap: 128 }, // below the online cap since 2026-11-23
   // Pro's own row is NULL since V577 (the format's maximum, no plan figure), so "a plan exactly at the online cap" is a staff cap
   // on it, the production shape of "the plan allows this many" like the rows around it.
-  pro: { plan: "pro", override: 256, cap: 256 }, // exactly the online cap: the tie
-  "event-pass-l-sized": { plan: "pro", override: 512, cap: 512 }, // above the online cap: the online cap binds
+  "cap-256": { plan: "pro", override: 256, cap: 256 }, // exactly the online cap: the tie
+  "cap-512": { plan: "pro", override: 512, cap: 512 }, // above the online cap: the online cap binds
   unlimited: { plan: "pro", override: null, cap: null },
 };
 
@@ -142,7 +143,7 @@ async function divisionOf(auth: AuthCtx, kind: Kind, visibility: "private" | "pu
 /** This file judges the PLAN's lines and the online cap's 256 (Online Chess credits Task 7 added a third line, the purchased size, which
  *  is swept in online-entrant-size-doors.test.ts). A division made online opens at the smallest size (16), so every door here would meet
  *  the size first: the unpaid package is moved to 256 - the line that IS the online cap - leaving the plan and 256 as the only lines in
- *  play. Done on the privileged pool because a plan below 256 (Community's 64) could not buy a 256 through the door, and the cases that
+ *  play. Done on the privileged pool because a plan below 256 (Community's, read from the catalogue) could not buy a 256 through the door, and the cases that
  *  need that plan are about its own cap. */
 async function sizeAt256(divisionId: string): Promise<void> {
   const moved = await sql`update division_online_packages set size = ${MAX} where division_id = ${divisionId} and refunded_at is null returning id`;
@@ -198,15 +199,15 @@ describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)",
     ["community", "online", PLANS.community.cap!, "plan"], // the min: Community's own cap binds, with the plan's own message
     ["community", "otb", PLANS.community.cap!, "plan"],
     ["community", "badminton", PLANS.community.cap!, "plan"],
-    ["event-pass-sized", "online", 128, "plan"], // an Event Pass's 128 is below the online cap now: the plan's 402, an upgrade lifts it
-    ["event-pass-sized", "otb", 128, "plan"],
-    ["event-pass-sized", "badminton", 128, "plan"],
-    ["pro", "online", 256, "online"], // the tie: 256 either way, and no upgrade changes it - the online cap answers
-    ["pro", "otb", 256, "plan"],
-    ["pro", "badminton", 256, "plan"],
-    ["event-pass-l-sized", "online", 256, "online"], // the 256th ok, the 257th refused with its own code
-    ["event-pass-l-sized", "otb", 512, "plan"], // over the board keeps the plan's 512 - the 257th is fine
-    ["event-pass-l-sized", "badminton", 512, "plan"],
+    ["cap-128", "online", 128, "plan"], // a plan cap of 128 is below the online cap now: the plan's 402, an upgrade lifts it
+    ["cap-128", "otb", 128, "plan"],
+    ["cap-128", "badminton", 128, "plan"],
+    ["cap-256", "online", 256, "online"], // the tie: 256 either way, and no upgrade changes it - the online cap answers
+    ["cap-256", "otb", 256, "plan"],
+    ["cap-256", "badminton", 256, "plan"],
+    ["cap-512", "online", 256, "online"], // the 256th ok, the 257th refused with its own code
+    ["cap-512", "otb", 512, "plan"], // over the board keeps the plan's 512 - the 257th is fine
+    ["cap-512", "badminton", 512, "plan"],
     ["unlimited", "online", 256, "online"], // an unlimited plan is still capped at 256 online
     ["unlimited", "otb", 257, null], // ...and nothing caps the rest
     ["unlimited", "badminton", 257, null],
@@ -240,7 +241,7 @@ describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)",
   });
 
   it("the online refusal says the cap, with `limit`, and nothing about plans, upgrading or Pro", async () => {
-    const { auth } = await orgOn("pro");
+    const { auth } = await orgOn("cap-256");
     const { division } = await divisionOf(auth, "online");
     await fillEntrants(division.id, MAX);
     const err = await addOne(auth, "online", division.id).catch((e) => e as { status: number; code: string; message: string; extra?: unknown });
@@ -251,15 +252,15 @@ describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)",
   });
 
   it("a batch is judged whole: 255 held + two refused with nothing written, + one admitted - and a Community org's batch past its cap is the plan's 402", async () => {
-    const pro = await orgOn("pro");
-    const { division } = await divisionOf(pro.auth, "online");
+    const at256 = await orgOn("cap-256");
+    const { division } = await divisionOf(at256.auth, "online");
     await fillEntrants(division.id, MAX - 1);
-    const two = [await linkedPlayer(pro.auth), await linkedPlayer(pro.auth)].map(
+    const two = [await linkedPlayer(at256.auth), await linkedPlayer(at256.auth)].map(
       (p, i): CreateEntrant => ({ display_name: `Batch ${i}`, kind: "individual", members: [{ person_id: p.personId, is_captain: false, roles: [] }] }),
     );
-    expect(await verdictOf(() => createEntrants(pro.auth, division.id, two)), "255 + 2 = 257").toBe("online");
+    expect(await verdictOf(() => createEntrants(at256.auth, division.id, two)), "255 + 2 = 257").toBe("online");
     expect(await entrantCount(division.id), "nobody written").toBe(MAX - 1);
-    expect(await verdictOf(() => createEntrants(pro.auth, division.id, [two[0]!])), "255 + 1 = 256").toBe("ok");
+    expect(await verdictOf(() => createEntrants(at256.auth, division.id, [two[0]!])), "255 + 1 = 256").toBe("ok");
     expect(await entrantCount(division.id)).toBe(MAX);
 
     const community = await orgOn("community");
@@ -274,8 +275,8 @@ describe.skipIf(!HAS_DB)("door: createEntrants (the organiser adds an entrant)",
   });
 
   it("a division already past the cap (it held more before the cap existed) takes no more; a withdrawn entrant holds no place, so a withdrawal frees exactly one and the next add refills it", async () => {
-    // A plan above the online cap: on Pro (exactly the cap) the plan's own count of ROWS would refuse the re-add at 259 rows first.
-    const { auth } = await orgOn("event-pass-l-sized");
+    // A plan above the online cap: on a plan cap of 256 (exactly the cap) the plan's own count of ROWS would refuse the re-add at 259 rows first.
+    const { auth } = await orgOn("cap-512");
     const { division } = await divisionOf(auth, "online");
     await fillEntrants(division.id, MAX + 2); // 258, stored before the cap
     expect(await verdictOf(() => addOne(auth, "online", division.id)), "258 held: the 259th").toBe("online");
@@ -368,8 +369,8 @@ async function signUp(r: Awaited<ReturnType<typeof regRig>>, kind: Kind): Promis
 // ─── Door 2: the public sign-up waitlists at the cap ─────────────────────────────────────────────────────────
 
 describe.skipIf(!HAS_DB)("door: the public sign-up (submit) waitlists at the cap, as it does at the plan's", () => {
-  it("Pro, online: 255 held, the 256th is confirmed and the 257th is waitlisted; after a place frees, the next is confirmed again", async () => {
-    const r = await regRig("pro", "online", "auto");
+  it("A plan cap of 256, online: 255 held, the 256th is confirmed and the 257th is waitlisted; after a place frees, the next is confirmed again", async () => {
+    const r = await regRig("cap-256", "online", "auto");
     const held = await r.holders(MAX - 1);
     expect(await signUp(r, "online"), "the 256th").toBe("confirmed");
     expect(await signUp(r, "online"), "the 257th").toBe("waitlisted");
@@ -380,10 +381,10 @@ describe.skipIf(!HAS_DB)("door: the public sign-up (submit) waitlists at the cap
   });
 
   it("a plan above the cap: online waitlists the 257th, and the same plan over the board keeps its 512 - the 257th is confirmed", async () => {
-    const online = await regRig("event-pass-l-sized", "online", "auto");
+    const online = await regRig("cap-512", "online", "auto");
     await online.holders(MAX);
     expect(await signUp(online, "online"), "online, the 257th").toBe("waitlisted");
-    const r = await regRig("event-pass-l-sized", "otb", "auto");
+    const r = await regRig("cap-512", "otb", "auto");
     await r.holders(MAX);
     expect(await signUp(r, "otb"), "over the board, the 257th").toBe("confirmed");
   });
@@ -411,13 +412,13 @@ describe.skipIf(!HAS_DB)("door: the public register panel's places left agrees w
   const placesOf = async (r: Awaited<ReturnType<typeof regRig>>) =>
     (await publicRegistrationInfo(r.orgSlug, r.competition.slug)).divisions.find((d) => d.division_id === r.division.id)!;
 
-  it("online: 100 held leaves 156 (256 - 100), full at 256 with the reason `full`; over the board the same 100 leave 412 of Event Pass L's 512", async () => {
-    const online = await regRig("event-pass-l-sized", "online", "auto");
+  it("online: 100 held leaves 156 (256 - 100), full at 256 with the reason `full`; over the board the same 100 leave 412 of a plan cap of 512", async () => {
+    const online = await regRig("cap-512", "online", "auto");
     await online.holders(100);
     expect((await placesOf(online)).remaining, "online, 100 held").toBe(MAX - 100);
-    const otb = await regRig("event-pass-l-sized", "otb", "auto");
+    const otb = await regRig("cap-512", "otb", "auto");
     await otb.holders(100);
-    expect((await placesOf(otb)).remaining, "over the board, 100 held").toBe(PLANS["event-pass-l-sized"].cap! - 100);
+    expect((await placesOf(otb)).remaining, "over the board, 100 held").toBe(PLANS["cap-512"].cap! - 100);
 
     await online.holders(MAX - 100);
     const full = await placesOf(online);
@@ -438,8 +439,8 @@ describe.skipIf(!HAS_DB)("door: the public register panel's places left agrees w
 // ─── Door 4: the organiser's Promote / Confirm / Waive ───────────────────────────────────────────────────────
 
 describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check the room", () => {
-  it("Promote, online on Pro: the 256th place is promoted; with 256 held the promotion is refused ONLINE_DIVISION_FULL, even confirmed over capacity, and nothing is written", async () => {
-    const r = await regRig("pro", "online", "manual");
+  it("Promote, online on a plan cap of 256: the 256th place is promoted; with 256 held the promotion is refused ONLINE_DIVISION_FULL, even confirmed over capacity, and nothing is written", async () => {
+    const r = await regRig("cap-256", "online", "manual");
     await r.holders(MAX - 1);
     const a = await r.waiting();
     const promoted = await promoteFromWaitlist(r.auth, r.division.id, { registrationId: a });
@@ -456,7 +457,7 @@ describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check
   });
 
   it("Promote without naming one (the oldest) refuses the same way; an EMPTY queue on a full online division is still 'nobody to promote'", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await r.holders(MAX);
     expect(await promoteFromWaitlist(r.auth, r.division.id, {}), "empty queue: null, not a refusal").toBeNull();
     const w = await r.waiting();
@@ -464,8 +465,8 @@ describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check
     expect(await r.statusOf(w)).toBe("waitlisted");
   });
 
-  it("over the board on Event Pass L the same 256 held promote fine (the plan's 512); an unlimited plan online is capped, Pro's tie is the online cap's, an Event Pass's 128 and Community's own cap are the plan's own refusal", async () => {
-    const otb = await regRig("event-pass-l-sized", "otb", "manual");
+  it("over the board on a plan cap of 512 the same 256 held promote fine (the plan's 512); an unlimited plan online is capped, the tie at a cap of 256 is the online cap's, a plan cap of 128 and Community's own cap are the plan's own refusal", async () => {
+    const otb = await regRig("cap-512", "otb", "manual");
     await otb.holders(MAX);
     expect((await promoteFromWaitlist(otb.auth, otb.division.id, { registrationId: await otb.waiting() }))!.status).toBe("pending");
 
@@ -475,16 +476,16 @@ describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check
       code: ONLINE_DIVISION_FULL,
     });
 
-    const tie = await regRig("pro", "online", "manual");
+    const tie = await regRig("cap-256", "online", "manual");
     await tie.holders(MAX);
     await expect(promoteFromWaitlist(tie.auth, tie.division.id, { registrationId: await tie.waiting() })).rejects.toMatchObject({
       status: 422,
       code: ONLINE_DIVISION_FULL,
     });
 
-    const eventPass = await regRig("event-pass-sized", "online", "manual");
-    await eventPass.holders(PLANS["event-pass-sized"].cap!);
-    await expect(promoteFromWaitlist(eventPass.auth, eventPass.division.id, { registrationId: await eventPass.waiting() })).rejects.toMatchObject({
+    const at128 = await regRig("cap-128", "online", "manual");
+    await at128.holders(PLANS["cap-128"].cap!);
+    await expect(promoteFromWaitlist(at128.auth, at128.division.id, { registrationId: await at128.waiting() })).rejects.toMatchObject({
       status: 422,
       code: PROMOTE_PLAN_LIMIT_CODE,
     });
@@ -498,7 +499,7 @@ describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check
   });
 
   it("Confirm and Waive seat a waitlisted entry too, and are refused at the cap by the same sentence", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     const held = await r.holders(MAX);
     const w1 = await r.waiting();
     await expect(confirmRegistration(r.auth, w1)).rejects.toMatchObject({ status: 422, code: ONLINE_DIVISION_FULL });
@@ -509,7 +510,7 @@ describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check
     expect(held.length, "premise: the division was full").toBe(MAX);
   });
 
-  it("an Event Pass's 128, below the cap (cap-256 review m3): Confirm and Waive seat the 128th and refuse the 129th with the PLAN's refusal, as Promote does", async () => {
+  it("a plan cap of 128, below the cap (cap-256 review m3): Confirm and Waive seat the 128th and refuse the 129th with the PLAN's refusal, as Promote does", async () => {
     // Typed from the ruling: the pass's 128 binds below the online cap's 256, so the plan answers (an upgrade lifts it), never the cap.
     const seats: [string, (auth: AuthCtx, regId: string) => Promise<unknown>][] = [
       ["Confirm", confirmRegistration],
@@ -517,7 +518,7 @@ describe.skipIf(!HAS_DB)("door: the organiser's Promote, Confirm and Waive check
     ];
     let checked = 0;
     for (const [door, seat] of seats) {
-      const r = await regRig("event-pass-sized", "online", "manual");
+      const r = await regRig("cap-128", "online", "manual");
       await r.holders(127);
       const first = await r.waiting();
       await expect(seat(r.auth, first), `${door}: the 128th`).resolves.toBeTruthy();
@@ -566,16 +567,16 @@ describe.skipIf(!HAS_DB)("door: an online division whose FORMAT max is below the
   const placesOf = async (r: Awaited<ReturnType<typeof regRig>>) =>
     (await publicRegistrationInfo(r.orgSlug, r.competition.slug)).divisions.find((d) => d.division_id === r.division.id)!;
 
-  it("premise: the league's max is the engine's round-robin count, below the online cap and Pro's limit, above the size pack's 96", () => {
+  it("premise: the league's max is the engine's round-robin count, below the online cap and a plan cap of 256, above the size pack's 96", () => {
     expect(roundRobinFixtureCount(M, 1), "M's draw fits the budget").toBeLessThanOrEqual(START_LINE_BUDGET);
     expect(roundRobinFixtureCount(M + 1, 1), "M + 1's does not").toBeGreaterThan(START_LINE_BUDGET);
     expect(M, "below the online cap, or the online room would answer first and this block would test nothing new").toBeLessThan(MAX);
-    expect(M, "below Pro's limit").toBeLessThan(PLANS.pro.cap!);
+    expect(M, "below a plan cap of 256").toBeLessThan(PLANS["cap-256"].cap!);
     expect(PLANS["size-pack-96"].cap!, "the size pack's limit is below M").toBeLessThan(M);
   });
 
-  it("Promote on Pro: with M - 1 held the M-th is promoted; at M held the next is refused FORMAT_TOO_MANY_ENTRANTS (not ONLINE_DIVISION_FULL, not PROMOTE_PLAN_LIMIT), confirmed over capacity or not, and nothing is written", async () => {
-    const r = await leagueRig("pro", "manual");
+  it("Promote on a plan cap of 256: with M - 1 held the M-th is promoted; at M held the next is refused FORMAT_TOO_MANY_ENTRANTS (not ONLINE_DIVISION_FULL, not PROMOTE_PLAN_LIMIT), confirmed over capacity or not, and nothing is written", async () => {
+    const r = await leagueRig("cap-256", "manual");
     await r.holders(M - 1);
     const a = await r.waiting();
     expect((await promoteFromWaitlist(r.auth, r.division.id, { registrationId: a }))!.status, `the ${M}th`).toBe("pending");
@@ -596,7 +597,7 @@ describe.skipIf(!HAS_DB)("door: an online division whose FORMAT max is below the
   });
 
   it("past BOTH the online cap and the format's max (M sign-ups + 256 - M added by hand), the format's max answers first: FORMAT_TOO_MANY_ENTRANTS, not ONLINE_DIVISION_FULL", async () => {
-    const r = await leagueRig("pro", "manual");
+    const r = await leagueRig("cap-256", "manual");
     await r.holders(M);
     await fillEntrants(r.division.id, MAX - M);
     expect(await heldOf(r.division.id), "premise: 256 held").toBe(MAX);
@@ -632,7 +633,7 @@ describe.skipIf(!HAS_DB)("door: an online division whose FORMAT max is below the
   });
 
   it("the public panel and the sign-up agree: M - 1 held leaves 1 place; the M-th sign-up is confirmed and the panel reads 0 (not 256 - M), full; the next sign-up waits", async () => {
-    const r = await leagueRig("pro", "auto");
+    const r = await leagueRig("cap-256", "auto");
     await r.holders(M - 1);
     expect((await placesOf(r)).remaining, "M - 1 held").toBe(1);
     expect(await signUp(r, "online"), `sign-up number ${M}`).toBe("confirmed");
@@ -651,11 +652,11 @@ describe.skipIf(!HAS_DB)("door: registration capacity cannot promise more than t
     putRegistrationSettings(r.auth, r.division.id, { ...SETTINGS_BASE, payment_method: "offline", fee_cents: 0, capacity, approval: "auto", allow_free_agents: false } as never);
 
   it("online: a capacity of 256 saves and 257 is refused ONLINE_DIVISION_FULL; over the board 257 saves; no capacity saves everywhere", async () => {
-    const online = await regRig("event-pass-l-sized", "online", "auto");
+    const online = await regRig("cap-512", "online", "auto");
     await expect(save(online, MAX)).resolves.toBeTruthy();
     await expect(save(online, MAX + 1)).rejects.toMatchObject({ status: 422, code: ONLINE_DIVISION_FULL });
     await expect(save(online, null)).resolves.toBeTruthy();
-    const otb = await regRig("event-pass-l-sized", "otb", "auto");
+    const otb = await regRig("cap-512", "otb", "auto");
     await expect(save(otb, MAX + 1), "over the board keeps the plan's 512").resolves.toBeTruthy();
   });
 
@@ -666,11 +667,11 @@ describe.skipIf(!HAS_DB)("door: registration capacity cannot promise more than t
     const err = await save(community, PLANS.community.cap! + 1).catch((e) => e as { status: number; code?: string; message: string });
     expect(err).toMatchObject({ status: 422 });
     expect((err as { code?: string }).code, "the plan's own refusal, not the online cap's").not.toBe(ONLINE_DIVISION_FULL);
-    expect(String((err as { message: string }).message)).toContain(String(PLANS.community.cap));
+    expect(err, "the plan's refusal carries its code and the limit").toMatchObject({ code: "CAPACITY_OVER_PLAN", extra: { limit: PLANS.community.cap } });
   });
 
-  it("an Event Pass's 128, online (cap-256 review m3): a capacity of 128 saves, 129 is the plan's own sentence naming 128, never ONLINE_DIVISION_FULL", async () => {
-    const r = await regRig("event-pass-sized", "online", "auto");
+  it("a plan cap of 128, online (cap-256 review m3): a capacity of 128 saves, 129 is the plan's own sentence naming 128, never ONLINE_DIVISION_FULL", async () => {
+    const r = await regRig("cap-128", "online", "auto");
     await expect(save(r, 128), "capacity 128: the plan's own line").resolves.toBeTruthy();
     const err = await save(r, 129).then(
       () => null,
@@ -678,7 +679,7 @@ describe.skipIf(!HAS_DB)("door: registration capacity cannot promise more than t
     );
     expect(err, "capacity 129 is refused").toMatchObject({ status: 422 });
     expect(err!.code, "the plan's refusal, not the online cap's").not.toBe(ONLINE_DIVISION_FULL);
-    expect(String(err!.message)).toContain("plan's entrant limit (128)");
+    expect(err, "the plan's own refusal, naming 128").toMatchObject({ code: "CAPACITY_OVER_PLAN", extra: { limit: 128 } });
     await expect(save(r, null), "and no capacity still saves").resolves.toBeTruthy();
   });
 });
@@ -692,7 +693,7 @@ describe.skipIf(!HAS_DB)("door: turning online play on (patchDivision)", () => {
     ((await sql<{ config: { onlinePlay?: string } }[]>`select config from divisions where id = ${divisionId}`)[0]!.config.onlinePlay ?? null);
 
   it("an empty division, then 256 entrants: both can go online; 257 is refused ONLINE_PLAY_TOO_MANY_ENTRANTS with both numbers, and stays over the board", async () => {
-    const { auth } = await orgOn("pro");
+    const { auth } = await orgOn("cap-256");
     let checked = 0;
     for (const [n, want] of [[0, "ok"], [MAX, "ok"], [MAX + 1, "too_many"]] as const) {
       const { division } = await divisionOf(auth, "otb");
@@ -712,7 +713,7 @@ describe.skipIf(!HAS_DB)("door: turning online play on (patchDivision)", () => {
   });
 
   it("the other direction: a division ALREADY online with more than 256 (stored before the cap) re-saves its whole config untouched, and turning online OFF is never gated", async () => {
-    const { auth } = await orgOn("pro");
+    const { auth } = await orgOn("cap-256");
     const { division } = await divisionOf(auth, "online");
     await fillEntrants(division.id, MAX + 2);
     await expect(patchDivision(auth, division.id, { config: { ...(division.config as Record<string, unknown>) } }), "a re-send of the stored 'lichess'").resolves.toBeTruthy();
@@ -726,7 +727,7 @@ describe.skipIf(!HAS_DB)("door: turning online play on (patchDivision)", () => {
   });
 
   it("creating a division online is never over the cap: it starts empty (no entrant can precede it)", async () => {
-    const { auth } = await orgOn("pro");
+    const { auth } = await orgOn("cap-256");
     const { division } = await divisionOf(auth, "online");
     expect(await entrantCount(division.id)).toBe(0);
   });
@@ -746,7 +747,7 @@ const heldOf = async (divisionId: string): Promise<number> => {
 
 describe.skipIf(!HAS_DB)("one count at every door: direct adds and sign-ups are the same places (review C1)", () => {
   it("the empty division first: the first add and the first sign-up are both admitted, and the count reads 2", async () => {
-    const r = await regRig("pro", "online", "auto");
+    const r = await regRig("cap-256", "online", "auto");
     expect(await heldOf(r.division.id), "premise: empty").toBe(0);
     expect(await verdictOf(() => addOne(r.auth, "online", r.division.id)), "the first add").toBe("ok");
     expect(await signUp(r, "online"), "the first sign-up").toBe("confirmed");
@@ -754,7 +755,7 @@ describe.skipIf(!HAS_DB)("one count at every door: direct adds and sign-ups are 
   });
 
   it("direct adds THEN sign-ups: 100 added + 155 signed up = 255; the 256th sign-up is confirmed, the 257th waitlisted, and one more add is refused", async () => {
-    const r = await regRig("pro", "online", "auto");
+    const r = await regRig("cap-256", "online", "auto");
     await fillEntrants(r.division.id, 100);
     await r.holders(MAX - 100 - 1);
     expect(await heldOf(r.division.id), "premise: 255").toBe(MAX - 1);
@@ -765,7 +766,7 @@ describe.skipIf(!HAS_DB)("one count at every door: direct adds and sign-ups are 
   });
 
   it("sign-ups let in THEN direct adds: 100 pending (no entrant yet) + 155 added = 255; one more add is admitted, the next refused, and a sign-up waits", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await r.pendingSignUps(100);
     await fillEntrants(r.division.id, MAX - 100 - 1);
     expect(await heldOf(r.division.id), "premise: 255, of which 100 are not entrants").toBe(MAX - 1);
@@ -776,15 +777,15 @@ describe.skipIf(!HAS_DB)("one count at every door: direct adds and sign-ups are 
     expect(await heldOf(r.division.id)).toBe(MAX);
   });
 
-  it("over the board the same mix is the plan's: 256 pending + 100 added is not refused on Event Pass L's 512", async () => {
-    const r = await regRig("event-pass-l-sized", "otb", "manual");
+  it("over the board the same mix is the plan's: 256 pending + 100 added is not refused on a plan cap of 512", async () => {
+    const r = await regRig("cap-512", "otb", "manual");
     await r.pendingSignUps(MAX);
     await fillEntrants(r.division.id, 100);
     expect(await verdictOf(() => addOne(r.auth, "otb", r.division.id)), "357 of 512, over the board").toBe("ok");
   });
 
   it("a free agent waiting for a team holds no place, and a paid sign-up that already has its entrant is counted once", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     const placesOf = async () =>
       (await publicRegistrationInfo(r.orgSlug, r.competition.slug)).divisions.find((d) => d.division_id === r.division.id)!.remaining;
     expect(await placesOf(), "the empty division first").toBe(MAX);
@@ -804,7 +805,7 @@ describe.skipIf(!HAS_DB)("one count at every door: direct adds and sign-ups are 
   });
 
   it("places left counts the same: 100 added + 10 pending sign-ups leaves 146, not the 156 or 246 either half alone would say", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await fillEntrants(r.division.id, 100);
     await r.pendingSignUps(10);
     const placesOf = async () =>
@@ -820,7 +821,7 @@ describe.skipIf(!HAS_DB)("a withdrawn entrant holds no place, and Reinstate is a
   const statusOfEntrant = async (id: string): Promise<string> => (await sql<{ status: string }[]>`select status from entrants where id = ${id}`)[0]!.status;
 
   it("with room (the empty case): a withdrawn entrant is reinstated into a division holding 100; at 255 held it still fits the 256th", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await fillEntrants(r.division.id, 100);
     const [gone] = await idsOf(r.division.id);
     await sql`update entrants set status = 'withdrawn' where id = ${gone!}`;
@@ -834,7 +835,7 @@ describe.skipIf(!HAS_DB)("a withdrawn entrant holds no place, and Reinstate is a
   });
 
   it("withdraw, the waitlist promotes into the freed place, then Reinstate: refused ONLINE_DIVISION_FULL, still withdrawn, nothing written", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await fillEntrants(r.division.id, MAX);
     const [leaver] = await idsOf(r.division.id);
     await sql`update entrants set status = 'withdrawn' where id = ${leaver!}`;
@@ -846,21 +847,21 @@ describe.skipIf(!HAS_DB)("a withdrawn entrant holds no place, and Reinstate is a
   });
 
   it("a disqualified entrant is a departed one too: reinstated with room, refused at the cap; over the board a Reinstate is never capped", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await fillEntrants(r.division.id, MAX);
     const [dq] = await idsOf(r.division.id);
     await sql`update entrants set status = 'disqualified' where id = ${dq!}`;
     await fillEntrants(r.division.id, 1); // the freed place is taken
     await expect(reinstate(r.auth, dq!)).rejects.toMatchObject({ code: ONLINE_DIVISION_FULL });
-    const otb = await regRig("event-pass-l-sized", "otb", "manual");
+    const otb = await regRig("cap-512", "otb", "manual");
     await fillEntrants(otb.division.id, MAX + 1);
     const [gone] = await idsOf(otb.division.id);
     await sql`update entrants set status = 'withdrawn' where id = ${gone!}`;
-    await expect(reinstate(otb.auth, gone!), "257 over the board, on Event Pass L's 512").resolves.toBeTruthy();
+    await expect(reinstate(otb.auth, gone!), "257 over the board, on a plan cap of 512").resolves.toBeTruthy();
   });
 
   it("a status patch that is not a Reinstate (a rename, a re-send of the same status) is never gated at the cap", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await fillEntrants(r.division.id, MAX);
     const [one] = await idsOf(r.division.id);
     await expect(patchEntrant(r.auth, one!, { display_name: "Renamed" } as never)).resolves.toBeTruthy();
@@ -875,14 +876,14 @@ describe.skipIf(!HAS_DB)("the online switch counts the sign-ups already let in (
   it("an empty division goes online; 256 pending sign-ups and no entrant go online; 257 do not - and the refusal names both numbers", async () => {
     let checked = 0;
     for (const [pending, want] of [[0, "ok"], [MAX, "ok"], [MAX + 1, "too_many"]] as const) {
-      const r = await regRig("pro", "otb", "manual");
+      const r = await regRig("cap-256", "otb", "manual");
       await r.pendingSignUps(pending);
       expect(await entrantCount(r.division.id), "premise: no entrant exists - the old count read 0").toBe(0);
       expect(await verdictOf(() => turnOn(r.auth, r.division)), `${pending} pending sign-ups`).toBe(want);
       checked += 1;
     }
     expect(checked).toBe(3);
-    const r = await regRig("pro", "otb", "manual");
+    const r = await regRig("cap-256", "otb", "manual");
     await r.pendingSignUps(120);
     await fillEntrants(r.division.id, 137);
     await expect(turnOn(r.auth, r.division), "120 pending + 137 entrants").rejects.toMatchObject({
@@ -893,7 +894,7 @@ describe.skipIf(!HAS_DB)("the online switch counts the sign-ups already let in (
   });
 
   it("withdrawn entrants and waitlisted sign-ups do not count: 256 live + 30 withdrawn + 30 waitlisted still goes online", async () => {
-    const r = await regRig("pro", "otb", "manual");
+    const r = await regRig("cap-256", "otb", "manual");
     await fillEntrants(r.division.id, MAX + 30);
     await sql`update entrants set status = 'withdrawn' where id in (select id from entrants where division_id = ${r.division.id} order by id limit 30)`;
     for (let i = 0; i < 3; i++) await r.waiting();
@@ -947,7 +948,7 @@ async function holdingDivisionLock<T>(
 
 describe.skipIf(!HAS_DB)("every door takes the division's lock before it counts (review I2)", () => {
   it("createEntrants waits for a held `division:` lock, then runs", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     const { waited, outcome } = await holdingDivisionLock(r.division.id, () => addOne(r.auth, "online", r.division.id));
     expect(waited, "createEntrants queued behind the lock").toBe(true);
     expect(outcome.status).toBe("fulfilled");
@@ -955,14 +956,14 @@ describe.skipIf(!HAS_DB)("every door takes the division's lock before it counts 
   });
 
   it("the public sign-up waits for it", async () => {
-    const r = await regRig("pro", "online", "auto");
+    const r = await regRig("cap-256", "online", "auto");
     const { waited, outcome } = await holdingDivisionLock(r.division.id, () => signUp(r, "online"));
     expect(waited, "submit queued behind the lock").toBe(true);
     expect(outcome).toMatchObject({ status: "fulfilled", value: "confirmed" });
   });
 
   it("an organiser's Promote waits for it", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     const w = await r.waiting();
     const { waited, outcome } = await holdingDivisionLock(r.division.id, () => promoteFromWaitlist(r.auth, r.division.id, { registrationId: w }));
     expect(waited, "promote queued behind the lock").toBe(true);
@@ -970,7 +971,7 @@ describe.skipIf(!HAS_DB)("every door takes the division's lock before it counts 
   });
 
   it("a Reinstate waits for it", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await fillEntrants(r.division.id, 3);
     const [gone] = await idsOf(r.division.id);
     await sql`update entrants set status = 'withdrawn' where id = ${gone!}`;
@@ -981,7 +982,7 @@ describe.skipIf(!HAS_DB)("every door takes the division's lock before it counts 
 
   it("a Reinstate COUNTS under the lock (review I2): the division fills while it queues, and it is refused; with no fill it is admitted", async () => {
     const attempt = async (fillWhileQueued: boolean) => {
-      const r = await regRig("pro", "online", "manual");
+      const r = await regRig("cap-256", "online", "manual");
       await fillEntrants(r.division.id, 3);
       const [gone] = await idsOf(r.division.id);
       await sql`update entrants set status = 'withdrawn' where id = ${gone!}`; // 2 live
@@ -1000,7 +1001,7 @@ describe.skipIf(!HAS_DB)("every door takes the division's lock before it counts 
   });
 
   it("the online switch waits for it", async () => {
-    const r = await regRig("pro", "otb", "manual");
+    const r = await regRig("cap-256", "otb", "manual");
     const { waited, outcome } = await holdingDivisionLock(r.division.id, () =>
       patchDivision(r.auth, r.division.id, { config: { ...(r.division.config as Record<string, unknown>), onlinePlay: "lichess" } }),
     );
@@ -1009,15 +1010,15 @@ describe.skipIf(!HAS_DB)("every door takes the division's lock before it counts 
   });
 
   it("the public sign-up reads whether the division plays online UNDER the lock (review M2): switched online while it queues, a full division waitlists it", async () => {
-    // Control first: the same sequence with no switch confirms - the division is over the board, 256 held of Event Pass L's 512 (on
-    // Pro's 256 the plan itself would waitlist the 257th, and the control would prove nothing).
-    const control = await regRig("event-pass-l-sized", "otb", "auto");
+    // Control first: the same sequence with no switch confirms - the division is over the board, 256 held of a plan cap of 512 (on
+    // a plan cap of 256 the plan itself would waitlist the 257th, and the control would prove nothing).
+    const control = await regRig("cap-512", "otb", "auto");
     await control.holders(MAX);
     const plain = await holdingDivisionLock(control.division.id, () => signUp(control, "otb"));
     expect(plain.waited, "premise: the sign-up queued").toBe(true);
     expect(plain.outcome, "control: an over-the-board division at 256 still admits").toMatchObject({ status: "fulfilled", value: "confirmed" });
     // The switch lands while the sign-up waits for the lock; a read taken before the lock would still see over-the-board.
-    const r = await regRig("event-pass-l-sized", "otb", "auto");
+    const r = await regRig("cap-512", "otb", "auto");
     await r.holders(MAX);
     const { waited, outcome } = await holdingDivisionLock(
       r.division.id,
@@ -1031,8 +1032,8 @@ describe.skipIf(!HAS_DB)("every door takes the division's lock before it counts 
   });
 
   it("the check itself: a lock held on ANOTHER division blocks nothing (the helper does not report a wait that is not there)", async () => {
-    const r = await regRig("pro", "online", "manual");
-    const other = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
+    const other = await regRig("cap-256", "online", "manual");
     const { waited, outcome } = await holdingDivisionLock(other.division.id, () => addOne(r.auth, "online", r.division.id));
     expect(waited, "no wait on a different key").toBe(false);
     expect(outcome.status).toBe("fulfilled");
@@ -1049,7 +1050,7 @@ describe.skipIf(!HAS_DB)("two doors racing for the last place: exactly one wins 
   it("two adds at 255 held, on two connections: one is admitted, one refused ONLINE_DIVISION_FULL, and the division ends at 256 (five rounds)", async () => {
     let rounds = 0;
     for (let i = 0; i < 5; i++) {
-      const { auth } = await orgOn("pro");
+      const { auth } = await orgOn("cap-256");
       const { division } = await divisionOf(auth, "online");
       await fillEntrants(division.id, MAX - 1);
       const [a, b] = [await entry(auth, `Race A${i}`), await entry(auth, `Race B${i}`)];
@@ -1066,7 +1067,7 @@ describe.skipIf(!HAS_DB)("two doors racing for the last place: exactly one wins 
   it("an add, a public sign-up and an organiser's Promote at 255 held: exactly one gets the place, none deadlocks, the count ends at 256 (three rounds)", async () => {
     let rounds = 0;
     for (let i = 0; i < 3; i++) {
-      const r = await regRig("pro", "online", "auto");
+      const r = await regRig("cap-256", "online", "auto");
       await fillEntrants(r.division.id, MAX - 1);
       const waiting = await r.waiting();
       const added = await entry(r.auth, `Race add ${i}`);
@@ -1092,7 +1093,7 @@ describe.skipIf(!HAS_DB)("two doors racing for the last place: exactly one wins 
 
 describe.skipIf(!HAS_DB)("materialise never throws on the cap; a breach is a log line (review I3)", () => {
   it("a confirmation into a division that is NOT over the cap logs nothing; one that is (a state no door produces) still confirms, and says so in the log", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await r.holders(MAX - 1);
     const paid = async (): Promise<string> => {
       const id = await r.waiting();
@@ -1143,7 +1144,7 @@ describe.skipIf(!HAS_DB)("a plan below 256 holds the mixed count too (re-review 
     expect(await heldOf(r.division.id), "never past the plan").toBe(96);
   });
 
-  it("plan 96, online: the organiser's promote is the plan's 422 once the mixed count is full; over the board the same plan counts rows only", async () => {
+  it("plan 96, online: the organiser's promote is the plan's 422 once the mixed count is full; over the board the same plan counts the same places", async () => {
     const r = await regRig("size-pack-96", "online", "manual");
     const w = await r.waiting();
     expect((await promoteFromWaitlist(r.auth, r.division.id, { registrationId: w }))!.status, "empty division: promoted").toBe("pending");
@@ -1152,25 +1153,29 @@ describe.skipIf(!HAS_DB)("a plan below 256 holds the mixed count too (re-review 
     expect(await heldOf(r.division.id), "premise: full at the plan's 96").toBe(96);
     const w2 = await r.waiting();
     await expect(promoteFromWaitlist(r.auth, r.division.id, { registrationId: w2 })).rejects.toMatchObject({ status: 422, code: PROMOTE_PLAN_LIMIT_CODE });
-    // Over the board the sign-ups and the added entrants are different counts, as they always were.
+    // Over the board the plan judges the same places: the added entrants and the sign-ups let in are one count.
     const otb = await regRig("size-pack-96", "otb", "manual");
     await otb.pendingSignUps(50);
     await fillEntrants(otb.division.id, 60);
-    expect(await verdictOf(() => addOne(otb.auth, "otb", otb.division.id)), "110 held over the board on a plan of 96: rows (60) decide").toBe("ok");
+    expect(await verdictOf(() => addOne(otb.auth, "otb", otb.division.id)), "110 held over the board on a plan of 96: the places held decide").toBe("plan");
+    const otbRoom = await regRig("size-pack-96", "otb", "manual");
+    await otbRoom.pendingSignUps(30);
+    await fillEntrants(otbRoom.division.id, 60);
+    expect(await verdictOf(() => addOne(otbRoom.auth, "otb", otbRoom.division.id)), "91 held over the board on a plan of 96: room").toBe("ok");
   });
 });
 
 describe.skipIf(!HAS_DB)("auto-promotion never takes an online division past its cap (re-review N1)", () => {
   /** An online manual-approval division holding `live` entrants and waiting one registrant, W (waitlisted). */
   const rigWith = async (live: number) => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     await fillEntrants(r.division.id, live);
     return { r, w: await r.waiting() };
   };
   const heldNow = (r: { division: { id: string } }) => heldOf(r.division.id);
 
   it("a legitimate withdrawal at the cap frees ONE place and promotes ONE registrant (the empty case: nothing was freed twice)", async () => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     const [holder] = await r.holders(1);
     await fillEntrants(r.division.id, MAX - 1);
     const w = await r.waiting();
@@ -1181,8 +1186,8 @@ describe.skipIf(!HAS_DB)("auto-promotion never takes an online division past its
   });
 
   it("an organiser frees a place from the TABLE (withdraws the entrant), fills it, and then the registrant withdraws: the place is not freed twice", async () => {
-    // Event Pass L's 512: on Pro's 256 (the tie) the add of N would be the plan's 257th ROW and refused before the online count spoke.
-    const r = await regRig("event-pass-l-sized", "online", "manual");
+    // a plan cap of 512: on a plan cap of 256 (the tie) the add of N would be the plan's 257th ROW and refused before the online count spoke.
+    const r = await regRig("cap-512", "online", "manual");
     const [holder] = await r.holders(1);
     await fillEntrants(r.division.id, MAX - 1);
     const w = await r.waiting();
@@ -1198,8 +1203,8 @@ describe.skipIf(!HAS_DB)("auto-promotion never takes an online division past its
   });
 
   it("the same sequence over the board promotes (the cap is the online division's)", async () => {
-    // Event Pass L's 512: on Pro's 256 the add of N would be the plan's 257th ROW and refused before the sequence got anywhere.
-    const r = await regRig("event-pass-l-sized", "otb", "manual");
+    // a plan cap of 512: on a plan cap of 256 the add of N would be the plan's 257th ROW and refused before the sequence got anywhere.
+    const r = await regRig("cap-512", "otb", "manual");
     const [holder] = await r.holders(1);
     await fillEntrants(r.division.id, MAX - 1);
     const w = await r.waiting();
@@ -1207,7 +1212,7 @@ describe.skipIf(!HAS_DB)("auto-promotion never takes an online division past its
     await patchEntrant(r.auth, entrantId, { status: "withdrawn" });
     await addOne(r.auth, "otb", r.division.id);
     await withdrawRegistration(r.auth, holder!);
-    expect(await statusOfReg(w), "Event Pass L's 512 has room: the waitlist is served").toBe("pending");
+    expect(await statusOfReg(w), "a plan cap of 512 has room: the waitlist is served").toBe("pending");
   });
 
   it("an expiry frees a place: with room the waitlist is served; with the division already full it is not", async () => {
@@ -1269,25 +1274,41 @@ describe.skipIf(!HAS_DB)("auto-promotion never takes an online division past its
   });
 });
 
-describe.skipIf(!HAS_DB)("a division of a sport that cannot play online never queues on the division lock (re-review minor)", () => {
-  it("the public sign-up and an organiser's promote on a badminton division finish while the lock is held; on a chess division both wait (the control)", async () => {
-    const chess = await regRig("pro", "otb", "auto");
+describe.skipIf(!HAS_DB)("a division that nothing counts never queues on the division lock (re-review minor)", () => {
+  it("with no plan cap, the public sign-up and an organiser's promote on a badminton division finish while the lock is held; on a chess division both wait (the control)", async () => {
+    const chess = await regRig("cap-256", "otb", "auto");
     const chessSignUp = await holdingDivisionLock(chess.division.id, () => signUp(chess, "otb"));
     expect(chessSignUp.waited, "control: a chess division's sign-up queues").toBe(true);
-    const chessManual = await regRig("pro", "otb", "manual");
+    const chessManual = await regRig("cap-256", "otb", "manual");
     const chessW = await chessManual.waiting();
     const chessPromote = await holdingDivisionLock(chessManual.division.id, () => promoteFromWaitlist(chessManual.auth, chessManual.division.id, { registrationId: chessW }));
     expect(chessPromote.waited, "control: a chess division's promote queues").toBe(true);
 
-    const bad = await regRig("pro", "badminton", "auto");
+    // A plan with no per-division cap: a division of a sport that cannot play online has nothing to count, so nothing to lock for.
+    const bad = await regRig("unlimited", "badminton", "auto");
     const sign = await holdingDivisionLock(bad.division.id, () => signUp(bad, "badminton"));
     expect(sign.waited, "a badminton sign-up never waited on the division lock").toBe(false);
     expect(sign.outcome, "and it was served").toMatchObject({ status: "fulfilled", value: "confirmed" });
-    const badManual = await regRig("pro", "badminton", "manual");
+    const badManual = await regRig("unlimited", "badminton", "manual");
     const badW = await badManual.waiting();
     const promote = await holdingDivisionLock(badManual.division.id, () => promoteFromWaitlist(badManual.auth, badManual.division.id, { registrationId: badW }));
     expect(promote.waited, "a badminton promote never waited on the division lock").toBe(false);
     expect(promote.outcome.status).toBe("fulfilled");
+  });
+
+  it("with a plan cap, the same badminton sign-up and promote DO queue (they count the places held under it) - and a started division of that plan does not", async () => {
+    const capped = await regRig("cap-256", "badminton", "auto"); // a finite per-division cap (the rig's staff cap)
+    const sign = await holdingDivisionLock(capped.division.id, () => signUp(capped, "badminton"));
+    expect(sign.waited, "control: a capped badminton division's sign-up queues").toBe(true);
+    const cappedManual = await regRig("cap-256", "badminton", "manual");
+    const w = await cappedManual.waiting();
+    const promote = await holdingDivisionLock(cappedManual.division.id, () => promoteFromWaitlist(cappedManual.auth, cappedManual.division.id, { registrationId: w }));
+    expect(promote.waited, "control: a capped badminton division's promote queues").toBe(true);
+    // Once it has started the plan no longer judges it, so nothing is counted and nothing is waited for.
+    const running = await regRig("cap-256", "badminton", "auto");
+    await sql`update divisions set status = 'active' where id = ${running.division.id}`;
+    const late = await holdingDivisionLock(running.division.id, () => signUp(running, "badminton"));
+    expect(late.waited, "a started division's sign-up never waited on the division lock").toBe(false);
   });
 });
 
@@ -1315,7 +1336,7 @@ describe.skipIf(!HAS_DB)("a withdrawal AFTER Start still promotes at the online 
   // "Started" is the cascade's own predicate (`divisionHasStarted`: status active or completed).
   /** An online manual-approval division of `others + 1` live entrants (the holder H among them), started, with W waitlisted. */
   const started = async (others: number) => {
-    const r = await regRig("pro", "online", "manual");
+    const r = await regRig("cap-256", "online", "manual");
     const [holder] = await r.holders(1);
     await fillEntrants(r.division.id, others);
     const w = await r.waiting();
@@ -1355,6 +1376,38 @@ describe.skipIf(!HAS_DB)("a withdrawal AFTER Start still promotes at the online 
     expect(await heldOf(r.division.id)).toBe(MAX);
   });
 
+  // B2 Commit 0: the plan arm of an ONLINE division's promotion is the plan's cap in the division's status (`planCapIn`), none once it is
+  // running, as the other doors judge it - so a started Community division is held to its bought size and 256 and not to the plan's cap.
+  // The size is the smallest rung of the ladder above Community's cap, so the plan's cap and the size give different answers.
+  it("a started Community online division holding more than the plan's cap still promotes within its bought size, and not past it", async () => {
+    const cap = PLANS.community.cap!;
+    const size = ONLINE_SIZES.find((s) => s > cap);
+    expect(size, `premise: the ladder has a size above Community's cap (${cap})`).toBeDefined();
+    const run = async (others: number) => {
+      const r = await regRig("community", "online", "manual");
+      await sql`update division_online_packages set size = ${size!} where division_id = ${r.division.id} and refunded_at is null`;
+      const [holder] = await r.holders(1);
+      await fillEntrants(r.division.id, others);
+      const w = await r.waiting();
+      await sql`update divisions set status = 'active' where id = ${r.division.id}`;
+      const before = await heldOf(r.division.id);
+      await withdrawRegistration(r.auth, holder!);
+      expect(await statusOfReg(holder!), "premise: the registration withdrew").toBe("withdrawn");
+      return { before, waiter: await statusOfReg(w), after: await heldOf(r.division.id) };
+    };
+    // The holder is one of the `size` places, and it is leaving: the division then holds size - 1, a place free under its size.
+    const room = await run(size! - 1);
+    expect(room.before, "premise: the division holds its whole size, past the plan's cap").toBe(size);
+    expect(room.before, "premise: past the plan's cap").toBeGreaterThan(cap);
+    expect(room.waiter, "a place is free under the size: the next in line is served, the plan's cap no longer judges a started division").toBe("pending");
+    expect(room.after, "full again, never past the size").toBe(size);
+    // One more held than the size: the leaver's place is not a free one, so nobody is served (the size is still a line).
+    const full = await run(size!);
+    expect(full.before, "premise: one past the size").toBe(size! + 1);
+    expect(full.waiter, "the size still holds a started division").toBe("waitlisted");
+    expect(full.after, "exactly the size").toBe(size);
+  });
+
   it("the double free on a started division: the organiser withdrew the entrant from the table and filled its place, so the registrant's withdrawal frees nothing", async () => {
     const { r, holder, w, entrantId } = await started(MAX - 1);
     await patchEntrant(r.auth, entrantId, { status: "withdrawn" }); // started: through the cascade; the registration is untouched
@@ -1378,7 +1431,7 @@ describe.skipIf(!HAS_DB)("the breach log ignores a withdrawal in flight (fix rou
   };
 
   it("a started auto-approval division at the cap: the registrant withdraws, the waitlisted one is confirmed inline, and no breach is logged", async () => {
-    const r = await regRig("pro", "online", "auto");
+    const r = await regRig("cap-256", "online", "auto");
     const [holder] = await r.holders(1);
     await fillEntrants(r.division.id, MAX - 1);
     const w = await r.waiting();
@@ -1397,7 +1450,7 @@ describe.skipIf(!HAS_DB)("the breach log ignores a withdrawal in flight (fix rou
   });
 
   it("the check itself: a withdrawal in flight (live entrant, withdrawn registration) is not counted; a real 257 still logs, with or without one", async () => {
-    const r = await regRig("pro", "online", "auto");
+    const r = await regRig("cap-256", "online", "auto");
     const [holder] = await r.holders(1);
     await fillEntrants(r.division.id, MAX - 1);
     const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
@@ -1430,7 +1483,7 @@ describe.skipIf(!HAS_DB)("the breach log ignores a withdrawal in flight (fix rou
   });
 
   it("only a WITHDRAWN registration is a withdrawal in flight: a live entrant behind a paid or confirmed one is a place like any other", async () => {
-    const r = await regRig("pro", "online", "auto");
+    const r = await regRig("cap-256", "online", "auto");
     const [holder] = await r.holders(1);
     await fillEntrants(r.division.id, MAX - 1);
     await sql`insert into entrants (division_id, kind, display_name, status) values (${r.division.id}, 'individual', 'Stray', 'confirmed')`;
@@ -1455,11 +1508,11 @@ describe.skipIf(!HAS_DB)("the breach log ignores a withdrawal in flight (fix rou
 
 describe.skipIf(!HAS_DB)("the 256 line, typed from the ruling, at every door (owner 2026-11-23: the online cap raised from 128 to 256)", () => {
   // Every block above walks its door at MAX, so a cap moved by mistake would move them with it and stay green. This one types the
-  // ruling's own numbers - 256 accepted, the 257th refused - on a plan above the cap (Event Pass L's 512), so the online cap is the
+  // ruling's own numbers - 256 accepted, the 257th refused - on a plan above the cap (a plan cap of 512), so the online cap is the
   // only line in play at every door.
   const ACCEPTED = 256;
   const REFUSED = 257;
-  const PLAN: PlanName = "event-pass-l-sized";
+  const PLAN: PlanName = "cap-512";
   const placesOf = async (r: Awaited<ReturnType<typeof regRig>>) =>
     (await publicRegistrationInfo(r.orgSlug, r.competition.slug)).divisions.find((d) => d.division_id === r.division.id)!;
   const turnOn = (auth: AuthCtx, division: { id: string; config: unknown }) =>
@@ -1562,7 +1615,7 @@ describe.skipIf(!HAS_DB)("the 256 line, typed from the ruling, at every door (ow
 
 // ─── Cap-256 fix round 1 (review m1): Reinstate and the online switch ask min(plan cap, 256) too ──────────────────────────────
 //
-// At a cap of 128 an Event Pass's 128 EQUALLED the cap, so the flat "past 128" check at these two doors held the pass by coincidence.
+// At a cap of 128 a plan cap of 128 EQUALLED the cap, so the flat "past 128" check at these two doors held the pass by coincidence.
 // At 256 it does not: the flat check let a 128-plan online division reach 129 by a Reinstate, or switch online holding 200. The ruling
 // (controller, 2026-11-23): both doors judge the places held against min(plan cap, 256), the plan read before the transaction; where
 // the plan binds they answer with the plan's own refusal (the add door's 402), otherwise the online cap's own code. Every expected
@@ -1576,8 +1629,8 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
   const storedOnline = async (divisionId: string): Promise<string | null> =>
     ((await sql<{ config: { onlinePlay?: string } }[]>`select config from divisions where id = ${divisionId}`)[0]!.config.onlinePlay ?? null);
 
-  it("an Event Pass's 128, online: two withdraw, one is reinstated with room, a sign-up takes the last place, and the second Reinstate is the PLAN's refusal", async () => {
-    const r = await regRig("event-pass-sized", "online", "auto");
+  it("a plan cap of 128, online: two withdraw, one is reinstated with room, a sign-up takes the last place, and the second Reinstate is the PLAN's refusal", async () => {
+    const r = await regRig("cap-128", "online", "auto");
     await fillEntrants(r.division.id, 128);
     const [a, b] = await idsOf(r.division.id);
     await sql`update entrants set status = 'withdrawn' where id in ${sql([a!, b!])}`;
@@ -1595,9 +1648,9 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
     const table: [PlanName, number, Verdict][] = [
       ["community", PLANS.community.cap!, "plan"],
       ["size-pack-96", 96, "plan"],
-      ["event-pass-sized", 128, "plan"],
-      ["pro", 256, "online"], // the tie goes to the online cap
-      ["event-pass-l-sized", 256, "online"],
+      ["cap-128", 128, "plan"],
+      ["cap-256", 256, "online"], // the tie goes to the online cap
+      ["cap-512", 256, "online"],
       ["unlimited", 256, "online"],
     ];
     let checked = 0;
@@ -1617,13 +1670,25 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
     expect(checked, "plans walked").toBe(table.length);
   });
 
-  it("over the board a Reinstate is never capped online, on the same lower plan (the control: the plan's ROW count is not the door's)", async () => {
-    const r = await regRig("event-pass-sized", "otb", "manual");
+  it("over the board a Reinstate is judged by the plan on the places held (sign-ups let in count), and is never capped by the online 256", async () => {
+    const r = await regRig("cap-128", "otb", "manual");
     await fillEntrants(r.division.id, 128);
     const [gone] = await idsOf(r.division.id);
     await sql`update entrants set status = 'withdrawn' where id = ${gone!}`;
-    await r.pendingSignUps(5); // over the board the sign-ups are a separate count
-    await expect(reinstate(r.auth, gone!)).resolves.toBeTruthy();
+    await r.pendingSignUps(5); // 127 entrants + 5 sign-ups let in = 132 held on a plan of 128
+    expect(await verdictOf(() => reinstate(r.auth, gone!)), "132 held on a plan of 128: the plan's refusal").toBe("plan");
+    const room = await regRig("cap-128", "otb", "manual");
+    await fillEntrants(room.division.id, 128);
+    const [away] = await idsOf(room.division.id);
+    await sql`update entrants set status = 'withdrawn' where id = ${away!}`;
+    expect(await verdictOf(() => reinstate(room.auth, away!)), "127 held: the 128th place").toBe("ok");
+    // Not online: the 256 is no cap here. A plan with none takes a Reinstate past 256 held.
+    const open = await regRig("unlimited", "otb", "manual");
+    await fillEntrants(open.division.id, MAX);
+    const [left] = await idsOf(open.division.id);
+    await sql`update entrants set status = 'withdrawn' where id = ${left!}`;
+    await open.pendingSignUps(5);
+    expect(await verdictOf(() => reinstate(open.auth, left!)), "over the board, past 256 held, on a plan with no cap").toBe("ok");
   });
 
   it("every plan size: the online switch takes a division holding its line and refuses one more - the plan's 402 below 256, the switch's own 422 at and above", async () => {
@@ -1632,9 +1697,9 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
     const table: [PlanName, number, Verdict][] = [
       ["community", PLANS.community.cap!, "plan"],
       ["size-pack-96", 96, "plan"],
-      ["event-pass-sized", 128, "plan"],
-      ["pro", 256, "too_many"], // the tie goes to the online cap
-      ["event-pass-l-sized", 256, "too_many"],
+      ["cap-128", 128, "plan"],
+      ["cap-256", 256, "too_many"], // the tie goes to the online cap
+      ["cap-512", 256, "too_many"],
       ["unlimited", 256, "too_many"],
     ];
     let checked = 0;
@@ -1654,8 +1719,8 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
     expect(checked, "plans walked").toBe(table.length);
   });
 
-  it("an Event Pass's 128 switching online holding 200 (rows 128 + 72 sign-ups): the plan's refusal, not the 256 that used to let it through", async () => {
-    const r = await regRig("event-pass-sized", "otb", "manual");
+  it("a plan cap of 128 switching online holding 200 (rows 128 + 72 sign-ups): the plan's refusal, not the 256 that used to let it through", async () => {
+    const r = await regRig("cap-128", "otb", "manual");
     await fillEntrants(r.division.id, 128);
     await r.pendingSignUps(72);
     expect(await heldOf(r.division.id), "premise").toBe(200);
@@ -1679,8 +1744,8 @@ describe.skipIf(!HAS_DB)("a late add into a started online Swiss at the cap (cap
   const lateEntries = async (divisionId: string): Promise<number> =>
     (await sql<{ n: number }[]>`select count(*)::int as n from division_events where division_id = ${divisionId} and type = 'swiss_late_entry'`)[0]!.n;
 
-  it("Event Pass L (512), online, a root Swiss, started: 255 held, the 256th is admitted into the running Swiss, the 257th refused ONLINE_DIVISION_FULL with nothing written", async () => {
-    const { auth } = await orgOn("event-pass-l-sized");
+  it("a plan cap of 512, online, a root Swiss, started: 255 held, the 256th is admitted into the running Swiss, the 257th refused ONLINE_DIVISION_FULL with nothing written", async () => {
+    const { auth } = await orgOn("cap-512");
     const { division } = await divisionOf(auth, "online");
     await createStages(auth, division.id, { seq: 1, name: "Swiss", progression: null, kind: "swiss", config: { rounds: 5 } } as never);
     await fillEntrants(division.id, 255);
@@ -1694,7 +1759,7 @@ describe.skipIf(!HAS_DB)("a late add into a started online Swiss at the cap (cap
   });
 
   it("the control: the same started online division with no stage that takes a late entrant refuses the add as STARTED, at any count", async () => {
-    const { auth } = await orgOn("event-pass-l-sized");
+    const { auth } = await orgOn("cap-512");
     const { division } = await divisionOf(auth, "online");
     await fillEntrants(division.id, 10);
     await sql`update divisions set status = 'active' where id = ${division.id}`;

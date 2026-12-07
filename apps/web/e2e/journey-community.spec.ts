@@ -193,12 +193,26 @@ test.describe.serial("community lifecycle", () => {
     expect(overflow.error?.code).toBe("PAYMENT_REQUIRED");
 
     // …and the same attempt through the panel renders the UpgradeGate.
+    //
+    // TWO prompts carry this key at the limit, and they are told apart on purpose. The desk's plan-limit notice (above the add form)
+    // offers a COMPACT UpgradeGate: an anchor, inside `plan-cap-offer`, there from the page load. The refusal of the add renders the
+    // full UpgradeGate: a div, only after the click. `a[...]` and `div[...]` are the two, and neither can satisfy the other.
+    const KEY = '[data-feature="entrants.per_division.max"]';
+    const noticeOffer = page.getByTestId("plan-cap-offer").locator(`a${KEY}`);
+    const refusalGate = page.locator(`div${KEY}`);
     await page.goto(await divisionPath(page.request, crowdedDivisionId, "?tab=entrants"));
+    // Before the click: the notice's prompt is the only one on the page, and the refusal's is not there yet.
+    await expect(noticeOffer, "the notice offers the raise at the limit, from the page load").toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(KEY), "before the add: the notice's prompt alone").toHaveCount(1);
+    await expect(refusalGate, "before the add: no refusal prompt yet").toHaveCount(0);
     await page.getByRole("textbox", { name: "Name", exact: true }).fill("Gate Trigger");
     await page.getByRole("button", { name: "Add entrant", exact: true }).click();
-    await expect(page.locator('[data-feature="entrants.per_division.max"]')).toBeVisible({
-      timeout: 20_000,
-    });
+    // After the click: the refusal's own prompt, which the notice's anchor cannot be.
+    await expect(refusalGate, "the refused add renders its own UpgradeGate").toBeVisible({ timeout: 20_000 });
+    await expect(refusalGate.locator("xpath=ancestor-or-self::*[@data-testid='plan-cap-offer']"), "and it is not the notice's").toHaveCount(0);
+    // Both are on the page, each once, and the notice's is still there.
+    await expect(page.locator(KEY), "after the add: the notice's prompt and the refusal's").toHaveCount(2);
+    await expect(noticeOffer).toHaveCount(1);
   });
 
   test("5th division in a competition is Pro-only (free cap: 4)", async ({ request }) => {

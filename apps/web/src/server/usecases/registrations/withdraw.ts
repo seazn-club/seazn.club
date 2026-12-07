@@ -19,7 +19,7 @@ import { regGroupCols, loadSettings, divisionCtx, fallbackOrigin } from "./looku
 import { clearExpiresIfNoLongerNeeded } from "./materialise";
 import { queueRegistrationWithdrawnMails } from "./lifecycle-mail";
 import { freesTeamSlot, promoteOldestWaitlisted, openPromotionSeatGate, notifyPromoted } from "./waitlist";
-import { lockForPromotionCap, onlineCapHoldsPromotion, openOnlineCapGuard } from "@/server/external-play/online-entrant-cap";
+import { capHoldsPromotion, lockForPromotionCap, openPromotionCapGuard } from "@/server/external-play/online-entrant-cap";
 import { refundEntryUnderLock, resolveRefundPolicy } from "./refunds";
 
 /**
@@ -252,7 +252,7 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
   // (`promoteOldestWaitlisted`). Opened out here, before the transaction.
   const seatGate = await openPromotionSeatGate(reg.division_id, settings);
   // Re-review N1: the same promotion asks the online cap whether a place is really free (an entitlement read, so out here as well).
-  const capGuard = await openOnlineCapGuard(reg.division_id);
+  const capGuard = await openPromotionCapGuard(reg.division_id);
 
   const outcome = (await sql.begin(async (tx) => {
     if (seatGate) await seatGate.load(tx); // a superuser transaction: the link read needs no prelude
@@ -301,11 +301,11 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // still-pending entry is correctly left untouched.
     await clearExpiresIfNoLongerNeeded(tx, locked.group_id, locked.id);
     // A registration that leaves is not always a place that frees: an organiser may have withdrawn its entrant from the table already
-    // (and filled the place). An online division at its cap serves nobody from the waitlist (`onlineCapHoldsPromotion`) - except for
+    // (and filled the place). An online division at its cap serves nobody from the waitlist (`capHoldsPromotion`) - except for
     // the place THIS withdrawal frees: after Start the entrant is still live until the table withdrawal below runs, so it is passed as
     // the one leaving (`cascadeOwed`), and counted out while it is live.
     const promoted =
-      freedSpot && !(await onlineCapHoldsPromotion(tx, reg.division_id, capGuard, cascadeOwed ? locked.entrant_id : null))
+      freedSpot && !(await capHoldsPromotion(tx, reg.division_id, capGuard, cascadeOwed ? locked.entrant_id : null))
         ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate)
         : null;
     await audit(tx, ctx.competition_id, ctx.org_id, "registration.withdrawn", {

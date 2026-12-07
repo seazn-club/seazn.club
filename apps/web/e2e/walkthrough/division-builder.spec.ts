@@ -5,7 +5,9 @@ import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel, type AnySportModule, type TiebreakerKey } from "@seazn/engine/sport";
 import { STAGE_TEMPLATES, buildTemplateStages } from "../../src/lib/format-templates";
 import { PAIR_MINTING_STAGE_KINDS } from "../../src/lib/chess-individual-only-rule";
-import { TAG, apiJson, competitionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats, withDb } from "../helpers";
+import { TAG, apiJson, communityLimit, competitionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats, withDb } from "../helpers";
+import { dismissConsent, freshOrg } from "../directory-kit";
+import { activeOrgSlug } from "../spectator-w2-kit";
 import { fill, uiEn as L } from "../match-room-kit";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openFormatDialog } from "../helpers/rules-strip";
@@ -109,6 +111,9 @@ const onStep = (page: Page, step: Step) => expect(builder(page)).toHaveAttribute
 const stepButton = (page: Page, step: Step) => page.getByTestId(`division-builder-step-${step}`);
 const next = (page: Page) => page.getByTestId("division-builder-next").click();
 const reviewRow = (page: Page, id: string) => page.locator(`[data-review-row="${id}"]`);
+/** A dictionary sentence as a pattern: the placeholders given are put in, any other matches a grouped number. */
+const sentencePattern = (sentence: string, vars: Record<string, string> = {}) =>
+  new RegExp("^" + sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("\u00a0", "[ \\u00a0]").replace(/\\\{(\w+)\\\}/g, (_m, k: string) => vars[k] ?? "[\\d,.\\u202f\\u00a0]+") + "$");
 
 /** The owner's popular sports, in his order (C9 R2 brief, 2026-11-03). */
 const POPULAR = ["football", "cricket", "badminton", "tennis", "tabletennis"];
@@ -486,6 +491,14 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await expect(groups.locator("input")).toBeChecked();
   await page.getByLabel(L["wizard.pools"]!, { exact: true }).fill("3");
   await page.getByTestId("legs-choice").getByText(L["wizard.legsHomeAway"]!, { exact: true }).click();
+  // Plan limits PR 2 (B3): this account is on Pro, which sets no entrant limit, so the picked card says the format's maximum alone - on
+  // the picked card only, never naming Community.
+  const proLine = page.getByTestId("division-builder-max-entrants");
+  await expect(proLine, "one cap line, on the picked card").toHaveCount(1);
+  await expect(proLine).toHaveAttribute("data-cap-line", "format");
+  await expect(proLine).toHaveText(sentencePattern(L["divBuilder.card.maxEntrants"]!));
+  await expect(proLine, "a Pro organiser is never shown Community's limit").not.toContainText("Community");
+  await expect(groups.locator("[data-testid=division-builder-max-entrants]"), "the line is inside the picked card").toHaveCount(1);
   // Class 19: carried standings open at "none"; the organiser carries the points into the knockout.
   const carry = page.getByTestId("division-builder-carry");
   await expect(carry).toHaveValue("none");
@@ -1193,4 +1206,45 @@ test("round 5: keyboard focus on an unpicked sport tile and format card lights i
     checked++;
   }
   expect(checked, "anti-vacuity: the sport grid and the format grid").toBe(2);
+});
+
+// Plan limits PR 2 (B3): the builder states the entrant limit before the wall. A FRESH org is on Community (directory-kit's `freshOrg`), so the
+// picked card names Community's figure, read from `plan_entitlements`, beside the format's maximum. The line is longer than any other on the
+// card, so it is measured where it could break: at 320, 768 and 1280 it wraps inside its card, is never cut, and never scrolls the page.
+test.describe("the builder states the plan's entrant limit on the picked card (B3)", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("a Community organiser sees Community's figure beside the format's maximum, wrapped and uncut at 320, 768 and 1280", async ({ page }) => {
+    test.setTimeout(120_000);
+    const cap = await communityLimit("entrants.per_division.max");
+    expect(cap, "anti-vacuity: a plan figure the format's maximum can pass").toBeGreaterThan(1);
+    await freshOrg(page, "builder-cap");
+    await dismissConsent(page);
+    const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", { name: `Builder cap ${TAG}`, ends_on: "2030-12-31", visibility: "public" })).data!;
+    const { slug: orgSlug } = await activeOrgSlug(page.request);
+    const line = page.getByTestId("division-builder-max-entrants");
+    const want = sentencePattern(L["divBuilder.card.capCommunity"]!, { cap: new Intl.NumberFormat("en").format(cap) });
+    let measured = 0;
+    for (const width of [1280, 768, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/o/${orgSlug}/c/${comp.slug}/d/new`, { waitUntil: "load" });
+      // The Who plays step refuses to move on without a name; a fresh organisation already has a sport chosen.
+      await page.getByTestId("division-builder-name").fill(`Cap check ${width}`);
+      await stepButton(page, "format").click();
+      await onStep(page, "format");
+      await expect(line, `${width}px: one cap line, on the picked card`).toHaveCount(1);
+      await expect(line).toBeVisible();
+      await expect(line, `${width}px: the Community variant`).toHaveAttribute("data-cap-line", "plan");
+      await expect(line, `${width}px: Community's figure beside the format's maximum`).toHaveText(want);
+      await expect(page.locator("label[data-template]:has(input:checked)").getByTestId("division-builder-max-entrants"), `${width}px: it is the picked card's`).toHaveCount(1);
+      await expectNoHorizontalScroll(page);
+      const box = await line.boundingBox();
+      const cut = await line.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(box, `${width}px: the line has a box`).not.toBeNull();
+      expect(box!.x + box!.width, `${width}px: the line ends inside the screen`).toBeLessThanOrEqual(width + 1);
+      expect(cut, `${width}px: the line is not cut by its own box`).toBeLessThanOrEqual(0);
+      measured++;
+    }
+    expect(measured, "anti-vacuity: three widths measured").toBe(3);
+  });
 });

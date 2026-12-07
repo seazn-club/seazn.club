@@ -56,6 +56,7 @@ import { openInAppSuite } from "./suites/openInApp.ts";
 import { billingGroupsAttachSuite } from "./suites/billingGroupsAttach.ts";
 import { billingGroupRoundTripSuite } from "./suites/billingGroupRoundTrip.ts";
 import { extraOrgAddonSuite, extraOrgPlacesStaffSuite } from "./suites/extraOrgAddon.ts";
+import { planLimitsSuite } from "./suites/planLimits.ts";
 
 // --- SMOKE_ONLY (review R1): run named suites alone, without a full smoke -----
 type SubsetCtx = { admin: Session; orgId: string; org2Id: string; org2Slug: string };
@@ -114,6 +115,8 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   contact: (c) => contactSuite(c.admin),
   // Staff set the places at the wire; its Stripe arm refuses two customers on a real subscription.
   extraOrgPlacesStaff: () => extraOrgPlacesStaffSuite(),
+  // The plan's entrant cap on held places, at the add, Reinstate and sign-up doors; a started division is exempt.
+  planLimits: () => planLimitsSuite(),
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan

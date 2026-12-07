@@ -23,6 +23,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { clearNestingViolations, connectionOptions, nestingViolations, sql, withTenant } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { decodeCursor } from "@/server/api-v1/http";
 import type { CreateEntrant } from "@/server/api-v1/schemas";
 import { getCompetition, listCompetitions, createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
@@ -248,22 +249,43 @@ describe.skipIf(!HAS_DB)("connection-pool nesting tripwire", () => {
   // trimmed the rows before handing them to `page()` would silently lose
   // `nextCursor` while every deadlock assertion above stayed green.
   it("listCompetitions still paginates, outside the transaction", async () => {
-    const { auth } = await seedCompetition();
-    // A second and third competition in the same org, so limit 2 over-fetches.
+    const { auth, compId } = await seedCompetition();
+    // Three competitions against a quota of two, so one freezes and the page over-fetches. The quota is PINNED (the live matrix
+    // moves: Community went to 2 and this org began freezing one) and the creation times are SET, a day apart: the freeze ranks
+    // activity in whole milliseconds and breaks a tie on the id, so rows made back to back in one millisecond could freeze a row
+    // on the first page. With the times set, the oldest freezes and the first page (newest first) never holds it.
+    await sql`
+      insert into org_entitlement_overrides (org_id, feature_key, int_value)
+      values (${auth.orgId}, 'competitions.max_active', 2)
+      on conflict (org_id, feature_key) do update set int_value = 2, bool_value = null`;
     const suffix = randomUUID().slice(0, 8);
-    for (const n of [2, 3]) {
-      await sql`
-        insert into competitions (org_id, name, slug, status)
-        values (${auth.orgId}, ${`Pool Cup ${suffix} ${n}`}, ${`pool-cup-${suffix}-${n}`}, 'draft')`;
+    const at = (day: number) => `2030-01-0${day}T00:00:00.000Z`;
+    await sql`update competitions set created_at = ${at(1)} where id = ${compId}`;
+    const newer: string[] = [];
+    for (const day of [2, 3]) {
+      const [row] = await sql<{ id: string }[]>`
+        insert into competitions (org_id, name, slug, status, created_at)
+        values (${auth.orgId}, ${`Pool Cup ${suffix} ${day}`}, ${`pool-cup-${suffix}-${day}`}, 'draft', ${at(day)})
+        returning id`;
+      newer.push(row!.id);
     }
 
     const first = await withOneSlotPool("listCompetitions(page)", () =>
       listCompetitions(auth, { cursor: null, limit: 2 }),
     );
 
-    expect(first.items).toHaveLength(2);
+    expect(first.items.map((c) => c.id), "newest first").toEqual([newer[1], newer[0]]);
     expect(first.nextCursor).not.toBeNull();
     expect(first.items.every((c) => c.frozen === false)).toBe(true);
+
+    // The other half: the frozen row is the oldest, so it is on the second page, and it reads frozen. Without this the first page's
+    // `frozen === false` would hold just as well if the list never computed the field at all.
+    const second = await withOneSlotPool("listCompetitions(page 2)", () =>
+      listCompetitions(auth, { cursor: decodeCursor(first.nextCursor!), limit: 2 }),
+    );
+    expect(second.items.map((c) => c.id)).toEqual([compId]);
+    expect(second.items[0]?.frozen).toBe(true);
+    expect(second.nextCursor).toBeNull();
   });
 
   // ── The WRITE paths ───────────────────────────────────────────────────────

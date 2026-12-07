@@ -2,7 +2,7 @@
 // never overfills, an unpaid card entry that holds its spot, a waitlist that pays nothing while it waits, and a
 // withdrawal that refunds and promotes the first in line.
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REG_DEMO, enter, openingList, payHeld, totals, withdraw, type RegList } from "../registration-demo";
@@ -100,7 +100,11 @@ describe("registration demo", () => {
   });
 
   it("the hold the demo quotes is the product's own: the 48-hour pay window the checkout writes", () => {
-    const sql = readFileSync(join(HERE, "../../../server/usecases/registration-submit.ts"), "utf8");
+    // The sign-up usecase is a folder of modules (MODULARIZATION); the pay window is written by whichever holds it.
+    const dir = join(HERE, "../../../server/usecases/registration-submit");
+    const modules = readdirSync(dir).filter((f) => f.endsWith(".ts"));
+    expect(modules.length, "anti-vacuity: sign-up modules scanned").toBeGreaterThanOrEqual(6);
+    const sql = modules.map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
     const hours = [...sql.matchAll(/interval '(\d+) hours'/g)].map((m) => Number(m[1]));
     expect(hours.length).toBeGreaterThan(0);
     expect(hours).toContain(REG_DEMO.holdHours);

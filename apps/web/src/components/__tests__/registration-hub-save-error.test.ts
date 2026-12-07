@@ -14,6 +14,7 @@ import { ApiV1Error } from "@/lib/client-v1";
 import { mapSaveError } from "@/components/registration-hub-save-error";
 import { ENTRANT_KIND_NOT_ALLOWED } from "@/lib/division-entrant-kinds";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { capacityOverPlanError } from "@/lib/registration-capacity";
 import { onlineSizeFullError } from "@/server/external-play/online-entrant-cap";
 // RS004 review finding 2: api-v1/schemas/ is explicitly NOT server-only (pure
 // Zod, shared with the OpenAPI generator — see its own file header), and
@@ -118,13 +119,11 @@ describe("mapSaveError — plain-message usecase 422s (finding 2 guard, characte
     expect(mapSaveError(err).field).toBe("free_agent_fee_cents");
   });
 
-  it("capacity above the plan's entrant limit — dynamic number, the pattern excludes it on purpose (server/usecases/registrations.ts:1043)", () => {
-    const err = new ApiV1Error(
-      "Capacity exceeds your plan's entrant limit (128) — raise the plan or lower the capacity",
-      422,
-      "ERROR",
-    );
-    expect(mapSaveError(err).field).toBe("capacity");
+  it("capacity above the plan's entrant limit: the real 422 routes to capacity and keeps the code and the limit", () => {
+    // The refusal the capacity save really throws (lib/registration-capacity.ts), carried as the client receives it.
+    const refusal = capacityOverPlanError(128);
+    const err = new ApiV1Error(refusal.message, refusal.status, refusal.code!, refusal.extra as Record<string, unknown>);
+    expect(mapSaveError(err)).toEqual({ field: "capacity", message: refusal.message, code: "CAPACITY_OVER_PLAN", extra: { limit: 128 } });
   });
 
   it("closes_at before opens_at (server/usecases/registrations.ts:1048)", () => {

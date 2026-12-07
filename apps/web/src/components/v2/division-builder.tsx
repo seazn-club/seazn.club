@@ -64,7 +64,7 @@ import type { DivisionCategoryValue } from "@/components/registration-hub-row-de
 import { divisionEndBounds, divisionStartBounds, endDateIsBackwards, type CompetitionWindow } from "@/lib/date-order";
 // FMT5: the format picker (cards, Show more, plan locks, knobs) is shared with the Division rules card's Format dialog.
 import { formatPickerFields, TILE_ICON_LIVE, TILE_ICON_MOTION, TILE_ICON_PICKED, paywallReasonForStages, useFormatKnobs } from "@/components/v2/format-picker";
-import { formatBoundIssue, formatBoundText, formatKnobsShown, formatPickerView, formatStagesFor } from "@/lib/division-builder/format-choice";
+import { formatBoundIssue, formatBoundText, formatKnobsShown, formatPickerView, formatStagesFor, type EntrantCap } from "@/lib/division-builder/format-choice";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { SportIcon } from "@/components/v2/division-builder/sport-icon";
 import {
@@ -318,6 +318,7 @@ export function DivisionBuilder({
   templateLocks = {},
   carryAllowed = true,
   recentSports = NO_RECENT_SPORTS,
+  entrantCap,
 }: {
   competitionId: string;
   orgSlug: string;
@@ -357,6 +358,11 @@ export function DivisionBuilder({
   /** The sports this organisation has run divisions in, most recent first (the page's one query): the Sport picker
    *  leads with them (C9 R2). */
   recentSports?: readonly string[];
+  /** The entrant limit this competition has, read by the page (`getLimit`; `cap` null: no plan limit - Pro, or an Event Pass on this
+   *  competition) and whether it is Community's own figure (`entrantCapFor`), the only one the card may name Community for. With it the
+   *  picked card states the limit before the wall (plan limits PR 2, B3); without it (a harness, or a limit that could not be read) the
+   *  card says the format's maximum alone. */
+  entrantCap?: EntrantCap;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -605,6 +611,9 @@ export function DivisionBuilder({
     carryAllowed,
     standingsCarry,
     pairGated: new Set(offered.filter((k) => pairGateOf(k) !== null)),
+    // The page says whether the limit is Community's own (`entrantCapFor`); any other finite limit is shown as the lower figure, no plan named.
+    ...(entrantCap !== undefined ? { entrantCap } : {}),
+    onlineChess: lichess,
   });
   const { estimate, estimateMins, templateLock, carryLocked } = formatView;
 

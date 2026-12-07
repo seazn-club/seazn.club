@@ -9,7 +9,16 @@
 //     credits by token and says the club streams MORE than they cover, which stays true whatever the figure becomes.
 //
 // Single-sport reason: neither claim reads a sport (an add door and a credit balance are sport-blind).
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+import enUi from "@/dictionaries/en/ui.json";
+import { sql } from "@/lib/db";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
+import { resolveOnlineTokens } from "@/server/help-tokens";
+import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
+import { formatMaxEntrants } from "@/lib/format-max-entrants";
+import { buildTemplateStages } from "@/lib/format-templates";
+import { templateLocksFor } from "@/server/usecases/format-gates";
+import { planBool, planInt } from "./_plan-catalogue";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
 /** Source with comment lines dropped, so a word in a comment never counts as the code reading it. */
@@ -40,6 +49,14 @@ describe("entrants/team-badges-and-bulk-enrolment.md: the format's maximum is ch
     expect(ADD_DOORS.length, "anti-vacuity: three add doors looked at").toBe(3);
   });
 
+  it("the plan's limit IS checked as entrants are added: the entrants door and the CSV import each run it, and both help pages say so", () => {
+    expect(code(webSource("server/usecases/entrants.ts")), "the add door judges the plan's cap").toMatch(/\bassertEntrantRoomIn\(/);
+    expect(code(webSource("server/usecases/imports.ts")), "the import judges the plan's cap").toMatch(/\bassertImportEntrantRoom\(/);
+    const said = (slug: string) => helpArticleBySlug(slug).replace(/\s+/g, " ");
+    expect(said("entrants/team-badges-and-bulk-enrolment"), "this page").toContain("the plan's limit is checked as entrants are added");
+    expect(said("getting-started/add-a-division"), "the page it must agree with").toContain("The plan's limit is checked as entrants are added, and the format's maximum when you start the division");
+  });
+
   it("a late add into a running league or group goes through the door that does read it", () => {
     expect(code(webSource("server/usecases/entrants.ts")), "the add door hands a late add on").toMatch(/\badmitTableLateEntrant\(/);
     expect(READS_FORMAT_MAX.test(code(webSource("server/usecases/roundrobin-late-entry.ts"))), "the late-entry door refuses past the format's maximum").toBe(true);
@@ -51,8 +68,13 @@ describe("entrants/team-badges-and-bulk-enrolment.md: the format's maximum is ch
     expect(para, "the plan-limit paragraph exists").toBeDefined();
     const text = para!.replace(/\s+/g, " ");
     expect(text, "names the Community limit by token").toContain("{{plan:entrants.per_division.max:community}} on Community");
-    expect(text, "says where the format's limit bites").toContain("Before the division starts, that limit is checked when you start the division, not when you add entrants");
-    expect(text, "says what a running stage does").toContain("Once a league or group stage is running, a bulk request that would take it past that limit is refused as a whole");
+    expect(text, "says the plan's limit is checked as entrants are added").toContain("the plan's limit is checked as entrants are added");
+    expect(text, "says it is the FORMAT's maximum that is checked at Start").toContain("the format's maximum is checked when you start the division, not when you add entrants");
+    expect(text, "and never calls the Start check 'that limit' (a Community reader reads it as the plan's)").not.toContain("that limit is checked when you start");
+    expect(text, "says what a running stage does").toContain("Once a league or group stage is running, a bulk request that would take it past the format's maximum is refused as a whole");
+    expect(text, "says the plan's figure counts places held and stops applying once the division runs").toContain(
+      "once it is running, a late entry goes ahead past the plan's figure",
+    );
     // The old sentence put Pro inside "refused as a whole": the Pro token may only appear after the Start sentence's lead.
     const refusal = text.slice(text.indexOf("A request that would go over it"), text.indexOf("On Pro"));
     expect(refusal, "the whole-request refusal is the Community one").not.toContain("{{plan:entrants.per_division.max:pro}}");
@@ -71,5 +93,67 @@ describe("billing/match-credits.md: the worked example needs the pack, whatever 
     const rest = example.replace(/\{\{[^}]*\}\}/g, "").replace(/\b22 November\b/, "").replace(/\bat 0 of\b/, "");
     expect(rest, "no digit left").not.toMatch(/\d/);
     expect(rest, "no number word left").not.toMatch(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
+  });
+});
+
+// Plan limits PR 2, B3: the builder's Format step states the entrant limit on the picked card. The help page says what the line reads and
+// where it comes from; both quoted sentences are the dictionary's own, and the claim "no plan limit applies" is read from the table.
+//
+// Single-sport reason: the line reads a format's maximum and the plan's figure, never a sport.
+const HAS_DB = !!process.env.DATABASE_URL;
+afterAll(async () => {
+  if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
+});
+
+describe("getting-started/add-a-division.md: the Format step's limit line (B3)", () => {
+  const ui = enUi as Record<string, string>;
+  const para = (() => {
+    const line = helpArticleBySlug("getting-started/add-a-division").split("\n").find((l) => l.startsWith("The picked format's card ends with a line"));
+    if (line === undefined) throw new Error("the paragraph about the Format step's limit line is gone");
+    return line.replace(/\s+/g, " ");
+  })();
+
+  it("quotes the two Community sentences and the Pro sentence as the dictionary words them, with the Community figure as a token", () => {
+    // The dictionary holds its non-breaking spaces (the line breaks only before "Pro"); the page's prose quotes the words with plain ones.
+    const plain = (text: string) => text.replaceAll("\u00a0", " ");
+    const community = plain(ui["divBuilder.card.capCommunity"]!);
+    const format = plain(ui["divBuilder.card.maxEntrants"]!);
+    const [before, afterCap] = community.split("{cap}");
+    // "Community: up to {cap} entrants · Pro: up to {max}": the page quotes everything up to the format's figure.
+    expect(para, "the Community sentence, up to the format's figure").toContain(`"${before}{{plan:entrants.per_division.max:community}}${afterCap!.replace(" {max}", "")}"`);
+    expect(para, "the format-only sentence's lead").toContain(`"${format.replace(" {max} entrants", "")}"`);
+    let checked = 0;
+    for (const word of ["Community", "Pro", "Event Pass", "no maximum", "start the division"]) {
+      expect(para, `the paragraph names ${word}`).toContain(word);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: five claims read").toBe(5);
+  });
+
+  it.skipIf(!HAS_DB)("names the formats that carry the Pro badge for Community, and says they show no line because none has a maximum", async () => {
+    const locks = templateLocksFor({ doubleElim: await planBool(sql, "community", "formats.double_elim"), advanced: await planBool(sql, "community", "formats.advanced") });
+    const gated = Object.keys(locks);
+    expect(gated.length, "anti-vacuity: Community has gated formats").toBeGreaterThan(0);
+    for (const key of gated) {
+      expect(para, `${key} is named by its card's own label`).toContain(ui[`format.template.${key}.label`]!);
+      const max = formatMaxEntrants(buildTemplateStages(key, openingKnobs(OPENING_PLAN.entrants))[0]!);
+      expect(max, `${key}: the page says its card shows no line, so it must have no maximum`).toBeNull();
+    }
+    // The page names no more formats than the badge does: the three it lists are exactly the gated ones.
+    const listed = ["Americano", "Mexicano", "Ladder"];
+    expect(gated.map((k) => ui[`format.template.${k}.label`]).sort(), "the list on the page is the badge's own").toEqual([...listed].sort());
+    expect(para).toContain("their cards show no line at all");
+  });
+
+  it("says an Online Chess division's line never states more than the online maximum, by the token that prints the declared figure (B3 fix round)", () => {
+    expect(para, "the clause is on the page").toContain("On an Online Chess division the line never states more than {{online:largest}} entrants");
+    // The token's figure IS the online maximum the doors hold (the price leaf's largest size, the leaf constant): equal, or the clause is false.
+    expect(resolveOnlineTokens("{{online:largest}}"), "the figure the clause prints").toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
+  });
+
+  it.skipIf(!HAS_DB)("says no plan limit applies on Pro and with an Event Pass: both plans' entrant cells are NULL, and Community's is a figure", async () => {
+    expect(await planInt(sql, "pro", "entrants.per_division.max"), "Pro sets no entrants figure").toBeNull();
+    expect(await planInt(sql, "event_pass", "entrants.per_division.max"), "an Event Pass sets none").toBeNull();
+    expect(await planInt(sql, "community", "entrants.per_division.max"), "Community states one").not.toBeNull();
   });
 });

@@ -360,7 +360,7 @@ describe("the Division rules strip: Save match rules that turn online play on fo
     expect(gateOf(island), "a capacity limit: no upgrade gate").toBeUndefined();
   });
 
-  it("the plan's own refusal (a plan limit below the online cap: Community's 64, 65 held - cap-256 re-review I-F1) opens the upgrade gate on the viewer's plan, with no red line and never the server's English; a later cap refusal replaces it", async () => {
+  it("the plan's own refusal (a plan limit below the online cap: a refusal naming 64, 65 held - cap-256 re-review I-F1) opens the upgrade gate on the viewer's plan, with no red line and never the server's English; a later cap refusal replaces it", async () => {
     const refusal = await planRefusalOf(65, 64);
     expect(refusal.status, "premise: the real envelope is the plan's 402").toBe(402);
     expect(refusal.code).toBe("PAYMENT_REQUIRED");

@@ -36,16 +36,9 @@ import { log } from "@/server/logger";
 import { recomputeStandings } from "@/server/engine-db";
 import { dropPinsOfEntrant } from "./rank-override";
 import { afterScheduleWrite } from "./schedule/after-write";
-import { divisionPlaysOnline, readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/online-play";
-import {
-  assertEntrantRoomIn,
-  assertOnlineHeldRoom,
-  countOnlineHeld,
-  lockDivisionForCap,
-  openOnlineCapGuard,
-  readPlanLimit,
-  sizeForDoor,
-} from "@/server/external-play/online-entrant-cap";
+import { divisionPlaysOnline, readOnlinePlay } from "@/server/external-play/online-play";
+import { assertEntrantRoomIn, lockDivisionForCap, openPlanCapGuard, readPlanLimit, sizeForDoor } from "@/server/external-play/online-entrant-cap";
+import { assertReinstateRoom, planCapIn, takesCapLock } from "./entrant-plan-cap";
 import { assertChessKindIndividual } from "@/lib/chess-individual-only";
 import { onlineChessOffered } from "./external-play/online-chess-flag";
 import { assertPersonIdsLinkedForOnlinePlay, lichessLinkStatesByPerson, type LichessLinkState } from "./external-accounts";
@@ -420,12 +413,12 @@ export async function createEntrants(
     }
   };
   const { rows, competitionId, tableAdmissions } = await withTenant(auth.orgId, async (tx) => {
-    // The online cap's count and the inserts below must not interleave with another add, a sign-up, a Reinstate or the online switch:
-    // the division's advisory lock, first, before any row of the division is read or locked (the global order `division:` -> rows).
-    // Only a division of a sport that CAN play online takes it (`sport_key` is fixed at creation, so this read needs no lock): an arrival
-    // into any other division has nothing to count and never queues on the division lock (W3 T9 review m7, swiss-late-entry.test.ts).
-    const [sportOf] = await tx<{ sport_key: string }[]>`select sport_key from divisions where id = ${divisionId}`;
-    if (sportOf && supportsOnlinePlay(sportOf.sport_key)) await lockDivisionForCap(tx, divisionId);
+    // The held count and the inserts below must not interleave with another add, a sign-up, a Reinstate or the online switch: the
+    // division's advisory lock, first, before any row of the division is read or locked (the global order `division:` -> rows). A
+    // division takes it when something is counted - a sport that CAN play online, or a plan cap that applies before Start
+    // (`takesCapLock`); an arrival into one that nothing counts never queues on it (W3 T9 review m7, swiss-late-entry.test.ts).
+    const [sportOf] = await tx<{ sport_key: string; status: string }[]>`select sport_key, status from divisions where id = ${divisionId}`;
+    if (sportOf && takesCapLock(sportOf, entrantCap)) await lockDivisionForCap(tx, divisionId);
     const [division] = await tx<
       {
         status: string;
@@ -465,16 +458,16 @@ export async function createEntrants(
       }
     }
 
-    // Doc 10 §1: `entrants.per_division.max` (V311: 32/64/256/∞) — the whole batch
-    // must fit; count in the same tx as the inserts (doc 10 §2 rule 1). A division that plays
-    // online holds at most min(that cap, 256) (owner ruling 2026-11-21, 256 since 2026-11-23): `assertEntrantRoom`
-    // answers with the plan's 402 where the plan binds, the online cap's own 422 where it does.
-    // The online cap counts what the division HOLDS (live entrants + sign-ups let in, `countOnlineHeld`), the plan's cap every row,
-    // as ever; the `division:` lock is taken first so two adds cannot both pass on the last place (review C1 / I2).
+    // Doc 10 §1: `entrants.per_division.max` — the whole batch must fit; count in the same tx as the inserts (doc 10 §2 rule 1). A
+    // division that plays online holds at most min(that cap, 256) (owner ruling 2026-11-21, 256 since 2026-11-23): `assertEntrantRoom`
+    // answers with the plan's 402 where the plan binds, the online cap's own 422 where it does. Both count what the division HOLDS
+    // (live entrants + sign-ups let in, `countOnlineHeld`); the plan's cap is the one that judges this division NOW (`planCapIn`: none
+    // once it is running, so a late entry is never refused by the plan); the `division:` lock is taken first so two adds cannot both
+    // pass on the last place (review C1 / I2).
     // The size the organiser bought is a third line (spec §7.6): read here, inside the transaction and after the `division:` lock taken
     // above, so a payment that moves it cannot interleave with this count. Only a division that plays online has one.
     const packageSize = divisionPlaysOnline(division) ? await sizeForDoor(tx, divisionId) : null;
-    await assertEntrantRoomIn(tx, divisionId, division, entrantCap, inputs.length, packageSize);
+    await assertEntrantRoomIn(tx, divisionId, division, planCapIn(division.status, entrantCap), inputs.length, packageSize);
 
     // Entrant-shape gate (spec 2026-07-18): every input in the batch must match
     // the division's effective model BEFORE any insert — the whole batch fails
@@ -1158,20 +1151,22 @@ export async function writeEntrantPatch(
 ): Promise<EntrantWithMembers & { late_entry?: LateEntryResult }> {
   // A roster replace seats people: on an online division each must hold a Lichess link that plays, as `createEntrants` demands.
   // Asked out here, before the transaction (see online-seat-gate.ts); a patch that names no roster seats nobody and asks nothing.
-  // A status that puts an entrant in the field MAY be a Reinstate (the stored status, read inside, decides): the online cap judges it
-  // against min(plan cap, 256) (cap-256 review m1), and the plan's limit is an entitlement read - made out here too, never inside the
-  // tenant transaction (the pool self-deadlock, lib/db.ts), as the automatic promotions read it (`openOnlineCapGuard`).
+  // A status that puts a DEPARTED entrant back in the field is a Reinstate: it takes a place again, judged against the plan's cap (and
+  // for an online chess division min(plan cap, 256), cap-256 review m1). The plan's limit is an entitlement read - made out here, never
+  // inside the tenant transaction (the pool self-deadlock, lib/db.ts), as the automatic promotions read it (`openPromotionCapGuard`) -
+  // and only for a patch that reinstates: every other status patch pays no read. The stored status is read again inside, under the
+  // lock; if it changed between the two reads the guard is missing there and `readPlanLimit` fails closed rather than judging on a guess.
   const mayReinstate = patch.status !== undefined && !DEPARTED_STATUSES.has(patch.status);
   const [home] =
     patch.members || mayReinstate
-      ? await sql<{ division_id: string }[]>`select division_id from entrants where id = ${id}`
+      ? await sql<{ division_id: string; status: string }[]>`select division_id, status from entrants where id = ${id}`
       : [];
   const seatGate =
     patch.members && home
       ? await openRosterSeatGate(auth, { divisionId: home.division_id, personIds: patch.members.map((m) => m.person_id) })
       : undefined;
-  // undefined for a sport that can never play online: nothing to ask, and the division below cannot be playing online either.
-  const capGuard = mayReinstate && home ? await openOnlineCapGuard(home.division_id) : undefined;
+  // undefined when nothing is reinstated, or the entrant has no division to ask about (it is then not found, below).
+  const capGuard = mayReinstate && home && DEPARTED_STATUSES.has(home.status) ? await openPlanCapGuard(home.division_id) : undefined;
   const { out, fieldChanged, departed, pinsDroppedIn, refresh } = await withTenant(auth.orgId, async (tx) => {
     // RS011: `eligibility_override` is request metadata for the gate below,
     // never an `entrants` column — destructured out alongside `members` so
@@ -1192,23 +1187,11 @@ export async function writeEntrantPatch(
     const departing =
       prior !== undefined && !DEPARTED_STATUSES.has(prior.status) && fields.status !== undefined && DEPARTED_STATUSES.has(fields.status);
     if (reinstating || departing) await lockDivisionForCap(tx, prior!.division_id);
-    // Owner ruling 2026-11-21 (review I1): bringing a withdrawn / disqualified entrant back is a door that grows an online chess
-    // division - it holds a place again - judged by the same count as every other door, under the lock just taken. A division that
-    // filled while they were away (a waitlisted sign-up was promoted into their place) refuses them. Against min(plan cap, 256), as
-    // every door (cap-256 review m1): ONLINE_DIVISION_FULL where the online cap binds, the plan's own 402 where a lower plan cap does.
-    // The plan's ROW count is not asked: the row is already there, a Reinstate does not change it.
-    if (reinstating) {
-      const [division] = await tx<{ sport_key: string; config: unknown }[]>`
-        select sport_key, config from divisions where id = ${prior!.division_id}`;
-      if (division && divisionPlaysOnline(division)) {
-        // Fails closed when the plan was never read (re-review n2): an unread plan is not an unlimited one.
-        assertOnlineHeldRoom(
-          readPlanLimit(capGuard),
-          (await countOnlineHeld(tx, prior!.division_id)) + 1,
-          await sizeForDoor(tx, prior!.division_id), // the size is a third line (spec §7.6), read under the lock taken above
-        );
-      }
-    }
+    // Owner ruling 2026-11-21 (review I1): bringing a withdrawn / disqualified entrant back is a door that takes a place again, judged by
+    // the same held count as every other door, under the lock just taken. A division that filled while they were away (a waitlisted
+    // sign-up was promoted into their place) refuses them: the plan's 402 before Start, and for an online chess division the online cap
+    // and size too. A running division is held to its online capacity alone. Fails closed when the plan was never read (re-review n2).
+    if (reinstating) await assertReinstateRoom(tx, prior!.division_id, readPlanLimit(capGuard));
     let row: EntrantRow | undefined;
     if (Object.keys(fields).length > 0) {
       const cols = Object.keys(fields);

@@ -13,11 +13,13 @@ import { requireCompetitionPage } from "@/server/page-auth";
 import { routes } from "@/lib/routes";
 import { getCompetition } from "@/server/usecases/competitions";
 import { withTenant } from "@/lib/db";
-import { competitionIsEnded, getLimit, hasFeature, orgPlanKey } from "@/lib/entitlements";
+import { competitionIsEnded, hasFeature, orgPlanKey } from "@/lib/entitlements";
 import { log } from "@/server/logger";
 import { projectedStreamCreditsTotal } from "@/server/usecases/stream-credits-tab";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { archivedSlotsExplainRefusal } from "@/server/usecases/division-slots";
+import { readBuilderEntrantLimit } from "@/server/usecases/builder-entrant-limit";
+import { entrantCapFor } from "@/lib/division-builder/format-choice";
 import { DivisionBuilder } from "@/components/v2/division-builder";
 import { sportOptionsFrom, type VariantRow } from "@/lib/sport-options";
 // P9 scope item 5: org venues+courts feed the Scheduling step's court
@@ -39,7 +41,7 @@ export default async function NewDivisionPage({
   // wizard is built, rather than render a form that can only fail on submit - by the SAME predicate the write uses.
   const competition = await getCompetition(auth, id);
   if (competitionIsEnded(competition.status)) redirect(routes.competition(orgSlug, compSlug));
-  const [constraintsAllowed, explainArchivedSlots, venues, planKey, templateLocks, carryAllowed, onlineChess] = await Promise.all([
+  const [constraintsAllowed, explainArchivedSlots, venues, planKey, templateLocks, carryAllowed, onlineChess, entrantLimit] = await Promise.all([
     // A multi-venue schedule seed is Pro (doc 12 §5) — gate the list in the
     // wizard rather than letting the settings PUT 402 after create.
     hasFeature(auth.orgId, "scheduling.constraints"),
@@ -61,6 +63,10 @@ export default async function NewDivisionPage({
     templateLocksForOrg(auth.orgId, id),
     hasFeature(auth.orgId, "standings.carry_over"),
     onlineChessOffered(auth),
+    // The entrant limit for THIS competition (a pass on it lifts it, a staff limit replaces it) and Community's own figure beside it: the
+    // picked format's card states the limit before the wall. null is no plan limit, and the card then says the format's maximum. A failed
+    // read is logged and answers null (`readBuilderEntrantLimit`): the page renders and the card claims nothing it did not read.
+    readBuilderEntrantLimit(auth.orgId, id),
   ]);
   // m6 (C9 fix round 1): the competition's camera policy, named under the builder's camera select - read only where the
   // select is offered (online chess), as the division page reads it only for a chess division.
@@ -70,13 +76,11 @@ export default async function NewDivisionPage({
   // Nothing is spent in the builder; the line only says what the package will cost. A read that throws is logged and the select is
   // not drawn (Create still sends the size that covers the drafted rounds), never a 500 over a courtesy.
   let onlinePackage: { planCap: number | null; balance: number; buyMoreHref: string } | undefined;
-  if (onlineChess) {
+  // The plan cap is the limit read above, shared (the card and the size select must agree); a limit that could not be read draws no select.
+  if (onlineChess && entrantLimit !== null) {
     try {
-      const [planCap, balance] = await Promise.all([
-        getLimit(auth.orgId, "entrants.per_division.max", id),
-        projectedStreamCreditsTotal(auth.orgId),
-      ]);
-      onlinePackage = { planCap, balance, buyMoreHref: routes.creditsStream(orgSlug) };
+      const balance = await projectedStreamCreditsTotal(auth.orgId);
+      onlinePackage = { planCap: entrantLimit.cap, balance, buyMoreHref: routes.creditsStream(orgSlug) };
     } catch (err) {
       log.error({ err, competitionId: id }, "online chess package: reading the plan cap and balance failed; the builder renders without the size select");
     }
@@ -85,6 +89,8 @@ export default async function NewDivisionPage({
   const [uiDict, publicDict] = await Promise.all([getDictionary(locale, "ui"), getDictionary(locale, "public")]);
   // `templateLocks` above: template → the feature it needs and this organisation lacks (format-gates.ts templateLocksForOrg).
   const viewerPlan = viewerPlanFrom(planKey);
+  // Whether the limit is Community's own figure: only then may the card name Community (a staff limit or a size pack is another figure).
+  const entrantCap = entrantLimit === null ? undefined : entrantCapFor(entrantLimit.cap, viewerPlan, entrantLimit.communityFigure);
 
   // Sport catalog + variant presets (system rows are tenant-readable, org
   // presets scoped by RLS — doc 07).
@@ -140,6 +146,7 @@ export default async function NewDivisionPage({
           templateLocks={templateLocks}
           carryAllowed={carryAllowed}
           recentSports={recentSports}
+          entrantCap={entrantCap}
         />
       </main>
     </>

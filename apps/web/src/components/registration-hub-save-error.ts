@@ -16,6 +16,7 @@
 import type { ApiV1Error } from "@/lib/client-v1";
 import { CHESS_INDIVIDUAL_ONLY } from "@/lib/chess-individual-only";
 import { ENTRANT_KIND_NOT_ALLOWED } from "@/lib/division-entrant-kinds";
+import { CAPACITY_OVER_PLAN_CODE } from "@/lib/registration-capacity";
 import { ONLINE_DIVISION_FULL } from "@/lib/online-chess";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 
@@ -121,7 +122,6 @@ const MESSAGE_FIELD_PATTERNS: readonly [RegExp, ConfigFieldKey][] = [
   // this one is listed first only for a human reading top to bottom.
   [/card entry fees for a solo sign-up must be at least/i, "free_agent_fee_cents"],
   [/card entry fees must be at least/i, "fee_cents"],
-  [/capacity exceeds your plan/i, "capacity"],
   [/closes_at must be after opens_at/i, "closes_at"],
   [/duplicate form field keys/i, "form_fields"],
 ];
@@ -141,6 +141,11 @@ export function mapSaveError(err: unknown): SaveErrorInfo {
   // refusal's numbers (`size`, `nextSize`) are kept, because the sentence names them and the server's own words are English-only.
   if ((err as Partial<ApiV1Error>)?.code === ONLINE_PACKAGE_CODES.sizeFull) {
     return { field: "capacity", message, code: ONLINE_PACKAGE_CODES.sizeFull, extra: (err as Partial<ApiV1Error>).extra };
+  }
+  // A NEW capacity above the plan's per-division entrant limit: the same field. The code and the limit it carries are kept, because the
+  // organiser's sentence names the limit (and its plural form) and the server's own words are English-only.
+  if ((err as Partial<ApiV1Error>)?.code === CAPACITY_OVER_PLAN_CODE) {
+    return { field: "capacity", message, code: CAPACITY_OVER_PLAN_CODE, extra: (err as Partial<ApiV1Error>).extra };
   }
   // FU1: a kind outside the division's Entrant kinds (a stale page, or kinds narrowed while the panel was open).
   if ((err as Partial<ApiV1Error>)?.code === ENTRANT_KIND_NOT_ALLOWED) {

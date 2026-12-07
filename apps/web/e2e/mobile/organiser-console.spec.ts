@@ -6,7 +6,9 @@ import {
   TAG,
   apiJson,
   activeOrg,
+  communityLimit,
   expectNoHorizontalScroll,
+  overflowingIn,
   addEntrantsViaApi,
   createStageAndGenerate,
   competitionPath,
@@ -1450,6 +1452,63 @@ test("X-CU-8 / X-CU-11 the waiting strip and the Group field fit every width; th
   const box = await pool.boundingBox();
   expect(box!.height, `${width}: the Group field at the tap floor`).toBeGreaterThanOrEqual(HIT_TARGET_FLOOR_PX);
   expect(box!.x + box!.width, `${width}: the Group field inside the viewport`).toBeLessThanOrEqual(width + 0.5);
+  await expectNoHorizontalScroll(page);
+});
+
+// Plan limits PR 2, task B4 - the entrants tab's entrant-limit strip at every width: the at-the-limit sentence, who is waiting and the one
+// offer, drawn above the add form on a division that holds the plan's cap with people waiting. The offer's pill stays on screen (a pill
+// wider than a 320 screen was the risk), nothing in the strip is clipped, and the page does not scroll sideways. A loginUi account is a
+// fresh Community organisation, so the cap is Community's, READ from `plan_entitlements`; `projectTag()` keeps the seven width projects
+// on their own accounts (TAG is per-process and this test mutates).
+test("B4 the entrant-limit strip above the add form: sentence, waiting count and the one offer fit this width", async ({ page }) => {
+  test.setTimeout(180_000);
+  const vp = projectViewport();
+  expect(vp, "a width project declares its viewport").not.toBeNull();
+  const width = vp!.width;
+  const cap = await communityLimit("entrants.per_division.max");
+  expect(cap, "anti-vacuity: a cap a batch can reach").toBeGreaterThan(4);
+  await loginUi(page, `delivered+capstrip-${TAG}-${projectTag()}@resend.dev`);
+  const comp = await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Cap Strip ${TAG}-${projectTag()}`,
+    visibility: "public",
+  });
+  expect(comp.status).toBeLessThan(300);
+  const div = await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: "Premier",
+    sport_key: "football",
+    variant_key: "11-a-side",
+    config: {},
+  });
+  expect(div.status).toBeLessThan(300);
+  expect(
+    (await apiJson(page.request, `/api/v1/divisions/${div.data!.id}/registration-settings`, "PUT", {
+      enabled: true, entrant_kind: "team", fee_cents: 0, approval: "auto", form_fields: [], capacity: null,
+    })).status,
+  ).toBe(200);
+  const filled = await apiJson(page.request, `/api/v1/divisions/${div.data!.id}/entrants`, "POST",
+    Array.from({ length: cap }, (_, i) => ({ kind: "team", display_name: `Seed ${i + 1}`, members: [] })));
+  expect(filled.status, "the division holds the cap").toBe(201);
+  const org = await activeOrg(page);
+  const waits = await apiJson<{ entries: { status: string }[] }>(page.request, `/api/v1/public/orgs/${org.slug}/competitions/${comp.data!.slug}/register`, "POST", {
+    contact: { name: "Rep", email: `delivered+capstrip-wait-${TAG}-${projectTag()}@resend.dev` },
+    privacy_consent: true,
+    entries: [{ division_id: div.data!.id, entrant_kind: "team", team_name: "Waiting FC", players: [{ full_name: "Captain" }], answers: {} }],
+  });
+  expect(waits.data?.entries[0]?.status, "the sign-up past the cap waits").toBe("waitlisted");
+
+  await page.goto(await divisionPath(page.request, div.data!.id, "?tab=entrants"), { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  const strip = page.getByTestId("plan-cap-notice");
+  await expect(strip).toHaveAttribute("data-limit-kind", "at", { timeout: 20_000 });
+  await expect(strip.getByTestId("plan-cap-waiting")).toBeVisible();
+  const offer = strip.getByTestId("plan-cap-offer").locator("a");
+  await expect(offer, "one offer").toHaveCount(1);
+  const box = (await offer.boundingBox())!;
+  expect(box.x, `${width}: the offer starts on screen`).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, `${width}: the offer ends on screen`).toBeLessThanOrEqual(width + 0.5);
+  const { clipped } = await overflowingIn(page, '[data-testid="plan-cap-notice"]', "div,p,span,a,strong", "the strip was not in the DOM");
+  expect(clipped, `${width}: nothing in the strip is clipped`).toEqual([]);
   await expectNoHorizontalScroll(page);
 });
 

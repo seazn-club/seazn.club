@@ -43,8 +43,10 @@ describe("an offer never draws from the catalogue directly", () => {
   it("only lib/currency.ts and the one named exception call creditPackOptions(): every other reader goes through onSaleCreditPackOptions", () => {
     const callers = FILES.filter((f) => /\bcreditPackOptions\(/.test(code(f)));
     expect(FILES.length, "the scan walked the tree").toBeGreaterThan(500);
-    expect(callers, "AI-pack readers outside the catalogue module").toEqual(Object.keys(CATALOGUE_LADDER_READERS).sort());
+    expect([...callers].sort(), "AI-pack readers outside the catalogue module").toEqual(Object.keys(CATALOGUE_LADDER_READERS).sort());
     // The exception's reason holds: its read sits behind the sale switch it names (the registry-aware `onSale`), or it would be an offer.
+    // And it reads the ladder once: a second call in that file would be a second reader the one named reason does not cover.
+    expect(code("server/help-switches.ts").match(/\bcreditPackOptions\(/g)?.length, "help-switches reads the whole ladder exactly once").toBe(1);
     expect(/!onSale\(id, opts\.registry\)/.test(code("server/help-switches.ts")), "help-switches refuses an off-sale id before it prices").toBe(true);
     // ...and the surfaces that sell AI packs do read the on-sale list (the positive pair of the negative above).
     const sellers = FILES.filter((f) => /\bonSaleCreditPackOptions\(/.test(code(f)));

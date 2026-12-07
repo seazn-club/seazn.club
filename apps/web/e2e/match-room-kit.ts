@@ -203,7 +203,8 @@ export async function spendOnlineMonth(divisionId: string, month: number, left: 
       await tx`select pg_advisory_xact_lock(hashtext(${`stream-credits-org:${orgId.toLowerCase()}`}))`;
       const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from org_stream_credits where org_id = ${orgId}`;
       if (n !== 0) throw new Error(`spendOnlineMonth: org ${orgId} already has ${n} ledger rows; only a fresh org's month is known`);
-      const period = new Date().toISOString().slice(0, 7); // the UTC month, as `streamMonthlyPeriod`
+      // The UTC month, read from the database's own clock in this transaction (never the test runner's), so the grant key cannot straddle a month boundary the server sees differently.
+      const [{ period }] = await tx<{ period: string }[]>`select to_char(now() at time zone 'UTC', 'YYYY-MM') as period`;
       await tx`
         insert into org_stream_credits (org_id, delta, reason, bucket, balance_after, note, idempotency_key)
         values (${orgId}, ${month}, 'grant', 'monthly', ${month}, ${`Free match credits for ${period}`}, ${`stream-monthly:${orgId.toLowerCase()}:${period}`})`;

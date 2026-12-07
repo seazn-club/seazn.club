@@ -15,6 +15,10 @@ import {
   type RegistrationHubRowContext,
 } from "@/components/registration-hub-division-row";
 import { CopyLink } from "@/components/copy-link";
+import { PlanCapNotice } from "@/components/plan-cap-notice";
+import { pickMeterPair, type MeterPair } from "@/components/registration-hub-row-derive";
+import { planCapNotice, type PlanCapNotice as PlanCapNoticeData } from "@/lib/plan-cap-notice";
+import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { formatMinor } from "@/lib/currency";
 import uiEn from "@/dictionaries/en/ui.json";
@@ -63,6 +67,7 @@ const BASE_CONTEXT: RegistrationHubRowContext = {
   showRegisterLink: true,
   onOpen: vi.fn(),
   canEdit: true,
+  viewerPlan: "community",
 };
 
 describe("RegistrationHubDivisionRow — identity", () => {
@@ -597,5 +602,160 @@ describe("RegistrationHubDivisionRow — full text against a fixture, not spot-c
     ].join(" ");
 
     expect(text).toBe(expected);
+  });
+});
+
+// Plan limits PR 2 (B4), final fix round: the meter shows ONE (count, limit) pair, each count with its own limit - places held against the
+// doors' cap, registrations against the stored capacity - the one with the least room left, the doors' cap on a tie. Every expected figure
+// below is written by hand from that rule, never read back from the function.
+describe("pickMeterPair - each count with its own limit, the least room shown, the doors' cap on a tie", () => {
+  type Case = [label: string, i: { taken: number; held: number | null | undefined; capacity: number | null; doorCap: number | null | undefined }, want: MeterPair];
+  const cases: Case[] = [
+    // the empty ones first
+    ["nothing limits it: the registrations, no 'of'", { taken: 7, held: 40, capacity: null, doorCap: null }, { kind: "none", count: 7 }],
+    ["a door cap that was not read changes nothing", { taken: 7, held: undefined, capacity: null, doorCap: undefined }, { kind: "none", count: 7 }],
+    ["a capacity of 0 or less is no limit (the column forbids it; a join default must not be trusted)", { taken: 7, held: 3, capacity: 0, doorCap: null }, { kind: "none", count: 7 }],
+    // one limit alone
+    ["no capacity, a doors' cap: held against the cap (20 of 32)", { taken: 0, held: 20, capacity: null, doorCap: 32 }, { kind: "places", count: 20, limit: 32 }],
+    ["a started division (no doors' cap) keeps its capacity, counted by registrations (10 of 20, not 30 of 20)", { taken: 10, held: 30, capacity: 20, doorCap: null }, { kind: "registered", count: 10, limit: 20 }],
+    ["the held count was not read: the capacity by registrations, the doors' cap unused", { taken: 5, held: null, capacity: 64, doorCap: 32 }, { kind: "registered", count: 5, limit: 64 }],
+    // both: least room wins
+    ["capacity 20 with 10 registered (room 10), doors' cap 32 with 20 held (room 12): the capacity, 10 of 20", { taken: 10, held: 20, capacity: 20, doorCap: 32 }, { kind: "registered", count: 10, limit: 20 }],
+    ["capacity 30 with 10 registered (room 20), doors' cap 32 with 32 held (room 0): the cap, 32 of 32", { taken: 10, held: 32, capacity: 30, doorCap: 32 }, { kind: "places", count: 32, limit: 32 }],
+    ["a capacity above the cap, nobody in beyond the cap's reach: the cap (5 held of 32, room 27, against 5 of 64, room 59)", { taken: 5, held: 5, capacity: 64, doorCap: 32 }, { kind: "places", count: 5, limit: 32 }],
+    // the tie, and the margin either side of it
+    ["a tie in room (10 and 10): the doors' cap", { taken: 10, held: 22, capacity: 20, doorCap: 32 }, { kind: "places", count: 22, limit: 32 }],
+    ["one place less room on the capacity (9 against 10): the capacity", { taken: 11, held: 22, capacity: 20, doorCap: 32 }, { kind: "registered", count: 11, limit: 20 }],
+    ["one place less room on the cap (10 against 11): the cap", { taken: 10, held: 22, capacity: 21, doorCap: 32 }, { kind: "places", count: 22, limit: 32 }],
+    // over: room is floored at 0 as the public count floors it, so two over-full limits tie and the cap shows
+    ["both over: both have no room, so the cap is shown", { taken: 25, held: 34, capacity: 20, doorCap: 32 }, { kind: "places", count: 34, limit: 32 }],
+    ["only the capacity over (25 of 20) against a cap with room: the capacity", { taken: 25, held: 25, capacity: 20, doorCap: 32 }, { kind: "registered", count: 25, limit: 20 }],
+  ];
+  it.each(cases)("%s", (_label, input, want) => {
+    expect(pickMeterPair(input)).toEqual(want);
+  });
+  it("every case was read (anti-vacuity)", () => {
+    expect(cases.length).toBe(14);
+  });
+});
+
+describe("RegistrationHubDivisionRow - the entrant limit's capacity and strip", () => {
+  const NOTICE: PlanCapNoticeData = { limit: { kind: "at", cap: 32, waiting: 2, offer: "upgrade" }, waiting: { kind: "none" } };
+
+  it("a stored capacity above the doors' cap: the cap's pair shows (5 held of 32, not 5 of 64)", () => {
+    const text = textOf(RegistrationHubDivisionRow({ row: { ...BASE_ROW, taken: 5, held: 5, capacity: 64, doorCap: 32 }, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.places", { count: 5, capacity: 32 }));
+    expect(text).not.toContain(t(uiEn, "reg.hub.row.capacity.limited", { count: 5, capacity: 64 }));
+  });
+
+  it("no stored capacity and a doors' cap: held against the cap in its places wording, never 'unlimited'", () => {
+    const text = textOf(RegistrationHubDivisionRow({ row: { ...BASE_ROW, taken: 5, held: 5, capacity: null, doorCap: 32 }, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.places", { count: 5, capacity: 32 }));
+    expect(text).not.toContain("registered");
+  });
+
+  it("a stored capacity below the cap, entrants added by hand: registrations against the capacity (10 of 20), not the held count against it (20 of 20)", () => {
+    // 10 registrations, 10 entrants the organiser added: 20 places held. Players still see 10 places left of 20.
+    const row = { ...BASE_ROW, taken: 10, held: 20, capacity: 20, doorCap: 32 };
+    const text = textOf(RegistrationHubDivisionRow({ row, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.limited", { count: 10, capacity: 20 }));
+    expect(text).not.toMatch(/\b20 of 20\b/);
+    const bar = walk(RegistrationHubDivisionRow({ row, context: BASE_CONTEXT })).find((e) => (e.props as { style?: { width?: string } }).style?.width !== undefined);
+    expect((bar!.props as { style: { width: string } }).style.width, "the bar is 10 of 20, half full").toBe("50%");
+  });
+
+  it("a started division, capacity 20, 10 registered, 30 held: 10 of 20, never 30 of 20", () => {
+    const text = textOf(RegistrationHubDivisionRow({ row: { ...BASE_ROW, taken: 10, held: 30, capacity: 20, doorCap: null }, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.limited", { count: 10, capacity: 20 }));
+    expect(text).not.toMatch(/\b30 of 20\b/);
+  });
+
+  it("the cap leaves the least room: capacity 30, 10 registered, 32 held of 32: 32 of 32 places taken, and the bar is full", () => {
+    const row = { ...BASE_ROW, taken: 10, held: 32, capacity: 30, doorCap: 32 };
+    const tree = walk(RegistrationHubDivisionRow({ row, context: BASE_CONTEXT }));
+    expect(textOf(tree)).toContain(t(uiEn, "reg.hub.row.capacity.places", { count: 32, capacity: 32 }));
+    const bar = tree.find((e) => (e.props as { style?: { width?: string } }).style?.width !== undefined);
+    expect((bar!.props as { style: { width: string } }).style.width).toBe("100%");
+  });
+
+  it("a tie in room shows the doors' cap, in every language", () => {
+    const row = { ...BASE_ROW, taken: 10, held: 22, capacity: 20, doorCap: 32 };
+    for (const [locale, dict] of [["en", uiEn], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const) {
+      const out = textOf(RegistrationHubDivisionRow({ row, context: { ...BASE_CONTEXT, dict: dict as unknown as Dict } }));
+      expect(out, locale).toContain(t(dict as unknown as Dict, "reg.hub.row.capacity.places", { count: 22, capacity: 32 }));
+    }
+  });
+
+  it("against a limit the meter counts PLACES HELD and says so, in every language (an organiser's own adds are no registration)", () => {
+    // 32 entrants added by hand, no registration at all: taken is 0, held is 32. The old wording read "0 of 32 registered".
+    const row = { ...BASE_ROW, taken: 0, held: 32, capacity: null, doorCap: 32 };
+    const text = textOf(RegistrationHubDivisionRow({ row, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.places", { count: 32, capacity: 32 }));
+    expect(text).not.toContain(t(uiEn, "reg.hub.row.capacity.limited", { count: 0, capacity: 32 }));
+    for (const [locale, dict] of [["en", uiEn], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const) {
+      const out = textOf(RegistrationHubDivisionRow({ row, context: { ...BASE_CONTEXT, dict: dict as unknown as Dict } }));
+      expect(out, locale).toContain(t(dict as unknown as Dict, "reg.hub.row.capacity.places", { count: 32, capacity: 32 }));
+    }
+  });
+
+  it("the meter and the strip say the same thing about the same division: one count, one limit", () => {
+    // The strip's own judgment of 32 held against a limit of 32, from the pure model; the meter of the row carrying the same facts.
+    const notice = planCapNotice({
+      planCap: 32, capOwner: "plan", formatMax: null, doorCap: 32, onlineBinder: null, size: null, promotionOk: true, startField: 32, started: false,
+      held: 32, waiting: 0, paid: 0, feeMinor: null, takesCard: false, feeLocked: false, fromBps: null, toBps: null, currency: "usd",
+    });
+    expect(notice.limit, "premise: the strip says at the limit of 32").toMatchObject({ kind: "at", cap: 32 });
+    const tree = walk(RegistrationHubDivisionRow({ row: { ...BASE_ROW, taken: 0, held: 32, capacity: null, doorCap: 32, capNotice: notice }, context: BASE_CONTEXT }));
+    const row = textOf(tree);
+    expect(row).toContain(t(uiEn, "reg.hub.row.capacity.places", { count: 32, capacity: 32 }));
+    expect(row, "the old, contradicting reading is gone").not.toMatch(/\b0 of 32\b/);
+  });
+
+  it("no held count (the read failed): the registrations count and its old wording, never 'places taken'", () => {
+    const text = textOf(RegistrationHubDivisionRow({ row: { ...BASE_ROW, taken: 5, held: null, capacity: 64, doorCap: null }, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.limited", { count: 5, capacity: 64 }));
+    expect(text).not.toContain("places taken");
+  });
+
+  it("no limit at all: the registrations count in its 'registered' wording, whatever the held count is", () => {
+    const text = textOf(RegistrationHubDivisionRow({ row: { ...BASE_ROW, taken: 5, held: 40, capacity: null, doorCap: null }, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.unlimited", { count: 5 }));
+    expect(text).not.toContain("places taken");
+  });
+
+  it("a division that has started (no door cap) keeps its stored capacity", () => {
+    const text = textOf(RegistrationHubDivisionRow({ row: { ...BASE_ROW, taken: 5, capacity: 64, doorCap: null }, context: BASE_CONTEXT }));
+    expect(text).toContain(t(uiEn, "reg.hub.row.capacity.limited", { count: 5, capacity: 64 }));
+  });
+
+  it("the strip is drawn for someone who can edit, carrying the notice and the viewer's plan", () => {
+    const tree = walk(RegistrationHubDivisionRow({ row: { ...BASE_ROW, capNotice: NOTICE }, context: BASE_CONTEXT }));
+    const strip = tree.find((e) => e.type === PlanCapNotice);
+    expect(strip, "the strip is in the row").toBeTruthy();
+    expect(propsOf(strip!).notice).toBe(NOTICE);
+    expect(propsOf(strip!).viewerPlan).toBe("community");
+    expect(propsOf(strip!).waitingHref, "no href given: none handed on").toBeNull();
+    // The plan handed on is the page's, whichever it is (a fixed "community" would offer Pro to a Pro organiser).
+    for (const plan of ["pro", "enterprise", "unknown"] as const) {
+      const other = walk(RegistrationHubDivisionRow({ row: { ...BASE_ROW, capNotice: NOTICE }, context: { ...BASE_CONTEXT, viewerPlan: plan } }));
+      expect(propsOf(other.find((e) => e.type === PlanCapNotice)!).viewerPlan, plan).toBe(plan);
+    }
+  });
+
+  it("the waiting-list href rides on to the strip (the room line's link)", () => {
+    const tree = walk(RegistrationHubDivisionRow({ row: { ...BASE_ROW, capNotice: NOTICE, waitingHref: "/o/o/c/c/registration?tab=registrants&status=waitlisted" }, context: BASE_CONTEXT }));
+    expect(propsOf(tree.find((e) => e.type === PlanCapNotice)!).waitingHref).toBe("/o/o/c/c/registration?tab=registrants&status=waitlisted");
+  });
+
+  it("a viewer who cannot act on it does not see it", () => {
+    const tree = walk(RegistrationHubDivisionRow({ row: { ...BASE_ROW, capNotice: NOTICE }, context: { ...BASE_CONTEXT, canEdit: false } }));
+    expect(tree.some((e) => e.type === PlanCapNotice)).toBe(false);
+  });
+
+  it("no notice (none read, or the read failed): the row is what it always was", () => {
+    for (const capNotice of [undefined, null]) {
+      const tree = walk(RegistrationHubDivisionRow({ row: { ...BASE_ROW, capNotice }, context: BASE_CONTEXT }));
+      expect(tree.some((e) => e.type === PlanCapNotice), String(capNotice)).toBe(false);
+    }
   });
 });

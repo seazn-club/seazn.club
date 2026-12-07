@@ -31,6 +31,7 @@ import { parseUpload, toImportRows, type ImportField } from "./import-parse";
 import { audit } from "./audit";
 import { isLichessRosterRefusal } from "./external-accounts";
 import { openOrgSeatGate, type SeatGate } from "./online-seat-gate";
+import { assertImportEntrantRoom, importEntrantCaps } from "./entrant-plan-cap";
 import {
   loadEligibilityDivisions,
   loadEligibilityPersons,
@@ -409,6 +410,8 @@ export async function commitImport(
   // the gate asks whether the ORG has an online division at all, and reads the org's links for the roster check below. Asked here
   // for the same reason as the entitlements above.
   const seatGate = await openOrgSeatGate(auth);
+  // The plan's entrant cap for the competitions the file fills, asked here for the same reason as the entitlements above.
+  const entrantCaps = await importEntrantCaps(auth.orgId, id);
 
   const result = await withTenant(auth.orgId, async (tx) => {
     // One import commit at a time per org — serialises the club/team upsert
@@ -580,6 +583,11 @@ export async function commitImport(
         assertWithinLimit(squadCap, "teams.squad_max", already + planned);
       }
     }
+
+    // The file's new entrants, judged on the places each division holds before Start; a started division takes them past the plan's cap.
+    const addedPerDivision = new Map<string, number>();
+    for (const op of plan.ops) if (op.kind === "entrant.create") addedPerDivision.set(op.divisionId, (addedPerDivision.get(op.divisionId) ?? 0) + 1);
+    await assertImportEntrantRoom(tx, addedPerDivision, entrantCaps);
 
     const divisionIds = await executePlan(tx, auth, plan.ops);
 

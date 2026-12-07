@@ -110,6 +110,35 @@ vi.mock("@/server/usecases/competitions", () => ({
 
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 
+// Plan limits PR 2 (B4): the page asks `planCapNoticesFor` once for the whole competition (a heavy module: entitlements, fee rates and
+// the format maximums, all with their own DB suites - plan-cap-notice.test.ts) and reads the viewer's plan off `orgPlanKey`. Mocked here
+// so the page's OWN wiring is what this file proves: who it asks, what it hands the rows and the context.
+const capH = vi.hoisted(() => ({
+  facts: new Map<string, { notice: unknown; doorCap: number | null; held: number }>(),
+  calls: [] as { orgId: string; competitionId: string; viewerPlan: string; divisions: { id: string; status: string; online: boolean }[] }[],
+  planKey: "community",
+  /** The organisation's plan read rejects / the facts read rejects (a transient failure of either). */
+  planFails: false,
+  factsFail: false,
+  errors: [] as unknown[][],
+}));
+vi.mock("@/server/usecases/plan-cap-notice", () => ({
+  planCapNoticesFor: async (args: (typeof capH.calls)[number]) => {
+    capH.calls.push(args);
+    if (capH.factsFail) throw new Error("the facts read failed");
+    return capH.facts;
+  },
+}));
+vi.mock("@/lib/entitlements", () => ({
+  orgPlanKey: async () => {
+    if (capH.planFails) throw new Error("the plan read failed");
+    return capH.planKey;
+  },
+}));
+vi.mock("@/server/logger", () => ({
+  log: { error: (...a: unknown[]) => void capH.errors.push(a), warn: () => undefined, info: () => undefined, debug: () => undefined },
+}));
+
 // RS004 W3c: page.tsx now imports effectiveFeeBpsFor (batch A gate I3: the rate a charge uses, not the live plan rate `feeBpsFor`
 // answers) for the config panel's platform-cut copy. `feeBpsFor` is deliberately NOT in the factory below: a page that quotes it
 // again fails loudly with "No 'feeBpsFor' export is defined on the mock" instead of quietly reading a rate nothing charges. Mocked rather than left to hit the real entitlements/
@@ -247,6 +276,7 @@ const SETTINGS_ROW = {
   sport_key: "football",
   module_version: FOOTBALL.version,
   config: {},
+  status: "setup",
   category: null,
   age_min: null,
   age_max: null,
@@ -296,6 +326,12 @@ beforeEach(() => {
   effectiveFeeBpsForMock.mockResolvedValue(800);
   listRegistrationsMock.mockClear();
   listRegistrationsMock.mockResolvedValue([]);
+  capH.facts = new Map();
+  capH.calls = [];
+  capH.planKey = "community";
+  capH.planFails = false;
+  capH.factsFail = false;
+  capH.errors = [];
 });
 
 describe("registration hub — RS005 owner/admin/viewer access (reverses RS004 ruling 2)", () => {
@@ -908,6 +944,12 @@ describe("registration hub — Settings tab data wiring (RS004 W3)", () => {
         allow_free_agents: false,
         taken: 3,
         waitlisted: 5,
+        // Plan limits PR 2 (B4): nothing was read for the row, so it carries no strip, no door cap and no held count.
+        capNotice: null,
+        doorCap: null,
+        held: null,
+        // The Registrants list for this division's waiting list: where the strip's room line points.
+        waitingHref: "/o/riverside/c/summer-league/registration?tab=registrants&division_id=div-1&status=waitlisted",
       },
     ]);
     expect((props.rows as { allowed_kinds: string[] }[])[0]!.allowed_kinds).not.toContain("individual");
@@ -1344,5 +1386,88 @@ describe("registration hub — Settings warns when card divisions wait on paymen
       checked++;
     }
     expect(checked).toBe(4);
+  });
+});
+
+// Plan limits PR 2 (B4): the hub's rows carry the entrant-limit strip and the cap the doors judge a join against, read once per page.
+describe("registration hub - the entrant limit's notice (plan limits PR 2, B4)", () => {
+  const NOTICE = { limit: { kind: "at", cap: 32, waiting: 2, offer: "upgrade" }, waiting: { kind: "none" } };
+  const OTHER = { limit: { kind: "specialNear", held: 39, cap: 40 }, waiting: { kind: "none" } };
+  const rowOf = (id: string, over: Record<string, unknown> = {}) => ({ ...SETTINGS_ROW, division_id: id, name: id, ...over });
+
+  it("asks once for the whole competition - every division, with its status and whether it plays online - and hands each row its own notice and door cap", async () => {
+    h.rows = [rowOf("d-a"), rowOf("d-b", { status: "active" }), rowOf("d-c", { sport_key: "boardgame", config: { onlinePlay: "lichess" } })];
+    capH.facts = new Map([
+      ["d-a", { notice: NOTICE, doorCap: 32, held: 32 }],
+      ["d-c", { notice: OTHER, doorCap: 256, held: 39 }],
+    ]);
+    const tree = walkPage(await Page({ params, searchParams: noTab }));
+    expect(capH.calls, "one ask for the page").toHaveLength(1);
+    expect(capH.calls[0]).toEqual({
+      orgId: "org-1",
+      competitionId: "comp-1",
+      viewerPlan: "community",
+      divisions: [
+        { id: "d-a", status: "setup", online: false },
+        { id: "d-b", status: "active", online: false },
+        { id: "d-c", status: "setup", online: true },
+      ],
+    });
+    const rows = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!).rows as { division_id: string; capNotice: unknown; doorCap: number | null; held: number | null }[];
+    expect(rows.map((r) => [r.division_id, r.capNotice, r.doorCap, r.held])).toEqual([
+      ["d-a", NOTICE, 32, 32],
+      ["d-b", null, null, null], // no facts for it: the row is what it always was
+      ["d-c", OTHER, 256, 39],
+    ]);
+  });
+
+  it("hands the context the viewer's plan, as the plan the organisation holds (not a hard-coded one)", async () => {
+    h.rows = [rowOf("d-a")];
+    for (const [planKey, want] of [["community", "community"], ["pro", "pro"]] as const) {
+      capH.planKey = planKey;
+      const tree = walkPage(await Page({ params, searchParams: noTab }));
+      expect((propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!).context as { viewerPlan: string }).viewerPlan, planKey).toBe(want);
+    }
+  });
+
+  it("a viewer who cannot edit: the meter's count and cap are still sent (they are everyone's), the strip's notice is not sent at all", async () => {
+    h.canEdit = false;
+    h.rows = [rowOf("d-a")];
+    capH.facts = new Map([["d-a", { notice: NOTICE, doorCap: 32, held: 32 }]]);
+    const tree = walkPage(await Page({ params, searchParams: noTab }));
+    expect(capH.calls, "one ask, for a viewer too").toHaveLength(1);
+    const panel = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!);
+    const rows = panel.rows as { capNotice: unknown; doorCap: number | null; held: number | null }[];
+    expect(rows.map((r) => [r.capNotice, r.doorCap, r.held])).toEqual([[null, 32, 32]]);
+    expect((panel.context as { canEdit: boolean }).canEdit, "premise: this viewer cannot edit").toBe(false);
+    // The positive pair: the same facts, an editor, the notice is on the row.
+    h.canEdit = true;
+    const editor = propsOf(walkPage(await Page({ params, searchParams: noTab })).find((e) => e.type === RegistrationHubSettingsPanel)!).rows as { capNotice: unknown }[];
+    expect(editor[0]!.capNotice).toEqual(NOTICE);
+  });
+
+  it("a plan read or a facts read that fails never breaks the page: the rows draw as they always did, and the failure is logged", async () => {
+    h.rows = [rowOf("d-a")];
+    capH.facts = new Map([["d-a", { notice: NOTICE, doorCap: 32, held: 32 }]]);
+    let checked = 0;
+    for (const which of ["planFails", "factsFail"] as const) {
+      capH[which] = true;
+      capH.errors = [];
+      const tree = walkPage(await Page({ params, searchParams: noTab }));
+      const rows = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!).rows as { capNotice: unknown; doorCap: number | null; held: number | null }[];
+      expect(rows.map((r) => [r.capNotice, r.doorCap, r.held]), which).toEqual([[null, null, null]]);
+      // A plan that could not be read is "unknown"; one that was read stays what it is (the facts read failing says nothing about the plan).
+      const ctx = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!).context as { viewerPlan: string };
+      expect(ctx.viewerPlan, which).toBe(which === "planFails" ? "unknown" : "community");
+      expect(capH.errors, `${which}: logged once`).toHaveLength(1);
+      capH[which] = false;
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both reads").toBe(2);
+  });
+
+  it("the Registrants tab reads no notice (it draws no rows)", async () => {
+    await Page({ params, searchParams: Promise.resolve({ tab: "registrants" }) });
+    expect(capH.calls).toHaveLength(0);
   });
 });

@@ -18,6 +18,10 @@ import { requireCompetitionPage } from "@/server/page-auth";
 import { getCompetition } from "@/server/usecases/competitions";
 import { effectiveFeeBpsFor } from "@/server/usecases/registrations";
 import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
+import { planCapNoticesFor, type DivisionCapFacts } from "@/server/usecases/plan-cap-notice";
+import { log } from "@/server/logger";
+import { orgPlanKey } from "@/lib/entitlements";
+import { viewerPlanFrom, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
@@ -126,6 +130,26 @@ export default async function RegistrationHubPage({
     // can edit; none for a viewer, who gets no division tab (T22).
     openable = canEdit ? rawRows.map((r) => ({ id: r.division_id, name: r.name })) : [];
     tabs = parseTabs(openable);
+    // Plan limits PR 2 (B4): each division's entrant-limit strip, the cap the doors judge a join against and the places held, read once
+    // for the whole competition. Asked for every viewer, because the capacity meter's count and cap are the same for everyone; the strip
+    // itself goes to the row only for someone who can act on it. Everything here, the plan read included, is a courtesy to the row: a
+    // read that fails is logged and the rows draw as they always did.
+    // Only the strip reads the plan. One that cannot be read is "unknown" (the type's own answer for a plan nobody could resolve), and the
+    // facts that need it are then not asked for, so no strip is drawn.
+    let viewerPlan: ViewerPlan = "unknown";
+    let capFacts = new Map<string, DivisionCapFacts>();
+    try {
+      viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
+      capFacts = await planCapNoticesFor({
+        orgId: auth.orgId,
+        competitionId: id,
+        viewerPlan,
+        divisions: rawRows.map((r) => ({ id: r.division_id, status: r.status, online: r.online })),
+      });
+    } catch (err) {
+      log.error({ err, orgId: auth.orgId, competitionId: id }, "the registration hub: the entrant-limit facts could not be read; the rows draw without the strip");
+    }
+
     const rows: RegistrationHubRowData[] = rawRows.map((r) => ({
       division_id: r.division_id,
       name: r.name,
@@ -147,6 +171,11 @@ export default async function RegistrationHubPage({
       allow_free_agents: r.allow_free_agents,
       taken: r.taken,
       waitlisted: r.waitlisted,
+      // Someone who cannot act on the strip is not sent it (the row would not draw it, but the page's data would carry it).
+      capNotice: canEdit ? (capFacts.get(r.division_id)?.notice ?? null) : null,
+      doorCap: capFacts.get(r.division_id)?.doorCap ?? null,
+      held: capFacts.get(r.division_id)?.held ?? null,
+      waitingHref: `${routes.competitionRegistration(orgSlug, compSlug, "registrants", r.division_id)}&status=waitlisted`,
     }));
 
     // Finding 4 (whole-branch review, RS004): org_stripe_unsupported_currency
@@ -182,6 +211,7 @@ export default async function RegistrationHubPage({
       // viewer, so the Settings tab has a read-only audience for the first
       // time and its Configure control has to know that.
       canEdit,
+      viewerPlan,
     };
 
     // A division tab on screen shows that division's settings page, which the host draws: no section panel under it.

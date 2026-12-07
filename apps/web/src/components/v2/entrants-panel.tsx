@@ -2,7 +2,7 @@
 
 // Entrant & roster management (PROMPT-15 task 1): persons picker, CSV import,
 // position/role assignment from the module catalog, withdraw/seed.
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { entrantKindCap } from "@seazn/engine/sport";
 import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
@@ -192,6 +192,9 @@ interface Props {
    *  Empty/absent for non-entitled orgs or non-card sports. */
   suspensions?: Record<string, { personName: string; remaining: number }[]>;
   viewerPlan: ViewerPlan;
+  /** The organiser's entrant-limit strip (plan limits PR 2, B4), built by the page from the notice it read: close to the limit, at it,
+   *  who is waiting. A slot, not a read: this panel computes nothing about plans. Organiser screens only (it renders for `canEdit`). */
+  capNotice?: ReactNode;
   /** The division's own status column (`divisions.status`) — gates the
    *  hard-delete action, which the server only allows pre-`setup` exit
    *  (entrants.ts's `deleteEntrant`). Withdraw remains available always. */
@@ -261,6 +264,7 @@ export function EntrantsPanel({
   suspensions = {},
   rosterLocked = false,
   viewerPlan,
+  capNotice = null,
   divisionStatus,
   swissLateEntry,
   knockoutLateEntry = false,
@@ -594,6 +598,7 @@ export function EntrantsPanel({
 
   return (
     <div className="space-y-6">
+      {canEdit && capNotice}
       {eligibilityBadgeList.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
           <span className="font-medium">{msg("divset.entrants.eligibility.label")}</span>

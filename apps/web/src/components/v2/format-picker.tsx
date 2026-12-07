@@ -23,7 +23,7 @@ import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { STAGE_TEMPLATES, type StageDraft, type StandingsCarry } from "@/lib/format-templates";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import type { PairRotationGate } from "@/lib/division-builder/model";
-import { thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
+import { capLineText, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
 import { crossPoolDrawCanRefuse } from "@/lib/cross-pool-draw-risk";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
 import type { ThirdPlaceMode } from "@/lib/third-place";
@@ -188,6 +188,8 @@ export function formatPickerFields({
             const t = STAGE_TEMPLATES.find((x) => x.key === key)!;
             const row = ranked.find((r) => r.key === key)!;
             const picked = template === key;
+            // B3: the picked card's line about the entrants the division can hold (null: none to say).
+            const capText = picked ? capLineText(view.capLine, msg, locale) : null;
             // The card's counts at the knobs as they stand for the picked card, the opening knobs for the rest.
             const est = picked ? estimate : row.estimate;
             const mins = picked ? estimateMins : row.minutes;
@@ -251,10 +253,12 @@ export function formatPickerFields({
                             .join(" · ")}
                     </span>
                   )}
-                  {/* W5 B4 (F8): the picked format's max entrants, at the knobs as they stand - what the server enforces at Start. */}
-                  {picked && view.pickedMax !== null && (
-                    <span className="mt-0.5 block text-xs text-slate-500" data-testid="division-builder-max-entrants">
-                      {msg("divBuilder.card.maxEntrants", { max: new Intl.NumberFormat(locale).format(view.pickedMax) })}
+                  {/* W5 B4 (F8) and plan limits PR 2 (B3): how many entrants the division can hold, stated before the wall - the plan's
+                      limit where it is lower than what the picked format can start (Community's and Pro's side by side), the format's
+                      maximum alone otherwise (what the server enforces at Start), at the knobs as they stand. */}
+                  {capText !== null && (
+                    <span className="mt-0.5 block text-xs text-slate-500" data-testid="division-builder-max-entrants" data-cap-line={view.capLine.kind}>
+                      {capText}
                     </span>
                   )}
                 </span>

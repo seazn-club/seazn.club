@@ -9,6 +9,19 @@ Set a **Capacity** on a division and new sign-ups stop at it. Once every place i
 
 Two things sit outside the queue. **Promote from waitlist** does not check the capacity, so promoting into a full division takes it over its capacity. A solo sign-up never joins the waiting list.
 
+## Where your plan's limit shows
+
+Only you see where a plan limit stands, never your players. They see **Full · join the waiting list** and nothing about plans. On Community the limit is {{plan:entrants.per_division.max:community}} entrants in one division. It counts entrants, plus sign-ups that were let in and are not entrants yet. A capacity counts differently: it counts the entries that hold a place, so an entrant you added yourself counts towards the plan's limit but not towards a capacity. The meter on a division's row in **Registration** counts the limit's places ("32 of 32 places taken"), including entrants you added yourself.
+
+The **Entrants** tab of a division, and the division's row on **Registration**, show a line when the division is close to its limit:
+
+- **Close.** From four fifths of the limit, the line gives the places used and what Pro raises the limit to. When the division takes card payments, it also says how much less the card fee would cost on the places still to be paid.
+- **At the limit.** The line says the division is full and how many entries are waiting for a place, and offers a way to raise the limit.
+- **Room again.** Raising the limit promotes nobody by itself. A line says how many entries are on the waiting list and there is room now, and its link opens the waiting list, where **Promote from waitlist** on an entry seats it. A place freed by a withdrawal is different: it is filled from the waiting list on its own (see *When a place frees*).
+- **A limit that is not your plan's.** When a limit was set for that division, or it is the most the format holds, the line says so and offers nothing to buy. A division with more entrants than its format allows says how many to remove before it can start.
+
+A division that has started shows no plan limit line: the limit applies before Start.
+
 ## What players see
 
 A full division shows **Full · join the waiting list**, with the number already waiting in brackets, for example "Full · join the waiting list (3 waiting)". The button on its card reads **Join waiting list**.

@@ -24,7 +24,7 @@ import "server-only";
 // free agent) - `onlineHeldSql`. The first two doors used to count entrants rows (withdrawn included, sign-ups ignored) and the other three counted
 // registrations only, so a division fed by both could pass either door at 127 and end at 200. A withdrawn entrant no longer holds a
 // place; a sign-up holds one from the moment it is let in; a registration that becomes an entrant is the SAME place (it leaves the
-// second term and enters the first), so confirming never grows the count. The plan's own cap keeps its own count, untouched.
+// second term and enters the first), so confirming never grows the count. The plan's own cap is judged on this same count, for every division, at every door before Start (usecases/entrant-plan-cap.ts).
 //
 // The count is judged against min(plan cap, 256) for EVERY division that plays online (re-review N2), at every door below: where the
 // online cap binds (a plan at or above it, or none) its own refusal answers; where a LOWER plan cap does (a size pack's 96, an Event
@@ -35,15 +35,16 @@ import "server-only";
 //
 // A place is not always freed when a registration leaves (re-review N1): an organiser may have withdrawn the entrant from the table
 // already and filled the place. So the AUTOMATIC promotions (a withdrawal, an expiry, a lapsed pay window, a rejection) ask the count
-// too - `onlineCapHoldsPromotion`, `openOnlineCapGuard` - and serve nobody while the division already holds its cap. A source test
+// too - `capHoldsPromotion`, `openPromotionCapGuard` - for a division of any sport, and serve nobody while the division already holds
+// the cap that judges it (the plan's before Start; for an online division also its size and 256). A source test
 // (online-entrant-cap.test.ts) pins that every automatic site carries the guard.
 //
 // The doors that ask, each after taking the `division:` advisory lock (so two of them cannot both pass on the last place):
-// createEntrants (usecases/entrants.ts; it takes the lock only for a sport that can play online - an arrival into any other division
-// never queues on the division lock, W3 T9 review m7), Reinstate (the same file), the public sign-up (registration-submit.ts), the organiser's
-// Promote / Confirm / Waive (registrations/waitlist.ts), the one door that makes a division online (usecases/divisions.ts), and - a
-// read, no lock - the public places-left count (registrations/settings.ts). The sign-up and the promote take the lock only for a
-// division of a sport that can play online, like createEntrants (`sport_key` is fixed at creation). The registration capacity a save may promise
+// createEntrants and Reinstate (usecases/entrants.ts), the import (usecases/entrant-plan-cap.ts), the public sign-up
+// (registration-submit/submit-group.ts), the organiser's Promote / Confirm / Waive (registrations/waitlist.ts), the automatic promotions,
+// the one door that makes a division online (usecases/divisions/patch.ts), and - a read, no lock - the public places-left count
+// (registrations/settings.ts). A division takes the lock when something is counted under it (`takesCapLock`): a sport that can play
+// online, or a plan cap that applies before Start (`sport_key` is fixed at creation). The registration capacity a save may promise
 // (registrations/settings.ts) compares a number, not a count.
 //
 // LOCK ORDER (review I2). Global: `division:` advisory -> row locks (patchDivision's N1 comment). Taken here:
@@ -200,6 +201,17 @@ async function liveEntrantCount(tx: Tx, entrantId: string): Promise<number> {
   return row!.n;
 }
 
+/** A division that has started: its field is run by the format now, and the plan no longer decides who may join. */
+export function isRunningDivision(status: string): boolean {
+  return status === "active" || status === "completed";
+}
+
+/** The plan limit that judges a division in `status`: the plan's own before Start, none (null) once it is running. `planCap` is
+ *  `getLimit` as the caller read it (null = unlimited). */
+export function planCapIn(status: string, planCap: number | null): number | null {
+  return isRunningDivision(status) ? null : planCap;
+}
+
 /** The `division:` advisory lock every format writer takes (same key spelling), for a door that is about to count and then write. */
 export async function lockDivisionForCap(tx: Tx, divisionId: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
@@ -220,7 +232,7 @@ export function assertOnlineRoom(wouldBe: number): void {
  *  division would hold `wouldHold` places, judged against min(plan cap, 256) as every other door judges them (cap-256 review m1).
  *  Where the online cap binds (a plan at or above it, or none) ONLINE_DIVISION_FULL answers; where a lower plan cap does, the plan's
  *  own 402, as the add door's; where the SIZE does, ONLINE_SIZE_FULL. `planCap` is read before the caller's transaction
- *  (`openOnlineCapGuard`), `size` inside it (`sizeForDoor`). */
+ *  (`openPlanCapGuard`), `size` inside it (`sizeForDoor`). */
 export function assertOnlineHeldRoom(planCap: number | null, wouldHold: number, size: OnlineSize | null | undefined): void {
   const binder = capBinder(true, planCap, size);
   if (binder === "online") assertOnlineRoom(wouldHold);
@@ -228,30 +240,30 @@ export function assertOnlineHeldRoom(planCap: number | null, wouldHold: number, 
   else assertWithinLimit(planCap, "entrants.per_division.max", wouldHold);
 }
 
-/** The entrant door's judgements, from counts the caller read. A division that plays online is judged on `held` (the places it holds):
- *  against the online cap where that binds (a plan cap at or above it, or none), and against the plan's cap where THAT is lower (re-review
- *  N2: 96 added and 96 signed up is 192 places on a plan of 96, and neither count alone says so). The plan's own check on `rows` (every
- *  entrants row, withdrawn included) stays as it was, for every division. The online refusal comes first: at the tie (a plan of exactly
- *  256) no upgrade changes anything. The size (`sizeForDoor`, read inside the caller's transaction) is a third line: where it is the lowest
+/** The entrant door's judgements, from the count the caller read. EVERY division is judged on `held` (the places it holds), against the
+ *  plan's cap; a division that plays online also against the online cap where that binds (a plan cap at or above it, or none), so
+ *  direct adds and sign-ups share one allowance (re-review N2: 96 added and 96 signed up is 192 places on a plan of 96, and neither
+ *  count alone says so). `planCap` is the limit that judges THIS division now (`planCapIn`: null once it is running, or on a plan with
+ *  none), so a running division is held to its online capacity alone. The online refusal comes first: at the tie (a plan of exactly 256)
+ *  no upgrade changes anything. The size (`sizeForDoor`, read inside the caller's transaction) is a third line: where it is the lowest
  *  its own refusal answers, ONLINE_SIZE_FULL. */
 export function assertEntrantRoom(
   division: { sport_key: string; config: unknown },
   planCap: number | null,
-  counts: { rows: number; held: number },
+  counts: { held: number },
   adding: number,
   size: OnlineSize | null | undefined,
 ): void {
-  const online = divisionPlaysOnline(division);
-  const binder = capBinder(online, planCap, size);
+  if (adding <= 0) return; // adding nobody takes no place, whatever the division already holds
+  const binder = capBinder(divisionPlaysOnline(division), planCap, size);
   if (binder === "online") assertOnlineRoom(counts.held + adding);
-  // The size is the lowest line: its own refusal, before the plan's row count (which a larger plan cap would let through).
+  // The size is the lowest line: its own refusal, before the plan's (which a larger plan cap would let through).
   else if (binder === "size") assertSizeRoom(size!, counts.held + adding);
-  assertWithinLimit(planCap, "entrants.per_division.max", counts.rows + adding);
-  if (online) assertWithinLimit(planCap, "entrants.per_division.max", counts.held + adding);
+  assertWithinLimit(planCap, "entrants.per_division.max", counts.held + adding);
 }
 
-/** `assertEntrantRoom` for createEntrants: reads both counts in the caller's transaction (`held` only for a division that plays online);
- *  `size` is the caller's own `sizeForDoor` read, taken after the division lock (null for a division that does not play online). */
+/** `assertEntrantRoom` for createEntrants: reads the held count in the caller's transaction, after its `division:` lock;
+ *  `size` is the caller's own `sizeForDoor` read, taken after the same lock (null for a division that does not play online). */
 export async function assertEntrantRoomIn(
   tx: Tx,
   divisionId: string,
@@ -260,9 +272,7 @@ export async function assertEntrantRoomIn(
   adding: number,
   size: OnlineSize | null | undefined,
 ): Promise<void> {
-  const held = divisionPlaysOnline(division) ? await countOnlineHeld(tx, divisionId) : 0;
-  const [{ n: rows }] = await tx<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${divisionId}`;
-  assertEntrantRoom(division, planCap, { rows, held }, adding, size);
+  assertEntrantRoom(division, planCap, { held: await countOnlineHeld(tx, divisionId) }, adding, size);
 }
 
 /** What a division that plays online and is full says in the log when a registration is confirmed into it past the cap. Never throws:
@@ -286,16 +296,39 @@ export async function logOnlineCapBreach(tx: Tx, divisionId: string): Promise<vo
 }
 
 /** What an AUTOMATIC promotion (a withdrawal, an expiry, a lapsed pay window, a rejection) needs to ask the cap: the plan's limit, which is
- *  an entitlement read and so cannot be made inside a transaction (a pooled connection is pinned for its whole callback). `undefined`
- *  for a division of a sport that can never play online - nothing to ask, no lock to take. */
+ *  an entitlement read and so cannot be made inside a transaction (a pooled connection is pinned for its whole callback). */
 export type OnlineCapGuard = { readonly planLimit: number | null };
 
-/** Opened out of the transaction, like the seat gate beside it (`openPromotionSeatGate`). */
+/** Opened out of the transaction, like the seat gate beside it (`openPromotionSeatGate`). `undefined` for a division of a sport that can
+ *  never play online - nothing to ask, no lock to take. The doors of the online switch and the online size use this one. */
 export async function openOnlineCapGuard(divisionId: string): Promise<OnlineCapGuard | undefined> {
   const [d] = await sql<{ org_id: string; competition_id: string; sport_key: string }[]>`
     select org_id, competition_id, sport_key from divisions where id = ${divisionId}`;
   if (!d || !supportsOnlinePlay(d.sport_key)) return undefined;
   return { planLimit: await getLimit(d.org_id, "entrants.per_division.max", d.competition_id) };
+}
+
+/** The guard of the AUTOMATIC promotions, for a division of any sport: one where something is counted under the `division:` lock - a
+ *  sport that can play online, or a plan with a cap (judged on the places held before Start, `capHoldsPromotion`). `undefined` only where
+ *  nothing is counted: a sport that cannot play online on a plan with no cap, and a started division that does not play online (the plan
+ *  stops judging it at Start and it has no size or 256 of its own). That promotion neither reads a count nor takes the lock. One window
+ *  remains, and it is accepted: online play CAN be switched on for a division whose format is locked (`withoutDivisionMetaKeys` lets
+ *  `onlinePlay` change), so a promotion that read `undefined` here and races that switch runs with no size or 256 check and can seat one
+ *  place past the size. The window is the gap between this read and the promotion's own transaction. */
+export async function openPromotionCapGuard(divisionId: string): Promise<OnlineCapGuard | undefined> {
+  const [d] = await sql<{ org_id: string; competition_id: string; sport_key: string; config: unknown; status: string }[]>`
+    select org_id, competition_id, sport_key, config, status from divisions where id = ${divisionId}`;
+  if (!d) return undefined;
+  if (isRunningDivision(d.status) && !divisionPlaysOnline(d)) return undefined;
+  const planLimit = await getLimit(d.org_id, "entrants.per_division.max", d.competition_id);
+  return supportsOnlinePlay(d.sport_key) || planLimit !== null ? { planLimit } : undefined;
+}
+
+/** The same read for a door that judges the PLAN's cap on a division of any sport (Reinstate): a guard for every division, where
+ *  `openOnlineCapGuard` has none for a sport that can never play online. */
+export async function openPlanCapGuard(divisionId: string): Promise<OnlineCapGuard | undefined> {
+  const [d] = await sql<{ org_id: string; competition_id: string }[]>`select org_id, competition_id from divisions where id = ${divisionId}`;
+  return d ? { planLimit: await getLimit(d.org_id, "entrants.per_division.max", d.competition_id) } : undefined;
 }
 
 /** The message a door fails with when it judges an online division and its plan was never read (cap-256 re-review n2). */
@@ -317,12 +350,13 @@ export async function lockForPromotionCap(tx: Tx, divisionId: string, guard: Onl
   if (guard) await lockDivisionForCap(tx, divisionId);
 }
 
-/** Re-review N1: does an online division ALREADY hold its cap, so that an automatic promotion must not fill a place that is not there?
- *  A place can be freed twice - an organiser withdraws an entrant from the table (the registration is untouched) and the registrant
- *  then withdraws too - so "a registration left" is not "a place was freed". The truth is the count (`countOnlineHeld`, read under the
- *  `division:` lock) against `min(plan cap, 256)`: at or over it the promotion is skipped and the entry stays waitlisted, to be picked
- *  by the next place that really frees. A division that does not play online (config read under the lock) never holds anything back. */
-export async function onlineCapHoldsPromotion(
+/** Does a division ALREADY hold its cap, so that an automatic promotion must not fill a place that is not there? A place can be freed
+ *  twice - an organiser withdraws an entrant from the table (the registration is untouched) and the registrant then withdraws too - so
+ *  "a registration left" is not "a place was freed". The truth is the count (`countOnlineHeld`, read under the `division:` lock) against
+ *  the cap that judges THIS division now: the plan's before Start (`planCapIn`; none once it is running), and for a division that plays
+ *  online also min(plan cap, size, 256). At or over it the promotion is skipped and the entry stays waitlisted, to be picked by the
+ *  next place that really frees. A division nothing caps (a running one that is not online, or a plan with no cap) never holds one back. */
+export async function capHoldsPromotion(
   tx: Tx,
   divisionId: string,
   guard: OnlineCapGuard | undefined,
@@ -330,10 +364,13 @@ export async function onlineCapHoldsPromotion(
 ): Promise<boolean> {
   if (!guard) return false;
   await lockDivisionForCap(tx, divisionId); // re-entrant: a no-op when the caller took it early
-  const [division] = await tx<{ sport_key: string; config: unknown }[]>`select sport_key, config from divisions where id = ${divisionId}`;
-  if (!division || !divisionPlaysOnline(division)) return false;
-  // The size is a line too (a promotion into a full size is held back like one into a full plan): read under the same lock.
-  const cap = effectiveEntrantCap(true, guard.planLimit, await sizeForDoor(tx, divisionId))!;
+  const [division] = await tx<{ sport_key: string; config: unknown; status: string }[]>`
+    select sport_key, config, status from divisions where id = ${divisionId}`;
+  if (!division) return false;
+  const planCap = planCapIn(division.status, guard.planLimit);
+  // The size is a line too for an online division (a promotion into a full size is held back like one into a full plan): read under the same lock.
+  const cap = divisionPlaysOnline(division) ? effectiveEntrantCap(true, planCap, await sizeForDoor(tx, divisionId))! : planCap;
+  if (cap === null) return false;
   // The place that is LEAVING is not held (fix round 3): after Start a withdrawal's entrant leaves through the table withdrawal, run
   // after this transaction commits, so it is still live while the promotion is decided - count it and a started division at its cap
   // would never serve its waitlist. Excluded only while it IS live: an entrant already gone (an organiser withdrew it from the table
@@ -341,15 +378,15 @@ export async function onlineCapHoldsPromotion(
   const leaving = leavingEntrantId === null ? 0 : await liveEntrantCount(tx, leavingEntrantId);
   const held = (await countOnlineHeld(tx, divisionId)) - leaving;
   if (held < cap) return false;
-  log.warn({ divisionId, held, cap }, "registrations: waitlist promotion held - the online division already holds its cap");
+  log.warn({ divisionId, held, cap }, "registrations: waitlist promotion held - the division already holds its cap");
   return true;
 }
 
 /** The door that turns online play ON: a division already holding more places (`held`: the count above) than an online chess division may is refused, 422
  *  ONLINE_PLAY_TOO_MANY_ENTRANTS (`limit`, `entrants`). Its own code and sentence: the organiser's way out is removing entrants,
  *  which "full" would not say. Judged against min(plan cap, 256) (cap-256 review m1): where a LOWER plan cap binds, holding more than
- *  it is the plan's own 402 - over the board the plan counts rows, online it counts the places held, and the switch is where that
- *  count starts to apply. `planCap` is read before the caller's transaction (`openOnlineCapGuard`). */
+ *  it is the plan's own 402, judged on the places held like every door's, and the switch is where an online division's cap starts to
+ *  apply. `planCap` is read before the caller's transaction (`openOnlineCapGuard`). */
 export function assertOnlinePlayFits(entrants: number, planCap: number | null): void {
   // The size is null here on purpose: the switch's own size is the request's and is judged by `assertSizeFits` (online-package/size.ts).
   if (!onlineCapBinds(true, planCap, null)) {

@@ -7,18 +7,24 @@
 // number, and only the picked card - and pins that no planned field can pass it (so the builder owes no Next gate). Expected
 // copy: the en dictionary's entry with the number put in.
 // Sport: badminton opens the builder (the harness of division-builder-chess-formats.test.tsx); the max reads stage kinds only.
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DivisionBuilder, type SportOption } from "@/components/v2/division-builder";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { engineEntrantChoice } from "@/lib/__tests__/_engine-entrant-kinds";
-import { formatPickerView } from "@/lib/division-builder/format-choice";
+import { capLine, capLineText, formatPickerView, type CapLine } from "@/lib/division-builder/format-choice";
 import { OPENING_PLAN, openingKnobs, type PlanInput } from "@/lib/division-builder/model";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { buildTemplateStages, STAGE_TEMPLATES, templatesForSport, type TemplateKnobs } from "@/lib/format-templates";
 import { FORMAT_BOUNDS } from "@/lib/format-bounds";
+import { sql } from "@/lib/db";
+import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
+import type { ViewerPlan } from "@/lib/viewer-plan";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
@@ -135,5 +141,215 @@ describe("the picked card says the max (W5 B4, F8)", () => {
     expect(max, `${key} has a max`).not.toBeNull();
     // The number in the reader's own grouping (en: 4,096), as every other count the builder shows.
     expect(shown[0]).toBe(en["divBuilder.card.maxEntrants"]!.replace("{max}", new Intl.NumberFormat("en").format(max!)));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Plan limits PR 2, B3: the builder states the limit BEFORE the wall. The picked card says how many entrants the plan allows and how many
+// the format can start, in one line (`capLine`).
+//
+// Where the expected values come from, never from the code under test:
+//   * the plan's figure is Community's `plan_entitlements` row, read straight from the table (`planFiniteInt`);
+//   * the format's maximum is `formatMaxEntrants` of the template's own first stage, itself pinned against the real generators;
+//   * which wording applies is the rule in the brief, written out here: the Community-and-Pro line only where the format can start more
+//     than the plan allows (no maximum counts as more), the format's maximum alone otherwise, nothing when there is neither;
+//   * the sentence is the dictionary's own entry in each language with the numbers put in, grouped the way that language groups them.
+const HAS_DB = !!process.env.DATABASE_URL;
+const KEY = "entrants.per_division.max";
+const LOCALES = [
+  { locale: "en", ui: enUi },
+  { locale: "es", ui: esUi },
+  { locale: "fr", ui: frUi },
+  { locale: "nl", ui: nlUi },
+] as const;
+
+afterAll(async () => {
+  if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
+});
+
+type CapInput = { entrantCap?: number | null; viewerPlan?: ViewerPlan };
+const viewWith = (template: string, entrants: number, cap: CapInput) =>
+  formatPickerView({
+    ...viewInput(template, entrants),
+    ...(cap.entrantCap !== undefined ? { entrantCap: { cap: cap.entrantCap, community: cap.viewerPlan === "community" } } : {}),
+  });
+
+/** The builder as the page renders it, for a plan cap and a language. */
+function renderBuilder(cap: CapInput, locale: (typeof LOCALES)[number]): string {
+  return renderToStaticMarkup(
+    <DictProvider dict={locale.ui as unknown as Dict} locale={locale.locale}>
+      <DivisionBuilder
+        competitionId="c1"
+        orgSlug="org"
+        compSlug="comp"
+        sports={[BADMINTON]}
+        recentSports={["badminton"]}
+        viewerPlan={cap.viewerPlan ?? "community"}
+        {...(cap.entrantCap !== undefined ? { entrantCap: { cap: cap.entrantCap, community: cap.viewerPlan === "community" } } : {})}
+      />
+    </DictProvider>,
+  );
+}
+
+/** The picked card's cap line as rendered: its kind and its text (the empty string and null when the card shows none). */
+function capLineOf(page: string): { kind: string | null; text: string | null; count: number } {
+  const lines = [...page.matchAll(/<span[^>]*data-testid="division-builder-max-entrants"[^>]*>([^<]*)</g)];
+  const attr = lines[0] ? /data-cap-line="([^"]*)"/.exec(lines[0][0]) : null;
+  // The markup escapes what the text carries (an apostrophe is `&#x27;`): read the text as a person would.
+  const text = lines[0]?.[1]?.replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&") ?? null;
+  return { kind: attr?.[1] ?? null, text, count: lines.length };
+}
+
+/** The key of the picked card: the one whose radio is checked (the same read the card's own test makes). */
+function pickedTemplateOf(page: string): string {
+  const start = page.indexOf('data-testid="division-builder-templates"');
+  const grid = page.slice(start, page.indexOf("</fieldset>", start));
+  const picked = grid.split("<label").slice(1).filter((c) => /<input[^>]*name="template"[^>]*\schecked=""/.test(c));
+  expect(picked, "one card is picked").toHaveLength(1);
+  return /data-template="([^"]+)"/.exec(picked[0]!)![1]!;
+}
+
+const grouped = (locale: string, n: number) => new Intl.NumberFormat(locale).format(n);
+const sentence = (ui: Record<string, string>, key: string, vars: Record<string, string>) =>
+  Object.entries(vars).reduce((text, [k, v]) => text.replaceAll(`{${k}}`, v), ui[key]!);
+
+describe.skipIf(!HAS_DB)("the builder states the plan and format entrant limits before the wall (plan limits PR 2, B3)", () => {
+  it("every offered template at 2, 16 and 64 entrants: the line is the rule's, for a Community viewer, a viewer with no plan cap, and a capped viewer who is not Community", async () => {
+    const cap = await planFiniteInt(sql, "community", KEY);
+    expect(cap, "premise: Community's figure is finite and a plan box can reach past it").toBeGreaterThan(1);
+    const seen = { plan: 0, planNoMax: 0, format: 0, none: 0, noMaxTemplates: 0 };
+    let checked = 0;
+    for (const key of OFFER) {
+      for (const entrants of [2, 16, 64]) {
+        const max = formatMaxEntrants(buildTemplateStages(key, openingKnobs(entrants))[0]!);
+        if (max === null) seen.noMaxTemplates++;
+        // Community: the plan's figure binds, the format's maximum is what Pro adds - shown only when it is more than the plan's.
+        const community = viewWith(key, entrants, { entrantCap: cap, viewerPlan: "community" }).capLine;
+        const wantCommunity: CapLine = max === null || max > cap ? { kind: "plan", cap, max } : { kind: "format", max };
+        expect(community, `${key} at ${entrants}, Community`).toEqual(wantCommunity);
+        if (wantCommunity.kind === "plan") {
+          if (max === null) seen.planNoMax++;
+          else seen.plan++;
+        } else seen.format++;
+        // No plan cap (Pro, or an Event Pass on this competition): the format's maximum, no plan named; none when it has none.
+        const open = viewWith(key, entrants, { entrantCap: null, viewerPlan: "pro" }).capLine;
+        const wantOpen: CapLine = max === null ? { kind: "none" } : { kind: "format", max };
+        expect(open, `${key} at ${entrants}, no plan cap`).toEqual(wantOpen);
+        if (wantOpen.kind === "none") seen.none++;
+        else seen.format++;
+        // A finite cap on a viewer who is NOT Community (a staff cap, a size pack): never "Community"; what binds is the lower of the two.
+        const capped = viewWith(key, entrants, { entrantCap: cap, viewerPlan: "pro" }).capLine;
+        expect(capped, `${key} at ${entrants}, capped, not Community`).toEqual({ kind: "format", max: max === null ? cap : Math.min(cap, max) });
+        expect(capped.kind, "a viewer who is not Community is never shown the Community line").not.toBe("plan");
+        // The dialog's call (no plan cap given at all) is today's line: the format's maximum.
+        expect(viewWith(key, entrants, {}).capLine, `${key} at ${entrants}, the Format dialog`).toEqual(wantOpen);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: template x field pairs read").toBe(OFFER.length * 3);
+    expect(seen.plan, "Community: formats with a maximum above the plan's figure are in the sweep").toBeGreaterThan(0);
+    expect(seen.planNoMax, "Community: formats with no maximum (a ladder, a partner rotation) are in the sweep").toBeGreaterThan(0);
+    expect(seen.none, "no plan cap: formats with no maximum show no line").toBeGreaterThan(0);
+    expect(seen.noMaxTemplates, "the no-maximum templates are the ones the engine declares so").toBeGreaterThan(0);
+  });
+
+  it("a Pro viewer never sees 'Community': no plan cap shows the format's maximum alone, on the page and in the view", async () => {
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const ui = loc.ui as unknown as Record<string, string>;
+      const page = renderBuilder({ entrantCap: null, viewerPlan: "pro" }, loc);
+      const line = capLineOf(page);
+      expect(line.count, `${loc.locale}: one line, on the picked card`).toBe(1);
+      expect(line.kind).toBe("format");
+      const max = formatMaxEntrants(buildTemplateStages(pickedTemplateOf(page), openingKnobs(OPENING_PLAN.entrants))[0]!);
+      expect(max, "premise: the opening format has a maximum").not.toBeNull();
+      expect(line.text).toBe(sentence(ui, "divBuilder.card.maxEntrants", { max: grouped(loc.locale, max!) }));
+      expect(line.text, `${loc.locale}: no plan named`).not.toContain("Community");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four languages").toBe(LOCALES.length);
+  });
+
+  it("a viewer with a finite limit who is not Community (a staff cap, a size pack) is shown the lower figure and never 'Community', through the page", async () => {
+    const cap = await planFiniteInt(sql, "community", KEY);
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const ui = loc.ui as unknown as Record<string, string>;
+      const page = renderBuilder({ entrantCap: cap, viewerPlan: "pro" }, loc);
+      const line = capLineOf(page);
+      const max = formatMaxEntrants(buildTemplateStages(pickedTemplateOf(page), openingKnobs(OPENING_PLAN.entrants))[0]!);
+      expect(max, "premise: the opening format has a maximum above the limit, so the limit is the lower figure").toBeGreaterThan(cap);
+      expect(line.kind, `${loc.locale}: the format line, not the plan's`).toBe("format");
+      expect(line.text).toBe(sentence(ui, "divBuilder.card.maxEntrants", { max: grouped(loc.locale, cap) }));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four languages").toBe(LOCALES.length);
+  });
+
+  it("the Community line on the page: the picked format's maximum next to the plan's figure, in each language's own words and grouping", async () => {
+    const cap = await planFiniteInt(sql, "community", KEY);
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const ui = loc.ui as unknown as Record<string, string>;
+      const page = renderBuilder({ entrantCap: cap, viewerPlan: "community" }, loc);
+      const line = capLineOf(page);
+      expect(line.count, `${loc.locale}: one line, on the picked card`).toBe(1);
+      expect(line.kind, `${loc.locale}: the plan variant`).toBe("plan");
+      const max = formatMaxEntrants(buildTemplateStages(pickedTemplateOf(page), openingKnobs(OPENING_PLAN.entrants))[0]!);
+      expect(max, "premise: the opening format has a maximum above the plan's figure").toBeGreaterThan(cap);
+      expect(line.text).toBe(sentence(ui, "divBuilder.card.capCommunity", { cap: grouped(loc.locale, cap), max: grouped(loc.locale, max!) }));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four languages").toBe(LOCALES.length);
+  });
+
+  it("a format with no maximum shows the plan's figure and 'the format's maximum' (the no-maximum sentence), and a Pro viewer shows no line at all", async () => {
+    const cap = await planFiniteInt(sql, "community", KEY);
+    const noMax = OFFER.filter((k) => formatMaxEntrants(buildTemplateStages(k, openingKnobs(OPENING_PLAN.entrants))[0]!) === null);
+    expect(noMax.length, "premise: the offer has formats with no maximum").toBeGreaterThan(0);
+    for (const key of noMax) {
+      expect(viewWith(key, OPENING_PLAN.entrants, { entrantCap: cap, viewerPlan: "community" }).capLine, `${key}, Community`).toEqual({ kind: "plan", cap, max: null });
+      expect(viewWith(key, OPENING_PLAN.entrants, { entrantCap: null, viewerPlan: "pro" }).capLine, `${key}, Pro`).toEqual({ kind: "none" });
+    }
+  });
+
+  it("each kind of line prints its own dictionary sentence in every language, with the figures grouped as that language groups them", async () => {
+    const cap = await planFiniteInt(sql, "community", KEY);
+    // A figure large enough to carry a thousands separator in every language, so a number printed without the locale's grouping differs.
+    const big = 4096;
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const ui = loc.ui as unknown as Record<string, string>;
+      const msg = (key: string, vars?: Record<string, string | number>) => sentence(ui, key, Object.fromEntries(Object.entries(vars ?? {}).map(([k, v]) => [k, String(v)])));
+      const cases: [CapLine, string][] = [
+        [{ kind: "format", max: big }, sentence(ui, "divBuilder.card.maxEntrants", { max: grouped(loc.locale, big) })],
+        [{ kind: "plan", cap, max: big }, sentence(ui, "divBuilder.card.capCommunity", { cap: grouped(loc.locale, cap), max: grouped(loc.locale, big) })],
+        [{ kind: "plan", cap, max: null }, sentence(ui, "divBuilder.card.capCommunityNoMax", { cap: grouped(loc.locale, cap) })],
+      ];
+      for (const [line, want] of cases) {
+        expect(capLineText(line, msg as never, loc.locale), `${loc.locale}: ${line.kind}${line.kind === "plan" && line.max === null ? " (no maximum)" : ""}`).toBe(want);
+        expect(want, `${loc.locale}: no placeholder is left unfilled`).not.toMatch(/[{}]/);
+        checked++;
+      }
+      expect(ui["divBuilder.card.capCommunity"], `${loc.locale}: the two Community sentences differ`).not.toBe(ui["divBuilder.card.capCommunityNoMax"]);
+    }
+    expect(checked, "anti-vacuity: three kinds in four languages").toBe(LOCALES.length * 3);
+  });
+
+  it("the empty cases: nothing picked, nothing to say; and the differential at the plan's figure", async () => {
+    const cap = await planFiniteInt(sql, "community", KEY);
+    expect(capLine(null, null, true, false), "no plan cap and no maximum").toEqual({ kind: "none" });
+    expect(capLineText({ kind: "none" }, (() => "should not be asked") as never, "en"), "nothing to say is no text, so the card prints no line").toBeNull();
+    expect(formatPickerView({ ...viewInput("league", 16), stages: [], entrantCap: { cap, community: true } }).capLine, "no drafts picked").toEqual({ kind: "none" });
+    expect(formatPickerView({ ...viewInput("league", 16), stages: [] }).capLine, "no drafts picked, no cap").toEqual({ kind: "none" });
+    // Below, at and above the plan's figure: the plan variant only where the format can start MORE than the plan allows.
+    expect(capLine(cap, cap - 1, true, false), "a format that starts fewer than the plan allows").toEqual({ kind: "format", max: cap - 1 });
+    expect(capLine(cap, cap, true, false), "a format that starts exactly what the plan allows: nothing for Pro to add").toEqual({ kind: "format", max: cap });
+    expect(capLine(cap, cap + 1, true, false), "a format that starts one more").toEqual({ kind: "plan", cap, max: cap + 1 });
+    expect(capLine(cap, null, true, false), "a format with no maximum").toEqual({ kind: "plan", cap, max: null });
+    expect(capLine(null, cap, true, false), "no plan cap").toEqual({ kind: "format", max: cap });
+    expect(capLine(cap, cap + 1, false, false), "a capped viewer who is not Community").toEqual({ kind: "format", max: cap });
+    expect(capLine(cap, cap - 1, false, false)).toEqual({ kind: "format", max: cap - 1 });
+    expect(capLine(cap, null, false, false)).toEqual({ kind: "format", max: cap });
   });
 });
