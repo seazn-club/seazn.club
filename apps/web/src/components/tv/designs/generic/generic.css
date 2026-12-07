@@ -385,8 +385,14 @@
   padding: 1cqw 0 1cqw 2.2cqw;
   border-left: 1.2cqw solid var(--tv-side);
 }
+/* A name wraps anywhere (one unbroken word, a run of emoji) and is cut after its second line with an ellipsis, so a guest's 60-character
+   word cannot run under the note and off the board (task 10 review I2). */
 .tv-board .tv-vs-side b {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-size: 5.6cqw;
   font-weight: 800;
   font-stretch: 76%;

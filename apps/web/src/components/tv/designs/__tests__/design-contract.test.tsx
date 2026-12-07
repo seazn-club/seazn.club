@@ -357,3 +357,108 @@ describe("the TV design contract", () => {
     expect(b).not.toContain("--sport-board");
   });
 });
+
+// Task 10 review I2 (2026-12-07): a name a guest typed can be one unbroken 60-character word or 30 emoji, and `overflow-wrap: anywhere`
+// alone lets it wrap to six lines and run off the screen (seen at 1280x720). Every side name a design draws, on every frame shape, must be
+// BOUNDED by the sheets the page loads: one line cut with an ellipsis (`white-space: nowrap`, here or inherited, with `overflow: hidden`
+// and `text-overflow: ellipsis`), or a clamp of at most two lines (`-webkit-line-clamp` with `overflow: hidden`). Read with CSS's own
+// rules from the markup's real ancestor chain, so a name drawn in a new place, or a rule that drops its bound, reds here. The browser
+// proof is `e2e/quick-match/tv.spec.ts` (each up-next name inside the board, at most two lines).
+describe("every side name is bounded by the sheet (task 10 review I2)", () => {
+  type El = { tag: string; classes: string[] };
+  const VOID = new Set(["img", "br", "hr", "input", "meta", "link", "source", "area", "col", "embed", "track", "wbr"]);
+  /** The ancestor chain (outermost first) of every text node of `html` that holds `needle`. */
+  function chainsTo(html: string, needle: string): El[][] {
+    const stack: El[] = [];
+    const out: El[][] = [];
+    for (const m of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*?)(\/?)>|([^<]+)/g)) {
+      if (m[5] !== undefined) {
+        if (m[5].includes(needle)) out.push([...stack]);
+        continue;
+      }
+      const tag = m[2]!.toLowerCase();
+      if (m[1] === "/") {
+        expect(stack.pop()?.tag, `well-formed markup: </${tag}>`).toBe(tag);
+        continue;
+      }
+      if (m[4] === "/" || VOID.has(tag)) continue;
+      stack.push({ tag, classes: (/\bclass="([^"]*)"/.exec(m[3]!)?.[1] ?? "").split(/\s+/).filter(Boolean) });
+    }
+    return out;
+  }
+  /** One compound selector (`b`, `.tv-board`, `.a.b`) against one element. An attribute or pseudo part never matches: a bound
+   *  that holds only under an attribute or on a pseudo-element is not counted as a bound. */
+  function compoundMatches(compound: string, el: El): boolean {
+    if (/[[:>+~*]/.test(compound)) return false;
+    const m = /^([a-z][\w-]*)?((?:\.[\w-]+)*)$/i.exec(compound);
+    if (m === null) return false;
+    if (m[1] !== undefined && m[1].toLowerCase() !== el.tag) return false;
+    return m[2]!.split(".").filter(Boolean).every((c) => el.classes.includes(c));
+  }
+  /** A descendant-combinator selector against the element at `chain[i]`, its ancestors being `chain[0..i)`. */
+  function selectorMatches(selector: string, chain: El[], i: number): boolean {
+    const parts = selector.trim().split(/\s+/);
+    if (!compoundMatches(parts.at(-1)!, chain[i]!)) return false;
+    let j = i - 1;
+    for (let k = parts.length - 2; k >= 0; k--) {
+      while (j >= 0 && !compoundMatches(parts[k]!, chain[j]!)) j--;
+      if (j < 0) return false;
+      j--;
+    }
+    return true;
+  }
+  const RULES = designSheetPaths()
+    // Comments out first: `cssRules` would read a comment above a rule as part of its selector.
+    .flatMap((p) => cssRules(readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "")))
+    .filter((r) => !r.selector.startsWith("@"))
+    .map((r) => ({ selectors: r.selector.split(","), decls: Object.fromEntries([...r.body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)].map((d) => [d[1]!.trim(), d[2]!.trim()])) }));
+  /** The declarations every rule matching `chain[i]` gives it, later rules winning (the sheets' own order). */
+  const declsOf = (chain: El[], i: number): Record<string, string> =>
+    Object.assign({}, ...RULES.filter((r) => r.selectors.some((s) => selectorMatches(s, chain, i))).map((r) => r.decls));
+  /** The element of the chain that bounds its text, or null. */
+  function boundOf(chain: El[]): string | null {
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const own = declsOf(chain, i);
+      if (own.overflow !== "hidden") continue;
+      const clamp = Number(own["-webkit-line-clamp"]);
+      if (Number.isInteger(clamp) && clamp >= 1 && clamp <= 2 && own.display === "-webkit-box") return `${chain[i]!.tag}.${chain[i]!.classes.join(".")} clamp ${clamp}`;
+      const nowrap = chain.slice(0, i + 1).some((_, k) => declsOf(chain, k)["white-space"] === "nowrap");
+      if (own["text-overflow"] === "ellipsis" && nowrap) return `${chain[i]!.tag}.${chain[i]!.classes.join(".")} ellipsis`;
+    }
+    return null;
+  }
+
+  // Two names no box holds: one unbroken word of 60, and 30 emoji (each a grapheme a line may break after).
+  const WORD = `NAMEW${"W".repeat(55)}`;
+  const EMOJI = `NAMEE${"🏸".repeat(30)}`;
+
+  it("PREMISE: the reader finds an ellipsis bound and a clamp in a hand-made chain, and no bound where there is none", () => {
+    expect(boundOf([{ tag: "div", classes: ["tv-board"] }, { tag: "span", classes: ["tv-plate-name"] }]), "a plate name: one line").toMatch(/ellipsis$/);
+    expect(boundOf([{ tag: "div", classes: ["tv-board"] }]), "the board clips, but cuts no line: not a bound").toBeNull();
+    expect(boundOf([{ tag: "div", classes: ["tv-cell"] }, { tag: "div", classes: ["tv-cell-names"] }, { tag: "span", classes: ["tv-cell-na"] }]), "nowrap inherited from the names row").toMatch(/ellipsis$/);
+  });
+
+  it("on every design, every frame shape, board and wall: each drawn side name sits in a bounded box (counted)", () => {
+    let checked = 0;
+    const unbounded: string[] = [];
+    for (const d of DESIGNS) {
+      for (const { name, frame } of frames()) {
+        const named: TvFrame = {
+          ...frame,
+          match: frame.match === null ? null : { ...frame.match, sides: [{ ...SIDES[0], name: WORD }, { ...SIDES[1], name: EMOJI }] },
+          standings: frame.standings === null ? null : { ...frame.standings, rows: [{ rank: "1", name: WORD, played: "3", points: "9" }, { rank: "2", name: EMOJI, played: "3", points: "6" }] },
+        };
+        for (const [screen, html] of [["board", board(d, named)], ["wall", cell(d, named)]] as const) {
+          for (const needle of ["NAMEW", "NAMEE"]) {
+            for (const chain of chainsTo(html, needle)) {
+              checked += 1;
+              if (boundOf(chain) === null) unbounded.push(`${name} ${screen}: ${chain.map((e) => `${e.tag}.${e.classes.join(".")}`).join(" > ")}`);
+            }
+          }
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: names were drawn and read").toBeGreaterThan(100);
+    expect([...new Set(unbounded)].join("\n"), "every name bounded").toBe("");
+  });
+});
