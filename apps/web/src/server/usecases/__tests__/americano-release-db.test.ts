@@ -1,18 +1,20 @@
-// W7a app PR B, T15 fix round 3 (re-review 2, E-1): a solo sign-up placed on an entry with no player of its own IS that entry's player, so
-// releasing the placement is a player leaving a drawn americano or mexicano. Driven through the registration doors; rows read back from the database.
-// Expected values: the rulebook (RB7-O8) and the rulings of 2026-12-07, never the code under test.
+// W7a app PR B, T15 fix round 3 (re-review 2, E-1 and D-3): a registration that leaves a drawn americano or mexicano, and who takes its place.
+// E-1: a solo sign-up placed on an entry with no player of its own IS that entry's player, so releasing the placement is a player leaving. D-3: the
+// player promoted into a place freed at exactly 32 is seated once the leaver has gone. Driven through the registration doors; rows read back from the database.
+// Expected values: the rulebook (RB7-O5, O7, O8, E14) and the rulings of 2026-12-07, never the code under test.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, withTenant } from "@/lib/db";
 import { americanoFieldAt, americanoStoredTable } from "../americano";
+import { admitPromotedAfterLeave } from "../americano-roster";
 import { assignSoloSignUp } from "../registration-assign";
 import { confirmRegistration, putRegistrationSettings, withdrawRegistrationOrganiser, withdrawRegistrationPublic } from "../registrations";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
-import { generateStageFixtures } from "../stages";
+import { drawNextMexicanoRound, generateStageFixtures } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { seedRegistration } from "./_registration-fixtures";
-import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
+import { fixturesOf, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
 /** The next withdrawal cascade throws once (a process cut off part-way), then runs as it is. */
@@ -161,4 +163,49 @@ describe("E-1 a solo sign-up who was the entry's only player", () => {
     }
     expect(checked).toBe(2);
   }, 180_000);
+});
+
+describe("D-3 a place freed at exactly 32 after Start", () => {
+  it.skipIf(!HAS_DB)("RB7-O5 O7 E14 the player promoted from the waiting list is in the field from the next round", async () => {
+    // differential: the promotion is seated while the leaver still counts, so the arrival is past 32 and skipped; nothing asks again.
+    let checked = 0;
+    for (const mode of MODES) {
+      const r = await truthRig({ mode, players: 31, rounds: 3, kind: "team", generate: false, start: false, stageConfig: { courtCount: 8 } });
+      await settings(r, { capacity: 1 });
+      const seated = await signUp(r, "Ann");
+      await confirmRegistration(r.auth, seated.registration.id);
+      await generateStageFixtures(r.auth, r.stageId);
+      await startDivision(r.auth, r.divisionId);
+      await playRoundGeneric(r, 1);
+      const waiting = await signUp(r, "Wes", { status: "waitlisted" });
+      expect((await presentAt(r, 2)).length, `${mode}: premise - 32`).toBe(32);
+      await withdrawRegistrationOrganiser(r.auth, seated.registration.id);
+      const [reg] = await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${waiting.registration.id}`;
+      expect(reg!.status, `${mode}: premise - promoted`).toBe("confirmed");
+      const [wes] = await membersOf(reg!.entrant_id!);
+      const present = await presentAt(r, 2);
+      expect([present.length, present.includes(wes!)], mode).toEqual([32, true]);
+      expect(await presenceOf(r, wes!), mode).toMatchObject({ joined_before_round: 2, left_after_round: null });
+      if (mode === "mexicano") await drawNextMexicanoRound(r.auth, r.stageId);
+      expect((await open(r)).filter((f) => f.round_no === 2).flatMap((f) => f.people), `${mode}: 32 on eight courts`).toContain(wes);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 240_000);
+
+  it.skipIf(!HAS_DB)("RB7-O7 B9 a promoted player the session already took in is left as they are", async () => {
+    // Back from round 3 after leaving in round 1: the two sit-outs the return raised are kept apart, so leaving again before round 3 takes them back.
+    // differential of the guard: the return recorded a second time keeps the raised number as the one to go back to.
+    const r = await truthRig({ mode: "mexicano", players: 9, rounds: 9 });
+    await playRoundGeneric(r, 1);
+    await drawNextMexicanoRound(r.auth, r.stageId);
+    await playRoundGeneric(r, 2);
+    await sql`update americano_presence set left_after_round = 1, returned_before_round = 3, sit_out_baseline = 2, baseline_before_return = 0
+               where stage_id = ${r.stageId} and person_id = ${r.persons[0]!}`;
+    const row = () => sql`select joined_before_round, sit_out_baseline, left_after_round, returned_before_round, baseline_before_return
+                            from americano_presence where stage_id = ${r.stageId} and person_id = ${r.persons[0]!}`;
+    const [before] = await row();
+    await admitPromotedAfterLeave(r.auth.orgId, r.divisionId, r.ids[0]!);
+    expect((await row())[0]).toEqual(before);
+  }, 60_000);
 });

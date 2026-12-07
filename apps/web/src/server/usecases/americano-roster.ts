@@ -215,6 +215,28 @@ export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantI
   }
 }
 
+/**
+ * T15 fix round 3 (D-3): after Start, a withdrawal promotes the next registrant in its own transaction and the leaver leaves in the cascade after
+ * it, so at exactly 32 the promoted player arrives as a 33rd and is not seated (`admitAmericanoArrival`). Asked again here, once the cascade has
+ * run. Nothing when every drawn session already has them in its field. Never throws: the withdrawal has committed.
+ */
+export async function admitPromotedAfterLeave(orgId: string, divisionId: string, entrantId: string): Promise<void> {
+  try {
+    const late = await withTenant(orgId, async (tx) => {
+      const sessions = await lockedSessions(tx, divisionId);
+      const person = sessions.length === 0 ? null : await fieldPersonOf(tx, entrantId);
+      if (person === null) return null;
+      const held = await tx<{ stage_id: string }[]>`
+        select stage_id from americano_presence
+         where stage_id in ${tx(sessions.map((s) => s.id))} and person_id = ${person} and (left_after_round is null or returned_before_round is not null)`;
+      return held.length === sessions.length ? null : admitAmericanoArrival(tx, divisionId, entrantId);
+    });
+    if (late !== null) await afterAmericanoLateEntry(orgId, [late]);
+  } catch (err) {
+    log.error({ err, divisionId, entrantId }, "americano: a promoted player was not seated after the withdrawal that promoted them (the organiser can add them)");
+  }
+}
+
 /** T15 F3 (review I2): the SQLSTATEs a redelivery can get past (Postgres Appendix A): 40001 serialization_failure, 40P01 deadlock_detected,
  *  class 08 (connection exception), 57P01-57P03 (admin/crash shutdown, cannot connect now) and class 53 (insufficient resources). Every
  *  other class - 22 data, 23 integrity (a CHECK from `writeJoin`), 42, P0 - answers the same on every delivery: a refusal, never retried. */

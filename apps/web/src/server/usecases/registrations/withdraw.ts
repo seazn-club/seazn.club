@@ -376,6 +376,10 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
 
   if (outcome.cascadeOwed && outcome.locked.entrant_id) {
     await settleStartedWithdrawal(ctx.org_id, reg.id, outcome.locked.entrant_id, by, actorId);
+    // T15 fix round 3 (D-3): the player promoted above was a 33rd until the leaver left just now.
+    if (outcome.promoted?.entrant_id) {
+      await (await import("../americano-roster")).admitPromotedAfterLeave(ctx.org_id, reg.division_id, outcome.promoted.entrant_id);
+    }
   }
   // The session's stored table, off the rounds as they stand now (the cascade refolds its own).
   if (outcome.arrivals.length > 0) await (await import("../americano-roster")).afterAmericanoLateEntry(ctx.org_id, outcome.arrivals);
