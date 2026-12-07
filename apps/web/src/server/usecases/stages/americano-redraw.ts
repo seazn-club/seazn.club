@@ -24,6 +24,9 @@ import { drawMexicanoRound, redrawAmericano } from "@seazn/engine/scheduling";
 import { randomUUID } from "node:crypto";
 import { planAmericanoRedraw, redrawFromRound, type AmericanoRedrawPlan, type StoredAmericanoRow } from "@/lib/americano-redraw";
 import { americanoEngineRefusal } from "@/lib/americano-engine-refusal";
+import { AMERICANO_COURT_UNREADABLE_REASON } from "@/lib/americano-door";
+import { HttpError } from "@/lib/errors";
+import { log } from "@/server/logger";
 import { BOARD_SETTLED_REASON, FIXTURE_DELETED_REASON } from "@/server/email-outbox/cancel";
 import { lockStageSeats } from "@/server/engine-db/fed-seats";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
@@ -192,13 +195,14 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
   if (rows.length === 0 || rows.some((r) => r.started)) return { kind: "noop" };
   const ids = rows.map((r) => r.id);
   const field = await americanoFieldAt(tx, stageId, round);
-  if (field.present.length < 4) {
+  const cancelRound = async (): Promise<MexicanoOpenRoundRedraw> => {
     await tx`update fixtures set status = 'cancelled' where stage_id = ${stageId} and id in ${tx(ids)}`;
     await cancelBoardInvites(tx, ids, BOARD_SETTLED_REASON);
     await appendFixturesGenerated(tx, stage.division_id, { stage_id: stageId, fixture_ids: [], reason: AMERICANO_REDRAW_REASON });
     await appendRedrawBarrier(tx, stage.division_id, stageId, "cancel_rest", round);
     return { kind: "cancel_rest", round, cancel: ids };
-  }
+  };
+  if (field.present.length < 4) return cancelRound();
   const cfg = stage.config ?? {};
   const courtCount = typeof cfg.courtCount === "number" ? cfg.courtCount : Math.max(...rows.map((r) => r.seq_in_round));
   const drawSeed = await americanoDrawSeed(tx, stageId);
@@ -208,9 +212,22 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
      where e.division_id = ${stage.division_id} and e.seed is not null and e.status in ('registered', 'confirmed')
        and ${americanoFieldEntrantSql(tx, "e")}`;
   const seeds = new Map(seeded.filter((r) => field.present.includes(r.person_id)).map((r) => [r.person_id, r.seed] as const));
+  let input: Awaited<ReturnType<typeof mexicanoDrawInput>>;
+  try {
+    input = await mexicanoDrawInput(tx, stageId, { players: field.present, roundNo: round, courtCount, drawSeed, seeds });
+  } catch (err) {
+    // T15 F1 (review I1) under ruling B4 I-2 (no fold fault blocks a withdrawal): a court the table cannot read never redraws the open round
+    // on a table short of its points - the round is cancelled instead (as below four present) and the leave goes through; the next draw
+    // (Draw next round) refuses by name until the court reads again.
+    if (err instanceof HttpError && err.extra?.reason === AMERICANO_COURT_UNREADABLE_REASON) {
+      log.warn({ err, stageId, round }, "mexicano open round not redrawn: a court is unreadable; the round is cancelled");
+      return cancelRound();
+    }
+    throw err;
+  }
   let drawn: ReturnType<typeof drawMexicanoRound>;
   try {
-    drawn = drawMexicanoRound(await mexicanoDrawInput(tx, stageId, { players: field.present, roundNo: round, courtCount, drawSeed, seeds }));
+    drawn = drawMexicanoRound(input);
   } catch (err) {
     throw americanoEngineRefusal(err) ?? err;
   }

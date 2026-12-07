@@ -97,6 +97,11 @@ describe("W7a-B B4 batch-fix I-2: one unreadable row blocks no roster door", () 
         expect((await presenceOf(r.stageId, r.persons[idx]!))[0]?.left_after_round, "O8: out after round 1").toBe(1);
         const round2 = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 2 && f.status !== "cancelled");
         expect(round2.flatMap((f) => f.people), "round 2 is drawn again without her").not.toContain(r.persons[idx]!);
+        // T15 F1 (review I1): a mexicano's open round is never redrawn on a table short of a court's points - with a court unreadable it is
+        // cancelled instead (the withdrawal still goes through, B4 I-2), and Draw next round refuses by name until the court reads.
+        const all2 = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 2);
+        if (mode === "mexicano" && unreadable !== null) expect(all2.length > 0 && round2.length === 0, "F1: the open round is cancelled, not redrawn").toBe(true);
+        else expect(round2.length, "the open round is drawn again").toBeGreaterThan(0);
         const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${r.ids[idx]!}`;
         expect(e?.status).toBe("withdrawn");
         await panelNames(r, unreadable);
