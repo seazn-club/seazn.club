@@ -628,8 +628,12 @@
   left: auto;
   right: 14%;
 }
+/* Two columns, each as wide as its name and no wider: when the row is short of room the space is dealt to both equally until a name
+   has all it needs, so a short name stays whole beside a long one and two long ones take half each. A flex row shrank both in
+   proportion to their length, which cut the short one. */
 .tv-cell .tv-cell-names {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
   justify-content: space-between;
   gap: 4cqmin;
   font-size: 8.4cqmin;

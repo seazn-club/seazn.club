@@ -403,6 +403,50 @@ test.describe("hall TV court wall", () => {
     expect(cellsSeen, "anti-vacuity: every cell of every wall was checked").toBe((9 + 9 + 4 + 1) * WALL_SIZES.length);
   });
 
+  // Task 10b: a flex row shrank both names in proportion to their length, so a short one was cut beside a long one ("J…", seen at
+  // 1280x720). Only a browser measures the widths; the node suite holds the sheet's rule (design-contract.test.tsx).
+  test("a cell's short name stays whole beside a long one, and two long names take half the row each", async ({ browser, request }) => {
+    test.setTimeout(120_000);
+    const seed = await seedWall(request, "names", 4, 2);
+    const code = await createWallLink(seed);
+    const [uneven, both] = seed.live;
+    expect(new Set([uneven!.homeId, uneven!.awayId, both!.homeId, both!.awayId]).size, "premise: two matches, four different sides").toBe(4);
+    const SHORT = "Jo Al";
+    const LONG_A = "Aleksandra Wisniewska-Kowalczyk Featherstonehaugh-Oberlechner";
+    const LONG_B = "Maximiliana Oberlechner-Huber Papadimitriou-Vanderschoot";
+    for (const [id, name] of [
+      [uneven!.homeId, LONG_A],
+      [uneven!.awayId, SHORT],
+      [both!.homeId, LONG_A],
+      [both!.awayId, LONG_B],
+    ] as const) {
+      await withDb((sql) => sql`update entrants set display_name = ${name} where id = ${id}`);
+    }
+    const { page, close } = await anonymous(browser, 1280, 720);
+    try {
+      await page.goto(`/tv/${code}`);
+      await expect(page.getByTestId("tv-cell")).toHaveCount(4);
+      const sideNames = (court: string) =>
+        page
+          .getByTestId("tv-cell")
+          .filter({ hasText: court })
+          .locator(".tv-cell-na, .tv-cell-nb")
+          .evaluateAll((els) => els.map((el) => ({ text: el.textContent ?? "", width: el.getBoundingClientRect().width, cut: el.scrollWidth > el.clientWidth })));
+
+      const mixed = await sideNames(uneven!.courtName);
+      expect(mixed.map((n) => n.text).sort(), "premise: this cell draws the long and the short name").toEqual([LONG_A, SHORT].sort());
+      expect(mixed.find((n) => n.text === LONG_A)!.cut, "premise: the long name cannot fit").toBe(true);
+      expect(mixed.find((n) => n.text === SHORT)!.cut, "the short name is whole").toBe(false);
+
+      const even = await sideNames(both!.courtName);
+      expect(even.map((n) => n.cut), "premise: neither long name fits").toEqual([true, true]);
+      expect(Math.abs(even[0]!.width - even[1]!.width), "they share the row equally").toBeLessThanOrEqual(1);
+      await expectNoHorizontalScroll(page);
+    } finally {
+      await close();
+    }
+  });
+
   test("a wall with no court placed says so; a revoked wall and an unknown code are the neutral 404; a lowercase wall code redirects to its capitals", async ({
     browser,
     request,

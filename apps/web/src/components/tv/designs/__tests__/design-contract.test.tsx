@@ -461,4 +461,32 @@ describe("every side name is bounded by the sheet (task 10 review I2)", () => {
     expect(checked, "anti-vacuity: names were drawn and read").toBeGreaterThan(100);
     expect([...new Set(unbounded)].join("\n"), "every name bounded").toBe("");
   });
+
+  // Task 10b: a cell's two names are one line each, and a flex row shrank BOTH in proportion to their length, so "Jo & Al" read "J…"
+  // beside a long name (seen at 1280x720). Two grid columns capped at each name's own width share the row fairly: a short name is
+  // whole, a long one takes what is left, two long ones take half each. The widths themselves are the browser's
+  // (`e2e/tv/court-wall.spec.ts`); this holds the rule that gives them on every design.
+  it("on every design the wall cell's names are two columns that each grow to the name and no further (counted)", () => {
+    const names: [string, string] = ["NAMEONE", "NAMETWO"];
+    let checked = 0;
+    for (const [i, d] of DESIGNS.entries()) {
+      const live = frames().find((f) => f.frame.match !== null && cell(d, f.frame).includes("tv-cell-names"));
+      expect(live, `design ${i}: a live frame draws the names row`).toBeDefined();
+      const frame: TvFrame = { ...live!.frame, match: { ...live!.frame.match!, sides: [{ ...SIDES[0], name: names[0] }, { ...SIDES[1], name: names[1] }] } };
+      for (const needle of names) {
+        const chains = chainsTo(cell(d, frame), needle);
+        const chain = chains.find((c) => c.some((e) => e.classes.includes("tv-cell-names")));
+        expect(chain, `design ${i}: ${needle} sits in the names row`).toBeDefined();
+        const row = declsOf(chain!, chain!.findIndex((e) => e.classes.includes("tv-cell-names")));
+        expect(row.display, `design ${i}`).toBe("grid");
+        expect(row["grid-template-columns"], `design ${i}`).toBe("minmax(0, max-content) minmax(0, max-content)");
+        expect(row["justify-content"], `design ${i}: the names sit at their own sides`).toBe("space-between");
+        const own = declsOf(chain!, chain!.length - 1);
+        expect([own.flex, own.width, own["max-width"]], `design ${i}: no per-name size overrides the share`).toEqual([undefined, undefined, undefined]);
+        checked += 1;
+      }
+    }
+    expect(DESIGNS.length, "premise: both designs").toBeGreaterThanOrEqual(2);
+    expect(checked).toBe(DESIGNS.length * 2);
+  });
 });
