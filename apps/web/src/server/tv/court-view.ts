@@ -93,7 +93,7 @@ export type CourtView = {
   sportKey: string;
   courtName: string;
   match: CourtMatch | null;
-  /** The org's `realtime` entitlement for this competition: push when on, the 10 s poll when off. */
+  /** The org's `realtime` entitlement for this competition: push when on, the poll when off (`use-tv-live.ts`). */
   realtime: boolean;
   palette: { sportKey: string };
   /** `enabled` mirrors the link; `fixtureId` is set only while it is on AND the match shown can be scored (live, or up next with

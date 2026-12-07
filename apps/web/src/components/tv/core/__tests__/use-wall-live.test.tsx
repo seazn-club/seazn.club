@@ -1,17 +1,17 @@
 // Hall TV court screens, plan Task 6a: the live transport of a court WALL, through the real hook on fake timers. The shared rules (no
-// interval while push is up, the 10 s poll when it is off, health, midnight, hidden tab) are proved once through the court's hook
+// interval while push is up, the poll when it is off, health, midnight, hidden tab) are proved once through the court's hook
 // (`use-court-live.test.tsx`: `useTvLive` is one function); what is the WALL's own is proved here, from the owner's rulings
 // (spec §5.6 "the wall uses the division nudge across the divisions its courts touch", §6c ruling 1) and the dispatch:
 //   (a) it listens to `division:{id}` for EVERY division its courts touch, by the competition's id: one subscription for the whole set;
 //   (b) the same set in any order is the same subscription; a division joining or leaving the wall is a new one;
 //   (c) a wall with nothing placed (no division, no competition) has nothing to hear: the slow read, no channel, never `replaced`;
-//   (d) push off: the 10 s poll and no subscription; (e) a revoked wall link is `replaced`.
+//   (d) push off: no subscription, the 10 s poll, 5 s while any court is live (owner, 2026-12-07); (e) a revoked wall link is `replaced`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
-import type { WallView } from "@/server/tv/court-view";
+import type { CourtState, CourtView, WallView } from "@/server/tv/court-view";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import { useWallLive, type WallLiveInit } from "../use-wall-live";
-import { IDLE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
+import { IDLE_POLL_MS, LIVE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
 import type { TvTarget } from "../tv-transport";
 import { intervalLedger } from "./_live-rig";
 
@@ -159,6 +159,49 @@ describe("useWallLive", () => {
     expect(ledger.made).toEqual([POLL_MS]);
     screen.unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // The hook reads a cell's state and nothing else of it.
+  const courts = (...states: CourtState[]) => wallOf({ realtime: false, courts: states.map((state) => ({ state }) as unknown as CourtView) });
+
+  it("push off: any one court in play quickens the wall to 5 s, and the last one finishing slows it back; an answer that keeps the cadence rebuilds nothing", async () => {
+    const f = fakes();
+    const ledger = intervalLedger();
+    f.server.view = courts("upnext", "upnext", "standings");
+    const screen = mount(f, { realtime: false });
+    await settle();
+    const steps: { next: WallView; after: number; cadence: number }[] = [
+      { next: courts("upnext", "upnext", "live"), after: POLL_MS, cadence: LIVE_POLL_MS },
+      { next: courts("live", "upnext", "live"), after: LIVE_POLL_MS, cadence: LIVE_POLL_MS },
+      { next: courts("live", "standings", "standings"), after: LIVE_POLL_MS, cadence: LIVE_POLL_MS },
+      { next: courts("standings", "standings", "upnext"), after: LIVE_POLL_MS, cadence: POLL_MS },
+      { next: courts(), after: POLL_MS, cadence: POLL_MS },
+    ];
+    let reads = 0;
+    for (const [i, step] of steps.entries()) {
+      f.server.view = step.next;
+      await advance(step.after - 1);
+      expect(f.read, `step ${i}: not before its time`).toHaveBeenCalledTimes(reads);
+      await advance(1);
+      reads += 1;
+      expect(f.read, `step ${i}`).toHaveBeenCalledTimes(reads);
+      expect(ledger.made.at(-1), `step ${i}: the cadence in force`).toBe(step.cadence);
+    }
+    expect(reads).toBe(5);
+    expect(ledger.made).toEqual([POLL_MS, LIVE_POLL_MS, POLL_MS]);
+    expect(ledger.peak()).toBe(1);
+    screen.unmount();
+  });
+
+  it("push off: a wall rendered with a match already in play starts at 5 s, before any read", async () => {
+    const f = fakes();
+    const ledger = intervalLedger();
+    f.server.view = courts("standings", "live");
+    const screen = mount(f, { realtime: false });
+    await settle();
+    expect(f.read).not.toHaveBeenCalled();
+    expect(ledger.made).toEqual([LIVE_POLL_MS]);
+    screen.unmount();
   });
 
   it("a revoked wall link (the answer turns unavailable after it showed courts): replaced, the channel let go, the slow read; back to ready, no longer replaced", async () => {

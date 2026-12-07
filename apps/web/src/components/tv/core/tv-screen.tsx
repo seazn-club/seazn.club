@@ -54,7 +54,7 @@ export interface TvScreenProps {
   /** The first paint, read on the server: the view, the scoring link that came with it, and the server's clock (what the view's
    *  `nextRefreshAt` is measured against, since a TV's own clock is often wrong). */
   init: { view: CourtView; scoring: TvScoring | null; serverTime: string };
-  /** Push (the org has `realtime`) or the 10 s poll. */
+  /** Push (the org has `realtime`) or the poll. */
   realtime: boolean;
   /** The origin the scoring path is a path of (the one the page was served from). */
   origin: string;

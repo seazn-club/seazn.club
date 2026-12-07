@@ -26,10 +26,13 @@ export function courtTargetOf(view: CourtView): TvTarget | null {
   return null;
 }
 
+/** A match is in play on this court. */
+export const courtIsLive = (view: CourtView): boolean => view.state === "live";
+
 export function useCourtLive(
   init: CourtLiveInit,
   opts: { code: string; realtime: boolean },
   overrides?: Partial<TvLiveDeps<CourtView>>,
 ): CourtLiveResult {
-  return useTvLive<CourtView>(init, { ...opts, targetOf: courtTargetOf }, overrides);
+  return useTvLive<CourtView>(init, { ...opts, targetOf: courtTargetOf, liveOf: courtIsLive }, overrides);
 }

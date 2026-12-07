@@ -330,7 +330,7 @@ test.describe("hall TV court wall", () => {
       expect(one.strip, "the strip is drawn").not.toBeNull();
       expect(one.strip!.height, "the strip is thin").toBeLessThan(one.frame!.height * 0.09);
 
-      // The page turns by itself (the poll runs every 10 s beside it and must not restart the 15 s clock): page 2 within the turn.
+      // The page turns by itself (the poll runs every 5 or 10 s beside it and must not restart the 15 s clock): page 2 within the turn.
       await expect(page.getByTestId("tv-wall-page")).toHaveText(/2\D+2/, { timeout: TURN_TIMEOUT });
       await expect(page.getByTestId("tv-cell")).toHaveCount(3);
       const two = await geometry(page);

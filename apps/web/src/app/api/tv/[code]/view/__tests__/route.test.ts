@@ -1,7 +1,7 @@
 // Hall TV court screens, plan Task 6a (docs/superpowers/plans/2026-12-06-hall-tv-court-screens.md; spec
 // docs/superpowers/specs/2026-12-06-hall-tv-court-screens-and-slideshow-design.md §5.4, §5.6, §6b, §6c rulings 1 and 2):
 // `GET /api/tv/{code}/view`, the PUBLIC, no-login poll behind every hall TV. A screen on `/tv/{code}` re-reads it on a nudge (push
-// orgs) or every 10 s (the rest) and once at its venue's local midnight, so it is a door anyone can call with a code.
+// orgs) or on its poll (the rest: 5 s while live, else 10 s) and once at its venue's local midnight, so it is a door anyone can call with a code.
 //
 // The rules under test, from the dispatch and the spec (never from the code):
 //  (a) it answers the court's view, or the wall's, for the code, and for a COURT link also the scoring PATH of the match the screen

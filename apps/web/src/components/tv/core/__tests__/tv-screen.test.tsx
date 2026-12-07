@@ -35,7 +35,7 @@ import { KioskControls, REVEAL_MS, type ActivitySource } from "@/components/kios
 import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import type { TvTarget } from "../tv-transport";
-import { IDLE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
+import { IDLE_POLL_MS, LIVE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
 
 const NOW = Date.parse("2026-12-07T10:00:00.000Z");
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
@@ -343,9 +343,9 @@ describe("TvScreen: transport and the dictionary's locale", () => {
 
     const poll = rig();
     const b = mount(props({ realtime: false, deps: poll.deps }));
-    await advance(POLL_MS * 3);
+    await advance(LIVE_POLL_MS * 3);
     expect(poll.connect, "poll: no channel").not.toHaveBeenCalled();
-    expect(poll.read, "poll: read each 10 s").toHaveBeenCalledTimes(3);
+    expect(poll.read, "poll: a screen with a match live is read each 5 s").toHaveBeenCalledTimes(3);
     expect(poll.read.mock.calls[0]![0], "the screen's code is the poll's key").toBe(CODE);
     b.unmount();
   });
@@ -645,8 +645,8 @@ describe("TvScreen: the match clock runs between answers", () => {
     const r = rig();
     r.server.view = ticking(900);
     const s = mount(props({ view: ticking(872), deps: r.deps }));
-    await advance(POLL_MS - 1_000);
-    expect(clockOf(s), "before the read: counted from the first paint").toBe("14:41");
+    await advance(LIVE_POLL_MS - 1_000);
+    expect(clockOf(s), "before the read: counted from the first paint").toBe("14:36");
     await advance(1_000);
     expect(clockOf(s), "the read landed: its number, not the counted one").toBe("15:00");
     r.server.fail = true;
@@ -659,13 +659,13 @@ describe("TvScreen: the match clock runs between answers", () => {
     const r = rig();
     r.server.view = ticking(872);
     const s = mount(props({ view: ticking(872), deps: r.deps }));
-    await advance(POLL_MS - 1_000);
-    expect(clockOf(s)).toBe("14:41");
+    await advance(LIVE_POLL_MS - 1_000);
+    expect(clockOf(s)).toBe("14:36");
     await advance(1_000);
     expect(clockOf(s), "the server still says 872: so does the board").toBe("14:32");
     await advance(2_000);
     expect(clockOf(s)).toBe("14:34");
-    await advance(POLL_MS - 2_000);
+    await advance(LIVE_POLL_MS - 2_000);
     expect(clockOf(s), "and again at the next read").toBe("14:32");
     s.unmount();
   });
