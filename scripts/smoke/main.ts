@@ -95,6 +95,7 @@ import { sponsorsSuite } from "./suites/sponsors.ts";
 import { sponsorDealsSuite } from "./suites/sponsorDeals.ts";
 import { venuesSuite } from "./suites/venues.ts";
 import { importCapAtCommitSuite } from "./suites/importCapAtCommit.ts";
+import { planLimitsSuite } from "./suites/planLimits.ts";
 import { courtHoursSuite } from "./suites/courtHours.ts";
 import { uiSystemSuite } from "./suites/uiSystem.ts";
 import { schedRegV3Suite } from "./suites/schedRegV3.ts";
@@ -580,6 +581,9 @@ export async function main() {
   // Own fresh org, and it CHANGES PLAN mid-suite — hence its own, rather than
   // riding boardRedesignSuite's import checks, which must stay on Pro.
   await suite("importCapAtCommit", () => importCapAtCommitSuite());
+
+  // The plan's entrant cap on held places (add, Reinstate, sign-up; a started division is exempt). Own fresh Community org.
+  await suite("planLimits", () => planLimitsSuite());
 
   // --- v13 real-competition fidelity: badge + inline members, ad-hoc match,
   // knockout draw guard, bracket poster, signed audit (pro 200 / free 402),

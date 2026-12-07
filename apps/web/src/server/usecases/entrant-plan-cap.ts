@@ -4,45 +4,34 @@ import { sql } from "@/lib/db";
 //
 // WHAT IT COUNTS. The places a division HOLDS (`heldPlaces`): live entrants (not withdrawn or disqualified) plus sign-ups that hold a
 // place and are not entrants yet (pending, paid, confirmed). One count for the organiser's add, the import, the public sign-up, the
-// organiser's Promote / Confirm / Waive, Reinstate and the public places-left. A withdrawn entrant holds nothing, and a sign-up holds a
-// place from the moment it is let in, so a division fed by several doors never passes the cap by one door not seeing another's places.
+// organiser's Promote / Confirm / Waive, the automatic promotions, Reinstate and the public places-left. A withdrawn entrant holds
+// nothing; a sign-up holds a place from the moment it is let in.
 //
-// WHEN IT APPLIES. Before Start only. A division that is running (`active`, `completed`) is never blocked by the plan: a late entry, an
-// import and a Reinstate go ahead past the cap, and Start itself never asks the plan (it asks the format's maximum, `formatMaxGate`,
-// which no plan lifts). `planCapIn` is the one place that turns "the plan's limit" into "the limit that judges THIS division now".
+// WHEN IT APPLIES. To a division that has not started. Once a division is running (`active`, `completed`) the plan's figure no longer
+// applies to it. `planCapIn` turns the plan's limit into the limit that judges a division in its status.
 //
-// A plan cap of NULL is no plan cap. The format's maximum (`lib/format-max-entrants.ts`) still bounds what Start can draw.
+// A plan cap of NULL is no plan cap. The format's maximum (`lib/format-max-entrants.ts`) bounds what Start can draw.
 //
 // Capacity limits that are not the plan's (an online chess division's 256 and its bought size) are not lifted for a running division:
 // the doors keep passing them through `online-entrant-cap.ts` as before.
 import type { Tx } from "@/lib/db";
 import { assertWithinLimit, getLimit } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
-import { assertOnlineHeldRoom, countOnlineHeld, lockDivisionForCap, sizeForDoor } from "@/server/external-play/online-entrant-cap";
+import { assertOnlineHeldRoom, countOnlineHeld, isRunningDivision, lockDivisionForCap, planCapIn, sizeForDoor } from "@/server/external-play/online-entrant-cap";
 import { divisionPlaysOnline, supportsOnlinePlay } from "@/server/external-play/online-play";
 
 /** The entitlement key every door answers to. */
 export const ENTRANT_CAP_KEY = "entrants.per_division.max";
 
-/** A division that has started: its field is run by the format now, and the plan no longer decides who may join. */
-export function isRunningDivision(status: string): boolean {
-  return status === "active" || status === "completed";
-}
-
-/** The plan limit that judges a division in `status`: the plan's own before Start, none (null) once it is running. `planCap` is
- *  `getLimit` as the caller read it (null = unlimited). */
-export function planCapIn(status: string, planCap: number | null): number | null {
-  return isRunningDivision(status) ? null : planCap;
-}
+export { isRunningDivision, planCapIn };
 
 /** The places `divisionId` holds, read inside the door's transaction and after its `division:` lock. */
 export function heldPlaces(tx: Tx, divisionId: string): Promise<number> {
   return countOnlineHeld(tx, divisionId);
 }
 
-/** Must a door take the division's advisory lock before it counts? Two adds that both read the last place would otherwise both pass.
- *  A division of a sport that can play online always did; any other takes it only when a plan cap will actually be judged (a finite
- *  cap on a division that has not started), so an arrival into one that nothing counts never queues behind a fixture writer. */
+/** Must a door take the division's advisory lock before it counts? A division of a sport that can play online does; any other does
+ *  when a plan cap applies to it (a finite cap, a division that has not started). */
 export function takesCapLock(division: { sport_key: string; status: string }, planCap: number | null): boolean {
   return supportsOnlinePlay(division.sport_key) || planCapIn(division.status, planCap) !== null;
 }
@@ -102,7 +91,8 @@ export async function assertImportEntrantRoom(
   for (const [divisionId, adding] of [...added].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const [division] = await tx<{ sport_key: string; status: string; competition_id: string }[]>`
       select sport_key, status, competition_id from divisions where id = ${divisionId}`;
-    if (!division) continue; // the plan's own resolve refuses a division that is gone
+    // A division the import fills must still be there to be counted: gone means the plan is stale, and a division nothing counted is never let through.
+    if (!division) throw new HttpError(409, "A division this import fills no longer exists. Plan the import again.");
     if (!capsByCompetition.has(division.competition_id)) {
       throw new HttpError(409, "The divisions this import fills changed since it was planned. Plan the import again.");
     }

@@ -319,7 +319,7 @@ describe("assertOnlineHeldRoom: a door that adds a place but no row (Reinstate) 
 describe("every automatic promotion site asks the cap (re-review N1: a seam that nothing forces is a seam that gets forgotten)", () => {
   const USECASES = join(import.meta.dirname, "..", "..", "usecases");
   // The five callers of `promoteOldestWaitlisted` outside its own module. Four are AUTOMATIC (a place was just freed: withdrawal,
-  // expiry, lapse, rejection) and must ask `onlineCapHoldsPromotion`; the fifth is the organiser's oldest-first Promote, which
+  // expiry, lapse, rejection) and must ask `capHoldsPromotion`; the fifth is the organiser's oldest-first Promote, which
   // passes `beforePromote` (the room check of `assertOrganiserPromotionHasRoom`, itself counting held places under the lock).
   const FILES = ["registrations/withdraw.ts", "registrations/sweep.ts", "registration-approval.ts"];
   const code = (file: string): string[] =>
@@ -335,9 +335,13 @@ describe("every automatic promotion site asks the cap (re-review N1: a seam that
       const lines = code(file);
       const text = lines.join("\n");
       const here = lines.filter((l) => l.includes("promoteOldestWaitlisted(")).length;
-      const guards = (text.match(/onlineCapHoldsPromotion\(/g) ?? []).length;
+      const guards = (text.match(/capHoldsPromotion\(/g) ?? []).length;
       const room = (text.match(/promoteOldestWaitlisted\([^)]*,\s*async \(picked\)/g) ?? []).length;
       expect(here - room, `${file}: every automatic promotion has a guard call`).toBe(guards);
+      // The guard each site opens is the one for a division of ANY sport (`openOnlineCapGuard` answers nothing for a sport that cannot play online).
+      const opens = (text.match(/openPromotionCapGuard\(/g) ?? []).length;
+      expect(opens, `${file}: every guard call is fed by an all-sport guard`).toBe(guards);
+      expect(text.includes("openOnlineCapGuard("), `${file}: not the online-only guard`).toBe(false);
       calls += here;
       guarded += guards;
       withRoomCheck += room;
@@ -577,7 +581,7 @@ describe("Task 7: the door list is data in the leaf, and it names every place th
   };
   /** How many `sizeForDoor(` calls each file holds: one per site, two where a file holds two (settings:
    *  the capacity save and the places-left read). Promote / Confirm / Waive share the ONE room check; the automatic promotions
-   *  share the ONE guard (`onlineCapHoldsPromotion`, in the cap module itself). */
+   *  share the ONE guard (`capHoldsPromotion`, in the cap module itself). */
   const CALLS: Record<string, number> = {
     "usecases/entrants.ts": 1,
     "usecases/entrant-plan-cap.ts": 1,

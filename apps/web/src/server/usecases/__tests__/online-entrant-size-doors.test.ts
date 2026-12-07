@@ -22,7 +22,7 @@
 //   S3  the size dropped from the Reinstate guard                  -> the reinstate door
 //   S4  the size dropped from the promote / confirm / waive check  -> the promote, confirm and waive doors
 //   S5  the size dropped from the sign-up waitlist test            -> the sign-up door
-//   S6  the size dropped from `onlineCapHoldsPromotion`            -> the auto-promotion door
+//   S6  the size dropped from `capHoldsPromotion`            -> the auto-promotion door
 //   S7  the capacity save does not read the size                   -> the capacity door
 //   S8  places-left ignores the size                               -> the places-left door
 //   S9  plan and size tie goes to the size, not the plan           -> "the plan wins a tie and a lower plan answers first"

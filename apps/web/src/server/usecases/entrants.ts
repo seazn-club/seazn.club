@@ -1151,20 +1151,22 @@ export async function writeEntrantPatch(
 ): Promise<EntrantWithMembers & { late_entry?: LateEntryResult }> {
   // A roster replace seats people: on an online division each must hold a Lichess link that plays, as `createEntrants` demands.
   // Asked out here, before the transaction (see online-seat-gate.ts); a patch that names no roster seats nobody and asks nothing.
-  // A status that puts an entrant in the field MAY be a Reinstate (the stored status, read inside, decides): the online cap judges it
-  // against min(plan cap, 256) (cap-256 review m1), and the plan's limit is an entitlement read - made out here too, never inside the
-  // tenant transaction (the pool self-deadlock, lib/db.ts), as the automatic promotions read it (`openOnlineCapGuard`).
+  // A status that puts a DEPARTED entrant back in the field is a Reinstate: it takes a place again, judged against the plan's cap (and
+  // for an online chess division min(plan cap, 256), cap-256 review m1). The plan's limit is an entitlement read - made out here, never
+  // inside the tenant transaction (the pool self-deadlock, lib/db.ts), as the automatic promotions read it (`openPromotionCapGuard`) -
+  // and only for a patch that reinstates: every other status patch pays no read. The stored status is read again inside, under the
+  // lock; if it changed between the two reads the guard is missing there and `readPlanLimit` fails closed rather than judging on a guess.
   const mayReinstate = patch.status !== undefined && !DEPARTED_STATUSES.has(patch.status);
   const [home] =
     patch.members || mayReinstate
-      ? await sql<{ division_id: string }[]>`select division_id from entrants where id = ${id}`
+      ? await sql<{ division_id: string; status: string }[]>`select division_id, status from entrants where id = ${id}`
       : [];
   const seatGate =
     patch.members && home
       ? await openRosterSeatGate(auth, { divisionId: home.division_id, personIds: patch.members.map((m) => m.person_id) })
       : undefined;
-  // undefined only when the entrant has no division to ask about (it is then not found, below).
-  const capGuard = mayReinstate && home ? await openPlanCapGuard(home.division_id) : undefined;
+  // undefined when nothing is reinstated, or the entrant has no division to ask about (it is then not found, below).
+  const capGuard = mayReinstate && home && DEPARTED_STATUSES.has(home.status) ? await openPlanCapGuard(home.division_id) : undefined;
   const { out, fieldChanged, departed, pinsDroppedIn, refresh } = await withTenant(auth.orgId, async (tx) => {
     // RS011: `eligibility_override` is request metadata for the gate below,
     // never an `entrants` column — destructured out alongside `members` so
