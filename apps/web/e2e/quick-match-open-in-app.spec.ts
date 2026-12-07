@@ -233,7 +233,7 @@ test.describe("Android phone, flag on", () => {
       // ── tap two: the person's own, to the real /app/score page (what a phone without the app gets) ──
       const tabs = ctx.pages().length;
       await appAnchor(page).tap();
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(EN["openApp.fallback.title"]!, { timeout: STEP_MS });
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(EN["openApp.fallback.titleApp"]!, { timeout: STEP_MS });
       await expect(page).toHaveURL(`${new URL(homeUrl).origin}/app/score`);
       expect(ctx.pages(), "no new tab").toHaveLength(tabs);
       await expect(page.getByTestId("score-in-browser")).toBeVisible();

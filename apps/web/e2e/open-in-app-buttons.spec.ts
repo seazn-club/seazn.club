@@ -201,7 +201,7 @@ test.describe("Android phone", () => {
       const console_ = page.url();
       const tabs = page.context().pages().length;
       await panel.getByTestId("open-in-app").tap();
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(EN["openApp.fallback.title"]!, { timeout: STEP_MS });
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(EN["openApp.fallback.titleApp"]!, { timeout: STEP_MS });
       await expect(page).toHaveURL(`${origin}/app/score`);
       expect(page.context().pages(), "no new tab").toHaveLength(tabs);
       const inBrowserInstead = page.getByTestId("score-in-browser");
