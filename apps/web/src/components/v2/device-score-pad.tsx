@@ -40,6 +40,8 @@ import { runTossThenStart } from "@/lib/start-with-toss";
 import { rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { entrantDisplayName } from "@/lib/entrant-name";
+import { OpenInAppRow } from "@/components/v2/open-in-app";
+import { clientOrigin, scoreAppLink } from "@/lib/open-in-app";
 import {
   askFreshLinkKey,
   deadLinkKey,
@@ -661,6 +663,9 @@ export function DeviceScorePad({
         !events.some((v) => v.voids_event_id === e.id),
     );
   const voidsScreenEntry = lastVoidable?.screen_entry_voidable === true;
+  // "Open in app" (task 12): this same link, opened in the Android app. The href is this page's own credential, so it is only ever
+  // the row's anchor (`ph-no-capture`, spec 2026-11-25 §5.5). Null on the server; the row draws nothing before hydration either way.
+  const origin = clientOrigin();
 
   return (
     <div className="space-y-4">
@@ -804,6 +809,10 @@ export function DeviceScorePad({
           {msg("device.courtsideFooter", { scorer: msg(officialLabelKey(sport.key)).toLowerCase() })}
         </p>
       </header>
+
+      {/* Not once the link can neither score nor correct: view-only, or a screen's scan on a decided match (it dies with the result).
+          `orScan` off: the phone holding this pad is the phone that would scan. */}
+      {canAct && !(tvScan && decided) && <OpenInAppRow href={origin === null ? null : scoreAppLink(origin, token)} orScan={false} />}
 
       {shownViewOnly !== null && (
         <p

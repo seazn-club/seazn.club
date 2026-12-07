@@ -29,11 +29,11 @@ export function useOpenInAppGate(): boolean {
   return openInAppEnabled() && android;
 }
 
-export function OpenInAppRow({ href, className, children }: { href: string | null; className?: string; children?: ReactNode }) {
+export function OpenInAppRow({ href, className, children, orScan }: { href: string | null; className?: string; children?: ReactNode; orScan?: boolean }) {
   const offered = useOpenInAppGate();
   if (!offered || href === null) return null;
   return (
-    <OpenInAppBlock href={href} className={className}>
+    <OpenInAppBlock href={href} className={className} orScan={orScan}>
       {children}
     </OpenInAppBlock>
   );
