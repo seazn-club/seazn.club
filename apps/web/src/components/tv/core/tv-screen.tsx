@@ -10,6 +10,8 @@
 //  - the words of an unavailable screen: a screen that WAS a board and now is not (`replaced`: the organiser replaced or switched
 //    off its link) says so; a screen that never was one says the plain unavailable words.
 //  - reduced motion: the viewer's media query, read once here (`usePrefersReducedMotion`), handed to the frame.
+//  - the match clock: the view's `elapsed` is a number at the server's read; the shell counts on from its arrival (`use-match-clock.ts`)
+//    and hands the frame the number to draw, so a design only draws.
 //  - the pointer and the kiosk chrome: shown for a few seconds after load and after any input, hidden after.
 //  - the sponsor lockup: the view's own `sponsor` (the producer is `server/tv/sponsor.ts`), so the strip follows the feed like the score
 //    does; a view from a server a deploy behind has none, and a screen that opens nothing never draws one (`buildTvFrame`).
@@ -31,6 +33,7 @@ import type { KioskWords } from "@/components/kiosk/kiosk-words";
 import type { TvReplacedWords } from "./tv-labels";
 import { TvStage } from "./tv-stage";
 import { useCourtLive } from "./use-court-live";
+import { useMatchClock } from "./use-match-clock";
 import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
 
 /** The full scoring URL for the link the view endpoint handed (`/score/dl_...`), or null when there is none to draw: no link, or a path
@@ -91,8 +94,10 @@ export function TvScreen({ code, init, realtime, origin, locale, labels, replace
   }, [walled, reload]);
   // A wall's view is never drawn as a court's: the screen holds what the page handed it until the page is loaded again.
   const view = walled ? init.view : live.view;
+  // Only a live match runs a clock; the same device clock as the feed's.
+  const clock = useMatchClock(view.state === "live" ? (view.match?.elapsed ?? null) : null, live.receivedAt, seams?.live?.now);
   const frame = buildTvFrame(
-    view,
+    view.state === "live" && view.match !== null ? { ...view, match: { ...view.match, elapsed: clock } } : view,
     { health: live.health },
     { scoringQr: scoringUrlOf(origin, live.scoring) },
     // `sponsor` is absent on a view from a server a deploy behind (`?? undefined`); an unavailable screen draws none either way.

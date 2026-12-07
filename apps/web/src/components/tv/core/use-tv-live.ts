@@ -91,6 +91,9 @@ export interface TvLive<V> {
   health: TvHealth;
   /** The screen WAS showing a view and now gets `unavailable`: its link was revoked or regenerated. */
   replaced: boolean;
+  /** The device's time when `view` arrived (the first paint's: when the screen mounted). New with every answer, an unchanged one too:
+   *  what a match clock counts from (`use-match-clock.ts`). */
+  receivedAt: number;
 }
 
 export interface TvLiveOptions<V> {
@@ -119,14 +122,19 @@ function slot() {
   };
 }
 
-type Snap<V> = { view: V; scoring: TvScoring | null; everShown: boolean };
+type Snap<V> = { view: V; scoring: TvScoring | null; everShown: boolean; receivedAt: number };
 type Latest = MidnightBasis & { state: string };
 
 const NO_OVERRIDES = {};
 
 export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiveOptions<V>, overrides: Partial<TvLiveDeps<V>> = NO_OVERRIDES): TvLive<V> {
   const { code, realtime, targetOf } = opts;
-  const [snap, setSnap] = useState<Snap<V>>(() => ({ view: init.view, scoring: init.scoring ?? null, everShown: init.view.state !== "unavailable" }));
+  const [snap, setSnap] = useState<Snap<V>>(() => ({
+    view: init.view,
+    scoring: init.scoring ?? null,
+    everShown: init.view.state !== "unavailable",
+    receivedAt: (overrides.now ?? Date.now)(),
+  }));
   const [health, setHealth] = useState<TvHealth>("live");
   // Kept across an effect re-run (a new fixture on the court): when the last proof of life was, and the newest answer's clock.
   const lastProof = useRef<number | null>(null);
@@ -227,7 +235,8 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
 
     // ── the read ───────────────────────────────────────────────────────────────────────────────────────────────────────────
     const apply = (a: TvAnswer<V>) => {
-      latest.current = { state: a.view.state, nextRefreshAt: a.view.nextRefreshAt, serverTime: a.serverTime, receivedAt: deps.now() };
+      const receivedAt = deps.now();
+      latest.current = { state: a.view.state, nextRefreshAt: a.view.nextRefreshAt, serverTime: a.serverTime, receivedAt };
       // A view that listens to something else re-runs this effect, whose start re-arms the poll and the midnight for it; arming them
       // here too would build timers the cleanup lets go a moment later. One that listens to the same thing re-arms them here.
       const nextTarget = realtime ? targetOf(a.view) : null;
@@ -235,7 +244,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
         syncPoll();
         armMidnight();
       }
-      setSnap((prev) => ({ view: a.view, scoring: a.scoring, everShown: prev.everShown || a.view.state !== "unavailable" }));
+      setSnap((prev) => ({ view: a.view, scoring: a.scoring, everShown: prev.everShown || a.view.state !== "unavailable", receivedAt }));
     };
     const scheduleRetry = () => {
       if (poll !== null || paused || cancelled) return; // a poll reads again by itself
@@ -404,5 +413,5 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, realtime, targetKey]);
 
-  return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable" };
+  return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable", receivedAt: snap.receivedAt };
 }
