@@ -19,6 +19,24 @@ export async function refuseSessionPair(tx: Tx, entrantId: string): Promise<void
   if (row !== undefined) throw new HttpError(422, AMERICANO_SESSION_PAIR_EN, AMERICANO_SESSION_PAIR, { entrant_id: entrantId });
 }
 
+/** Fix round 4: every pair a draw made, seated or not, for the Format card's count. After an Undo of the draw no court seats them, but the format
+ *  change the card leads to removes them (`deleteUnseatedSessionPairs`), so the next format never takes them. */
+export async function readMintedPairIds(auth: AuthCtx, divisionId: string): Promise<ReadonlySet<string>> {
+  const rows = await withTenant(auth.orgId, (tx) => tx<{ id: string }[]>`select id from entrants where division_id = ${divisionId} and session_pair`);
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Fix round 4: the pairs a draw made go with the division's last americano or mexicano stage, in the transaction that deletes it: any other format
+ *  draws every registered entrant. Only the marked rows no match seats, so never an entry a person made. While such a stage stands they stay: a
+ *  Redo of its draw seats them again. */
+export async function deleteUnseatedSessionPairs(tx: Tx, divisionId: string): Promise<void> {
+  await tx`
+    delete from entrants e
+     where e.division_id = ${divisionId} and e.session_pair
+       and not exists (select 1 from stages s where s.division_id = ${divisionId} and s.kind = 'americano')
+       and not exists (select 1 from fixtures f where e.id in (f.home_entrant_id, f.away_entrant_id))`;
+}
+
 /** The division's session pairs, for the Entrants tab to leave out. The list itself (`listEntrants`, GET /divisions/{id}/entrants) keeps them: the
  *  fixtures name their sides by these ids. */
 export async function readSessionPairIds(auth: AuthCtx, divisionId: string): Promise<ReadonlySet<string>> {

@@ -18,6 +18,7 @@ import { knockoutRefusal } from "../knockout-refusal";
 import { doubleElimRefusal } from "../double-elim-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
 import { americanoFieldSize } from "../americano";
+import { deleteUnseatedSessionPairs } from "../americano-session-pairs";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { POOL_COUNT_MAX } from "@/lib/format-bounds";
 import { standaloneStageRefusal } from "@/lib/stage-standalone";
@@ -829,6 +830,8 @@ async function runReplaceStages(
         });
       }
       await tx`delete from stages where division_id = ${divisionId}`;
+      // W7a fix round 4: before the batch, whose size check counts every registered entrant.
+      await deleteUnseatedSessionPairs(tx, divisionId);
       // R-T13-3: the recreate runs in THIS transaction, so every refusal it raises — the body's and the carry's rules and
       // points, the 404, the frozen 402, the cap, a CHECK, SEEDING_RULES_MISSING — rolls the delete above back with it.
       const created = await insertStageBatch(tx, divisionId, inputs, stageCap, frozen, keep);
@@ -930,6 +933,7 @@ export async function deleteStage(auth: AuthCtx, stageId: string): Promise<{ del
     // returned, in the same transaction.
     await cancelBoardInvites(tx, removed.map((row) => row.id), FIXTURE_DELETED_REASON);
     await tx`delete from stages where id = ${stageId}`;
+    await deleteUnseatedSessionPairs(tx, stage.division_id);
 
     // Structural ledger + division watermark (same pattern as stage_seeded).
     const [{ seq: last }] = await tx<{ seq: number }[]>`

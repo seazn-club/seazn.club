@@ -52,7 +52,7 @@ import { consoleFinalPlacesCopy, finalPlacesView, type FinalPlacesView } from "@
 import { finalPlacesOfDivision } from "@/server/usecases/final-places";
 import { msgFor } from "@/lib/messages-i18n";
 import { bracketPlacement } from "@/lib/bracket-view";
-import { readSessionPairIds } from "@/server/usecases/americano-session-pairs";
+import { readMintedPairIds, readSessionPairIds } from "@/server/usecases/americano-session-pairs";
 import { listEntrants, listLichessLinkGaps, DEPARTED_STATUSES } from "@/server/usecases/entrants";
 import { summariseLinkGaps } from "@/lib/online-link-gaps";
 import { log } from "@/server/logger";
@@ -861,10 +861,11 @@ export default async function DivisionPage({
     }));
     const current = savedStages.length === 0 ? null : detectTemplate(savedStages);
     const sportKinds = effectiveEntrantModel(sportModule.entrantModel ?? null, null).kinds;
-    const [locked, templateLocks, carryAllowed] = await Promise.all([
+    const [locked, templateLocks, carryAllowed, mintedPairs] = await Promise.all([
       divisionFormatLocked(auth, id),
       templateLocksForOrg(auth.orgId, competition.id),
       hasFeature(auth.orgId, "standings.carry_over"),
+      readMintedPairIds(auth, id),
     ]);
     const clubCourts = venues
       .filter((v) => v.archived_at === null)
@@ -882,7 +883,8 @@ export default async function DivisionPage({
       templateLocks,
       carryAllowed,
       viewerPlan,
-      entrants: activeEntrantIds.length,
+      // W7a fix round 4: the pairs an americano or mexicano draw made are not entries, and a format change removes them.
+      entrants: activeEntrantIds.filter((e) => !mintedPairs.has(e)).length,
       places: scheduleSettings.config.courts.length || clubCourts || OPENING_PLAN.venues,
       matchMinutes,
       locked,

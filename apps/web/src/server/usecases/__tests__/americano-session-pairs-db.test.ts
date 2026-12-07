@@ -5,9 +5,10 @@
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
-import { readSessionPairIds } from "../americano-session-pairs";
+import { readMintedPairIds, readSessionPairIds } from "../americano-session-pairs";
 import { createEntrants, deleteEntrant, listEntrants, patchEntrant } from "../entrants";
-import { generateStageFixtures } from "../stages";
+import { redoDivision, undoDivision } from "../history";
+import { createStages, deleteStage, generateStageFixtures, previewReplaceStages, replaceStages } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
 
@@ -129,4 +130,123 @@ describe("D-1 the session's own pair rows", () => {
     const marked = (await sql<{ id: string }[]>`select id from entrants where division_id = ${r.divisionId} and session_pair`).map((e) => e.id);
     expect(marked.sort()).toEqual([...minted].filter((id) => id !== first!.home).sort());
   }, 120_000);
+});
+
+describe("Fix round 4: a format change takes the session's pairs with it", () => {
+  const LEAGUE = [{ seq: 1, kind: "league", name: "League", config: {} }] as never;
+  const rowsOf = async (r: TruthRig) => (await sql<{ id: string }[]>`select id from entrants where division_id = ${r.divisionId}`).map((e) => e.id).sort();
+  const seatsOf = async (divisionId: string) =>
+    (await sql<{ id: string }[]>`select distinct e.id from fixtures f join entrants e on e.id in (f.home_entrant_id, f.away_entrant_id) where f.division_id = ${divisionId}`).map((e) => e.id).sort();
+  /** Six players and Xan and Yve, who also entered as a pair of their own: 9 entries people made, and the draw's pairs beside them. */
+  async function drawn(mode: (typeof MODES)[number]) {
+    const r = await truthRig({ mode, players: 6, rounds: 7, start: false, generate: false });
+    const [x, y] = [await newPerson(r, "Xan"), await newPerson(r, "Yve")];
+    const made = await createEntrants(r.auth, r.divisionId, [
+      { kind: "pair", display_name: "Xan & Yve", members: [member(x), member(y)] },
+      { kind: "individual", display_name: "Xan", members: [member(x)] },
+      { kind: "individual", display_name: "Yve", members: [member(y)] },
+    ] as never);
+    const entries = [...r.ids, ...made.map((e) => e.id)].sort();
+    await generateStageFixtures(r.auth, r.stageId);
+    expect((await rowsOf(r)).length, `${mode}: premise - the draw made pairs`).toBeGreaterThan(entries.length);
+    return { r, entries };
+  }
+  const change = async (r: TruthRig, body = LEAGUE) => {
+    const { token } = await previewReplaceStages(r.auth, r.divisionId, body);
+    return replaceStages(r.auth, r.divisionId, body, token === null ? {} : { clear: token });
+  };
+
+  it.skipIf(!HAS_DB)("the league that replaces a drawn session is drawn for the entries people made, an entered pair of the same two included", async () => {
+    // differential: the draw's pairs stay registered, so the league seats them too.
+    let checked = 0;
+    for (const mode of MODES) {
+      const { r, entries } = await drawn(mode);
+      const all = await rowsOf(r);
+      await previewReplaceStages(r.auth, r.divisionId, LEAGUE);
+      expect(await rowsOf(r), `${mode}: a preview removes nothing`).toEqual(all);
+      await expect(replaceStages(r.auth, r.divisionId, LEAGUE)).rejects.toMatchObject({ code: "FORMAT_CHANGE_CONFIRM" });
+      expect(await rowsOf(r), `${mode}: nor does a refused change`).toEqual(all);
+
+      const [league] = await change(r);
+      expect(await rowsOf(r), `${mode}: exactly the entries`).toEqual(entries);
+      await generateStageFixtures(r.auth, league!.id);
+      expect(await seatsOf(r.divisionId), `${mode}: the league's field`).toEqual(entries);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("after an Undo of the draw, the change still takes them, and a Redo brings none back", async () => {
+    // differential: nothing is left to clear, so a delete tied to the cleared matches never runs.
+    let checked = 0;
+    for (const mode of MODES) {
+      const { r, entries } = await drawn(mode);
+      await undoDivision(r.auth, r.divisionId);
+      expect((await fixturesOf(r.stageId)).length, `${mode}: premise - the draw is undone`).toBe(0);
+      expect((await rowsOf(r)).length, `${mode}: premise - its pairs are not`).toBeGreaterThan(entries.length);
+      const [league] = await change(r);
+      expect(await rowsOf(r), mode).toEqual(entries);
+      await redoDivision(r.auth, r.divisionId).catch(() => undefined);
+      expect([await rowsOf(r), await seatsOf(r.divisionId)], `${mode}: after a Redo`).toEqual([entries, []]);
+      await generateStageFixtures(r.auth, league!.id);
+      expect(await seatsOf(r.divisionId), `${mode}: the league's field`).toEqual(entries);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("an Undo after the change brings no pair and no match back", async () => {
+    const { r, entries } = await drawn("americano");
+    await change(r);
+    await undoDivision(r.auth, r.divisionId).catch(() => undefined);
+    expect([await rowsOf(r), await seatsOf(r.divisionId)]).toEqual([entries, []]);
+  }, 60_000);
+
+  it.skipIf(!HAS_DB)("deleting the session's stage takes its pairs, so the stage added next draws the entries alone", async () => {
+    // differential: the matches go with the stage and the pairs stay registered.
+    let checked = 0;
+    for (const mode of MODES) {
+      const { r, entries } = await drawn(mode);
+      await deleteStage(r.auth, r.stageId);
+      expect(await rowsOf(r), mode).toEqual(entries);
+      const [league] = await createStages(r.auth, r.divisionId, LEAGUE);
+      await generateStageFixtures(r.auth, league!.id);
+      expect(await seatsOf(r.divisionId), `${mode}: the league's field`).toEqual(entries);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("deleting a later stage leaves the pairs of an undone draw, and its Redo seats them", async () => {
+    const { r } = await drawn("americano");
+    const [seats, all] = [await seatsOf(r.divisionId), await rowsOf(r)];
+    const [final] = await createStages(r.auth, r.divisionId, [{ seq: 2, kind: "league", name: "Final", config: {} }] as never);
+    await undoDivision(r.auth, r.divisionId);
+    expect(await seatsOf(r.divisionId), "premise: undone").toEqual([]);
+    await deleteStage(r.auth, final!.id);
+    expect(await rowsOf(r)).toEqual(all);
+    await redoDivision(r.auth, r.divisionId);
+    expect(await seatsOf(r.divisionId)).toEqual(seats);
+  }, 60_000);
+
+  it.skipIf(!HAS_DB)("a marked pair another format already plays keeps its matches when a later stage is deleted", async () => {
+    // The state a format change left before this fix: a league drawn over the draw's pairs.
+    const r = await truthRig({ players: 4, rounds: 3, start: false });
+    await sql`update stages set kind = 'league' where id = ${r.stageId}`;
+    const seats = await seatsOf(r.divisionId);
+    const [final] = await createStages(r.auth, r.divisionId, [{ seq: 2, kind: "league", name: "Final", config: {} }] as never);
+    await deleteStage(r.auth, final!.id);
+    expect(await seatsOf(r.divisionId)).toEqual(seats);
+  }, 60_000);
+
+  it.skipIf(!HAS_DB)("the Format card's read names every pair a draw made, seated or not, and no entry", async () => {
+    const { r, entries } = await drawn("americano");
+    const uncounted = async () => {
+      const made = await readMintedPairIds(r.auth, r.divisionId);
+      return (await listEntrants(r.auth, r.divisionId)).filter((e) => !made.has(e.id)).map((e) => e.id).sort();
+    };
+    expect(await uncounted(), "drawn").toEqual(entries);
+    await undoDivision(r.auth, r.divisionId);
+    expect(await uncounted(), "the draw undone").toEqual(entries);
+  }, 60_000);
 });
