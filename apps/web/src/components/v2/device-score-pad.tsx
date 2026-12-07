@@ -33,7 +33,9 @@ import { LOCKED_FIXTURE_REFUSAL_CODE, LOCKED_FIXTURE_STATUSES } from "@/lib/fixt
 // first time as of this cutover). `scorePadV2` stays nullable: a server-side
 // bootstrap-resolution failure (fidelity.ts's own doc) means "no pad
 // renders", never a fallback to a v1 chain that no longer exists.
-import { ScorePad, type ScorePadBootstrap } from "@/components/v2/scorepad/registry";
+import { personNamesFrom, ScorePad, type ScorePadBootstrap } from "@/components/v2/scorepad/registry";
+import { describeEvent } from "@/lib/event-copy";
+import type { MsgFn } from "@/lib/scoring-vocab";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
@@ -142,6 +144,15 @@ const DEAD_CODES = new Set(["LINK_EXPIRED", "LINK_REVOKED", "LINK_INVALID", "UNA
  *  exactly that width (the row's `max-md:-ml-4`) — see the scorebug's comment;
  *  change both together. From md up, the natural " · " the line had before. */
 const SCOREBUG_SEP = "whitespace-pre max-md:inline-block max-md:w-4 max-md:shrink-0 max-md:text-center";
+
+/** The entry an undo takes back, in the ledger's own words (`lib/event-copy`): its name and, where the sentence is a short one,
+ *  the sentence. A ball, an innings summary and an interruption write out their raw fields, so their name has to do. */
+function entryWords(event: PadEventIn, home: SideInfo | null, away: SideInfo | null, msg: MsgFn): string {
+  const names =
+    home && away ? { ...personNamesFrom(home, away), [home.id]: entrantDisplayName(home), [away.id]: entrantDisplayName(away) } : {};
+  const { label, text } = describeEvent(event.type, event.payload, names, msg);
+  return text === "" || /\.(ball|innings\.summary|interruption)$/.test(event.type) ? label : `${label} · ${text}`;
+}
 
 export function DeviceScorePad({
   token,
@@ -663,6 +674,9 @@ export function DeviceScorePad({
         !events.some((v) => v.voids_event_id === e.id),
     );
   const voidsScreenEntry = lastVoidable?.screen_entry_voidable === true;
+  // A finished match mounts no sport pad, so there is no activity list to read the entry off, and the button's `title` cannot be
+  // hovered on a phone: say which entry the undo takes back. In play the list below says it.
+  const voidWhich = decided && lastVoidable ? msg("device.undoWhich", { seq: lastVoidable.seq, entry: entryWords(lastVoidable, home, away, msg) }) : null;
   // "Open in app" (task 12): this same link, opened in the Android app. The href is this page's own credential, so it is only ever
   // the row's anchor (`ph-no-capture`, spec 2026-11-25 §5.5). Null on the server; the row draws nothing before hydration either way.
   const origin = clientOrigin();
@@ -932,6 +946,11 @@ export function DeviceScorePad({
             <span aria-hidden className="text-base leading-none">⟲</span>
             {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
           </button>
+          {voidWhich !== null && (
+            <p data-testid="device-void-which" className="w-full break-words text-sm text-slate-400">
+              {voidWhich}
+            </p>
+          )}
         </div>
       )}
 

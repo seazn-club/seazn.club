@@ -4124,6 +4124,7 @@
   "device.courtsideFooter": "Tablette {scorer} bord de terrain",
   "device.undoMine": "Annuler ma dernière entrée",
   "device.undoScreen": "Annuler la dernière entrée de l’écran",
+  "device.undoWhich": "Cela annule l’entrée {seq} : {entry}",
   "device.resultRecorded": "Résultat enregistré — l'organisateur le finalise. Vous repérez une erreur dans vos propres saisies ? Utilisez « Annuler ma dernière ».",
   "device.quickMatch.resultSaved": "Résultat enregistré. Pour le corriger, annulez votre dernière entrée et saisissez-la à nouveau.",
   "device.quickMatch.resultSavedScreen": "Résultat enregistré. Pour le corriger, annulez la dernière entrée de l’écran et saisissez-la à nouveau.",

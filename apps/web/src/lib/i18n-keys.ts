@@ -2101,6 +2101,7 @@ export type DictionaryKey =
   | "device.tvScan.resultSaved"
   | "device.undoMine"
   | "device.undoScreen"
+  | "device.undoWhich"
   | "dialog.cancel"
   | "dialog.typedInstruction"
   | "directory.clubs.desc"

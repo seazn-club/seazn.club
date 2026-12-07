@@ -4071,6 +4071,7 @@
   "device.courtsideFooter": "Panel {scorer} junto a la cancha",
   "device.undoMine": "Anular mi última entrada",
   "device.undoScreen": "Anular la última entrada de la pantalla",
+  "device.undoWhich": "Se anulará la entrada {seq}: {entry}",
   "device.resultRecorded": "Resultado registrado — el organizador lo finaliza. ¿Detectas un error en tus propias entradas? Usa «Anular mi última».",
   "device.quickMatch.resultSaved": "Resultado guardado. Para corregirlo, anula tu última entrada y vuelve a registrarla.",
   "device.quickMatch.resultSavedScreen": "Resultado guardado. Para corregirlo, anula la última entrada de la pantalla y vuelve a registrarla.",

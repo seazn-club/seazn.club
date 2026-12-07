@@ -4124,6 +4124,7 @@
   "device.courtsideFooter": "Courtside {scorer} pad",
   "device.undoMine": "Void my last entry",
   "device.undoScreen": "Void the last entry from the screen",
+  "device.undoWhich": "This voids entry {seq}: {entry}",
   "device.resultRecorded": "Result recorded — the organiser finalizes it. Spot a mistake in your own entries? Use “Void my last”.",
   "device.quickMatch.resultSaved": "Result saved. To correct it, void your last entry and record it again.",
   "device.quickMatch.resultSavedScreen": "Result saved. To correct it, void the last entry from the screen and record it again.",

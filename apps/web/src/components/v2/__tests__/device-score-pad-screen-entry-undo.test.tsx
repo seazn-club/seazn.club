@@ -158,6 +158,44 @@ describe("a quick match's guest undoes the screen's entries from their own pad (
     expect(textOf(voidButtons(own.tree())[0]!)).toContain(en["device.undoMine"]);
   });
 
+  // Review of task 10b: on a finished match there is no activity list under the pad, and "which entry" was only in `title=`,
+  // which a phone cannot hover. The expected words are the ledger's own, built from the dictionary.
+  const which = (tree: ReactElement[]) => tree.filter((e) => propsOf(e)["data-testid"] === "device-void-which").map((e) => textOf(e));
+  const line = (seq: number, entry: string) => en["device.undoWhich"].replace("{seq}", String(seq)).replace("{entry}", entry);
+
+  it("on a finished match a visible line says which entry the undo voids, and follows the button down the ledger", async () => {
+    const played = TV_PLAYED.map((e) => (e.type === "badminton.rally" ? { ...e, payload: { wonBy: e.id === "tv-3" ? "a" : "h" } } : e));
+    const island = renderIsland(DeviceScorePad, props(played));
+    const point = (name: string) => `${en["event.badminton.rally"]} · ${en["eventCopy.pointTo"].replace("{name}", name)}`;
+    expect(which(island.tree())).toEqual([line(3, point("Priya & Tom"))]);
+    // After the undo the match is open: the activity list names the entries, and the line is gone.
+    (propsOf(voidButtons(island.tree())[0]!).onClick as () => void)();
+    await settle();
+    await settle();
+    expect(voidButtons(island.tree()), "premise: there is still an undo in play").toHaveLength(1);
+    expect(which(island.tree())).toEqual([]);
+  });
+
+  it("an entry with no short sentence is named by its kind alone, never by its raw fields", () => {
+    let checked = 0;
+    for (const [type, payload, key] of [
+      ["core.start", {}, "event.core.start"],
+      ["cricket.ball", { runs: 4, extras: 0 }, "event.cricket.ball"],
+      ["cricket.innings.summary", { runs: 120, wickets: 3 }, "event.cricket.innings.summary"],
+      ["cricket.interruption", { kind: "rain" }, "event.cricket.interruption"],
+    ] as const) {
+      const island = renderIsland(DeviceScorePad, props([row("me-1", 7, type, ME, { payload })]));
+      expect(which(island.tree()), type).toEqual([line(7, en[key])]);
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("no line where there is no undo: nothing recorded, and a screen's own scan of a finished match", () => {
+    expect(which(renderIsland(DeviceScorePad, props([])).tree())).toEqual([]);
+    expect(which(renderIsland(DeviceScorePad, props([row("mine", 1, "core.start", ME)], { tvScan: true })).tree())).toEqual([]);
+  });
+
   it("the new words are in every language, and name the screen", () => {
     const SCREEN_WORD = { en: "screen", es: "pantalla", fr: "écran", nl: "scherm" } as const;
     let checked = 0;
