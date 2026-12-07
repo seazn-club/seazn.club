@@ -38,7 +38,7 @@ import {
   fireDiscoveryRevalidate,
   invalidateDiscoveryCache,
 } from "@/server/public-site/revalidate";
-import type { AuthCtx } from "@/server/api-v1/auth";
+import { mayBeScreenScan, type AuthCtx } from "@/server/api-v1/auth";
 import { keyEventScopeRefusal, keyScopeForEvent, scopeSatisfies } from "@/server/api-v1/key-scopes";
 import type { AppendEventRequest } from "@/server/api-v1/schemas";
 import { subjectToScorerCapabilityGates } from "./scorers";
@@ -58,6 +58,7 @@ import {
 } from "./carried-forward";
 import { schedulePlayerStatsRefresh } from "./player-stats-refresh";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { mayVoidScreenEntry } from "./link-void";
 import { touchQuickMatchActivityForFixture } from "./quick-match-activity";
 
 export interface ScoreOutcome {
@@ -750,10 +751,14 @@ async function assertEntitledToScore(
   // ONE exception, D13 (spec 2026-10-28 §5.2, rule X-SE-3): a scorer — a device link or an official scorer alike — may
   // record the ENDING of the side's own match-ending sanction, `core.forfeit` right after it (`isOwnSanctionEnding`
   // below). Every other scorer forfeit stays organiser-only.
+  // Never for a link scanned off a court screen (task 10 re-review (a), owner 2026-12-07): whoever can see the screen holds it,
+  // and the ending disqualifies the entrant and withdraws her from the stage (`disqualifyFromMatch`). It scores its match and no
+  // more; the guest's link and every other device link keep the exception. `mayBeScreenScan` fails closed: a device-link ctx
+  // that does not say it is no screen's gets no exception (security check m1).
   if (
     isOrganiserOnlyEvent(input.type, input.payload) &&
     (isLinkActor(auth) || subjectToScorerCapabilityGates(auth)) &&
-    !(await isOwnSanctionEnding(auth.orgId, fixtureId, sport, input))
+    !(!mayBeScreenScan(auth) && (await isOwnSanctionEnding(auth.orgId, fixtureId, sport, input)))
   ) {
     const verb =
       input.type === "core.settle"
@@ -764,6 +769,14 @@ async function assertEntitledToScore(
             ? "abandon"
             : "record a forfeit in";
     throw new HttpError(403, `Only an organiser can ${verb} a match`);
+  }
+
+  // Task 10 security check (I1): nor does a screen's scan record the match-ending SANCTION itself (badminton's black card, tennis's
+  // default: the levels the module declares in `sanctionEnding.endLevels`, the source the pad's `screenScanSkin` reads). One would
+  // stall the match on ENDING_SANCTION_PENDING and hand the disqualification cascade to whichever link records the ending next. A
+  // prompt level (volleyball's expulsion) ends nothing by itself and stays the scan's, as on its pad.
+  if (mayBeScreenScan(auth) && isEndLevelSanction(sport, input)) {
+    throw new HttpError(403, "A screen's scoring link cannot record a sanction that ends the match");
   }
 
   // SEC1 (owner OK 2026-11-03): an API key's scope gates the EVENT, not only the route. The door matched this request at
@@ -813,7 +826,12 @@ async function assertEntitledToScore(
         throw new HttpError(403, "This fixture is finalized — a finalized result can't be changed");
       }
       const target = await voidTargetOf(auth.orgId, fixtureId, input.payload);
-      if (!target || target.device_link_id !== auth.deviceLinkId) {
+      // Its own events; and what `mayVoidScreenEntry` adds (a quick match's guest and a court screen's scan; link-void.ts, the rule
+      // the ledger read tells the pad by). Never the other way round, never another org's, never another match's (the target is
+      // read on THIS fixture's ledger).
+      const own = target !== null && target.device_link_id === auth.deviceLinkId;
+      const screens = target !== null && mayVoidScreenEntry(auth, target.from_screen);
+      if (!own && !screens) {
         throw new HttpError(403, "A device link can only undo its own events");
       }
     }
@@ -873,19 +891,21 @@ async function refuseIfCarriedForward(
 /** The row a `core.void` names (`payload.event_id`) on THIS fixture's ledger, or null when it names none (a missing or
  *  malformed id, or another fixture's event — the engine refuses those). Read by the device-link path (its own events
  *  only) and by a below-`manage` API key (the scope of what it undoes). Ledger rows are append-only, so reading it ahead
- *  of the append cannot go stale. */
+ *  of the append cannot go stale. `from_screen`: the event was recorded through a court screen's scan (its device link
+ *  carries `tv_link_id`, and is this fixture's). */
 async function voidTargetOf(
   orgId: string,
   fixtureId: string,
   payload: unknown,
-): Promise<{ device_link_id: string | null; type: string; payload: unknown } | null> {
+): Promise<{ device_link_id: string | null; from_screen: boolean; type: string; payload: unknown } | null> {
   const eventId = (payload as { event_id?: unknown } | null)?.event_id;
   const isUuid =
     typeof eventId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId);
   if (!isUuid) return null;
-  const [target] = await withTenant(orgId, (tx) => tx<{ device_link_id: string | null; type: string; payload: unknown }[]>`
-    select device_link_id, type, payload from score_events
-    where id = ${eventId} and fixture_id = ${fixtureId}`);
+  const [target] = await withTenant(orgId, (tx) => tx<{ device_link_id: string | null; from_screen: boolean; type: string; payload: unknown }[]>`
+    select se.device_link_id, (dl.tv_link_id is not null) as from_screen, se.type, se.payload from score_events se
+      left join device_links dl on dl.id = se.device_link_id and dl.fixture_id = se.fixture_id
+     where se.id = ${eventId} and se.fixture_id = ${fixtureId}`);
   return target ?? null;
 }
 
@@ -914,6 +934,14 @@ interface FixtureSport {
  * Only a `core.forfeit` with a sanctioned side and one of the two ending reasons, on a sport that declares an ending, reads
  * the ledger; every other organiser-only request is refused without a query.
  */
+/** `input` is the sport's sanction at a level its module declares as ENDING the match (`sanctionEnding.endLevels`). */
+function isEndLevelSanction(sport: FixtureSport, input: AppendEventRequest): boolean {
+  const decl = resolveModule(sport.key, sport.moduleVersion).sanctionEnding;
+  if (decl === undefined || input.type !== decl.eventType) return false;
+  const level = (input.payload as { level?: unknown } | null | undefined)?.level;
+  return typeof level === "string" && decl.endLevels.includes(level);
+}
+
 async function isOwnSanctionEnding(orgId: string, fixtureId: string, sport: FixtureSport, input: AppendEventRequest): Promise<boolean> {
   if (input.type !== "core.forfeit") return false;
   const payload = input.payload as { by?: unknown; reason?: unknown } | null | undefined;

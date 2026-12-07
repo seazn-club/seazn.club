@@ -336,6 +336,40 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
     await expectNoHorizontalScroll(page);
   });
 
+  // Owner 2026-12-06: the noticeboard has the hall TV's full screen button. It is one more item of the header row, so only a
+  // browser can say it covers neither the title nor the clock (components/kiosk/kiosk-controls.css).
+  test("1280: the full screen button sits in the header between the title and the clock, a press fills the screen and lets go of focus", async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await openMounted(page, divisionKiosk());
+    const button = page.getByTestId("tv-fullscreen");
+    await expect(button).toBeAttached();
+    await page.mouse.move(300, 300);
+    await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-revealed", "true");
+    await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-place", "inline");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+
+    // The button, and the wake note beside it where this browser cannot hold the screen (headless Chromium cannot).
+    const items = [button, ...((await page.getByTestId("tv-wake-note").count()) > 0 ? [page.getByTestId("tv-wake-note")] : [])];
+    const title = (await page.locator("header h1").boundingBox())!;
+    const time = (await clock(page).boundingBox())!;
+    for (const item of items) {
+      const box = (await item.boundingBox())!;
+      expect(box.x, "after the title").toBeGreaterThanOrEqual(title.x + title.width);
+      expect(box.x + box.width, "before the clock").toBeLessThanOrEqual(time.x);
+      expect(box.y + box.height / 2, "on the clock's line").toBeGreaterThan(time.y);
+      expect(box.y + box.height / 2, "on the clock's line").toBeLessThan(time.y + time.height);
+    }
+    // Beside the long note the button was squeezed and its two words stacked.
+    const lines = await button.locator("span").evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(lines, "the button's words are on one line").toBe(1);
+    await expectNoHorizontalScroll(page);
+
+    await button.click();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(await button.evaluate((el) => document.activeElement === el), "a pressed button must not pin the chrome on the board").toBe(false);
+  });
+
   test("no cookie banner on a board link, at either size — and the hub it links to still has one", async ({ page }) => {
     // OWNER RULING (2026-09-16). The banner is mounted in the ROOT layout, so
     // only a real page can prove it is gone. Consent is cleared first: the

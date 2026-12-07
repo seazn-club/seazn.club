@@ -239,6 +239,56 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // Hall TV court screens, Task 4: a TV design draws ONLY from the `TvFrame` the core hands it, as an overlay design draws only from
+    // its `OverlayFrame` (R50, the block above): no server module, no DB or Supabase client, no request-time Next API, and nothing of
+    // the TV core (transport, stage, frame builder) or the overlay core and live layer. Type-only imports are erased and stay legal
+    // (the frame's own types name the read model). The second guard is `components/tv/designs/__tests__/import-boundary.test.ts`,
+    // because `rtk` hides lint output.
+    files: ["src/components/tv/designs/**/*.{ts,tsx}"],
+    ignores: ["src/components/tv/designs/**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/server/*", "@/server/**", "**/server/**", "server-only"],
+              allowTypeImports: true,
+              message: "Hall TV: a design draws only from its TvFrame, never a server module. Add a frame field instead.",
+            },
+            {
+              group: [
+                "@/lib/db",
+                "@/lib/supabase-admin",
+                "@/lib/supabase-browser",
+                "@/lib/supabase-storage",
+                "postgres",
+                "@supabase/*",
+              ],
+              allowTypeImports: true,
+              message: "Hall TV: a design draws only from its TvFrame, never a DB or Supabase client.",
+            },
+            {
+              group: ["next/headers", "next/cache"],
+              allowTypeImports: true,
+              message: "Hall TV: a design draws only from its TvFrame, never a request-time Next API.",
+            },
+            {
+              regex: "^(@/components/tv/|(\\.\\./)+)core(/|$)",
+              allowTypeImports: true,
+              message: "Hall TV: a design draws only from its TvFrame, never the TV core or its live layer. Add a frame field instead.",
+            },
+            {
+              regex: "^@/components/overlay/(core|live)(/|$)",
+              allowTypeImports: true,
+              message: "Hall TV: a design draws only from its TvFrame, never the overlay core or its live layer.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Server-only surfaces (route handlers, usecases): pino (server/logger.ts)
     // is the logger, not console. Scoped to server/** and app/api/** rather
     // than repo-wide — pino is server-only, and src/**/*.tsx client

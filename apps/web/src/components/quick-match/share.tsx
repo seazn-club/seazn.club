@@ -27,12 +27,16 @@ import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/co
 // A TYPE only: the encoder (`qrcode`) and the logo fetch load on the tap.
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { useOrigin } from "@/lib/use-client-snapshot";
+import { FOCUS, GHOST } from "./ghost-button";
+import { QuickMatchTv, type QuickMatchTvProps } from "./tv-sheet";
 
 export interface QuickMatchShareProps {
   /** `routes.quickMatch(token)`: the home's own path. The island puts it on the page's origin. */
   path: string;
   /** The match's name: the share sheet's title. */
   title: string;
+  /** Hall TV court screens (Task 10): "Show on a TV" beside Show QR, and its sheet. Absent: the row is as it was. */
+  tv?: QuickMatchTvProps;
   labels: {
     /** "Share link": the name of the link's field. */
     share: string;
@@ -53,11 +57,8 @@ const capabilityNeverChanges = () => () => {};
 const readCanShare = () => typeof navigator !== "undefined" && typeof navigator.share === "function";
 const cannotShareOnServer = () => false;
 
-const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream";
-/** The mockup's ghost button: a violet rule on night, cream words, a 44px target. */
-const GHOST = `app-display inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg border border-[#4a3885] px-4 py-2 text-center text-sm font-semibold leading-tight text-cream [overflow-wrap:anywhere] transition-colors hover:border-[#b7aede] motion-reduce:transition-none ${FOCUS}`;
 
-export function QuickMatchShare({ path, title, labels }: QuickMatchShareProps) {
+export function QuickMatchShare({ path, title, labels, tv }: QuickMatchShareProps) {
   // "" on the server and through hydration (the field holds the path until then); live from the first browser render.
   const origin = useOrigin();
   const canShare = useSyncExternalStore(capabilityNeverChanges, readCanShare, cannotShareOnServer);
@@ -159,6 +160,8 @@ export function QuickMatchShare({ path, title, labels }: QuickMatchShareProps) {
             strokeWidth={1.75}
           />
         </button>
+        {/* Show on a TV, beside Show QR; its sheet opens on its own line of this row (hall TV court screens, Task 10). */}
+        {tv ? <QuickMatchTv {...tv} /> : null}
       </div>
       {/* "Copied" read out, not only shown: the button's own words change silently for a screen reader. The region stays
           mounted; its words are keyed on each copy, so a second Copy inside the 2 s (same words) is a new node, and heard. */}

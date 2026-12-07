@@ -44,6 +44,7 @@ import { registrationPayPath } from "@/lib/registration-pay";
 import { reportLinkPath } from "@/lib/sponsor-report";
 import { invoicePath } from "@/lib/sponsor-invoice";
 import { mintHomeToken } from "@/server/usecases/quick-match-tokens";
+import { generateTvCode, isTvCodeShape } from "@/server/tv/links";
 import { routes } from "@/lib/routes";
 import { JoinInvite } from "@/components/join-invite";
 import { ClaimInvite } from "@/components/claim-invite";
@@ -685,5 +686,109 @@ describe("a quick match's home token, /q/<token>: scrubbed wherever a URL carrie
     };
     expect(JSON.stringify(scrubSentryEvent(event))).not.toContain(t);
     expect(JSON.stringify(scrubSentryEvent({ type: "replay_event", urls: [home] } as unknown as Event))).not.toContain(t);
+  });
+});
+
+// ---- a hall TV screen's code, `/tv/<code>` and `/api/tv/<code>/view` ---------------------------------------------------------
+//
+// Hall TV court screens, Task 6a: a court screen's view answer carries a live scoring link while the court's switch is on, so the
+// 8-character code in the screen's URL is a credential for anyone who reads a telemetry store. The file-system sweeps above reach
+// `api/tv/[code]` (its VERDICT is `true`) with the five kinds of token; this block keeps what they cannot list: the page's own URL
+// (Task 7 creates it), the locale prefix, the calls under it, and what a code is NOT.
+
+describe("a hall TV screen's code, /tv/<code> and /api/tv/<code>/view: scrubbed wherever a URL carries it", () => {
+  const CODES = Array.from({ length: 40 }, () => generateTvCode());
+  const forms = (c: string) => [
+    `/tv/${c}`,
+    `/tv/${c}/`,
+    `${ORIGIN}/tv/${c}`,
+    `${ORIGIN}/tv/${c}?from=wall#top`,
+    `${ORIGIN}/fr/tv/${c}`,
+    `/api/tv/${c}/view`,
+    `${ORIGIN}/api/tv/${c}/view`,
+    `GET /api/tv/${c}/view`,
+    `POST ${ORIGIN}/api/tv/${c}/view`,
+    `navigated to "/tv/${c}"`,
+  ];
+
+  it("premise: the codes are real, unique and shaped like a code (so the sweep below reads what a screen really carries)", () => {
+    expect(new Set(CODES).size, "unique").toBe(CODES.length);
+    for (const c of CODES) expect(isTvCodeShape(c), c).toBe(true);
+  });
+
+  it("every form loses the code and keeps everything else, idempotently", () => {
+    let checked = 0;
+    const failures: string[] = [];
+    for (const c of CODES) {
+      for (const input of forms(c)) {
+        const out = scrubScoreUrl(input);
+        if (out !== without(input, c)) failures.push(`${input} -> ${out}`);
+        else if (scrubScoreUrl(out) !== out) failures.push(`${input}: not idempotent`);
+        checked++;
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} of ${checked} failed`).toEqual([]);
+    expect(checked).toBe(CODES.length * forms("x").length);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("inside another URL (a sign-in next=): encoded at depths 1 to 3, either hex case", () => {
+    let checked = 0;
+    const failures: string[] = [];
+    for (const c of CODES.slice(0, 8)) {
+      for (const url of [`/tv/${c}`, `/api/tv/${c}/view`]) {
+        for (const depth of [1, 2, 3]) {
+          for (const hex of ["upper", "lower"] as const) {
+            const wrapped = `${ORIGIN}/login?lang=fr&next=${encode(url, depth)}&x=1`;
+            const input = hex === "lower" ? lowerHex(wrapped) : wrapped;
+            const out = scrubScoreUrl(input);
+            if (!input.includes(c)) failures.push(`${input}: premise, the input does not carry the code`);
+            else if (out !== without(input, c)) failures.push(`${input} -> ${out}`);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} of ${checked} failed`).toEqual([]);
+    expect(checked).toBe(8 * 2 * 3 * 2);
+  });
+
+  it("a `tv` that is not the route root, and a path that merely starts like it, is an address and is left alone; the positive pair loses the code", () => {
+    const c = CODES[0]!;
+    // A competition or club slug `tv` sits after a path segment, never at the root; `/tvs/`, `/tv-guide/` and `/atv/` are other words.
+    const addresses = (x: string) => [`/o/club/c/tv/${x}`, `/live/club/tv/${x}`, `/tvs/${x}`, `/tv-guide/${x}`, `/atv/${x}`, `/api/tvs/${x}`];
+    const plain = [...addresses(c), "/tv", "/tv/", "/api/tv", "/api/tv/", `${ORIGIN}/tv/?from=wall`];
+    let checked = 0;
+    for (const p of plain) {
+      for (const input of [p, p.startsWith("/") ? `${ORIGIN}${p}` : p]) {
+        expect(scrubScoreUrl(input), input).toBe(input);
+        checked++;
+      }
+    }
+    expect(checked).toBe(plain.length * 2);
+    expect(scrubScoreUrl(`${ORIGIN}/tv/${c}`)).toBe(`${ORIGIN}/tv/${PLACEHOLDER}`);
+    expect(scrubScoreUrl(`${ORIGIN}/api/tv/${c}/view`)).toBe(`${ORIGIN}/api/tv/${PLACEHOLDER}/view`);
+  });
+
+  it("PostHog and Sentry: the screen's pageview and its poll lose the code", () => {
+    const c = CODES[1]!;
+    const page = `${ORIGIN}/tv/${c}`;
+    const poll = `${ORIGIN}/api/tv/${c}/view`;
+    const out = posthogBeforeSend({
+      uuid: "u1",
+      event: "$pageview",
+      properties: { $current_url: page, $pathname: `/tv/${c}`, $referrer: page },
+      $set_once: { $initial_current_url: page },
+    } as unknown as CaptureResult);
+    expect(out).not.toBeNull();
+    expect(JSON.stringify(out)).not.toContain(c);
+    expect(out!.properties.$pathname).toBe(`/tv/${PLACEHOLDER}`);
+    const event: Event = {
+      event_id: "e1",
+      transaction: `GET /api/tv/${c}/view`,
+      request: { url: poll, headers: { Referer: page } },
+      spans: [{ span_id: "s1", trace_id: "t1", start_timestamp: 1, data: { "url.full": poll } }],
+    };
+    expect(JSON.stringify(scrubSentryEvent(event))).not.toContain(c);
   });
 });

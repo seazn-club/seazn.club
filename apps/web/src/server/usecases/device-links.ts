@@ -5,6 +5,12 @@ import "server-only";
 // token's own auth path lives in api-v1/auth.ts (requireFixtureActor).
 // Capabilities are strictly ⊂ scorer: append + void-own-link-events
 // pre-finalize, read fixture state/events, realtime token — nothing else.
+//
+// Two LANES share the table. A hall TV screen's scoring QR (server/tv/scoring-qr.ts, V579) mints links that carry
+// `tv_link_id`; every other door (the console, a printed sheet, a capture phone, a Match Day code, a quick match guest)
+// mints links that do not. The lanes never re-show or quietly replace each other's links: a screen's link dies with its
+// screen's switch, and must never end up on a sheet or a phone that outlives it; the organiser's link must never end up
+// on a public screen. Only the organiser's explicit Revoke & reissue reaches both.
 import { createHash, randomBytes } from "node:crypto";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -113,6 +119,34 @@ export function isLiveExpiry(expiresAt: string | null, now: number = Date.now())
   return expiresAt === null || new Date(expiresAt).getTime() > now;
 }
 
+// ── the hall TV lane (spec 2026-12-06 hall TV §5.4, §6c ruling 2; V579) ──────────────────────────────────────────────────
+
+/** The fixture statuses in which a court screen offers its match for scoring: up next (`scheduled`) or under way
+ *  (`in_play`), the two the court read model (`server/tv/court-view.ts`) shows a match in. Every other status (decided,
+ *  finalized, abandoned, forfeited, cancelled, a held `needs_decision`) means the match has ended for the screen, and a
+ *  screen's scoring link with it. */
+export const TV_SCORABLE_FIXTURE_STATUSES: ReadonlySet<string> = new Set(["scheduled", "in_play"]);
+
+/** What the token resolver reads, live, about a screen's link: its screen link row and its fixture row (null = gone). */
+export type TvScoringLinkFacts = {
+  tv: { revoked: boolean; scoringQr: boolean; courtId: string | null } | null;
+  fixture: { status: string; courtId: string | null } | null;
+};
+
+/**
+ * Whether a screen's scoring link still scores, read from the screen link and the fixture as they are NOW: no expiry is
+ * stamped on it, so nothing has to run when a match ends (owner rule: "valid until that match ends or the organiser revokes
+ * it"; the controller's: a missed hook must not leave a live credential behind). `revoked`: the screen link is gone, revoked
+ * or its switch is off (the switch, Revoke and Regenerate also stamp the row; this is the backstop). `ended`: the match is no
+ * longer one a screen offers, or it moved off the screen's court (a quick match's screen has no court).
+ */
+export function tvScoringLinkState(f: TvScoringLinkFacts): "live" | "revoked" | "ended" {
+  if (f.tv === null || f.tv.revoked || !f.tv.scoringQr) return "revoked";
+  if (f.fixture === null || !TV_SCORABLE_FIXTURE_STATUSES.has(f.fixture.status)) return "ended";
+  if (f.tv.courtId !== null && f.fixture.courtId !== f.tv.courtId) return "ended";
+  return "live";
+}
+
 /** Serialise every mint/ensure on one fixture. Without it two organisers
  *  printing at once both see "no live link", both mint, and the second revoke
  *  kills the first sheet before it leaves the printer. */
@@ -172,19 +206,23 @@ function openSecret(enc: Uint8Array): string {
   return openWith("DEVICE_LINK_KEK", enc); // a tamper/wrong-key failure stays a 500 — it is not a config gap
 }
 
-/** Revoke every live link on the fixture and mint a sealed, unexpiring one.
+/** Revoke the fixture's live links and mint a sealed, unexpiring one. `revoke` says whose: `organiser` (an ensure that found
+ *  nothing to re-show) leaves a TV screen's link alone, a phone scoring through it keeps scoring; `every` (the organiser's
+ *  explicit Revoke & reissue) kills the screen's too, so "kill every link" still means every link.
  *  Sealed BEFORE any write: a missing DEVICE_LINK_KEK throws with nothing revoked. */
 async function mintInTx(
   tx: Tx,
   auth: AuthCtx,
   fixtureId: string,
   label: string | null,
+  revoke: "organiser" | "every",
 ): Promise<DeviceLinkRow & { secret: string }> {
   const secret = mintDeviceLinkSecret();
   const sealed = sealSecret(secret);
   await tx`
     update device_links set revoked_at = now()
-    where fixture_id = ${fixtureId} and revoked_at is null`;
+    where fixture_id = ${fixtureId} and revoked_at is null
+      ${revoke === "organiser" ? tx`and tv_link_id is null` : tx``}`;
   const [created] = await tx<DeviceLinkRow[]>`
     insert into device_links (org_id, fixture_id, token_hash, secret_enc, label, issued_by, expires_at)
     values (${auth.orgId}, ${fixtureId}, ${hashDeviceLinkToken(secret)}, ${sealed},
@@ -208,7 +246,7 @@ export async function createDeviceLink(
   return withTenant(auth.orgId, async (tx) => {
     await lockFixtureLinks(tx, fixtureId);
     await loadLinkableFixture(tx, fixtureId);
-    return mintInTx(tx, auth, fixtureId, label);
+    return mintInTx(tx, auth, fixtureId, label, "every");
   });
 }
 
@@ -234,11 +272,13 @@ async function ensureInTx(
 type LiveLinkRow = DeviceLinkRow & { secret_enc: Uint8Array | null; token_hash: string };
 
 /** The fixture's NEWEST live link — legacy or sealed — the one row the console's ensure re-shows or replaces. The
- *  console's ensure and the phone's link (W27) both read it here, so the two always look at the same row. */
+ *  console's ensure and the phone's link (W27) both read it here, so the two always look at the same row. Never a TV
+ *  screen's link (`tv_link_id`): that one dies when the screen's switch goes off, so a sheet or a phone handed it would die
+ *  with it. */
 async function newestLiveLink(tx: Tx, fixtureId: string): Promise<LiveLinkRow | null> {
   const [live] = await tx<LiveLinkRow[]>`
     select ${tx(COLS)}, secret_enc, token_hash from device_links
-    where fixture_id = ${fixtureId} and revoked_at is null
+    where fixture_id = ${fixtureId} and revoked_at is null and tv_link_id is null
       and (expires_at is null or expires_at > now())
     order by created_at desc limit 1`;
   return live ?? null;
@@ -263,8 +303,8 @@ async function ensureLocked(tx: Tx, auth: AuthCtx, fixtureId: string, label: str
     );
   }
   // None, a legacy hash-only link (its secret is unrecoverable), or an envelope
-  // that is not this row's secret: replace it.
-  const { secret, ...row } = await mintInTx(tx, auth, fixtureId, label);
+  // that is not this row's secret: replace it. A TV screen's link is not this lane's to replace, and is left alone.
+  const { secret, ...row } = await mintInTx(tx, auth, fixtureId, label, "organiser");
   return { row, secret, minted: true };
 }
 
@@ -431,6 +471,77 @@ export async function provideSealedLink(tx: Tx, fixtureId: string, issuer: strin
   return { kind: "link", secret, linkId: created.id, minted: true };
 }
 
+/** A screen's scoring link, as `provideTvScoringLink` hands it back. The secret is the caller's to put on the screen: it is never
+ *  logged here. */
+export type TvScoringLink = { secret: string; linkId: string; minted: boolean };
+
+/**
+ * The hall TV lane's mint (spec 2026-12-06 hall TV §5.4, §6c ruling 2; V579): the scoring link the court screen `tvLinkId`
+ * shows for its current match `fixtureId`. Called ONLY by `server/tv/scoring-qr.ts` `getScoringQrUrl`, which has already
+ * checked, against the court read model, that `fixtureId` is the match the screen offers now. Nothing else is taken from the
+ * caller: in the caller's tenant transaction this reads the screen link's OWN row and locks it (`for update`, the lock the
+ * switch, Revoke and Regenerate take first, so each of them either happens before this and nothing is minted, or after and
+ * stamps what was), and answers `null`, writing nothing, unless it is a court screen, not revoked, its switch on and a voucher
+ * on file (`scoring_qr_by`, the link's `issued_by`). Its competition (a quick match's, through the quick match) and its court
+ * are the scope. Then, under the fixture's link lock, the fixture is checked AGAIN against that scope, from the fixture row as
+ * it is now:
+ *  - it is a match of the screen's competition (another competition's on the same org-level court, another org's: refused;
+ *    another org's is not even visible under the tenant);
+ *  - it sits on the screen's court (a quick match's screen has none: skipped);
+ *  - it is to be played or under way (`TV_SCORABLE_FIXTURE_STATUSES`), with both seats held (a TBD line is nobody's to score).
+ * Then ONE live link per screen, the one returned: the screen's own live link for this fixture is re-shown if its envelope opens
+ * AND hashes to the row; with none to re-show, every live link of THIS screen (an earlier match's, a swapped envelope's) is
+ * stamped revoked and a new sealed link is minted, carrying `tv_link_id` and `issued_by` = the screen's voucher. Since every mint
+ * stamps the screen's others first, a re-shown link is already the screen's only live one. No other lane's link is read,
+ * re-shown or revoked. A missing DEVICE_LINK_KEK is the 503 `DEVICE_LINK_KEK_MISSING`, sealed before any write.
+ */
+export async function provideTvScoringLink(tx: Tx, tvLinkId: string, fixtureId: string): Promise<TvScoringLink | null> {
+  const [screen] = await tx<{ issuer: string; competition_id: string | null; court_id: string | null }[]>`
+    select l.scoring_qr_by as issuer, coalesce(l.competition_id, q.competition_id) as competition_id, l.court_id
+      from tv_links l
+      left join quick_matches q on q.id = l.quick_match_id
+     where l.id = ${tvLinkId}
+       and l.kind = 'court'
+       and l.revoked_at is null
+       and l.scoring_qr
+       and l.scoring_qr_by is not null
+       for update of l`;
+  if (!screen || screen.competition_id === null) return null;
+  await lockFixtureLinks(tx, fixtureId);
+  const [f] = await tx<{ status: string; court_id: string | null; competition_id: string; home: string | null; away: string | null }[]>`
+    select f.status, f.court_id, d.competition_id, f.home_entrant_id as home, f.away_entrant_id as away
+      from fixtures f join divisions d on d.id = f.division_id
+     where f.id = ${fixtureId}`;
+  if (!f || f.competition_id !== screen.competition_id) return null;
+  if (screen.court_id !== null && f.court_id !== screen.court_id) return null;
+  if (!TV_SCORABLE_FIXTURE_STATUSES.has(f.status) || f.home === null || f.away === null) return null;
+  const [live] = await tx<{ id: string; secret_enc: Uint8Array | null; token_hash: string }[]>`
+    select id, secret_enc, token_hash from device_links
+     where tv_link_id = ${tvLinkId} and fixture_id = ${fixtureId} and revoked_at is null
+     order by created_at desc limit 1`;
+  if (live?.secret_enc) {
+    const secret = openSecret(live.secret_enc);
+    if (hashDeviceLinkToken(secret) === live.token_hash) return { secret, linkId: live.id, minted: false };
+    log.warn({ linkId: live.id, tvLinkId, fixtureId }, "device link (tv screen): sealed secret does not match the row's token hash; revoked, a new link issued");
+  }
+  const secret = mintDeviceLinkSecret();
+  const sealed = sealSecret(secret); // before any write: a missing KEK writes nothing
+  await tx`update device_links set revoked_at = now() where tv_link_id = ${tvLinkId} and revoked_at is null`;
+  const [created] = await tx<{ id: string }[]>`
+    insert into device_links (org_id, fixture_id, token_hash, secret_enc, label, issued_by, expires_at, tv_link_id)
+    values ((select org_id from fixtures where id = ${fixtureId}), ${fixtureId}, ${hashDeviceLinkToken(secret)}, ${sealed},
+            null, ${screen.issuer}, null, ${tvLinkId})
+    returning id`;
+  return { secret, linkId: created!.id, minted: true };
+}
+
+/** Stamp every live scoring link a screen link has minted (its switch turned off, the screen link revoked or regenerated), in
+ *  the caller's transaction, so the screen link's change and its links' death commit together. Returns how many it stamped. */
+export async function revokeTvScoringLinks(tx: Tx, tvLinkId: string): Promise<number> {
+  const rows = await tx`update device_links set revoked_at = now() where tv_link_id = ${tvLinkId} and revoked_at is null returning id`;
+  return rows.length;
+}
+
 /** Revoke one link (immediate 401 for the holder). */
 export async function revokeDeviceLink(
   auth: AuthCtx,
@@ -448,7 +559,8 @@ export async function revokeDeviceLink(
   });
 }
 
-/** The fixture's active link, if any (organiser console; no secret). */
+/** The fixture's active link, if any (organiser console; no secret). The console's own lane: the row its ensure re-shows
+ *  (`newestLiveLink`), never a TV screen's. */
 export async function getActiveDeviceLink(
   auth: AuthCtx,
   fixtureId: string,
@@ -457,7 +569,8 @@ export async function getActiveDeviceLink(
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<DeviceLinkRow[]>`
       select ${tx(COLS)} from device_links
-      where fixture_id = ${fixtureId} and revoked_at is null and (expires_at is null or expires_at > now())
+      where fixture_id = ${fixtureId} and revoked_at is null and tv_link_id is null
+        and (expires_at is null or expires_at > now())
       order by created_at desc limit 1`;
     return row ?? null;
   });
@@ -473,6 +586,10 @@ export interface ResolvedDeviceLink {
   org_id: string;
   fixture_id: string;
   issued_by: string;
+  /** The hall TV screen link that minted this one (its scoring QR, `provideTvScoringLink`), or null for every other lane. THE
+   *  authority for "this link came off a screen": whoever can see the screen holds it, so it scores its match and is given
+   *  nothing beyond it (task 10 review C1: never a quick match's way home, `/score/[token]/page.tsx`). */
+  tv_link_id: string | null;
 }
 
 /**
@@ -514,13 +631,33 @@ export async function requestDeviceLinkCoversFixture(
 /**
  * Resolve a dl_ bearer token. Expired/revoked → 401 with a DISTINCT code the
  * pad renders as "link expired, ask the organiser" (doc 13 §7).
+ * A TV screen's link (`tv_link_id`) is also read against its screen link and its fixture AS THEY ARE NOW
+ * (`tvScoringLinkState`): the screen gone, revoked or switched off is LINK_REVOKED; its match over, or moved off the screen's
+ * court, is LINK_EXPIRED. Nothing has to stamp it for that: a missed hook cannot leave it scoring.
  */
 export async function resolveDeviceLinkToken(token: string): Promise<ResolvedDeviceLink> {
   const [link] = await sql<
-    (ResolvedDeviceLink & { expires_at: string | null; revoked_at: string | null })[]
+    (ResolvedDeviceLink & {
+      expires_at: string | null;
+      revoked_at: string | null;
+      tv_link_id: string | null;
+      tv_found: boolean;
+      tv_revoked: boolean | null;
+      tv_scoring_qr: boolean | null;
+      tv_court_id: string | null;
+      fixture_found: boolean;
+      fixture_status: string | null;
+      fixture_court_id: string | null;
+    })[]
   >`
-    select id, org_id, fixture_id, issued_by, expires_at, revoked_at
-    from device_links where token_hash = ${hashDeviceLinkToken(token)} limit 1`;
+    select dl.id, dl.org_id, dl.fixture_id, dl.issued_by, dl.expires_at, dl.revoked_at, dl.tv_link_id,
+           tl.id is not null as tv_found, tl.revoked_at is not null as tv_revoked, tl.scoring_qr as tv_scoring_qr,
+           tl.court_id as tv_court_id,
+           f.id is not null as fixture_found, f.status as fixture_status, f.court_id as fixture_court_id
+      from device_links dl
+      left join tv_links tl on tl.id = dl.tv_link_id
+      left join fixtures f on f.id = dl.fixture_id and dl.tv_link_id is not null
+     where dl.token_hash = ${hashDeviceLinkToken(token)} limit 1`;
   if (!link) throw new HttpError(401, "Invalid device link", "LINK_INVALID");
   if (link.revoked_at) {
     throw new HttpError(401, "This device link was revoked — ask the organiser", "LINK_REVOKED");
@@ -528,16 +665,25 @@ export async function resolveDeviceLinkToken(token: string): Promise<ResolvedDev
   if (!isLiveExpiry(link.expires_at)) {
     throw new HttpError(401, "This device link has expired — ask the organiser", "LINK_EXPIRED");
   }
-  return { id: link.id, org_id: link.org_id, fixture_id: link.fixture_id, issued_by: link.issued_by };
+  if (link.tv_link_id !== null) {
+    const state = tvScoringLinkState({
+      tv: link.tv_found ? { revoked: link.tv_revoked === true, scoringQr: link.tv_scoring_qr === true, courtId: link.tv_court_id } : null,
+      fixture: link.fixture_found ? { status: link.fixture_status ?? "", courtId: link.fixture_court_id } : null,
+    });
+    if (state === "revoked") throw new HttpError(401, "This device link was revoked — ask the organiser", "LINK_REVOKED");
+    if (state === "ended") throw new HttpError(401, "This device link has expired — ask the organiser", "LINK_EXPIRED");
+  }
+  return { id: link.id, org_id: link.org_id, fixture_id: link.fixture_id, issued_by: link.issued_by, tv_link_id: link.tv_link_id };
 }
 
 /**
- * The org a dl_ token was issued in, whatever its state now (revoked, expired), or null for a token no link holds. For
- * the dead-link screen's COPY only (a quick match's guest has no organiser to ask, controller ruling 2026-11-12): it
- * authorises nothing, and a dead link stays dead.
+ * What a dl_ token's dead-link screen says, whatever the link's state now (revoked, expired), or null for a token no link
+ * holds: the org it was issued in (a quick match's guest has no organiser to ask, controller ruling 2026-11-12) and whether
+ * it came off a court screen (its scanner scans the screen again, task 10 re-review (d)). For the COPY only: it authorises
+ * nothing, and a dead link stays dead.
  */
-export async function deviceLinkOrgId(token: string): Promise<string | null> {
-  const [link] = await sql<{ org_id: string }[]>`
-    select org_id from device_links where token_hash = ${hashDeviceLinkToken(token)} limit 1`;
-  return link?.org_id ?? null;
+export async function deviceLinkCopyFacts(token: string): Promise<{ orgId: string; fromScreen: boolean } | null> {
+  const [link] = await sql<{ org_id: string; from_screen: boolean }[]>`
+    select org_id, (tv_link_id is not null) as from_screen from device_links where token_hash = ${hashDeviceLinkToken(token)} limit 1`;
+  return link ? { orgId: link.org_id, fromScreen: link.from_screen } : null;
 }

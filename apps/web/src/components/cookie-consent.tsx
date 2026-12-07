@@ -62,6 +62,19 @@ function isScorePad(pathname: string | null | undefined): boolean {
 }
 
 /**
+ * A hall TV screen, `/tv/<code>` (hall TV court screens, Task 7). Nobody is at a venue TV to dismiss a banner, so it would sit over the
+ * board all day, and there is nothing to consent to: PostHog inits `opt_out_capturing_by_default` and only opts in on an explicit Accept
+ * (`instrumentation-client.ts`), which a banner-free page can never collect. Essential cookies are unaffected.
+ *
+ * Matched on the SHAPE of the path (`tv`, then exactly one code), not a bare substring, so a hub page or a blog page with a `tv`
+ * segment keeps its banner.
+ */
+function isTvScreen(pathname: string | null | undefined): boolean {
+  const parts = pathname?.split("/").filter(Boolean) ?? [];
+  return parts.length === 2 && parts[0] === "tv";
+}
+
+/**
  * Set on `<html>` while the banner is on screen, and removed when it goes. The one signal a page has that the banner
  * covers the bottom of the viewport: a docked control there un-docks while it is set, so it neither hides under the
  * banner nor covers its buttons (the quick match Start bar, components/quick-match/setup-form.tsx, which names this
@@ -136,7 +149,7 @@ export function CookieConsent() {
   const locale = useSyncExternalStore(localeNeverNotifies, readActiveLocale, defaultLocaleOnServer);
   const pathname = usePathname();
   // Whether the banner is actually painted: the overlay, the kiosk board and the scoring pad never show it.
-  const showing = visible && !pathname?.startsWith(OVERLAY_SEGMENT) && !isKioskBoard(pathname) && !isScorePad(pathname);
+  const showing = visible && !pathname?.startsWith(OVERLAY_SEGMENT) && !isKioskBoard(pathname) && !isScorePad(pathname) && !isTvScreen(pathname);
 
   useEffect(() => {
     // `document` is always there in a browser; the node test harnesses run effects without one.
@@ -181,6 +194,8 @@ export function CookieConsent() {
   if (isKioskBoard(pathname)) return null;
   // The scoring pad, for the reasons on isScorePad above; here for the same root-layout reason.
   if (isScorePad(pathname)) return null;
+  // A hall TV screen, for the reasons on isTvScreen above; here for the same root-layout reason.
+  if (isTvScreen(pathname)) return null;
 
   if (!showing) return null;
 

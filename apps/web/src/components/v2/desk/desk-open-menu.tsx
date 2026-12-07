@@ -29,9 +29,9 @@
 // because the page is a server component and a component cannot cross into a client island as a prop.
 import Link from "@/components/ui/console-link";
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, Globe, MonitorPlay, Printer, Radio } from "lucide-react";
+import { ChevronDown, Globe, MonitorPlay, Printer, Radio, Tv } from "lucide-react";
 
-export type DeskOpenIcon = "matchday" | "slideshow" | "public" | "qr";
+export type DeskOpenIcon = "matchday" | "slideshow" | "screens" | "public" | "qr";
 
 export interface DeskOpenItem {
   id: DeskOpenIcon;
@@ -48,7 +48,7 @@ export interface DeskOpenItem {
   plainAnchor?: boolean;
 }
 
-const ICONS = { matchday: Radio, slideshow: MonitorPlay, public: Globe, qr: Printer } as const;
+const ICONS = { matchday: Radio, slideshow: MonitorPlay, screens: Tv, public: Globe, qr: Printer } as const;
 
 export function DeskOpenMenu({
   label,

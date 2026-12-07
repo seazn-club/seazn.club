@@ -81,6 +81,8 @@ export const routes = {
   /** Match Day (spec 2026-10-31): running the competition's day court by court. Organisers with edit rights run it; a view-only
    *  member opens the same page read-only, with nothing that writes (task B4, owner ruling Q1b). */
   competitionMatchDay: (org: Slug, comp: Slug) => `/o/${org}/c/${comp}/match-day`,
+  /** Screens (hall TV court screens, plan Task 9): the organiser's panel of TV links, one per court and one wall. Owner or admin only. */
+  competitionScreens: (org: Slug, comp: Slug) => `/o/${org}/c/${comp}/screens`,
   /** Match Day with one online chess board open in its panel (`?board=<fixture id>`): where every held, flagged or run-sheet board link
    *  goes now that the Arbiter page is gone. A board not on the day's list opens nothing (the page ignores it, no notice). */
   competitionMatchDayBoard: (org: Slug, comp: Slug, fixtureId: string) =>
@@ -184,6 +186,9 @@ export const routes = {
   publicFixturePlay: (orgSlug: Slug, compSlug: Slug, divSlug: Slug, fixtureId: string, token?: string) =>
     `${PUBLIC_HUB_ROOT}/${orgSlug}/${compSlug}/${divSlug}/fixtures/${fixtureId}/play` +
     (token ? `?t=${encodeURIComponent(token)}` : ""),
+  /** A hall TV screen (hall TV court screens, Task 7): the code IS the address, in the path and never a query string. A court's board or a
+   *  competition's wall, by what the code was made for. `/tv/` is a scrubbed secret path (lib/scrub-score-url.ts SECRET_PATH_ROUTES). */
+  tv: (code: string) => `/tv/${code}`,
   /** Player home (PROMPT-53) — cross-org, deliberately NOT under /o. */
   me: () => "/me",
   /** Token surfaces (PROMPT-53): the token IS the address, no org in the URL. */
@@ -214,6 +219,12 @@ export const routes = {
    *  never a query string, under the same scrubbed `/q/` root. */
   quickMatchCutToss: (token: string) => `/q/${token}/cut/toss`,
   quickMatchCutPick: (token: string) => `/q/${token}/cut/pick`,
+  /** A quick match home's "Show on a TV" doors (hall TV court screens, Task 10): the tap that makes the screen link (POST), then the link by id
+   *  (PATCH the scoring QR switch, DELETE to turn it off) and its Regenerate. The home token rides the path, never a query string, under the
+   *  same scrubbed `/q/` root. The island is handed only `quickMatchTv(token)` and appends `/<id>` and `/<id>/regenerate` (tv-sheet.tsx). */
+  quickMatchTv: (token: string) => `/q/${token}/tv`,
+  quickMatchTvLink: (token: string, linkId: string) => `/q/${token}/tv/${linkId}`,
+  quickMatchTvRegenerate: (token: string, linkId: string) => `/q/${token}/tv/${linkId}/regenerate`,
   /** The quick match setup screen, `/<lang>/play` (plan 2 Task 4). Only the locale-PREFIXED path resolves (proxy.ts rewrites
    *  an unprefixed marketing path only when it is listed). A value that names no shipped locale builds the default's page,
    *  so this never builds a root path (`/join/play`) out of whatever it was handed. */

@@ -1,0 +1,114 @@
+/* The kiosk chrome of a screen on a wall (hall TV Task 7; the slideshow mounts it too): drawn over the board, in the viewport's own corners (it is the screen's, not the
+   16:9 frame's: a letterboxed TV still has its corners). Quiet by default: invisible until someone is there, back to invisible a few
+   seconds after the last input, and the board is never covered while it is. Sized in `vw` with a floor, so it reads from a sofa at
+   1920 and is still a comfortable button at 1280. */
+.tv-kiosk {
+  position: fixed;
+  inset: auto 0 0 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.6vw;
+  padding: 1.2vw 1.6vw;
+  pointer-events: none;
+  font: 600 clamp(14px, 1.15vw, 26px) / 1.3 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  color: white;
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+.tv-kiosk[data-revealed="false"]:not(:focus-within) {
+  opacity: 0;
+}
+.tv-kiosk[data-revealed="true"] > *,
+.tv-kiosk:focus-within > * {
+  pointer-events: auto;
+}
+/* The note says what the TV's own settings must do; a sentence, left, over a soft scrim so it reads on any board. */
+.tv-kiosk-note {
+  margin: 0;
+  max-width: 34em;
+  padding: 0.55em 1em;
+  border-radius: 0.6em;
+  background: rgb(0 0 0 / 0.72);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22);
+}
+.tv-kiosk-button {
+  flex: none;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  margin-left: auto;
+  padding: 0.55em 1.1em;
+  border: 0;
+  border-radius: 99px;
+  font: inherit;
+  color: inherit;
+  background: rgb(0 0 0 / 0.72);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.32);
+  cursor: pointer;
+}
+.tv-kiosk-button:hover {
+  background: rgb(0 0 0 / 0.88);
+}
+.tv-kiosk-button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+.tv-kiosk-icon {
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The court WALL (`placement="top"`): its bottom edge is the cells' names, so the chrome sits over the header band instead
+   (`wall-stage.css`: 5.4 of the frame's width). It keeps clear of the logo on the left and of the health and page markers on the
+   right, and while it is up the title gives way: capped short of the button, and gone altogether when the note needs its place. */
+.tv-kiosk[data-place="top"] {
+  inset: 0 0 auto 0;
+  height: 5.4vw;
+  align-items: center;
+  padding: 0 30vw 0 10.8vw;
+}
+.tv-kiosk[data-place="top"] .tv-kiosk-note {
+  flex: 1;
+  max-width: none;
+  padding: 0.2em 0.9em;
+  font-size: 0.88em;
+}
+.tv-screen[data-revealed="true"] .tv-wall-title {
+  max-width: 37cqw;
+}
+.tv-screen:has(> .tv-kiosk[data-revealed="true"] > .tv-kiosk-note) .tv-wall-title {
+  visibility: hidden;
+}
+
+/* A screen with a header of its own (`placement="inline"`, the slideshow): the chrome is one more item of that row, at the
+   right, so it covers nothing. The note takes room only while it is shown. */
+.tv-kiosk[data-place="inline"] {
+  position: static;
+  min-width: 0;
+  margin-left: auto;
+  align-items: center;
+  padding: 0;
+  font-family: inherit;
+}
+.tv-kiosk[data-place="inline"] .tv-kiosk-note {
+  max-width: 30em;
+  /* Taller than the row's text: it reaches into the header's own padding, so the slide below does not move when it comes and goes. */
+  margin-block: -0.8em;
+  padding: 0.2em 0.9em;
+  font-size: 0.88em;
+}
+.tv-kiosk[data-place="inline"][data-revealed="false"] .tv-kiosk-note {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-kiosk {
+    transition: none;
+  }
+}

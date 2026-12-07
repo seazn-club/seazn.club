@@ -501,21 +501,25 @@ test("competition desk: the tool row is a phone composition below md, not the de
     expect(openBox!.x, "Open sits immediately before Settings").toBeLessThan(settingsBox!.x);
     expect(registrationBox!.x, "Registration is between the schedule board and Open").toBeGreaterThan(scheduleBox!.x);
 
-    // Open it. Quiet day, public competition: Match Day first (same tab, no ↗), then the three tools (new tabs).
+    // Open it. Quiet day, public competition: Match Day first (same tab, no ↗), then Slideshow (new tab), Screens (same tab, no ↗:
+    // it is a page of this app, hall TV court screens Task 9), then View Public Page and QR (new tabs).
     const openMenu = page.getByTestId("desk-open-menu");
     const items = openMenu.getByRole("menuitem");
     await expect(items, "folded away until it is opened").toHaveCount(0);
     await openToggle.click();
     await expect(openToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(items).toHaveCount(4);
+    await expect(items).toHaveCount(5);
     await expect(items.nth(0)).toHaveText(/^\s*Match Day\s*$/);
     await expect(items.nth(0)).toHaveAttribute("href", /\/match-day$/);
     expect(await items.nth(0).getAttribute("target"), "Match Day opens in the same tab").toBeNull();
     await expect(items.nth(1)).toHaveText("Slideshow ↗");
-    await expect(items.nth(2)).toHaveText("View Public Page ↗");
-    await expect(items.nth(3)).toHaveText("QR ↗");
-    for (let i = 1; i < 4; i++) await expect(items.nth(i)).toHaveAttribute("target", "_blank");
-    for (let i = 0; i < 4; i++) {
+    await expect(items.nth(2)).toHaveText(/^\s*Screens\s*$/);
+    await expect(items.nth(2)).toHaveAttribute("href", /\/screens$/);
+    expect(await items.nth(2).getAttribute("target"), "Screens opens in the same tab").toBeNull();
+    await expect(items.nth(3)).toHaveText("View Public Page ↗");
+    await expect(items.nth(4)).toHaveText("QR ↗");
+    for (const i of [1, 3, 4]) await expect(items.nth(i)).toHaveAttribute("target", "_blank");
+    for (let i = 0; i < 5; i++) {
       const item = items.nth(i);
       await expect(item).toBeVisible();
       const box = await item.boundingBox();
@@ -539,7 +543,7 @@ test("competition desk: the tool row is a phone composition below md, not the de
     await expect(openToggle, "focus returns to the Open button").toBeFocused();
     // So does a press outside it.
     await openToggle.click();
-    await expect(items).toHaveCount(4);
+    await expect(items).toHaveCount(5);
     await page.getByRole("heading", { level: 1 }).first().click();
     await expect(openToggle).toHaveAttribute("aria-expanded", "false");
     await expect(items).toHaveCount(0);
@@ -613,9 +617,10 @@ test("competition desk: the tool row is a phone composition below md, not the de
     await dayToggle.click();
     await expect(dayToggle).toHaveAttribute("aria-expanded", "true");
     const dayItems = page.getByTestId("desk-open-menu").getByRole("menuitem");
-    await expect(dayItems).toHaveCount(3);
+    await expect(dayItems).toHaveCount(4);
     await expect(dayItems.filter({ hasText: /^\s*Match Day\s*$/ })).toHaveCount(0);
     await expect(dayItems.first()).toHaveText("Slideshow ↗");
+    await expect(dayItems.nth(1), "Screens follows Slideshow").toHaveText(/^\s*Screens\s*$/);
     await page.keyboard.press("Escape");
     await expect(dayToggle).toHaveAttribute("aria-expanded", "false");
   }

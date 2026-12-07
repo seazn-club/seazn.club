@@ -19,6 +19,7 @@ import { fireDivisionRevalidate } from "../public-site/revalidate";
 // venues that legally share one court name.
 import { moveFixture, courtNamesById } from "./schedule";
 import { subjectToScorerCapabilityGates } from "./scorers";
+import { mayVoidScreenEntry } from "./link-void";
 import { gateRosterEligibility } from "./registration-eligibility";
 import { disciplineEnforcedForFixture, gateLineupSuspensions } from "./discipline";
 import { resolveFixtureCfg, resolveModule } from "@/server/engine-db";
@@ -928,6 +929,10 @@ export interface EventOut {
   device_link_id: string | null;
   /** R56 — a correction's replacement names the event it replaces; null on every other event. */
   replaces_event_id: string | null;
+  /** Present (true) only for a caller `mayVoidScreenEntry` allows (a quick match's guest), on a live entry a court screen's scan
+   *  recorded: the caller may void it though it did not record it. Absent for every other caller and entry, for a core.void and
+   *  for an entry already voided. */
+  screen_entry_voidable?: true;
 }
 
 /** Ledger read: events after `sinceSeq` (the 409-recovery resync, doc 08 §4). */
@@ -935,11 +940,25 @@ export async function listEvents(auth: AuthCtx, fixtureId: string, sinceSeq: num
   return withTenant(auth.orgId, async (tx) => {
     const [fixture] = await tx`select 1 from fixtures where id = ${fixtureId}`;
     if (!fixture) throw new HttpError(404, "fixture not found");
-    return tx<EventOut[]>`
+    const events = await tx<EventOut[]>`
       select id, seq, type, payload, recorded_at, recorded_by, voids_event_id, device_link_id, replaces_event_id
       from score_events
       where fixture_id = ${fixtureId} and seq > ${sinceSeq}
       order by seq`;
+    // Only a caller the rule can say yes to pays for the screens' links, and no one else's answer changes.
+    if (!mayVoidScreenEntry(auth, true)) return events;
+    const screens = await tx<{ id: string }[]>`select id from device_links where fixture_id = ${fixtureId} and tv_link_id is not null`;
+    const fromScreen = new Set(screens.map((l) => l.id));
+    // A void is not itself voidable, and neither is an entry already voided (the engine refuses both). A void always comes after the
+    // entry it names, so every void of a row read here is in this same read.
+    const voided = new Set(events.map((e) => e.voids_event_id));
+    return events.map((e) =>
+      e.type !== "core.void" &&
+      !voided.has(e.id) &&
+      mayVoidScreenEntry(auth, e.device_link_id !== null && fromScreen.has(e.device_link_id))
+        ? { ...e, screen_entry_voidable: true as const }
+        : e,
+    );
   });
 }
 

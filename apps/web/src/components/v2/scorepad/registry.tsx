@@ -255,6 +255,11 @@ export interface ScorePadProps {
   canOrganise: boolean;
   /** Quick match — forwarded to `PadHostV3.quickMatch`: only the device pad of a quick match passes it. */
   quickMatch?: boolean;
+  /** Hall TV task 10 re-review — forwarded to `PadHostV3.screenScan`: only the device pad of a link scanned off a court screen
+   *  passes it. */
+  screenScan?: boolean;
+  /** Task 10b — forwarded to `PadHostV3.screenEntryIds`: only the device pad passes it. */
+  screenEntryIds?: ReadonlySet<string>;
 }
 
 type ModuleResolution = { ok: true; module: AnySportModule } | { ok: false; message: string };
@@ -338,6 +343,8 @@ export function ScorePad(props: ScorePadProps) {
       rulesVersion={props.rulesVersion}
       canOrganise={props.canOrganise}
       quickMatch={props.quickMatch}
+      screenScan={props.screenScan}
+      screenEntryIds={props.screenEntryIds}
       entrantNames={entrantNames}
       sideWords={sideWords}
       fixtureId={props.fixtureId}

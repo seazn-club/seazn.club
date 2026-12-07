@@ -15,6 +15,8 @@ A **device link** turns a phone or tablet into the scorer for exactly one match.
 
 The phone opens a card headed **Check the match before you start**, with both names. When they are the right players, the holder presses **Start match** and scores on the same pad you use.
 
+On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Club Mobile App. Nothing has to be installed to score in the browser.
+
 Come back to the panel later and it reads "A scoring link is live for this match until it is over", with **Show QR**, **Revoke** and **Revoke & reissue**. **Show QR** shows the same code every time, so a QR you printed on a [scorer sheet](/help/scoring/scorer-sheets) keeps working.
 
 ## What the holder can do
@@ -43,6 +45,8 @@ A link works until the match is finalized or cancelled, or its result moves the 
 ## Common questions
 
 **Device link or official?** An [official](/help/scoring/scorer-role) has an account and can score every match they accept. A device link is one match and no setup, for the volunteer at Court 3.
+
+**Is the QR on a court screen a device link?** It scores one match on the same pad, with rules of its own: it stops working as soon as the match is decided, and it cannot record an ending such as a walkover. See [put a court on a TV](/help/sharing/court-screens).
 
 **Two phones scanned the same QR.** Two phones that scanned the same QR share one link, so either can void the other's entries, and both can score. If they tap at the same moment both taps land. See [score conflicts](/help/scoring/conflicts). Keep to one phone for each match.
 

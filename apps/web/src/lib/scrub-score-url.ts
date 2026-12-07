@@ -225,8 +225,8 @@ const ENCODED_ROOM_TOKEN = new RegExp(`(%(?:25)*(?:3[Ff]|26)t%(?:25)*3[Dd])${JWT
  * `/api/claims/<secret>/accept`), the org-invite token (`/join/<token>` and `/api/invites/<token>[/accept|/claim]`; the
  * revoke call `/api/orgs/<id>/invites/<token>/revoke`), the day's check-in code (`/checkin/<token>`,
  * `/api/checkin/<token>`), the sponsor report link (`/r/sponsor/<token>`, R4 S14), the sponsor invoice link
- * (`/r/sponsor/invoice/<token>`, its `/pdf` and `/pay`: sponsor deals T22) and a quick match's home token (`/q/<token>`,
- * and every call under it). Each is spelled with its trailing slash, so `/claims/…`, `/joined/…`, `/checkin-link`,
+ * (`/r/sponsor/invoice/<token>`, its `/pdf` and `/pay`: sponsor deals T22), a quick match's home token (`/q/<token>`,
+ * and every call under it) and a hall TV screen's code (`/tv/<code>` and its poll `/api/tv/<code>/view`). Each is spelled with its trailing slash, so `/claims/…`, `/joined/…`, `/checkin-link`,
  * `/quick/…` and `/register/join` (a public page with nothing after it) do not match, and `[id]` stands for one path segment.
  *
  * Every one is a ROUTE ROOT, and is matched there only (`ROUTE_ROOT`): a club or competition slug is free text, so
@@ -253,6 +253,10 @@ const SECRET_PATH_ROUTES = [
   "/q/",
   "/day/",
   "/r/pay/",
+  // Hall TV (court screens, Task 6a): a screen's code. A lookup key, but the court screen's view answer carries a live scoring
+  // link while the court's switch is on, so whoever holds the code can score: the page `/tv/<code>` and its view poll.
+  "/tv/",
+  "/api/tv/",
 ] as const;
 /** The marketing locale prefix (`/fr/pricing`): a route root may follow it. */
 const LOCALE_PREFIX = LOCALES.join("|");

@@ -219,6 +219,11 @@ export default async function CompetitionPage({
       newTab: true,
       arrow: true,
     },
+    // Hall TV court screens (plan Task 9): the organiser's Screens panel, a console page (same tab, no arrow). Owner or admin only, the
+    // people the link routes admit; a view-only member would be offered a page that 404s for them. The Slideshow above stays.
+    ...(canEdit
+      ? [{ id: "screens" as const, label: t(dict, "desk.tools.screens"), href: routes.competitionScreens(orgSlug, compSlug), newTab: false }]
+      : []),
     ...(publicPath
       ? [
           {
@@ -468,6 +473,7 @@ export default async function CompetitionPage({
                 // it is the filled button above instead (never both).
                 ...(onMatchDay ? [] : [{ label: t(dict, "desk.tools.matchDay"), href: routes.competitionMatchDay(orgSlug, compSlug) }]),
                 { label: t(dict, "action.slideshow"), href: routes.slideshowCompetition(competition.id), external: true },
+                ...(canEdit ? [{ label: t(dict, "desk.tools.screens"), href: routes.competitionScreens(orgSlug, compSlug) }] : []),
                 ...(publicPath
                   ? [
                       { label: t(dict, "action.viewPublic"), href: publicPath, external: true },

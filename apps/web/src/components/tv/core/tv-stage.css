@@ -1,0 +1,53 @@
+/* The screen's own box (`tv-screen.tsx`, and the 404 screen): the whole viewport, black, never a scrollbar. The pointer goes with the
+   kiosk chrome (`kiosk-controls.css`): a mouse left on a TV must not sit on the score. */
+.tv-screen {
+  position: fixed;
+  inset: 0;
+  background: black;
+}
+.tv-screen[data-revealed="false"] {
+  cursor: none;
+}
+/* The TV stage (hall TV Task 4): the 16:9 frame a design is drawn into, whatever shape the screen is, and the feed's health marker.
+   Letterboxed in black on a screen of another shape; never a scrollbar (a TV has no pointer to use one). The design inside is a
+   container of its own and measures everything in `cqw` of THIS frame's width. */
+.tv-stage {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: black;
+}
+.tv-stage-frame {
+  position: relative;
+  width: min(100vw, calc(100vh * 16 / 9));
+  width: min(100vw, calc(100dvh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+}
+/* A feed that is not live: the last known score stays up and this small line says it is old (the overlay's stale marker, in the
+   caller's words). It is the stage's, drawn after the design so no layer of the design hides it, and it sits in the top bar where the Live chip would be (a stale feed shows no Live chip). */
+.tv-health {
+  position: absolute;
+  top: 1cqw;
+  right: 12cqw;
+  display: flex;
+  align-items: center;
+  gap: 0.8cqw;
+  padding: 0.5cqw 1.4cqw;
+  border-radius: 99px;
+  font: 600 1.5cqw/1.2 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  color: white;
+  background: rgb(0 0 0 / 0.62);
+}
+.tv-health-dot {
+  width: 0.9cqw;
+  height: 0.9cqw;
+  border-radius: 50%;
+  background: currentColor;
+}
+.tv-health[data-health="offline"] .tv-health-dot {
+  opacity: 0.45;
+}

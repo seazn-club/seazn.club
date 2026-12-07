@@ -81,8 +81,9 @@ import { quickMatchFullTable } from "./full-table";
 
 export const dynamic = "force-dynamic";
 
-/** The words the Share island's shared children read for themselves: ShareButton's (`share.*`), the QR's (`qr.*`). */
-const SHARE_DICT_PREFIXES = ["share.", "qr."] as const;
+/** The words the Share island's shared children read for themselves: ShareButton's (`share.*`), the QR's (`qr.*`), and Show on a TV's sheet
+ *  (hall TV court screens, Task 10): the screens panel's words (`tvScreens.*`), the owner's scoring QR copy (`tvScoringQr.*`), its own hint. */
+const SHARE_DICT_PREFIXES = ["share.", "qr.", "tvScreens.", "tvScoringQr.", "quickMatch.tv."] as const;
 const HERO_DICT_PREFIXES = ["openApp."] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -187,6 +188,8 @@ export default async function QuickMatchHomePage({
             showQr: copy.t("dlink.showQr"),
             shareNative: copy.t("quickMatch.home.shareNative", { name: home.row.name }),
           }}
+          // Show on a TV, beside Show QR: the doors' base only. The link is made on the guest's tap, never by this render.
+          tv={{ base: routes.quickMatchTv(token), name: home.row.name }}
         />
       </DictProvider>
     ),

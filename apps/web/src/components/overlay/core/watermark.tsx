@@ -1,14 +1,14 @@
 // R14 (owner 2026-11-29, "agree"): the ONE Seazn mark on the picture — a faint Seazn Club logo, top-right, drawn by
 // the core on every design and every scene. It replaced the bottom-right "Powered by" badge. R24 (owner 2026-11-29):
-// at 65 % opacity, and `LOGO_WATERMARK_OPACITY` is the one place that number lives.
+// at 65 % opacity. The file and `LOGO_WATERMARK_OPACITY` live in `@/lib/seazn-logo`, shared with the hall TV screens.
 //
 // No link (a broadcast cannot be clicked) and no panel: the logo alone, with a soft shadow so it reads over bright
 // video. It sits below every card (`.ovl-watermark`, z-index 1, drawn before the design): a scene card that carries
 // its own Seazn logo covers it.
+import { LOGO_WATERMARK_OPACITY, SEAZN_LOGO_NIGHT } from "@/lib/seazn-logo";
 import type { CanvasBox } from "../canvas-geometry";
 
-/** R24: the watermark's opacity. Nothing else reads a literal. */
-export const LOGO_WATERMARK_OPACITY = 0.65;
+export { LOGO_WATERMARK_OPACITY };
 
 /** The logo's own proportions (`public/brand/seazn-logo-night-tight.png`, 678 × 156), at the old badge's 30 px. */
 const LOGO_HEIGHT = 30;
@@ -31,7 +31,7 @@ export function OverlayWatermark(props: { alt: string }): React.ReactElement {
     <img
       data-testid="ovl-watermark"
       className="ovl-watermark"
-      src="/brand/seazn-logo-night-tight.png"
+      src={SEAZN_LOGO_NIGHT.src}
       alt={props.alt}
       width={WATERMARK_BOX.width}
       height={WATERMARK_BOX.height}

@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 // render the shell; every scoring call from the client re-presents it as
 // `Authorization: Bearer dl_…`. The token lives in this tab only — never
 // localStorage.
-import { deviceLinkOrgId, resolveDeviceLinkToken } from "@/server/usecases/device-links";
+import { deviceLinkCopyFacts, resolveDeviceLinkToken, type ResolvedDeviceLink } from "@/server/usecases/device-links";
 import {
   getFixtureState,
   getLineup,
@@ -20,6 +20,7 @@ import { HttpError } from "@/lib/errors";
 import { orgBoardChrome } from "@/server/slideshow-data";
 import { publicThemeStyleChain } from "@/lib/public-theme";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { deviceLinkActor } from "@/server/api-v1/auth";
 import {
   DeviceScorePad,
   type PadSideInfo,
@@ -72,9 +73,13 @@ export default async function ScorePadPage({
     // coded: anything else (the database itself failing) keeps the screen it always had, never a second query's throw.
     const code = err instanceof HttpError ? (err.code ?? null) : null;
     let quickMatch = false;
+    // A screen's scan is sent back to the screen, in any org (task 10 re-review (d)).
+    let tvScan = false;
     if (code !== null) {
       try {
-        quickMatch = (await deviceLinkOrgId(token)) === QUICK_MATCH_SYSTEM_ORG_ID;
+        const facts = await deviceLinkCopyFacts(token);
+        quickMatch = facts?.orgId === QUICK_MATCH_SYSTEM_ORG_ID;
+        tvScan = facts?.fromScreen === true;
       } catch {
         // The lookup only refines the hint: its failure (the database, after the resolver answered) never costs the dead
         // screen, which keeps its code's message and the ordinary hint (final review A m-1). No error object is logged: a
@@ -82,7 +87,7 @@ export default async function ScorePadPage({
         log.warn({ code }, "dead link: the org lookup for its hint failed; the ordinary hint is shown");
       }
     }
-    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch))} />;
+    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch, tvScan))} />;
   }
 
   // Server-trusted read context: this page IS the device-link surface, so it
@@ -99,7 +104,9 @@ export default async function ScorePadPage({
 
   const fixture = await readScanFixture(link.org_id, link.fixture_id);
   if (!fixture) {
-    return <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID))} />;
+    return (
+      <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID, link.tv_link_id !== null))} />
+    );
   }
 
   // Same brand chain as the public pages / noticeboard (Pro entitlements
@@ -140,13 +147,14 @@ export default async function ScorePadPage({
   // The match and each still-empty seat, named the way the schedule board
   // names them (owner ruling 2026-09-24: "QF·1", "Winner of QF·2"), in the
   // viewer's language.
-  // Quick match C12: the way back to its home, or null for every other pad (whose org guard returns before a query).
+  // Quick match C12: the way back to its home, or null for every other pad (whose org guard returns before a query) and for a
+  // hall TV screen's scan (whoever can see the screen holds that link: hall TV C1).
   // Read before the screen split: a later round's pad drops back to the waiting screen when a feeder's result is voided,
   // and the guest there needs the way home too (review Q3, controller ruling 2026-11-08). Only a quick match's waiting
   // poll pays for it.
   const [names, quickMatchHref] = await Promise.all([
     withTenant(link.org_id, (tx) => scanMatchNames(tx, fixture.id, t)),
-    quickMatchHomeHref(link.org_id, fixture.competition_id),
+    quickMatchHomeHref(link, fixture.competition_id),
   ]);
   const backLabel = t("quickMatch.backToMatch");
   const ref = names.ref;
@@ -227,7 +235,8 @@ export default async function ScorePadPage({
   // the pad's first paint already knows no Put back can come.
   const [state, events] = await Promise.all([
     getFixtureState(read, fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
-    listEvents(read, fixture.id, 0),
+    // As the link itself, not `read`: the ledger read marks the entries this link may void besides its own (link-void.ts).
+    listEvents(deviceLinkActor(link), fixture.id, 0),
   ]);
 
   const fixtureId = fixture.id; // a closure does not keep `fixture`'s null check
@@ -339,6 +348,7 @@ export default async function ScorePadPage({
           voids_event_id: e.voids_event_id,
           device_link_id: e.device_link_id,
           recorded_by: e.recorded_by,
+          ...(e.screen_entry_voidable ? { screen_entry_voidable: e.screen_entry_voidable } : {}),
         }))}
         scorePadV2={scorePadV2}
         initialViewOnly={screen.screen === "view_only" ? screen.reason : null}
@@ -346,6 +356,9 @@ export default async function ScorePadPage({
         rulesVersion={rulesVersion}
         // Branch-fix A review Q1/Q2: a guest's pad (the system org, orphan or not) names no organiser. Copy only.
         quickMatch={link.org_id === QUICK_MATCH_SYSTEM_ORG_ID}
+        // Task 10 re-review: a link scanned off a court screen. Its copy (a dead link, the decided line) and the pad's sanction
+        // sheet (no level that ends the match, which the server refuses it) say so.
+        tvScan={link.tv_link_id !== null}
         />,
         ),
       )}
@@ -381,9 +394,17 @@ function scanColumn(backHref: string | null, backLabel: string, children: ReactN
  * token cannot be opened, whether the KEK is missing, the envelope is damaged, or a KEK was rotated without re-sealing,
  * the screen renders without the link and the server logs ONE warning with that case's reason code. The warning
  * carries the reason and the competition id only: never the token, the envelope, or the crypto error's own message.
+ *
+ * Never for a hall TV screen's scoring link (`tv_link_id`, the resolver's word for where a link came from; task 10 review C1, spec
+ * 2026-12-06 hall TV §5.4): the screen's QR is read by anyone in the hall, and the home token is the guest's whole credential (add,
+ * skip, edit, save, revoke the screen). A scan scores the match on the screen and nothing else, so the token is not even opened.
  */
-async function quickMatchHomeHref(orgId: string, competitionId: string): Promise<string | null> {
-  if (orgId !== QUICK_MATCH_SYSTEM_ORG_ID) return null;
+async function quickMatchHomeHref(
+  link: Pick<ResolvedDeviceLink, "org_id" | "tv_link_id">,
+  competitionId: string,
+): Promise<string | null> {
+  if (link.org_id !== QUICK_MATCH_SYSTEM_ORG_ID) return null;
+  if (link.tv_link_id !== null) return null;
   const row = await findQuickMatchByCompetition(competitionId);
   if (!row) return null;
   // The non-throwing open (quick-match-tokens.ts): kek_missing, malformed or rejected, never by an error's message.

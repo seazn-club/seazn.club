@@ -616,6 +616,8 @@ export async function getCompetitionDesk(
     // is the device-link usecase's own rule (device-links.ts `newestLiveLink` / `resolveDeviceLinkToken`): not revoked,
     // and no expiry or one still ahead — measured at this desk's `now`, the one clock every other row here reads. Only
     // in-play fixtures are asked: hasScorer is read by no_scorer / not_recording alone, both in-play-only.
+    // Hall TV Task 9: a link a TV screen minted for its scoring QR (`tv_link_id`, V579) is NOT a scorer. It is a door for whoever
+    // scans the screen, so it exists whether or not anybody took the match on; only a link somebody was handed counts.
     const fixturesWithLink = ids.length
       ? await tx<FixtureWithOfficialRaw[]>`
           select distinct dl.fixture_id
@@ -623,6 +625,7 @@ export async function getCompetitionDesk(
             join fixtures f on f.id = dl.fixture_id
            where f.division_id = any(${ids})
              and f.status = 'in_play'
+             and dl.tv_link_id is null
              and dl.revoked_at is null
              and (dl.expires_at is null or dl.expires_at > ${now})`
       : [];

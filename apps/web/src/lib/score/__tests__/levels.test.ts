@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import publicEn from "@/dictionaries/en/public.json";
 import type { Dict } from "@/lib/i18n-constants";
-import { courtSubLines, levelWords, liveLabel, scoreLevels, type LiveLevel, type ScoreLevels } from "@/lib/score/levels";
+import { closedGames, courtSubLines, levelWords, liveLabel, scoreLevels, type LiveLevel, type ScoreLevels } from "@/lib/score/levels";
 import { CORPORA, SPORTS, courtSubLinesOracle, goldenMoments, liveSidesOf, tennisMatchTiebreak, type GoldenMoment } from "./_golden";
 
 type SetEntry = { home: number; away: number; closed: boolean; tb?: unknown; mtb?: unknown };
@@ -386,5 +386,89 @@ describe("courtSubLines — the small per-side figures beside a court card's big
     expect(courtSubLines(null, true)).toEqual([null, null]);
     expect(courtSubLines({ won: [1, 0], mid: null, live: null }, true)).toEqual([null, null]);
     expect(courtSubLines({ won: [1, 0], mid: [3, 2], live: null }, true)).toEqual([null, null]);
+  });
+});
+
+// Hall TV 6b: the completed games, for a surface that lists the history ("Game 1 21-17 | Game 2 in play"). `scoreLevels` stays the
+// three-field reader every other surface shares; this is its additive sibling, read off the SAME set table (`setBreakdown`), so the
+// two cannot disagree about which entry is the open one.
+describe("closedGames: the completed games of a set table, in play order, over the engine's recorded golden streams", () => {
+  it("every moment of every set sport: the closed entries and no open one, their count the engine's own games-won tally, their points the match totals less the open game", () => {
+    const seen = { moments: 0, withClosed: 0, withOpen: 0 };
+    for (const key of ["badminton", "tabletennis", "volleyball", "tennis"]) {
+      for (const m of MOMENTS.get(key)!) {
+        const sets = setsOf(m);
+        if (sets === null) continue;
+        const where = `${key} stream ${m.stream} @${m.events}`;
+        const closed = closedGames(m.summary);
+        // Never the open entry, in the engine's order, as plain {home, away}.
+        expect(closed, where).toEqual(sets.filter((s) => s.closed).map((s) => ({ home: s.home, away: s.away })));
+        // A played-out match: the engine's `perSide` line (a different field) says how many games each side has won, and every closed
+        // game was won by one of them.
+        if (!m.decided || m.summary.perSide!.map((p) => Number(p.line)).join() === wonByCount(sets).join()) {
+          expect(closed.length, where).toBe(wonByCount(sets)[0] + wonByCount(sets)[1]);
+        }
+        // The points the match has taken (badminton, table tennis, volleyball): closed games + the open game = the engine's own total.
+        if (key !== "tennis") {
+          const points = detailOf(m).points as { home: number; away: number };
+          const open = sets.find((s) => !s.closed);
+          expect(closed.reduce((n, g) => n + g.home, 0) + (open?.home ?? 0), where).toBe(points.home);
+          expect(closed.reduce((n, g) => n + g.away, 0) + (open?.away ?? 0), where).toBe(points.away);
+        }
+        seen.moments++;
+        if (closed.length > 0) seen.withClosed++;
+        if (sets.some((s) => !s.closed)) seen.withOpen++;
+      }
+    }
+    expect(seen.moments, "set-sport moments checked").toBeGreaterThan(500);
+    expect(seen.withClosed, "moments with at least one completed game").toBeGreaterThan(100);
+    expect(seen.withOpen, "moments with an open game too (the pill's two halves)").toBeGreaterThan(100);
+  });
+
+  it("the count grows with the match: none, one and two completed games all occur in the badminton corpus (a three-game match is the longest)", () => {
+    const counts = new Set<number>();
+    for (const m of MOMENTS.get("badminton")!) if (setsOf(m) !== null) counts.add(closedGames(m.summary).length);
+    expect(counts.has(0) && counts.has(1) && counts.has(2), "none, one and two completed games all occur").toBe(true);
+  });
+
+  it("a forfeit or award: the games the engine CREDITS are not games played, so only the played games are listed (the credit stays in `won`)", () => {
+    let checked = 0;
+    let surplus = 0;
+    for (const key of SET_SPORTS) {
+      for (const m of MOMENTS.get(key)!) {
+        const sets = setsOf(m);
+        if (sets === null || !m.decided) continue;
+        const credited = m.summary.perSide!.map((p) => Number(p.line));
+        if (credited.join() === wonByCount(sets).join()) continue;
+        const closed = closedGames(m.summary);
+        expect(closed, `${key} stream ${m.stream} @${m.events}: only games the table holds closed`).toEqual(sets.filter((s) => s.closed).map((s) => ({ home: s.home, away: s.away })));
+        expect(scoreLevels(m.summary)!.won, "the credit is still the engine's perSide").toEqual(credited);
+        // The credit and the played games are two different facts: where the credit adds up to more games than were played, the
+        // surplus is not listed as a game.
+        if (closed.length < credited[0]! + credited[1]!) surplus++;
+        checked++;
+      }
+    }
+    expect(checked, "decided moments whose credit differs from the closed games").toBeGreaterThan(0);
+    expect(surplus, "a moment where the credit is more games than were played").toBeGreaterThan(0);
+  });
+
+  it("a summary with no set table (cricket, football, a board game, junk) lists no completed game, never throws", () => {
+    let checked = 0;
+    for (const key of SPORTS.filter((k) => !SET_SPORTS.includes(k))) {
+      for (const m of MOMENTS.get(key) ?? []) {
+        expect(closedGames(m.summary), `${key} stream ${m.stream} @${m.events}`).toEqual([]);
+        checked++;
+      }
+    }
+    expect(checked, "non-set moments checked").toBeGreaterThan(100);
+    for (const junk of [null, undefined, 0, "x", [], {}, { detail: null }, { detail: { sets: [] } }, { detail: { sets: [{ home: "9", away: 1, closed: true }] } }, { detail: { sets: [null] } }]) {
+      expect(closedGames(junk), JSON.stringify(junk)).toEqual([]);
+    }
+  });
+
+  it("an open entry that is not the last one is still skipped, and a closed one after it is kept (the table is read by flag, never by position)", () => {
+    const summary = { detail: { sets: [{ home: 21, away: 17, closed: true }, { home: 3, away: 2, closed: false }, { home: 15, away: 21, closed: true }] } };
+    expect(closedGames(summary)).toEqual([{ home: 21, away: 17 }, { home: 15, away: 21 }]);
   });
 });

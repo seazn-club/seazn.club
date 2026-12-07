@@ -33,13 +33,21 @@ const hostnameOf = (origin: string): string | null => {
   }
 };
 
+export type AppPackage = "com.seazn.capture" | "com.seazn.capture.dev";
+
+/** The Android app of an origin: the dev twin on staging, the Play app everywhere else. The one authority for the
+ *  package name, for `assetlinks.json` and for the fallback page's intent link (lib/app-fallback-page.ts). */
+export function appPackageFor(origin: string): AppPackage {
+  return hostnameOf(origin) === "stg.seazn.club" ? "com.seazn.capture.dev" : "com.seazn.capture";
+}
+
 /** Exact hostnames only; every other origin gets `[]`. `playSha256s` is passed by tests alone, to reach the empty list. */
 export function assetLinksFor(origin: string, playSha256s: readonly string[] = PLAY_SIGNING_SHA256S): AssetLink[] {
   switch (hostnameOf(origin)) {
     case "seazn.club":
-      return playSha256s.length > 0 ? [linkTo("com.seazn.capture", playSha256s)] : [];
+      return playSha256s.length > 0 ? [linkTo(appPackageFor(origin), playSha256s)] : [];
     case "stg.seazn.club":
-      return [linkTo("com.seazn.capture.dev", [DEBUG_SIGNING_SHA256])];
+      return [linkTo(appPackageFor(origin), [DEBUG_SIGNING_SHA256])];
     default:
       return [];
   }

@@ -126,11 +126,27 @@ Seen only when the app did not take the link.
 
 ```
   [Seazn Club]
+  <Android robot>
   Seazn Club Mobile App isn't on this phone yet
-  [ Get it on Google Play ]
+  [ Open in app ]                   <- /app/score, Android, release switch on
+  [ Get it on Google Play ]         <- an outline when Open in app is shown
   Then come back and tap Open in app again.
   Score in browser instead          <- /app/score only
+  Android robot credit (CC BY 3.0)
 ```
+
+- **Open in app on `/app/score` (owner, 2026-12-07).** After installing from this page the person could not get into
+  the app from it: the fragment was gone and the page had no control for it. The button is served hidden, to an Android
+  user agent only (read on the server) and only with `NEXT_PUBLIC_OPEN_IN_APP=1`. The script unhides it for the same
+  whole-fragment token as the browser button, and the tap is
+  `location.assign("intent://" + location.host + "/app/score#" + token + "#Intent;scheme=https;package=com.seazn.capture;end")`.
+  A same-origin https link would stay in the browser. Android's `Intent.parseUri` splits at the **last** `#` (AOSP
+  `Intent.java`), so the app receives `https://<host>/app/score#<token>`; **the browser side is unverified until a real
+  phone test**, as is what Chrome does when the app is missing. The token is in no attribute: until the tap it is in the
+  closure alone, as before. Staging's app is `com.seazn.capture.dev` (§5.2), which this intent does not name.
+- **The robot** is Google's flat head, inline SVG, with Google's required Creative Commons line at the foot (the
+  licence's address written out, not linked). `/app/stream` and `/app/day` get the robot and no Open in app: they never
+  read their fragment (unchanged).
 
 - Bare HTML from route handlers, in en/es/fr/nl, language chosen the same way the proxy picks a locale.
 - No external script, no analytics, no cookies set, no request that carries the page URL. `noindex`.
@@ -142,7 +158,8 @@ Seen only when the app did not take the link.
   2026-11-25, under which the button was `history.back()` and so returned the person to the organiser's scoring
   screen. The old statement that the page never reads `location.hash` and never builds a `/score/` URL **no longer
   holds for `/app/score`**; it still holds for `/app/stream`, `/app/day` and the catch-all.
-- One inline script under the proxy's CSP nonce, a static constant (nothing from the request is written into it).
+- One inline script under the proxy's CSP nonce, a static constant (nothing from the request is written into it; the
+  Android check is the server leaving the button out).
   - `/app/stream`, `/app/day` and the catch-all: `history.replaceState(null, "", location.pathname)` only. They never
     read the fragment.
   - `/app/score`: read the fragment into the script's closure, then the same `replaceState` at once, whatever the

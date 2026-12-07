@@ -38,6 +38,8 @@ const COMP_TAIL_CRUMBS = {
   // Match Day (2026-11-01): the owner found the competition as the LAST crumb
   // there — rendered as the current page, not a link, with no way back.
   "match-day": { key: "breadcrumb.matchDay", href: routes.competitionMatchDay },
+  // The page's own title, so the trail and the heading cannot disagree.
+  screens: { key: "tvScreens.title", href: routes.competitionScreens },
   registration: {
     key: "breadcrumb.registration",
     // No tab argument: the crumb points at the hub's default tab, so it is

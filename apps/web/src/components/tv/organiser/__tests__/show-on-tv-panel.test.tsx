@@ -1,0 +1,771 @@
+// Hall TV court screens, plan Task 9: the organiser's Screens panel (`ShowOnTvPanel`). No DOM here (vitest `environment: "node"`): the
+// island is driven through the no-DOM `renderIsland` harness against a FAKE SERVER that behaves as the routes do (a toggle reads back
+// the link, a regenerate retires a code and mints another, a revoked link is a 404), so what the panel shows after an action is what
+// the server said, not what the test typed. What a browser paints (the panel at 320, 768 and 1280) is the screenshots' and the e2e's.
+//
+// The contract pinned here:
+//   - First paint: a court with a screen shows its address (in a field that replay never records), the scoring switch (read back from
+//     the link), Regenerate and Revoke; a court without one shows "Show on a TV" only; the WALL has no switch, ever.
+//   - The switch ON marks the card "Private"; OFF takes the mark away; the mark and the switch follow the server's answer.
+//   - Regenerate and Revoke ask first (nothing is sent before the confirm); a second regenerate works on the NEW link; a revoked
+//     card goes back to "Show on a TV"; one action at a time (a double tap is one request).
+//   - A failed action says so and re-reads the list (a link revoked in another tab heals the stale card).
+//   - Open is a new tab on the screen's address; Copy says "Link copied" only when the clipboard took it, else selects the field;
+//     the QR is the SCREEN's address (never a score link), drawn sensitive, and closes when the code is replaced.
+//
+// Expected words are the dictionary's (and the brief's verbatim sentences); the copy-pin test below types those three from the brief.
+// Sport: not applicable (the panel knows courts and a wall, no sport); the card key is a court id, so a court of any sport is a row.
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
+import en from "@/dictionaries/en/ui.json";
+import { t as tRuntime } from "@/lib/i18n-runtime";
+import { routes } from "@/lib/routes";
+import type { TvLink, TvScreens } from "@/server/api-v1/schemas";
+import { ShowOnTvPanel, type ShowOnTvPanelProps } from "../show-on-tv-panel";
+
+const COMP = "11111111-1111-4111-8111-111111111111";
+const C1 = "c0000001-0000-4000-8000-000000000001";
+const C2 = "c0000002-0000-4000-8000-000000000002";
+const C3 = "c0000003-0000-4000-8000-000000000003";
+const BASE = `/api/v1/competitions/${COMP}/tv-links`;
+const ORIGIN = "https://play.seazn.example";
+const SCHEDULE = "/o/club/c/spring/schedule";
+const SYMBOL = { src: "data:image/svg+xml;charset=utf-8,TV-SCREEN", modules: 49 };
+
+// ---- the fake server -------------------------------------------------------------------------------------------------------------
+type Call = { method: string; url: string; json: unknown };
+const server = vi.hoisted(() => ({
+  calls: [] as { method: string; url: string; json: unknown }[],
+  links: [] as { id: string; kind: "court" | "wall"; code: string; court_id: string | null; scoring_qr: boolean; revoked: boolean }[],
+  n: 0,
+  /** When set, the next mutating call rejects with this status (a 404 is "revoked in another tab"). */
+  failNext: null as number | null,
+  /** When true a PATCH answers OFF whatever was asked: the panel must show the SERVER's answer. */
+  forceOff: false,
+}));
+type Row = (typeof server.links)[number];
+const wire = (l: Row): TvLink => ({ id: l.id, kind: l.kind, code: l.code, court_id: l.court_id, scoring_qr: l.scoring_qr });
+const mint = (kind: "court" | "wall", courtId: string | null, qr: boolean): Row => {
+  server.n += 1;
+  const row = { id: `a000000${server.n}-0000-4000-8000-00000000000${server.n}`, kind, code: `CODE000${server.n}`, court_id: courtId, scoring_qr: qr, revoked: false };
+  server.links.push(row);
+  return row;
+};
+const live = (id: string): Row | undefined => server.links.find((l) => l.id === id && !l.revoked);
+const listing = (): TvScreens => ({
+  courts: COURTS.map((c) => ({ ...c, link: ((l) => (l ? wire(l) : null))(server.links.find((x) => x.court_id === c.court_id && !x.revoked)) })),
+  wall: ((l) => (l ? wire(l) : null))(server.links.find((x) => x.kind === "wall" && !x.revoked)),
+});
+const COURTS = [
+  { court_id: C1, court_name: "Court 1", venue_name: "Harbour Vale SC" },
+  { court_id: C2, court_name: "Court 2", venue_name: "Harbour Vale SC" },
+  { court_id: C3, court_name: "Court 3", venue_name: "Harbour Vale SC" },
+];
+
+vi.mock("@/lib/client-v1", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/client-v1")>();
+  return {
+    ...actual, // ApiV1Error stays the REAL class.
+    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: unknown }) => {
+      const method = options?.method ?? "GET";
+      server.calls.push({ method, url, json: options?.json });
+      if (method !== "GET" && server.failNext !== null) {
+        const status = server.failNext;
+        server.failNext = null;
+        throw new actual.ApiV1Error("refused", status, "ERR");
+      }
+      if (method === "GET") return listing();
+      if (method === "POST" && url === BASE) {
+        const body = options?.json as { kind: "court" | "wall"; court_id?: string };
+        return wire(mint(body.kind, body.kind === "court" ? (body.court_id ?? null) : null, false));
+      }
+      const regen = /^\/api\/v1\/competitions\/[^/]+\/tv-links\/([^/]+)\/regenerate$/.exec(url);
+      if (method === "POST" && regen) {
+        const old = live(regen[1]!);
+        if (!old) throw new actual.ApiV1Error("tv link not found", 404, "NOT_FOUND");
+        old.revoked = true;
+        return wire(mint(old.kind, old.court_id, old.scoring_qr));
+      }
+      const one = /^\/api\/v1\/competitions\/[^/]+\/tv-links\/([^/]+)$/.exec(url);
+      if (method === "PATCH" && one) {
+        const row = live(one[1]!);
+        if (!row) throw new actual.ApiV1Error("tv link not found", 404, "NOT_FOUND");
+        row.scoring_qr = server.forceOff ? false : (options?.json as { scoring_qr: boolean }).scoring_qr;
+        return wire(row);
+      }
+      if (method === "DELETE" && one) {
+        const row = server.links.find((l) => l.id === one[1]);
+        if (row) row.revoked = true;
+        return undefined;
+      }
+      throw new Error(`unexpected call ${method} ${url}`);
+    }),
+  };
+});
+
+const seaznQr = vi.hoisted(() => ({ renderSeaznQr: vi.fn<(text: string) => Promise<{ src: string; modules: number }>>() }));
+vi.mock("@/lib/seazn-qr", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/seazn-qr")>()),
+  renderSeaznQr: seaznQr.renderSeaznQr,
+}));
+// The island loads the encoder with a dynamic import on the tap; a case that opened the QR must never reach the REAL helper (its logo
+// fetch): `fetch` is a spy that refuses, and every case ends by checking it was never called.
+const realDraws = vi.fn(async (): Promise<Response> => {
+  throw new Error("a test reached the real Seazn QR helper (its logo fetch)");
+});
+beforeAll(async () => {
+  expect((await import("@/lib/seazn-qr")).renderSeaznQr, "the double, for a lone import").toBe(seaznQr.renderSeaznQr);
+});
+
+// ---- the island ------------------------------------------------------------------------------------------------------------------
+type Island = ReturnType<typeof renderIsland<ShowOnTvPanelProps>>;
+
+function browser(nav: Record<string, unknown> = {}, doc: Record<string, unknown> = {}) {
+  vi.stubGlobal("window", { location: { origin: ORIGIN } });
+  vi.stubGlobal("navigator", nav);
+  vi.stubGlobal("document", doc);
+}
+/** Seed the server with some links, then mount the panel on what its listing says (as the page does). */
+function mount(seed: (s: typeof server) => void = () => {}, opts: { courts?: boolean } = {}): Island {
+  seed(server);
+  const initial: TvScreens = opts.courts === false ? { courts: [], wall: listing().wall } : listing();
+  server.calls.length = 0;
+  return renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
+}
+
+async function flush() {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+const byId = (tree: ReactElement[], id: string) => tree.filter((el) => propsOf(el)["data-testid"] === id);
+const click = (el: ReactElement) => (propsOf(el).onClick as () => unknown)();
+const classOf = (el: ReactElement) => String(propsOf(el).className ?? "").split(/\s+/);
+/** One card's elements: a court's by id, or the wall's. */
+function card(i: Island, key: string): ReactElement[] {
+  const root = i.tree().find((el) => (key === "wall" ? propsOf(el)["data-testid"] === "tv-wall" : propsOf(el)["data-court-id"] === key));
+  expect(root, `a card for ${key}`).toBeDefined();
+  return walk(root);
+}
+const in_ = (els: ReactElement[], id: string): ReactElement => {
+  const hits = byId(els, id);
+  expect(hits, `exactly one [data-testid=${id}] in the card`).toHaveLength(1);
+  return hits[0]!;
+};
+const has = (els: ReactElement[], id: string) => byId(els, id).length > 0;
+const calls = (method: string): Call[] => server.calls.filter((c) => c.method === method);
+const toggle = (i: Island, key: string, on: boolean) =>
+  (propsOf(in_(card(i, key), "tv-scoring-qr")).onChange as (e: { currentTarget: { checked: boolean } }) => unknown)({ currentTarget: { checked: on } });
+const fieldValue = (i: Island, key: string) => String(propsOf(in_(card(i, key), "tv-link-url")).value);
+
+beforeEach(() => {
+  server.calls.length = 0;
+  server.links.length = 0;
+  server.n = 0;
+  server.failNext = null;
+  server.forceOff = false;
+  seaznQr.renderSeaznQr.mockReset();
+  seaznQr.renderSeaznQr.mockImplementation(async () => SYMBOL);
+  realDraws.mockClear();
+  vi.stubGlobal("fetch", realDraws);
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  await flush();
+  const reached = realDraws.mock.calls.length;
+  vi.unstubAllGlobals();
+  expect(reached, "every draw went through the double: the real helper (its logo fetch) never ran").toBe(0);
+});
+
+const seedTwoCourtsAndWall = (s: typeof server) => {
+  mint("court", C1, false);
+  mint("court", C2, true); // Court 2's scoring QR is ON: the "Private" card
+  mint("wall", null, false);
+  expect(s.links).toHaveLength(3);
+};
+
+describe("first paint", () => {
+  it("the server's HTML: an address field replay never records, a switch per court screen, none on the wall; Private only where the switch is on", () => {
+    seedTwoCourtsAndWall(server);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const count = (id: string) => html.split(`data-testid="${id}"`).length - 1;
+    expect(count("tv-court"), "three court cards").toBe(3);
+    expect(count("tv-wall"), "one wall card").toBe(1);
+    expect(count("tv-link-url"), "two courts and the wall have a screen").toBe(3);
+    expect(count("tv-create"), "Court 3 has none: the one Show on a TV").toBe(1);
+    expect(count("tv-scoring-qr"), "a switch on each COURT screen and never the wall's").toBe(2);
+    expect(count("tv-private"), "only Court 2's switch is on").toBe(1);
+    expect(html).toContain(en["tvScoringQr.private"]);
+    // Every address is in a field replay blocks, on the path (the server has no trusted origin).
+    const fields = [...html.matchAll(/<input[^>]*data-testid="tv-link-url"[^>]*>/g)].map((m) => m[0]);
+    expect(fields).toHaveLength(3);
+    for (const f of fields) expect(f, f).toMatch(/class="[^"]*\bph-no-capture\b/);
+    expect(fields[0]).toContain('value="/tv/CODE0001"');
+    // Each field is named for its screen, so a screen reader can tell them apart.
+    expect(html).toContain(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1" }));
+    expect(html).toContain(tRuntime(en, "tvScreens.linkLabel", { name: en["tvScreens.wall.title"] }));
+    expect(html).not.toContain("<img");
+    expect(seaznQr.renderSeaznQr).not.toHaveBeenCalled();
+  });
+
+  it("the switch is read back from the link: Court 2's is checked, Court 1's is not", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    expect(propsOf(in_(card(i, C1), "tv-scoring-qr")).checked).toBe(false);
+    expect(propsOf(in_(card(i, C2), "tv-scoring-qr")).checked).toBe(true);
+    expect(has(card(i, C1), "tv-private")).toBe(false);
+    expect(textOf(in_(card(i, C2), "tv-private"))).toBe(en["tvScoringQr.private"]);
+    expect(fieldValue(i, C1), "the address on the page's own origin").toBe(`${ORIGIN}/tv/CODE0001`);
+  });
+
+  it("no courts: the empty-state words and the way to the schedule; the wall is still offered", () => {
+    browser();
+    const i = mount(() => {}, { courts: false });
+    expect(byId(i.tree(), "tv-court")).toHaveLength(0);
+    const empty = in_(i.tree(), "tv-courts-empty");
+    expect(textOf(empty)).toContain(en["tvScreens.courts.empty"]);
+    const cta = walk(empty).find((el) => propsOf(el).href === SCHEDULE);
+    expect(cta, "a link to the schedule").toBeDefined();
+    expect(textOf(cta)).toBe(en["tvScreens.courts.emptyCta"]);
+    expect(has(card(i, "wall"), "tv-create"), "a wall with no courts can still be set up").toBe(true);
+  });
+});
+
+describe("Show on a TV", () => {
+  it("a court's create posts the court; the card then shows its address with the switch OFF and no Private mark", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C3), "tv-create"));
+    await flush();
+    expect(calls("POST")).toEqual([{ method: "POST", url: BASE, json: { kind: "court", court_id: C3 } }]);
+    expect(has(card(i, C3), "tv-create")).toBe(false);
+    expect(fieldValue(i, C3)).toBe(`${ORIGIN}/tv/CODE0004`);
+    expect(propsOf(in_(card(i, C3), "tv-scoring-qr")).checked, "a new screen is OFF").toBe(false);
+    expect(has(card(i, C3), "tv-private")).toBe(false);
+  });
+
+  it("the wall's create posts no court and gets no switch", async () => {
+    browser();
+    const i = mount((s) => {
+      mint("court", C1, false);
+      expect(s.links).toHaveLength(1);
+    });
+    expect(has(card(i, "wall"), "tv-create")).toBe(true);
+    click(in_(card(i, "wall"), "tv-create"));
+    await flush();
+    expect(calls("POST")).toEqual([{ method: "POST", url: BASE, json: { kind: "wall" } }]);
+    expect(has(card(i, "wall"), "tv-link-url")).toBe(true);
+    expect(has(card(i, "wall"), "tv-scoring-qr"), "a wall never has the switch").toBe(false);
+    expect(has(card(i, "wall"), "tv-private")).toBe(false);
+  });
+
+  it("a double tap is one request: the second tap lands while the first is in flight", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const create = in_(card(i, C3), "tv-create");
+    click(create);
+    click(create);
+    await flush();
+    expect(calls("POST"), "one create").toHaveLength(1);
+    expect(server.links.filter((l) => l.court_id === C3)).toHaveLength(1);
+  });
+});
+
+describe("one action at a time, and the wall is never private", () => {
+  it("while a request is in flight every control of every card is disabled; they come back when it lands", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const controls = ["tv-create", "tv-scoring-qr", "tv-regenerate", "tv-revoke"];
+    const disabled = () =>
+      [C1, C2, C3, "wall"].flatMap((k) => controls.flatMap((id) => byId(card(i, k), id).map((el) => Boolean(propsOf(el).disabled))));
+    const idle = disabled();
+    expect(idle.length, "the controls were counted, not assumed").toBeGreaterThanOrEqual(8);
+    expect(idle.every((d) => d === false)).toBe(true);
+    click(in_(card(i, C3), "tv-create"));
+    const busy = disabled();
+    expect(busy).toHaveLength(idle.length);
+    expect(busy.every((d) => d === true), "every control waits for the one request").toBe(true);
+    await flush();
+    expect(disabled().every((d) => d === false)).toBe(true);
+  });
+
+  it("a wall row that arrives with the switch on (bad data) still shows no switch and no Private mark", () => {
+    browser();
+    seedTwoCourtsAndWall(server);
+    const bad = listing();
+    expect(bad.wall).not.toBeNull();
+    bad.wall!.scoring_qr = true;
+    const i = renderIsland(ShowOnTvPanel, { competitionId: COMP, initial: bad, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
+    expect(has(card(i, "wall"), "tv-link-url")).toBe(true);
+    expect(has(card(i, "wall"), "tv-scoring-qr")).toBe(false);
+    expect(has(card(i, "wall"), "tv-private")).toBe(false);
+  });
+});
+
+describe("the scoring QR switch", () => {
+  it("ON patches the link and marks the card Private; OFF patches again and takes the mark away", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const id = server.links.find((l) => l.court_id === C1)!.id;
+    toggle(i, C1, true);
+    await flush();
+    expect(calls("PATCH")).toEqual([{ method: "PATCH", url: `${BASE}/${id}`, json: { scoring_qr: true } }]);
+    expect(propsOf(in_(card(i, C1), "tv-scoring-qr")).checked).toBe(true);
+    expect(textOf(in_(card(i, C1), "tv-private"))).toBe(en["tvScoringQr.private"]);
+    toggle(i, C1, false);
+    await flush();
+    expect(calls("PATCH").map((c) => c.json)).toEqual([{ scoring_qr: true }, { scoring_qr: false }]);
+    expect(propsOf(in_(card(i, C1), "tv-scoring-qr")).checked).toBe(false);
+    expect(has(card(i, C1), "tv-private")).toBe(false);
+    // The other court's mark was never touched.
+    expect(has(card(i, C2), "tv-private")).toBe(true);
+  });
+
+  it("shows what the SERVER holds: an ON the server answers OFF to is not shown as ON", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    server.forceOff = true;
+    toggle(i, C1, true);
+    await flush();
+    expect(propsOf(in_(card(i, C1), "tv-scoring-qr")).checked).toBe(false);
+    expect(has(card(i, C1), "tv-private")).toBe(false);
+  });
+
+  it("the switch answers the tap at once, then settles on the server's answer: a refused ON snaps back, a failed OFF is not kept, a second tap while one is out is ignored", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const checked = (key: string) => propsOf(in_(card(i, key), "tv-scoring-qr")).checked;
+    // The server answers OFF to an ON: the tap shows ON at once, the answer then puts it back.
+    server.forceOff = true;
+    toggle(i, C1, true);
+    expect(checked(C1), "shows the tap while the request is out").toBe(true);
+    expect(has(card(i, C1), "tv-private"), "the mark is the server's, not the tap's").toBe(false);
+    await flush();
+    expect(checked(C1), "the server's answer settles it").toBe(false);
+    expect(has(card(i, C1), "tv-private")).toBe(false);
+    server.forceOff = false;
+    // The same tap, accepted: ON at once, the mark when the answer lands.
+    toggle(i, C1, true);
+    expect(checked(C1)).toBe(true);
+    expect(has(card(i, C1), "tv-private")).toBe(false);
+    await flush();
+    expect(checked(C1)).toBe(true);
+    expect(has(card(i, C1), "tv-private")).toBe(true);
+    // A request that fails: the tap is not kept (the list is re-read and Court 1 is still ON).
+    server.failNext = 500;
+    toggle(i, C1, false);
+    expect(checked(C1), "the tap shows OFF at once").toBe(false);
+    await flush();
+    expect(checked(C1), "the failed OFF is not kept").toBe(true);
+    expect(byId(i.tree(), "tv-error")).toHaveLength(1);
+    // One at a time: a second tap on another card while the first is out is neither shown nor sent.
+    server.calls.length = 0;
+    toggle(i, C1, false);
+    toggle(i, C2, false);
+    expect(checked(C2), "Court 2 is still ON: its tap was ignored").toBe(true);
+    await flush();
+    expect(calls("PATCH"), "one request").toHaveLength(1);
+    expect(checked(C1)).toBe(false);
+    expect(checked(C2)).toBe(true);
+  });
+
+  it("the switch carries its words and its help (named and described), and is a real switch", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const sw = in_(card(i, C1), "tv-scoring-qr");
+    expect(propsOf(sw)).toMatchObject({ type: "checkbox", role: "switch" });
+    const text = textOf(card(i, C1));
+    expect(text).toContain(en["tvScoringQr.label"]);
+    expect(text).toContain(en["tvScoringQr.help"]);
+    const helpId = String(propsOf(sw)["aria-describedby"]);
+    expect(card(i, C1).some((el) => propsOf(el).id === helpId), "aria-describedby names the help").toBe(true);
+  });
+});
+
+describe("Regenerate and Revoke", () => {
+  it("Regenerate asks first and sends nothing until confirmed; Keep it cancels; the confirm mints a new code", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const before = fieldValue(i, C1);
+    const oldId = server.links.find((l) => l.court_id === C1)!.id;
+    click(in_(card(i, C1), "tv-regenerate"));
+    expect(textOf(in_(card(i, C1), "tv-confirm"))).toContain(en["tvScreens.regenerate.warn"]);
+    expect(server.calls, "nothing sent by the first tap").toEqual([]);
+    click(in_(card(i, C1), "tv-confirm-keep"));
+    expect(has(card(i, C1), "tv-confirm")).toBe(false);
+    expect(server.calls).toEqual([]);
+    click(in_(card(i, C1), "tv-regenerate"));
+    click(in_(card(i, C1), "tv-confirm-yes"));
+    await flush();
+    expect(calls("POST")).toEqual([{ method: "POST", url: `${BASE}/${oldId}/regenerate`, json: undefined }]);
+    const after = fieldValue(i, C1);
+    expect(after).not.toBe(before);
+    expect(JSON.stringify(i.tree().map((el) => propsOf(el).value))).not.toContain(before);
+    expect(has(card(i, C1), "tv-confirm"), "the question closes").toBe(false);
+  });
+
+  it("a second Regenerate acts on the NEW link, and a switch tap after it patches the new link", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const codes = [fieldValue(i, C1)];
+    for (let n = 0; n < 2; n++) {
+      click(in_(card(i, C1), "tv-regenerate"));
+      click(in_(card(i, C1), "tv-confirm-yes"));
+      await flush();
+      codes.push(fieldValue(i, C1));
+    }
+    expect(new Set(codes).size, "three different codes").toBe(3);
+    const regens = calls("POST").map((c) => c.url);
+    expect(regens).toHaveLength(2);
+    expect(regens[1], "the second regenerate names the link the first one minted").not.toBe(regens[0]);
+    const current = server.links.find((l) => l.court_id === C1 && !l.revoked)!;
+    toggle(i, C1, true);
+    await flush();
+    expect(calls("PATCH").map((c) => c.url)).toEqual([`${BASE}/${current.id}`]);
+  });
+
+  it("Regenerate keeps Court 2's switch ON (the new link carries it) and its Private mark", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C2), "tv-regenerate"));
+    click(in_(card(i, C2), "tv-confirm-yes"));
+    await flush();
+    expect(propsOf(in_(card(i, C2), "tv-scoring-qr")).checked).toBe(true);
+    expect(has(card(i, C2), "tv-private")).toBe(true);
+  });
+
+  it("Revoke asks first; the confirm deletes the link and the card goes back to Show on a TV; the other cards stay", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const id = server.links.find((l) => l.court_id === C2)!.id;
+    click(in_(card(i, C2), "tv-revoke"));
+    expect(textOf(in_(card(i, C2), "tv-confirm"))).toContain(en["tvScreens.revoke.warn"]);
+    expect(server.calls).toEqual([]);
+    click(in_(card(i, C2), "tv-confirm-yes"));
+    await flush();
+    expect(calls("DELETE")).toEqual([{ method: "DELETE", url: `${BASE}/${id}`, json: undefined }]);
+    expect(has(card(i, C2), "tv-create")).toBe(true);
+    expect(has(card(i, C2), "tv-link-url")).toBe(false);
+    expect(has(card(i, C2), "tv-scoring-qr"), "no switch on a card with no screen").toBe(false);
+    expect(has(card(i, C2), "tv-private"), "no Private mark on a revoked screen").toBe(false);
+    expect(has(card(i, C1), "tv-link-url") && has(card(i, "wall"), "tv-link-url"), "the others still have their screens").toBe(true);
+  });
+
+  it("the wall can be regenerated and revoked, and then offered again", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, "wall"), "tv-revoke"));
+    click(in_(card(i, "wall"), "tv-confirm-yes"));
+    await flush();
+    expect(has(card(i, "wall"), "tv-create")).toBe(true);
+    click(in_(card(i, "wall"), "tv-create"));
+    await flush();
+    expect(has(card(i, "wall"), "tv-link-url")).toBe(true);
+    expect(has(card(i, "wall"), "tv-scoring-qr")).toBe(false);
+  });
+});
+
+describe("a failed action", () => {
+  it("says so, re-reads the list, and the stale card heals: a screen revoked in another tab, then its switch tapped", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    // Another tab revokes Court 1's screen; this tab still shows it.
+    server.links.find((l) => l.court_id === C1)!.revoked = true;
+    expect(has(card(i, C1), "tv-scoring-qr")).toBe(true);
+    toggle(i, C1, true);
+    await flush();
+    expect(textOf(in_(i.tree(), "tv-error"))).toBe(en["tvScreens.error"]);
+    expect(calls("GET"), "the list was re-read once").toHaveLength(1);
+    expect(has(card(i, C1), "tv-create"), "the stale card now says it has no screen").toBe(true);
+    expect(has(card(i, C1), "tv-scoring-qr")).toBe(false);
+    // The next action clears the notice.
+    click(in_(card(i, C1), "tv-create"));
+    await flush();
+    expect(byId(i.tree(), "tv-error")).toHaveLength(0);
+  });
+
+  it("a failed Revoke leaves the screen where the server has it (still live) and the question closed", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    server.failNext = 500;
+    click(in_(card(i, C1), "tv-revoke"));
+    click(in_(card(i, C1), "tv-confirm-yes"));
+    await flush();
+    expect(byId(i.tree(), "tv-error")).toHaveLength(1);
+    expect(has(card(i, C1), "tv-link-url"), "the server still holds it").toBe(true);
+    expect(has(card(i, C1), "tv-confirm")).toBe(false);
+  });
+});
+
+describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
+  // I3: at 320 the 16px field shows ~24 of ~30 characters and truncates before the code, so an organiser cannot read the code to type
+  // it on a TV's browser. The same address is also printed as wrapping plain text without its scheme, the code in bold.
+  it("prints the address without its scheme as wrapping text with the code in bold: never truncated, never a field; Copy still copies the full URL", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    browser({ clipboard: { writeText } });
+    const i = mount(seedTwoCourtsAndWall);
+    let checked = 0;
+    for (const [key, code] of [[C1, "CODE0001"], [C2, "CODE0002"], ["wall", "CODE0003"]] as const) {
+      const text = in_(card(i, key), "tv-link-text");
+      // The harness joins a tree's strings with a space; the markup has none (host, path and code are adjacent), so compare without.
+      expect(textOf(text).replaceAll(" ", ""), `${key}: host and path, no scheme`).toBe(`play.seazn.example/tv/${code}`);
+      const bold = walk(text).filter((el) => el.type === "strong");
+      expect(bold.map((el) => textOf(el)), `${key}: the code, and only the code, is bold`).toEqual([code]);
+      const cls = classOf(text);
+      expect(cls, `${key}: it wraps rather than truncating`).not.toContain("truncate");
+      expect(cls.join(" ")).toMatch(/\[overflow-wrap:anywhere\]|break-all/);
+      expect(cls, `${key}: replay never records it`).toContain("ph-no-capture");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: two courts and the wall").toBe(3);
+    // Plain text only on a card that HAS a screen.
+    expect(has(card(i, C3), "tv-link-text"), "Court 3 has no screen: no address text").toBe(false);
+    // The field and Copy still carry the full URL.
+    expect(fieldValue(i, C1)).toBe(`${ORIGIN}/tv/CODE0001`);
+    click(in_(card(i, C1), "tv-copy"));
+    await flush();
+    expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001`]]);
+  });
+
+  // Review (re-review 3): a route that stops ending in the code cannot be split to bold it. The render must not throw: the address line
+  // is left out and the field (and Copy) still carry the address. The pair: with the route as shipped, the line is there.
+  it("a route that no longer ends in the code leaves out the address line quietly (no throw); the field and Copy still carry the address", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    browser({ clipboard: { writeText } });
+    const spy = vi.spyOn(routes, "tv").mockImplementation((code: string) => `/tv/${code}/screen`);
+    try {
+      seedTwoCourtsAndWall(server);
+      const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+      expect(html.split('data-testid="tv-link-url"').length - 1, "the three screens are drawn (no throw)").toBe(3);
+      expect(html, "no address line when the code cannot be split off").not.toContain('data-testid="tv-link-text"');
+      server.links.length = 0;
+      server.n = 0;
+      const i = mount(seedTwoCourtsAndWall);
+      expect(has(card(i, C1), "tv-link-text")).toBe(false);
+      expect(fieldValue(i, C1), "the field still holds the full address").toBe(`${ORIGIN}/tv/CODE0001/screen`);
+      click(in_(card(i, C1), "tv-copy"));
+      await flush();
+      expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001/screen`]]);
+    } finally {
+      spy.mockRestore();
+    }
+    // Restored: the line is back.
+    server.links.length = 0;
+    server.n = 0;
+    seedTwoCourtsAndWall(server);
+    const back = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    expect(back).toContain('data-testid="tv-link-text"');
+  });
+
+  it("the server's HTML (no origin yet) prints the path with the bold code, and a regenerated screen prints its NEW code", async () => {
+    seedTwoCourtsAndWall(server);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    expect(html).toMatch(/data-testid="tv-link-text"[^>]*>\/tv\/<strong[^>]*>CODE0001<\/strong>/);
+    server.links.length = 0;
+    server.n = 0;
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C1), "tv-regenerate"));
+    click(in_(card(i, C1), "tv-confirm-yes"));
+    await flush();
+    expect(textOf(in_(card(i, C1), "tv-link-text")).replaceAll(" ", ""), "the text follows the new code").toBe("play.seazn.example/tv/CODE0004");
+  });
+
+  // m4: the switch's accessible name is its label sentence only; the help is its description, never part of the name.
+  it("the switch is named by its label sentence alone (aria-labelledby on that span), described by the help", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    let checked = 0;
+    for (const key of [C1, C2]) {
+      const els = card(i, key);
+      const sw = in_(els, "tv-scoring-qr");
+      const nameId = String(propsOf(sw)["aria-labelledby"]);
+      const helpId = String(propsOf(sw)["aria-describedby"]);
+      expect(nameId, `${key}: a name id is given`).not.toBe("undefined");
+      expect(nameId).not.toBe(helpId);
+      const named = els.filter((el) => propsOf(el).id === nameId);
+      expect(named, `${key}: exactly one element carries the name id`).toHaveLength(1);
+      expect(textOf(named[0]), "the name is the label sentence, not label plus help").toBe(en["tvScoringQr.label"]);
+      expect(textOf(els.find((el) => propsOf(el).id === helpId))).toBe(en["tvScoringQr.help"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  // m6: two courts of one name in two venues must not read the same in the field's label or in Open's name.
+  it("when a court name repeats across venues the label and Open's name carry the venue; a name that is unique stays as it was", () => {
+    browser();
+    const C4 = "c0000004-0000-4000-8000-000000000004";
+    COURTS.push({ court_id: C4, court_name: "Court 1", venue_name: "North Hall" });
+    try {
+      const i = mount((s) => {
+        mint("court", C1, false);
+        mint("court", C2, false);
+        mint("court", C4, false);
+        expect(s.links).toHaveLength(3);
+      });
+      const labelOf = (key: string) => {
+        const els = card(i, key);
+        const id = propsOf(in_(els, "tv-link-url")).id;
+        return textOf(els.filter((el) => propsOf(el).htmlFor === id));
+      };
+      expect(labelOf(C1)).toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1 \u00b7 Harbour Vale SC" }));
+      expect(labelOf(C4)).toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1 \u00b7 North Hall" }));
+      expect(propsOf(in_(card(i, C1), "tv-open"))["aria-label"]).toBe(tRuntime(en, "tvScreens.openAria", { name: "Court 1 \u00b7 Harbour Vale SC" }));
+      expect(propsOf(in_(card(i, C4), "tv-open"))["aria-label"]).toBe(tRuntime(en, "tvScreens.openAria", { name: "Court 1 \u00b7 North Hall" }));
+      expect(labelOf(C2), "Court 2 is the only Court 2: its name alone").toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 2" }));
+    } finally {
+      COURTS.pop();
+    }
+    expect(COURTS, "the shared list is restored").toHaveLength(3);
+  });
+});
+
+describe("Open, Copy and the QR of the screen's address", () => {
+  it("Open is the screen's address in a new tab, named for its screen", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const open = in_(card(i, C1), "tv-open");
+    expect(propsOf(open)).toMatchObject({ href: `${ORIGIN}/tv/CODE0001`, target: "_blank" });
+    expect(String(propsOf(open).rel)).toContain("noopener");
+    expect(classOf(open), "the href holds the screen's address: replay never records it").toContain("ph-no-capture");
+    expect(propsOf(open)["aria-label"]).toBe(tRuntime(en, "tvScreens.openAria", { name: "Court 1" }));
+    // The wall's Open names the wall, not a court.
+    expect(propsOf(in_(card(i, "wall"), "tv-open"))["aria-label"]).toBe(tRuntime(en, "tvScreens.openAria", { name: en["tvScreens.wall.title"] }));
+  });
+
+  it("Copy puts the address on the clipboard, says Link copied, and announces it", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    browser({ clipboard: { writeText } });
+    const i = mount(seedTwoCourtsAndWall);
+    expect(textOf(in_(card(i, C1), "tv-copy"))).toBe(en["tvScreens.copy"]);
+    click(in_(card(i, C1), "tv-copy"));
+    await flush();
+    expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001`]]);
+    expect(textOf(in_(card(i, C1), "tv-copy"))).toBe(en["tvScreens.copied"]);
+    expect(textOf(in_(i.tree(), "tv-copy-status"))).toBe(en["tvScreens.copied"]);
+    expect(textOf(in_(card(i, C2), "tv-copy")), "the other card's button is unchanged").toBe(en["tvScreens.copy"]);
+  });
+
+  it("with no clipboard it selects the field instead and never says Link copied", async () => {
+    const node = { focus: vi.fn(), select: vi.fn(), setSelectionRange: vi.fn() };
+    const getElementById = vi.fn((id: string) => (id === propsOf(in_(card(i, C1), "tv-link-url")).id ? node : null));
+    browser({}, { getElementById });
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C1), "tv-copy"));
+    await flush();
+    expect(node.focus).toHaveBeenCalledTimes(1);
+    expect(node.select).toHaveBeenCalledTimes(1);
+    expect(node.setSelectionRange).toHaveBeenCalledWith(0, `${ORIGIN}/tv/CODE0001`.length);
+    expect(textOf(in_(card(i, C1), "tv-copy"))).toBe(en["tvScreens.copy"]);
+    expect(textOf(in_(i.tree(), "tv-copy-status"))).toBe("");
+  });
+
+  it("a refusing clipboard selects the field too", async () => {
+    const node = { focus: vi.fn(), select: vi.fn(), setSelectionRange: vi.fn() };
+    browser({ clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) } }, { getElementById: () => node });
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C1), "tv-copy"));
+    await flush();
+    expect(node.select).toHaveBeenCalledTimes(1);
+    expect(textOf(in_(card(i, C1), "tv-copy"))).toBe(en["tvScreens.copy"]);
+  });
+
+  it("Show QR draws the SCREEN's address (never a score link), sensitive; Hide closes it; a second opening draws nothing new", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const toggleQr = () => in_(card(i, C2), "tv-qr-toggle");
+    expect(propsOf(toggleQr())["aria-expanded"]).toBe(false);
+    expect(textOf(toggleQr())).toBe(en["tvScreens.showQr"]);
+    expect(has(card(i, C2), "tv-qr")).toBe(false);
+    click(toggleQr());
+    expect(propsOf(toggleQr())["aria-expanded"]).toBe(true);
+    expect(textOf(toggleQr())).toBe(en["tvScreens.hideQr"]);
+    expect(card(i, C2).filter((el) => el.type === SeaznQrPlaceholder), "the frame holds the place while it draws").toHaveLength(1);
+    await flush();
+    expect(seaznQr.renderSeaznQr.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0002`]]);
+    expect(seaznQr.renderSeaznQr.mock.calls[0]![0]).not.toMatch(/\/score\/|\/app\//);
+    const img = card(i, C2).filter((el) => el.type === SeaznQrImage);
+    expect(img).toHaveLength(1);
+    expect(propsOf(img[0]!)).toMatchObject({ qr: SYMBOL, alt: en["tvScreens.qrAlt"], sensitive: true, maxSize: PHONE_HANDOVER_QR_MAX_PX });
+    expect(classOf(in_(card(i, C2), "tv-qr"))).toContain("ph-no-capture");
+    // The other cards' QRs are closed.
+    expect(has(card(i, C1), "tv-qr")).toBe(false);
+    click(toggleQr());
+    expect(has(card(i, C2), "tv-qr")).toBe(false);
+    click(toggleQr());
+    await flush();
+    expect(seaznQr.renderSeaznQr, "the symbol is kept").toHaveBeenCalledTimes(1);
+    expect(card(i, C2).filter((el) => el.type === SeaznQrImage)).toHaveLength(1);
+  });
+
+  it("Regenerate closes the open QR, and opening it again draws the NEW code's address", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C1), "tv-qr-toggle"));
+    await flush();
+    click(in_(card(i, C1), "tv-regenerate"));
+    click(in_(card(i, C1), "tv-confirm-yes"));
+    await flush();
+    expect(has(card(i, C1), "tv-qr"), "the old symbol is not left under the new code").toBe(false);
+    click(in_(card(i, C1), "tv-qr-toggle"));
+    await flush();
+    const drawn = seaznQr.renderSeaznQr.mock.calls.map((c) => c[0]);
+    expect(drawn).toHaveLength(2);
+    expect(drawn[1]).toBe(`${ORIGIN}/tv/${server.links.find((l) => l.court_id === C1 && !l.revoked)!.code}`);
+    expect(drawn[1]).not.toBe(drawn[0]);
+  });
+
+  it("Revoke then Show on a TV again: the card comes back with its QR closed, not an open frame waiting on a symbol that was never asked for", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C1), "tv-qr-toggle"));
+    await flush();
+    expect(has(card(i, C1), "tv-qr")).toBe(true);
+    click(in_(card(i, C1), "tv-revoke"));
+    click(in_(card(i, C1), "tv-confirm-yes"));
+    await flush();
+    click(in_(card(i, C1), "tv-create"));
+    await flush();
+    expect(has(card(i, C1), "tv-link-url")).toBe(true);
+    expect(has(card(i, C1), "tv-qr"), "no open frame").toBe(false);
+    expect(propsOf(in_(card(i, C1), "tv-qr-toggle"))["aria-expanded"]).toBe(false);
+  });
+
+  it("each address field has its label, tied by id (a screen reader names the field for its screen)", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    let checked = 0;
+    for (const k of [C1, C2, "wall"]) {
+      const els = card(i, k);
+      const field = in_(els, "tv-link-url");
+      const label = els.find((el) => el.type === "label" && propsOf(el).htmlFor === propsOf(field).id);
+      expect(label, `a label for ${k}'s field`).toBeDefined();
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("a QR that fails to draw closes its toggle again (no empty card), and the next tap tries again", async () => {
+    browser();
+    seaznQr.renderSeaznQr.mockRejectedValueOnce(new Error("chunk failed to load"));
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C1), "tv-qr-toggle"));
+    await flush();
+    expect(has(card(i, C1), "tv-qr")).toBe(false);
+    expect(propsOf(in_(card(i, C1), "tv-qr-toggle"))["aria-expanded"]).toBe(false);
+    click(in_(card(i, C1), "tv-qr-toggle"));
+    await flush();
+    expect(card(i, C1).filter((el) => el.type === SeaznQrImage)).toHaveLength(1);
+    expect(seaznQr.renderSeaznQr).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the words", () => {
+  it("the three scoring-QR sentences are the brief's, verbatim, in the shared namespace the quick-match sheet reuses", () => {
+    expect(en["tvScoringQr.label"]).toBe("Score from a phone by scanning the QR");
+    expect(en["tvScoringQr.help"]).toBe("The TV shows a QR code. Anyone who can see the screen can scan it and score this match. Untick to show the score only.");
+    expect(en["tvScoringQr.private"]).toBe("Private: anyone with this screen can score");
+  });
+});

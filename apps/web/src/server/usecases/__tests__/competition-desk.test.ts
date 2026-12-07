@@ -26,7 +26,8 @@ import en from "@/dictionaries/en/ui.json";
 import { needsYouAt, needsYouHome, needsYouItems } from "@/components/v2/desk/needs-you";
 import { getMatchDay } from "../match-day";
 import { listDivisions } from "../divisions";
-import { ORG_TZ, between, seedDay, setStatus, type Fx, type Pair } from "./_match-day-seed";
+import { ORG_TZ, between, place, seedDay, setStatus, type Fx, type Pair } from "./_match-day-seed";
+import { createTvLink } from "@/server/tv/links";
 import { openStamp, seedOnlineDivisionIn } from "./_match-day-online-seed";
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -567,6 +568,46 @@ describe.skipIf(!HAS_DB)("getCompetitionDesk", () => {
     const after = await getCompetitionDesk(auth, competitionId);
     const ad = after.divisions.get(divisionId)!;
     expect((ad.attention.find((a) => a.kind === "no_scorer") as { fixtureIds: string[] }).fixtureIds).toContain(fx[0]!.id);
+  });
+
+  // Hall TV court screens, Task 9 (spec §5.4, owner brief 2026-12-07): a screen's scoring QR is NOT a scorer. The screen mints one
+  // device link per match for whoever scans it (`device_links.tv_link_id`, V579), so that link existing says nobody has taken the
+  // match on: a match whose only link is the screen's still reads "No scorer". A plain link (a phone, a printed sheet) still counts,
+  // and keeps counting with a screen's link beside it. Which fixture holds which links is typed here, never read from the desk.
+  it("Hall TV T9: a screen's scoring link is no scorer; a plain device link is, with or without a screen link beside it", async () => {
+    const day = await seedDay();
+    await sql`update divisions set status = 'active' where id = ${day.comp.divisionId}`;
+    const [onlyScreen, onlyPlain, both, neither] = day.comp.fixtures.slice(0, 4).map((f) => f.id);
+    const all = [onlyScreen!, onlyPlain!, both!, neither!];
+    expect(new Set(all).size, "premise: four distinct fixtures to put in play").toBe(4);
+    for (const id of all) {
+      await place(day, id, null, day.courts.c1);
+      await sql`update fixtures set status = 'in_play', scheduled_at = now() - interval '12 minutes' where id = ${id}`;
+    }
+    const screen = await createTvLink(day.auth, { kind: "court", competitionId: day.comp.id, courtId: day.courts.c1, scoringQr: true });
+    const link = async (fixtureId: string, tvLinkId: string | null) => {
+      await sql`
+        insert into device_links (org_id, fixture_id, token_hash, issued_by, tv_link_id)
+        values (${day.orgId}, ${fixtureId}, ${`h-${randomUUID()}`}, ${day.auth.userId!}, ${tvLinkId})`;
+    };
+    await link(onlyScreen!, screen.id);
+    await link(onlyPlain!, null);
+    await link(both!, screen.id);
+    await link(both!, null);
+
+    const noScorer = async (): Promise<string[]> => {
+      const d = (await getCompetitionDesk(day.auth, day.comp.id)).divisions.get(day.comp.divisionId)!;
+      const row = d.attention.find((a) => a.kind === "no_scorer") as { fixtureIds: string[] } | undefined;
+      return [...(row?.fixtureIds ?? [])].sort();
+    };
+    expect(await noScorer()).toEqual([onlyScreen!, neither!].sort());
+
+    // The screen's link is revoked (switch off, Regenerate): the plain link on `both` is what is left, and it still counts.
+    await sql`update device_links set revoked_at = now() where tv_link_id = ${screen.id}`;
+    expect(await noScorer()).toEqual([onlyScreen!, neither!].sort());
+    // And a screen link that is the ONLY link is never what clears the row: take the plain ones away and all four read No scorer.
+    await sql`update device_links set revoked_at = now() where fixture_id in ${sql([onlyPlain!, both!])}`;
+    expect(await noScorer()).toEqual([...all].sort());
   });
 
   it("F4: an official on a DIFFERENT fixture does not suppress this one's no_scorer", async () => {

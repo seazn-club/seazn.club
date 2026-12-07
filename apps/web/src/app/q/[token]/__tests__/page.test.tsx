@@ -24,6 +24,7 @@ import { LEVEL_RANK } from "@seazn/engine/competition";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { t as tRuntime, plural as pluralRuntime } from "@/lib/i18n-runtime";
+import { routes } from "@/lib/routes";
 import { levelWords } from "@/lib/score/levels";
 import type { CreateQuickMatch } from "@/server/api-v1/schemas";
 import { systemAuth, type CreatedQuickMatch } from "@/server/usecases/quick-match-create";
@@ -1128,6 +1129,8 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
         // The PATH, never an absolute URL: the island puts it on the page's own origin (B7). The spec's home link, typed.
         expect(shares[0]!.props.path).toBe(`/q/${out.token}`);
         expect(shares[0]!.props.title).toBe(input.name);
+        // Show on a TV (hall TV Task 10): the island is handed the doors' base and the match's name, and nothing else (no code, no link).
+        expect(shares[0]!.props.tv).toEqual({ base: routes.quickMatchTv(out.token), name: input.name });
         expect(shares[0]!.props.labels).toEqual({
           share: dict["quickMatch.home.share"],
           copy: dict["quickMatch.home.copy"],
@@ -1142,9 +1145,15 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
         expect(providers, lang).toHaveLength(1);
         const provided = providers[0]!.props as { dict: Record<string, string>; locale: string };
         expect(provided.locale).toBe(lang);
-        const wanted = Object.keys(dict).filter((k) => k.startsWith("share.") || k.startsWith("qr.")).sort();
-        expect(wanted, "anti-vacuity: ShareButton's two words and the QR's five").toEqual(
-          expect.arrayContaining(["share.whatsapp", "share.copied", "qr.tapToEnlarge", "qr.enlarge", "qr.enlarged.close"]),
+        // Show on a TV (hall TV Task 10) sits in the same island, so its three families ride the same provider.
+        const wanted = Object.keys(dict)
+          .filter((k) => ["share.", "qr.", "tvScreens.", "tvScoringQr.", "quickMatch.tv."].some((prefix) => k.startsWith(prefix)))
+          .sort();
+        expect(wanted, "anti-vacuity: ShareButton's two words and the QR's five, the TV sheet's three families").toEqual(
+          expect.arrayContaining([
+            "share.whatsapp", "share.copied", "qr.tapToEnlarge", "qr.enlarge", "qr.enlarged.close",
+            "tvScreens.create", "tvScoringQr.label", "tvScoringQr.help", "tvScoringQr.private", "quickMatch.tv.hint",
+          ]),
         );
         expect(Object.keys(provided.dict).sort()).toEqual(wanted);
         for (const key of wanted) expect(provided.dict[key], `${lang} ${key}`).toBe(dict[key as keyof typeof dict]);
@@ -1154,6 +1163,10 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
         expect(tag("qm-share-copy"), `${lang}: Copy on first paint`).not.toBe("");
         expect(html).toContain(`>${dict["quickMatch.home.copy"]}</button>`);
         expect(tag("qm-share-toggle")).toContain('aria-expanded="false"');
+        // Show on a TV is on first paint, closed, in the viewer's words, and makes no link by being rendered.
+        expect(tag("qm-tv-toggle"), `${lang}: Show on a TV on first paint`).toContain('aria-expanded="false"');
+        expect(html).toContain(dict["tvScreens.create"]);
+        expect(html).not.toContain('data-testid="qm-tv-sheet"');
         expect(html).toContain(dict["dlink.showQr"]);
         expect(tag("qm-share-url")).toMatch(/class="[^"]*\bph-no-capture\b/);
         expect(html).not.toContain('data-testid="qm-share-panel"');
@@ -1167,6 +1180,25 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
     expect(fr["share.whatsapp"], "the French pass witnesses a translation").not.toBe(en["share.whatsapp"]);
     // The dead screen offers no Share (D16: nothing to share).
     expect(all((await renderPage(mintHomeToken())).tree, (el) => el.type === QuickMatchShare)).toHaveLength(0);
+    await hardDeleteQuickMatchCompetition(out.competitionId);
+  });
+
+  it("Show on a TV (hall TV Task 10): rendering the home makes NO screen link, however often it is rendered; the dead screen offers none", async () => {
+    const out = await create(league({ sides: SIDES.slice(0, 3) }));
+    const rows = async () => (await sql<{ n: number }[]>`select count(*)::int as n from tv_links where quick_match_id = ${out.id}`)[0]!.n;
+    expect(await rows(), "precondition: a new quick match has no screen").toBe(0);
+    let renders = 0;
+    for (let i = 0; i < 3; i++) {
+      const { tree, html } = await renderPage(out.token);
+      expect(all(tree, (el) => el.type === QuickMatchShare)).toHaveLength(1);
+      expect(html).toContain('data-testid="qm-tv-toggle"');
+      expect(await rows(), `after render ${i + 1}`).toBe(0);
+      renders += 1;
+    }
+    expect(renders).toBe(3);
+    // The dead screen has no Share and so no Show on a TV.
+    const dead = await renderPage(mintHomeToken());
+    expect(dead.html).not.toContain("qm-tv-");
     await hardDeleteQuickMatchCompetition(out.competitionId);
   });
 

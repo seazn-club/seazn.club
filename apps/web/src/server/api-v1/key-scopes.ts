@@ -412,6 +412,13 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   "GET /competitions/:id/court-streams",
   "POST /court-streams/:id/withdraw",
   "PUT /fixtures/:id/court-stream",
+  // Hall TV court screens (spec 2026-12-06 §5.3, §5.4; Task 9): a screen link is a public address, and its scoring QR hands the match to
+  // whoever can see the screen — the organiser's session decisions, never a key's (the link service refuses a key too).
+  "GET /competitions/:id/tv-links",
+  "POST /competitions/:id/tv-links",
+  "PATCH /competitions/:id/tv-links/:linkId",
+  "DELETE /competitions/:id/tv-links/:linkId",
+  "POST /competitions/:id/tv-links/:linkId/regenerate",
   // Capture QR v2 (T9, §9): the panel's phone read model names the paired phone and the destination — the panel's, never a key's.
   "GET /fixtures/:id/stream-phone",
   // Seazn-hosted video (Task 17): the organiser's read of a fixture's video answers SIGNED playback addresses — bearer credentials for the

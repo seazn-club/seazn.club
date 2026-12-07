@@ -21,6 +21,8 @@ import Link from "@/components/ui/console-link";
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
+import { KioskControls, useIdleReveal } from "@/components/kiosk/kiosk-controls";
+import type { KioskWords } from "@/components/kiosk/kiosk-words";
 import type { BracketSlideFixture, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
 import { FitToWidth } from "@/components/v2/fit-to-width";
 import { slideAt, stepFor } from "@/components/v2/slideshow-rotation";
@@ -152,6 +154,14 @@ export function standingsTemplate(columns: readonly StandingsSlideColumn[], rati
 }
 /** A cell the board folds below `lg` (the builder's `compact: false`). */
 const foldBelowLg = (shown: boolean) => (shown ? "" : " max-lg:hidden");
+
+/** The hall TV's kiosk chrome on the noticeboard (owner 2026-12-06): a full screen button that shows while someone is at the
+ *  mouse or keys, and a held screen, with the note where the browser cannot hold one. It takes its place in the header row
+ *  (`inline`), so it covers neither the title nor the slide. Its own component, so its idle clock re-renders it alone. */
+export function SlideshowKiosk({ chrome }: { chrome: KioskWords }) {
+  const revealed = useIdleReveal();
+  return <KioskControls chrome={chrome} revealed={revealed} placement="inline" />;
+}
 
 export function Slideshow({
   title,
@@ -317,7 +327,9 @@ export function Slideshow({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") router.push(backHref);
+      // While the screen is full, Escape means "leave full screen" and the board stays: a browser that also hands the key to
+      // the page must not carry the viewer off the board with it.
+      if (e.key === "Escape" && !globalThis.document?.fullscreenElement) router.push(backHref);
       if (e.key === "ArrowRight") setIndex((i) => (i + 1) % Math.max(slides.length, 1));
       if (e.key === "ArrowLeft")
         setIndex((i) => (i - 1 + Math.max(slides.length, 1)) % Math.max(slides.length, 1));
@@ -382,8 +394,9 @@ export function Slideshow({
               {labels.live}
             </span>
           )}
+          <SlideshowKiosk chrome={labels.kiosk} />
           {clock && (
-            <span className="ml-auto shrink-0 font-display text-3xl font-semibold tabular-nums text-court-muted">
+            <span className="shrink-0 font-display text-3xl font-semibold tabular-nums text-court-muted">
               {clock}
             </span>
           )}

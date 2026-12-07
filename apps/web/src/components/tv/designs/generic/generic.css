@@ -1,0 +1,683 @@
+/* The generic TV design (hall TV Task 4; spec §5.2). The court is the stage: its surface is drawn, each side's figure sits in the
+   half it plays from. ONE family at two widths (Archivo, mounted by the /tv route as --font-tv): condensed black for the figures,
+   normal width for names. ONE signal colour, the sport's LED, and it means live or serving and nothing else.
+
+   COLOUR AUTHORITY is `sport-theme.ts`: every colour below is a `--sport-*` token the design's root carries (or, for a sport with
+   no override, inherits from :root), a keyword, or an alpha of those. No hex literal lives here (`generic-design.test.tsx` holds
+   the sheet to it). The floor is `--sport-board`, the bands `--sport-board-2`, the ink and the court lines `--sport-ink`.
+   The two plate tones and a team's own colour arrive per plate as `--tv-side` (`shared/side-tones.ts`).
+
+   MEASURE: a board is a `container-type: inline-size` 16:9 box and everything inside is `cqw` of its width, so one set of numbers
+   serves 1280 by 720 and 1920 by 1080 alike. A wall cell is a container in both axes and measures in `cqmin`, so one set serves a
+   3 by 2 wall and a 3 by 3 one. */
+
+/* border-box all through: a plate's padding and the QR panel's must sit inside the widths the composition gives them. */
+.tv-board,
+.tv-board *,
+.tv-cell,
+.tv-cell * {
+  box-sizing: border-box;
+}
+
+.tv-board,
+.tv-cell {
+  --tv-signal: var(--sport-led);
+  --tv-font: var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  font-family: var(--tv-font);
+  color: var(--sport-ink);
+  line-height: 1.2;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ───────────── the board ───────────── */
+
+.tv-board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  container-type: inline-size;
+  /* Where the court sits; a scoring QR in the right corner takes room and the court steps left and down in size to give it. */
+  --tv-court-left: 7cqw;
+  --tv-court-w: 86cqw;
+  --tv-court-h: calc(var(--tv-court-w) * 61 / 134);
+  --tv-scale: 1;
+}
+.tv-board[data-qr="on"] {
+  --tv-court-left: 3.5cqw;
+  --tv-court-w: 75cqw;
+  --tv-scale: 0.833;
+}
+
+.tv-board .tv-floor {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 90% at 50% 45%, transparent 55%, rgb(0 0 0 / 0.35) 100%),
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.028) 0 6.2cqw, transparent 6.2cqw 12.4cqw),
+    var(--sport-board);
+}
+
+/* The product's logo (`shared/seazn-mark.tsx`; its opacity is inline). 1.6cqw high is the overlay watermark's own share of a
+   1920 canvas (30px), and the shadow is `.ovl-watermark`'s in the same share; its right edge stays short of `.tv-ctx` (12.5cqw). */
+.tv-board .tv-mark {
+  position: absolute;
+  top: 1.7cqw;
+  left: 3cqw;
+  display: block;
+  height: 1.6cqw;
+  width: auto;
+  filter: drop-shadow(0 calc(1.5 * 100cqw / 1920) calc(4.5 * 100cqw / 1920) rgb(0 0 0 / 0.6));
+}
+.tv-board .tv-topr {
+  position: absolute;
+  top: 1.3cqw;
+  right: 3cqw;
+  display: flex;
+  align-items: center;
+  gap: 1.3cqw;
+  font-size: 1.7cqw;
+}
+.tv-board .tv-clock {
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.tv-board .tv-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6cqw;
+  padding: 0.3cqw 1cqw;
+  border-radius: 0.4cqw;
+  background: var(--tv-signal);
+  color: var(--sport-board);
+  font-size: 1.45cqw;
+  font-weight: 800;
+}
+.tv-board .tv-live::before {
+  content: "";
+  width: 0.85cqw;
+  height: 0.85cqw;
+  border-radius: 50%;
+  background: var(--sport-board);
+}
+.tv-board .tv-ctx {
+  position: absolute;
+  top: 1.45cqw;
+  left: 12.5cqw;
+  right: 32cqw;
+  overflow: hidden;
+  font-size: 1.6cqw;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tv-board .tv-ctx b {
+  font-weight: 800;
+}
+
+/* plates: the names, in the side's tone (or its team's own colour), their text the board's own colour so it reads on either */
+.tv-board .tv-plate {
+  position: absolute;
+  top: 4.2cqw;
+  height: 5.2cqw;
+  width: calc(var(--tv-court-w) / 2 - 1cqw);
+  display: flex;
+  align-items: center;
+  padding: 0 2cqw;
+  background: var(--tv-side);
+  color: var(--sport-board);
+  font-size: 2.7cqw;
+  font-weight: 700;
+}
+.tv-board .tv-plate-0 {
+  left: var(--tv-court-left);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 1.5cqw) 100%, 0 100%);
+}
+.tv-board .tv-plate-1 {
+  left: calc(var(--tv-court-left) + var(--tv-court-w) / 2 + 1cqw);
+  justify-content: flex-end;
+  clip-path: polygon(1.5cqw 0, 100% 0, 100% 100%, 0 100%);
+}
+.tv-board .tv-plate-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the court and the halves on it */
+.tv-board .tv-court {
+  position: absolute;
+  left: var(--tv-court-left);
+  top: 10.2cqw;
+  width: var(--tv-court-w);
+  aspect-ratio: 134 / 61;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.6;
+  opacity: 0.62;
+}
+.tv-board .tv-half {
+  position: absolute;
+  top: 10.2cqw;
+  width: calc(var(--tv-court-w) / 2);
+  height: var(--tv-court-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 3.6cqw;
+}
+.tv-board .tv-half-0 {
+  left: var(--tv-court-left);
+}
+.tv-board .tv-half-1 {
+  left: calc(var(--tv-court-left) + var(--tv-court-w) / 2);
+}
+.tv-board .tv-figure,
+.tv-cell .tv-figure {
+  font-weight: 900;
+  font-stretch: 68%;
+  font-variation-settings: "wdth" 68;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 0.8;
+  white-space: nowrap;
+}
+.tv-board .tv-figure {
+  font-size: calc(27cqw * var(--tv-scale));
+}
+.tv-board .tv-figure[data-size="l"] {
+  font-size: calc(21cqw * var(--tv-scale));
+}
+.tv-board .tv-figure[data-size="m"] {
+  font-size: calc(14cqw * var(--tv-scale));
+}
+.tv-board .tv-figure[data-size="s"] {
+  font-size: calc(10cqw * var(--tv-scale));
+}
+
+/* the serving dot: the signal colour, on the serving side's half */
+.tv-board .tv-dot,
+.tv-cell .tv-dot {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--tv-signal);
+}
+.tv-board .tv-dot {
+  left: 15%;
+  bottom: 15%;
+  width: 2.2cqw;
+  height: 2.2cqw;
+  box-shadow: 0 0 0 0.5cqw color-mix(in srgb, var(--tv-signal) 28%, transparent);
+}
+.tv-board .tv-half-1 .tv-dot {
+  left: auto;
+  right: 15%;
+}
+.tv-board[data-motion="on"] .tv-dot,
+.tv-cell[data-motion="on"] .tv-dot {
+  animation: tv-serve 2.2s ease-in-out infinite;
+}
+/* The OS setting stops it as well, whatever the caller put in the frame (belt and braces: `data-motion` is the frame's word, this is
+   the viewer's own). Same selectors as the animation, later in the sheet, so it wins on equal specificity. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-board[data-motion="on"] .tv-dot,
+  .tv-cell[data-motion="on"] .tv-dot {
+    animation: none;
+  }
+}
+@keyframes tv-serve {
+  50% {
+    box-shadow: 0 0 0 1.3cqmin transparent;
+  }
+}
+
+/* the pill: the levels above the figures */
+.tv-board .tv-levels {
+  position: absolute;
+  left: calc(var(--tv-court-left) + var(--tv-court-w) / 2);
+  top: calc(10.2cqw + var(--tv-court-h) - 5.6cqw);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1.4cqw;
+  padding: 0.5cqw 1.5cqw;
+  border-radius: 99px;
+  background: var(--sport-board-2);
+  font-size: 1.65cqw;
+  white-space: nowrap;
+}
+.tv-board .tv-levels-entry {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.7cqw;
+}
+.tv-board .tv-levels-label {
+  opacity: 0.6;
+}
+.tv-board .tv-levels-value {
+  font-weight: 800;
+  font-stretch: 78%;
+  font-variation-settings: "wdth" 78;
+  font-variant-numeric: tabular-nums;
+}
+.tv-board .tv-levels-rule {
+  align-self: center;
+  width: 0.15cqw;
+  height: 1.6cqw;
+  margin-right: 0.7cqw;
+  background: var(--sport-ink);
+  opacity: 0.3;
+}
+/* the set-history pill's game in play (Task 6b): its word is the signal colour, in the names' own width: it is a word, not a score */
+.tv-board .tv-levels-entry[data-open="true"] .tv-levels-value {
+  color: var(--tv-signal);
+  font-weight: 700;
+  font-stretch: 100%;
+  font-variation-settings: "wdth" 100;
+}
+
+/* the scoring QR: the ONLY QR on any TV screen, in the right corner */
+.tv-board .tv-qr {
+  position: absolute;
+  left: 80.2cqw;
+  top: 10.2cqw;
+  width: 17.4cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1cqw;
+  padding: 1.4cqw 1.2cqw 1.5cqw;
+  border-radius: 1cqw;
+  background: var(--sport-board-2);
+  text-align: center;
+}
+.tv-board .tv-qr-title {
+  font-size: 1.9cqw;
+  font-weight: 800;
+  font-stretch: 82%;
+  font-variation-settings: "wdth" 82;
+}
+.tv-board .tv-qr-symbol {
+  width: 14.4cqw;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 0.6cqw;
+}
+.tv-qr-symbol svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tv-board .tv-qr-hint {
+  font-size: 1.25cqw;
+  line-height: 1.3;
+  opacity: 0.72;
+}
+
+/* the bottom strip: the sponsor lockup and nothing else; absent with no sponsor */
+.tv-board .tv-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5.6cqw;
+  display: flex;
+  align-items: center;
+  gap: 1.1cqw;
+  padding: 0 3cqw;
+  background: var(--sport-board-2);
+  border-top: 0.2cqw solid color-mix(in srgb, var(--sport-ink) 16%, transparent);
+}
+.tv-board .tv-spon-lead {
+  font-size: 1.3cqw;
+  opacity: 0.65;
+}
+.tv-board .tv-spon-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6cqw;
+  font-size: 2.1cqw;
+  font-weight: 800;
+}
+.tv-board .tv-spon-logo {
+  height: 3cqw;
+  width: auto;
+}
+.tv-board .tv-spon-swatch {
+  width: 1.5cqw;
+  height: 1.5cqw;
+  border-radius: 0.3cqw;
+}
+
+/* the screens that hold no match on the court */
+.tv-board .tv-ghost {
+  position: absolute;
+  left: -10cqw;
+  top: 5cqw;
+  width: 120cqw;
+  aspect-ratio: 134 / 61;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.6;
+  opacity: 0.12;
+}
+.tv-board .tv-upnext {
+  position: absolute;
+  top: 8cqw;
+  left: 6cqw;
+  right: 6cqw;
+}
+.tv-board[data-qr="on"] .tv-upnext {
+  right: 22cqw;
+}
+.tv-board .tv-upnext-lead {
+  font-size: 2.4cqw;
+  opacity: 0.78;
+}
+.tv-board .tv-vs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2.4cqw;
+  margin-top: 3cqw;
+}
+.tv-board .tv-vs-side {
+  min-width: 0;
+  padding: 1cqw 0 1cqw 2.2cqw;
+  border-left: 1.2cqw solid var(--tv-side);
+}
+/* A name wraps anywhere (one unbroken word, a run of emoji) and is cut after its second line with an ellipsis, so a guest's 60-character
+   word cannot run under the note and off the board (task 10 review I2). */
+.tv-board .tv-vs-side b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 5.6cqw;
+  font-weight: 800;
+  font-stretch: 76%;
+  font-variation-settings: "wdth" 76;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.tv-board .tv-vs-mark {
+  font-size: 2.6cqw;
+  opacity: 0.55;
+}
+.tv-board .tv-free,
+.tv-board .tv-title,
+.tv-board .tv-msg-title {
+  margin-top: 3cqw;
+  font-size: 6.4cqw;
+  font-weight: 800;
+  font-stretch: 76%;
+  font-variation-settings: "wdth" 76;
+  line-height: 1;
+}
+.tv-board .tv-standings,
+.tv-board .tv-unavailable {
+  position: absolute;
+  left: 8cqw;
+  right: 8cqw;
+  top: 17cqw;
+}
+.tv-board .tv-title,
+.tv-board .tv-msg-title {
+  margin-top: 0;
+}
+.tv-board .tv-note,
+.tv-board .tv-msg-body {
+  max-width: 62cqw;
+  margin-top: 2.4cqw;
+  font-size: 2.4cqw;
+  line-height: 1.35;
+  opacity: 0.75;
+}
+/* up next: when the match is planned for (Task 6b); a clock time reads in figures of one width */
+.tv-board .tv-upnext-at {
+  margin-top: 2.2cqw;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the day-over table (Task 6b): the court's division, compact. The signed mock's measures; the row size steps down with the row count
+   (data-size, from the frame's own row count) so eight rows clear the strip where four are drawn large. */
+.tv-board .tv-standings[data-table="on"] {
+  top: 6cqw;
+}
+.tv-board .tv-standings[data-table="on"] .tv-title {
+  font-size: 3.6cqw;
+}
+.tv-board .tv-standings-for {
+  margin-top: 0.7cqw;
+  font-size: 2cqw;
+  opacity: 0.7;
+}
+.tv-board .tv-table {
+  margin-top: 2.2cqw;
+  --tv-row-text: 2.5cqw;
+  --tv-row-rank: 3.2cqw;
+  --tv-row-pad: 1.05cqw;
+}
+.tv-board .tv-table[data-size="m"] {
+  --tv-row-text: 2.2cqw;
+  --tv-row-rank: 2.8cqw;
+  --tv-row-pad: 0.8cqw;
+}
+.tv-board .tv-table[data-size="s"] {
+  --tv-row-text: 1.9cqw;
+  --tv-row-rank: 2.4cqw;
+  --tv-row-pad: 0.55cqw;
+}
+.tv-board .tv-table-row {
+  display: grid;
+  grid-template-columns: 4cqw minmax(0, 1fr) 9cqw 9cqw;
+  gap: 1cqw;
+  align-items: center;
+  padding: var(--tv-row-pad) 0;
+  border-top: 0.15cqw solid color-mix(in srgb, var(--sport-ink) 16%, transparent);
+  font-size: var(--tv-row-text);
+  font-weight: 700;
+}
+.tv-board .tv-table-head {
+  padding: 0 0 0.8cqw;
+  border-top: 0;
+  font-size: 1.6cqw;
+  font-weight: 500;
+  opacity: 0.6;
+}
+.tv-board .tv-table-r {
+  text-align: right;
+}
+.tv-board .tv-table-rank,
+.tv-board .tv-table-pts {
+  font-size: var(--tv-row-rank);
+  font-weight: 800;
+  font-stretch: 78%;
+  font-variation-settings: "wdth" 78;
+  line-height: 1;
+}
+.tv-board .tv-table-num {
+  font-variant-numeric: tabular-nums;
+}
+.tv-board .tv-table-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ───────────── the wall's cell ───────────── */
+
+.tv-cell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+}
+.tv-cell .tv-cell-in {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3cqmin;
+  padding: 5cqmin 6cqmin;
+  overflow: hidden;
+  border-radius: 3cqmin;
+  background:
+    radial-gradient(120% 90% at 50% 45%, transparent 50%, rgb(0 0 0 / 0.3) 100%),
+    var(--sport-board);
+}
+.tv-cell[data-idle="true"] .tv-cell-in {
+  background: color-mix(in srgb, var(--sport-board) 38%, transparent);
+  border: 0.5cqmin dashed color-mix(in srgb, var(--sport-ink) 34%, transparent);
+}
+.tv-cell .tv-cell-head {
+  display: flex;
+  align-items: center;
+  gap: 3cqmin;
+  font-size: 10cqmin;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tv-cell .tv-cell-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-cell .tv-cell-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 2cqmin;
+  margin-left: auto;
+  padding: 0.8cqmin 3cqmin;
+  border-radius: 1.4cqmin;
+  background: var(--tv-signal);
+  color: var(--sport-board);
+  font-size: 7.4cqmin;
+  font-weight: 800;
+}
+.tv-cell .tv-cell-live::before {
+  content: "";
+  width: 3cqmin;
+  height: 3cqmin;
+  border-radius: 50%;
+  background: var(--sport-board);
+}
+/* The stage is a container of its own so the pitch can be the largest 134 by 61 box that fits it, whatever shape the cell is; the
+   figures and the dot then scale with the pitch (cqh/cqw of the STAGE), where the head and the names scale with the cell (cqmin). */
+.tv-cell .tv-cell-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.tv-cell .tv-cell-pitch {
+  position: relative;
+  width: min(100cqw, calc(100cqh * 134 / 61));
+  aspect-ratio: 134 / 61;
+}
+.tv-cell .tv-cell-court {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.8;
+  opacity: 0.55;
+}
+.tv-cell[data-idle="true"] .tv-cell-court {
+  opacity: 0.14;
+}
+.tv-cell .tv-cell-halves {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.tv-cell .tv-half {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tv-cell .tv-figure {
+  font-size: min(64cqh, 29cqw);
+}
+.tv-cell .tv-figure[data-size="l"] {
+  font-size: min(48cqh, 21.7cqw);
+}
+.tv-cell .tv-figure[data-size="m"] {
+  font-size: min(33.5cqh, 15cqw);
+}
+.tv-cell .tv-figure[data-size="s"] {
+  font-size: min(24cqh, 10.9cqw);
+}
+.tv-cell .tv-dot {
+  left: 14%;
+  bottom: 12%;
+  width: min(8cqh, 3.6cqw);
+  height: min(8cqh, 3.6cqw);
+}
+.tv-cell .tv-half-1 .tv-dot {
+  left: auto;
+  right: 14%;
+}
+/* Two columns, each as wide as its name and no wider: when the row is short of room the space is dealt to both equally until a name
+   has all it needs, so a short name stays whole beside a long one and two long ones take half each. A flex row shrank both in
+   proportion to their length, which cut the short one. */
+.tv-cell .tv-cell-names {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  justify-content: space-between;
+  gap: 4cqmin;
+  font-size: 8.4cqmin;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tv-cell .tv-cell-na,
+.tv-cell .tv-cell-nb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-cell .tv-cell-na {
+  padding-left: 3cqmin;
+  border-left: 2.4cqmin solid var(--tv-side);
+}
+.tv-cell .tv-cell-nb {
+  padding-right: 3cqmin;
+  border-right: 2.4cqmin solid var(--tv-side);
+  text-align: right;
+}
+.tv-cell .tv-cell-idle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4cqh;
+  padding-left: 5cqw;
+}
+.tv-cell .tv-cell-word {
+  display: block;
+  font-size: 19cqh;
+  font-weight: 800;
+  font-stretch: 82%;
+  font-variation-settings: "wdth" 82;
+  line-height: 1.1;
+}
+.tv-cell .tv-cell-vs {
+  display: block;
+  font-size: 12cqh;
+  line-height: 1.25;
+  opacity: 0.78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -9,7 +9,12 @@ import "server-only";
 // and `msgFor` bundles all four `ui` catalogs, which must never reach the
 // browser. Kept out of slideshow-data.ts so the organiser pages' tests, which
 // mock that module wholesale, keep resolving it.
-import { toLocale } from "@/lib/i18n-constants";
+import { kioskWordsFrom, type KioskWords } from "@/components/kiosk/kiosk-words";
+import enPublic from "@/dictionaries/en/public.json";
+import esPublic from "@/dictionaries/es/public.json";
+import frPublic from "@/dictionaries/fr/public.json";
+import nlPublic from "@/dictionaries/nl/public.json";
+import { toLocale, type Locale } from "@/lib/i18n-constants";
 import { msgFor } from "@/lib/messages-i18n";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 
@@ -23,7 +28,11 @@ export type SlideshowStatus =
   | "abandoned"
   | "cancelled";
 
+/** The full screen button and the wake note are the hall TV's own words (`public` catalog), so one thing is named once. */
+const PUBLIC: Record<Locale, typeof enPublic> = { en: enPublic, es: esPublic, fr: frPublic, nl: nlPublic };
+
 export interface SlideshowLabels {
+  kiosk: KioskWords;
   exit: string;
   back: string;
   live: string;
@@ -76,6 +85,7 @@ export function slideshowLabels(locale: string | null | undefined): SlideshowLab
   // for the client to fill per row.
   const m = (key: Parameters<typeof msgFor>[1]) => msgFor(l, key);
   return {
+    kiosk: kioskWordsFrom(PUBLIC[l]),
     exit: m("slideshow.exit"),
     back: m("slideshow.back"),
     live: m("chip.live"),

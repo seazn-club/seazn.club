@@ -272,6 +272,9 @@ export const ScoreEvent = z.object({
   replaces_event_id: Uuid.nullable().describe(
     "Set on a correction's replacement only: the id of the event it replaces. The core.void one seq before it names the same event. Null on every other event.",
   ),
+  screen_entry_voidable: z.literal(true).optional().describe(
+    "Present only for a quick match's own scoring link, on an event a court screen's scan recorded and that is still live: this link may void it with core.void. Absent for every other caller and event, for a core.void and for an event already voided.",
+  ),
 });
 
 export const AppendEventResponse = z.object({

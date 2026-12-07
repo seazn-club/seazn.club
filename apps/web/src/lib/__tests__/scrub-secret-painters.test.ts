@@ -548,6 +548,13 @@ const PAINTERS: Record<string, { verdict: true | string; handoff?: string | stri
   },
   // The home's Share (plan 2 Task 7): the home link in its read-only field, handed to the share sheet; the QR is `sensitive`.
   "components/quick-match/share.tsx": { verdict: true },
+  // The home's "Show on a TV" (hall TV court screens, plan Task 10): the quick match's `/tv/<code>` address in its read-only field and behind
+  // Open's href; its QR is drawn `sensitive` inside a `ph-no-capture` frame. The code is the screen's address, not a credential. The
+  // doors it calls are built by the page (`routes.quickMatchTv(token)`, the home token) and handed to the Share island's `tv` prop.
+  "components/quick-match/tv-sheet.tsx": { verdict: true },
+  // The organiser's Screens panel (hall TV court screens, plan Task 9): each screen's `/tv/<code>` address in its read-only field and
+  // behind Open's href; its QR is drawn `sensitive` inside a `ph-no-capture` frame. The code is the screen's address, not a credential.
+  "components/tv/organiser/show-on-tv-panel.tsx": { verdict: true },
   // The home's "Add a match" (plan 2 Task 8): its form's action is `/q/<home token>/add-match`.
   "components/quick-match/add-match.tsx": { verdict: true },
   // The home's row menu (plan 4 Task 4): each item's form posts `/q/<home token>/score|skip|put-back/<fixture>`, and the
@@ -611,7 +618,10 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
     // quickMatchAddMatch: its "Add a match" post, `/q/<token>/add-match` (plan 2 Task 8); quickMatchSaveConfirm: its Save post,
     // `/q/<token>/save/confirm` (plan 3 Task 5); quickMatchSkip and quickMatchPutBack: its "Not played" and "Put back" posts,
     // `/q/<token>/skip/<fixture>` and `/q/<token>/put-back/<fixture>` (plan 4 Task 1); quickMatchCutToss and quickMatchCutPick:
-    // its two answers to a tie at the knockout's cut, `/q/<token>/cut/toss` and `/q/<token>/cut/pick` (plan 5 Task 1).
+    // its two answers to a tie at the knockout's cut, `/q/<token>/cut/toss` and `/q/<token>/cut/pick` (plan 5 Task 1); tv: a hall TV
+    // screen, `/tv/<code>` (hall TV court screens, Task 7), whose code opens a live scoring link while the court's switch is on;
+    // quickMatchTv, quickMatchTvLink and quickMatchTvRegenerate: a quick match's "Show on a TV" doors, `/q/<token>/tv` and the link
+    // by id beneath it (Task 10).
     expect(secretBuilderNames().sort()).toEqual([
       "checkin",
       "claim",
@@ -624,6 +634,10 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
       "quickMatchSaveConfirm",
       "quickMatchScore",
       "quickMatchSkip",
+      "quickMatchTv",
+      "quickMatchTvLink",
+      "quickMatchTvRegenerate",
+      "tv",
     ]);
     expect(oneTimeLinkPaths().length).toBeGreaterThanOrEqual(5);
     expect(secretSegments().sort()).toEqual(expect.arrayContaining(["checkin", "claim", "join", "score"]));
@@ -700,7 +714,11 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
     // The hop: `path={routes.quickMatch(token)}`, written inline, so only the inline rule finds the page's site.
     expect(known.props).toEqual(expect.arrayContaining([{ component: "QuickMatchShare", prop: "path", from: "app/q/[token]/page.tsx" }]));
     const page = painters.get("app/q/[token]/page.tsx") ?? [];
-    expect(page.filter((site) => site.tag === "QuickMatchShare").map((site) => [site.how, site.component])).toEqual([["attribute path", true]]);
+    expect(page.filter((site) => site.tag === "QuickMatchShare").map((site) => [site.how, site.component])).toEqual([
+      ["attribute path", true],
+      // Show on a TV (hall TV Task 10): the doors' base rides the island's `tv` prop, written inline in the same element.
+      ["attribute tv", true],
+    ]);
     // In the island, the path becomes the URL its field shows, and the URL it hands to the share sheet (a component whose
     // own file paints nothing of it: share-button.tsx is no painter).
     const share = painters.get("components/quick-match/share.tsx") ?? [];

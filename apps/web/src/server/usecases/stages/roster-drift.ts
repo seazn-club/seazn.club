@@ -189,7 +189,9 @@ export async function sealedStageSetupCounts(db: Tx | typeof sql, orgId: string,
 
 /** How many tenant-readable setup rows (officials, team-sheet lineups, scoring devices, player availability, court calls) hang on
  *  exactly these fixtures: what deleting them takes with them, for a notice that says so (W5 T2 fix round 3). The sealed kinds
- *  (streams, YouTube) are read stage-wide on a privileged client and are not counted here. Zero for no ids, without a statement. */
+ *  (streams, YouTube) are read stage-wide on a privileged client and are not counted here. Zero for no ids, without a statement.
+ *  A hall TV screen's own scoring links (`device_links.tv_link_id`) are no scoring device here or in `stageAttachmentCounts`: the
+ *  screen mints and retires them by itself, so the organiser loses nothing when they go with their match. */
 export async function setupRowsOnFixtures(tx: Tx, fixtureIds: readonly string[]): Promise<number> {
   if (fixtureIds.length === 0) return 0;
   const ids = [...fixtureIds];
@@ -197,7 +199,7 @@ export async function setupRowsOnFixtures(tx: Tx, fixtureIds: readonly string[])
     select (
       (select count(*) from fixture_officials where fixture_id in ${tx(ids)}) +
       (select count(*) from lineups where fixture_id in ${tx(ids)}) +
-      (select count(*) from device_links where fixture_id in ${tx(ids)}) +
+      (select count(*) from device_links where fixture_id in ${tx(ids)} and tv_link_id is null) +
       (select count(*) from fixture_availability where fixture_id in ${tx(ids)}) +
       (select count(*) from fixture_calls where fixture_id in ${tx(ids)})
     )::int as n`;
@@ -222,7 +224,7 @@ export async function stageAttachmentCounts(
       (select count(*) from lineups l
          join fixtures f on f.id = l.fixture_id where f.stage_id = ${stageId})::int as lineups,
       (select count(*) from device_links dl
-         join fixtures f on f.id = dl.fixture_id where f.stage_id = ${stageId})::int as device_links,
+         join fixtures f on f.id = dl.fixture_id where f.stage_id = ${stageId} and dl.tv_link_id is null)::int as device_links,
       (select count(*) from fixture_availability fa
          join fixtures f on f.id = fa.fixture_id where f.stage_id = ${stageId})::int as availability,
       (select count(*) from fixture_calls fc

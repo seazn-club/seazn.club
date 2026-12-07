@@ -22,7 +22,7 @@ Your organisation page, your news feed and your match pages end with **Powered b
 
 Your **Logo** shows on your public pages on every plan. Upload it in **Settings**, then **Organisation**: a PNG, JPG or WebP file, up to 2 MB.
 
-**Brand color** colours your public pages and the TV board. You choose one of 10 colours, or **Default**, in the same place. A competition can override it with its own **Brand color** in the competition's settings. On Community the field reads **Brand color requires an upgrade** and the pages stay in the standard colours. Brand colour is on Pro and Enterprise. See [plans at a glance](/help/billing/plans).
+**Brand color** colours your public pages, the slideshow and the **Present** board. You choose one of 10 colours, or **Default**, in the same place. A competition can override it with its own **Brand color** in the competition's settings. On Community the field reads **Brand color requires an upgrade** and the pages stay in the standard colours. Brand colour is on Pro and Enterprise. See [plans at a glance](/help/billing/plans).
 
 An embed carries only the competition's own colour, not your organisation's. See [embeds](/help/sharing/embeds).
 

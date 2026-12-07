@@ -298,6 +298,9 @@ export interface DivisionDay {
   division_id: string;
   from: Date;
   to: Date;
+  /** The IANA zone the day is read in (the division's venue zone, else the organisation's, else UTC): the zone a time inside the
+   *  day is read on a clock in. Hall TV (Task 6b) prints the time up next in it. */
+  tz: string;
 }
 
 /**
@@ -310,14 +313,15 @@ export async function divisionDays(tx: Tx, orgTz: string | null, now: Date, wher
   const rows = await tx<{ id: string; tz: string | null }[]>`
     select d.id, ss.tz from divisions d left join schedule_settings ss on ss.division_id = d.id where ${where}`;
   return rows.map((r) => {
-    const { from, to } = todayIn(resolveVenueTz(r.tz, orgTz), now);
-    return { division_id: r.id, from, to };
+    const tz = resolveVenueTz(r.tz, orgTz);
+    const { from, to } = todayIn(tz, now);
+    return { division_id: r.id, from, to, tz };
   });
 }
 
 /** The days as a table to join a match's division on: `w(division_id, day_from, day_to)`. A match is today when its
  *  `scheduled_at` is in [w.day_from, w.day_to). */
-export function dayTable(tx: Tx, days: readonly DivisionDay[]): postgres.Fragment {
+export function dayTable(tx: Tx, days: readonly Pick<DivisionDay, "division_id" | "from" | "to">[]): postgres.Fragment {
   return tx`unnest(${days.map((d) => d.division_id)}::uuid[],
                    ${days.map((d) => d.from.toISOString())}::timestamptz[],
                    ${days.map((d) => d.to.toISOString())}::timestamptz[]) as w(division_id, day_from, day_to)`;

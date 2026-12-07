@@ -238,7 +238,7 @@ import {
 } from "../types";
 import type { SportTone } from "../sport-theme";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
-import { SANCTION_LEVEL_STEP_ID, sideNameOf } from "./sanction-ending";
+import { SANCTION_LEVEL_STEP_ID, SANCTION_PROMPT_STEP_ID, sideNameOf } from "./sanction-ending";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
@@ -254,7 +254,7 @@ export const SUMMARY_TYPE = `${SPORT}.${volleyballModule.coarseEventType}`;
 export const SANCTION_TYPE = `${SPORT}.sanction`;
 /** The sanction sheet's last step (W2e T31, D12): "Can <team> still field <N> players?" - N is six indoors and two on the beach
  *  (`playersToField`). The id names the indoor question it was born as; the answers it stores are the same for both. */
-export const FIELD_SIX_STEP_ID = "fieldSix";
+export const FIELD_SIX_STEP_ID = SANCTION_PROMPT_STEP_ID;
 export const TIMEOUT_TYPE = `${SPORT}.timeout`;
 /** FIVB's own scoresheet substitution-BOX tally (`SetBasedSub`,
  *  `setbased/kernel.ts`) — `{by, off?, on?}`, a per-set count with no policy

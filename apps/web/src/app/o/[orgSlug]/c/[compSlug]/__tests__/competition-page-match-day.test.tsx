@@ -361,8 +361,10 @@ describe("the competition page's Open menu (C5)", () => {
   const REGISTRATION = routes.competitionRegistration("riverside", "summer-league");
   const SCHEDULE = routes.competitionSchedule("riverside", "summer-league");
   const MATCH_DAY = routes.competitionMatchDay("riverside", "summer-league");
+  // Hall TV court screens (plan Task 9): the organiser's Screens panel, a console page of its own: same tab, no ↗, owner or admin only.
+  const SCREENS = routes.competitionScreens("riverside", "summer-league");
 
-  it("on a match day: ONE Open menu holds Slideshow, View Public Page and QR in that order, each keeping its href and its new tab", async () => {
+  it("on a match day: ONE Open menu holds Slideshow, Screens (an organiser's), View Public Page and QR in that order, each keeping its href and its tab", async () => {
     const html = await render(deskWith({ fixturesToday: 2 }), true, "public");
     expect(html).toContain('data-testid="desk-ledger-row"'); // positive pair: the page rendered
     const menu = subtreeOf(html, "desk-open-menu");
@@ -377,19 +379,22 @@ describe("the competition page's Open menu (C5)", () => {
 
     const panel = panelOf(menu!);
     const links = anchorsIn(panel);
-    expect(links.map((a) => attrOf(a, "href")), "Slideshow, View Public Page, QR").toEqual([SLIDESHOW, PUBLIC, QR]);
-    expect(links.map((a) => attrOf(a, "data-testid"))).toEqual(["desk-open-item-slideshow", "desk-open-item-public", "desk-open-item-qr"]);
+    expect(links.map((a) => attrOf(a, "href")), "Slideshow, Screens, View Public Page, QR").toEqual([SLIDESHOW, SCREENS, PUBLIC, QR]);
+    expect(links.map((a) => attrOf(a, "data-testid"))).toEqual(["desk-open-item-slideshow", "desk-open-item-screens", "desk-open-item-public", "desk-open-item-qr"]);
     for (const a of links) {
-      expect(attrOf(a, "target"), `${attrOf(a, "href")} opens in a new tab`).toBe("_blank");
+      // Screens is a console page: this tab. The other three look at the competition from outside: a new tab.
+      if (attrOf(a, "href") === SCREENS) expect(attrOf(a, "target"), "Screens stays in this tab").toBeNull();
+      else expect(attrOf(a, "target"), `${attrOf(a, "href")} opens in a new tab`).toBe("_blank");
       expect(attrOf(a, "role")).toBe("menuitem");
     }
     expect(links.map((a) => attrOf(a, "aria-label"))).toEqual([
       t(en, "aria.slideshowNewTab"),
+      null,
       t(en, "aria.viewPublicNewTab"),
       t(en, "aria.qrPoster"),
     ]);
     const visible = [...panel.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]!.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, ""));
-    expect(visible).toEqual([`${t(en, "action.slideshow")} ↗`, `${t(en, "action.viewPublic")} ↗`, `${t(en, "action.qr")} ↗`]);
+    expect(visible).toEqual([`${t(en, "action.slideshow")} ↗`, t(en, "desk.tools.screens"), `${t(en, "action.viewPublic")} ↗`, `${t(en, "action.qr")} ↗`]);
   });
 
   // Owner 2026-11-01 (screenshot of the Open menu): QR opened a new tab like its two neighbours but was the one item without the
@@ -415,9 +420,9 @@ describe("the competition page's Open menu (C5)", () => {
         }
       }
     }
-    // Anti-vacuity: Open holds 3 new-tab items + Match Day; More holds 3 new-tab items + Match Day + Settings.
+    // Anti-vacuity: Open holds 3 new-tab items + Match Day + Screens; More holds 3 new-tab items + Match Day + Screens + Settings.
     expect(newTab, "new-tab items checked (3 in Open, 3 in More)").toBe(6);
-    expect(sameTab, "same-tab items checked (Match Day in each, Settings in More)").toBe(3);
+    expect(sameTab, "same-tab items checked (Match Day and Screens in each, Settings in More)").toBe(5);
   });
 
   it("leaves NO top-level Slideshow / public-page / QR button in the row — only the Open menu and the phone's More fold hold them", async () => {
@@ -518,9 +523,9 @@ describe("the competition page's Open menu (C5)", () => {
     expect(open, "hidden below md").toMatch(/\smax-md:hidden[\s"]/);
     const more = subtreeOf(html, "desk-tools-more")!;
     expect(tagOf(html, "desk-tools-more")).toMatch(/\smd:hidden[\s"]/);
-    // The phone fold is unchanged on a match day: the three destinations and Settings, as before. The door is the row's own
+    // The phone fold on a match day: the three destinations, an organiser's Screens, and Settings. The door is the row's own
     // filled button then, first on a phone — so the fold does not list it.
-    expect(hrefsIn(more)).toEqual([SLIDESHOW, PUBLIC, QR, SETTINGS]);
+    expect(hrefsIn(more)).toEqual([SLIDESHOW, SCREENS, PUBLIC, QR, SETTINGS]);
     expect(more).not.toContain(MATCH_DAY);
   });
 
@@ -529,10 +534,11 @@ describe("the competition page's Open menu (C5)", () => {
     const html = await render(deskWith({ fixturesToday: 0 }), true, "public");
     const more = subtreeOf(html, "desk-tools-more")!;
     const links = anchorsIn(more);
-    expect(links.map((a) => attrOf(a, "href"))).toEqual([MATCH_DAY, SLIDESHOW, PUBLIC, QR, SETTINGS]);
+    expect(links.map((a) => attrOf(a, "href"))).toEqual([MATCH_DAY, SLIDESHOW, SCREENS, PUBLIC, QR, SETTINGS]);
     expect(attrOf(links[0]!, "target"), "same tab").toBeNull();
-    expect(links.slice(1).map((a) => attrOf(a, "target")), "the rest keep their targets: three new tabs, then Settings in place").toEqual([
+    expect(links.slice(1).map((a) => attrOf(a, "target")), "the rest keep their targets: Slideshow new tab, Screens and Settings in place").toEqual([
       "_blank",
+      null,
       "_blank",
       "_blank",
       null,
@@ -540,13 +546,14 @@ describe("the competition page's Open menu (C5)", () => {
     expect(more.replace(/<[^>]+>/g, "|")).toContain(t(en, "desk.tools.matchDay"));
   });
 
-  // Each tool is gated exactly as it was: the public page and its QR need a non-private competition; nothing is gated on
-  // canEdit (a view-only member sees the whole row). Slideshow is always there, so the menu is never empty on this page — the
-  // empty case is the component's own (desk-open-menu.test.tsx) and is reached here only through the page's data.
+  // Each tool is gated exactly as it was: the public page and its QR need a non-private competition; none of THOSE is gated on
+  // canEdit (a view-only member sees them). Screens is the one that is: an owner or admin's page, 404 for a viewer. Slideshow is
+  // always there, so the menu is never empty on this page — the empty case is the component's own (desk-open-menu.test.tsx) and is
+  // reached here only through the page's data.
   it.each([
-    { visibility: "public" as const, canEdit: true, want: [SLIDESHOW, PUBLIC, QR] },
+    { visibility: "public" as const, canEdit: true, want: [SLIDESHOW, SCREENS, PUBLIC, QR] },
     { visibility: "public" as const, canEdit: false, want: [SLIDESHOW, PUBLIC, QR] },
-    { visibility: "private" as const, canEdit: true, want: [SLIDESHOW] },
+    { visibility: "private" as const, canEdit: true, want: [SLIDESHOW, SCREENS] },
     { visibility: "private" as const, canEdit: false, want: [SLIDESHOW] },
   ])("a match day, $visibility competition, canEdit=$canEdit: the menu offers $want.length tool(s)", async ({ visibility, canEdit, want }) => {
     const html = await render(deskWith({ fixturesToday: 1 }), canEdit, visibility);
@@ -556,12 +563,37 @@ describe("the competition page's Open menu (C5)", () => {
     expect(hrefsIn(menu!)).toEqual(want);
   });
 
+  // Hall TV court screens (plan Task 9): ONE Screens entry per surface, for the people the page admits. The desktop row holds it in the Open
+  // menu, the phone's More fold holds the other (the Open menu is not on a phone); a view-only member is offered neither, since the page
+  // is a 404 for them. Both gates in one sweep, with the count of what was checked (zero checked is a failure).
+  it("Screens: exactly one entry in the Open menu and one in the phone's More fold for an organiser, none for a view-only member; both go to the same page", async () => {
+    let checked = 0;
+    for (const canEdit of [true, false]) {
+      for (const visibility of ["public", "private"] as const) {
+        const html = await render(deskWith({ fixturesToday: 0 }), canEdit, visibility);
+        expect(html).toContain('data-testid="desk-ledger-row"');
+        for (const where of ["desk-open-menu", "desk-tools-more"]) {
+          const region = subtreeOf(html, where);
+          expect(region, `${where} rendered`).not.toBeNull();
+          const screens = hrefsIn(region!).filter((h) => h === SCREENS);
+          expect(screens, `${where}, canEdit=${canEdit}, ${visibility}`).toHaveLength(canEdit ? 1 : 0);
+          checked += 1;
+        }
+        // Not in the row's own top-level controls either (one entry per surface, not a button beside the menu).
+        const row = subtreeOf(html, "desk-tool-row")!;
+        const rest = row.replace(subtreeOf(row, "desk-open-menu")!, "").replace(subtreeOf(row, "desk-tools-more")!, "");
+        expect(hrefsIn(rest)).not.toContain(SCREENS);
+      }
+    }
+    expect(checked, "(2 roles x 2 visibilities x 2 menus) checked").toBe(8);
+  });
+
   it("carries the words in every locale (new keys, not English in three dictionaries)", async () => {
     const dicts = await Promise.all(
       ["en", "es", "fr", "nl"].map(async (l) => [l, (await import(`@/dictionaries/${l}/ui.json`)).default as Record<string, string>] as const),
     );
     expect(dicts.length).toBe(4);
-    for (const key of ["desk.tools.open", "desk.tools.matchDay"]) {
+    for (const key of ["desk.tools.open", "desk.tools.matchDay", "desk.tools.screens"]) {
       for (const [l, d] of dicts) expect(d[key], `${l} has ${key}`).toBeTruthy();
       // Four words, not one copied four times.
       expect(new Set(dicts.map(([, d]) => d[key])).size, `${key} is translated`).toBe(4);
@@ -592,9 +624,10 @@ describe("the Match Day door, off the day and on it (C5 addition)", () => {
     const item = itemOf(menu)!;
     expect(item.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, "").trim()).toBe(t(en, "desk.tools.matchDay"));
     expect(item).not.toContain("↗");
-    expect(links.length, "Match Day + the three tools").toBe(4);
+    expect(links.length, "Match Day + the three tools + an organiser's Screens").toBe(5);
     expect(links.slice(1).map((a) => a.match(/\shref="([^"]*)"/)?.[1])).toEqual([
       routes.slideshowCompetition("comp-1"),
+      routes.competitionScreens("riverside", "summer-league"),
       routes.publicHub("riverside", "summer-league"),
       `${routes.publicHub("riverside", "summer-league")}/poster.pdf`,
     ]);

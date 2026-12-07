@@ -22,6 +22,11 @@ const SIDE_LABEL: Record<Side, MessageKey> = {
 /** The id of the sanction sheet's level step, in both skins that use this. The confirm step is gated on its answer. */
 export const SANCTION_LEVEL_STEP_ID = "level";
 
+/** The id of the step a sanction sheet asks after a PROMPT level (`sanctionEnding.promptLevels`, W2e D12): volleyball's "Can
+ *  <team> still field <N> players?", whose "no" is the incomplete-team ending. Shared so a pad that may record no ending (a
+ *  court screen's scan, `screenScanSkin`) can drop the question by name. */
+export const SANCTION_PROMPT_STEP_ID = "fieldSix";
+
 /** What the screen calls a side: the name the console heading shows (`view.entrantNames`), else the Home/Away word. */
 export function sideNameOf(entrantNames: PadHostView["entrantNames"], side: Side, t: TFn): string {
   const name = entrantNames[side];

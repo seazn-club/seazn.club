@@ -3,27 +3,8 @@
 import Image from "next/image";
 import { PLAY_STORE_URL } from "@/lib/app-store";
 import { getDictionary, t } from "@/lib/i18n";
-import { toLocale, type Locale } from "@/lib/i18n-constants";
-
-// All four files are a 646x250 canvas, but the badge does not fill it alike: the English one sits inside its own
-// transparent margin, the other three run to the canvas's sides. `ART_HEIGHT` is the badge's own height in each file,
-// so each file is drawn at the width that makes the badge people SEE one size. play-badge.test.tsx measures the files.
-const CANVAS = { width: 646, height: 250 };
-const ART_HEIGHT: Record<Locale, number> = { en: 168, es: 192, fr: 192, nl: 192 };
-/** Height of the visible badge, in CSS pixels. Google's floor on screen is 40. */
-const BADGE_HEIGHT = { sm: 40, md: 48 } as const;
-
-const canvasAt = (lang: Locale, badgeHeight: number) => {
-  const scale = badgeHeight / ART_HEIGHT[lang];
-  return { width: Math.round(CANVAS.width * scale), height: Math.round(CANVAS.height * scale) };
-};
-
-// The link's own box, one for all four locales: the widest badge (es/fr/nl, whose art spans the canvas) with Google's
-// clear space, a quarter of the badge's height, on every side. It keeps its room when the image does not load.
-const boxAt = (badgeHeight: number) => ({
-  width: Math.ceil(badgeHeight * (CANVAS.width / ART_HEIGHT.fr + 0.5)),
-  height: badgeHeight * 1.5,
-});
+import { toLocale } from "@/lib/i18n-constants";
+import { BADGE_HEIGHT, boxAt, canvasAt } from "@/lib/play-badge-size";
 
 /** The badge art for `lang`; English for any locale the site does not have. */
 export function playBadgeSrc(lang: string): string {
