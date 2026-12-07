@@ -1,0 +1,164 @@
+// V580 §1, one Event Pass rung (plan 2026-12-06 Task C1), through the shared migration harness: a scratch schema migrated by the
+// real Flyway to the migration before V580, seeded the way a database that holds larger passes looks, then taken through V580.
+//
+// What is held: every pass that names the retired larger rung names `event_pass` after the file, with everything else about the
+// row untouched; the count the migration prints is the count that was repointed; a database with no such pass repoints none and
+// says so (the empty case); the rung's `plans` and `plan_entitlements` rows stay for the app version still running before the
+// deploy (expand-only); and a payment-refusal history row that names the retired rung is history, not a pass, and is not touched.
+//
+// Expected values come from the seed (rows counted as they are inserted), never from the migration. Another sport: N/A (no sport
+// input). Second call: the empty scratch below is the second application of the same file to a database with nothing to move.
+import { randomUUID } from "node:crypto";
+import type postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrationLocation, openMigrationScratch, type MigrationScratch } from "./_v577-harness";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+/** The suffix that names V580 whatever its number becomes (the plan's rule: a second branch to merge renumbers, no test moves). */
+const V580_SUFFIX = "__event_pass_clock_and_credits.sql";
+const RETIRED = "event_pass_l";
+const LIVE = "event_pass";
+
+let seeded: MigrationScratch;
+let empty: MigrationScratch;
+let seededNotices: string[] = [];
+let emptyNotices: string[] = [];
+/** The passes the seeded scratch held before V580: id -> what the row said. */
+const before = new Map<string, { pass_key: string; org_id: string; stripe_payment_intent: string | null; purchased_at: string }>();
+let retiredSeeded = 0;
+let liveSeeded = 0;
+let planRowsBefore = 0;
+let entitlementRowsBefore = 0;
+
+beforeAll(async () => {
+  if (!HAS_DB) return;
+  seeded = await openMigrationScratch(V580_SUFFIX);
+  empty = await openMigrationScratch(V580_SUFFIX);
+  const db = seeded.db;
+  const owner = await user(db);
+  const orgA = await org(db, owner);
+  const orgB = await org(db, owner);
+  // Three larger passes (two orgs, one with a payment intent and one without), and two passes of the one rung that stays.
+  const plan: [string, string, string | null][] = [
+    [orgA, RETIRED, "pi_seed_a"],
+    [orgA, RETIRED, null],
+    [orgB, RETIRED, "pi_seed_b"],
+    [orgA, LIVE, "pi_seed_c"],
+    [orgB, LIVE, null],
+  ];
+  for (const [orgId, passKey, intent] of plan) {
+    const comp = await competition(db, orgId);
+    await db`
+      insert into competition_passes (competition_id, org_id, pass_key, stripe_payment_intent)
+      values (${comp}, ${orgId}, ${passKey}, ${intent})`;
+    if (passKey === RETIRED) retiredSeeded++;
+    else liveSeeded++;
+  }
+  // A refusal the old app wrote for the larger rung: history that a human resolves, never a pass.
+  await db`
+    insert into pass_mint_refusals (stripe_ref, session_id, org_id, competition_id, pass_key, reason)
+    values ('pi_refused_seed', 'cs_refused_seed', ${orgA}, ${randomUUID()}, ${RETIRED}, 'price_mismatch')`;
+  for (const r of await db<{ competition_id: string; pass_key: string; org_id: string; stripe_payment_intent: string | null; purchased_at: Date }[]>`
+    select competition_id, pass_key, org_id, stripe_payment_intent, purchased_at from competition_passes`) {
+    before.set(r.competition_id, {
+      pass_key: r.pass_key,
+      org_id: r.org_id,
+      stripe_payment_intent: r.stripe_payment_intent,
+      purchased_at: r.purchased_at.toISOString(),
+    });
+  }
+  [{ n: planRowsBefore }] = await db<{ n: number }[]>`select count(*)::int as n from plans where key = ${RETIRED}`;
+  [{ n: entitlementRowsBefore }] = await db<{ n: number }[]>`select count(*)::int as n from plan_entitlements where plan_key = ${RETIRED}`;
+
+  seededNotices = await seeded.apply();
+  emptyNotices = await empty.apply();
+}, 900_000);
+
+afterAll(async () => {
+  await seeded?.close();
+  await empty?.close();
+});
+
+describe.skipIf(!HAS_DB)("V580 §1: one Event Pass rung", () => {
+  it("the harness found V580 by its suffix and started both scratch schemas one migration before it", async () => {
+    const loc = migrationLocation(V580_SUFFIX);
+    expect(loc.previous).toBeLessThan(loc.version);
+    expect(loc.migrations, "anti-vacuity: the tree's migrations were read").toBeGreaterThan(300);
+    expect(retiredSeeded, "anti-vacuity: larger passes were seeded").toBe(3);
+    expect(liveSeeded).toBe(2);
+    expect(before.size).toBe(retiredSeeded + liveSeeded);
+    expect(await seeded.version()).toBe(loc.version);
+    expect(await empty.version()).toBe(loc.version);
+  });
+
+  it("every larger pass names event_pass after V580, and nothing else about any pass row changed", async () => {
+    const rows = await seeded.db<{ competition_id: string; pass_key: string; org_id: string; stripe_payment_intent: string | null; purchased_at: Date }[]>`
+      select competition_id, pass_key, org_id, stripe_payment_intent, purchased_at from competition_passes`;
+    let checked = 0;
+    for (const r of rows) {
+      const was = before.get(r.competition_id);
+      expect(was, "the row existed before V580").toBeDefined();
+      expect(
+        { pass_key: r.pass_key, org_id: r.org_id, stripe_payment_intent: r.stripe_payment_intent, purchased_at: r.purchased_at.toISOString() },
+        r.competition_id,
+      ).toEqual({
+        // The rung a row names after the file: the retired one becomes the live one, the live one stays.
+        pass_key: was!.pass_key === RETIRED ? LIVE : was!.pass_key,
+        org_id: was!.org_id,
+        stripe_payment_intent: was!.stripe_payment_intent,
+        purchased_at: was!.purchased_at,
+      });
+      checked++;
+    }
+    console.log(`v580 §1 pass rows checked=${checked} (repointed ${retiredSeeded})`);
+    expect(checked).toBe(before.size);
+    expect(rows.filter((r) => r.pass_key === RETIRED), "no pass still names the larger rung").toHaveLength(0);
+    expect(rows.filter((r) => r.pass_key === LIVE)).toHaveLength(retiredSeeded + liveSeeded);
+  });
+
+  it("prints the number of passes it repointed", () => {
+    const line = seededNotices.find((l) => l.includes("V580") && l.includes(RETIRED));
+    expect(line, `a count notice naming the retired rung among ${JSON.stringify(seededNotices)}`).toBeDefined();
+    expect(line).toContain(String(retiredSeeded));
+  });
+
+  it("empty case: a database with no larger pass repoints none, says so, and still applies", () => {
+    const line = emptyNotices.find((l) => l.includes("V580") && l.includes(RETIRED));
+    expect(line, `a count notice among ${JSON.stringify(emptyNotices)}`).toBeDefined();
+    expect(line).toMatch(/\b0\b/);
+  });
+
+  it("expand-only: the retired rung's plans row and entitlement rows stay for the app version running before the deploy", async () => {
+    const [{ n: plans }] = await seeded.db<{ n: number }[]>`select count(*)::int as n from plans where key = ${RETIRED}`;
+    const [{ n: ents }] = await seeded.db<{ n: number }[]>`select count(*)::int as n from plan_entitlements where plan_key = ${RETIRED}`;
+    expect(planRowsBefore, "anti-vacuity: the rung had a plans row before").toBe(1);
+    expect(entitlementRowsBefore, "anti-vacuity: and entitlement rows").toBeGreaterThan(5);
+    expect({ plans, ents }).toEqual({ plans: planRowsBefore, ents: entitlementRowsBefore });
+  });
+
+  it("a refusal row that names the larger rung is history and is not rewritten", async () => {
+    const [row] = await seeded.db<{ pass_key: string }[]>`select pass_key from pass_mint_refusals where stripe_ref = 'pi_refused_seed'`;
+    expect(row?.pass_key).toBe(RETIRED);
+  });
+});
+
+async function user(db: postgres.Sql): Promise<string> {
+  const [u] = await db<{ id: string }[]>`
+    insert into users (email, display_name, email_verified)
+    values (${`v580-${randomUUID().slice(0, 8)}@test.local`}, 'V580 Owner', true) returning id`;
+  return u!.id;
+}
+
+async function org(db: postgres.Sql, owner: string): Promise<string> {
+  const s = randomUUID().slice(0, 8);
+  const [o] = await db<{ id: string }[]>`
+    insert into organizations (name, slug, created_by) values (${"V580 " + s}, ${"v580-" + s}, ${owner}) returning id`;
+  return o!.id;
+}
+
+async function competition(db: postgres.Sql, orgId: string): Promise<string> {
+  const s = randomUUID().slice(0, 8);
+  const [c] = await db<{ id: string }[]>`
+    insert into competitions (org_id, name, slug) values (${orgId}, ${"Pass " + s}, ${"pass-" + s}) returning id`;
+  return c!.id;
+}
