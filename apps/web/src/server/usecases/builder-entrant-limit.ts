@@ -15,24 +15,23 @@ export interface BuilderEntrantLimit {
   communityFigure: number | null;
 }
 
-/** The limit and Community's figure, or null when the limit itself could not be read (the card then claims nothing). A catalogue that
- *  cannot be read leaves `communityFigure` null: the limit is still stated, with no plan's name. */
+/** The limit and Community's figure, or null when the limit itself could not be read (the card then claims nothing). The catalogue is read
+ *  only for a limit that is a figure: with no limit there is no plan to name, so the table is not asked. A catalogue that cannot be read
+ *  leaves `communityFigure` null: the limit is still stated, with no plan's name. */
 export async function readBuilderEntrantLimit(orgId: string, competitionId: string): Promise<BuilderEntrantLimit | null> {
-  const [cap, communityFigure] = await Promise.all([
-    getLimit(orgId, ENTRANT_CAP_KEY, competitionId).then(
-      (v) => ({ v }),
-      (err: unknown) => {
-        log.error({ err, orgId, competitionId }, "the builder's entrant limit: the limit read failed; the card states the format's maximum alone");
-        return null;
-      },
-    ),
-    loadPricingMatrix().then(
-      (matrix) => matrix[ENTRANT_CAP_KEY]?.community?.int_value ?? null,
-      (err: unknown) => {
-        log.warn({ err, orgId, competitionId }, "the builder's entrant limit: the catalogue read failed; no plan is named on the card");
-        return null;
-      },
-    ),
-  ]);
-  return cap === null ? null : { cap: cap.v, communityFigure };
+  let cap: number | null;
+  try {
+    cap = await getLimit(orgId, ENTRANT_CAP_KEY, competitionId);
+  } catch (err) {
+    log.error({ err, orgId, competitionId }, "the entrant limit for the division builder could not be read");
+    return null;
+  }
+  if (cap === null) return { cap, communityFigure: null };
+  try {
+    const matrix = await loadPricingMatrix();
+    return { cap, communityFigure: matrix[ENTRANT_CAP_KEY]?.community?.int_value ?? null };
+  } catch (err) {
+    log.warn({ err, orgId, competitionId }, "the pricing catalogue for the division builder could not be read");
+    return { cap, communityFigure: null };
+  }
 }

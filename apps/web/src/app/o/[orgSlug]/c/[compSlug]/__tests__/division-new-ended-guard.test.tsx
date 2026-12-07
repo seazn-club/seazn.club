@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   /** The catalogue read: Community's figure as the matrix carries it; `matrixFails` makes the read itself reject. */
   communityFigure: 30 as number | null,
   matrixFails: false,
+  /** How many times the page asked for the catalogue. */
+  matrixReads: 0,
   errors: [] as unknown[][],
   seen: [] as Array<{ entrantCap?: { cap: number | null; community: boolean }; onlinePackage?: { planCap: number | null } }>,
 }));
@@ -46,6 +48,7 @@ vi.mock("@/server/usecases/external-play", () => ({ onlineChessOffered: async ()
 vi.mock("@/server/usecases/stream-credits-tab", () => ({ projectedStreamCreditsTotal: async () => 5 }));
 vi.mock("@/lib/pricing-matrix-server", () => ({
   loadPricingMatrix: async () => {
+    h.matrixReads++;
     if (h.matrixFails) throw new Error("the catalogue read failed");
     return h.communityFigure === null ? {} : { "entrants.per_division.max": { community: { bool_value: null, int_value: h.communityFigure } } };
   },
@@ -114,6 +117,7 @@ beforeEach(() => {
   h.online = false;
   h.communityFigure = 30;
   h.matrixFails = false;
+  h.matrixReads = 0;
   h.errors = [];
   h.seen = [];
 });
@@ -191,6 +195,33 @@ describe("/d/new tells the builder the entrant limit this competition has", () =
     expect(await run()).toBe("RENDERED");
     expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
     expect(h.errors.length, "the miss is logged").toBeGreaterThan(0);
+  });
+
+  it("the catalogue is read for a limit that is a figure, once, and not at all for no limit (there is no plan to name)", async () => {
+    h.cap = h.communityFigure;
+    await run();
+    expect(h.matrixReads, "a figure: the catalogue is asked once").toBe(1);
+    h.cap = null;
+    h.matrixReads = 0;
+    h.matrixFails = true; // were it asked, it would fail and log
+    h.errors = [];
+    h.seen = [];
+    expect(await run()).toBe("RENDERED");
+    expect(h.matrixReads, "no limit: the catalogue is not asked").toBe(0);
+    expect(h.errors, "and nothing is logged for a read that was never made").toEqual([]);
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: null, community: false });
+  });
+
+  it("the log lines say what could not be read, in neutral words (they are read by operators, not by the card)", async () => {
+    h.cap = h.communityFigure;
+    h.matrixFails = true;
+    await run();
+    h.capFails = true;
+    h.matrixFails = false;
+    await run();
+    const texts = h.errors.map((e) => String(e[1]));
+    expect(texts, "anti-vacuity: both reads logged").toHaveLength(2);
+    for (const text of texts) expect(text, text).not.toMatch(/\bcard\b|\bmaximum\b/);
   });
 });
 
