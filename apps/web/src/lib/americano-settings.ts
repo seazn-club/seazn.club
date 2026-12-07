@@ -13,7 +13,7 @@
 // `ROUND_MINUTES.min` to `ROUND_MINUTES.max` (R24 pick 3: the chips 10, 12, 15, 20 and Other 5-120), so every door that writes the setting
 // refuses a timed config without one by name (`AMERICANO_ROUND_MINUTES_REQUIRED`): no stage is stored timed with no length to show.
 import { HttpError } from "@/lib/errors";
-import { ROUND_MINUTES } from "@/lib/round-minutes";
+import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "@/lib/round-minutes";
 
 export { AMERICANO_SETTINGS_DEFAULT, americanoSettingsOf, type AmericanoSettings, type ByeCredit, type MatchLength } from "@/lib/americano-settings-of";
 export { ROUND_MINUTES };
@@ -31,7 +31,7 @@ export type AmericanoSettingsRefusalCode =
 export const AMERICANO_SETTINGS_REFUSALS: Readonly<Record<AmericanoSettingsRefusalCode, { status: number; en: string }>> = {
   AMERICANO_ROUND_MINUTES_REQUIRED: {
     status: 422,
-    en: `Timed rounds need a round length: choose between ${ROUND_MINUTES.min} and ${ROUND_MINUTES.max} minutes.`,
+    en: AMERICANO_ROUND_MINUTES_REQUIRED_EN,
   },
   AMERICANO_SETTINGS_LOCKED: {
     status: 409,

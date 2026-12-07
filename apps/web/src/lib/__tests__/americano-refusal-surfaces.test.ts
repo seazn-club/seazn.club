@@ -34,7 +34,7 @@ const scoring = (code: string, extra: Record<string, unknown>) => (m: ReturnType
 const CASES: readonly Case[] = [
   { name: "field cap", key: "americano.err.AMERICANO_FIELD_CAP", vars: { max: AMERICANO_MAX_PLAYERS }, say: scoring("AMERICANO_FIELD_CAP", { players: AMERICANO_MAX_PLAYERS + 1, max: AMERICANO_MAX_PLAYERS }) },
   { name: "no court", key: "americano.err.AMERICANO_NEEDS_COURT", say: scoring("AMERICANO_NEEDS_COURT", {}) },
-  { name: "no round", key: "americano.err.AMERICANO_ROUNDS_INVALID", say: scoring("AMERICANO_ROUNDS_INVALID", {}) },
+  { name: "no round", key: "americano.err.AMERICANO_ROUNDS_INVALID", vars: { min: 1, max: 60 }, say: scoring("AMERICANO_ROUNDS_INVALID", { min: 1, max: 60 }) },
   ...TIME_CALLED_NOT_OFFERED_REASONS.map((reason): Case => ({
     name: `Time not offered: ${reason}`,
     key: `americano.err.TIME_CALLED_NOT_OFFERED.${reason}`,

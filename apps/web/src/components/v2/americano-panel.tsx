@@ -19,7 +19,7 @@ import { TIE_LINE_KEY, type StandingsRow } from "@/lib/americano-standings";
 import type { AmericanoSettings, ByeCredit, MatchLength } from "@/lib/americano-settings";
 import { ROUND_MINUTES } from "@/lib/round-minutes";
 import { americanoRoundsHint, americanoRoundsShape } from "@/lib/americano-rounds-hint";
-import { americanoCourtsMax } from "@/lib/americano-setup-refusals";
+import { AMERICANO_ROUNDS, americanoCourtsMax } from "@/lib/americano-setup-refusals";
 import type { MessageKey } from "@/lib/messages";
 
 /** A failure as it happened — the server's own sentence, or the KEY of the
@@ -414,17 +414,18 @@ export function SettingsCard({
   const [otherText, setOtherText] = useState<string>(otherOpen ? String(settings.roundMinutes) : "");
   const [rounds, setRounds] = useState<number>(plan?.rounds ?? 1);
   const courtsOpening = plan === null ? null : americanoCourtsOpening(plan);
-  const [courts, setCourts] = useState<number>(courtsOpening ?? 1);
+  // T15 F9 (review m-9): what the organiser pressed, null until they do. The shown count is fitted to the players, the stored choice is not:
+  // courts chosen for a bigger field are still there when it arrives (Generate fits them to the field itself).
+  const [pickedCourts, setPickedCourts] = useState<number | null>(null);
   const courtsMax = plan === null ? 1 : americanoCourtsMax(plan.players);
+  const courts = Math.min(pickedCourts ?? courtsOpening ?? 1, courtsMax);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const editable = canEdit && !locked;
   const roundsEditable = editable && plan !== null && !plan.drawn;
   const roundsShown = plan !== null && plan.rounds !== null;
-  // The courts to save: moved from what is STORED (fix round 2, N1: a stored count above the top opens clamped, and Save writes the
-  // clamp) - only while nothing is drawn (then the courts are the draw's, AMERICANO_COURTS_DRAWN).
-  const storedCourts = plan === null ? null : (plan.courts ?? courtsOpening);
-  const courtsMoved = roundsEditable && storedCourts !== null && courts !== storedCourts;
+  // The courts to save: only what the stepper moved, and only while nothing is drawn (then the courts are the draw's, AMERICANO_COURTS_DRAWN).
+  const courtsMoved = roundsEditable && pickedCourts !== null && courts !== courtsOpening;
   const timed = matchLength === "timed";
   const otherValue = Number(otherText);
   const otherValid = Number.isInteger(otherValue) && otherValue >= ROUND_MINUTES.min && otherValue <= ROUND_MINUTES.max;
@@ -564,7 +565,7 @@ export function SettingsCard({
                 aria-label={msg("americano.settings.courts.fewer")}
                 data-testid="americano-courts-minus"
                 disabled={!roundsEditable || courts <= 1}
-                onClick={() => setCourts((c) => Math.max(1, c - 1))}
+                onClick={() => setPickedCourts(Math.max(1, courts - 1))}
               >
                 −
               </button>
@@ -577,7 +578,7 @@ export function SettingsCard({
                 aria-label={msg("americano.settings.courts.more")}
                 data-testid="americano-courts-plus"
                 disabled={!roundsEditable || courts >= courtsMax}
-                onClick={() => setCourts((c) => Math.min(courtsMax, c + 1))}
+                onClick={() => setPickedCourts(Math.min(courtsMax, courts + 1))}
               >
                 +
               </button>
@@ -615,8 +616,8 @@ export function SettingsCard({
                   className="btn btn-ghost min-h-11 min-w-11 px-3"
                   aria-label={msg("americano.settings.rounds.more")}
                   data-testid="americano-rounds-plus"
-                  disabled={!roundsEditable}
-                  onClick={() => setRounds((r) => r + 1)}
+                  disabled={!roundsEditable || rounds >= AMERICANO_ROUNDS.max}
+                  onClick={() => setRounds((r) => Math.min(AMERICANO_ROUNDS.max, r + 1))}
                 >
                   +
                 </button>

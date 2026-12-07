@@ -27,9 +27,11 @@ import {
   AMERICANO_COURTS_INVALID_EN,
   AMERICANO_NEEDS_COURT,
   AMERICANO_NEEDS_COURT_EN,
+  AMERICANO_ROUNDS,
   AMERICANO_ROUNDS_INVALID,
   AMERICANO_ROUNDS_INVALID_EN,
 } from "@/lib/americano-setup-refusals";
+import { AMERICANO_ROUND_MINUTES_REQUIRED, AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "@/lib/round-minutes";
 import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { runRequestContext } from "@/server/request-context";
@@ -212,7 +214,7 @@ async function v1Inner<T>(
     // Task 8 fix (I6): decided HERE, before the ZodError branch, so that branch keeps the house invariant "every answer is 400".
     const americano = americanoSetupRefusalOf(err);
     if (americano !== null) {
-      return errorResponse(requestId, 422, americano.code, americano.message, { field: americano.field, issues: americano.issues });
+      return errorResponse(requestId, 422, americano.code, americano.message, { ...americano.range, field: americano.field, issues: americano.issues });
     }
     if (err instanceof ZodError) {
       // W2c Task 13 (Task 12 re-review M-6): a top-level stage decider is refused by name, saying where it goes — zod's
@@ -467,24 +469,28 @@ export function countrySeparationOf(issues: readonly IssueLike[]): { field: stri
 }
 
 /** W7a app PR B Task 7 (RB7-E3, E8): the first americano setup refusal in a refusal - no court (`config.courtCount` under one) before no
- *  round (`config.rounds` under one on an americano stage) - by the schema's own sentences (lib/americano-setup-refusals.ts), walked
+ *  round (`config.rounds` out of `AMERICANO_ROUNDS` on an americano stage), too many courts, and a round length out of `ROUND_MINUTES`
+ *  (T15 F9; the last and the rounds carry their `{ min, max }`) - by the schema's own sentences (lib/americano-setup-refusals.ts), walked
  *  through union arms as the readers above are. Null for any other refusal. */
-export function americanoSetupOf(issues: readonly IssueLike[]): { code: string; message: string; field: string } | null {
-  for (const [code, message] of [
+type AmericanoSetup = { code: string; message: string; field: string; range?: { min: number; max: number } };
+export function americanoSetupOf(issues: readonly IssueLike[]): AmericanoSetup | null {
+  const named: readonly (readonly [code: string, message: string, range?: { min: number; max: number }])[] = [
     [AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN],
-    [AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN],
+    [AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN, AMERICANO_ROUNDS],
     // Fix round 2 (N2): more courts than AMERICANO_MAX_COURTS, by name as under one is.
     [AMERICANO_COURTS_INVALID, AMERICANO_COURTS_INVALID_EN],
-  ] as const) {
+    [AMERICANO_ROUND_MINUTES_REQUIRED, AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES],
+  ];
+  for (const [code, message, range] of named) {
     const path = pathOfIssueMessage(issues, message, []);
-    if (path !== null) return { code, message, field: pathText(path) };
+    if (path !== null) return { code, message, field: pathText(path), ...(range === undefined ? {} : { range }) };
   }
   return null;
 }
 
 /** I6: the americano setup refusal carried by a thrown value - a ZodError whose issues name one (`americanoSetupOf`) - with
  *  those issues; null for anything else. Read ahead of the ZodError branch, which answers only 400. */
-function americanoSetupRefusalOf(err: unknown): { code: string; message: string; field: string; issues: ZodError["issues"] } | null {
+function americanoSetupRefusalOf(err: unknown): (AmericanoSetup & { issues: ZodError["issues"] }) | null {
   if (!(err instanceof ZodError)) return null;
   const found = americanoSetupOf(err.issues);
   return found === null ? null : { ...found, issues: err.issues };

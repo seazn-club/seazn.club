@@ -17,6 +17,7 @@ import type { MessageKey } from "@/lib/messages";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import { AMERICANO_COURT_UNREADABLE_REASON, AMERICANO_NO_COURTS, AMERICANO_TOO_FEW_PLAYERS, MEXICANO_NOT_DRAWN } from "@/lib/americano-door";
 import { ROUND_MINUTES } from "@/lib/americano-settings";
+import { AMERICANO_ROUNDS } from "@/lib/americano-setup-refusals";
 import { TIME_CALLED_NOT_OFFERED_REASONS } from "@/lib/time-called-policy";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 
@@ -91,7 +92,6 @@ const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
   NO_SHOW_WITHDRAWAL_RUNNING: "americano.err.NO_SHOW_WITHDRAWAL_RUNNING",
   AMERICANO_TEAM_ENTRANT: "americano.err.AMERICANO_TEAM_ENTRANT",
   AMERICANO_NEEDS_COURT: "americano.err.AMERICANO_NEEDS_COURT",
-  AMERICANO_ROUNDS_INVALID: "americano.err.AMERICANO_ROUNDS_INVALID",
   AMERICANO_COURTS_INVALID: "americano.err.AMERICANO_COURTS_INVALID",
   AMERICANO_LATE_ENTRY_NEEDS_PERSON: "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON",
 };
@@ -151,6 +151,11 @@ export function americanoErrorText(err: unknown, msg: Msg): string | null {
       return msg("americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", {
         min: isCount(extra.min) && extra.min > 0 ? extra.min : ROUND_MINUTES.min,
         max: isCount(extra.max) && extra.max > 0 ? extra.max : ROUND_MINUTES.max,
+      });
+    case "AMERICANO_ROUNDS_INVALID":
+      return msg("americano.err.AMERICANO_ROUNDS_INVALID", {
+        min: isCount(extra.min) && extra.min > 0 ? extra.min : AMERICANO_ROUNDS.min,
+        max: isCount(extra.max) && extra.max > 0 ? extra.max : AMERICANO_ROUNDS.max,
       });
     case "AMERICANO_FIELD_CAP":
       // The cap is the engine's (`AMERICANO_MAX_PLAYERS`); the wire's `max` is read first, so the sentence and the refusal agree.

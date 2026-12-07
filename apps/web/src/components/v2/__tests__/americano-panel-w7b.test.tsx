@@ -357,16 +357,26 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
     expect(americanoCourtsMax(10_000)).toBe(AMERICANO_MAX_COURTS);
   });
 
-  it("N1: stored courts above the top open clamped and Save writes the clamp; drawn, nothing about courts is sent", async () => {
+  it("N1, T15 F9 (m-9): stored courts above the top open clamped and Save keeps the stored choice; only a press of the stepper sends courts", async () => {
     const card = island({ rounds: 11, courts: 8, players: 12, drawn: false });
     const testid = at(card);
     expect(propsOf(testid("americano-courts"))["data-courts"], "opens at 3, the courts 12 players fill").toBe(3);
     expect(propsOf(testid("americano-courts-plus")).disabled, "at its top").toBe(true);
-    expect(propsOf(testid("americano-settings-save")).disabled, "the clamp is a change to save").toBe(false);
+    // differential: the clamp was a change, and Save stored it - 20 more sign-ups then stayed on 3 courts.
+    expect(propsOf(testid("americano-settings-save")).disabled, "the clamp is the field's, not a change of the organiser's").toBe(true);
+    (propsOf(card.tree().find((e) => propsOf(e).value === "none")!).onChange as () => void)();
     (propsOf(testid("americano-settings-save")).onClick as () => void)();
     await flush();
-    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json)).toEqual([{ byeCredit: "average", matchLength: "game_out", courtCount: 3 }]);
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json), "another setting saved: the 8 courts stay stored").toEqual([{ byeCredit: "none", matchLength: "game_out" }]);
     card.unmount?.();
+    h.calls.length = 0;
+    const moved = island({ rounds: 11, courts: 8, players: 12, drawn: false });
+    const m = at(moved);
+    (propsOf(m("americano-courts-minus")).onClick as () => void)();
+    (propsOf(m("americano-settings-save")).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json), "3 -> 2 pressed: the new choice").toEqual([{ byeCredit: "average", matchLength: "game_out", courtCount: 2 }]);
+    moved.unmount?.();
     h.calls.length = 0;
     // Drawn: the courts are the draw's - a bye-credit change saves without them (no AMERICANO_COURTS_DRAWN).
     const drawn = island({ rounds: 11, courts: 8, players: 12, drawn: true });
@@ -377,6 +387,13 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
     await flush();
     expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json)).toEqual([{ byeCredit: "none", matchLength: "game_out" }]);
     drawn.unmount?.();
+  });
+
+  it("T15 F9 (m-8): the Rounds stepper stops at 60, the most the doors take", () => {
+    const opens = (rounds: number) => renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds, courts: 3, players: 12, drawn: false }} />);
+    const plusOff = /data-testid="americano-rounds-plus"[^>]*disabled=""|disabled=""[^>]*data-testid="americano-rounds-plus"/;
+    expect(opens(60)).toMatch(plusOff);
+    expect(opens(59)).not.toMatch(plusOff);
   });
 
   it("I-3 Save sends the courts picked (m4: the body), only when they moved; drawn, the courts are read-only with the reason", async () => {

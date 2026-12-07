@@ -133,7 +133,7 @@ describe("RB7-R4 RB7-E1 RB7-E14 every engine refusal of an americano or mexicano
       {
         name: "no round",
         err: refusalOf(() => generateAmericano(players(8), { courtCount: 2, rounds: 0, drawSeed: SEED })),
-        status: 422, code: "AMERICANO_ROUNDS_INVALID", extra: undefined,
+        status: 422, code: "AMERICANO_ROUNDS_INVALID", extra: { min: 1, max: 60 },
       },
       {
         // The app builds the player list from the roster: a player twice is the app's defect, never the organiser's.

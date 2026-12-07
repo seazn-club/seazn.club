@@ -29,9 +29,10 @@ import { sql, withTenant, type Tx } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CompetitionTemplate } from "@/server/templates/schema";
 import { appendEventInTx } from "@/server/engine-db/append-event";
+import { POST as stagesPost, PUT as stagesPut } from "@/app/api/v1/divisions/[id]/stages/route";
 import { PATCH as stagePatch } from "@/app/api/v1/stages/[id]/route";
 import { createFromTemplate, instantiateTemplate } from "../templates";
-import { createStages, patchAmericanoStage, replaceStages } from "../stages";
+import { createStages, generateStageFixtures, patchAmericanoStage, replaceStages } from "../stages";
 import { scoreEvent } from "../scoring";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
@@ -238,7 +239,8 @@ describe("RB7-B4 the route", () => {
     const before = await configOf(r.stageId);
     const empty = await call(r.stageId, r.auth, {});
     expect(empty.status, "an empty body").toBe(400);
-    for (const bad of [{ roundMinutes: 4 }, { roundMinutes: 121 }, { roundMinutes: 7.5 }, { byeCredit: "half" }, { byeCredit: "none", thirdPlace: "shared" }]) {
+    // T15 F9: a whole number of minutes out of range is refused by name (422, the describe at the end); no whole number is a malformed body.
+    for (const bad of [{ roundMinutes: 7.5 }, { byeCredit: "half" }, { byeCredit: "none", thirdPlace: "shared" }]) {
       expect((await call(r.stageId, r.auth, bad)).status, JSON.stringify(bad)).toBe(400);
     }
     expect(await configOf(r.stageId), "the refused bodies wrote nothing").toEqual(before);
@@ -547,5 +549,80 @@ describe("RB7-A6 I-3 the session's courts, set until the draw", () => {
     // A mexicano's round 1 is drawn on its courts too.
     const m = await rigOf(SPORTS[0]!, { mode: "mexicano", start: false });
     expect((await refusal(patchAmericanoStage(m.auth, m.stageId, { courtCount: 1 }))).code).toBe("AMERICANO_COURTS_DRAWN");
+  });
+});
+
+// T15 F9 (W7a review I9, m-8, m-9): an out-of-range number is refused by NAME with its range at every door that takes it, and the courts
+// chosen outlive a short sign-up list. The ranges are typed from the rulings (R24 pick 3: 5-120 minutes; ruling F9: 1-60 rounds).
+describe("T15 F9 the settings doors name the range", () => {
+  const MINUTES = { min: 5, max: 120 };
+  const ROUNDS = { min: 1, max: 60 };
+  type Wire = { status: number; error?: { code?: string; min?: number; max?: number; field?: string } };
+  const graph = async (verb: "POST" | "PUT", r: TruthRig, body: unknown): Promise<Wire> => {
+    authDoor.current = r.auth as never;
+    const req = new Request(`http://localhost/api/v1/divisions/${r.divisionId}/stages`, { method: verb, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await (verb === "POST" ? stagesPost : stagesPut)(req, { params: Promise.resolve({ id: r.divisionId }) });
+    return { status: res.status, error: ((await res.json()) as { error?: Wire["error"] }).error };
+  };
+  const patch = async (r: TruthRig, body: unknown): Promise<Wire> => {
+    const { status, json } = await call(r.stageId, r.auth, body);
+    return { status, error: json.error as Wire["error"] };
+  };
+  const named = (w: Wire) => [w.status, w.error?.code, w.error?.min, w.error?.max];
+
+  it.skipIf(!HAS_DB)("RB7-T1 I9 minutes out of range: 422 AMERICANO_ROUND_MINUTES_REQUIRED { min, max } at POST, PUT, PATCH and a template; the ends are taken", async () => {
+    // differential: today POST, PUT and PATCH answer a generic 400 VALIDATION that names no range.
+    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    const before = await stagesOf(r.divisionId);
+    const WANT = [422, "AMERICANO_ROUND_MINUTES_REQUIRED", MINUTES.min, MINUTES.max];
+    let checked = 0;
+    for (const roundMinutes of [MINUTES.min - 1, MINUTES.max + 1, 0, -12]) {
+      const timed = { matchLength: "timed", roundMinutes };
+      expect(named(await patch(r, timed)), `PATCH ${roundMinutes}`).toEqual(WANT);
+      expect(named(await patch(r, { roundMinutes })), `PATCH ${roundMinutes} alone`).toEqual(WANT);
+      expect(named(await graph("POST", r, { ...AMERICANO_BODY("americano", timed), seq: 2 })), `POST ${roundMinutes}`).toEqual(WANT);
+      expect(named(await graph("PUT", r, [AMERICANO_BODY("mexicano", timed)])), `PUT ${roundMinutes}`).toEqual(WANT);
+      const night = (await import("@/server/templates/catalog")).getTemplate("americano-night")!;
+      const asking = { ...night, divisions: night.divisions.map((d) => ({ ...d, stages: d.stages.map((st) => ({ ...st, config: { ...(st.config ?? {}), ...timed } })) })) } as CompetitionTemplate;
+      const e = (await refusal(instantiateTemplate(r.auth, asking, { name: "F9 " + randomUUID().slice(0, 6), ends_on: "2030-12-31" }))) as { status?: number; code?: string; extra?: unknown };
+      expect([e.status, e.code, e.extra], `template ${roundMinutes}`).toEqual([422, "AMERICANO_ROUND_MINUTES_REQUIRED", MINUTES]);
+      checked += 5;
+    }
+    expect(checked).toBe(20);
+    expect(await stagesOf(r.divisionId), "nothing written").toEqual(before);
+    for (const roundMinutes of [MINUTES.min, MINUTES.max]) expect((await patch(r, { matchLength: "timed", roundMinutes })).status, `${roundMinutes} is in range`).toBe(200);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-E8 m-8 rounds past the cap: 422 AMERICANO_ROUNDS_INVALID { min, max } at POST, PUT and PATCH; 60 is taken; a Swiss has no such cap", async () => {
+    // differential: today 61 (and 10,000) rounds are stored at every door.
+    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    const before = await stagesOf(r.divisionId);
+    const WANT = [422, "AMERICANO_ROUNDS_INVALID", ROUNDS.min, ROUNDS.max];
+    for (const rounds of [ROUNDS.max + 1, 10_000, 0]) {
+      expect(named(await patch(r, { byeCredit: "average", rounds })), `PATCH ${rounds}`).toEqual(WANT);
+      expect(named(await graph("POST", r, { ...AMERICANO_BODY("americano", { rounds }), seq: 2 })), `POST ${rounds}`).toEqual(WANT);
+      expect(named(await graph("PUT", r, [AMERICANO_BODY("americano", { rounds })])), `PUT ${rounds}`).toEqual(WANT);
+    }
+    expect(await stagesOf(r.divisionId), "nothing written").toEqual(before);
+    expect((await patch(r, { byeCredit: "average", rounds: ROUNDS.max })).status).toBe(200);
+    expect((await configOf(r.stageId)).rounds).toBe(ROUNDS.max);
+    const swiss = await graph("POST", r, { seq: 2, kind: "swiss", name: "S", config: { rounds: ROUNDS.max + 1 } });
+    expect(swiss.status, JSON.stringify(swiss.error)).toBe(201);
+  });
+
+  it.skipIf(!HAS_DB)("m-9 the courts chosen for a bigger field are drawn on once the players arrive: Generate fits them to the field, the choice stays stored", async () => {
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      for (const [players, courts] of [[8, 2], [16, 4]] as const) {
+        const r = await truthRig({ sport: "generic", players, rounds: 3, mode, generate: false, start: false });
+        expect((await patch(r, { courtCount: 8 })).status, "premise: 8 courts chosen").toBe(200);
+        await generateStageFixtures(r.auth, r.stageId);
+        const roundOne = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 1);
+        expect(roundOne.length, `${mode}: ${players} players fill ${courts} courts`).toBe(courts);
+        expect((await configOf(r.stageId)).courtCount, "the choice is not rewritten").toBe(8);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
   });
 });

@@ -11,7 +11,7 @@ import { EngineError } from "@seazn/engine/core";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 import { HttpError } from "@/lib/errors";
 import { AMERICANO_TOO_FEW_PLAYERS } from "@/lib/americano-door";
-import { AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN } from "@/lib/americano-setup-refusals";
+import { AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN } from "@/lib/americano-setup-refusals";
 
 /** The organiser-facing codes this module answers (they join `AMERICANO_ERROR_CODES`). App PR B Task 7: the court and round codes are the
  *  create door's too (`lib/americano-setup-refusals.ts`, import-free for the stage schema), re-exported so the codes stay one. */
@@ -67,7 +67,7 @@ export function americanoEngineRefusal(err: unknown): HttpError | null {
     case "americano_needs_court":
       return new HttpError(422, AMERICANO_ENGINE_REFUSAL_EN[AMERICANO_NEEDS_COURT], AMERICANO_NEEDS_COURT);
     case "round_range_invalid":
-      return new HttpError(422, AMERICANO_ENGINE_REFUSAL_EN[AMERICANO_ROUNDS_INVALID], AMERICANO_ROUNDS_INVALID);
+      return new HttpError(422, AMERICANO_ENGINE_REFUSAL_EN[AMERICANO_ROUNDS_INVALID], AMERICANO_ROUNDS_INVALID, { ...AMERICANO_ROUNDS });
     default:
       if (INTERNAL_REASONS.has(reason)) {
         return new HttpError(500, `americano draw refused its own input (${reason}): the app built an invalid draw input`, "INTERNAL", { reason });

@@ -23,8 +23,9 @@ describe("RB7-E3 RB7-E8 Add stage says the americano's setup refusal in the read
         [AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN],
         [AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN],
       ] as const) {
-        const want = D[`americano.err.${code}`];
-        expect(want, `${locale} has the key`).toBeTruthy();
+        expect(D[`americano.err.${code}`], `${locale} has the key`).toBeTruthy();
+        // T15 F9: the rounds sentence names its range (1 to 60, ruling F9).
+        const want = tRuntime(D, `americano.err.${code}`, { min: 1, max: 60 });
         const line = addStageErrorText(new ApiV1Error(english, 422, code, { field: "config.x" }), msg as never, locale);
         expect(line, `${locale} ${code}`).toBe(want);
         if (locale !== "en") expect(line).not.toBe(english);

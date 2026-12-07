@@ -8,6 +8,9 @@ export const AMERICANO_NEEDS_COURT = "AMERICANO_NEEDS_COURT";
 /** App PR B Task 10 fix round 1 (I-3): the most courts a session can fill - ⌊AMERICANO_MAX_PLAYERS ÷ 4⌋ = ⌊32 ÷ 4⌋, four players a court.
  *  Typed here (this file is import-free, read bare by the OpenAPI generator); americano-panel-w7b.test.tsx pins it to the engine's cap. */
 export const AMERICANO_MAX_COURTS = 8;
+/** T15 F9 (RB7-E8; ruling F9): an americano's round count, inclusive, at every door that takes it. The engine declares no limit, so the top
+ *  is the app's: 60 rounds, a 12-hour night at 12 minutes a round. A stage stored past it keeps its rounds (asked of a body, never at a draw). */
+export const AMERICANO_ROUNDS = { min: 1, max: 60 } as const;
 export const AMERICANO_ROUNDS_INVALID = "AMERICANO_ROUNDS_INVALID";
 /** App PR B Task 10 fix round 2 (N2): more courts than a session can fill, refused by name at every door that takes `courtCount`. */
 export const AMERICANO_COURTS_INVALID = "AMERICANO_COURTS_INVALID";
@@ -17,7 +20,7 @@ export const AMERICANO_LATE_ENTRY_NEEDS_PERSON = "AMERICANO_LATE_ENTRY_NEEDS_PER
 
 /** The server's English for each (the envelope carries no locale). */
 export const AMERICANO_NEEDS_COURT_EN = "Choose at least one court.";
-export const AMERICANO_ROUNDS_INVALID_EN = "Choose at least one round.";
+export const AMERICANO_ROUNDS_INVALID_EN = `Choose between ${AMERICANO_ROUNDS.min} and ${AMERICANO_ROUNDS.max} rounds.`;
 export const AMERICANO_COURTS_INVALID_EN = `Choose at most ${AMERICANO_MAX_COURTS} courts: ${AMERICANO_MAX_COURTS * 4} players fill ${AMERICANO_MAX_COURTS}.`;
 export const AMERICANO_LATE_ENTRY_NEEDS_PERSON_EN =
   "The session has started, so a late arrival joins it as one player: pick one person from Players for them.";
