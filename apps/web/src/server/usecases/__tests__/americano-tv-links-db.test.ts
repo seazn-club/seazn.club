@@ -179,4 +179,43 @@ describe("a court's screen after its match is drawn again", () => {
     expect((await courtNow(s)).id, "premise: drawn again").not.toBe(s.match.id);
     await expect(resolveDeviceLinkToken(secret)).rejects.toMatchObject({ status: 401 });
   }, 60_000);
+
+  for (const mode of ["americano", "mexicano"] as const) {
+    it.skipIf(!HAS_DB)(`RB7-O8 ${mode}: every redraw, and one that cancels what is left, tells the screens to read again`, async () => {
+      // differential: a screen on the push channel never polls (`use-tv-live.ts`), so with nothing sent it shows the old players until somebody scores.
+      const sent: { topic: string; event: string; private?: boolean }[] = [];
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://rig.supabase.co");
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-role");
+      vi.stubGlobal("fetch", async (_url: unknown, init?: RequestInit) => {
+        sent.push(...(JSON.parse(String(init?.body ?? "{}")) as { messages?: typeof sent }).messages ?? []);
+        return new Response(null, { status: 202 });
+      });
+      try {
+        const r = await truthRig({ mode, players: 5, rounds: 3, start: false, stageConfig: { courtCount: 1 } });
+        // The pushes of the rig's own Generate, and of the last leave, are sent after a bound: wait until none has come for a while.
+        const settled = async () => {
+          for (let seen = -1; seen !== sent.length; ) {
+            seen = sent.length;
+            await new Promise((ok) => setTimeout(ok, 2_000));
+          }
+        };
+        let told = 0;
+        // Five players: the first leave draws what is left for four, the second leaves three, and the rounds are cancelled.
+        for (const [leaver, status] of [[4, "scheduled"], [3, "cancelled"]] as const) {
+          await settled();
+          sent.length = 0;
+          await withdrawEntrantCascade(r.auth, r.ids[leaver]!);
+          expect((await fixturesOf(r.stageId)).every((f) => f.status === status), `premise: ${status}`).toBe(true);
+          await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ topic: `division:${r.divisionId}`, event: "schedule_changed", private: true })), { timeout: 5_000 });
+          for (const f of await fixturesOf(r.stageId)) expect(sent.map((m) => m.topic), "and whoever has the match open").toContain(`fixture:${f.id}`);
+          told++;
+        }
+        expect(told).toBe(2);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+        vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+      }
+    }, 60_000);
+  }
 });

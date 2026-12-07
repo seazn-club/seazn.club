@@ -19,13 +19,15 @@ import "server-only";
 // Locks, in the house order (`division:` -> stage seats -> `fixture:` -> `division-config:`): `division:` first (Generate, the no-show, the
 // cascade's lock row and every roster writer take it), the stage's seats, every fixture of the stage, then `division-config:` EXCLUSIVE -
 // a first event takes it SHARED after its fixture lock and before it freezes (append-event.ts), so a match cannot start between the
-// started read below and the write that moves its players. After it this holder takes only the open round's rows and their
-// `device_link:` locks (fix round 3, E-2), in the order and strength `liftLiveDeviceLinks` sets out; no link writer takes a lock above them.
+// started read below and the write that moves its players. After it this holder takes only the courts' screens, the
+// open round's rows and their `device_link:` locks (fix round 3, E-2), in the order and strength `liftLiveDeviceLinks` sets out; no link writer
+// takes a lock above them.
 import { drawMexicanoRound, redrawAmericano } from "@seazn/engine/scheduling";
 import { randomUUID } from "node:crypto";
 import { planAmericanoRedraw, redrawFromRound, type AmericanoRedrawPlan, type StoredAmericanoRow } from "@/lib/americano-redraw";
 import { americanoEngineRefusal } from "@/lib/americano-engine-refusal";
 import { AMERICANO_COURT_UNREADABLE_REASON } from "@/lib/americano-door";
+import { deferred } from "@/lib/deferred";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { BOARD_SETTLED_REASON, FIXTURE_DELETED_REASON } from "@/server/email-outbox/cancel";
@@ -39,6 +41,7 @@ import { appendUndoBarrierRow } from "../swiss-late-entry";
 import { fixtureStartedSql } from "../fixture-started-sql";
 import { americanoDrawSeed, pairEntrantsFor } from "./generators";
 import { liftLiveDeviceLinks, placeDeviceLinks } from "../device-links";
+import { afterScheduleWrite } from "../schedule/after-write";
 import { appendFixturesGenerated, recordFixturesCleared } from "./helpers";
 import type { Tx } from "./types";
 
@@ -75,9 +78,13 @@ export async function lockAmericanoSession(tx: Tx, stageId: string, divisionId: 
 
 /** I1: the redraw's undo barrier, appended LAST - after its `fixtures_generated` row - so an Undo of that row (or of anything before it)
  *  crosses it and is refused (`AMERICANO_REDRAW_NOT_UNDOABLE`). Every redraw writes one, whichever door caused it, with the user who
- *  caused it (T15 F14, review m-18; null: an arrival nobody signed in caused, or an API key). */
-function appendRedrawBarrier(tx: Tx, divisionId: string, stageId: string, kind: string, fromRound: number | null, actorId: string | null): Promise<void> {
-  return appendUndoBarrierRow(tx, divisionId, "americano_redraw", { stage_id: stageId, kind, from_round: fromRound }, actorId);
+ *  caused it (T15 F14, review m-18; null: an arrival nobody signed in caused, or an API key).
+ *  And the push every schedule write sends (`afterScheduleWrite`), for `changed`: a court's screen that listens never polls, so without it the screen
+ *  keeps the old players. After the response, so after the commit, whichever door it was; for a redraw rolled back it is one spare read. */
+async function appendRedrawBarrier(tx: Tx, divisionId: string, stageId: string, kind: string, fromRound: number | null, actorId: string | null, changed: readonly string[]): Promise<void> {
+  await appendUndoBarrierRow(tx, divisionId, "americano_redraw", { stage_id: stageId, kind, from_round: fromRound }, actorId);
+  const [division] = await tx<{ competition_id: string }[]>`select competition_id from divisions where id = ${divisionId}`;
+  deferred(() => afterScheduleWrite(divisionId, division!.competition_id, "schedule", changed));
 }
 
 /**
@@ -112,7 +119,7 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string, actorId:
     await tx`update fixtures set status = 'cancelled' where stage_id = ${stageId} and id in ${tx(plan.cancel)}`;
     await cancelBoardInvites(tx, plan.cancel, BOARD_SETTLED_REASON);
     await appendFixturesGenerated(tx, stage.division_id, { stage_id: stageId, fixture_ids: [], reason: AMERICANO_REDRAW_REASON, draw_seed: drawSeed });
-    await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, null, actorId);
+    await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, null, actorId, plan.cancel);
     return plan;
   }
 
@@ -173,7 +180,7 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string, actorId:
     reason: AMERICANO_REDRAW_REASON,
     draw_seed: drawSeed,
   });
-  await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, plan.fromRound, actorId);
+  await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, plan.fromRound, actorId, [...plan.delete, ...plan.update.map((u) => u.id), ...newRows.map((n) => n.id)]);
   return plan;
 }
 
@@ -275,7 +282,7 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     await tx`update fixtures set status = 'cancelled' where stage_id = ${stageId} and id in ${tx(ids)}`;
     await cancelBoardInvites(tx, ids, BOARD_SETTLED_REASON);
     await appendFixturesGenerated(tx, stage.division_id, { stage_id: stageId, fixture_ids: [], reason: AMERICANO_REDRAW_REASON });
-    await appendRedrawBarrier(tx, stage.division_id, stageId, "cancel_rest", round, actorId);
+    await appendRedrawBarrier(tx, stage.division_id, stageId, "cancel_rest", round, actorId, ids);
     return { kind: "cancel_rest", round, cancel: ids };
   };
   if (field.present.length < 4) return cancelRound();
@@ -363,6 +370,6 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     draw_seed: drawSeed,
     split_by_draw_seed: drawn.splitByDrawSeed.map((run) => [...run]),
   });
-  await appendRedrawBarrier(tx, stage.division_id, stageId, "redrawn", round, actorId);
+  await appendRedrawBarrier(tx, stage.division_id, stageId, "redrawn", round, actorId, [...ids, ...newRows.map((n) => n.id)]);
   return { kind: "redrawn", round, deleted: ids, inserted: newRows.map((r) => r.id) };
 }
