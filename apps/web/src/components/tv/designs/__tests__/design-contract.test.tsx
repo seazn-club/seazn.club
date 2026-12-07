@@ -1,14 +1,17 @@
 // Hall TV Task 4: the contract EVERY TV design keeps, swept over every design the table can hand out (its rows plus the
 // fallback), counted. A design added later inherits these by being registered (the overlay's `design-contract.test.tsx`, same
 // idea). What the generic design draws in detail is `generic-design.test.tsx`.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { forEachSport } from "@seazn/engine/testkit";
 import { SPORT_PALETTES } from "@/components/v2/scorepad/v3/sport-theme";
+import { BADMINTON_DESIGN } from "../badminton/badminton-design";
 import { DESIGN_BY_SPORT, GENERIC_DESIGN, designFor } from "../index";
 import { TV_STATES, type TvDesign, type TvFrame, type TvState } from "../types";
-import { LONG_URL, SCORING_URL, SIDES, countOf, frameOf, keyLabels, matchOf, partOf, wordsOf } from "./_frame";
+import { cssRules, designSheetPaths, startsAnimation } from "./_design-sheets";
+import { LONG_URL, SCORING_URL, SIDES, countOf, frameOf, keyLabels, matchOf, partOf, textOf, wordsOf } from "./_frame";
 
 const DESIGNS: readonly TvDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), GENERIC_DESIGN])];
 
@@ -40,9 +43,10 @@ function frames(): { name: string; frame: TvFrame }[] {
 }
 
 describe("the TV design contract", () => {
-  it("PREMISE: the sweep has designs, states and frames to sweep", () => {
-    expect(DESIGNS.length).toBeGreaterThan(0);
+  it("PREMISE: the sweep has designs, states and frames to sweep (the generic design and badminton's: two designs today)", () => {
+    expect(DESIGNS.length).toBeGreaterThanOrEqual(2);
     expect(DESIGNS).toContain(GENERIC_DESIGN);
+    expect(DESIGNS, "a sport's own design is swept, not only the fallback").toContain(BADMINTON_DESIGN);
     expect(TV_STATES.length).toBe(4);
     expect(frames().length).toBe(TV_STATES.length * 2 * 2 * 3);
   });
@@ -202,7 +206,30 @@ describe("the TV design contract", () => {
       }
     }
     expect(boards, "0 boards checked is a failure").toBe(DESIGNS.length * frames().length);
-    expect(seen.size, "anti-vacuity: parts were seen").toBeGreaterThan(10);
+    // EXACT, not "more than ten": a listed part no frame ever draws is an anatomy that has drifted from the boards.
+    expect(seen).toEqual(new Set(ANATOMY));
+  });
+
+  // The sides' plates: the names the owner reads. The old check summed the two plate testids to 2, which a board drawing plate-0
+  // twice and plate-1 never would also satisfy; each is counted on its own, and a duplicate name must still be two plates.
+  it("a live board names each side on its own plate: exactly two, plate-0 and plate-1 once each, none of a third entrant (a duplicate name too)", () => {
+    const cases: { name: string; sides: [(typeof SIDES)[0], (typeof SIDES)[1]] }[] = [
+      { name: "two entrants", sides: [SIDES[0], SIDES[1]] },
+      { name: "both sides share one name (a duplicate)", sides: [SIDES[0], { ...SIDES[1], name: SIDES[0].name }] },
+    ];
+    let checked = 0;
+    for (const d of DESIGNS) {
+      for (const c of cases) {
+        const b = board(d, frameOf({ match: matchOf({ sides: c.sides }) }));
+        expect(countOf(b, "tv-plate-0"), `${c.name}: plate-0 once`).toBe(1);
+        expect(countOf(b, "tv-plate-1"), `${c.name}: plate-1 once`).toBe(1);
+        expect([...b.matchAll(/data-testid="tv-plate-[^"]*"/g)].length, `${c.name}: no third plate`).toBe(2);
+        expect(textOf(partOf(b, "tv-plate-0")!), `${c.name}: plate-0 names side 0`).toBe(c.sides[0].name);
+        expect(textOf(partOf(b, "tv-plate-1")!), `${c.name}: plate-1 names side 1`).toBe(c.sides[1].name);
+        checked++;
+      }
+    }
+    expect(checked, "designs x cases").toBe(DESIGNS.length * cases.length);
   });
 
   it("the bottom strip is the sponsor lockup only, and absent when there is no sponsor (positive pair)", () => {
@@ -241,6 +268,39 @@ describe("the TV design contract", () => {
     expect(n, "anti-vacuity: the registry has sports").toBeGreaterThan(0);
     expect(withOverride, "anti-vacuity: some sport carries a palette override").toBeGreaterThan(0);
     expect(withOverride, "and some does not (the negative pair)").toBeLessThan(n);
+  });
+
+  // Motion (spec §5.2: one signal colour, calm). Swept over EVERY design sheet the stage loads, so a sport's own sheet that animates
+  // something inherits the rule by being registered: the animation sits behind data-motion="on" (the frame's say-so), and the OS's own
+  // reduced-motion setting stops it too, in a block that comes AFTER the animation in the cascade (the same specificity, so the later
+  // rule wins; a block written above the animation is dead).
+  it("every design sheet that animates gates it behind data-motion=on and stops it under prefers-reduced-motion, AFTER the animation (counted)", () => {
+    const MEDIA = /@media\s*\(prefers-reduced-motion:\s*reduce\)/;
+    // PREMISE: the reader tells an animation from a stop, and sees where each sits.
+    const probe = cssRules(".a{animation:x 1s}@media (prefers-reduced-motion: reduce){.a{animation: none}}.b{animation:  none ;}");
+    expect(probe.map(startsAnimation), "an animation starts one; `animation: none` (any spacing) stops one").toEqual([true, false, false]);
+    expect(MEDIA.test("@media (prefers-reduced-motion: reduce) {")).toBe(true);
+
+    const sheets = designSheetPaths();
+    let animatedRules = 0;
+    for (const p of sheets) {
+      const css = readFileSync(p, "utf8");
+      const animated = cssRules(css).filter(startsAnimation);
+      if (animated.length === 0) continue;
+      animatedRules += animated.length;
+      for (const r of animated) expect(r.selector, `${p}: ${r.selector}`).toContain('[data-motion="on"]');
+      const media = MEDIA.exec(css);
+      expect(media, `${p}: a prefers-reduced-motion block exists`).not.toBeNull();
+      expect(media!.index, `${p}: the reduced-motion block comes after the last animation rule`).toBeGreaterThan(Math.max(...animated.map((r) => r.at)));
+      const block = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?\})\s*\}/.exec(css);
+      expect(block, `${p}: the block parses`).not.toBeNull();
+      const stopped = cssRules(block![1]!)
+        .filter((r) => /animation\s*:\s*none/.test(r.body))
+        .flatMap((r) => r.selector.split(",").map((x) => x.trim()));
+      for (const sel of animated.flatMap((r) => r.selector.split(",").map((x) => x.trim()))) expect(stopped, `${p}: ${sel} is stopped`).toContain(sel);
+    }
+    expect(sheets.length, "anti-vacuity: sheets were read (generic and badminton)").toBeGreaterThanOrEqual(2);
+    expect(animatedRules, "anti-vacuity: something animates (the serving dot's pulse)").toBeGreaterThan(0);
   });
 
   it("an unknown sport key still draws, in the product's default palette (never blank)", () => {

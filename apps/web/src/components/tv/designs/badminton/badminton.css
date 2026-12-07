@@ -1,0 +1,44 @@
+/* The badminton TV design (hall TV Task 5; spec §5.2). It is the generic court-as-stage composition (`generic/generic.css` draws the
+   floor, plates, figures, pill, strip and QR rail from the sport palette), so this sheet holds ONE thing of its own: where the serving dot
+   rests. It carries no colour, no animation and no size of its own (the dot's colour, ring and pulse, and its gating behind data-motion and
+   the reduced-motion setting, stay the generic sheet's), and every colour a badminton screen paints is a `--sport-*` token of the palette
+   table (`sport-theme.ts`), the one colour authority.
+
+   THE SERVING DOT. The frame names a side; the score names the service court (`serve.ts`, BWF 10.1 and 11.1). The dot rests INSIDE that
+   court, in the corner of the half nearest the back line, clear of the score: the half is the court's own width of 67 units and 61 units
+   tall, the figure sits in its middle, and the pill under the net sits at the bottom of the centre line. In court units (the drawing's own
+   134 by 61):
+     x  12 from the home end (17.9% of the half; the away half mirrors it, 82.1%), between the doubles long service line at 7.6 and the
+        short service line at 47.2, and clear of the widest two-digit figure's edge (about 15 from the end);
+     y  10 (16.4%) in the upper court, between the singles sideline at 4.6 and the centre line at 30.5; 51 (83.6%) in the lower court,
+        between the centre line and the singles sideline at 56.4. A dot inside the SINGLES sideline is in the right court for a singles
+        match and a doubles one alike;
+     mid  on the centre line (50%), for a server whose court the data does not give. */
+.tv-board .tv-half .tv-dot[data-at],
+.tv-cell .tv-half .tv-dot[data-at] {
+  left: var(--tv-bx);
+  right: auto;
+  top: var(--tv-by);
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+.tv-board .tv-half-0 .tv-dot[data-at],
+.tv-cell .tv-half-0 .tv-dot[data-at] {
+  --tv-bx: 17.9%;
+}
+.tv-board .tv-half-1 .tv-dot[data-at],
+.tv-cell .tv-half-1 .tv-dot[data-at] {
+  --tv-bx: 82.1%;
+}
+.tv-board .tv-dot[data-at="upper"],
+.tv-cell .tv-dot[data-at="upper"] {
+  --tv-by: 16.4%;
+}
+.tv-board .tv-dot[data-at="lower"],
+.tv-cell .tv-dot[data-at="lower"] {
+  --tv-by: 83.6%;
+}
+.tv-board .tv-dot[data-at="mid"],
+.tv-cell .tv-dot[data-at="mid"] {
+  --tv-by: 50%;
+}

@@ -4,3 +4,4 @@
 // that cannot parse a stylesheet. `designs/__tests__/import-boundary.test.ts` holds every sheet under `designs/` to a line here; a
 // design added with its own sheet reds there until it is wired.
 import "../designs/generic/generic.css";
+import "../designs/badminton/badminton.css";

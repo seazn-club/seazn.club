@@ -3,6 +3,7 @@
 // reds the count below until it is given a row (the overlay's `design-lookup.test.ts`, same shape).
 import { describe, expect, it } from "vitest";
 import { forEachSport } from "@seazn/engine/testkit";
+import { BADMINTON_DESIGN } from "../badminton/badminton-design";
 import { DESIGN_BY_SPORT, GENERIC_DESIGN, designFor } from "../index";
 
 describe("designFor, the one lookup", () => {
@@ -32,6 +33,21 @@ describe("designFor, the one lookup", () => {
       checked++;
     }
     expect(checked).toBe(5);
+  });
+
+  // Task 5: badminton is the first sport with a design of its own. The swap is ONE row (positive: badminton resolves to it; negative: a
+  // sport without one still resolves to the generic design), and the sweeps that walk the table's designs see two of them.
+  it("badminton resolves to its own design; a sport with none still draws the generic one (positive pair)", () => {
+    expect(designFor("badminton")).toBe(BADMINTON_DESIGN);
+    expect(DESIGN_BY_SPORT.badminton).toBe(BADMINTON_DESIGN);
+    expect(BADMINTON_DESIGN).not.toBe(GENERIC_DESIGN);
+    expect(BADMINTON_DESIGN.Board).not.toBe(GENERIC_DESIGN.Board);
+    expect(BADMINTON_DESIGN.WallCell).not.toBe(GENERIC_DESIGN.WallCell);
+    expect(designFor("tennis")).toBe(GENERIC_DESIGN);
+    const distinct = new Set(Object.values(DESIGN_BY_SPORT));
+    expect(distinct.size, "the table holds two designs today: the generic one and badminton's").toBeGreaterThanOrEqual(2);
+    expect(distinct).toContain(BADMINTON_DESIGN);
+    expect(distinct).toContain(GENERIC_DESIGN);
   });
 
   it("every row of the table is a real design (the generic one until a sport has its own)", () => {
