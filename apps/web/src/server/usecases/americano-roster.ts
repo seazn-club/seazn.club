@@ -335,19 +335,32 @@ async function seatLongestWaiting(tx: Tx, stage: DrawnStage, joins: number): Pro
 /** A recorded leave's redraw: the rounds it owes, drawn again without the leaver and with the player who takes the place, if one waits. */
 type LeaveRedraw = (actorId: string | null) => Promise<void>;
 
-/** `markAmericanoLeave`'s record, with each session's redraw handed to `owe`: run at once (a leave), or kept until the player who takes the
- *  place is written (`changeAmericanoPlayer`: one redraw for the two). */
-async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: string, owe: (redraw: LeaveRedraw, stageId: string) => Promise<void> | void): Promise<AmericanoLeave[]> {
-  const sessions = await lockedSessions(tx, divisionId);
-  if (sessions.length === 0) return [];
+/** The player who leaves the field with this entry: null when it is not one person, or when another active entry of the division still holds them. */
+async function leavingPersonOf(tx: Tx, divisionId: string, entrantId: string): Promise<string | null> {
   const person = await fieldPersonOf(tx, entrantId);
-  if (person === null) return [];
+  if (person === null) return null;
   const [stays] = await tx`
     select 1 from entrants e join entrant_members em on em.entrant_id = e.id
      where e.division_id = ${divisionId} and e.id <> ${entrantId} and em.person_id = ${person}
        and e.status in ('registered', 'confirmed') and ${americanoFieldEntrantSql(tx, "e")}
      limit 1`;
-  if (stays !== undefined) return [];
+  return stays === undefined ? person : null;
+}
+
+/** Fix round 5 (n-1): whether this entry's table withdrawal, still to come, will record a leave, so that a player promoted now can wait for it (`replaces`).
+ *  Not when the entry has left already: no leave follows, and a player who waits is not counted towards 32. */
+export async function americanoLeaveToCome(tx: Tx, divisionId: string, entrantId: string): Promise<boolean> {
+  const [active] = await tx`select 1 from entrants where id = ${entrantId} and status in ('registered', 'confirmed')`;
+  return active !== undefined && (await leavingPersonOf(tx, divisionId, entrantId)) !== null;
+}
+
+/** `markAmericanoLeave`'s record, with each session's redraw handed to `owe`: run at once (a leave), or kept until the player who takes the
+ *  place is written (`changeAmericanoPlayer`: one redraw for the two). */
+async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: string, owe: (redraw: LeaveRedraw, stageId: string) => Promise<void> | void): Promise<AmericanoLeave[]> {
+  const sessions = await lockedSessions(tx, divisionId);
+  if (sessions.length === 0) return [];
+  const person = await leavingPersonOf(tx, divisionId, entrantId);
+  if (person === null) return [];
   const out: AmericanoLeave[] = [];
   for (const stage of sessions) {
     // Fix round 1 (I2): the session's locks before its started read, so no match can start between the read and the redraw it decides.

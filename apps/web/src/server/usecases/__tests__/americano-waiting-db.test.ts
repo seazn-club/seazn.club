@@ -470,6 +470,51 @@ describe("a place freed in a started session below 32", () => {
   }, 120_000);
 });
 
+// Fix round 5 (re-review 6, n-1).
+describe("a withdrawn registration whose entry holds no place in the session", () => {
+  const HELD = {
+    "the organiser withdrew the entry first": async () => {
+      const { r, ann, annEntrant } = await full("mexicano", { capacity: 1 });
+      return { r, ann, leave: () => withdrawEntrantCascade(r.auth, annEntrant) };
+    },
+    "the entry names no player": async () => {
+      const r = await truthRig({ mode: "mexicano", players: 31, rounds: 3, kind: "team", generate: false, start: false, stageConfig: { courtCount: 8 } });
+      await settings(r, { capacity: 1 });
+      const ann = await signUp(r, "Ann", { players: [] });
+      await confirmRegistration(r.auth, ann.registration.id);
+      await generateStageFixtures(r.auth, r.stageId);
+      return { r, ann, leave: async () => undefined };
+    },
+    "the player has another entry": async () => {
+      const r = await truthRig({ mode: "mexicano", players: 31, rounds: 3, kind: "team", generate: false, start: false, stageConfig: { courtCount: 8 } });
+      await settings(r, { capacity: 1 });
+      const ann = await signUp(r, "Ann");
+      const twin = await personOf((await confirmRegistration(r.auth, ann.registration.id)).entrant_id!);
+      await mergePersons(r.auth, r.persons[0]!, twin, { confirmedBy: r.auth.userId! });
+      await generateStageFixtures(r.auth, r.stageId);
+      return { r, ann, leave: async () => undefined };
+    },
+  } as const;
+  for (const how of Object.keys(HELD) as (keyof typeof HELD)[]) {
+    it.skipIf(!HAS_DB)(`RB7-E14 O7 (n-1) ${how}: the promoted player is the 32nd, the next one is refused at the door, and the next round is drawn`, async () => {
+      // differential: he waited for a leave that never came, so he was not counted; Lou was let in and Draw next round found 33.
+      const { r, ann, leave } = await HELD[how]();
+      await startDivision(r.auth, r.divisionId);
+      await playRoundGeneric(r, 1);
+      const wes = await signUp(r, "Wes", { status: "waitlisted" });
+      await leave();
+      expect((await presentAt(r, 2)).length, "premise: one place is free").toBe(31);
+      await withdrawRegistrationOrganiser(r.auth, ann.registration.id);
+      const [reg] = await sql<{ status: string; entrant_id: string }[]>`select status, entrant_id from registrations where id = ${wes.registration.id}`;
+      expect(reg!.status, "premise: promoted").toBe("confirmed");
+      const lou = { kind: "team", display_name: "Lou", members: [{ person_id: await newPerson(r, "Lou"), is_captain: false, roles: [] }] };
+      await expect(createEntrants(r.auth, r.divisionId, [lou] as never)).rejects.toMatchObject({ status: 422, code: "AMERICANO_FIELD_CAP" });
+      await drawNextMexicanoRound(r.auth, r.stageId);
+      expect([(await seatedIn(r, 2)).length, (await seatedIn(r, 2)).includes(await personOf(reg!.entrant_id))]).toEqual([32, true]);
+    }, 120_000);
+  }
+});
+
 describe("who waits, and in what order", () => {
   const waits = async (r: TruthRig, person: string) => (await sql<{ at: string | null }[]>`
     select waiting_since::text as at from americano_presence where stage_id = ${r.stageId} and person_id = ${person}`)[0]?.at;

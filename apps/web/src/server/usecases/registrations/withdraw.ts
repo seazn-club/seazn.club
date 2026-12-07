@@ -344,9 +344,11 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // (and filled the place). An online division at its cap serves nobody from the waitlist (`capHoldsPromotion`) - except for
     // the place THIS withdrawal frees: after Start the entrant is still live until the table withdrawal below runs, so it is passed as
     // the one leaving (`cascadeOwed`), and counted out while it is live.
+    // Fix round 5 (n-1): the promoted player replaces the leaver only where the table withdrawal below still has a leave to record.
+    const replaces = cascadeOwed && (await (await import("../americano-roster")).americanoLeaveToCome(tx, reg.division_id, locked.entrant_id!));
     const promoted =
       freedSpot && !(await capHoldsPromotion(tx, reg.division_id, capGuard, cascadeOwed ? locked.entrant_id : null))
-        ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate, undefined, undefined, cascadeOwed ? "replacement" : "automatic")
+        ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate, undefined, undefined, replaces ? "replacement" : "automatic")
         : null;
     // Fix round 4: one redraw for the leave and the promotion - the promoted player's arrival drew it, or the leave's own runs now.
     await settleLeave?.(promoted?.entrant_id ?? null);
