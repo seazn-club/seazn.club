@@ -105,6 +105,26 @@ export function scoreLevels(summary: unknown): ScoreLevels | null {
   };
 }
 
+/** One COMPLETED game (a tennis or volleyball set) of a set table: the points each side took in it, home then away. */
+export interface ClosedGame {
+  home: number;
+  away: number;
+}
+
+/**
+ * Hall TV court screens, Task 6b: the completed games of a set table, in play order, for a surface that lists the match's history
+ * ("Game 1 21–17 | Game 2 in play"). The additive sibling of `scoreLevels`, which stays `{won, mid, live}` for every other surface: both
+ * read the SAME table (`setBreakdown`), so they cannot disagree about which entry is the open one.
+ *
+ * By flag, never by position (the open entry is "the first the engine marks `closed: false`", above): a closed entry is a game the
+ * engine has finished. A forfeit's credited games are NOT played games, so they are not listed (they stay in `won`, the engine's own
+ * `perSide` credit). `[]` for a summary with no set table (cricket, football, a board game, junk), and before the first game ends.
+ */
+export function closedGames(summary: unknown): readonly ClosedGame[] {
+  const table = setBreakdown(summary, "");
+  return table === null ? [] : table.sets.filter((s) => s.closed).map((s) => ({ home: s.home, away: s.away }));
+}
+
 /** A large type's score, as every surface draws it (task F4): a set sport's levels, else the engine's headline whole. Null when
  *  the engine has published no headline (not started). */
 export type ScoreLine = { kind: "sets"; levels: ScoreLevels } | { kind: "plain"; text: string };
