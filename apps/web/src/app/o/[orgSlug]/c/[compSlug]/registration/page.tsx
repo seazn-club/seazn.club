@@ -18,9 +18,10 @@ import { requireCompetitionPage } from "@/server/page-auth";
 import { getCompetition } from "@/server/usecases/competitions";
 import { effectiveFeeBpsFor } from "@/server/usecases/registrations";
 import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
-import { planCapNoticesFor } from "@/server/usecases/plan-cap-notice";
+import { planCapNoticesFor, type DivisionCapFacts } from "@/server/usecases/plan-cap-notice";
+import { log } from "@/server/logger";
 import { orgPlanKey } from "@/lib/entitlements";
-import { viewerPlanFrom } from "@/lib/viewer-plan";
+import { viewerPlanFrom, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
@@ -131,15 +132,24 @@ export default async function RegistrationHubPage({
     tabs = parseTabs(openable);
     // Plan limits PR 2 (B4): each division's entrant-limit strip, the cap the doors judge a join against and the places held, read once
     // for the whole competition. Asked for every viewer, because the capacity meter's count and cap are the same for everyone; the strip
-    // itself is drawn only for someone who can act on it (the row). A read that fails answers an empty map (logged): the rows then draw as
-    // they always did.
-    const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
-    const capFacts = await planCapNoticesFor({
-      orgId: auth.orgId,
-      competitionId: id,
-      viewerPlan,
-      divisions: rawRows.map((r) => ({ id: r.division_id, status: r.status, online: r.online })),
-    });
+    // itself goes to the row only for someone who can act on it. Everything here, the plan read included, is a courtesy to the row: a
+    // read that fails is logged and the rows draw as they always did.
+    // Only the strip reads the plan. One that cannot be read leaves "enterprise" (`viewerPlanFrom`'s answer for a plan it cannot place),
+    // which sells nothing, and the facts that need it are then not asked for.
+    let viewerPlan: ViewerPlan = "enterprise";
+    let capFacts = new Map<string, DivisionCapFacts>();
+    try {
+      viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
+      capFacts = await planCapNoticesFor({
+        orgId: auth.orgId,
+        competitionId: id,
+        viewerPlan,
+        divisions: rawRows.map((r) => ({ id: r.division_id, status: r.status, online: r.online })),
+      });
+    } catch (err) {
+      log.error({ err, orgId: auth.orgId, competitionId: id }, "the registration hub: the entrant-limit facts could not be read; the rows draw without the strip");
+    }
+
     const rows: RegistrationHubRowData[] = rawRows.map((r) => ({
       division_id: r.division_id,
       name: r.name,
@@ -161,7 +171,8 @@ export default async function RegistrationHubPage({
       allow_free_agents: r.allow_free_agents,
       taken: r.taken,
       waitlisted: r.waitlisted,
-      capNotice: capFacts.get(r.division_id)?.notice ?? null,
+      // Someone who cannot act on the strip is not sent it (the row would not draw it, but the page's data would carry it).
+      capNotice: canEdit ? (capFacts.get(r.division_id)?.notice ?? null) : null,
       doorCap: capFacts.get(r.division_id)?.doorCap ?? null,
       held: capFacts.get(r.division_id)?.held ?? null,
       waitingHref: `${routes.competitionRegistration(orgSlug, compSlug, "registrants", r.division_id)}&status=waitlisted`,

@@ -117,14 +117,27 @@ const capH = vi.hoisted(() => ({
   facts: new Map<string, { notice: unknown; doorCap: number | null; held: number }>(),
   calls: [] as { orgId: string; competitionId: string; viewerPlan: string; divisions: { id: string; status: string; online: boolean }[] }[],
   planKey: "community",
+  /** The organisation's plan read rejects / the facts read rejects (a transient failure of either). */
+  planFails: false,
+  factsFail: false,
+  errors: [] as unknown[][],
 }));
 vi.mock("@/server/usecases/plan-cap-notice", () => ({
   planCapNoticesFor: async (args: (typeof capH.calls)[number]) => {
     capH.calls.push(args);
+    if (capH.factsFail) throw new Error("the facts read failed");
     return capH.facts;
   },
 }));
-vi.mock("@/lib/entitlements", () => ({ orgPlanKey: async () => capH.planKey }));
+vi.mock("@/lib/entitlements", () => ({
+  orgPlanKey: async () => {
+    if (capH.planFails) throw new Error("the plan read failed");
+    return capH.planKey;
+  },
+}));
+vi.mock("@/server/logger", () => ({
+  log: { error: (...a: unknown[]) => void capH.errors.push(a), warn: () => undefined, info: () => undefined, debug: () => undefined },
+}));
 
 // RS004 W3c: page.tsx now imports effectiveFeeBpsFor (batch A gate I3: the rate a charge uses, not the live plan rate `feeBpsFor`
 // answers) for the config panel's platform-cut copy. `feeBpsFor` is deliberately NOT in the factory below: a page that quotes it
@@ -316,6 +329,9 @@ beforeEach(() => {
   capH.facts = new Map();
   capH.calls = [];
   capH.planKey = "community";
+  capH.planFails = false;
+  capH.factsFail = false;
+  capH.errors = [];
 });
 
 describe("registration hub — RS005 owner/admin/viewer access (reverses RS004 ruling 2)", () => {
@@ -1414,7 +1430,7 @@ describe("registration hub - the entrant limit's notice (plan limits PR 2, B4)",
     }
   });
 
-  it("a viewer who cannot edit: the facts are still read (the meter's count and cap are everyone's), and the row's own gate keeps the strip from them", async () => {
+  it("a viewer who cannot edit: the meter's count and cap are still sent (they are everyone's), the strip's notice is not sent at all", async () => {
     h.canEdit = false;
     h.rows = [rowOf("d-a")];
     capH.facts = new Map([["d-a", { notice: NOTICE, doorCap: 32, held: 32 }]]);
@@ -1422,8 +1438,29 @@ describe("registration hub - the entrant limit's notice (plan limits PR 2, B4)",
     expect(capH.calls, "one ask, for a viewer too").toHaveLength(1);
     const panel = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!);
     const rows = panel.rows as { capNotice: unknown; doorCap: number | null; held: number | null }[];
-    expect(rows.map((r) => [r.doorCap, r.held])).toEqual([[32, 32]]);
-    expect((panel.context as { canEdit: boolean }).canEdit, "premise: the context says this viewer cannot edit, which is what keeps the strip off").toBe(false);
+    expect(rows.map((r) => [r.capNotice, r.doorCap, r.held])).toEqual([[null, 32, 32]]);
+    expect((panel.context as { canEdit: boolean }).canEdit, "premise: this viewer cannot edit").toBe(false);
+    // The positive pair: the same facts, an editor, the notice is on the row.
+    h.canEdit = true;
+    const editor = propsOf(walkPage(await Page({ params, searchParams: noTab })).find((e) => e.type === RegistrationHubSettingsPanel)!).rows as { capNotice: unknown }[];
+    expect(editor[0]!.capNotice).toEqual(NOTICE);
+  });
+
+  it("a plan read or a facts read that fails never breaks the page: the rows draw as they always did, and the failure is logged", async () => {
+    h.rows = [rowOf("d-a")];
+    capH.facts = new Map([["d-a", { notice: NOTICE, doorCap: 32, held: 32 }]]);
+    let checked = 0;
+    for (const which of ["planFails", "factsFail"] as const) {
+      capH[which] = true;
+      capH.errors = [];
+      const tree = walkPage(await Page({ params, searchParams: noTab }));
+      const rows = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!).rows as { capNotice: unknown; doorCap: number | null; held: number | null }[];
+      expect(rows.map((r) => [r.capNotice, r.doorCap, r.held]), which).toEqual([[null, null, null]]);
+      expect(capH.errors, `${which}: logged once`).toHaveLength(1);
+      capH[which] = false;
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both reads").toBe(2);
   });
 
   it("the Registrants tab reads no notice (it draws no rows)", async () => {
