@@ -8,7 +8,7 @@ import { SeaznMark } from "../shared/seazn-mark";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame, TvState } from "../types";
 import { CourtGlyph, type CourtDrawing } from "./court-glyph";
-import { Chrome, StandingsTable, paletteStyle, rootAttrs, sideVars } from "./parts";
+import { Chrome, TvStandingsTable, paletteStyle, rootAttrs, sideVars } from "./parts";
 
 /** The root every board screen shares: a 16:9 container carrying the sport's palette and the state the sheet keys on. */
 export function BoardRoot({ frame, drawn, qr, children }: { frame: TvFrame; drawn: TvState; qr: string | null; children: React.ReactNode }): ReactElement {
@@ -78,7 +78,7 @@ export function StandingsScreen({ frame, Court = CourtGlyph }: { frame: TvFrame;
                 ? standings.divisionName
                 : `${standings.divisionName} · ${interpolate(frame.labels.standingsPool, { key: standings.pool })}`}
             </p>
-            <StandingsTable frame={frame} />
+            <TvStandingsTable frame={frame} />
           </>
         )}
       </div>

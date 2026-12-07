@@ -86,7 +86,7 @@ export function Levels({ match, frame, history = false }: { match: CourtMatch; f
 
 /** The day-over table (Task 6b): the court's division, compact. Rank, name, played, points: the cells arrive written (as the public table
  *  prints them) and are drawn as given. The size steps down with the row count so eight rows fit where four are drawn large. */
-export function StandingsTable({ frame }: { frame: TvFrame }): ReactElement | null {
+export function TvStandingsTable({ frame }: { frame: TvFrame }): ReactElement | null {
   const standings = frame.standings;
   if (standings === null) return null;
   return (
