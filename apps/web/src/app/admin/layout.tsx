@@ -31,6 +31,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <Link href="/admin/quick-matches" className="hover:text-white">Quick matches</Link>
           <Link href="/admin/capture-records" className="hover:text-white">{t(dict, "admin.captureRecords.nav")}</Link>
           <Link href="/admin/overlay-gallery" className="hover:text-white">{t(dict, "admin.overlayGallery.nav")}</Link>
+          <Link href="/admin/tv-gallery" className="hover:text-white">{t(dict, "admin.tvGallery.nav")}</Link>
           <Link href="/admin/settings" className="hover:text-white">Settings</Link>
           <Link href="/admin/audit" className="hover:text-white">Audit</Link>
         </nav>

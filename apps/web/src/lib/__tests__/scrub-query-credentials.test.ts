@@ -68,6 +68,7 @@ const QUERY_VERDICTS: Record<string, true | string> = {
   "api/youtube/connect/callback/route.ts:state": `${OAUTH_STATE}, and single-use: the pending row it keys is spent by the first callback`,
   "api/youtube/connect/fake-authorize/route.ts:state": `${OAUTH_STATE}. The fake hop (CI only: 404 unless YOUTUBE_DRIVER=fake under ENV_NAME local or ci) mints a code only for a state the fake itself recorded`,
   "admin/overlay-gallery/page.tsx:code": "a staff-only stress input: a team's short name for the overlay gallery, not a credential",
+  "admin/tv-gallery/page.tsx:state": "the staff TV gallery's screen to draw (live, upnext, standings, unavailable), not a credential",
 };
 
 const found = queryCredentialReaders();

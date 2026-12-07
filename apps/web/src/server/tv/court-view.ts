@@ -338,8 +338,9 @@ function homePrimary(colors: unknown): string | null {
   return typeof primary === "string" && primary !== "" ? primary : null;
 }
 
-/** The levels with the completed games, or null for a sport with no set table (`scoreLevels` and `closedGames` read the one table). */
-function levelsOf(summary: unknown): TvLevels | null {
+/** The levels with the completed games, or null for a sport with no set table (`scoreLevels` and `closedGames` read the one table).
+ *  Exported for the staff gallery (`./gallery.ts`), so its sample matches read a summary exactly as a screen does. */
+export function levelsOf(summary: unknown): TvLevels | null {
   const levels = scoreLevels(summary);
   return levels === null ? null : { ...levels, closed: closedGames(summary) };
 }
