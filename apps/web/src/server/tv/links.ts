@@ -74,6 +74,12 @@ export function encodeTvCode(bytes: Uint8Array): string {
   return out;
 }
 
+/** Whether `code` has a code's shape, the table's own check: the public view door's cheap refusal, before a malformed string spends a
+ *  per-code bucket or a lookup. */
+export function isTvCodeShape(code: string): boolean {
+  return CODE_RE.test(code);
+}
+
 /** A fresh random code: 5 bytes from the platform CSPRNG, base32. */
 export function generateTvCode(): string {
   return encodeTvCode(randomBytes(5));
