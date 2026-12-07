@@ -10,8 +10,16 @@ const h = vi.hoisted(() => ({
   canEdit: true,
   builderRendered: 0,
   cap: null as number | null,
+  /** The lookup rejects (a transient failure of the entitlement read). */
+  capFails: false,
   limitCalls: [] as unknown[][],
-  seen: [] as Array<{ entrantCap?: number | null }>,
+  planKey: "community",
+  online: false,
+  /** The catalogue read: Community's figure as the matrix carries it; `matrixFails` makes the read itself reject. */
+  communityFigure: 30 as number | null,
+  matrixFails: false,
+  errors: [] as unknown[][],
+  seen: [] as Array<{ entrantCap?: { cap: number | null; community: boolean }; onlinePackage?: { planCap: number | null } }>,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -34,7 +42,22 @@ vi.mock("@/server/usecases/competitions", () => ({
   getCompetition: async () => ({ id: "comp-1", name: "Summer League", status: h.status, starts_on: null, ends_on: null }),
 }));
 vi.mock("@/server/engine-db", () => ({ resolveModule: () => ({}) }));
-vi.mock("@/server/usecases/external-play", () => ({ onlineChessOffered: async () => false }));
+vi.mock("@/server/usecases/external-play", () => ({ onlineChessOffered: async () => h.online }));
+vi.mock("@/server/usecases/stream-credits-tab", () => ({ projectedStreamCreditsTotal: async () => 5 }));
+vi.mock("@/lib/pricing-matrix-server", () => ({
+  loadPricingMatrix: async () => {
+    if (h.matrixFails) throw new Error("the catalogue read failed");
+    return h.communityFigure === null ? {} : { "entrants.per_division.max": { community: { bool_value: null, int_value: h.communityFigure } } };
+  },
+}));
+vi.mock("@/server/logger", () => ({
+  log: {
+    error: (...args: unknown[]) => void h.errors.push(args),
+    warn: (...args: unknown[]) => void h.errors.push(args),
+    info: () => undefined,
+    debug: () => undefined,
+  },
+}));
 vi.mock("@/server/external-play/camera-policy", () => ({ competitionCameraPolicy: async () => "off" }));
 vi.mock("@/server/usecases/format-gates", () => ({ templateLocksForOrg: async () => ({}) }));
 vi.mock("@/server/usecases/division-slots", () => ({ archivedSlotsExplainRefusal: async () => false }));
@@ -47,16 +70,17 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/entitlements", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/entitlements")>()),
   hasFeature: async () => false,
-  orgPlanKey: async () => "community",
+  orgPlanKey: async () => h.planKey,
   getLimit: async (...args: unknown[]) => {
     h.limitCalls.push(args);
+    if (h.capFails) throw new Error("the entitlement read failed");
     return h.cap;
   },
 }));
 vi.mock("@/components/v2/division-builder", () => ({
-  DivisionBuilder: (props: { entrantCap?: number | null }) => {
+  DivisionBuilder: (props: { entrantCap?: { cap: number | null; community: boolean }; onlinePackage?: { planCap: number | null } }) => {
     h.builderRendered++;
-    h.seen.push({ entrantCap: props.entrantCap });
+    h.seen.push({ entrantCap: props.entrantCap, onlinePackage: props.onlinePackage });
     return null;
   },
 }));
@@ -84,7 +108,13 @@ beforeEach(() => {
   h.canEdit = true;
   h.builderRendered = 0;
   h.cap = null;
+  h.capFails = false;
   h.limitCalls = [];
+  h.planKey = "community";
+  h.online = false;
+  h.communityFigure = 30;
+  h.matrixFails = false;
+  h.errors = [];
   h.seen = [];
 });
 
@@ -109,23 +139,95 @@ describe("/d/new refuses an ended competition up front", () => {
 });
 
 // Plan limits PR 2, B3: the page asks the limit lookup for this competition's per-division entrant limit (a competition's Event Pass and a
-// staff override are resolved there, by competition id) and hands the answer to the builder untouched - NULL (no plan limit) included. A
-// builder that is never told the limit cannot state it, so the page is the seam to prove.
+// staff override are resolved there, by competition id) and hands the answer to the builder - NULL (no plan limit) included - with whether
+// it is Community's own figure. A builder that is never told the limit cannot state it, so the page is the seam to prove. The figures
+// here are stand-ins the page must pass through: the catalogue's own rows are read by the DB-backed suites and the smoke.
 describe("/d/new tells the builder the entrant limit this competition has", () => {
   it.each([{ cap: 7 }, { cap: null }])("limit $cap: asked by competition for the entrant-limit key, handed to the builder as it came", async ({ cap }) => {
     h.cap = cap;
     expect(await run()).toBe("RENDERED");
     expect(h.limitCalls.filter((c) => c[1] === ENTRANT_CAP_KEY), "one lookup of the entrant limit").toEqual([["org-1", ENTRANT_CAP_KEY, "comp-1"]]);
     expect(h.seen, "the builder rendered once").toHaveLength(1);
-    expect(h.seen[0]!.entrantCap, "handed over unchanged").toBe(cap);
+    expect(h.seen[0]!.entrantCap?.cap, "handed over unchanged").toBe(cap);
   });
 
-  it("a limit that is not looked up is not the same as no limit: the prop is the lookup's answer, never defaulted", async () => {
+  it("a limit that is not looked up is not the same as no limit: the answer is the lookup's, never defaulted", async () => {
     h.cap = 7;
     await run();
     h.cap = null;
     h.seen = [];
     await run();
-    expect(h.seen[0]!.entrantCap, "null stays null (not undefined, not the earlier 7)").toBeNull();
+    expect(h.seen[0]!.entrantCap, "null stays null (not undefined, not the earlier 7)").toEqual({ cap: null, community: false });
+  });
+
+  it("a Community organisation whose limit IS Community's figure is shown Community's name", async () => {
+    h.cap = h.communityFigure;
+    await run();
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: true });
+  });
+
+  it("a Community organisation with a different limit (a staff limit, a size pack, a retired pass) is not: the figure stands, no plan named", async () => {
+    let checked = 0;
+    for (const other of [h.communityFigure! - 1, h.communityFigure! + 1, h.communityFigure! * 16]) {
+      h.cap = other;
+      h.seen = [];
+      await run();
+      expect(h.seen[0]!.entrantCap, `limit ${other}`).toEqual({ cap: other, community: false });
+      checked++;
+    }
+    expect(checked, "anti-vacuity: three other figures").toBe(3);
+  });
+
+  it("an organisation not on Community is never shown Community's name, whatever its limit", async () => {
+    h.cap = h.communityFigure;
+    h.planKey = "pro";
+    await run();
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+  });
+
+  it("the catalogue cannot be read: the limit is still stated, with no plan's name", async () => {
+    h.cap = h.communityFigure;
+    h.matrixFails = true;
+    expect(await run()).toBe("RENDERED");
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+    expect(h.errors.length, "the miss is logged").toBeGreaterThan(0);
+  });
+});
+
+// B3 fix round (review I2): the entitlement read is a courtesy to the builder, never a reason to lose the page.
+describe("/d/new survives a failed entrant-limit read", () => {
+  it("the lookup rejects: the page renders, the builder is told nothing (so it states the format's maximum alone), and the failure is logged", async () => {
+    h.capFails = true;
+    expect(await run()).toBe("RENDERED");
+    expect(h.builderRendered).toBe(1);
+    expect(h.seen[0]!.entrantCap, "no limit is claimed that was not read").toBeUndefined();
+    expect(h.errors.length, "the failure is logged").toBeGreaterThan(0);
+  });
+
+  it("the lookup rejects on an online chess organisation: the page renders and the size select is not drawn (no package facts), as for any failed package read", async () => {
+    h.capFails = true;
+    h.online = true;
+    expect(await run()).toBe("RENDERED");
+    expect(h.seen[0]!.entrantCap).toBeUndefined();
+    expect(h.seen[0]!.onlinePackage, "no package facts without the limit").toBeUndefined();
+  });
+});
+
+// B3 fix round (review M2): an online chess organisation used to read the limit twice with the same arguments.
+describe("/d/new reads the entrant limit once", () => {
+  it("an online chess organisation: one read, and the package facts carry the same answer the line was drawn from", async () => {
+    h.online = true;
+    h.cap = 11;
+    expect(await run()).toBe("RENDERED");
+    expect(h.limitCalls.filter((c) => c[1] === ENTRANT_CAP_KEY), "one lookup, shared").toHaveLength(1);
+    expect(h.seen[0]!.entrantCap?.cap).toBe(11);
+    expect(h.seen[0]!.onlinePackage?.planCap, "the package facts read the same answer").toBe(11);
+  });
+
+  it("an organisation that does not play online chess: one read too, and no package facts", async () => {
+    h.cap = 11;
+    await run();
+    expect(h.limitCalls.filter((c) => c[1] === ENTRANT_CAP_KEY)).toHaveLength(1);
+    expect(h.seen[0]!.onlinePackage).toBeUndefined();
   });
 });

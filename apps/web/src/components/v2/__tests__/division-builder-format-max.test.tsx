@@ -185,7 +185,7 @@ function renderBuilder(cap: CapInput, locale: (typeof LOCALES)[number]): string 
         sports={[BADMINTON]}
         recentSports={["badminton"]}
         viewerPlan={cap.viewerPlan ?? "community"}
-        {...(cap.entrantCap !== undefined ? { entrantCap: cap.entrantCap } : {})}
+        {...(cap.entrantCap !== undefined ? { entrantCap: { cap: cap.entrantCap, community: cap.viewerPlan === "community" } } : {})}
       />
     </DictProvider>,
   );
@@ -338,18 +338,18 @@ describe.skipIf(!HAS_DB)("the builder states the plan and format entrant limits 
 
   it("the empty cases: nothing picked, nothing to say; and the differential at the plan's figure", async () => {
     const cap = await planFiniteInt(sql, "community", KEY);
-    expect(capLine(null, null), "no plan cap and no maximum").toEqual({ kind: "none" });
+    expect(capLine(null, null, true, false), "no plan cap and no maximum").toEqual({ kind: "none" });
     expect(capLineText({ kind: "none" }, (() => "should not be asked") as never, "en"), "nothing to say is no text, so the card prints no line").toBeNull();
     expect(formatPickerView({ ...viewInput("league", 16), stages: [], entrantCap: { cap, community: true } }).capLine, "no drafts picked").toEqual({ kind: "none" });
     expect(formatPickerView({ ...viewInput("league", 16), stages: [] }).capLine, "no drafts picked, no cap").toEqual({ kind: "none" });
     // Below, at and above the plan's figure: the plan variant only where the format can start MORE than the plan allows.
-    expect(capLine(cap, cap - 1), "a format that starts fewer than the plan allows").toEqual({ kind: "format", max: cap - 1 });
-    expect(capLine(cap, cap), "a format that starts exactly what the plan allows: nothing for Pro to add").toEqual({ kind: "format", max: cap });
-    expect(capLine(cap, cap + 1), "a format that starts one more").toEqual({ kind: "plan", cap, max: cap + 1 });
-    expect(capLine(cap, null), "a format with no maximum").toEqual({ kind: "plan", cap, max: null });
-    expect(capLine(null, cap), "no plan cap").toEqual({ kind: "format", max: cap });
-    expect(capLine(cap, cap + 1, false), "a capped viewer who is not Community").toEqual({ kind: "format", max: cap });
-    expect(capLine(cap, cap - 1, false)).toEqual({ kind: "format", max: cap - 1 });
-    expect(capLine(cap, null, false)).toEqual({ kind: "format", max: cap });
+    expect(capLine(cap, cap - 1, true, false), "a format that starts fewer than the plan allows").toEqual({ kind: "format", max: cap - 1 });
+    expect(capLine(cap, cap, true, false), "a format that starts exactly what the plan allows: nothing for Pro to add").toEqual({ kind: "format", max: cap });
+    expect(capLine(cap, cap + 1, true, false), "a format that starts one more").toEqual({ kind: "plan", cap, max: cap + 1 });
+    expect(capLine(cap, null, true, false), "a format with no maximum").toEqual({ kind: "plan", cap, max: null });
+    expect(capLine(null, cap, true, false), "no plan cap").toEqual({ kind: "format", max: cap });
+    expect(capLine(cap, cap + 1, false, false), "a capped viewer who is not Community").toEqual({ kind: "format", max: cap });
+    expect(capLine(cap, cap - 1, false, false)).toEqual({ kind: "format", max: cap - 1 });
+    expect(capLine(cap, null, false, false)).toEqual({ kind: "format", max: cap });
   });
 });

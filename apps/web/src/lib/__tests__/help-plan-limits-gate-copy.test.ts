@@ -12,6 +12,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import enUi from "@/dictionaries/en/ui.json";
 import { sql } from "@/lib/db";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
+import { resolveOnlineTokens } from "@/server/help-tokens";
 import { planInt } from "./_plan-catalogue";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
@@ -114,6 +116,12 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
       checked++;
     }
     expect(checked, "anti-vacuity: five claims read").toBe(5);
+  });
+
+  it("says an Online Chess division's line never states more than the online maximum, by the token that prints the declared figure (B3 fix round)", () => {
+    expect(para, "the clause is on the page").toContain("On an Online Chess division the line never states more than {{online:largest}} entrants");
+    // The token's figure IS the online maximum the doors hold (the price leaf's largest size, the leaf constant): equal, or the clause is false.
+    expect(resolveOnlineTokens("{{online:largest}}"), "the figure the clause prints").toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
   });
 
   it.skipIf(!HAS_DB)("says no plan limit applies on Pro and with an Event Pass: both plans' entrant cells are NULL, and Community's is a figure", async () => {

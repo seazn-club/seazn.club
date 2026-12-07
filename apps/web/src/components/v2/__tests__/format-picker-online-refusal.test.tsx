@@ -18,6 +18,8 @@ import { DivisionFormatDialog, type DivisionFormatProps, type DivisionFormatStag
 import { ApiV1Error } from "@/lib/client-v1";
 import { buildTemplateStages, templatesForSport } from "@/lib/format-templates";
 import { ONLINE_REFUSED_STAGE_KINDS } from "@/lib/online-chess-package";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as ONLINE_MAX } from "@/lib/online-chess-cap";
+import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { engineEntrantKinds } from "@/lib/__tests__/_engine-entrant-kinds";
 import { camerasNeedUpgrade, formatNotSupported, roundsAboveMax, roundsNeedSize } from "@/server/usecases/online-package/format";
 import uiEn from "@/dictionaries/en/ui.json";
@@ -162,5 +164,23 @@ describe("the server's Online Chess refusals at a format save, in the organiser'
 
   it("none of them shows the server's own English", async () => {
     for (const e of [formatNotSupported("group"), roundsNeedSize(16, 8), roundsAboveMax(12)]) expect(await saveRefusedWith(e)).not.toContain(SERVER_WORDING);
+  });
+});
+
+// B3 fix round (review M4): the Format dialog of an existing division shares the builder's model, so the card's maximum is held to the online
+// maximum there too. The dialog passes no plan limit (it never named one), so its line is the format's maximum alone.
+describe("an online division's Format dialog states the online maximum on the picked card", () => {
+  it.each(["swiss", "knockout"])("%s: online, the online maximum; not online, the format's own (larger) maximum", (template) => {
+    const own = formatMaxEntrants(buildTemplateStages(template, { ...KNOBS })[0]!)!;
+    expect(own, `premise: ${template} starts more than the online maximum`).toBeGreaterThan(ONLINE_MAX);
+    const line = (onlinePlay: boolean) => {
+      const h = dialog({ stages: stored(template), onlinePlay });
+      const picked = h.tree().find((e) => e.type === "label" && propsOf(e)["data-template"] === template)!;
+      const el = inCard(picked, "division-builder-max-entrants");
+      return el === undefined ? null : textOf(el);
+    };
+    const sentence = (max: number) => fill(UI["divBuilder.card.maxEntrants"]!, { max: new Intl.NumberFormat("en").format(max) });
+    expect(line(true), `${template}, online`).toBe(sentence(ONLINE_MAX));
+    expect(line(false), `${template}, not online`).toBe(sentence(own));
   });
 });

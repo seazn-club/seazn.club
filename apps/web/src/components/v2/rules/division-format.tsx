@@ -180,7 +180,7 @@ export function DivisionFormatDialog({
   const shown = formatKnobsShown(template);
   const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset };
   const drafts = formatStagesFor(template, values, counted ? entrants : 0);
-  const view = formatPickerView({ offer, plan, template, stages: drafts, showAll: knobs.showAll, templateLocks, carryAllowed, standingsCarry: knobs.standingsCarry, pairGated: new Set(offer.filter((k) => pairGateOf(k) !== null)) });
+  const view = formatPickerView({ offer, plan, template, stages: drafts, showAll: knobs.showAll, templateLocks, carryAllowed, standingsCarry: knobs.standingsCarry, pairGated: new Set(offer.filter((k) => pairGateOf(k) !== null)), onlineChess: onlinePlay });
   const venue = venueNoun(sportKey);
   const placesText = (n: number) => msgPlural(`divBuilder.places.${venue}`, n, { count: n });
 

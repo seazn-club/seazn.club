@@ -1,6 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { readFileSync } from "node:fs";
-import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, html, setPlan } from "../harness.ts";
+import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, html, setPlan, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
 
 /**
  * The plan's entrant cap (`entrants.per_division.max`), over real HTTP against a Community organisation.
@@ -224,12 +224,32 @@ export async function planLimitsSuite(): Promise<void> {
   check("plan limits: the format's maximum on the line is above the plan's figure (else Pro would add nothing)", formatMax > cap);
   console.log(`plan limits: builder line (Community) - cap ${cap}, format max ${formatMax}, text ${JSON.stringify(community.text)}`);
 
+  // The same Community organisation with a staff limit on this key: the limit in force is no longer Community's figure, so the card states
+  // the smaller of that limit and the format's maximum and names no plan (B3 fix round, review I3).
+  const special = cap * 2;
+  check("plan limits: premise - a staff limit of twice Community's figure is still below the format's maximum", special < formatMax);
+  await insertEntitlementOverride(owner, who.org_id, "entrants.per_division.max", special);
+  const overridden = await builderLine();
+  await removeEntitlementOverride(owner, who.org_id, "entrants.per_division.max");
+  check('plan limits: a Community organisation with a staff limit is shown the format line (data-cap-line="format")', overridden.kind === "format");
+  const overriddenMatch = pattern("divBuilder.card.maxEntrants", { max: "([\\d,]+)" }).exec(overridden.text ?? "");
+  check("plan limits: the card states the staff limit, not Community's figure", overriddenMatch !== null && Number(overriddenMatch[1]!.replaceAll(",", "")) === special);
+  check("plan limits: the card never names Community for a limit that is not Community's", !(overridden.text ?? "").includes("Community"));
+  const restored = await builderLine();
+  check('plan limits: with the staff limit taken back the Community line returns (data-cap-line="plan")', restored.kind === "plan");
+
   // The same competition on Pro: no plan limit, so the line is the format's maximum alone and never names Community.
   await setPlan(who.org_id, "pro", owner);
   const pro = await builderLine();
   check("plan limits: the builder page renders for a Pro organisation", pro.status === 200);
   check('plan limits: a Pro viewer is shown the format line (data-cap-line="format")', pro.kind === "format");
-  check("plan limits: the Pro line is the dictionary's format-maximum sentence", pattern("divBuilder.card.maxEntrants", { max: "([\\d,]+)" }).test(pro.text ?? ""));
+  const proMatch = pattern("divBuilder.card.maxEntrants", { max: "([\\d,]+)" }).exec(pro.text ?? "");
+  check("plan limits: the Pro line is the dictionary's format-maximum sentence", proMatch !== null);
+  // The two lines are the same format on the same page: the maximum Community's line promises on Pro is the one Pro's own line states.
+  check(
+    "plan limits: the maximum on the Community line is the number on the Pro line",
+    proMatch !== null && Number(proMatch[1]!.replaceAll(",", "")) === formatMax,
+  );
   check("plan limits: a Pro viewer is never shown Community", !(pro.text ?? "").includes("Community"));
   console.log(`plan limits: builder line (Pro) - text ${JSON.stringify(pro.text)}`);
 }
