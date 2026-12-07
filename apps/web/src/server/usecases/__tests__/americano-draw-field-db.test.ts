@@ -132,7 +132,8 @@ describe("N-1 the next mexicano draw takes a player the session's field does not
       await startDivision(r.auth, r.divisionId);
       const reg = await loadWithGroup(ann.registration.id);
       her = await personOf((await sql.begin((tx) => materialise(tx as never, reg, "team")))!);
-      expect(await rowOf(r, her), "premise: no row at all").toBeUndefined();
+      // Fix round 4: she waits for a place, on a row that says she was never in the field.
+      expect(await rowOf(r, her), "premise: waiting, in no round").toEqual({ joined_before_round: 2, sit_out_baseline: 0, left_after_round: 1 });
     }
     expect(await abandonRound(r, 1), "premise: 32 on eight courts").toBe(8);
     return { r, her };

@@ -307,11 +307,12 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // W5 T8b (X-WDT-9, ruling 111 joins the withdrawal door, ruling 288): once the division has started, the entrant leaves
     // through the table withdrawal — the cascade, after this commits (below), which writes her status LAST. Before Start it is
     // the bare flip it always was (the field regenerates) - but for a drawn americano or mexicano, which is drawn again only by the leave
-    // itself (T15 fix round 2, O-1: `markAmericanoLeave`, the cascade's own first step), before the flip. "Started" is the cascade's own predicate (`divisionHasStarted`, T9's
+    // itself (T15 fix round 2, O-1; fix round 4: `holdAmericanoLeave`), before the flip. "Started" is the cascade's own predicate (`divisionHasStarted`, T9's
     // one reading, C17), read here under the registration's lock: were the two to disagree, a bare flip after Start would leave
     // her lines seated against a departed entrant.
     const cascadeOwed = locked.entrant_id !== null && (await divisionHasStarted(tx, reg.division_id));
     let americanoLeaves: { stageId: string }[] = [];
+    let settleLeave: ((promotedEntrantId: string | null) => Promise<void>) | null = null;
     if (locked.entrant_id && !cascadeOwed) {
       // W5 T6 review m2: a player waiting for a table place (`table_waiting_stage_id`) stops waiting as they leave — this write
       // never reaches `writeEntrantPatch`, which clears it on every other departure.
@@ -320,8 +321,8 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
       const { DEPARTED_STATUSES } = await import("../entrants");
       const [entrant] = await tx<{ status: string }[]>`select status from entrants where id = ${locked.entrant_id}`;
       if (entrant !== undefined && !DEPARTED_STATUSES.has(entrant.status)) {
-        const { markAmericanoLeave } = await import("../americano-roster");
-        americanoLeaves = await markAmericanoLeave(tx, actorId, reg.division_id, locked.entrant_id);
+        const { holdAmericanoLeave } = await import("../americano-roster");
+        ({ leaves: americanoLeaves, settle: settleLeave } = await holdAmericanoLeave(tx, actorId, reg.division_id, locked.entrant_id));
       }
       await tx`update entrants set status = 'withdrawn', table_waiting_stage_id = null
                 where id = ${locked.entrant_id} and status not in ${tx([...DEPARTED_STATUSES])}`;
@@ -347,6 +348,8 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
       freedSpot && !(await capHoldsPromotion(tx, reg.division_id, capGuard, cascadeOwed ? locked.entrant_id : null))
         ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate)
         : null;
+    // Fix round 4: one redraw for the leave and the promotion - the promoted player's arrival drew it, or the leave's own runs now.
+    await settleLeave?.(promoted?.entrant_id ?? null);
     await audit(tx, ctx.competition_id, ctx.org_id, "registration.withdrawn", {
       registration_id: reg.id,
       by,
@@ -376,10 +379,6 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
 
   if (outcome.cascadeOwed && outcome.locked.entrant_id) {
     await settleStartedWithdrawal(ctx.org_id, reg.id, outcome.locked.entrant_id, by, actorId);
-    // T15 fix round 3 (D-3): the player promoted above was a 33rd until the leaver left just now.
-    if (outcome.promoted?.entrant_id) {
-      await (await import("../americano-roster")).admitPromotedAfterLeave(ctx.org_id, reg.division_id, outcome.promoted.entrant_id);
-    }
   }
   // The session's stored table, off the rounds as they stand now (the cascade refolds its own).
   if (outcome.arrivals.length > 0) await (await import("../americano-roster")).afterAmericanoLateEntry(ctx.org_id, outcome.arrivals);

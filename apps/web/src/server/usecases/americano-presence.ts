@@ -166,6 +166,18 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
 }
 
 /**
+ * Fix round 4: a player past the 32 at a door that never refuses, waiting for a place from now (`updated_at`). The row of one never in the field
+ * (`neverInField`: left before the round joined), so no round, no bye and no chip is theirs, and a place that frees makes it a plain join
+ * (`writeJoin`). One whose row already says they left keeps it: only the wait is stamped.
+ */
+export async function writeWaiting(tx: Tx, stageId: string, personId: string, joinsBefore: number): Promise<void> {
+  await tx`
+    insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
+    select s.id, ${personId}, s.org_id, ${joinsBefore}, 0, ${joinsBefore - 1}, now() from stages s where s.id = ${stageId}
+    on conflict (stage_id, person_id) do update set updated_at = now()`;
+}
+
+/**
  * App PR B Task 8 (RB7-O8): an early leave - the last round the person was in the field for. A person with no row (a stage drawn before
  * V578) gets one, in the field from `joinedIfNew` (the table's own reading of them), so the leave is recorded by round. A leave already
  * recorded stands (a cascade resumed after a cut-off run records nothing new) and is answered; a re-join (`writeJoin`) clears it.

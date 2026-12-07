@@ -6,7 +6,6 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, withTenant } from "@/lib/db";
 import { americanoFieldAt, americanoStoredTable } from "../americano";
-import { admitPromotedAfterLeave } from "../americano-roster";
 import { assignSoloSignUp } from "../registration-assign";
 import { confirmRegistration, putRegistrationSettings, withdrawRegistrationOrganiser, withdrawRegistrationPublic } from "../registrations";
 import { startDivision } from "../schedule";
@@ -192,20 +191,4 @@ describe("D-3 a place freed at exactly 32 after Start", () => {
     }
     expect(checked).toBe(2);
   }, 240_000);
-
-  it.skipIf(!HAS_DB)("RB7-O7 B9 a promoted player the session already took in is left as they are", async () => {
-    // Back from round 3 after leaving in round 1: the two sit-outs the return raised are kept apart, so leaving again before round 3 takes them back.
-    // differential of the guard: the return recorded a second time keeps the raised number as the one to go back to.
-    const r = await truthRig({ mode: "mexicano", players: 9, rounds: 9 });
-    await playRoundGeneric(r, 1);
-    await drawNextMexicanoRound(r.auth, r.stageId);
-    await playRoundGeneric(r, 2);
-    await sql`update americano_presence set left_after_round = 1, returned_before_round = 3, sit_out_baseline = 2, baseline_before_return = 0
-               where stage_id = ${r.stageId} and person_id = ${r.persons[0]!}`;
-    const row = () => sql`select joined_before_round, sit_out_baseline, left_after_round, returned_before_round, baseline_before_return
-                            from americano_presence where stage_id = ${r.stageId} and person_id = ${r.persons[0]!}`;
-    const [before] = await row();
-    await admitPromotedAfterLeave(r.auth.orgId, r.divisionId, r.ids[0]!);
-    expect((await row())[0]).toEqual(before);
-  }, 60_000);
 });
