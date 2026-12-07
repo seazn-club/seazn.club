@@ -65,9 +65,10 @@ async function asATv(browser: Browser): Promise<{ page: Page; close: () => Promi
   return { page: await context.newPage(), close: () => context.close() };
 }
 
-/** Task 10 review I1: the up-next screen draws each side's name inside the board, in at most two lines (the sheet's clamp: a 60-character
- *  unbroken name used to wrap to six and run off the bottom at 1280x720), and the TV's page never scrolls down. Measured in the browser: the
- *  node suites can read the clamp in the sheet but not what Chrome draws. */
+/** Task 10 review I1: the up-next screen draws each side's name inside the board, in at most two lines (the sheet's clamp), and the TV's
+ *  page never scrolls down. Measured in headless Chrome at 1280x720 without the clamp: the 60-W name drew 10 lines (bottom 943px) and the 30
+ *  emoji 6 (bottom 793px), off a 720px board, and the page STILL did not scroll (the screen clips). So the inside-the-board check is the
+ *  witness; the scroll check only guards the page. The node suites can read the clamp in the sheet but not what Chrome draws. */
 async function expectNamesInsideBoard(page: Page): Promise<void> {
   const names = await page.getByTestId("tv-board").evaluate((board) => {
     const box = board.getBoundingClientRect();
