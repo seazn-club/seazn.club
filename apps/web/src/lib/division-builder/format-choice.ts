@@ -225,11 +225,14 @@ export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kin
  *  (`formatMaxEntrants`; null: it has none). The Community-and-Pro line applies only where the format can start MORE than the plan
  *  allows (`max === null || max > planCap`): below that, Pro adds nothing for this format and the line is the format's maximum alone.
  *  A viewer who has a finite limit but is not Community (a staff cap, a size pack) is never shown the Community line: the lower
- *  of the two is what binds. */
-export function capLine(planCap: number | null, pickedMax: number | null, community: boolean, online: boolean): CapLine {
+ *  of the two is what binds. `notIncluded`: the picked format needs a feature the plan lacks (the card's Pro badge), so no plan is named. */
+export function capLine(planCap: number | null, pickedMax: number | null, community: boolean, online: boolean, notIncluded = false): CapLine {
   // An online chess division is held to the online maximum on every plan (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`; no plan lifts it), so
   // the format's side of the line is the smaller of its maximum and that one - whatever the format could start.
   const max = online ? Math.min(pickedMax ?? ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION) : pickedMax;
+  // A format the organiser's plan does not include (the card carries the Pro badge): the plan's figure is no statement about it, so no plan
+  // is named - the format's own maximum, or nothing for a format with none.
+  if (notIncluded) return max === null ? { kind: "none" } : { kind: "format", max };
   if (planCap === null) return max === null ? { kind: "none" } : { kind: "format", max };
   if (!community) return { kind: "format", max: max === null ? planCap : Math.min(planCap, max) };
   return max === null || max > planCap ? { kind: "plan", cap: planCap, max } : { kind: "format", max };
@@ -333,7 +336,14 @@ export function formatPickerView(input: {
     capLine:
       input.stages[0] === undefined
         ? { kind: "none" }
-        : capLine(input.entrantCap?.cap ?? null, pickedMax, input.entrantCap?.community ?? false, input.onlineChess ?? false),
+        : capLine(
+            input.entrantCap?.cap ?? null,
+            pickedMax,
+            input.entrantCap?.community ?? false,
+            input.onlineChess ?? false,
+            // The very test that draws the card's Pro badge (`templateLocks[key] !== undefined`), asked of the picked card.
+            input.templateLocks[input.template] !== undefined,
+          ),
   };
 }
 

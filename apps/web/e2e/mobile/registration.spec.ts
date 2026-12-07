@@ -2,7 +2,7 @@
 // Runs ONLY in the seven width projects (mobile-320/360/se/14/430, tablet-768/834 — MOBILE_SPECS in playwright.config.ts).
 
 import { test, expect } from "@playwright/test";
-import { TAG, apiJson, activeOrg, expectNoHorizontalScroll, loginUi } from "../helpers";
+import { TAG, apiJson, activeOrg, communityLimit, expectNoHorizontalScroll, loginUi, overflowingIn } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { projectTag, projectViewport } from "./_shared";
 
@@ -57,6 +57,58 @@ test("registration hub: the config panel has no horizontal scroll, open", async 
   // Past the panel's own async GET/loading placeholder — a known field is
   // the signal its state actually landed.
   await expect(panel.locator('[data-field="category"]')).toBeVisible({ timeout: 20_000 });
+  await expectNoHorizontalScroll(page);
+});
+
+// ---------------------------------------------------------------------------
+// Plan limits PR 2, task B4 - the hub row's entrant-limit strip, at every width. A division at the plan's cap draws the at-the-limit strip
+// and its one offer inside its row; on a phone it must sit in the row (not clipped, not beside the status pill's line), the offer's pill
+// must stay inside the viewport, and the page must not scroll sideways. A loginUi account is a fresh Community organisation, so the cap
+// under test is Community's, READ from `plan_entitlements`. `projectTag()` is folded into the account for the same reason as the tests
+// above (TAG is per-PROCESS and this one MUTATES).
+// ---------------------------------------------------------------------------
+test("registration hub: the entrant-limit strip and its offer fit the row at this width", async ({ page }) => {
+  const cap = await communityLimit("entrants.per_division.max");
+  expect(cap, "anti-vacuity: a cap a batch can reach").toBeGreaterThan(4);
+  await loginUi(page, `delivered+reghub-cap-${TAG}-${projectTag()}@resend.dev`);
+  const comp = await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Reg Hub Cap ${TAG}-${projectTag()}`,
+    visibility: "public",
+  });
+  expect(comp.status).toBeLessThan(300);
+  const div = await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: "Premier",
+    sport_key: "football",
+    variant_key: "11-a-side",
+    config: {},
+  });
+  expect(div.status).toBeLessThan(300);
+  const full = await apiJson(page.request, `/api/v1/divisions/${div.data!.id}/entrants`, "POST",
+    Array.from({ length: cap }, (_, i) => ({ kind: "team", display_name: `Seed ${i + 1}`, members: [] })));
+  expect(full.status, "the division holds the cap").toBe(201);
+
+  const org = await activeOrg(page);
+  await page.goto(`/o/${org.slug}/c/${comp.data!.slug}/registration`, { waitUntil: "load" });
+  const row = page.locator(`[data-registration-hub-row][data-division-id="${div.data!.id}"]`);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  const strip = row.getByTestId("plan-cap-notice");
+  await expect(strip).toHaveAttribute("data-limit-kind", "at");
+  await expect(strip.getByTestId("plan-cap-limit")).toBeVisible();
+  const offer = strip.getByTestId("plan-cap-offer").locator("a");
+  await expect(offer, "one offer").toHaveCount(1);
+  const vp = page.viewportSize()!;
+  const box = (await offer.boundingBox())!;
+  expect(box.x, "the offer starts on screen").toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, "the offer ends on screen").toBeLessThanOrEqual(vp.width + 0.5);
+  // Nothing in the strip is clipped (a scrolling region would be reachable; anything else is a defect).
+  const { clipped } = await overflowingIn(
+    page,
+    `[data-registration-hub-row][data-division-id="${div.data!.id}"] [data-testid="plan-cap-notice"]`,
+    "div,p,span,a,strong",
+    "the strip was not in the DOM",
+  );
+  expect(clipped, "no box in the strip clips its content").toEqual([]);
   await expectNoHorizontalScroll(page);
 });
 

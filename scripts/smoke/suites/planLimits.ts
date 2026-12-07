@@ -1,5 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { readFileSync } from "node:fs";
+import { assertPlayerCopyClean, planCapFragments, scanPlayerCopy, type PlayerPage } from "../../../apps/web/src/lib/player-plan-copy.ts";
 import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, html, setPlan, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
 
 /**
@@ -12,7 +13,10 @@ import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, htm
  *   2. a division that has started takes a late entrant past the cap;
  *   3. Reinstate on a started division takes a returning entrant past the cap;
  *   4. the same division, not started, refuses its Reinstate at the cap;
- *   5. direct entrants plus sign-ups share the one allowance: with some entered directly, the sign-up that would pass the cap waits.
+ *   5. direct entrants plus sign-ups share the one allowance: with some entered directly, the sign-up that would pass the cap waits;
+ *   6. (B4) the organiser's desk says so: the entrants tab and the registration hub show the near-the-limit line, the at-the-limit line
+ *      with who is waiting and the offer, nothing for a division that has started, and, after the upgrade, the room line (nobody promoted);
+ *   7. (B4) a player is told none of it: every public page of the full division, in every language, is free of plan wording.
  *
  * The cap is read from `plan_entitlements` (the table the resolver reads), never typed here, so a re-cut moves the checks with it.
  * Every count that is checked is printed, so a run that checked nothing is visible.
@@ -107,6 +111,8 @@ export async function planLimitsSuite(): Promise<void> {
   });
   await addTeams(mixed, "Direct", DIRECT);
   const statuses: string[] = [];
+  /** Each sign-up's status-page capability (`?rid=&token=`), kept for the player sweep below. */
+  const capabilities: { group_id: string; access_token: string; status: string }[] = [];
   for (let n = 1; n <= SIGNUPS; n++) {
     const res = await v1(
       newSession(),
@@ -120,7 +126,9 @@ export async function planLimitsSuite(): Promise<void> {
         ],
       },
     );
-    statuses.push(v1data<{ entries: { status: string }[] }>(res).entries[0]?.status ?? `http ${res.status}`);
+    const made = v1data<{ group_id: string; access_token: string; entries: { status: string }[] }>(res);
+    statuses.push(made.entries[0]?.status ?? `http ${res.status}`);
+    capabilities.push({ group_id: made.group_id, access_token: made.access_token, status: made.entries[0]?.status ?? "" });
   }
   const letIn = statuses.filter((s) => s !== "waitlisted").length;
   const waiting = statuses.filter((s) => s === "waitlisted").length;
@@ -197,6 +205,141 @@ export async function planLimitsSuite(): Promise<void> {
   check("plan limits: the refused competition was not written", compsAfter === compsCap);
   console.log(`plan limits: competitions - cap ${compsCap}, before ${compsBefore}, after the refused create ${compsAfter}`);
 
+  // --- 9a. the organiser's desk says where the entrant limit stands (B4) ------------------------------------------------------------
+  // Read off the server-rendered pages, anchored on `="` (React writes an omitted attribute as `"$undefined"`). Expected sentences are the
+  // en dictionary's own, with the plan's figure read from `plan_entitlements` put in: never typed here. The state is made, not assumed: the
+  // `mixed` division holds the cap with one person waiting, `full` has started, `nearly` holds 80% of the cap.
+  const uiB4 = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/ui.json", import.meta.url), "utf8")) as Record<string, string>;
+  const count = (n: number) => new Intl.NumberFormat("en").format(n);
+  const form = (n: number) => new Intl.PluralRules("en").select(n); // "one" | "other"
+  const fill = (text: string, vars: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_m, k: string) => String(vars[k]));
+  const slugOf = async (id: string) => v1data<{ slug: string }>(await v1(owner, `/api/v1/divisions/${id}`)).slug;
+  const deskNotice = async (id: string): Promise<{ status: number; kind: string | null; waitingKind: string | null; limit: string | null; waitingSentence: string | null; room: string | null; roomLink: string | null; offers: number; notices: number }> => {
+    const page = await html(owner, `/o/${orgSlug}/c/${comp.slug}/d/${await slugOf(id)}?tab=entrants`);
+    const text = (fragment: string | undefined) =>
+      fragment === undefined ? null : fragment.replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'").replaceAll("&amp;", "&").replace(/\s+/g, " ").trim();
+    const head = page.body.match(/data-testid="plan-cap-notice"[^>]*data-limit-kind="([^"]*)"[^>]*data-waiting-kind="([^"]*)"/);
+    const limitSegment = page.body.match(/data-testid="plan-cap-limit"[^>]*><p class="break-words">([\s\S]*?)<\/p>/)?.[1];
+    const waitingSpan = limitSegment?.match(/data-testid="plan-cap-waiting"[^>]*>([^<]*)</)?.[1];
+    return {
+      status: page.status,
+      kind: head?.[1] ?? null,
+      waitingKind: head?.[2] ?? null,
+      limit: text(limitSegment?.replace(/<span[^>]*data-testid="plan-cap-waiting"[^>]*>[^<]*<\/span>/, "")),
+      waitingSentence: text(waitingSpan),
+      room: text(page.body.match(/data-testid="plan-cap-room"[^>]*>([\s\S]*?)<\/p>/)?.[1]),
+      roomLink: page.body.match(/<a [^>]*data-testid="plan-cap-waiting-link"[^>]*>/)?.[0] ?? null,
+      offers: (page.body.match(/data-testid="plan-cap-offer"/g) ?? []).length,
+      notices: (page.body.match(/data-testid="plan-cap-notice"/g) ?? []).length,
+    };
+  };
+
+  // The `mixed` division: the cap held, one person waiting. At the limit, with who is waiting, and the one offer.
+  const atCap = await deskNotice(mixed);
+  check("plan limits: the entrants tab renders for the organiser", atCap.status === 200);
+  check('plan limits: a division at the cap carries the at-the-limit strip (data-limit-kind="at")', atCap.kind === "at");
+  check("plan limits: the at line is the dictionary's sentence with the cap", atCap.limit === fill(uiB4["planCap.at"]!, { cap: count(cap) }).replaceAll("&#x27;", "'"));
+  check("plan limits: it says how many are waiting", atCap.waitingSentence === fill(uiB4[`planCap.atWaiting.${form(1)}`]!, { count: 1 }));
+  check("plan limits: it offers the one way to raise the limit", atCap.offers === 1);
+
+  // Community holds four divisions in a competition, and four exist by now (`full`, `table`, `mixed`, `capDiv`). `table` and `capDiv` are
+  // finished with and have no results, so deleting them frees their slots (create.ts counts only live or played divisions).
+  // Open registration blocks a delete (409 REGISTRATION_OPEN), and `capDiv` left it open: close it first.
+  await v1(owner, `/api/v1/divisions/${capDiv}/registration-settings`, "PUT", { enabled: false, entrant_kind: "team", fee_cents: 0, approval: "auto", form_fields: [], capacity: null });
+  for (const [id, what] of [[table, "the finished 'Not Started' division"], [capDiv, "the finished 'Capacity Door' division"]] as const) {
+    const gone = await v1(owner, `/api/v1/divisions/${id}`, "DELETE");
+    check(`plan limits: ${what} is deleted to free a slot for the desk checks (${gone.status})`, gone.status === 200 || gone.status === 204);
+  }
+  // A division with 80% of the cap held: near. No stage yet, so Pro has no limit on this format.
+  const nearCount = Math.ceil((cap * 4) / 5);
+  const nearly = await newDivision("Nearly Full");
+  await addTeams(nearly, "Near", nearCount);
+  const nearNotice = await deskNotice(nearly);
+  check('plan limits: a division at 80% of the cap carries the near strip (data-limit-kind="near")', nearNotice.kind === "near");
+  check(
+    "plan limits: the near line is the dictionary's sentence with the figures",
+    nearNotice.limit === fill(uiB4[`planCap.nearNoMax.${form(nearCount)}`]!, { n: count(nearCount), cap: count(cap) }),
+  );
+  check("plan limits: a near line has no offer pill of its own (the sentence names what Pro does)", nearNotice.offers === 0);
+  // One short of the near band: nothing.
+  const bandLow = Math.ceil((cap * 4) / 5) - 1;
+  const quiet = await newDivision("Quiet");
+  await addTeams(quiet, "Quiet", bandLow);
+  const quietNotice = await deskNotice(quiet);
+  check("plan limits: one place under the near band draws no strip at all", quietNotice.notices === 0 && quietNotice.kind === null);
+
+  // `full` started in section 2 and holds more than the cap now: the plan no longer applies to it.
+  const startedNotice = await deskNotice(full);
+  check("plan limits: a division that has started carries no plan strip however many it holds", startedNotice.notices === 0);
+  console.log(`plan limits: desk strips - at "${atCap.limit}" (${atCap.waitingSentence}), near "${nearNotice.limit}", started ${startedNotice.notices}, quiet ${quietNotice.notices}`);
+
+  // The registration hub: the same strip on the division's row, and the meter measured against the cap.
+  const hub = await html(owner, `/o/${orgSlug}/c/${comp.slug}/registration`);
+  const rowOf = (id: string): string => {
+    // Split on the row's own attribute only: `data-registration-hub-row-configure` sits inside every row (before its strip), so a bare
+    // substring split cut each row short and its strip fell into a chunk no division id points at.
+    const rows = hub.body.split(/data-registration-hub-row(?![-\w])/);
+    return rows.find((r) => r.includes(`data-division-id="${id}"`)) ?? "";
+  };
+  const mixedRow = rowOf(mixed);
+  check("plan limits: the registration hub renders and has the division's row", hub.status === 200 && mixedRow !== "");
+  check('plan limits: the hub row carries the at-the-limit strip', /data-testid="plan-cap-notice"[^>]*data-limit-kind="at"/.test(mixedRow));
+  // The meter counts the places the strip judges (entrants added by hand included): `cap` held, not the registrations alone.
+  check(
+    "plan limits: the hub row's meter counts the places held, against the cap (no capacity was stored)",
+    mixedRow.includes(fill(uiB4["reg.hub.row.capacity.places"]!, { count: cap, capacity: cap })),
+  );
+  check(
+    "plan limits: the hub row no longer says the registrations alone (the old reading contradicted its own strip)",
+    !mixedRow.includes(fill(uiB4["reg.hub.row.capacity.limited"]!, { count: cap - DIRECT, capacity: cap })),
+  );
+  check("plan limits: a division with no notice carries no strip on its hub row", !/plan-cap-notice/.test(rowOf(quiet)));
+
+  // --- 9b. a player is told none of it: the public pages of the full division, in every language ---------------------------------------
+  // The `mixed` division is at the cap with one person waiting, so every page below is drawn in the state a leak would show in. Read as a
+  // reader sees them (scripts and styles dropped), against the organiser's own plan-cap sentences and each language's upgrade words.
+  const LOCALES = ["en", "es", "fr", "nl"] as const;
+  const dictOf = (locale: string) => JSON.parse(readFileSync(new URL(`../../../apps/web/src/dictionaries/${locale}/ui.json`, import.meta.url), "utf8")) as Record<string, string>;
+  const dicts = Object.fromEntries(LOCALES.map((l) => [l, dictOf(l)])) as Record<(typeof LOCALES)[number], Record<string, string>>;
+  const fragments = Object.fromEntries(LOCALES.map((l) => [l, planCapFragments(dicts[l])]));
+  const waitingEntry = capabilities.find((c) => c.status === "waitlisted");
+  const letInEntry = capabilities.find((c) => c.status !== "waitlisted");
+  check("plan limits: premise - one sign-up waits and one was let in, so both status pages can be read", waitingEntry !== undefined && letInEntry !== undefined);
+  const mixedSlug = await slugOf(mixed);
+  const publicPaths: [string, string][] = [
+    ["organisation", `/live/${orgSlug}`],
+    ["competition", `/live/${orgSlug}/${comp.slug}`],
+    ["division", `/live/${orgSlug}/${comp.slug}/${mixedSlug}`],
+    ["register", `/live/${orgSlug}/${comp.slug}/register`],
+    ["waiting-list status", `/live/${orgSlug}/${comp.slug}/register/status?rid=${waitingEntry?.group_id}&token=${waitingEntry?.access_token}`],
+    ["registration status", `/live/${orgSlug}/${comp.slug}/register/status?rid=${letInEntry?.group_id}&token=${letInEntry?.access_token}`],
+  ];
+  const visible = (body: string) =>
+    body
+      .replace(/<script[\s\S]*?<\/script>/g, " ")
+      .replace(/<style[\s\S]*?<\/style>/g, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replaceAll("&#x27;", "'")
+      .replaceAll("&amp;", "&")
+      .replaceAll("&nbsp;", " ");
+  const pages: PlayerPage[] = [];
+  for (const locale of LOCALES) {
+    const reader = newSession();
+    reader.cookies.seazn_locale = locale;
+    for (const [name, path] of publicPaths) {
+      const page = await html(reader, path);
+      check(`plan limits: the public ${name} page renders in ${locale}`, page.status === 200);
+      pages.push({ where: `${name} (${path.split("?")[0]})`, locale, text: visible(page.body) });
+    }
+  }
+  // NOT read here: the register page's "Full - join the waiting list". That sentence is drawn by the division card on the Entries step, one
+  // Continue past the Who step, and the server's markup holds only the first step - this HTTP-only suite cannot get there. The browser sweep
+  // (`e2e/player-no-plan-copy.spec.ts`) drives the wizard to the Entries step, asserts the sentence in every language and scans that step too.
+  const scan = scanPlayerCopy(pages, { fragments });
+  assertPlayerCopyClean(scan, 8);
+  check("plan limits: no public page shows plan wording to a player", scan.findings.length === 0);
+  console.log(`plan limits: player sweep - pagesChecked=${scan.checked} findings=${scan.findings.length} empty=${scan.empty} locales=${LOCALES.length} routes=${publicPaths.length}`);
+
   // --- 9. the new-division builder states the limit before the wall (B3) -----------------------------------------------------------
   // The picked card's line, read off the server-rendered page and anchored on `="` (React writes an omitted attribute as `"$undefined"`).
   // Expected sentences are the en dictionary's own, with the plan's figure read from `plan_entitlements` put in: never typed here.
@@ -252,4 +395,23 @@ export async function planLimitsSuite(): Promise<void> {
   );
   check("plan limits: a Pro viewer is never shown Community", !(pro.text ?? "").includes("Community"));
   console.log(`plan limits: builder line (Pro) - text ${JSON.stringify(pro.text)}`);
+
+  // --- 10. the upgrade promotes nobody: room again, and the desk says who is still waiting (B4, ruling B1-3) ---------------------------
+  // The `mixed` division held the cap with one person waiting. On Pro the limit is gone, so there is room - and the waiting person must
+  // still be waiting, with the desk pointing at the Promote control rather than promoting them.
+  const waitingAfter = (await listEntrants(mixed)).length;
+  const waitlisted = v1data<{ status: string }[]>(await v1(owner, `/api/v1/divisions/${mixed}/registrations?status=waitlisted`));
+  check("plan limits: after the upgrade the waiting sign-up is still waiting (an upgrade never promotes)", waitlisted.length === 1 && waitlisted.every((r) => r.status === "waitlisted"));
+  const afterUpgrade = await deskNotice(mixed);
+  check('plan limits: on Pro the limit strip is gone and the room strip is drawn (data-waiting-kind="room")', afterUpgrade.kind === "none" || afterUpgrade.kind === null);
+  check(
+    "plan limits: the room line is the dictionary's sentence with the count, then what to do about it",
+    afterUpgrade.room === `${fill(uiB4[`planCap.roomWaiting.${form(1)}`]!, { count: 1 })} ${uiB4[`planCap.roomAction.${form(1)}`]!}`,
+  );
+  check(
+    "plan limits: the action is a link to this division's waiting list in the Registrants tab",
+    afterUpgrade.roomLink !== null && /href="[^"]*tab=registrants[^"]*status=waitlisted"/.test(afterUpgrade.roomLink),
+  );
+  check("plan limits: the room line makes no offer", afterUpgrade.offers === 0);
+  console.log(`plan limits: after the upgrade - entrants ${waitingAfter}, waiting ${waitlisted.length}, room line "${afterUpgrade.room}"`);
 }

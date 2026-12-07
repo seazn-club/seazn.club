@@ -88,6 +88,8 @@ import { EmbedSnippet } from "@/components/v2/embed-snippet";
 import { DivisionSettings } from "@/components/v2/division-settings";
 import type { DivisionFormatProps } from "@/components/v2/rules/division-format";
 import { competitionCameraPolicy } from "@/server/external-play/camera-policy";
+import { divisionPlaysOnline } from "@/server/external-play/online-play";
+import { planCapNoticesFor } from "@/server/usecases/plan-cap-notice";
 import { detectTemplate, templatesForSport, type StageDraft } from "@/lib/format-templates";
 import { divisionFormatOffer, OPENING_PLAN } from "@/lib/division-builder/model";
 import { pairFormatNeedsScore } from "@/lib/pair-format-rule";
@@ -96,6 +98,7 @@ import { templateLocksForOrg } from "@/server/usecases/format-gates";
 import { redirect } from "next/navigation";
 import { resolveLogoUrl } from "@/server/public-site/data";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";
+import { PlanCapNotice } from "@/components/plan-cap-notice";
 import { EntrantKindsSettings } from "@/components/v2/entrant-kinds-settings";
 import { ROOT_KNOCKOUT_KINDS, TABLE_STAGE_KINDS, divisionTakesKnockoutLateEntry, divisionTakesSwissLateEntry, entrantListLocked, isRunningRootKnockout } from "@/lib/open-entry-stages";
 import { roundOpensOfDivisions } from "@/server/external-play/round-open";
@@ -754,6 +757,19 @@ export default async function DivisionPage({
   // drawn, an add plays catch-up matches — the form says so, and a group of several pools offers its Group field.
   const tableLateEntry =
     tab === "entrants" && editable && stages.some((s) => TABLE_STAGE_KINDS.includes(s.kind)) ? await readTableLatePools(auth, id, division.status) : null;
+  // Plan limits PR 2 (B4): what the organiser's entrants tab says about the division's entrant limit - close to it, at it, what raising it
+  // would do, who is waiting. A courtesy beside the roster: a read that fails answers no line (`planCapNoticesFor` logs it), never an error.
+  const capFacts =
+    tab === "entrants" && editable
+      ? (
+          await planCapNoticesFor({
+            orgId: auth.orgId,
+            competitionId: competition.id,
+            viewerPlan,
+            divisions: [{ id, status: division.status, online: divisionPlaysOnline(division) }],
+          })
+        ).get(id) ?? null
+      : null;
   // T20: the controls that START online chess (turning it on, the camera policy) render only while the club is
   // offered it (the PostHog flag `online-chess`). Asked only where one of them can render: a chess division's settings
   // here, and (above) the fixtures tab's entry into the panel of a division that plays online.
@@ -1132,6 +1148,15 @@ export default async function DivisionPage({
               knockoutLateEntry={knockoutLateEntry}
               knockoutLateKind={knockoutLateKind}
               tableLateEntry={tableLateEntry}
+              capNotice={
+                capFacts ? (
+                  <PlanCapNotice
+                    notice={capFacts.notice}
+                    viewerPlan={viewerPlan}
+                    waitingHref={`${routes.competitionRegistration(orgSlug, compSlug, "registrants", id)}&status=waitlisted`}
+                  />
+                ) : null
+              }
             />
           </div>
         )}

@@ -14,7 +14,11 @@ import enUi from "@/dictionaries/en/ui.json";
 import { sql } from "@/lib/db";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
 import { resolveOnlineTokens } from "@/server/help-tokens";
-import { planInt } from "./_plan-catalogue";
+import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
+import { formatMaxEntrants } from "@/lib/format-max-entrants";
+import { buildTemplateStages } from "@/lib/format-templates";
+import { templateLocksFor } from "@/server/usecases/format-gates";
+import { planBool, planInt } from "./_plan-catalogue";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
 /** Source with comment lines dropped, so a word in a comment never counts as the code reading it. */
@@ -103,12 +107,10 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
     // The dictionary holds its non-breaking spaces (the line breaks only before "Pro"); the page's prose quotes the words with plain ones.
     const plain = (text: string) => text.replaceAll("\u00a0", " ");
     const community = plain(ui["divBuilder.card.capCommunity"]!);
-    const noMax = plain(ui["divBuilder.card.capCommunityNoMax"]!);
     const format = plain(ui["divBuilder.card.maxEntrants"]!);
     const [before, afterCap] = community.split("{cap}");
     // "Community: up to {cap} entrants · Pro: up to {max}": the page quotes everything up to the format's figure.
     expect(para, "the Community sentence, up to the format's figure").toContain(`"${before}{{plan:entrants.per_division.max:community}}${afterCap!.replace(" {max}", "")}"`);
-    expect(para, "the Pro half of the no-maximum sentence").toContain(`"${noMax.split(" · ")[1]}"`);
     expect(para, "the format-only sentence's lead").toContain(`"${format.replace(" {max} entrants", "")}"`);
     let checked = 0;
     for (const word of ["Community", "Pro", "Event Pass", "no maximum", "start the division"]) {
@@ -116,6 +118,21 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
       checked++;
     }
     expect(checked, "anti-vacuity: five claims read").toBe(5);
+  });
+
+  it.skipIf(!HAS_DB)("names the formats that carry the Pro badge for Community, and says they show no line because none has a maximum", async () => {
+    const locks = templateLocksFor({ doubleElim: await planBool(sql, "community", "formats.double_elim"), advanced: await planBool(sql, "community", "formats.advanced") });
+    const gated = Object.keys(locks);
+    expect(gated.length, "anti-vacuity: Community has gated formats").toBeGreaterThan(0);
+    for (const key of gated) {
+      expect(para, `${key} is named by its card's own label`).toContain(ui[`format.template.${key}.label`]!);
+      const max = formatMaxEntrants(buildTemplateStages(key, openingKnobs(OPENING_PLAN.entrants))[0]!);
+      expect(max, `${key}: the page says its card shows no line, so it must have no maximum`).toBeNull();
+    }
+    // The page names no more formats than the badge does: the three it lists are exactly the gated ones.
+    const listed = ["Americano", "Mexicano", "Ladder"];
+    expect(gated.map((k) => ui[`format.template.${k}.label`]).sort(), "the list on the page is the badge's own").toEqual([...listed].sort());
+    expect(para).toContain("their cards show no line at all");
   });
 
   it("says an Online Chess division's line never states more than the online maximum, by the token that prints the declared figure (B3 fix round)", () => {

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { TAG, apiJson, communityLimit, divisionPath, expectNoHorizontalScroll, withDb } from "./helpers";
 import { dismissConsent, freshOrg } from "./directory-kit";
@@ -207,5 +209,83 @@ test.describe.serial("teams, competitions and the registration capacity at the p
     expect(new Date(resave.data?.closes_at ?? 0).toISOString(), "and the unrelated change landed").toBe(closes);
     expect((await put(stored + 1, closes)).status, "raising it").toBe(422);
     expect((await put(stored - 1, closes)).status, "lowering it, still above the cap").toBe(200);
+  });
+});
+
+// Plan limits PR 2, task B4: the organiser's desk says where the entrant limit stands - near it, at it with who is waiting and the one
+// offer, nothing once the division has started - on the entrants tab and on the registration hub's row. The sentences are the en
+// dictionary's own with the figures put in (the cap READ from `plan_entitlements`, never typed), so a re-cut moves the test with it.
+const ui = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
+const fill = (text: string, vars: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_m, k: string) => String(vars[k]));
+const grouped = (n: number) => new Intl.NumberFormat("en").format(n);
+const form = (n: number) => new Intl.PluralRules("en").select(n);
+
+test.describe.serial("the organiser's desk says where the entrant limit stands", () => {
+  test("near the cap, then at it with someone waiting, then started: the strip follows, and the hub row carries it too", async ({ page }) => {
+    const cap = await communityLimit("entrants.per_division.max");
+    expect(cap, "anti-vacuity: a cap with a near band under it").toBeGreaterThan(4);
+    await freshOrg(page, "plancap-desk");
+    await dismissConsent(page);
+    const { competitionSlug, divisionId } = await seedFootballDivision(page.request, "Desk Cup");
+    const { slug: orgSlug } = await activeOrgSlug(page.request);
+    const strip = page.getByTestId("plan-cap-notice");
+    const entrantsTab = await divisionPath(page.request, divisionId, "?tab=entrants");
+
+    // One place under the near band: nothing is drawn.
+    const nearAt = Math.ceil((cap * 4) / 5);
+    expect((await addTeams(page.request, divisionId, "Quiet", nearAt - 1)).status).toBe(201);
+    await page.goto(entrantsTab);
+    await expect(page.locator("#add-entrant")).toBeVisible({ timeout: 20_000 });
+    await expect(strip, "under the near band: no strip").toHaveCount(0);
+
+    // At 80%: the near line, with the dictionary's figures (no stage yet, so Pro has no limit on this format).
+    expect((await addTeams(page.request, divisionId, "Near", 1)).status).toBe(201);
+    await page.goto(entrantsTab);
+    await expect(strip).toHaveAttribute("data-limit-kind", "near", { timeout: 20_000 });
+    await expect(page.getByTestId("plan-cap-limit")).toHaveText(fill(ui[`planCap.nearNoMax.${form(nearAt)}`]!, { n: grouped(nearAt), cap: grouped(cap) }));
+
+    // Someone waits: registration is open and the division is about to fill; fill it, then sign two people up.
+    expect(
+      (
+        await apiJson(page.request, `/api/v1/divisions/${divisionId}/registration-settings`, "PUT", {
+          enabled: true, entrant_kind: "team", fee_cents: 0, approval: "auto", form_fields: [], capacity: null,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await addTeams(page.request, divisionId, "Fill", cap - nearAt)).status).toBe(201);
+    for (let n = 1; n <= 2; n++) {
+      const res = await apiJson<{ entries: { status: string }[] }>(page.request, `/api/v1/public/orgs/${orgSlug}/competitions/${competitionSlug}/register`, "POST", {
+        contact: { name: `Rep ${n}`, email: `delivered+plancap-desk-${TAG}-${n}@resend.dev` },
+        privacy_consent: true,
+        entries: [{ division_id: divisionId, entrant_kind: "team", team_name: `Waiting FC ${n}`, players: [{ full_name: `Captain ${n}` }], answers: {} }],
+      });
+      expect(res.data?.entries[0]?.status, `sign-up ${n} waits`).toBe("waitlisted");
+    }
+    await page.goto(entrantsTab);
+    await expect(strip).toHaveAttribute("data-limit-kind", "at", { timeout: 20_000 });
+    await expect(page.getByTestId("plan-cap-limit")).toContainText(fill(ui["planCap.at"]!, { cap: grouped(cap) }));
+    await expect(page.getByTestId("plan-cap-waiting")).toHaveText(fill(ui["planCap.atWaiting.other"]!, { count: 2 }));
+    const offer = page.getByTestId("plan-cap-offer").locator("a");
+    await expect(offer, "one offer").toHaveCount(1);
+    await expect(offer).toHaveAttribute("href", /feature=entrants\.per_division\.max/);
+    await expectNoHorizontalScroll(page);
+
+    // The hub's row for the same division says so too, and its meter is measured against the cap.
+    await page.goto(`/o/${orgSlug}/c/${competitionSlug}/registration`);
+    const row = page.locator(`[data-registration-hub-row][data-division-id="${divisionId}"]`);
+    await expect(row.getByTestId("plan-cap-notice")).toHaveAttribute("data-limit-kind", "at", { timeout: 20_000 });
+    // No sign-up has been let in (the two wait) and every place is an entrant added here: the meter counts the places held - the same count
+    // as the strip beside it - so it reads "32 of 32 places taken", never "0 of 32 registered" under "at your plan's limit".
+    await expect(row).toContainText(fill(ui["reg.hub.row.capacity.places"]!, { count: grouped(cap), capacity: grouped(cap) }));
+    await expect(row).not.toContainText(fill(ui["reg.hub.row.capacity.limited"]!, { count: 0, capacity: cap }));
+    await expectNoHorizontalScroll(page);
+
+    // Started: the plan no longer judges this division, so no plan strip is drawn on it.
+    expect((await apiJson(page.request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "league", name: "League", config: { legs: 1 } })).status).toBe(201);
+    const started = await apiJson(page.request, `/api/v1/divisions/${divisionId}/start`, "POST");
+    expect([200, 201], "Start never asks the plan").toContain(started.status);
+    await page.goto(entrantsTab);
+    await expect(page.locator("#add-entrant").or(page.getByTestId("entrants-roster-locked")).first()).toBeVisible({ timeout: 20_000 });
+    await expect(strip, "a started division carries no plan strip").toHaveCount(0);
   });
 });

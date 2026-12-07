@@ -21,6 +21,7 @@ import { isChessSport } from "@/lib/chess-individual-only";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { RegistrationHubRowData } from "@/components/registration-hub-division-row";
 import { entrantShapeOf } from "@/server/usecases/entrant-shape";
+import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import {
   listRegistrations,
   rosterCapExpr,
@@ -48,6 +49,10 @@ export interface RawDivisionRow {
   /** FU1: the division's allowed entrant kinds - its effective entrant model (sport module + `config.entrants`), resolved
    *  by the same function every registration door asks (server/usecases/entrant-shape.ts). */
   allowed_kinds: RegistrationHubRowData["allowed_kinds"];
+  /** `divisions.status` and whether the division plays online: read only to judge the entrant limit that applies to it (plan limits PR 2,
+   *  B4) - none once it has started, and an online chess division's limit also takes the bought size and the online maximum. */
+  status: string;
+  online: boolean;
   category: RegistrationHubRowData["category"];
   age_min: number | null;
   age_max: number | null;
@@ -103,10 +108,11 @@ export async function fetchDivisionRows(
   competitionId: string,
 ): Promise<RawDivisionRow[]> {
   const rows = await withTenant(auth.orgId, (tx) =>
-    tx<(Omit<RawDivisionRow, "allowed_kinds"> & { module_version: string; config: unknown })[]>`
+    tx<(Omit<RawDivisionRow, "allowed_kinds" | "online"> & { module_version: string; config: unknown })[]>`
       select
         d.id as division_id,
         d.name,
+        d.status,
         d.sport_key,
         d.module_version,
         d.config,
@@ -147,6 +153,7 @@ export async function fetchDivisionRows(
   return rows.map(({ module_version, config, ...row }) => ({
     ...row,
     allowed_kinds: entrantShapeOf({ sport_key: row.sport_key, module_version, config }).kinds,
+    online: divisionPlaysOnline({ sport_key: row.sport_key, config }),
   }));
 }
 

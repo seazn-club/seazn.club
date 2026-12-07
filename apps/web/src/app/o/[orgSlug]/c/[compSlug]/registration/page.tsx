@@ -18,6 +18,9 @@ import { requireCompetitionPage } from "@/server/page-auth";
 import { getCompetition } from "@/server/usecases/competitions";
 import { effectiveFeeBpsFor } from "@/server/usecases/registrations";
 import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
+import { planCapNoticesFor } from "@/server/usecases/plan-cap-notice";
+import { orgPlanKey } from "@/lib/entitlements";
+import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
@@ -126,6 +129,17 @@ export default async function RegistrationHubPage({
     // can edit; none for a viewer, who gets no division tab (T22).
     openable = canEdit ? rawRows.map((r) => ({ id: r.division_id, name: r.name })) : [];
     tabs = parseTabs(openable);
+    // Plan limits PR 2 (B4): each division's entrant-limit strip, the cap the doors judge a join against and the places held, read once
+    // for the whole competition. Asked for every viewer, because the capacity meter's count and cap are the same for everyone; the strip
+    // itself is drawn only for someone who can act on it (the row). A read that fails answers an empty map (logged): the rows then draw as
+    // they always did.
+    const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
+    const capFacts = await planCapNoticesFor({
+      orgId: auth.orgId,
+      competitionId: id,
+      viewerPlan,
+      divisions: rawRows.map((r) => ({ id: r.division_id, status: r.status, online: r.online })),
+    });
     const rows: RegistrationHubRowData[] = rawRows.map((r) => ({
       division_id: r.division_id,
       name: r.name,
@@ -147,6 +161,10 @@ export default async function RegistrationHubPage({
       allow_free_agents: r.allow_free_agents,
       taken: r.taken,
       waitlisted: r.waitlisted,
+      capNotice: capFacts.get(r.division_id)?.notice ?? null,
+      doorCap: capFacts.get(r.division_id)?.doorCap ?? null,
+      held: capFacts.get(r.division_id)?.held ?? null,
+      waitingHref: `${routes.competitionRegistration(orgSlug, compSlug, "registrants", r.division_id)}&status=waitlisted`,
     }));
 
     // Finding 4 (whole-branch review, RS004): org_stripe_unsupported_currency
@@ -182,6 +200,7 @@ export default async function RegistrationHubPage({
       // viewer, so the Settings tab has a read-only audience for the first
       // time and its Configure control has to know that.
       canEdit,
+      viewerPlan,
     };
 
     // A division tab on screen shows that division's settings page, which the host draws: no section panel under it.

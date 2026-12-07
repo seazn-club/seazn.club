@@ -17,6 +17,7 @@
 import type { ReactNode } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { CopyLink } from "@/components/copy-link";
+import { PlanCapNotice } from "@/components/plan-cap-notice";
 // `@/lib/i18n` is `server-only`, and this module is pulled into the client
 // bundle by registration-hub-settings-panel.tsx ("use client"). Importing it
 // here builds fine under tsc and vitest and fails only in `next build`
@@ -26,6 +27,8 @@ import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import { formatMoneyExact, type Currency } from "@/lib/currency";
 import { divisionTakesKind } from "@/lib/division-entrant-kinds";
+import type { PlanCapNotice as PlanCapNoticeData } from "@/lib/plan-cap-notice";
+import type { ViewerPlan } from "@/lib/viewer-plan";
 import { deriveRegistrationStatus, type RegistrationHubStatus } from "@/components/registration-hub-status";
 import {
   formatRegistrationWindow,
@@ -73,6 +76,22 @@ export interface RegistrationHubRowData {
    *  editing the fee that promoting any of these re-prices them at the
    *  LIVE fee. Not read by this row card itself. */
   waitlisted: number;
+  /** Plan limits PR 2 (B4): what the division's entrant limit says to the organiser (close to it, at it, who is waiting), and the
+   *  cap every door judges a join against before Start. Both absent when they could not be read: the row then shows what it always did. */
+  capNotice?: PlanCapNoticeData | null;
+  doorCap?: number | null;
+  /** The places held (`planCapNoticesFor`'s one count: entrants the organiser added included). The meter shows it against a limit, so it
+   *  agrees with the strip; null/absent (the read failed): the registrations count and its old wording. */
+  held?: number | null;
+  /** The Registrants list filtered to this division's waiting list: where the strip's room line points. */
+  waitingHref?: string | null;
+}
+
+/** The capacity the meter measures against: the smaller of what the organiser set and what the doors judge a join against. A division
+ *  that has started carries no door cap (`doorCap` null), so it keeps its stored capacity. */
+export function effectiveHubCapacity(capacity: number | null, doorCap: number | null | undefined): number | null {
+  if (doorCap === null || doorCap === undefined) return capacity;
+  return capacity === null ? doorCap : Math.min(capacity, doorCap);
 }
 
 /** Everything the row needs that is NOT per-division — computed once by the
@@ -105,6 +124,8 @@ export interface RegistrationHubRowContext {
    *  refuses a viewer regardless, so a greyed button would only advertise a
    *  capability they do not have. */
   canEdit: boolean;
+  /** The plan the viewer's organisation holds: the offer in the entrant-limit strip says what it can still be raised by. */
+  viewerPlan: ViewerPlan;
 }
 
 const STATUS_STYLE: Record<RegistrationHubStatus, string> = {
@@ -159,10 +180,15 @@ export function RegistrationHubDivisionRow({
           ? t(dict, "reg.hub.row.window.closes", { closes: windowLabel.closes!, zone: windowLabel.zone })
           : t(dict, "reg.hub.row.window.none");
 
-  const capacity = deriveCapacityMeter(row.taken, row.capacity);
+  // Against a limit the meter counts PLACES HELD, the count the strip and the doors judge ("32 of 32 places taken"), not registrations
+  // alone (an organiser's own adds hold places and are no registration). With no limit there is no "of": the count stays the
+  // registrations, which its "registered" wording says.
+  const limit = effectiveHubCapacity(row.capacity, row.doorCap);
+  const heldCount = limit !== null && limit > 0 && typeof row.held === "number" ? row.held : null;
+  const capacity = deriveCapacityMeter(heldCount ?? row.taken, limit);
   const capacityText =
     capacity.capacity !== null
-      ? t(dict, "reg.hub.row.capacity.limited", { count: capacity.count, capacity: capacity.capacity })
+      ? t(dict, heldCount !== null ? "reg.hub.row.capacity.places" : "reg.hub.row.capacity.limited", { count: capacity.count, capacity: capacity.capacity })
       : t(dict, "reg.hub.row.capacity.unlimited", { count: capacity.count });
 
   // Owner ruling 2026-11-12: the panel spells money as the player's pages and mails do (formatMoneyExact): "£15.00", never "£15".
@@ -271,6 +297,8 @@ export function RegistrationHubDivisionRow({
         {ageLabel && <Chip>{ageLabel}</Chip>}
         {row.allow_free_agents && <Chip>{t(dict, "reg.hub.row.freeAgents")}</Chip>}
       </div>
+
+      {context.canEdit && row.capNotice && <PlanCapNotice notice={row.capNotice} viewerPlan={context.viewerPlan} waitingHref={row.waitingHref ?? null} />}
 
       {!context.showRegisterLink && (
         <div>

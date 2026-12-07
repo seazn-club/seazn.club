@@ -35,6 +35,7 @@ const CONTEXT: Omit<RegistrationHubRowContext, "onOpen"> = {
   registerQrFileName: "register-summer-league.png",
   showRegisterLink: true,
   canEdit: true,
+  viewerPlan: "community",
 };
 
 const ROW: RegistrationHubRowData = {
