@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, call, check, signIn, tag, v1, v1data, smokeDb } from "../harness.ts";
+import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap } from "../harness.ts";
 
 /**
  * The plan's entrant cap (`entrants.per_division.max`), over real HTTP against a Community organisation.
@@ -126,4 +126,73 @@ export async function planLimitsSuite(): Promise<void> {
   check(`plan limits: ${DIRECT} direct + ${cap - DIRECT} sign-ups fill the division`, letIn === cap - DIRECT);
   check("plan limits: the sign-up past the cap waits", waiting === SIGNUPS - (cap - DIRECT) && statuses[SIGNUPS - 1] === "waitlisted");
   console.log(`plan limits: mixed roster - direct ${DIRECT}, sign-ups let in ${letIn}, waiting ${waiting}, cap ${cap}`);
+
+  // --- 6. teams: the cap-th saved team is accepted, the next is refused 402 --------------------------------------------------------
+  const teamsCap = await planCap("community", "teams.max");
+  const teamsBefore = v1data<{ id: string }[]>(await v1(owner, "/api/v1/teams")).length;
+  check("plan limits: premise - the org has room to fill the teams cap", teamsBefore < teamsCap);
+  let teamsMade = 0;
+  for (let n = teamsBefore + 1; n <= teamsCap; n++) {
+    const made = await v1(owner, "/api/v1/teams", "POST", { name: `Cap Team ${n} ${tag}` });
+    if (made.status === 201) teamsMade += 1;
+  }
+  check(`plan limits: teams up to the cap (${teamsCap}) are accepted`, teamsBefore + teamsMade === teamsCap);
+  const teamOver = await v1(owner, "/api/v1/teams", "POST", { name: `Over Team ${tag}` });
+  const teamOverErr = (teamOver.json.error as { feature_key?: string } | undefined) ?? {};
+  check("plan limits: the team past the cap is refused 402", teamOver.status === 402);
+  check("plan limits: the refusal names teams.max", teamOverErr.feature_key === "teams.max");
+  const teamsAfter = v1data<{ id: string }[]>(await v1(owner, "/api/v1/teams")).length;
+  check("plan limits: the refused team was not written", teamsAfter === teamsCap);
+  console.log(`plan limits: teams - cap ${teamsCap}, before ${teamsBefore}, after the refused add ${teamsAfter}`);
+
+  // --- 7. registration capacity: new past the cap refused; a stored value above it saves, lowers, and is not raised ------------------
+  const capDiv = await newDivision("Capacity Door");
+  const putCapacity = (capacity: number | null, extra: Record<string, unknown> = {}) =>
+    v1(owner, `/api/v1/divisions/${capDiv}/registration-settings`, "PUT", {
+      enabled: true,
+      entrant_kind: "team",
+      fee_cents: 0,
+      approval: "auto",
+      form_fields: [],
+      capacity,
+      ...extra,
+    });
+  const capErr = (r: { json: { error?: unknown } }) => (r.json.error as { code?: string; limit?: number } | undefined) ?? {};
+  const newOver = await putCapacity(cap + 1);
+  check("plan limits: a NEW capacity past the entrant cap is refused 422", newOver.status === 422);
+  check("plan limits: the refusal is coded CAPACITY_OVER_PLAN and carries the limit", capErr(newOver).code === "CAPACITY_OVER_PLAN" && capErr(newOver).limit === cap);
+  check("plan limits: a capacity of exactly the cap saves", (await putCapacity(cap)).status === 200);
+  const storedAbove = 2 * cap;
+  const storeDb = smokeDb();
+  try {
+    await storeDb`update registration_settings set capacity = ${storedAbove} where division_id = ${capDiv}`;
+  } finally {
+    await storeDb.end();
+  }
+  const closesAt = "2031-01-01T00:00:00.000Z";
+  const resave = await putCapacity(storedAbove, { closes_at: closesAt });
+  check("plan limits: the stored capacity above the cap saves unchanged with a new closes_at", resave.status === 200);
+  const resaved = v1data<{ capacity: number | null; closes_at: string | null }>(resave);
+  check("plan limits: the capacity stayed and the new closes_at landed", resaved.capacity === storedAbove && new Date(resaved.closes_at ?? 0).toISOString() === closesAt);
+  check("plan limits: raising the stored capacity above the cap is refused 422", (await putCapacity(storedAbove + 1, { closes_at: closesAt })).status === 422);
+  check("plan limits: lowering it, still above the cap, saves", (await putCapacity(storedAbove - 1, { closes_at: closesAt })).status === 200);
+  console.log(`plan limits: capacity - cap ${cap}, stored ${storedAbove}, refused new ${cap + 1}`);
+
+  // --- 8. competitions: the cap-th active competition is accepted, the next is refused 402 -------------------------------------------
+  const compsCap = await planCap("community", "competitions.max_active");
+  const compsBefore = v1data<{ items: { id: string }[] }>(await v1(owner, "/api/v1/competitions")).items.length;
+  check("plan limits: premise - the org has room to fill the competitions cap", compsBefore < compsCap);
+  let compsMade = 0;
+  for (let n = compsBefore + 1; n <= compsCap; n++) {
+    const made = await v1(owner, "/api/v1/competitions", "POST", { name: `Cap Comp ${n} ${tag}`, ends_on: "2030-12-31", visibility: "public" });
+    if (made.status === 201) compsMade += 1;
+  }
+  check(`plan limits: competitions up to the cap (${compsCap}) are accepted`, compsBefore + compsMade === compsCap);
+  const compOver = await v1(owner, "/api/v1/competitions", "POST", { name: `Over Comp ${tag}`, ends_on: "2030-12-31", visibility: "public" });
+  const compOverErr = (compOver.json.error as { feature_key?: string } | undefined) ?? {};
+  check("plan limits: the competition past the cap is refused 402", compOver.status === 402);
+  check("plan limits: the refusal names competitions.max_active", compOverErr.feature_key === "competitions.max_active");
+  const compsAfter = v1data<{ items: { id: string }[] }>(await v1(owner, "/api/v1/competitions")).items.length;
+  check("plan limits: the refused competition was not written", compsAfter === compsCap);
+  console.log(`plan limits: competitions - cap ${compsCap}, before ${compsBefore}, after the refused create ${compsAfter}`);
 }

@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { TAG, apiJson, communityLimit, divisionPath, expectNoHorizontalScroll } from "./helpers";
+import { TAG, apiJson, communityLimit, divisionPath, expectNoHorizontalScroll, withDb } from "./helpers";
 import { dismissConsent, freshOrg } from "./directory-kit";
 import { activeOrgSlug } from "./spectator-w2-kit";
 
@@ -134,5 +134,77 @@ test.describe.serial("the plan's entrant cap on a Community division", () => {
     expect(statuses.slice(0, room).every((s) => s !== "waitlisted"), "the room left is taken").toBe(true);
     expect(statuses[room], "the sign-up past the cap waits").toBe("waitlisted");
     expect(await info(), "no place is left").toBe(0);
+  });
+});
+
+// The other doors at the plan's figures, and the registration capacity an organiser may promise (plan limits PR 2). Same fresh Community
+// org per test; every figure is READ from `plan_entitlements` (`communityLimit`), and "past the figure" is figure + 1.
+test.describe.serial("teams, competitions and the registration capacity at the plan's figures", () => {
+  const newCompetition = (request: APIRequestContext, name: string) =>
+    apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${name} ${TAG}`, visibility: "public" });
+
+  test("the cap-th saved team is accepted and the next is refused 402 naming teams.max", async ({ page }) => {
+    const cap = await communityLimit("teams.max");
+    expect(cap, "anti-vacuity: a cap a loop can reach").toBeGreaterThan(1);
+    await freshOrg(page, "plancap-teams");
+    const existing = (await apiJson<unknown[]>(page.request, "/api/v1/teams")).data!.length;
+    for (let n = existing + 1; n <= cap; n++) {
+      expect((await apiJson(page.request, "/api/v1/teams", "POST", { name: `Team ${n} ${TAG}` })).status, `team ${n} of ${cap}`).toBe(201);
+    }
+    const over = await apiJson(page.request, "/api/v1/teams", "POST", { name: `Over ${TAG}` });
+    expect(over.status, "the team past the cap").toBe(402);
+    expect(over.error?.code).toBe("PAYMENT_REQUIRED");
+    expect((await apiJson<unknown[]>(page.request, "/api/v1/teams")).data!.length, "the refused team was not written").toBe(cap);
+  });
+
+  test("the cap-th active competition is accepted; archive one, create another, and reopening the first is the step that is refused", async ({ page }) => {
+    const cap = await communityLimit("competitions.max_active");
+    expect(cap, "anti-vacuity: a cap a loop can reach").toBeGreaterThan(0);
+    await freshOrg(page, "plancap-comps");
+    const made: string[] = [];
+    for (let n = 1; n <= cap; n++) {
+      const res = await newCompetition(page.request, `Season ${n}`);
+      expect(res.status, `competition ${n} of ${cap}`).toBe(201);
+      made.push(res.data!.id);
+    }
+    expect((await newCompetition(page.request, "Over")).status, "the competition past the cap").toBe(402);
+    expect((await apiJson(page.request, `/api/v1/competitions/${made[0]}`, "PATCH", { status: "archived" })).status, "archive the first").toBe(200);
+    expect((await newCompetition(page.request, "Replacement")).status, "the archived one freed its slot").toBe(201);
+    const reopen = await apiJson(page.request, `/api/v1/competitions/${made[0]}`, "PATCH", { status: "draft" });
+    expect(reopen.status, "reopening it needs a slot again: refused").toBe(402);
+    expect(reopen.error?.code).toBe("PAYMENT_REQUIRED");
+  });
+
+  test("a NEW capacity past the plan's cap is refused 422 CAPACITY_OVER_PLAN; one already stored above the cap is kept, lowered, but not raised", async ({ page }) => {
+    const cap = await communityLimit("entrants.per_division.max");
+    await freshOrg(page, "plancap-capacity");
+    const { divisionId } = await seedFootballDivision(page.request, "Capacity Cup");
+    const put = (capacity: number | null, closes_at: string | null = null) =>
+      apiJson<{ capacity: number | null; closes_at: string | null }>(page.request, `/api/v1/divisions/${divisionId}/registration-settings`, "PUT", {
+        enabled: true,
+        entrant_kind: "team",
+        fee_cents: 0,
+        approval: "auto",
+        form_fields: [],
+        capacity,
+        closes_at,
+      });
+
+    const over = await put(cap + 1);
+    expect(over.status, "a new capacity past the cap").toBe(422);
+    expect(over.error?.code).toBe("CAPACITY_OVER_PLAN");
+    expect((over.error as { limit?: number }).limit, "the refusal carries the plan's limit").toBe(cap);
+    expect((await put(cap)).status, "a capacity of exactly the cap").toBe(200);
+
+    // The capacity a wider plan left in the row: put straight into the table, the way the data arrives after a downgrade.
+    const stored = 2 * cap;
+    await withDb((sql) => sql`update registration_settings set capacity = ${stored} where division_id = ${divisionId}`);
+    const closes = "2031-01-01T00:00:00.000Z";
+    const resave = await put(stored, closes);
+    expect(resave.status, "the stored value, unchanged, with a new closes_at").toBe(200);
+    expect(resave.data?.capacity, "the capacity stayed").toBe(stored);
+    expect(new Date(resave.data?.closes_at ?? 0).toISOString(), "and the unrelated change landed").toBe(closes);
+    expect((await put(stored + 1, closes)).status, "raising it").toBe(422);
+    expect((await put(stored - 1, closes)).status, "lowering it, still above the cap").toBe(200);
   });
 });

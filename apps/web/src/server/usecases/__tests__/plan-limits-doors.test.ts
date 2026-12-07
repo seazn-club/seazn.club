@@ -223,7 +223,7 @@ describe.skipIf(!HAS_DB)("competitions: create and reopen at the plan's active-c
     const cap = await figure(auth, "community", COMPETITIONS);
     const held = cap + 1;
     await staffOverride(auth, COMPETITIONS, held);
-    const made = [];
+    const made: Awaited<ReturnType<typeof mkCompetition>>[] = [];
     for (let i = 1; i <= held; i++) made.push(await mkCompetition(auth, `Held ${i}`));
     expect(held, "premise: above the catalogue's figure").toBeGreaterThan(cap);
     expect((await frozenCompetitionIds(auth.orgId)).size, "nothing is frozen").toBe(0);
@@ -279,7 +279,7 @@ describe.skipIf(!HAS_DB)("divisions: create, archive and restore at the plan's d
     const auth = await org("community");
     const competition = await mkCompetition(auth, "archive");
     const cap = await figure(auth, "community", DIVISIONS, competition.id);
-    const made = [];
+    const made: Awaited<ReturnType<typeof mkDivision>>[] = [];
     for (let i = 1; i <= cap; i++) made.push(await mkDivision(auth, competition.id));
     await archiveDivision(auth, made[0]!.id);
     expect(await refusedWith(() => mkDivision(auth, competition.id)), "the archived one freed its slot").toBeNull();
