@@ -49,6 +49,14 @@ describe("entrants/team-badges-and-bulk-enrolment.md: the format's maximum is ch
     expect(ADD_DOORS.length, "anti-vacuity: three add doors looked at").toBe(3);
   });
 
+  it("the plan's limit IS checked as entrants are added: the entrants door and the CSV import each run it, and both help pages say so", () => {
+    expect(code(webSource("server/usecases/entrants.ts")), "the add door judges the plan's cap").toMatch(/\bassertEntrantRoomIn\(/);
+    expect(code(webSource("server/usecases/imports.ts")), "the import judges the plan's cap").toMatch(/\bassertImportEntrantRoom\(/);
+    const said = (slug: string) => helpArticleBySlug(slug).replace(/\s+/g, " ");
+    expect(said("entrants/team-badges-and-bulk-enrolment"), "this page").toContain("the plan's limit is checked as entrants are added");
+    expect(said("getting-started/add-a-division"), "the page it must agree with").toContain("The plan's limit is checked as entrants are added, and the format's maximum when you start the division");
+  });
+
   it("a late add into a running league or group goes through the door that does read it", () => {
     expect(code(webSource("server/usecases/entrants.ts")), "the add door hands a late add on").toMatch(/\badmitTableLateEntrant\(/);
     expect(READS_FORMAT_MAX.test(code(webSource("server/usecases/roundrobin-late-entry.ts"))), "the late-entry door refuses past the format's maximum").toBe(true);
@@ -60,8 +68,10 @@ describe("entrants/team-badges-and-bulk-enrolment.md: the format's maximum is ch
     expect(para, "the plan-limit paragraph exists").toBeDefined();
     const text = para!.replace(/\s+/g, " ");
     expect(text, "names the Community limit by token").toContain("{{plan:entrants.per_division.max:community}} on Community");
-    expect(text, "says where the format's limit bites").toContain("Before the division starts, that limit is checked when you start the division, not when you add entrants");
-    expect(text, "says what a running stage does").toContain("Once a league or group stage is running, a bulk request that would take it past that limit is refused as a whole");
+    expect(text, "says the plan's limit is checked as entrants are added").toContain("the plan's limit is checked as entrants are added");
+    expect(text, "says it is the FORMAT's maximum that is checked at Start").toContain("the format's maximum is checked when you start the division, not when you add entrants");
+    expect(text, "and never calls the Start check 'that limit' (a Community reader reads it as the plan's)").not.toContain("that limit is checked when you start");
+    expect(text, "says what a running stage does").toContain("Once a league or group stage is running, a bulk request that would take it past the format's maximum is refused as a whole");
     expect(text, "says the plan's figure counts places held and stops applying once the division runs").toContain(
       "once it is running, a late entry goes ahead past the plan's figure",
     );
