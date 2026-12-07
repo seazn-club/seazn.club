@@ -1,6 +1,6 @@
 // Posts #22 (how-americano-works) and #23 (how-mexicano-works) are HELD: written, reviewed and fixed, but not published,
-// because the product cannot yet finish an evening of either format (owner ruling 2026-11-23; findings D1 and D2 in the
-// batch 5 review; D2 closed by W7a Task 11). Their final text and examples are in git history, not in a side folder (the SDD ledger directory is not
+// because the product could not finish an evening of either format when they were held (owner ruling 2026-11-23; findings D1
+// and D2 in the batch 5 review; both are now fixed, see below). They stay held until the blog session publishes them. Their final text and examples are in git history, not in a side folder (the SDD ledger directory is not
 // tracked): commit 6d6a8322b9 is the one that held them, and it deleted them, so its PARENT holds every file. To release a post,
 // restore its files from there, for example
 //   git show 6d6a8322b9^:apps/web/content/blog/how-americano-works.md
