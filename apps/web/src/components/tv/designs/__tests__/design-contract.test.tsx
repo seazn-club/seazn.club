@@ -270,6 +270,46 @@ describe("the TV design contract", () => {
     expect(withOverride, "and some does not (the negative pair)").toBeLessThan(n);
   });
 
+  // `data-at` is a sport's own word for WHERE its serving dot rests (badminton: the service court). The sheet that keys on it is loaded
+  // on EVERY stage, so the attribute must reach the dot of that sport and no other: a dot of any other sport carrying it would be moved by
+  // a sheet that was never meant to touch it. Swept over every engine sport x every server (none, home, away) x board and wall cell,
+  // through the design the product picks for the sport, and again through the generic design, which draws every other sport's frame.
+  const OWN_SPOT = ["badminton"]; // the sports whose sheet keys on data-at; add one here when its own sheet does
+  it("`data-at` is on a badminton dot only: no other sport's Board or WallCell carries it, and the generic design never does (counted)", () => {
+    let checked = 0;
+    let dots = 0;
+    let withAt = 0;
+    const keys: string[] = [];
+    const n = forEachSport(({ key }) => {
+      keys.push(key);
+      for (const serving of [null, 0, 1] as const) {
+        const frame = frameOf({ sportKey: key, match: matchOf({ serving }) });
+        for (const [who, d] of [["its design", designFor(key)], ["the generic design", GENERIC_DESIGN]] as const) {
+          for (const [surface, markup] of [["Board", board(d, frame)], ["WallCell", cell(d, frame)]] as const) {
+            const at = `${key} / ${who} / ${surface} / serving ${String(serving)}`;
+            checked++;
+            const dot = partOf(markup, "tv-dot");
+            expect(dot === null, `${at}: a dot is drawn exactly when a side serves`).toBe(serving === null);
+            if (dot === null) continue;
+            dots++;
+            if (who === "its design" && OWN_SPOT.includes(key)) {
+              expect(dot, `${at}: the sport's own dot names its spot`).toMatch(/data-at="(?:upper|lower|mid)"/);
+              withAt++;
+            } else {
+              expect(markup, `${at}: no data-at anywhere`).not.toContain("data-at");
+            }
+          }
+        }
+      }
+    });
+    expect(n, "anti-vacuity: the registry has sports").toBeGreaterThan(0);
+    expect(checked, "sports x servers x (design, generic) x (board, cell)").toBe(n * 3 * 2 * 2);
+    expect(dots, "every serving frame drew a dot: the sweep looked at dots").toBe(n * 2 * 2 * 2);
+    const own = OWN_SPOT.filter((k) => keys.includes(k)).length;
+    expect(own, "every sport that owns a spot is a registered sport").toBe(OWN_SPOT.length);
+    expect(withAt, "positive pair: the sport that owns a spot DOES carry it (2 servers x 2 surfaces)").toBe(own * 2 * 2);
+  });
+
   // Motion (spec §5.2: one signal colour, calm). Swept over EVERY design sheet the stage loads, so a sport's own sheet that animates
   // something inherits the rule by being registered: the animation sits behind data-motion="on" (the frame's say-so), and the OS's own
   // reduced-motion setting stops it too, in a block that comes AFTER the animation in the cascade (the same specificity, so the later

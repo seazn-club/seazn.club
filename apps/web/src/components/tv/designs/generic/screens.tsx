@@ -43,7 +43,7 @@ export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame
           <p className="tv-free">{frame.labels.free}</p>
         )}
       </div>
-      {qr !== null ? <ScoringQr url={qr} labels={frame.labels} /> : null}
+      <ScoringQr url={qr} labels={frame.labels} />
     </BoardRoot>
   );
 }

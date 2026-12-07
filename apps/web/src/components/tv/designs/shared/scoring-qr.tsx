@@ -26,7 +26,9 @@ export function qrSymbolOf(url: unknown): string | null {
   }
 }
 
-export function ScoringQr({ url, labels }: { url: string; labels: Pick<TvLabels, "scoreThisMatch" | "scoreThisMatchHint" | "qrAlt"> }): ReactElement | null {
+/** The scoring QR rail, or nothing: `url` is `qrOf`'s answer (null when the screen has nothing to score or the link cannot be drawn), and this is the
+ *  ONE place that turns a missing or undrawable link into an absent slot, so a caller mounts it unconditionally and cannot forget the gate. */
+export function ScoringQr({ url, labels }: { url: string | null; labels: Pick<TvLabels, "scoreThisMatch" | "scoreThisMatchHint" | "qrAlt"> }): ReactElement | null {
   const symbol = qrSymbolOf(url);
   if (symbol === null) return null;
   return (

@@ -32,7 +32,7 @@ export function CourtBoard({ frame, Court, dotAt }: { frame: TvFrame; Court: Cou
       <Half i={0} match={match} frame={frame} dotAt={dotAt} />
       <Half i={1} match={match} frame={frame} dotAt={dotAt} />
       <Levels match={match} frame={frame} />
-      {qr !== null ? <ScoringQr url={qr} labels={frame.labels} /> : null}
+      <ScoringQr url={qr} labels={frame.labels} />
     </BoardRoot>
   );
 }

@@ -17,7 +17,7 @@ import { badmintonPadRules } from "@seazn/engine/pad";
 import { scoreLevels } from "@/lib/score/levels";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { BADMINTON_DESIGN } from "../badminton/badminton-design";
-import { GENERIC_DESIGN, designFor } from "../index";
+import { DESIGN_BY_SPORT, GENERIC_DESIGN, designFor } from "../index";
 import type { CourtMatch, TvFrame } from "../types";
 import { cssRules } from "./_design-sheets";
 import { BADMINTON_SUMMARY, SCORING_URL, SIDES, countOf, frameOf, keyLabels, matchOf, partOf, textOf } from "./_frame";
@@ -179,7 +179,7 @@ describe("badminton board, live", () => {
     expect(Object.keys(scoreLevels(BADMINTON_SUMMARY)!).sort()).toEqual(["live", "mid", "won"]);
   });
 
-  it("between games (no open level) the halves read the games won and no pill is drawn twice", () => {
+  it("between games (no open level) the halves read the games won and no pill is drawn (it would only repeat them)", () => {
     const levels = scoreLevels({ perSide: [{ line: "1" }, { line: "0" }], detail: { sets: [{ home: 21, away: 17, closed: true }] } })!;
     expect(levels.live).toBeNull();
     const b = board(frameOf({ match: matchOf({ levels, lines: ["1", "0"] }) }));
@@ -365,6 +365,80 @@ describe("badminton wall cell", () => {
   });
 });
 
+// THE GEOMETRY THE DOT SPOTS ASSUME. The sheet places the dot in PERCENTAGES OF ITS HALF (`--tv-bx`, `--tv-by`) and the CSS-geometry test above
+// proves each percentage lands inside the service court it names, in court units. That proof holds only if (1) the half IS the court's half:
+// half the court's width, the whole court's height, at the court's own place, with no padding or border enlarging it; and (2) the spot is
+// the dot's CENTRE, not its corner. Neither is badminton's to declare (the half belongs to the shared sheet), so this reads both, against the
+// court drawing's own viewBox, and goes red if the shared sheet resizes the half or the badminton sheet stops centring the dot.
+describe("the geometry the dot spots assume: the half is the court's half, and the spot is the dot's centre", () => {
+  const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const here = dirname(fileURLToPath(import.meta.url));
+  const genericRules = () => cssRules(stripComments(readFileSync(join(here, "../generic/generic.css"), "utf8")));
+  const squash = (v: string): string => v.trim().replace(/\s+/g, " ");
+  /** The declarations of the ONE rule whose selector list holds exactly `selector` (so a rule that was split, duplicated or renamed fails here). */
+  const declsOf = (rules: ReturnType<typeof cssRules>, selector: string): Record<string, string> => {
+    const hit = rules.filter((r) => r.selector.split(",").map(squash).includes(selector));
+    expect(hit.length, `exactly one rule styles ${selector}`).toBe(1);
+    return Object.fromEntries([...hit[0]!.body.matchAll(/([a-z-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, squash(m[2]!)]));
+  };
+  /** The court drawing's own viewBox (its width and height in units), read off the markup the design draws. */
+  const courtBox = (): [number, number] => {
+    const svg = /<svg[^>]*data-court="badminton"[^>]*>/.exec(board(frameOf()));
+    expect(svg, "the board draws the badminton court").not.toBeNull();
+    const m = /viewBox="0 0 (\d+) (\d+)"/.exec(svg![0]);
+    expect(m, "the court has a viewBox").not.toBeNull();
+    return [Number(m![1]), Number(m![2])];
+  };
+
+  it("board: the half is the court's half (half the width, the full height, the court's own top and left), and border-box keeps its padding inside it", () => {
+    const [W, H] = courtBox();
+    const g = genericRules();
+    const court = declsOf(g, ".tv-board .tv-court");
+    expect(court["aspect-ratio"], "the court drawn at its own proportions").toBe(`${W} / ${H}`);
+    expect(court["width"]).toBe("var(--tv-court-w)");
+    const half = declsOf(g, ".tv-board .tv-half");
+    expect(half["position"], "the half is the dot's containing block").toBe("absolute");
+    expect(half["width"], "half the court's width").toBe("calc(var(--tv-court-w) / 2)");
+    expect(half["height"], "the court's whole height").toBe("var(--tv-court-h)");
+    expect(half["top"], "at the court's own top").toBe(court["top"]);
+    expect(court["top"], "the court's top is declared").toBeTruthy();
+    expect(declsOf(g, ".tv-board .tv-half-0")["left"], "the home half starts at the court's left").toBe(court["left"]);
+    expect(court["left"]).toBe("var(--tv-court-left)");
+    expect(declsOf(g, ".tv-board .tv-half-1")["left"], "the away half starts half a court on").toBe("calc(var(--tv-court-left) + var(--tv-court-w) / 2)");
+    // The court's height is its width at the drawing's proportions (the variable the half's height reads).
+    const css = stripComments(readFileSync(join(here, "../generic/generic.css"), "utf8"));
+    expect(css).toMatch(new RegExp(`--tv-court-h:\\s*calc\\(var\\(--tv-court-w\\)\\s*\\*\\s*${H}\\s*/\\s*${W}\\)`));
+    // The half carries padding (it lifts the figure off the pill), so border-box must hold or the half grows by it and every % moves.
+    const all = genericRules().filter((r) => r.selector.split(",").map(squash).includes(".tv-board *") && r.selector.split(",").map(squash).includes(".tv-cell *"));
+    expect(all.length, "one rule sets border-box on everything inside a board and a cell").toBe(1);
+    expect(squash(all[0]!.body)).toContain("box-sizing: border-box");
+  });
+
+  it("wall cell: the pitch is the court's proportions, the court fills it, the two halves are its two equal columns, and each half is a positioned box", () => {
+    const [W, H] = courtBox();
+    const g = genericRules();
+    expect(declsOf(g, ".tv-cell .tv-cell-pitch")["aspect-ratio"]).toBe(`${W} / ${H}`);
+    const court = declsOf(g, ".tv-cell .tv-cell-court");
+    expect([court["inset"], court["width"], court["height"]], "the court fills the pitch").toEqual(["0", "100%", "100%"]);
+    const halves = declsOf(g, ".tv-cell .tv-cell-halves");
+    expect(halves["inset"], "the halves layer fills the pitch").toBe("0");
+    expect(halves["grid-template-columns"], "two equal columns: half the court each").toBe("1fr 1fr");
+    expect(declsOf(g, ".tv-cell .tv-half")["position"], "the half is the dot's containing block").toBe("relative");
+    expect(declsOf(g, ".tv-cell .tv-half")["padding"] ?? "", "no padding in a cell's half").toBe("");
+  });
+
+  it("the spot is the dot's centre: the badminton rule that sets left and top also pulls the dot back by half its own size", () => {
+    const rules = cssRules(stripComments(sheetText()));
+    const placed = rules.filter((r) => /\bleft\s*:\s*var\(--tv-bx\)/.test(r.body));
+    expect(placed.length, "one rule places the dot").toBe(1);
+    const d = declsOf(rules, placed[0]!.selector.split(",").map(squash)[0]!);
+    expect(d["left"]).toBe("var(--tv-bx)");
+    expect(d["top"]).toBe("var(--tv-by)");
+    expect(d["transform"], "the centre of the dot is the spot").toBe("translate(-50%, -50%)");
+    expect([d["right"], d["bottom"]], "the generic sheet's right/bottom anchors are released").toEqual(["auto", "auto"]);
+  });
+});
+
 describe("badminton stylesheet", () => {
   it("holds no colour of its own: no hex literal, no rgb()/hsl(), no colour property (colour authority is sport-theme.ts, through the generic sheet's tokens)", () => {
     const CSS = sheetText();
@@ -373,6 +447,36 @@ describe("badminton stylesheet", () => {
     const decls = [...CSS.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]!);
     expect(decls.length, "anti-vacuity: the sheet declares things").toBeGreaterThan(5);
     for (const d of decls) expect(d, `${d} is a colour property`).not.toMatch(/^(?:color|background|background-color|fill|stroke|border-color|outline-color|box-shadow)$/);
+  });
+
+  // The sheet loads on EVERY stage (`core/design-sheets.ts`), so a rule keyed on a class every sport's board carries would move another
+  // sport's dot the day anything gave it a `data-at`. Every selector starts at a badminton ROOT, the board or the cell carrying
+  // `data-sport=<the sport this design is registered under>` (what `rootAttrs` puts on both).
+  it("every rule is scoped to a badminton root: `.tv-board` / `.tv-cell` with data-sport of the sport the design is registered under (counted)", () => {
+    const sports = Object.entries(DESIGN_BY_SPORT).filter(([, d]) => d === BADMINTON_DESIGN).map(([k]) => k);
+    expect(sports, "the design is registered under exactly one sport").toHaveLength(1);
+    const sport = sports[0]!;
+    const rules = cssRules(sheetText().replace(/\/\*[\s\S]*?\*\//g, ""));
+    const roots = new Set<string>();
+    let selectors = 0;
+    for (const r of rules) {
+      for (const sel of r.selector.split(",").map((x) => x.trim())) {
+        const m = /^\.(tv-board|tv-cell)\[data-sport="([^"]+)"\]\s/.exec(sel);
+        expect(m, `${sel}: starts at a badminton root`).not.toBeNull();
+        expect(m![2], `${sel}: the sport the design is registered under`).toBe(sport);
+        roots.add(m![1]!);
+        selectors++;
+      }
+    }
+    expect(selectors, "0 selectors checked is a failure").toBeGreaterThan(0);
+    expect([...roots].sort(), "both surfaces are scoped").toEqual(["tv-board", "tv-cell"]);
+    // The consumer: the roots really carry that attribute, so the scoped rules DO apply to this design (not an inert seam).
+    expect(partOf(board(frameOf()), "tv-board")).toContain(`data-sport="${sport}"`);
+    expect(partOf(cell(frameOf()), "tv-cell")).toContain(`data-sport="${sport}"`);
+    // And a frame of another sport draws a root the scope does not match.
+    for (const other of ["tennis", "football"]) {
+      expect(partOf(renderToStaticMarkup(createElement(designFor(other).Board, { frame: frameOf({ sportKey: other }) })), "tv-board")).not.toContain(`data-sport="${sport}"`);
+    }
   });
 
   it("animates nothing of its own: the dot's pulse stays the generic sheet's, behind data-motion and stopped under reduced motion (counted)", () => {

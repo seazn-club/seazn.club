@@ -13,32 +13,36 @@
      y  10 (16.4%) in the upper court, between the singles sideline at 4.6 and the centre line at 30.5; 51 (83.6%) in the lower court,
         between the centre line and the singles sideline at 56.4. A dot inside the SINGLES sideline is in the right court for a singles
         match and a doubles one alike;
-     mid  on the centre line (50%), for a server whose court the data does not give. */
-.tv-board .tv-half .tv-dot[data-at],
-.tv-cell .tv-half .tv-dot[data-at] {
+     mid  on the centre line (50%), for a server whose court the data does not give.
+
+   SCOPED. This sheet is loaded on EVERY stage (`core/design-sheets.ts`), so each selector starts at a badminton ROOT: the board or the cell
+   carrying `data-sport="badminton"` (what `rootAttrs` puts on both). Without the scope, anything that gave another sport's dot a `data-at`
+   would be moved by these rules. */
+.tv-board[data-sport="badminton"] .tv-half .tv-dot[data-at],
+.tv-cell[data-sport="badminton"] .tv-half .tv-dot[data-at] {
   left: var(--tv-bx);
   right: auto;
   top: var(--tv-by);
   bottom: auto;
   transform: translate(-50%, -50%);
 }
-.tv-board .tv-half-0 .tv-dot[data-at],
-.tv-cell .tv-half-0 .tv-dot[data-at] {
+.tv-board[data-sport="badminton"] .tv-half-0 .tv-dot[data-at],
+.tv-cell[data-sport="badminton"] .tv-half-0 .tv-dot[data-at] {
   --tv-bx: 17.9%;
 }
-.tv-board .tv-half-1 .tv-dot[data-at],
-.tv-cell .tv-half-1 .tv-dot[data-at] {
+.tv-board[data-sport="badminton"] .tv-half-1 .tv-dot[data-at],
+.tv-cell[data-sport="badminton"] .tv-half-1 .tv-dot[data-at] {
   --tv-bx: 82.1%;
 }
-.tv-board .tv-dot[data-at="upper"],
-.tv-cell .tv-dot[data-at="upper"] {
+.tv-board[data-sport="badminton"] .tv-dot[data-at="upper"],
+.tv-cell[data-sport="badminton"] .tv-dot[data-at="upper"] {
   --tv-by: 16.4%;
 }
-.tv-board .tv-dot[data-at="lower"],
-.tv-cell .tv-dot[data-at="lower"] {
+.tv-board[data-sport="badminton"] .tv-dot[data-at="lower"],
+.tv-cell[data-sport="badminton"] .tv-dot[data-at="lower"] {
   --tv-by: 83.6%;
 }
-.tv-board .tv-dot[data-at="mid"],
-.tv-cell .tv-dot[data-at="mid"] {
+.tv-board[data-sport="badminton"] .tv-dot[data-at="mid"],
+.tv-cell[data-sport="badminton"] .tv-dot[data-at="mid"] {
   --tv-by: 50%;
 }
