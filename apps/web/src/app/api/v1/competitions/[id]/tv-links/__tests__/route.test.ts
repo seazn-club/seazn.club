@@ -211,9 +211,16 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
     const fresh = TvLink.parse(await dataOf(ok));
     expect(limiter.asked, "one ask, on the mint bucket, keyed on the client").toEqual([[`tvlink:${IP}`, DEVICE_LINK_MINT_LIMIT]]);
 
+    // The pair that makes the order observable: an UNKNOWN link is a 404 when the bucket has room, and a 429 when it does not: only a
+    // limiter that runs BEFORE the lookup can answer 429 for a link that does not exist (an existing link answers 429 either way).
+    const UNKNOWN = "00000000-0000-4000-8000-00000000dead";
+    expect((await regeneratePost(asRequest(), ctx(day.comp.id, UNKNOWN))).status, "room in the bucket: the unknown link is a 404").toBe(404);
     limiter.refuse = true;
     try {
       const calls = reached.calls;
+      const unknown = await regeneratePost(asRequest(), ctx(day.comp.id, UNKNOWN));
+      expect(unknown.status, "bucket spent: an unknown link is still 429, never the 404 the lookup would give").toBe(429);
+      expect(reached.calls, "the unknown link was refused before anything was reached").toBe(calls);
       const refused = await regeneratePost(asRequest(), ctx(day.comp.id, fresh.id));
       expect(refused.status).toBe(429);
       expect(reached.calls, "refused before the door and the service were reached").toBe(calls);
