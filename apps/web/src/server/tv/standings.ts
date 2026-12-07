@@ -16,8 +16,14 @@ import "server-only";
 // WHICH TABLE. A court shows ONE: the table of its LAST planned table-stage match (a league, a group's pool, a Swiss), the stage
 // and pool that match belongs to. A knockout (or any bracket) has no table, so a court that holds only bracket matches has none and
 // its screen falls back to its message. At most `STANDINGS_ROWS` rows: a hall screen is read from across the room, and a
-// 24-line table is not.
+// 24-line table is not; `total` says how many the table had, so a screen can say "top 8 of 12".
+//
+// WHO IS ON IT. A leader board shows who is competing: an entrant who has left the field (withdrawn, disqualified: the table's one
+// departed vocabulary, `DEPARTED_STATUS_KEYS`) is left out BEFORE the cut and the count, so a departed second place costs a competing
+// ninth nothing. The places are the engine's own, untouched: the rows after a departed one keep the places they hold (1, 3, 4), no
+// number is made here.
 import { sql } from "@/lib/db";
+import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { poolNaming } from "@/lib/pool-label";
 import { isLevelTable, pointsText, rankText, resultColumnText, type StandingsRow } from "@seazn/engine/competition";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
@@ -42,6 +48,9 @@ export type StandingLine = {
 };
 export type TvStandings = {
   divisionName: string;
+  /** How many entrants are competing on the table (departed ones are not counted): `rows` holds the top of them, so `total >
+   *  rows.length` is a table that was cut. */
+  total: number;
   /** The pool's KEY ("A") when the stage names its pools (several of them); null for a league and a one-pool stage. The words
    *  ("Group A") are the caller's, from its own dictionary. */
   pool: string | null;
@@ -51,6 +60,13 @@ export type TvStandings = {
 
 /** A stored row as `standings_snapshots` persists it (`metrics` is optional only for a hand-built row). */
 export type SnapshotRow = Omit<StandingsRow, "metrics"> & { metrics?: Record<string, number> };
+
+/** The rows of the entrants still competing: those whose status is not departed (withdrawn, disqualified). An entrant `statusOf` has
+ *  no status for stays: it is not known to have left. Pure. */
+export function withoutDeparted<T extends { entrantId: string }>(rows: readonly T[], statusOf: ReadonlyMap<string, string>): T[] {
+  const departed: readonly string[] = DEPARTED_STATUS_KEYS;
+  return rows.filter((r) => !departed.includes(statusOf.get(r.entrantId) ?? ""));
+}
 
 /** Best first by the engine's own `rank`; a row with none (a level table) keeps its stored position after the ranked ones. Stable,
  *  so tied ranks keep the order the table was stored in. */
@@ -73,8 +89,9 @@ export function standingLinesOf(
   const level = isLevelTable(engineRows);
   return byRank(engineRows)
     .slice(0, limit)
-    .map((row, i) => ({
-      rank: rankText({ rank: row.rank ?? i + 1 }, level),
+    .map((row) => ({
+      // The engine's place, or its own empty text for a row the ranking pass left none: no place is made up here.
+      rank: rankText(row, level),
       name: names.get(row.entrantId) ?? "—",
       played: resultColumnText(row, "played", layout),
       points: pointsText(row.points, layout.unit),
@@ -104,12 +121,18 @@ export async function tvStandingsOf(pick: TablePick | null): Promise<TvStandings
   const rules = (await stageTableRulesDocs(sql, [stageId]))[stageId];
   const layout = tableLayoutFor(rules === undefined ? null : { points: rules.points, reachable: rules.reachable, ballsPerOver: rules.ballsPerOver }, pick.stage_kind);
 
+  // Who is competing: the whole table's entrants (the cut comes AFTER the departed are out), their statuses read with their names.
+  const entrants = await sql<{ id: string; kind: string; display_name: string; status: string }[]>`
+    select id, kind, display_name, status from entrants where division_id = ${pick.division_id} and id in ${sql(snapshot.rows.map((r) => r.entrantId))}`;
+  const competing = withoutDeparted(snapshot.rows, new Map(entrants.map((e) => [e.id, e.status])));
+  if (competing.length === 0) return null;
   // The shown rows decide whose names are read (a table of 24 masks 8); the mask is per entrant, so a smaller set masks the same.
-  const shownIds = byRank(snapshot.rows).slice(0, STANDINGS_ROWS).map((r) => r.entrantId);
-  const entrants = await sql<{ id: string; kind: string; display_name: string }[]>`
-    select id, kind, display_name from entrants where division_id = ${pick.division_id} and id in ${sql(shownIds)}`;
-  const masked = await maskPublicEntrantNames(entrants, { youth: division.youth, player_name_display: division.player_name_display });
-  const lines = standingLinesOf(snapshot.rows, new Map(masked.map((m) => [m.id, m.display_name])), layout);
+  const shown = new Set(byRank(competing).slice(0, STANDINGS_ROWS).map((r) => r.entrantId));
+  const masked = await maskPublicEntrantNames(
+    entrants.filter((e) => shown.has(e.id)).map(({ id, kind, display_name }) => ({ id, kind, display_name })),
+    { youth: division.youth, player_name_display: division.player_name_display },
+  );
+  const lines = standingLinesOf(competing, new Map(masked.map((m) => [m.id, m.display_name])), layout);
 
   // A pool is named only on a stage of several (`poolNaming`, X-BD-7): a one-pool stage's table is the stage's.
   let pool: string | null = null;
@@ -117,5 +140,5 @@ export async function tvStandingsOf(pick: TablePick | null): Promise<TvStandings
     const pools = await sql<{ id: string; key: string; stage_id: string }[]>`select id, key, stage_id from pools where stage_id = ${stageId}`;
     pool = poolNaming(pools).get(pick.pool_id) ?? null;
   }
-  return { divisionName: division.name, pool, rows: lines };
+  return { divisionName: division.name, pool, total: competing.length, rows: lines };
 }

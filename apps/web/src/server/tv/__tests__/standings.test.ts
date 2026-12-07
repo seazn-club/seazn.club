@@ -3,8 +3,10 @@
 // for the number, never this module's output fed back in. The DB half (which stage, which pool, the mask, the publish gate) is
 // `court-view.test.ts`.
 import { describe, expect, it } from "vitest";
-import { LEVEL_RANK, PLAIN_LAYOUT } from "@seazn/engine/competition";
-import { STANDINGS_ROWS, standingLinesOf, TV_TABLE_KINDS, type SnapshotRow } from "../standings";
+import { LEVEL_RANK, PLAIN_LAYOUT, rankText } from "@seazn/engine/competition";
+import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
+import { FIELD_ENTRANT_STATUSES } from "@/lib/entrant-field";
+import { STANDINGS_ROWS, standingLinesOf, TV_TABLE_KINDS, withoutDeparted, type SnapshotRow } from "../standings";
 
 const row = (entrantId: string, over: Partial<SnapshotRow> = {}): SnapshotRow => ({ entrantId, played: 7, won: 0, drawn: 0, lost: 0, points: 0, ...over });
 const names = (ids: string[]) => new Map(ids.map((id) => [id, `Name ${id}`]));
@@ -35,10 +37,15 @@ describe("standingLinesOf: the stored table as the lines a hall screen draws", (
     expect(LEVEL_RANK, "premise: the engine's level mark is a dash, not a place").not.toMatch(/\d/);
   });
 
-  it("a row the ranking pass left no place for follows the ranked ones and reads the next place, never ahead of them", () => {
+  it("a row the ranking pass left no place for follows the ranked ones and prints NO place: the engine's own empty text, never an invented one", () => {
     const lines = standingLinesOf([row("a"), row("b", { rank: 1 })], names(["a", "b"]), PLAIN_LAYOUT);
     expect(lines.map((l) => l.name)).toEqual(["Name b", "Name a"]);
-    expect(lines.map((l) => l.rank)).toEqual(["1", "2"]);
+    expect(lines.map((l) => l.rank)).toEqual(["1", rankText({}, false)]);
+    expect(rankText({}, false), "premise: the engine's text for no place is empty (its declaration)").toBe("");
+    // Several without a place: none gets a number of this module's making.
+    const none = standingLinesOf([row("a"), row("b"), row("c")], names(["a", "b", "c"]), PLAIN_LAYOUT);
+    expect(none.map((l) => l.rank)).toEqual(["", "", ""]);
+    expect(none.map((l) => l.name), "stored order kept").toEqual(["Name a", "Name b", "Name c"]);
   });
 
   it("at most `limit` lines (eight by default), the top of the table by rank: ten rows draw the best eight", () => {
@@ -64,6 +71,26 @@ describe("standingLinesOf: the stored table as the lines a hall screen draws", (
     const lines = standingLinesOf([row("a", { rank: 1, points: 3 }), row("b", { rank: 2, points: 4 })], names(["a", "b"]), layout);
     expect(lines.map((l) => l.points)).toEqual(["1½", "2"]);
     expect(standingLinesOf([row("a", { rank: 1, points: 3 })], names(["a"]), PLAIN_LAYOUT)[0]!.points, "the whole-point table prints the stored number").toBe("3");
+  });
+});
+
+describe("withoutDeparted: who is on a leader board", () => {
+  it("leaves out every departed status the table's one vocabulary names, keeps the field, and keeps an entrant nobody has a status for", () => {
+    const departed = [...DEPARTED_STATUS_KEYS];
+    const competing = [...FIELD_ENTRANT_STATUSES];
+    const rows = [...departed, ...competing].map((status, i) => ({ ...row(`e${i}`, { rank: i + 1 }), status }));
+    const statusOf = new Map(rows.map((r) => [r.entrantId, r.status]));
+    const kept = withoutDeparted([...rows, row("unknown", { rank: 99 })], statusOf);
+    expect(kept.map((r) => r.entrantId)).toEqual([...competing.map((_, i) => `e${departed.length + i}`), "unknown"]);
+    expect(departed.length, "anti-vacuity: both departed statuses were in the input").toBe(2);
+    expect(competing.length, "anti-vacuity: the field statuses were in the input").toBeGreaterThan(0);
+    for (const gone of departed) expect(kept.some((r) => (r as { status?: string }).status === gone), gone).toBe(false);
+  });
+
+  it("nobody departed leaves the table as it was, and an empty table stays empty", () => {
+    const rows = [row("a", { rank: 1 }), row("b", { rank: 2 })];
+    expect(withoutDeparted(rows, new Map([["a", "registered"], ["b", "confirmed"]]))).toEqual(rows);
+    expect(withoutDeparted([], new Map())).toEqual([]);
   });
 });
 

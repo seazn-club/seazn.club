@@ -420,6 +420,26 @@ const byPlannedTime = (a: Row, b: Row): number => {
   return ta === tb ? byPlan(a, b) : ta < tb ? -1 : 1;
 };
 
+/** The rows a court's day-over table is picked from: TODAY's (the day gate that decides what is up next), so a league planned for
+ *  tomorrow, or played yesterday, never stands in for the day that just ended. A quick match has no day: all its rows. */
+function todaysOf(rows: readonly Row[], day: DayRead | null): readonly Row[] {
+  return day === null ? rows : rows.filter((r) => day.today(r));
+}
+
+/** The day-over table, or none: a standings read that fails is no table (the court's message), logged by ids alone, never a failed
+ *  screen for a poll nobody is standing at (as `serveOf` leaves a serve unknown). */
+async function tableOf(pick: Row | null): Promise<TvStandings | null> {
+  try {
+    return await tvStandingsOf(pick);
+  } catch (err) {
+    log.warn(
+      { err, divisionId: pick?.division_id ?? null, stageId: pick?.stage_id ?? null, poolId: pick?.pool_id ?? null },
+      "tv court view: standings read failed; the table is left off",
+    );
+    return null;
+  }
+}
+
 /** The court's LAST planned table-stage match: the stage and pool whose table the court shows when its day is over. Null when the
  *  court holds no such match (a knockout alone is no table). */
 function lastTableMatch(rows: readonly Row[]): Row | null {
@@ -457,7 +477,7 @@ async function viewsOf(
   );
   // The table of a court whose day is over: its own read, only for a court in the standings state that was asked for one.
   const tables = await Promise.all(
-    picks.map(({ mine, pick: p }) => (withStandings && p.state === "standings" ? tvStandingsOf(lastTableMatch(mine)) : Promise.resolve(null))),
+    picks.map(({ mine, pick: p }) => (withStandings && p.state === "standings" ? tableOf(lastTableMatch(todaysOf(mine, day))) : Promise.resolve(null))),
   );
   return picks.map(({ court, mine, pick: p }, index) => {
     const found = p.row === null ? undefined : matches.get(p.row.id);

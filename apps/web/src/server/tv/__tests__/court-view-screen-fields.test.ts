@@ -15,21 +15,46 @@ import { systemAuth } from "@/lib/quick-match-auth";
 import { appendEvent } from "@/server/engine-db/append-event";
 import { post } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { goldenCorpora } from "@seazn/engine/testkit";
+import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { tvStandingsOf } from "@/server/tv/standings";
 import { ORG_TZ, at, between, iso, place, setStatus, type Day } from "@/server/usecases/__tests__/_match-day-seed";
-import { createQuickMatchTvLink, revokeTvLink } from "../links";
+import { createQuickMatchTvLink, revokeTvLink, type TvLink } from "../links";
 import { getCourtView, getWallView, type CourtView } from "../court-view";
 import { BWF, badmintonFixtures, engineSays, record, voidOf, type GoldenEvent } from "./_serve-rig";
 import { HAS_DB, courtLink, finish, makeQuickMatch, pairsOf, publish, rename, SIDES, seedCompetition, seedDay, start, registerCourtViewRig, setZone, wallLink, wholeCellOf } from "./_court-view-rig";
 
+// The warnings the court view logged (the standings read's soft failure is the one these tests read), and a seam that makes the
+// standings read fail on demand and counts its calls. Off by default: every other test reads the real table.
+const logged = vi.hoisted(() => ({ warn: [] as unknown[][] }));
+const standingsSeam = vi.hoisted(() => ({ fail: false, calls: 0 }));
 vi.mock("@/server/logger", () => {
-  const quiet: Record<string, unknown> = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, trace: () => undefined, fatal: () => undefined };
+  const quiet: Record<string, unknown> = {
+    info: () => undefined,
+    warn: (...args: unknown[]) => {
+      logged.warn.push(args);
+    },
+    error: () => undefined,
+    debug: () => undefined,
+    trace: () => undefined,
+    fatal: () => undefined,
+  };
   quiet.child = () => quiet;
   return { log: quiet };
+});
+vi.mock("@/server/tv/standings", async (orig) => {
+  const real = await orig<typeof import("@/server/tv/standings")>();
+  return {
+    ...real,
+    tvStandingsOf: async (...args: Parameters<typeof real.tvStandingsOf>) => {
+      standingsSeam.calls++;
+      if (standingsSeam.fail) throw new Error("the standings read failed (test seam)");
+      return real.tvStandingsOf(...args);
+    },
+  };
 });
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
 registerCourtViewRig();
@@ -282,6 +307,29 @@ async function playRoundRobin(
 const storedRows = async (stageId: string): Promise<{ entrantId: string; rank?: number; played: number; points: number }[]> =>
   (await sql<{ rows: { entrantId: string; rank?: number; played: number; points: number }[] }[]>`select rows from standings_snapshots where stage_id = ${stageId} and pool_id is null`)[0]!.rows;
 
+/** A league of `n` sides ("Side 1" .. "Side n") whose stored table is written by hand (rank i + 1, nine played, three points a win, in
+ *  REVERSE rank order so a reader must order by rank, not by arrival) and whose court (c3) holds one decided match: the court's day is
+ *  over. */
+async function seedBigTable(day: Day, n: number): Promise<{ stageId: string; ents: { id: string; seed: number }[]; link: TvLink }> {
+  const d = await createDivision(day.auth, day.comp.id, { name: "Big", sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } });
+  await createEntrants(
+    day.auth,
+    d.id,
+    Array.from({ length: n }, (_, i) => ({ kind: "individual" as const, display_name: `Side ${i + 1}`, seed: i + 1, members: [] })),
+  );
+  const [stage] = await createStages(day.auth, d.id, { seq: 1, kind: "league", name: "League", config: {} });
+  await generateStageFixtures(day.auth, stage!.id);
+  await publish(day.comp.id);
+  const [one] = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${stage!.id} order by round_no, seq_in_round limit 1`;
+  await place(day, one!.id, 0, day.courts.c3);
+  await setStatus(one!.id, "decided");
+  const ents = await sql<{ id: string; seed: number }[]>`select id, seed from entrants where division_id = ${d.id} order by seed`;
+  const rows = ents.map((e, i) => ({ entrantId: e.id, played: 9, won: 9 - i, drawn: 0, lost: i, points: (9 - i) * 3, metrics: {}, rank: i + 1 })).reverse();
+  await sql`delete from standings_snapshots where stage_id = ${stage!.id}`;
+  await sql`insert into standings_snapshots (stage_id, pool_id, rows, computed_through_seq) values (${stage!.id}, null, ${sql.json(rows as never)}, 0)`;
+  return { stageId: stage!.id, ents, link: await courtLink(day, day.courts.c3) };
+}
+
 describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day is over (6b)", () => {
   it("a league's table, top first: rank, name, played, points: the numbers the public table prints, worked by hand from the declared 3/1/0", async () => {
     const day = await seedDay();
@@ -292,6 +340,7 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     expect(view.standings).toEqual({
       divisionName: "Doubles",
       pool: null,
+      total: 4,
       rows: names.map((name, i) => ({ rank: String(i + 1), name, played: "3", points: POINTS[i] })),
     });
     // And the stored table agrees entrant by entrant (the engine's own ranks, not a sort made here).
@@ -301,7 +350,7 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
       const row = stored.find((r) => r.entrantId === pair.id)!;
       expect([row.rank, String(row.played), String(row.points)], pair.name).toEqual([i + 1, "3", POINTS[i]]);
     }
-    expect(Object.keys(view.standings!).sort()).toEqual(["divisionName", "pool", "rows"]);
+    expect(Object.keys(view.standings!).sort()).toEqual(["divisionName", "pool", "rows", "total"]);
     expect(Object.keys(view.standings!.rows[0]!).sort()).toEqual(["name", "played", "points", "rank"]);
     // A second read, the same; and a court still playing carries no table (the table belongs to the standings state only).
     expect(await getCourtView((await courtLink(day, day.courts.c1)).code, at(60))).toEqual(view);
@@ -505,6 +554,7 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     await sql`update standings_snapshots set rows = ${sql.json([kept!.rows[0]!] as never)} where stage_id = ${day.comp.stageId} and pool_id is null`;
     const one = await getCourtView(link.code, at(60));
     expect(one.standings!.rows.length).toBe(1);
+    expect(one.standings!.total, "one row is a table of one").toBe(1);
     expect(one.standings!.rows[0]!.name).toBe(day.comp.pairs.find((p) => p.id === kept!.rows[0]!.entrantId)!.name);
     // No stored table at all (the stage was never folded): the same message screen.
     await sql`delete from standings_snapshots where stage_id = ${day.comp.stageId}`;
@@ -525,30 +575,176 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     expect(view.standings!.rows.map((r) => r.rank)).toEqual(byStoredRank.map((r) => String(r.rank)));
   });
 
-  it("at most eight rows, the top eight by rank, of a table of ten", async () => {
+  it("at most eight rows, the top eight by rank, of a table of ten (and the wire says how many there were)", async () => {
     const day = await seedDay();
-    const d = await createDivision(day.auth, day.comp.id, { name: "Big", sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } });
-    await createEntrants(
-      day.auth,
-      d.id,
-      Array.from({ length: 10 }, (_, i) => ({ kind: "individual" as const, display_name: `Side ${i + 1}`, seed: i + 1, members: [] })),
-    );
-    const [stage] = await createStages(day.auth, d.id, { seq: 1, kind: "league", name: "League", config: {} });
-    await generateStageFixtures(day.auth, stage!.id);
-    await publish(day.comp.id);
-    const [one] = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${stage!.id} order by round_no, seq_in_round limit 1`;
-    await place(day, one!.id, 0, day.courts.c3);
-    await setStatus(one!.id, "decided");
-    const ents = await sql<{ id: string; seed: number }[]>`select id, seed from entrants where division_id = ${d.id} order by seed`;
-    // Hand-made stored table, written in REVERSE rank order so the view must order by rank, not by arrival.
-    const rows = ents.map((e, i) => ({ entrantId: e.id, played: 9, won: 9 - i, drawn: 0, lost: i, points: (9 - i) * 3, metrics: {}, rank: i + 1 })).reverse();
-    await sql`delete from standings_snapshots where stage_id = ${stage!.id}`;
-    await sql`insert into standings_snapshots (stage_id, pool_id, rows, computed_through_seq) values (${stage!.id}, null, ${sql.json(rows as never)}, 0)`;
-    const view = await getCourtView((await courtLink(day, day.courts.c3)).code, at(60));
+    const { link } = await seedBigTable(day, 10);
+    const view = await getCourtView(link.code, at(60));
     expect(view.standings!.rows.length).toBe(8);
+    expect(view.standings!.total, "the table's own size travels with its top eight").toBe(10);
     expect(view.standings!.rows.map((r) => r.name)).toEqual(Array.from({ length: 8 }, (_, i) => `Side ${i + 1}`));
     expect(view.standings!.rows.map((r) => r.rank)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
     expect(view.standings!.rows[0]).toEqual({ rank: "1", name: "Side 1", played: "9", points: "27" });
+  });
+
+  it("a table of twelve carries its top eight and a total of twelve: total > rows is how a screen can say 'top 8 of 12'", async () => {
+    const day = await seedDay();
+    const { link } = await seedBigTable(day, 12);
+    const view = await getCourtView(link.code, at(60));
+    expect(view.standings!.rows.length).toBe(8);
+    expect(view.standings!.total).toBe(12);
+    expect(view.standings!.total).toBeGreaterThan(view.standings!.rows.length);
+  });
+
+  it("the table is of the court's DAY: today's decided league beside a league planned for tomorrow shows today's, never tomorrow's empty one", async () => {
+    const day = await seedDay();
+    const second = await seedCompetition(day.auth, "Second", [[day.people[0]!, day.people[1]!], [day.people[2]!, day.people[3]!], [day.people[4]!, day.people[5]!], [day.people[6]!, day.people[7]!]], {
+      courts: [day.courts.c1],
+      competitionId: day.comp.id,
+      division: "Singles",
+    });
+    const link = await courtLink(day, day.courts.c1);
+    await playRoundRobin(day, day.comp, day.courts.c1, 0);
+    // Singles: planned for TOMORROW, not played. 25 hours on from T0 is the next Amsterdam day.
+    const tomorrows = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${second.stageId} order by round_no, seq_in_round`;
+    expect(tomorrows.length, "premise: Singles has its six matches").toBe(6);
+    for (const [k, f] of tomorrows.entries()) await place(day, f.id, 25 * 60 + k * 5, day.courts.c1);
+    const [snap] = await sql<{ rows: unknown[] }[]>`select rows from standings_snapshots where stage_id = ${second.stageId} and pool_id is null`;
+    expect(snap?.rows.length, "premise: tomorrow's league already has a stored (level) table, the one a careless pick would show").toBe(4);
+    const view = await getCourtView(link.code, at(300));
+    expect(view.state, "today's matches are all over").toBe("standings");
+    expect(view.standings!.divisionName, "today's table").toBe("Doubles");
+    expect(view.standings!.rows.map((r) => r.played), "today's table has been played").toEqual(["3", "3", "3", "3"]);
+    // Positive pair: tomorrow, the same court is Singles' business (up next), and Doubles' day is gone.
+    const next = await getCourtView(link.code, at(25 * 60 + 10));
+    expect([next.state, next.standings]).toEqual(["upnext", null]);
+  });
+
+  it("a court with no match of TODAY has no table: yesterday's league is not 'the day over' today, and is on its own day", async () => {
+    const day = await seedDay();
+    const link = await courtLink(day, day.courts.c1);
+    await playRoundRobin(day, day.comp, day.courts.c1, -25 * 60);
+    const today = await getCourtView(link.code, at(300));
+    expect([today.state, today.standings], "nothing of today's: the message").toEqual(["standings", null]);
+    const then = await getCourtView(link.code, at(-24 * 60));
+    expect(then.state).toBe("standings");
+    expect(then.standings!.divisionName, "on yesterday's own day it is the day over").toBe("Doubles");
+  });
+
+  it("one division, two pools, ONE court: the table is the pool of the match planned last, both orders, named by its key", async () => {
+    const day = await seedDay();
+    const d = await createDivision(day.auth, day.comp.id, { name: "Groups", sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } });
+    await createEntrants(
+      day.auth,
+      d.id,
+      ["G1", "G2", "G3", "G4", "G5", "G6"].map((n, i) => ({ kind: "individual" as const, display_name: n, seed: i + 1, members: [] })),
+    );
+    const [stage] = await createStages(day.auth, d.id, { seq: 1, kind: "group", name: "Groups", config: { legs: 1, pools: { count: 2 } } } as never);
+    await generateStageFixtures(day.auth, stage!.id);
+    await startDivision(day.auth, d.id);
+    const fixtures = await sql<{ id: string; pool_key: string; home: string; away: string }[]>`
+      select f.id, p.key as pool_key, f.home_entrant_id as home, f.away_entrant_id as away
+        from fixtures f join pools p on p.id = f.pool_id where f.stage_id = ${stage!.id} order by p.key, f.round_no, f.seq_in_round`;
+    const members = (key: string) => [...new Set(fixtures.filter((f) => f.pool_key === key).flatMap((f) => [f.home, f.away]))];
+    expect([members("A").length, members("B").length], "premise: two pools of three").toEqual([3, 3]);
+    expect(members("A").filter((m) => members("B").includes(m)), "premise: the pools share no side").toEqual([]);
+    for (const f of fixtures) {
+      await place(day, f.id, (f.pool_key === "A" ? 0 : 100) + fixtures.filter((x) => x.pool_key === f.pool_key).indexOf(f) * 5, day.courts.c1);
+      await post(day.auth, f.id, "core.start");
+      await post(day.auth, f.id, "generic.result", { p1Score: 2, p2Score: 0 });
+    }
+    const link = await courtLink(day, day.courts.c1);
+    const namesOf = async (key: string) => (await sql<{ display_name: string }[]>`select display_name from entrants where id in ${sql(members(key))}`).map((e) => e.display_name).sort();
+    const first = await getCourtView(link.code, at(400));
+    expect([first.state, first.standings!.divisionName, first.standings!.pool], "pool B was planned last").toEqual(["standings", "Groups", "B"]);
+    expect(first.standings!.rows.map((r) => r.name).sort()).toEqual(await namesOf("B"));
+    await sql`update fixtures f set scheduled_at = f.scheduled_at + interval '300 minutes' from pools p where p.id = f.pool_id and p.key = 'A' and f.stage_id = ${stage!.id}`;
+    const second = await getCourtView(link.code, at(700));
+    expect([second.standings!.pool, second.standings!.rows.map((r) => r.name).sort()], "pool A is last now").toEqual(["A", await namesOf("A")]);
+  });
+
+  it("a quick match has no day to filter by: its table shows whenever its matches are planned (never, long ago, far ahead)", async () => {
+    const qm = await makeQuickMatch();
+    const link = await createQuickMatchTvLink(qm);
+    const lines = await sql<{ id: string }[]>`
+      select f.id from fixtures f join divisions d on d.id = f.division_id where d.competition_id = ${qm.competitionId} order by f.round_no, f.seq_in_round`;
+    expect(lines.length, "premise: six matches").toBe(6);
+    const auth = systemAuth();
+    for (const f of lines) {
+      await post(auth, f.id, "core.start");
+      await post(auth, f.id, "badminton.game.summary", { home: 21, away: 10 });
+      await post(auth, f.id, "badminton.game.summary", { home: 21, away: 10 });
+    }
+    let checked = 0;
+    for (const planned of [null, "2020-01-01T10:00:00.000Z", "2099-01-01T10:00:00.000Z"]) {
+      await sql`update fixtures f set scheduled_at = ${planned} from divisions d where d.id = f.division_id and d.competition_id = ${qm.competitionId}`;
+      const view = await getCourtView(link.code, at(0));
+      expect([view.state, view.standings?.rows.length], `planned ${String(planned)}`).toEqual(["standings", 4]);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("a withdrawn or disqualified entrant is not on the table: the leader board shows who is competing, the engine's places for the rest, and the total counts them only", async () => {
+    const day = await seedDay();
+    await playRoundRobin(day, day.comp, day.courts.c1);
+    const link = await courtLink(day, day.courts.c1);
+    const before = await getCourtView(link.code, at(60));
+    expect([before.standings!.rows.length, before.standings!.total], "premise: four competing").toEqual([4, 4]);
+    const [, second] = day.comp.pairs;
+    let checked = 0;
+    for (const status of DEPARTED_STATUS_KEYS) {
+      await sql`update entrants set status = ${status} where id = ${second!.id}`;
+      const view = await getCourtView(link.code, at(60));
+      expect(view.standings!.rows.map((r) => r.name), `${status}: the departed pair is off`).toEqual(day.comp.pairs.filter((p) => p.id !== second!.id).map((p) => p.name));
+      expect([view.standings!.total, view.standings!.rows.length], `${status}: three are competing`).toEqual([3, 3]);
+      checked++;
+    }
+    expect(checked, "both departed statuses checked").toBe(DEPARTED_STATUS_KEYS.length);
+    expect(checked).toBe(2);
+    await sql`update entrants set status = 'confirmed' where id = ${second!.id}`;
+    expect((await getCourtView(link.code, at(60))).standings!.rows.length, "back in the field, back on the table").toBe(4);
+  });
+
+  it("the cut of eight comes AFTER the departed are left out: a departed second place does not cost a competing ninth its row", async () => {
+    const day = await seedDay();
+    const { link, ents } = await seedBigTable(day, 10);
+    await sql`update entrants set status = 'withdrawn' where id = ${ents[1]!.id}`;
+    const view = await getCourtView(link.code, at(60));
+    expect(view.standings!.rows.map((r) => r.name)).toEqual(["Side 1", "Side 3", "Side 4", "Side 5", "Side 6", "Side 7", "Side 8", "Side 9"]);
+    expect(view.standings!.rows.map((r) => r.rank), "the engine's own places, no renumbering").toEqual(["1", "3", "4", "5", "6", "7", "8", "9"]);
+    expect(view.standings!.total, "nine are competing").toBe(9);
+    // Everyone departed: nobody is competing, so no table (the message).
+    for (const e of ents) await sql`update entrants set status = 'disqualified' where id = ${e.id}`;
+    expect((await getCourtView(link.code, at(60))).standings).toBeNull();
+  });
+
+  it("a standings read that fails is no table, never a failed screen: the message, a warning of ids only, and the next read recovers", async () => {
+    const day = await seedDay();
+    await playRoundRobin(day, day.comp, day.courts.c1);
+    const link = await courtLink(day, day.courts.c1);
+    const wall = await wallLink(day);
+    const ok = await getCourtView(link.code, at(60));
+    expect(ok.standings, "premise: the read works when it is left alone").not.toBeNull();
+    logged.warn.length = 0;
+    standingsSeam.fail = true;
+    try {
+      const failed = await getCourtView(link.code, at(60));
+      expect(failed, "everything but the table is as it was").toEqual({ ...ok, standings: null });
+      expect(logged.warn.length, "one warning").toBe(1);
+      const [context, message] = logged.warn[0]! as [Record<string, unknown>, string];
+      expect(Object.keys(context).sort(), "ids and the error, nothing a person typed").toEqual(["divisionId", "err", "poolId", "stageId"]);
+      expect([context.divisionId, context.stageId, context.poolId]).toEqual([day.comp.divisionId, day.comp.stageId, null]);
+      expect(message).toMatch(/standings/);
+      expect(JSON.stringify([message, context.divisionId, context.stageId, context.poolId])).not.toContain(day.comp.pairs[0]!.name);
+      // A wall never asks for the table (a cell has no room for one), so a failing read is not even reached.
+      standingsSeam.calls = 0;
+      logged.warn.length = 0;
+      const w = await getWallView(wall.code, at(60));
+      expect([w.courts.length > 0, standingsSeam.calls, logged.warn.length], "the wall: cells, no read, no warning").toEqual([true, 0, 0]);
+    } finally {
+      standingsSeam.fail = false;
+    }
+    expect(await getCourtView(link.code, at(60)), "the next read recovers").toEqual(ok);
   });
 
   it("a quick match's league: after the last match the screen shows its table (guest-typed names as written); mid-way it shows the next match, no table", async () => {

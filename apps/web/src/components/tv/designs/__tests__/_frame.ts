@@ -153,6 +153,7 @@ export const TEAM_COLOUR_B = "#4a9be8";
 export const STANDINGS: TvStandings = {
   divisionName: "Mixed doubles",
   pool: null,
+  total: 4,
   rows: [
     { rank: "1", name: "R. Kumar / S. Lee", played: "3", points: "9" },
     { rank: "2", name: "L. de Vries / J. Smit", played: "3", points: "6" },
