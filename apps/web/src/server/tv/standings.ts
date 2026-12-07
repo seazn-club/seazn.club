@@ -6,7 +6,8 @@ import "server-only";
 // places: an en dash, never a guessed order), its played and points cells by the engine's own `resultColumnText` / `pointsText`
 // under the stage's layout (`tableLayoutFor`, the public table's: chess's half-points read "1½", never the stored 3), and its names
 // through `maskPublicEntrantNames`, the public pages' mask (a youth division, a division's `first_initial` policy, a person's
-// opt-out). This file computes no rank, no point and no name of its own.
+// opt-out). This file computes no point and no name of its own, and no rank of its own either, bar ONE correction: the places close up
+// behind an entrant who has left (`competingPlaces`, below), so a screen never reads 1, 3, 4.
 //
 // WHY NOT `public_standings_v`. It gates on the competition being public or unlisted; a quick match is a PRIVATE competition of the
 // system org and a private competition's court still has a screen, so the public door would answer nothing for them (the same
@@ -103,7 +104,8 @@ export function standingLinesOf(
   return byRank(engineRows)
     .slice(0, limit)
     .map((row) => ({
-      // The engine's place, or its own empty text for a row the ranking pass left none: no place is made up here.
+      // The engine's own text for the place the row carries (closed up behind the departed by `competingPlaces` before it gets here), or
+      // its empty text for a row the ranking pass left none: no place is made up for a row that has none.
       rank: rankText(row, level),
       name: names.get(row.entrantId) ?? "—",
       played: resultColumnText(row, "played", layout),

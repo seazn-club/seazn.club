@@ -30,7 +30,7 @@ import { DEFAULT_LOCALE, hasLocale, toLocale, type Locale } from "@/lib/i18n-con
 import { rateLimit, type RateLimitConfig } from "@/lib/rate-limit";
 import type { CourtView } from "./court-view";
 import { isTvCodeShape } from "./links";
-import { readTvAnswer, type TvScoring } from "./view-endpoint";
+import { readTvAnswer, type TvScoring, type TvViewAnswer } from "./view-endpoint";
 
 // `failClosed: false` is written out, not left to the default: this door must stay OPEN when the limiter cannot count (the header says why).
 export const TV_PAGE_IP_LIMIT: RateLimitConfig = { max: 300, windowSeconds: 60, failClosed: false };
@@ -46,6 +46,9 @@ export type TvPage =
   | { kind: "unavailable" }
   /** A visit over its budget: nothing was read. */
   | { kind: "throttled"; serverTime: string; locale: Locale };
+
+/** Whether an answer's view is a court's own: not a wall's (it holds `courts`) and not the neutral unavailable one. */
+const isCourtView = (view: TvViewAnswer["view"]): view is CourtView => !("courts" in view) && view.state !== "unavailable";
 
 /** The locale a visitor asked for with `?lang=`, if it is one the product ships (the pseudolocale and anything else is not). */
 const askedLocale = (lang: string | undefined): Locale | null => (lang !== undefined && hasLocale(lang) ? lang : null);
@@ -72,10 +75,12 @@ export async function tvPage(headers: Headers, code: string, opts: { lang?: stri
   const { answer, link } = await readTvAnswer(code, now);
   if (link === null) return { kind: "unavailable" };
   if (link.kind === "wall") return { kind: "wall" };
+  // A court link answers a court's view (`readTvAnswer`: only a wall link answers a wall's, and a code that opens nothing answers
+  // `link: null`). Anything else here is a broken invariant, and a stranger's screen must never be drawn as this court: refuse loudly.
+  if (!isCourtView(answer.view)) throw new Error(`tv page: the court link ${link.id} answered something that is not a court's view`);
   return {
     kind: "court",
-    // A court link answers a court view (`readTvAnswer`: only a wall link answers a wall's).
-    view: answer.view as CourtView,
+    view: answer.view,
     scoring: answer.scoring,
     serverTime: answer.serverTime,
     locale: asked ?? (await orgLocale(link.orgId)),

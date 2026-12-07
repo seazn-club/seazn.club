@@ -16,6 +16,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { between, place, seedDay, setStatus, type Day } from "@/server/usecases/__tests__/_match-day-seed";
+import { unavailableCourtView, unavailableWallView } from "../court-view";
 import { createTvLink, generateTvCode, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "../links";
 import { tvViewAnswer } from "../view-endpoint";
 import { TV_PAGE_CODE_LIMIT, TV_PAGE_IP_LIMIT, tvPage } from "../tv-page";
@@ -53,6 +54,13 @@ vi.mock("@/server/tv/scoring-qr", async (orig) => {
     },
   };
 });
+// The answer the page reads, replaceable for the one test that proves its guard (a court link must answer a COURT's view): null means
+// the real reader, which is what every other test uses.
+const answerOverride = vi.hoisted(() => ({ value: null as null | { answer: unknown; link: unknown } }));
+vi.mock("@/server/tv/view-endpoint", async (orig) => {
+  const real = await orig<typeof import("@/server/tv/view-endpoint")>();
+  return { ...real, readTvAnswer: async (...a: Parameters<typeof real.readTvAnswer>) => (answerOverride.value ?? real.readTvAnswer(...a)) as ReturnType<typeof real.readTvAnswer> };
+});
 // Redis "configured" for the one test that takes the counter away (an outage): everywhere else the in-memory counter below answers.
 const cache = vi.hoisted(() => ({ configured: false }));
 vi.mock("@/lib/cache", async (orig) => ({ ...(await orig<typeof import("@/lib/cache")>()), cacheEnabled: () => cache.configured }));
@@ -70,6 +78,7 @@ beforeEach(() => {
   cache.configured = false;
   reads.lookups = 0;
   reads.mints = 0;
+  answerOverride.value = null;
   buckets.clear();
   logged.calls.length = 0;
   __setRateLimitCounterForTests(countInMemory);
@@ -215,6 +224,35 @@ describe.skipIf(!HAS_DB)("tvPage: a code that opens nothing (b) and a wall (c)",
     expect(courtOf(await visit(link.code)).scoring?.fixtureId).toBe(fixtureId);
     await setScoringQr(day.auth, link.id, false);
     expect(courtOf(await visit(link.code)).scoring).toBeNull();
+  });
+});
+
+describe.skipIf(!HAS_DB)("tvPage: a court link must answer a court's view (the guard that replaced a cast)", () => {
+  const WALL_VIEW = { state: "ready", courts: [], competitionId: "c", competitionName: "n", realtime: false, divisionIds: [], nextRefreshAt: null };
+  const NEUTRAL_VIEW = { ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" };
+
+  it("a court link whose answer is a wall's view, the neutral view or an unavailable court's is REFUSED loudly, never drawn as a court; a real court's view passes (the pair)", async () => {
+    const { link, day } = await rig();
+    const courtLink = { ...link, orgId: day.orgId };
+    let refused = 0;
+    for (const [name, view] of [["a wall's", WALL_VIEW], ["the neutral", NEUTRAL_VIEW], ["an unavailable court's", unavailableCourtView()]] as const) {
+      answerOverride.value = { answer: { view, scoring: null, serverTime: new Date().toISOString() }, link: courtLink };
+      await expect(visit(link.code), name).rejects.toThrow(/not a court's view/);
+      refused++;
+    }
+    expect(refused, "anti-vacuity: three wrong views, each refused").toBe(3);
+    // The pair: the real reader's answer for the same link is a court, and the page draws it.
+    answerOverride.value = null;
+    expect(courtOf(await visit(link.code)).view).toMatchObject({ state: "live", courtName: "Court 1" });
+  });
+
+  it("the refusal names the link's row, never its code or a scoring path", async () => {
+    const { link, day } = await rig();
+    answerOverride.value = { answer: { view: WALL_VIEW, scoring: null, serverTime: new Date().toISOString() }, link: { ...link, orgId: day.orgId } };
+    const err = await visit(link.code).then(() => null, (e: unknown) => e as Error);
+    expect(err, "premise: it refused").not.toBeNull();
+    expect(err!.message).toContain(link.id);
+    expect(err!.message).not.toContain(link.code);
   });
 });
 
