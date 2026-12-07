@@ -18,12 +18,14 @@ const DECLARED_OPEN_IDS = ((): string[] => {
   const end = src.indexOf("\n  ];", start);
   if (start < 0 || end < 0) throw new Error("page.tsx no longer declares openItems as a const array");
   const ids = [...src.slice(start, end).matchAll(/id: "(\w+)"/g)].map((m) => m[1]!);
-  if (ids.length !== 4) throw new Error(`openItems declares ${ids.length} items, this walkthrough knows four: ${ids.join(", ")}`);
+  if (ids.length !== 5) throw new Error(`openItems declares ${ids.length} items, this walkthrough knows five: ${ids.join(", ")}`);
   return ids;
 })();
 const OPEN_LABELS: Record<string, string> = {
   matchday: uiEn["desk.tools.matchDay"]!,
   slideshow: `${uiEn["action.slideshow"]} \u2197`,
+  // Screens is a page of this app (hall TV court screens, Task 9): same tab, so no arrow.
+  screens: uiEn["desk.tools.screens"]!,
   public: `${uiEn["action.viewPublic"]} \u2197`,
   qr: `${uiEn["action.qr"]} \u2197`,
 };
