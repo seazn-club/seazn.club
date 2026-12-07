@@ -17,7 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
-import type { CourtView, WallView } from "@/server/tv/court-view";
+import { unavailableCourtView, unavailableWallView, type CourtView, type WallView } from "@/server/tv/court-view";
 import { countOf, matchOf, partOf, partsOf, textOf } from "../../designs/__tests__/_frame";
 import { KioskControls, REVEAL_MS, type ActivitySource } from "../kiosk-controls";
 import { healthThresholds } from "../tv-health";
@@ -77,7 +77,8 @@ const wallOf = (n: number, over: Partial<WallView> = {}): WallView => ({
   sponsor: null,
   ...over,
 });
-const GONE = (): WallView => wallOf(0, { state: "unavailable", competitionId: "", competitionName: "", divisionIds: [] });
+/** The neutral answer a revoked wall link gets, as the server builds it (`neutral()` in view-endpoint.ts: a court's unavailable view and a wall's spread into one). */
+const GONE = (): WallView => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" }) as unknown as WallView;
 const SPONSOR = { name: "Northfield Sports", logoUrl: null, colour: "#ff8a5c" };
 
 /** A fake server: every read answers a FRESH copy (as a real poll does), so a shell that keys anything on the view's identity would see it change. */
