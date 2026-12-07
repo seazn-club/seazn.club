@@ -1,0 +1,182 @@
+// W7a app PR B meets main's court screens (#1374, V578/V579): a court's screen shows a live scoring link for its match (`device_links.tv_link_id`), and
+// a redraw changes that match. Expected values: RB7-O8 and the rulings of 2026-12-07 (a screen's link moves with its court as any live link does, and
+// main's own rules for it still hold: off, revoked or regenerated is dead), never the code under test. The screen's real doors
+// throughout (`getCourtView`, `getScoringQrUrl`, the switch, Revoke); links resolved as a scorer's phone does.
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { sql, withTenant } from "@/lib/db";
+import { mayBeScreenScan, requireFixtureActor } from "@/server/api-v1/auth";
+import { getCourtView } from "@/server/tv/court-view";
+import { createTvLink, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
+import { getScoringQrUrl } from "@/server/tv/scoring-qr";
+import { provideTvScoringLink, resolveDeviceLinkToken, revokeTvScoringLinks } from "../device-links";
+import { generateStageFixtures } from "../stages";
+import { withdrawEntrantCascade } from "../withdrawal";
+import { fixturesOf, playRoundGeneric, truthRig, type TruthFx, type TruthRig } from "./_americano-truth-rig";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // every mint seals; a throwaway key, never the developer's
+
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const client = g._sql;
+  g._sql = undefined;
+  await client?.end();
+});
+
+interface Screened {
+  r: TruthRig;
+  screen: TvLink;
+  courtId: string;
+  /** Round 2's match on the screen's court. */
+  match: TruthFx;
+}
+
+/** Nine players, round 1 played, round 2 drawn and unplayed; its court 1 on a real court, planned for now, with a screen whose scoring QR is on. */
+async function screened(mode: "americano" | "mexicano"): Promise<Screened> {
+  const r = await truthRig({ mode, players: 9, rounds: 9 });
+  await playRoundGeneric(r, 1);
+  if (mode === "mexicano") await generateStageFixtures(r.auth, r.stageId);
+  const match = (await fixturesOf(r.stageId)).find((f) => f.round_no === 2 && f.seq_in_round === 1)!;
+  const [venue] = await sql<{ id: string }[]>`
+    insert into venues (org_id, name) values (${r.auth.orgId}, ${"Hall " + randomUUID().slice(0, 6)}) returning id`;
+  const [court] = await sql<{ id: string }[]>`
+    insert into courts (venue_id, org_id, name, tags) values (${venue!.id}, ${r.auth.orgId}, 'Court 1', ${sql.array([])}) returning id`;
+  await sql`update fixtures set court_id = ${court!.id}, scheduled_at = now() where id = ${match.id}`;
+  const screen = await createTvLink(r.auth, { kind: "court", competitionId: r.competitionId, courtId: court!.id, scoringQr: true });
+  return { r, screen, courtId: court!.id, match };
+}
+
+/** What a phone scans off the screen now: the secret in the path its QR draws. */
+async function scan(s: Screened): Promise<string> {
+  const offered = (await getCourtView(s.screen.code)).scoringQr.fixtureId;
+  expect(offered, "premise: the screen offers a match").not.toBeNull();
+  const path = await getScoringQrUrl(s.screen, offered!);
+  expect(path, "premise: the screen shows a scoring QR").not.toBeNull();
+  return path!.slice("/score/".length);
+}
+
+/** A player of the screen's match leaves, which draws its round again. */
+const leave = (s: Screened) => withdrawEntrantCascade(s.r.auth, s.r.ids[s.r.persons.indexOf(s.match.people[0]!)]!);
+
+const courtNow = async (s: Screened) => (await fixturesOf(s.r.stageId)).find((f) => f.round_no === 2 && f.seq_in_round === 1)!;
+
+async function namesOf(f: TruthFx): Promise<string[]> {
+  const rows = await sql<{ id: string; display_name: string }[]>`select id, display_name from entrants where id in ${sql([f.home, f.away])}`;
+  return [f.home, f.away].map((id) => rows.find((e) => e.id === id)!.display_name);
+}
+
+const bearer = (secret: string) => new Request("http://t/", { headers: { authorization: `Bearer ${secret}` } });
+
+async function waitUntilBlockedBy(pid: number, what: string): Promise<void> {
+  await vi.waitFor(async () => {
+    const [w] = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`;
+    expect(w!.n, `premise: ${what} is waiting`).toBeGreaterThan(0);
+  }, { timeout: 15_000, interval: 50 });
+}
+
+describe("a court's screen after its match is drawn again", () => {
+  for (const mode of ["americano", "mexicano"] as const) {
+    it.skipIf(!HAS_DB)(`RB7-O8 ${mode}: the screen shows the new players, its QR is the same one, and a phone that scanned it scores for them`, async () => {
+      // differential: a screen's link left behind with the deleted match answers LINK_INVALID to the phone that scanned it.
+      const s = await screened(mode);
+      const secret = await scan(s);
+      const before = await namesOf(s.match);
+      await leave(s);
+      const after = await courtNow(s);
+      expect(after.id === s.match.id, "premise: an americano's match is redrawn in place, a mexicano's is a new one").toBe(mode === "americano");
+      expect(after.people, "premise: the leaver is off the court").not.toContain(s.match.people[0]);
+      const view = await getCourtView(s.screen.code);
+      expect(view.match?.fixtureId).toBe(after.id);
+      expect(view.match?.sides.map((x) => x.name)).toEqual(await namesOf(after));
+      expect(view.match?.sides.map((x) => x.name)).not.toEqual(before);
+      expect(await scan(s), "the same QR").toBe(secret);
+      const link = await resolveDeviceLinkToken(secret);
+      expect([link.fixture_id, link.tv_link_id]).toEqual([after.id, s.screen.id]);
+      expect(mayBeScreenScan(await requireFixtureActor(bearer(secret), after.id, "score")), "still a screen's scan").toBe(true);
+      if (mode === "mexicano") {
+        await expect(requireFixtureActor(bearer(secret), s.match.id, "score")).rejects.toMatchObject({ status: 409, code: "FIXTURE_PLAYERS_CHANGED" });
+      }
+    }, 60_000);
+  }
+
+  for (const end of ["switched off and on again", "revoked", "regenerated"] as const) {
+    it.skipIf(!HAS_DB)(`V579 a screen ${end} after a redraw: the link that moved with the court is dead`, async () => {
+      const s = await screened("mexicano");
+      const secret = await scan(s);
+      await leave(s);
+      expect((await resolveDeviceLinkToken(secret)).fixture_id, "premise: it moved").toBe((await courtNow(s)).id);
+      if (end === "revoked") await revokeTvLink(s.r.auth, s.screen.id);
+      else if (end === "regenerated") await regenerateTvLink(s.r.auth, s.screen.id);
+      else for (const on of [false, true]) await setScoringQr(s.r.auth, s.screen.id, on);
+      await expect(resolveDeviceLinkToken(secret)).rejects.toMatchObject({ status: 401, code: "LINK_REVOKED" });
+    }, 60_000);
+  }
+
+  for (const door of ["the screen's own poll", "Revoke"] as const) {
+    it.skipIf(!HAS_DB)(`RB7-O8 a redraw and ${door} at once: neither is killed`, async () => {
+      // differential: both hold the screen's row and then ask for what the redraw holds (the match's link lock; the link's row), while the redraw
+      // asks for the screen's row by the moved link's foreign key. Postgres kills one (40P01).
+      const s = await screened("mexicano");
+      const secret = await scan(s);
+      let leaving: Promise<unknown> | undefined;
+      await withTenant(s.r.auth.orgId, async (tx) => {
+        await tx`select id from tv_links where id = ${s.screen.id} for update`; // the first thing either door does
+        const [{ pid }] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        leaving = leave(s);
+        leaving.catch(() => undefined);
+        await waitUntilBlockedBy(pid, "the redraw");
+        if (door === "Revoke") {
+          await tx`update tv_links set revoked_at = now() where id = ${s.screen.id}`;
+          expect(await revokeTvScoringLinks(tx, s.screen.id)).toBe(1);
+        } else expect((await provideTvScoringLink(tx, s.screen.id, s.match.id))?.secret).toBe(secret);
+      });
+      await leaving;
+      const after = await courtNow(s);
+      expect(after.id, "premise: drawn again").not.toBe(s.match.id);
+      if (door === "Revoke") await expect(resolveDeviceLinkToken(secret)).rejects.toMatchObject({ status: 401 });
+      else expect((await resolveDeviceLinkToken(secret)).fixture_id).toBe(after.id);
+    }, 60_000);
+  }
+
+  it.skipIf(!HAS_DB)("V579 a screen switched off while its link is being moved: switching it on again does not bring that link back", async () => {
+    // differential: the switch-off stamps the rows it finds, and the redraw has taken this one off the old match and not yet put it on the new.
+    const s = await screened("mexicano");
+    const secret = await scan(s);
+    let leaving: Promise<unknown> | undefined;
+    let off: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      await tx`select id from courts where id = ${s.courtId} for update`; // the redraw asks for it after the lift, before the link is put back
+      const [{ pid }] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      leaving = leave(s);
+      leaving.catch(() => undefined);
+      await waitUntilBlockedBy(pid, "the redraw");
+      const [{ redraw }] = await sql<{ redraw: number }[]>`select pid as redraw from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid)) limit 1`;
+      off = setScoringQr(s.r.auth, s.screen.id, false);
+      off.catch(() => undefined);
+      await waitUntilBlockedBy(redraw, "the switch");
+    });
+    await Promise.all([leaving, off]);
+    await setScoringQr(s.r.auth, s.screen.id, true);
+    await expect(resolveDeviceLinkToken(secret)).rejects.toMatchObject({ status: 401 });
+  }, 60_000);
+
+  it.skipIf(!HAS_DB)("RB7-O8 a redraw never waits for a screen it did not take first: that screen's link goes with the old match", async () => {
+    // differential: the match has left the screen's court, so the screen is not one the redraw takes; a link carried for it asks for the screen's row
+    // late, with the link locks in hand, which is the deadlock above.
+    const s = await screened("mexicano");
+    const secret = await scan(s);
+    await sql`update fixtures set court_id = null where id = ${s.match.id}`;
+    const left = await withTenant(s.r.auth.orgId, async (tx) => {
+      await tx`select id from tv_links where id = ${s.screen.id} for update`;
+      const leaving = leave(s).then(() => "done");
+      leaving.catch(() => undefined);
+      return Promise.race([leaving, new Promise((ok) => setTimeout(() => ok("waited for the screen"), 20_000))]);
+    });
+    expect(left).toBe("done");
+    expect((await courtNow(s)).id, "premise: drawn again").not.toBe(s.match.id);
+    await expect(resolveDeviceLinkToken(secret)).rejects.toMatchObject({ status: 401 });
+  }, 60_000);
+});

@@ -557,14 +557,27 @@ export interface LiftedDeviceLink {
  * The matches' ROWS are locked before the link locks, NO KEY UPDATE: a phone opening a match holds its row FOR SHARE and then asks for the link lock
  * (`openMatchForCode`), so the row comes first; and a mint that holds the link lock writes a row whose foreign key asks KEY SHARE, which NO KEY
  * UPDATE lets through. Any other order or strength deadlocks with one of the two.
+ *
+ * Before both, the court screens that can hold a link on these matches (`tv_links`, in id order), held to the end: a screen's mint, its switch, Revoke and
+ * Regenerate take the screen's row first and then want the link lock or the link's own row, and putting a screen's link back asks for that row by its
+ * foreign key. FOR SHARE, which waits for the switch's plain update too: it stamps the rows it finds, and would find none while the link is in hand. A
+ * screen's link is lifted only with its screen held; one minted by a screen made since is left to go with the match, and that screen mints its next.
  */
 export async function liftLiveDeviceLinks(tx: Tx, fixtureIds: readonly string[]): Promise<LiftedDeviceLink[]> {
+  const screens = await tx<{ id: string }[]>`
+    select l.id from tv_links l
+     where l.revoked_at is null
+       and (l.competition_id, l.court_id) in (select d.competition_id, f.court_id from fixtures f join divisions d on d.id = f.division_id
+                                               where f.id in ${tx([...fixtureIds])})
+     order by l.id
+       for share of l`;
   await tx`select id from fixtures where id in ${tx([...fixtureIds])} order by id for no key update`;
   for (const id of [...fixtureIds].sort()) await lockFixtureLinks(tx, id);
   return tx<LiftedDeviceLink[]>`
     with lifted as (
       delete from device_links
        where fixture_id in ${tx([...fixtureIds])} and revoked_at is null and (expires_at is null or expires_at > now())
+         and (tv_link_id is null or tv_link_id = any(${screens.map((l) => l.id)}::uuid[]))
       returning *
     )
     select f.seq_in_round, to_jsonb(l)::text as row from lifted l join fixtures f on f.id = l.fixture_id`;
