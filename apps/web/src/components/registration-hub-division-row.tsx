@@ -33,6 +33,7 @@ import { deriveRegistrationStatus, type RegistrationHubStatus } from "@/componen
 import {
   formatRegistrationWindow,
   deriveCapacityMeter,
+  pickMeterPair,
   resolveDivisionCategory,
   deriveAgeBand,
   type DivisionCategoryValue,
@@ -80,18 +81,12 @@ export interface RegistrationHubRowData {
    *  cap every door judges a join against before Start. Both absent when they could not be read: the row then shows what it always did. */
   capNotice?: PlanCapNoticeData | null;
   doorCap?: number | null;
-  /** The places held (`planCapNoticesFor`'s one count: entrants the organiser added included). The meter shows it against a limit, so it
-   *  agrees with the strip; null/absent (the read failed): the registrations count and its old wording. */
+  /** The places held (`planCapNoticesFor`'s one count: entrants the organiser added included). The meter shows it against the doors' cap
+   *  only, so it agrees with the strip; the stored capacity is measured by `taken`, never by this (`pickMeterPair`). null/absent (the read
+   *  failed): the registrations count against the capacity, if there is one. */
   held?: number | null;
   /** The Registrants list filtered to this division's waiting list: where the strip's room line points. */
   waitingHref?: string | null;
-}
-
-/** The capacity the meter measures against: the smaller of what the organiser set and what the doors judge a join against. A division
- *  that has started carries no door cap (`doorCap` null), so it keeps its stored capacity. */
-export function effectiveHubCapacity(capacity: number | null, doorCap: number | null | undefined): number | null {
-  if (doorCap === null || doorCap === undefined) return capacity;
-  return capacity === null ? doorCap : Math.min(capacity, doorCap);
 }
 
 /** Everything the row needs that is NOT per-division — computed once by the
@@ -180,16 +175,15 @@ export function RegistrationHubDivisionRow({
           ? t(dict, "reg.hub.row.window.closes", { closes: windowLabel.closes!, zone: windowLabel.zone })
           : t(dict, "reg.hub.row.window.none");
 
-  // Against a limit the meter counts PLACES HELD, the count the strip and the doors judge ("32 of 32 places taken"), not registrations
-  // alone (an organiser's own adds hold places and are no registration). With no limit there is no "of": the count stays the
-  // registrations, which its "registered" wording says.
-  const limit = effectiveHubCapacity(row.capacity, row.doorCap);
-  const heldCount = limit !== null && limit > 0 && typeof row.held === "number" ? row.held : null;
-  const capacity = deriveCapacityMeter(heldCount ?? row.taken, limit);
+  // The meter shows ONE pair of (count, limit), each count with its own limit (`pickMeterPair`): places held against the doors' cap, or
+  // the registrations holding a place against the stored capacity - whichever leaves the least room, the doors' cap on a tie. With no
+  // limit there is no "of": the registrations, which its "registered" wording says.
+  const pair = pickMeterPair({ taken: row.taken, held: row.held, capacity: row.capacity, doorCap: row.doorCap });
+  const capacity = deriveCapacityMeter(pair.count, pair.kind === "none" ? null : pair.limit);
   const capacityText =
-    capacity.capacity !== null
-      ? t(dict, heldCount !== null ? "reg.hub.row.capacity.places" : "reg.hub.row.capacity.limited", { count: capacity.count, capacity: capacity.capacity })
-      : t(dict, "reg.hub.row.capacity.unlimited", { count: capacity.count });
+    pair.kind === "none"
+      ? t(dict, "reg.hub.row.capacity.unlimited", { count: pair.count })
+      : t(dict, pair.kind === "places" ? "reg.hub.row.capacity.places" : "reg.hub.row.capacity.limited", { count: pair.count, capacity: pair.limit });
 
   // Owner ruling 2026-11-12: the panel spells money as the player's pages and mails do (formatMoneyExact): "£15.00", never "£15".
   const feeText = row.fee_cents === 0 ? t(dict, "reg.hub.row.fee.free") : formatMoneyExact(row.fee_cents, context.currency);

@@ -68,6 +68,42 @@ export function deriveCapacityMeter(count: number, capacity: number | null): Cap
 }
 
 // ---------------------------------------------------------------------------
+// Which limit the meter shows. A division can carry two, and they count DIFFERENT things:
+//   - the doors' cap (the plan's limit, the bought size, 256) counts the places HELD - live entrants plus sign-ups let in, entrants the
+//     organiser added included (`held`);
+//   - the stored registration capacity counts the registrations holding a place (`taken`) - an entrant added by hand is none.
+// Each count is paired with its own limit, never with the other's. When both exist the meter shows the pair with the least room left,
+// the choice the public places-left makes (`publicRegistrationInfo`: the smaller of the capacity's room and the plan's room, each
+// floored at 0), and on a tie the doors' cap.
+// ---------------------------------------------------------------------------
+
+export type MeterPair =
+  /** Places held against the doors' cap: "{count} of {limit} places taken". */
+  | { kind: "places"; count: number; limit: number }
+  /** Registrations against the stored capacity: "{count} of {limit} registered". */
+  | { kind: "registered"; count: number; limit: number }
+  /** No limit to measure against: "{count} registered". */
+  | { kind: "none"; count: number };
+
+export function pickMeterPair(i: {
+  /** Registrations holding a place. */
+  taken: number;
+  /** The places held; null/absent when that read failed. */
+  held: number | null | undefined;
+  /** The stored registration capacity; null = none. */
+  capacity: number | null;
+  /** The cap every door judges a join against; null/absent = none (a division that has started, or the read failed). */
+  doorCap: number | null | undefined;
+}): MeterPair {
+  const places = typeof i.held === "number" && typeof i.doorCap === "number" && i.doorCap > 0 ? ({ kind: "places", count: i.held, limit: i.doorCap } as const) : null;
+  const registered = i.capacity !== null && i.capacity > 0 ? ({ kind: "registered", count: i.taken, limit: i.capacity } as const) : null;
+  if (places === null) return registered ?? { kind: "none", count: i.taken };
+  if (registered === null) return places;
+  const room = (p: { count: number; limit: number }) => Math.max(0, p.limit - p.count);
+  return room(registered) < room(places) ? registered : places;
+}
+
+// ---------------------------------------------------------------------------
 // Category badge — `divisions.category` (DivisionCategory: open|mens|womens|
 // mixed). Null means "no restriction set", which reads the same as the
 // enum's own explicit "open" — never the literal word "null".

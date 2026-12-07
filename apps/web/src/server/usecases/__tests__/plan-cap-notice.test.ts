@@ -31,8 +31,10 @@ import { createStages } from "../stages";
 import { startDivision } from "../schedule";
 import { ENTRANT_CAP_KEY } from "../entrant-plan-cap";
 import { planCapNoticesFor } from "../plan-cap-notice";
+import { fetchDivisionRows } from "@/app/o/[orgSlug]/c/[compSlug]/registration/data";
+import { pickMeterPair } from "@/components/registration-hub-row-derive";
 import { assertOrganiserPromotionHasRoom } from "../registrations/waitlist";
-import { putRegistrationSettings } from "../registrations";
+import { publicRegistrationInfo, putRegistrationSettings } from "../registrations";
 import { seedOwner } from "./_external-play-seed";
 import { SETTINGS_BASE, seedRegistration } from "./_registration-fixtures";
 
@@ -460,36 +462,36 @@ describe.skipIf(!HAS_DB)("the card fee: the saving is on the places still to be 
   });
 });
 
+/** `n` confirmed registrations, each already an entrant (the way Confirm leaves them); then the first `departed` entrants leave the
+ *  field at the table (withdrawn) while their registrations stay confirmed - the state `online-entrant-cap.ts` names, where the places
+ *  HELD fall and the registrations HOLDING a place do not. */
+async function confirmedWithEntrants(s: Scene, n: number, departed = 0): Promise<void> {
+  const entrants = await fill(s, n);
+  const first = await seedRegistration(s.competitionId, s.divisionId, { fee_cents: 0, currency: "gbp", payment_method: "offline" }, { status: "confirmed", displayName: "Confirmed 0" });
+  await sql`update registrations set entrant_id = ${entrants[0]!} where id = ${first.registration.id}`;
+  if (n > 1) {
+    await sql`
+      insert into registrations (group_id, division_id, display_name, status, amount_cents, entrant_id)
+      select ${first.registration.group_id}, ${s.divisionId}, 'Confirmed ' || t.g, 'confirmed', 0, t.e
+        from unnest(${sql.array(entrants.slice(1))}::uuid[]) with ordinality as t(e, g)`;
+  }
+  for (const id of entrants.slice(0, departed)) await sql`update entrants set status = 'withdrawn' where id = ${id}`;
+}
+
+const waitFor = async (s: Scene, n: number) => {
+  for (let i = 0; i < n; i++) {
+    await seedRegistration(s.competitionId, s.divisionId, { fee_cents: 0, currency: "gbp", payment_method: "offline" }, { status: "waitlisted", displayName: `Waiting ${i}` });
+  }
+};
+const capacityOf = (s: Scene, capacity: number | null) =>
+  putRegistrationSettings(s.auth, s.divisionId, { ...SETTINGS_BASE, entrant_kind: KIND[s.sport], payment_method: "offline", fee_cents: 0, capacity, approval: "auto", allow_free_agents: false } as never);
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // "There is room now" is Promote's own answer. The oracle here is the real door (`assertOrganiserPromotionHasRoom`, run in a tenant
 // transaction), never a formula typed into the test: for every scene the notice says "room" exactly when Promote would seat the next entry
 // without a refusal or a "confirm over capacity" question.
 // ---------------------------------------------------------------------------------------------------------------------------------
 describe.skipIf(!HAS_DB)("the room line agrees with Promote", () => {
-  /** `n` confirmed registrations, each already an entrant (the way Confirm leaves them); then the first `departed` entrants leave the
-   *  field at the table (withdrawn) while their registrations stay confirmed - the state `online-entrant-cap.ts` names, where the places
-   *  HELD fall and the registrations HOLDING a place do not. */
-  async function confirmedWithEntrants(s: Scene, n: number, departed = 0): Promise<void> {
-    const entrants = await fill(s, n);
-    const first = await seedRegistration(s.competitionId, s.divisionId, { fee_cents: 0, currency: "gbp", payment_method: "offline" }, { status: "confirmed", displayName: "Confirmed 0" });
-    await sql`update registrations set entrant_id = ${entrants[0]!} where id = ${first.registration.id}`;
-    if (n > 1) {
-      await sql`
-        insert into registrations (group_id, division_id, display_name, status, amount_cents, entrant_id)
-        select ${first.registration.group_id}, ${s.divisionId}, 'Confirmed ' || t.g, 'confirmed', 0, t.e
-          from unnest(${sql.array(entrants.slice(1))}::uuid[]) with ordinality as t(e, g)`;
-    }
-    for (const id of entrants.slice(0, departed)) await sql`update entrants set status = 'withdrawn' where id = ${id}`;
-  }
-
-  const waitFor = async (s: Scene, n: number) => {
-    for (let i = 0; i < n; i++) {
-      await seedRegistration(s.competitionId, s.divisionId, { fee_cents: 0, currency: "gbp", payment_method: "offline" }, { status: "waitlisted", displayName: `Waiting ${i}` });
-    }
-  };
-  const capacityOf = (s: Scene, capacity: number) =>
-    putRegistrationSettings(s.auth, s.divisionId, { ...SETTINGS_BASE, entrant_kind: KIND[s.sport], payment_method: "offline", fee_cents: 0, capacity, approval: "auto", allow_free_agents: false } as never);
-
   /** What the organiser's Promote would answer for this division now: "ok", or the refusal's code (its status when it carries none). */
   async function promoteAnswer(s: Scene): Promise<string> {
     const planLimit = await getLimit(s.auth.orgId, ENTRANT_CAP_KEY, s.competitionId);
@@ -639,5 +641,89 @@ describe.skipIf(!HAS_DB)("an online division's size is read once for every divis
       errors.mockRestore();
       warns.mockRestore();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The hub meter and the public places left read the same division and must leave the same room. The oracle is the public register panel's
+// own `remaining` (`publicRegistrationInfo`), never a figure typed here; the meter's room is what its pair shows (limit - count). Each scene
+// is built so the two counts differ (registrations vs places held) and the wrong pairing gives a different room.
+// ---------------------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!HAS_DB)("the hub meter leaves the room the public places left leaves", () => {
+  async function both(s: Scene): Promise<{ shown: number | null; pair: string; remaining: number | null }> {
+    const [rows, facts, [slugs]] = await Promise.all([
+      fetchDivisionRows(s.auth, s.competitionId),
+      noticeOf(s),
+      sql<{ org: string; comp: string }[]>`select o.slug as org, c.slug as comp from competitions c join organizations o on o.id = c.org_id where c.id = ${s.competitionId}`,
+    ]);
+    const row = rows.find((r) => r.division_id === s.divisionId)!;
+    const pair = pickMeterPair({ taken: row.taken, held: facts?.held ?? null, capacity: row.capacity, doorCap: facts?.doorCap ?? null });
+    const info = await publicRegistrationInfo(slugs!.org, slugs!.comp);
+    return {
+      shown: pair.kind === "none" ? null : Math.max(0, pair.limit - pair.count),
+      pair: pair.kind === "none" ? "none" : `${pair.kind} ${pair.count}/${pair.limit}`,
+      remaining: info.divisions.find((d) => d.division_id === s.divisionId)!.remaining,
+    };
+  }
+
+  it("every scene: the room the meter shows is the room the public sees, and the pair is the one this scene is about", async () => {
+    let checked = 0;
+    const check = async (name: string, s: Scene, wantPair: string, wantRoom: number) => {
+      const got = await both(s);
+      expect(got.pair, `${name}: the pair shown`).toBe(wantPair);
+      expect(got.shown, `${name}: the room the meter shows`).toBe(wantRoom);
+      expect(got.remaining, `${name}: the public places left`).toBe(wantRoom);
+      checked++;
+    };
+
+    // A. Capacity 20, 10 registrations, 10 entrants added by hand (20 held under Community's limit): the capacity leaves less room.
+    const a = await scene("football", "community");
+    await capacityOf(a, 20);
+    await confirmedWithEntrants(a, 10);
+    await fill(a, 10);
+    expect(await held(a.divisionId), "A premise: held differs from registrations").toBe(20);
+    await check("A capacity binds", a, "registered 10/20", 10);
+
+    // B. Capacity at the plan's limit (a capacity may not exceed it), 6 registrations, the rest added by hand: held = the limit, so the
+    //    plan leaves no room while the capacity still counts 26 free by registrations.
+    const b = await scene("football", "community");
+    await capacityOf(b, CAP);
+    await confirmedWithEntrants(b, 6);
+    await fill(b, CAP - 6);
+    await check("B the plan's limit binds", b, `places ${CAP}/${CAP}`, 0);
+
+    // C. No capacity, 20 added by hand: the plan's limit is the only one.
+    const c = await scene("football", "community");
+    await capacityOf(c, null); // registration open (the public panel lists only divisions with settings), no capacity
+    await fill(c, 20);
+    await check("C no capacity", c, `places 20/${CAP}`, CAP - 20);
+
+    // D. A started division: the plan no longer judges it; the capacity (counted by registrations) is the only limit.
+    const d = await scene("football", "community");
+    await capacityOf(d, 20);
+    await confirmedWithEntrants(d, 10);
+    await fill(d, 10);
+    await createStages(d.auth, d.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 1 }, progression: null } as never);
+    await startDivision(d.auth, d.divisionId);
+    await check("D started", d, "registered 10/20", 10);
+
+    // E. A tie in room: capacity 20 with 10 registrations leaves 10; held is chosen so the plan's limit leaves 10 too (CAP - held = 20 - taken).
+    const e = await scene("football", "community");
+    const taken = 10;
+    const heldHere = CAP - (20 - taken);
+    await capacityOf(e, 20);
+    await confirmedWithEntrants(e, taken);
+    await fill(e, heldHere - taken);
+    expect(CAP - heldHere, "E premise: the two rooms are equal").toBe(20 - taken);
+    await check("E a tie", e, `places ${heldHere}/${CAP}`, 20 - taken);
+
+    // F. On Pro there is no plan limit and no door cap: the capacity alone, by registrations, with hand-added entrants beside them.
+    const f = await scene("football", "pro");
+    await capacityOf(f, 20);
+    await confirmedWithEntrants(f, 10);
+    await fill(f, 10);
+    await check("F no plan limit", f, "registered 10/20", 10);
+
+    expect(checked, "anti-vacuity: every scene was read").toBe(6);
   });
 });
