@@ -55,12 +55,15 @@ describe.skipIf(!HAS_DB)("card handover accept against the real SDK + Stripe fix
     // the fixture must report this group's customer.
     fixture.setSetupIntentCustomer(customer);
 
-    // A live group the payer owns, with one org in it.
+    // A live group the payer owns, with one org in it. The accept reads its Stripe subscription (to clear the subscription's own default
+    // card as it makes the new card the one charged), so the fixture holds it.
+    const stripeSubId = "sub_" + uniq();
+    fixture.seedSubscription({ id: stripeSubId, customer, quantity: 1 });
     const [{ id: groupId }] = await sql<{ id: string }[]>`
       insert into subscriptions
         (owner_user_id, plan_key, status, quantity_paid, stripe_subscription_id,
          stripe_customer_id, current_period_end, status_changed_at)
-      values (${payer}, 'pro', 'active', 1, ${"sub_" + uniq()}, ${customer},
+      values (${payer}, 'pro', 'active', 1, ${stripeSubId}, ${customer},
               now() + interval '20 days', now())
       returning id`;
     const s = uniq();
