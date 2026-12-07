@@ -49,6 +49,13 @@ describe("registration/waitlist.md: where your plan's limit shows", () => {
     expect(section(), "the page calls them entries, as the line does").toContain("entries are waiting for a place");
   });
 
+  it("what the limit counts: entrants plus sign-ups let in; a capacity counts the entries holding a place instead (the databases suite proves both counts)", () => {
+    const text = section();
+    expect(text).toContain("It counts entrants, plus sign-ups that were let in and are not entrants yet");
+    expect(text).toContain("A capacity counts differently: it counts the entries that hold a place, so an entrant you added yourself counts towards the plan's limit but not towards a capacity");
+    expect(text, "the false claim that both count the same places is gone").not.toContain("the same places a capacity does");
+  });
+
   it("a limit that is not the plan's offers nothing, and a started division has no plan line, as the page says", () => {
     const special = planCapNotice({ ...base(CAP), capOwner: "special", waiting: 1 });
     expect(special.limit.kind).toBe("specialAt");
