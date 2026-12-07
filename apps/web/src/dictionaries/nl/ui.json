@@ -1679,7 +1679,7 @@
   "billing.intervalChange.keep": "Huidige facturering behouden",
   "billing.change.checking": "Bedragen berekenen…",
   "billing.change.applying": "Toepassen…",
-  "billing.cards.saveConsent": "Een opgeslagen kaart wordt bewaard voor je volgende aankopen en getoond bij het afrekenen. Je kunt de kaart hier op elk moment verwijderen.",
+  "billing.cards.saveConsent": "Een opgeslagen kaart wordt bewaard voor je volgende aankopen en getoond bij het afrekenen. Je kunt je kaarten hier op elk moment beheren.",
   "billing.proration.newPeriod": "Nieuwe factureringsperiode",
   "billing.proration.unusedCredit": "Krediet voor ongebruikte tijd",
   "billing.proration.subtotal": "Subtotaal",

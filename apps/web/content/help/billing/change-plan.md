@@ -58,7 +58,7 @@ When you pay by card, the payer manages everything on **Plan & Billing**: **Paym
 
 **Payment methods** lists each card once, even when Stripe holds more than one copy of it. The card marked **default** is the card charged for renewals and for **Retry payment**. To change it, choose **Make default** on another card. The default card has no **Remove** button. Removing any other card takes it off the account for good.
 
-When you buy again, Checkout offers the cards you added under **Payment methods**, so you do not type one in again. A card that Checkout itself saved while you subscribed is offered next time only if you tick the box to save it at checkout. Paying keeps the billing address and billing name you saved.
+When you buy again, Checkout offers the cards you added under **Payment methods**, so you do not type one in again. A card that Checkout itself saved while you subscribed is offered next time only if you tick the box to save it at checkout. Paying keeps the billing address and billing name you saved. Checkout asks for a VAT or tax ID only while no billing name is saved yet; once one is, add or change your tax IDs on **Plan & Billing**.
 
 > **Example**
 > Lakeside Tennis League pays for Pro yearly, and its plan renews on 12 Dec 2026. On 22 November the owner chooses **Cancel subscription**, picks **Season finished** as the reason and chooses **Cancel at period end**. The club keeps Pro until 12 Dec 2026 and moves to Community that day. On 1 December the committee changes its mind, and the owner chooses **Keep Pro**. The plan renews on 12 December as before.
