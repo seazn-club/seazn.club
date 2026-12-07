@@ -93,7 +93,9 @@ describe("the TV design contract", () => {
   // The owner's wording rule (and the repo's): no English in a design. Every label is a sentinel carrying its own key, so a word
   // that is not one of them, the frame's own data (names, court, sponsor) or a figure is a hardcoded string.
   it("every word a design draws is the frame's: a label, a name, a court, a sponsor or a figure", () => {
-    const data = [...SIDES.map((s) => s.name), ...STANDINGS.rows.map((r) => r.name), STANDINGS.divisionName, "Court 3", "Northfield Sports"];
+    const names = [...SIDES.map((s) => s.name), ...STANDINGS.rows.map((r) => r.name)];
+    // A pair's name may be drawn a player to a line, so each player is the frame's word too (whole names first, longest match).
+    const data = [...names, ...names.flatMap((n) => n.split(" / ")), STANDINGS.divisionName, "Court 3", "Northfield Sports"];
     let checked = 0;
     let words = 0;
     for (const d of DESIGNS) {
@@ -441,18 +443,25 @@ describe("every side name is bounded by the sheet (task 10 review I2)", () => {
   it("on every design, every frame shape, board and wall: each drawn side name sits in a bounded box (counted)", () => {
     let checked = 0;
     const unbounded: string[] = [];
+    // The two names alone, then each as one player of a pair (drawn a player to a box of its own).
+    const sidePairs: [string, string][] = [
+      [WORD, EMOJI],
+      [`${WORD} / ${EMOJI}`, `${EMOJI} / ${WORD}`],
+    ];
     for (const d of DESIGNS) {
       for (const { name, frame } of frames()) {
-        const named: TvFrame = {
-          ...frame,
-          match: frame.match === null ? null : { ...frame.match, sides: [{ ...SIDES[0], name: WORD }, { ...SIDES[1], name: EMOJI }] },
-          standings: frame.standings === null ? null : { ...frame.standings, rows: [{ rank: "1", name: WORD, played: "3", points: "9" }, { rank: "2", name: EMOJI, played: "3", points: "6" }] },
-        };
-        for (const [screen, html] of [["board", board(d, named)], ["wall", cell(d, named)]] as const) {
-          for (const needle of ["NAMEW", "NAMEE"]) {
-            for (const chain of chainsTo(html, needle)) {
-              checked += 1;
-              if (boundOf(chain) === null) unbounded.push(`${name} ${screen}: ${chain.map((e) => `${e.tag}.${e.classes.join(".")}`).join(" > ")}`);
+        for (const [a, b] of sidePairs) {
+          const named: TvFrame = {
+            ...frame,
+            match: frame.match === null ? null : { ...frame.match, sides: [{ ...SIDES[0], name: a }, { ...SIDES[1], name: b }] },
+            standings: frame.standings === null ? null : { ...frame.standings, rows: [{ rank: "1", name: a, played: "3", points: "9" }, { rank: "2", name: b, played: "3", points: "6" }] },
+          };
+          for (const [screen, html] of [["board", board(d, named)], ["wall", cell(d, named)]] as const) {
+            for (const needle of ["NAMEW", "NAMEE"]) {
+              for (const chain of chainsTo(html, needle)) {
+                checked += 1;
+                if (boundOf(chain) === null) unbounded.push(`${name} ${screen}: ${chain.map((e) => `${e.tag}.${e.classes.join(".")}`).join(" > ")}`);
+              }
             }
           }
         }
@@ -462,11 +471,10 @@ describe("every side name is bounded by the sheet (task 10 review I2)", () => {
     expect([...new Set(unbounded)].join("\n"), "every name bounded").toBe("");
   });
 
-  // Task 10b: a cell's two names are one line each, and a flex row shrank BOTH in proportion to their length, so "Jo & Al" read "J…"
-  // beside a long name (seen at 1280x720). Two grid columns capped at each name's own width share the row fairly: a short name is
-  // whole, a long one takes what is left, two long ones take half each. The widths themselves are the browser's
-  // (`e2e/tv/court-wall.spec.ts`); this holds the rule that gives them on every design.
-  it("on every design the wall cell's names are two columns that each grow to the name and no further (counted)", () => {
+  // Task 10b: a flex row shrank BOTH names in proportion to their length, so "Jo & Al" read "J…" beside a long name. The row now wraps
+  // (owner, 2026-12-07: a name uses the row's free width before it shrinks): side by side when both fit, else a row each, so neither is
+  // squeezed by the other. The widths themselves are the browser's (`e2e/tv/court-wall.spec.ts`); this holds the rule on every design.
+  it("on every design the wall cell's names share a row only while both fit, and neither is squeezed for the other (counted)", () => {
     const names: [string, string] = ["NAMEONE", "NAMETWO"];
     let checked = 0;
     for (const [i, d] of DESIGNS.entries()) {
@@ -478,11 +486,10 @@ describe("every side name is bounded by the sheet (task 10 review I2)", () => {
         const chain = chains.find((c) => c.some((e) => e.classes.includes("tv-cell-names")));
         expect(chain, `design ${i}: ${needle} sits in the names row`).toBeDefined();
         const row = declsOf(chain!, chain!.findIndex((e) => e.classes.includes("tv-cell-names")));
-        expect(row.display, `design ${i}`).toBe("grid");
-        expect(row["grid-template-columns"], `design ${i}`).toBe("minmax(0, max-content) minmax(0, max-content)");
+        expect([row.display, row["flex-wrap"]], `design ${i}`).toEqual(["flex", "wrap"]);
         expect(row["justify-content"], `design ${i}: the names sit at their own sides`).toBe("space-between");
         const own = declsOf(chain!, chain!.length - 1);
-        expect([own.flex, own.width, own["max-width"]], `design ${i}: no per-name size overrides the share`).toEqual([undefined, undefined, undefined]);
+        expect([own.flex, own.width, own["max-width"]], `design ${i}: a name is as wide as its words, up to the row`).toEqual([undefined, undefined, "100%"]);
         checked += 1;
       }
     }

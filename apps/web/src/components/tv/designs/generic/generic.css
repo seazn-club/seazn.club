@@ -137,11 +137,31 @@
   justify-content: flex-end;
   clip-path: polygon(1.5cqw 0, 100% 0, 100% 100%, 0 100%);
 }
+/* A long name shrinks to the plate's room (half the court, less the gap and the plate's padding) before anything is cut: today's 2.7cqw
+   while it fits, down to 60% of it, then a pair takes a line a player. `--tv-name-em` is the wider side's width, on both plates. */
 .tv-board .tv-plate-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: clamp(1.62cqw, calc((var(--tv-court-w) / 2 - 5cqw) / var(--tv-name-em, 1)), 2.7cqw);
+  line-height: 1.15;
+}
+.tv-board .tv-plate-name.tv-name-pair {
+  white-space: normal;
+}
+.tv-board .tv-plate-1 .tv-plate-name {
+  text-align: right;
+}
+/* a pair's player: a box of its own, so a line breaks between the two and nowhere else; cut only when no line can hold it */
+.tv-board .tv-name-part,
+.tv-cell .tv-name-part {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
 }
 
 /* the court and the halves on it */
@@ -375,11 +395,16 @@
   opacity: 0.78;
 }
 .tv-board .tv-vs {
+  /* one side's room for words: half the screen's words, less the "v", the gaps and the side's own bar */
+  --tv-vs-room: 36cqw;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 2.4cqw;
   margin-top: 3cqw;
+}
+.tv-board[data-qr="on"] .tv-vs {
+  --tv-vs-room: 28cqw;
 }
 .tv-board .tv-vs-side {
   min-width: 0;
@@ -387,14 +412,15 @@
   border-left: 1.2cqw solid var(--tv-side);
 }
 /* A name wraps anywhere (one unbroken word, a run of emoji) and is cut after its second line with an ellipsis, so a guest's 60-character
-   word cannot run under the note and off the board (task 10 review I2). */
+   word cannot run under the note and off the board (task 10 review I2). Before it comes to that, its size steps down (to 60%) until its
+   longest line fits; the face here is condensed, so it takes about 1.15 times the estimate's room. */
 .tv-board .tv-vs-side b {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-  font-size: 5.6cqw;
+  font-size: clamp(3.36cqw, calc(var(--tv-vs-room) * 1.15 / var(--tv-name-em, 1)), 5.6cqw);
   font-weight: 800;
   font-stretch: 76%;
   font-variation-settings: "wdth" 76;
@@ -505,6 +531,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* the name column is 59cqw of the board; the widest row's name sets one size for all */
+  font-size: clamp(calc(var(--tv-row-text) * 0.6), calc(58cqw / var(--tv-name-em, 1)), var(--tv-row-text));
+}
+.tv-board .tv-table-name.tv-name-pair {
+  white-space: normal;
 }
 
 /* ───────────── the wall's cell ───────────── */
@@ -628,21 +659,23 @@
   left: auto;
   right: 14%;
 }
-/* Two columns, each as wide as its name and no wider: when the row is short of room the space is dealt to both equally until a name
-   has all it needs, so a short name stays whole beside a long one and two long ones take half each. A flex row shrank both in
-   proportion to their length, which cut the short one. */
+/* The names use the row's free width before they shrink: side by side, home left and away right, when both fit; else a row each, so a
+   long name has the whole cell. The size is the wider name's against one whole row (the cell less its padding and the side's bar):
+   today's 8.4cqmin while it fits, down to 60% of it, then a pair takes a line a player. */
 .tv-cell .tv-cell-names {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 4cqmin;
-  font-size: 8.4cqmin;
+  column-gap: 4cqmin;
+  row-gap: 1.5cqmin;
+  font-size: clamp(5.04cqmin, calc((100cqw - 17.4cqmin) / var(--tv-name-em, 1)), 8.4cqmin);
   font-weight: 600;
   white-space: nowrap;
 }
 .tv-cell .tv-cell-na,
 .tv-cell .tv-cell-nb {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -651,9 +684,13 @@
   border-left: 2.4cqmin solid var(--tv-side);
 }
 .tv-cell .tv-cell-nb {
+  margin-left: auto;
   padding-right: 3cqmin;
   border-right: 2.4cqmin solid var(--tv-side);
   text-align: right;
+}
+.tv-cell .tv-cell-names .tv-name-pair {
+  white-space: normal;
 }
 .tv-cell .tv-cell-idle {
   position: absolute;
@@ -674,10 +711,14 @@
 }
 .tv-cell .tv-cell-vs {
   display: block;
-  font-size: 12cqh;
+  /* the idle words take the stage less its 5cqw inset */
+  font-size: clamp(7.2cqh, calc(95cqw / var(--tv-name-em, 1)), 12cqh);
   line-height: 1.25;
   opacity: 0.78;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.tv-cell .tv-cell-vs.tv-name-pair {
+  white-space: normal;
 }

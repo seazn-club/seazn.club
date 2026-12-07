@@ -9,6 +9,7 @@
 //
 // NOT a `"use client"` module, and hookless: a design only draws its frame (the import boundary and the contract hold both).
 import type { ReactElement } from "react";
+import { nameEm } from "../shared/names";
 import { ScoringQr } from "../shared/scoring-qr";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame } from "../types";
@@ -24,11 +25,12 @@ export function CourtBoard({ frame, Court, dotAt, history }: { frame: TvFrame; C
   const match = frame.match;
   if (drawn === "upnext" || match === null) return <UpNextScreen frame={frame} qr={qr} Court={Court} />;
   const tones = sideTonesOf(frame.sportKey);
+  const widest = Math.max(...match.sides.map((side) => nameEm(side.name)));
   return (
     <BoardRoot frame={frame} drawn="live" qr={qr}>
       <Chrome frame={frame} drawn="live" />
-      <Plate side={match.sides[0]} i={0} tone={tones[0]} />
-      <Plate side={match.sides[1]} i={1} tone={tones[1]} />
+      <Plate side={match.sides[0]} i={0} tone={tones[0]} em={widest} />
+      <Plate side={match.sides[1]} i={1} tone={tones[1]} em={widest} />
       <Court className="tv-court" />
       <Half i={0} match={match} frame={frame} dotAt={dotAt} />
       <Half i={1} match={match} frame={frame} dotAt={dotAt} />

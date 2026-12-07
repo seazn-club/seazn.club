@@ -376,7 +376,7 @@ describe("badminton wall cell", () => {
     expect(textOf(partOf(c, "tv-figure-1")!)).toBe("11");
     expect(partOf(c, "tv-half-0")).toContain('data-testid="tv-figure-0"');
     expect(partOf(c, "tv-half-1")).toContain('data-testid="tv-figure-1"');
-    for (const s of SIDES) expect(root).toContain(s.name);
+    for (const s of SIDES) expect(textOf(root!)).toContain(s.name);
     expect(textOf(partOf(c, "tv-cell-name")!)).toBe("Court 3");
     expect(countOf(c, "tv-live")).toBe(1);
     for (const id of ["tv-qr", "tv-strip", "tv-ctx", "tv-clock"]) expect(countOf(c, id), id).toBe(0);
@@ -385,7 +385,7 @@ describe("badminton wall cell", () => {
   it("an idle court is the dashed variant: next names both sides, free says free", () => {
     const next = cell(frameOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }) }));
     expect(partOf(next, "tv-cell")).toContain('data-idle="true"');
-    for (const s of SIDES) expect(partOf(next, "tv-cell-next")).toContain(s.name);
+    for (const s of SIDES) expect(textOf(partOf(next, "tv-cell-next")!)).toContain(s.name);
     expect(countOf(next, "tv-figure-0")).toBe(0);
     expect(partOf(cell(frameOf({ state: "upnext", match: null })), "tv-cell-free")).toContain(keyLabels.free);
   });

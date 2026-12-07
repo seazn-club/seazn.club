@@ -3,8 +3,10 @@
 // none), and the unavailable one holds none of the organisation's data.
 import type { ReactElement } from "react";
 import { interpolate } from "@/lib/i18n-runtime";
+import { twoLineEm } from "../shared/names";
 import { ScoringQr } from "../shared/scoring-qr";
 import { SeaznMark } from "../shared/seazn-mark";
+import { SideName, widthStyle } from "../shared/side-name";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame, TvState } from "../types";
 import { CourtGlyph, type CourtDrawing } from "./court-glyph";
@@ -34,13 +36,13 @@ export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame
         <p className="tv-upnext-lead">{frame.labels.upNext}</p>
         {match !== null ? (
           <>
-            <div className="tv-vs">
+            <div className="tv-vs" style={widthStyle(Math.max(...match.sides.map((side) => twoLineEm(side.name))))}>
               <div className="tv-vs-side" style={sideVars(match.sides[0], tones[0])}>
-                <b>{match.sides[0].name}</b>
+                <SideName as="b" name={match.sides[0].name} className="tv-vs-name" />
               </div>
               <span className="tv-vs-mark">{frame.labels.versus}</span>
               <div className="tv-vs-side" style={sideVars(match.sides[1], tones[1])}>
-                <b>{match.sides[1].name}</b>
+                <SideName as="b" name={match.sides[1].name} className="tv-vs-name" />
               </div>
             </div>
             {frame.nextAt !== null ? (
