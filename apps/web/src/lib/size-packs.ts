@@ -1,5 +1,7 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type Stripe from "stripe";
+import { canonicalJson } from "@/lib/canonical-json";
 import type postgres from "postgres";
 import { getStripe } from "@/lib/stripe";
 import { sql } from "@/lib/db";
@@ -181,6 +183,21 @@ export async function resolveSizePackPriceId(lookupKey: string): Promise<string>
     throw new HttpError(503, "Billing is not yet configured. Please contact support.");
   }
   return price.id;
+}
+
+/**
+ * The idempotency key for ONE size-pack checkout request: the purchase (org, competition, pack), a digest of every parameter the session
+ * is created with, and a 30-second bucket. The bucket dedupes a double tap of the SAME purchase while a genuine second pack moments
+ * later is never blocked; the digest makes the key vary with the parameters, which now follow what the customer has on file, so a payer
+ * whose name or address changed between two taps is not refused by Stripe (`StripeIdempotencyError`) with a raw 500.
+ */
+export function sizePackCheckoutIdempotencyKey(
+  params: Stripe.Checkout.SessionCreateParams,
+  scope: { orgId: string; competitionId: string; packKey: string },
+  bucket: number,
+): string {
+  const digest = createHash("sha256").update(canonicalJson(params)).digest("hex").slice(0, 32);
+  return `size-pack-checkout-${scope.orgId}-${scope.competitionId}-${scope.packKey}-${digest}-${bucket}`;
 }
 
 /**

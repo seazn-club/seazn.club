@@ -7,7 +7,7 @@ import { getStripe } from "@/lib/stripe";
 import { withSeaznEnv } from "@/lib/stripe-env";
 import { sql } from "@/lib/db";
 import { baseUrl } from "@/lib/oauth";
-import { buildPassCheckoutParams, competitionHasRefusedPassPayment } from "@/lib/billing";
+import { buildPassCheckoutParams, competitionHasRefusedPassPayment, passCheckoutIdempotencyKey } from "@/lib/billing";
 import { preferredCurrency } from "@/lib/currency-server";
 import { PASS_KEYS } from "@/lib/currency";
 import { routes } from "@/lib/routes";
@@ -230,23 +230,24 @@ export async function POST(req: Request) {
       `${baseUrl(req)}${routes.competitionUpgrade(org.slug, comp.slug)}` +
       `?checkout=success&session_id={CHECKOUT_SESSION_ID}`;
 
+    const params = withSeaznEnv(buildPassCheckoutParams({
+      priceId: price.price_id,
+      // Same rung as the price above, always: the metadata is what the webhook
+      // and reconcile-on-return record, so a mismatch entitles the buyer to a
+      // rung they did not pay for (or vice versa).
+      passKey: pass_key,
+      orgId,
+      competitionId: competition_id,
+      competitionName: comp.name,
+      returnUrl,
+      currency: await preferredCurrency(orgId, req),
+      // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+      customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
+      customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
+      customerEmail: user.email,
+    }));
     const session = await getStripe().checkout.sessions.create(
-      withSeaznEnv(buildPassCheckoutParams({
-        priceId: price.price_id,
-        // Same rung as the price above, always: the metadata is what the webhook
-        // and reconcile-on-return record, so a mismatch entitles the buyer to a
-        // rung they did not pay for (or vice versa).
-        passKey: pass_key,
-        orgId,
-        competitionId: competition_id,
-        competitionName: comp.name,
-        returnUrl,
-        currency: await preferredCurrency(orgId, req),
-        // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
-        customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
-        customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
-        customerEmail: user.email,
-      })),
+      params,
       // Scope the key to the REQUESTING owner (org+comp+user). A double-click /
       // retry of the SAME owner's purchase still reuses one session (dedup,
       // ~24h). But two DIFFERENT owners racing the same comp send different
@@ -257,7 +258,11 @@ export async function POST(req: Request) {
       // Scoped by RUNG too (v17 #294) for exactly the same reason: one owner who
       // picks M, backs out and picks L sends different params under the same key
       // and would be 400'd — stuck on whichever rung they clicked first.
-      { idempotencyKey: `pass-checkout-${orgId}-${competition_id}-${user.id}-${pass_key}` },
+      //
+      // And by the PARAMETERS themselves (`passCheckoutIdempotencyKey`): they vary with what the
+      // customer has on file, so a payer who saved a name or a street between two taps would
+      // otherwise be refused by Stripe with a raw 500 for up to 24 hours.
+      { idempotencyKey: passCheckoutIdempotencyKey(params, { orgId, competitionId: competition_id, userId: user.id, passKey: pass_key }) },
     );
 
     return { client_secret: session.client_secret };

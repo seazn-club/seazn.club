@@ -1,5 +1,7 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type Stripe from "stripe";
+import { canonicalJson } from "@/lib/canonical-json";
 import { getStripe } from "@/lib/stripe";
 import { customerCheckoutParams, type CustomerFacts } from "@/lib/checkout-customer";
 import { sql, type Tx } from "@/lib/db";
@@ -314,6 +316,21 @@ export function buildPassCheckoutParams(args: {
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
   };
+}
+
+/**
+ * The idempotency key for ONE Event Pass checkout request: who is buying which rung of which competition (so a double tap, a retry, or
+ * the same owner's second visit within Stripe's 24 hours reuses ONE session, and two owners or two rungs never collide), plus a digest of
+ * every parameter the session is created with. Stripe refuses a reused key whose parameters differ (`StripeIdempotencyError`), and the
+ * parameters now vary with what the customer has on file, so a key without the digest turned a payer whose name or address changed
+ * between two taps into a raw 500. With it the key varies exactly when the request does.
+ */
+export function passCheckoutIdempotencyKey(
+  params: Stripe.Checkout.SessionCreateParams,
+  scope: { orgId: string; competitionId: string; userId: string; passKey: PassKey },
+): string {
+  const digest = createHash("sha256").update(canonicalJson(params)).digest("hex").slice(0, 32);
+  return `pass-checkout-${scope.orgId}-${scope.competitionId}-${scope.userId}-${scope.passKey}-${digest}`;
 }
 
 /**

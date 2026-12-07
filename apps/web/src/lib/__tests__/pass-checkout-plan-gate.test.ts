@@ -524,8 +524,9 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for (v17 #294
 
     expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(2);
     expect(createdKey(0)).not.toBe(createdKey(1));
-    expect(createdKey(0).endsWith("-event_pass")).toBe(true);
-    expect(createdKey(1).endsWith("-event_pass_l")).toBe(true);
+    // The rung leads the digest of the parameters (which also tells M's session from L's, but the rung is what a reader of a key sees).
+    expect(createdKey(0)).toMatch(/-event_pass-[0-9a-f]{32}$/);
+    expect(createdKey(1)).toMatch(/-event_pass_l-[0-9a-f]{32}$/);
   });
 });
 
