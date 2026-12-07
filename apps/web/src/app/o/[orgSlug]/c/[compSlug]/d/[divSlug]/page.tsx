@@ -30,6 +30,7 @@ import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
 import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
 import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
+import { readAmericanoFieldSize } from "@/server/usecases/americano";
 import { readAmericanoLateJoin } from "@/server/usecases/americano-roster";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
 import { listNamedPools } from "@/server/usecases/stage-table-snapshot";
@@ -153,7 +154,6 @@ import { withdrawalNotesFor } from "@/lib/table-withdrawal-note";
 import { adjustmentNotesFor } from "@/lib/points-adjustment-note";
 import { loadPointsAdjustments } from "@/server/public-site/points-adjustments";
 import { formatPublicInstant } from "@/lib/public-date-locale";
-import { formatMaxField } from "@/lib/format-max-entrants";
 import { reconcileStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
 
 const TABS = ["entrants", "fixtures", "standings", "stats"] as const;
@@ -345,6 +345,10 @@ export default async function DivisionPage({
   // else. Ids, not a count: a swiss stage carrying `config.qualified`
   // pairs only the qualifiers still in the field, which is an intersection.
   const activeEntrantIds = entrants.filter((e) => !DEPARTED_STATUSES.has(e.status)).map((e) => e.id);
+  // T15 F8 (RB7-E14): an americano's or mexicano's field is its PERSONS, which an entrant row does not carry (a name-only entrant seats
+  // nobody, one person may stand behind two), so Start's button reads the count its refusal reads. Only while Start is offered.
+  const firstStageKind = [...stages].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0]?.kind;
+  const americanoField = firstStageKind === "americano" && divisionScoringClosed(division.status) ? await readAmericanoFieldSize(auth, id) : null;
   // W5 B4 (stress S4): fixture id -> its number, once, for the results grid's links (a per-cell `fixtures.find` was O(n² x lines)).
   const fixtureNoById = new Map(fixtures.map((f) => [f.id, f.fixture_no]));
   // Swiss round-1 pairing, review ruling R1: the menu's hint prints seed
@@ -1040,11 +1044,8 @@ export default async function DivisionPage({
               competitionVisibility={competition.visibility}
               viewerPlan={viewerPlan}
               // W5 B4 (F8): the field, so Start can say before the click that the format cannot start it. Already derived above.
-              // App PR B Task 7 (RB7-E14): an americano's field is its players, never the pairs its rounds minted (`formatMaxField`).
-              activeEntrants={formatMaxField(
-                [...stages].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0]?.kind,
-                entrants.filter((e) => !DEPARTED_STATUSES.has(e.status)).map((e) => e.kind),
-              )}
+              // App PR B Task 7 (RB7-E14), T15 F8: an americano's field is its players, counted by the server (`americanoField`).
+              activeEntrants={americanoField ?? activeEntrantIds.length}
             />
           </div>
         </div>

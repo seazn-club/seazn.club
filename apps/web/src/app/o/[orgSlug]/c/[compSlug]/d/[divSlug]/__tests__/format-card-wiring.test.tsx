@@ -46,6 +46,11 @@ vi.mock("@/server/usecases/rule-locks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/usecases/rule-locks")>()),
   ...lockSpy,
 }));
+// T15 F8: Start's americano field is a count(*) (always one row), which this harness's empty db cannot answer.
+vi.mock("@/server/usecases/americano", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/americano")>()),
+  readAmericanoFieldSize: vi.fn(async () => 8),
+}));
 vi.mock("@/server/usecases/competitions", () => ({
   getCompetition: vi.fn(async () => ({ id: "comp-1", frozen: comp.frozen, visibility: "public", slug: "comp-one" })),
 }));

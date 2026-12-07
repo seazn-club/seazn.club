@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { AMERICANO_MAX_PLAYERS, generateDoubleElim } from "@seazn/engine/scheduling";
 import { generate } from "@/server/usecases/stages/generators";
 import type { ActiveEntrant } from "@/server/usecases/stages/types";
-import { __formatMaxMemoSizeForTests, formatMaxEntrants, formatMaxField, formatMaxGate, startLines, START_LINE_BUDGET, type FormatStage } from "@/lib/format-max-entrants";
+import { __formatMaxMemoSizeForTests, formatMaxEntrants, formatMaxGate, startLines, START_LINE_BUDGET, type FormatStage } from "@/lib/format-max-entrants";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
 import { buildTemplateStages, STAGE_TEMPLATES } from "@/lib/format-templates";
 import { openingKnobs } from "@/lib/division-builder/model";
@@ -112,14 +112,6 @@ describe("RB7-A11 RB7-E14 americano and mexicano: the engine's supported field, 
       expect(formatMaxGate([stage], AMERICANO_MAX_PLAYERS + 1), `${mode} at 33`).toEqual({ max: AMERICANO_MAX_PLAYERS, entrants: AMERICANO_MAX_PLAYERS + 1 });
     }
     expect(checked).toBe(18);
-  });
-
-  it("RB7-E14 the field the max is judged on: an americano's minted pairs are seats, not players; any other format counts every entrant", () => {
-    const kinds = [...Array.from({ length: 32 }, () => "individual"), ...Array.from({ length: 16 }, () => "pair")];
-    expect(formatMaxField("americano", kinds), "32 players and the 16 pairs a round minted").toBe(32);
-    expect(formatMaxGate([{ kind: "americano", config: {} }], formatMaxField("americano", kinds)), "so a drawn session of 32 still starts").toBeNull();
-    expect(formatMaxField("league", kinds), "a doubles league's pairs ARE its entrants").toBe(48);
-    expect(formatMaxField(undefined, []), "the empty case").toBe(0);
   });
 });
 

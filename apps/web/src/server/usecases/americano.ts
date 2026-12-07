@@ -75,7 +75,7 @@ export interface AmericanoView {
   planned_rounds: number | null;
   /** The courts in play (`config.courtCount`), null when the stage stores none. */
   court_count: number | null;
-  /** The session's players (`americanoFieldSize`: active entrants, never the pairs its rounds minted). */
+  /** The session's players (`americanoFieldSize`: the persons of its active one-person entrants, each once). */
   field_size: number;
 }
 
@@ -94,14 +94,21 @@ export function americanoFieldEntrantSql(tx: Tx, on = "e") {
 }
 
 /** App PR B Task 7 (RB7-A11, E14): the field an americano's or mexicano's format max (`AMERICANO_MAX_PLAYERS`, lib/format-max-entrants.ts)
- *  is judged on - the division's active entrants less the `pair` entrants its rounds minted (a seat, not a player: counted, a 20-player
- *  session drawn before Start held 20 + its pairs and could never start). One count for the create door's, Generate's and Start's gate
- *  (stages/stage-graph.ts, stages/generate-tx.ts); the division page counts the same set for its Start button. */
+ *  is judged on - the PERSONS the draw seats: the one member of each active field entrant (`americanoFieldEntrantSql`), each person once
+ *  (T15 F8). A minted pair is a seat, an entrant with no person seats nobody, and one person behind two entrants (a person merge) is one
+ *  player. One count for the create door's, Generate's and Start's gate (stages/stage-graph.ts, stages/generate-tx.ts), the view's
+ *  `field_size` and the division page's Start button (`readAmericanoFieldSize`). */
 export async function americanoFieldSize(tx: Tx, divisionId: string): Promise<number> {
   const [{ n }] = await tx<{ n: number }[]>`
-    select count(*)::int as n from entrants
-     where division_id = ${divisionId} and status in ('registered', 'confirmed') and kind <> 'pair'`;
+    select count(distinct em.person_id)::int as n
+      from entrants e join entrant_members em on em.entrant_id = e.id
+     where e.division_id = ${divisionId} and e.status in ('registered', 'confirmed') and ${americanoFieldEntrantSql(tx, "e")}`;
   return n;
+}
+
+/** The division page's read of that count (Start's disabled state), so the button and the refusal can never disagree. */
+export function readAmericanoFieldSize(auth: AuthCtx, divisionId: string): Promise<number> {
+  return withTenant(auth.orgId, (tx) => americanoFieldSize(tx, divisionId));
 }
 
 /** m1: an active entrant of more than one person (a real team) in an americano/mexicano division is refused at Generate, by name - its

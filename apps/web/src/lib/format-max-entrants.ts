@@ -160,13 +160,6 @@ export function formatMaxEntrants(stage: FormatStage): number | null {
   return max;
 }
 
-/** App PR B Task 7 (RB7-E14): the field a division's format max is judged on, from its active entrants' kinds - every one, less, when the
- *  first stage is an americano or mexicano, the `pair` entrants its rounds minted (a seat, not a player). The division page's Start reads
- *  it; the server counts the same set (`americanoFieldSize`, server/usecases/americano.ts). */
-export function formatMaxField(firstKind: string | undefined, activeKinds: readonly string[]): number {
-  return firstKind === "americano" ? activeKinds.filter((k) => k !== "pair").length : activeKinds.length;
-}
-
 /** A field over its format's max: what the refusal and the disabled Start say. */
 export interface FormatMaxGate {
   max: number;

@@ -19,17 +19,23 @@ const state = vi.hoisted(() => ({
   variant_key: "score",
   status: "active",
   fixtures: [] as Record<string, unknown>[],
+  stages: [] as Record<string, unknown>[],
+  americanoField: vi.fn(async () => 32),
 }));
 
 vi.mock("@/server/page-auth", () => pageAuth);
 vi.mock("@/server/usecases/stages", () => ({
-  listStages: vi.fn(async () => []),
+  listStages: vi.fn(async () => state.stages),
   // W2d Task 15: the page reads every stage's table rules (the Tie-breaks section) on the fixtures tab.
   listStagesWithTableRules: vi.fn(async () => []),
   getStandings: vi.fn(async () => ({ rows: [] })),
   getSeedProposal: vi.fn(),
   divisionFormatLocked: vi.fn(async () => false),
   getStageRosterDrift: vi.fn(async () => ({ ghosts: [], unplaced: [] })),
+}));
+vi.mock("@/server/usecases/americano", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/americano")>()),
+  readAmericanoFieldSize: state.americanoField,
 }));
 vi.mock("@/server/usecases/competitions", () => ({
   getCompetition: vi.fn(async () => ({ id: "comp-1", frozen: false, visibility: "public", slug: "comp-one" })),
@@ -138,17 +144,19 @@ const fixture = (i: number) => ({
   court_id: null,
 });
 
-async function launchProps(tab: string): Promise<{ fixtures: unknown[]; fixturesExist: unknown }> {
+async function launchProps(tab: string): Promise<{ fixtures: unknown[]; fixturesExist: unknown; activeEntrants: unknown }> {
   const found: ReactElement[] = [];
   walk(await renderPage(tab), (el) => {
     if (el.type === LaunchActions) found.push(el);
   });
   expect(found, `${tab}: exactly one LaunchActions in the header`).toHaveLength(1);
-  return found[0]!.props as { fixtures: unknown[]; fixturesExist: unknown };
+  return found[0]!.props as { fixtures: unknown[]; fixturesExist: unknown; activeEntrants: unknown };
 }
 
 beforeEach(() => {
   state.status = "active";
+  state.stages = [];
+  state.americanoField.mockClear();
   state.fixtures = [fixture(1), fixture(2), fixture(3)];
   pageAuth.requireDivisionPage.mockReset().mockResolvedValue(PAGE);
 });
@@ -210,5 +218,22 @@ describe("B1 LaunchActions gets the fixture list only before Start", () => {
       checked++;
     }
     expect(checked).toBe(3);
+  });
+});
+
+// T15 F8 (W7a review m-5; RB7-E14): Start is disabled for a field past its format's max. An americano's field is its PERSONS, which the page's
+// entrant rows cannot tell, so the page hands LaunchActions the server's own count - the one the Start refusal reads.
+describe("T15 F8 Start's field count", () => {
+  const stage = (kind: string) => ({ id: "st-1", seq: 1, kind, name: "Stage", status: "pending", config: {}, progression: null });
+
+  it("RB7-E14 before Start, an americano's count is the server's field read; a league's is its entrant rows, with no such read", async () => {
+    state.status = "setup";
+    state.stages = [stage("americano")];
+    expect((await launchProps("standings")).activeEntrants, "differential: today the rows (none here) were counted").toBe(32);
+    expect(state.americanoField).toHaveBeenCalledWith(PAGE.auth, "div-1");
+    state.americanoField.mockClear();
+    state.stages = [stage("league")];
+    expect((await launchProps("standings")).activeEntrants).toBe(0);
+    expect(state.americanoField).not.toHaveBeenCalled();
   });
 });
