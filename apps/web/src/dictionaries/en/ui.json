@@ -9512,6 +9512,7 @@
   "openApp.fallback.play": "Get it on Google Play",
   "openApp.fallback.retry": "Then come back and tap Open in app again",
   "openApp.fallback.scoreInBrowser": "Score in browser instead",
+  "openApp.fallback.androidCredit": "The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License (creativecommons.org/licenses/by/3.0). Android is a trademark of Google LLC.",
   "openApp.button": "Open in app",
   "openApp.scoreInBrowser": "Score in browser",
   "openApp.orScan": "or scan with another phone",

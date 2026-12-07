@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { test, expect, devices, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll } from "./helpers";
 import { seedGenericDivision } from "./helpers/open-in-app-seeds";
 
@@ -18,6 +18,8 @@ const PLAY = "https://play.google.com/store/apps/details?id=com.seazn.capture";
 /** Shaped like a device-link token, and held by no link. */
 const SECRET = `dl_${"a".repeat(43)}`;
 const SCORE_IN_BROWSER = "Score in browser instead";
+/** The release switch for Open in app: built into the server and set on the test process (e2e.yml sets both). */
+const ENABLED = process.env.NEXT_PUBLIC_OPEN_IN_APP === "1";
 /** When set, the scoring page and the pad it opens are photographed at 320 into this directory. */
 const SHOTS = process.env.E2E_OIA_SHOTS;
 
@@ -583,6 +585,73 @@ test.describe("the approved look", () => {
     }
     expect(w!.y).toBeGreaterThanOrEqual(b!.y + b!.height);
     expect(w!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+// Owner, 2026-12-07: they installed the app from this page, came back, and nothing here could open it. On an Android
+// browser the scoring page offers Open in app, for the code it still holds. Whether the phone's app takes the intent is a
+// real-phone check; here the browser is only asked what it was told to open.
+test.describe("Open in app, on an Android browser", () => {
+  test.beforeAll(() => {
+    if (process.env.CI) expect(ENABLED, "CI must build AND run with NEXT_PUBLIC_OPEN_IN_APP=1: without it nothing here is tested").toBe(true);
+  });
+
+  const android = (browser: Browser, baseURL: string) =>
+    browser.newContext({
+      baseURL,
+      storageState: { cookies: [], origins: [] },
+      viewport: { width: 320, height: 700 },
+      userAgent: devices["Pixel 7"].userAgent,
+      hasTouch: true,
+    });
+
+  test("the primary way, above Play; the page holds the code nowhere, and a tap asks for the app's own intent", async ({ browser, baseURL }) => {
+    const phone = await android(browser, baseURL!);
+    const requests = recordRequests(phone);
+    const page = await phone.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`/app/score#${SECRET}`, { waitUntil: "networkidle" });
+    const open = page.getByTestId("score-open-in-app");
+    await expect(page.getByTestId("app-fallback-play")).toBeVisible();
+    await expect(page.getByRole("img", { name: "Android" })).toBeVisible();
+    if (!ENABLED) {
+      await expect(open).toHaveCount(0);
+      await phone.close();
+      return;
+    }
+    await expect(open).toBeVisible();
+    await expect(open).toHaveText("Open in app");
+    const [o, p] = [(await open.boundingBox())!, (await page.getByTestId("app-fallback-play").boundingBox())!];
+    expect(o.height).toBeGreaterThanOrEqual(44);
+    expect(p.height).toBeGreaterThanOrEqual(44);
+    expect(o.y + o.height, "above Play").toBeLessThanOrEqual(p.y);
+    // Play steps back to an outline: one lime button on the page.
+    await expect(page.getByTestId("app-fallback-play")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await shoot(page, "score-fallback-android");
+
+    expect(await heldBy(page, SECRET)).toEqual({ dom: false, stored: [0, 0], cookie: "", state: null, referrer: "", address: false, globals: [] });
+
+    const cdp = await phone.newCDPSession(page);
+    await cdp.send("Page.enable");
+    const asked: string[] = [];
+    cdp.on("Page.frameRequestedNavigation", (e) => asked.push(e.url));
+    await open.click();
+    await expect
+      .poll(() => asked)
+      .toEqual([`intent://${new URL(baseURL!).host}/app/score#${SECRET}#Intent;scheme=https;package=com.seazn.capture;end`]);
+    // Desktop Chromium has no app to give it to: the page stays, and nothing was sent to a server with the code in it.
+    await expect(page).toHaveURL(`${baseURL}/app/score`);
+    await requests.settled();
+    expect(requests.all.map((r) => new URL(r.url).pathname)).toEqual(["/app/score"]);
+    for (const r of requests.all) expect(JSON.stringify(r)).not.toContain(SECRET);
+    expect(errors).toEqual([]);
+
+    // A reload has no code left: no dead button, and Play is the lime one again.
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(open).toBeAttached();
+    await expect(open).toBeHidden();
+    await expect(page.getByTestId("app-fallback-play")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await phone.close();
   });
 });
 
