@@ -263,6 +263,20 @@ export async function requireOrgAuth(req: Request, orgId: string, scope: Scope):
   return recordAuthContext({ orgId, via: "session", userId: user.id, role, keyId: null });
 }
 
+/** Who a resolved device link acts as: the scoring door's ctx, and what the pad's page reads the ledger as, so both are told the
+ *  same thing about what the link may void. */
+export function deviceLinkActor(link: { id: string; org_id: string; issued_by: string; tv_link_id: string | null }): AuthCtx {
+  return {
+    orgId: link.org_id,
+    via: "device_link",
+    userId: link.issued_by, // attribution: recorded_by = issued_by
+    role: null,
+    keyId: null,
+    deviceLinkId: link.id,
+    deviceLinkFromScreen: link.tv_link_id !== null,
+  };
+}
+
 /**
  * Fixture-scoped authentication for the scoring surface: editors and
  * write-scoped API keys pass outright; a viewer passes for `read` only;
@@ -306,15 +320,7 @@ export async function requireFixtureActor(
     if (intent === "score") {
       await rateLimit(`dlv1:${link.id}`, { max: 10, windowSeconds: 1 });
     }
-    return recordAuthContext({
-      orgId: link.org_id,
-      via: "device_link",
-      userId: link.issued_by, // attribution: recorded_by = issued_by
-      role: null,
-      keyId: null,
-      deviceLinkId: link.id,
-      deviceLinkFromScreen: link.tv_link_id !== null,
-    });
+    return recordAuthContext(deviceLinkActor(link));
   }
   // A dl_ token was handled above; this refuses an md_ one before any lookup or session read.
   rejectDeviceLink(req);

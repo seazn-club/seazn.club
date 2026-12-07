@@ -346,6 +346,7 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
   });
 
   it("a court screen's scan reaches the host verbatim (hall TV task 10 re-review: the pad then offers no ending)", () => {
+    const marked = new Set(["ev-screen"]);
     const island = renderIsland(ScorePad, {
       fixtureId: "fx-1",
       sportKey: "generic",
@@ -363,9 +364,12 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
       canOrganise: false,
       quickMatch: true,
       screenScan: true,
+      // Task 10b: the rows the ledger read marked for this link, by identity.
+      screenEntryIds: marked,
     });
     const [output] = island.tree();
     expect(output?.type).toBe(PadHostV3);
+    expect((output?.props as { screenEntryIds?: unknown }).screenEntryIds).toBe(marked);
     expect((output?.props as { screenScan?: unknown }).screenScan).toBe(true);
     expect((output?.props as { quickMatch?: unknown }).quickMatch, "the scan is not mistaken for the quick match flag").toBe(true);
   });

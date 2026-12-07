@@ -17,6 +17,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { systemAuth } from "@/lib/quick-match-auth";
+import { GET as eventsRead } from "@/app/api/v1/fixtures/[id]/events/route";
 import { GET as withdrawalPreview } from "@/app/api/v1/fixtures/[id]/withdrawal-preview/route";
 import { mayBeScreenScan, requireFixtureActor, type AuthCtx } from "@/server/api-v1/auth";
 import offerJson from "@/lib/quick-match-offer.generated.json";
@@ -89,6 +90,44 @@ async function quickMatchScene(over: Parameters<typeof makeQuickMatch>[1] = {}) 
   expect(tv.deviceLinkId, "premise: two different links").not.toBe(guest.deviceLinkId);
   expect(await doorSays(tvSecret), "premise: the guest's link left the screen's alone").toBe("LIVE");
   return { qm, screen, fixtureId: fixtureId!, tvSecret, tv, guest, guestSecret: guestLink.secret };
+}
+
+/** The ledger as a link's own screen reads it: the events route with that link's token. */
+async function readAs(secret: string, fixtureId: string): Promise<{ id: string; type: string; voids_event_id: string | null; device_link_id: string | null; screen_entry_voidable?: boolean }[]> {
+  const res = await eventsRead(
+    new Request(`http://test.local/api/v1/fixtures/${fixtureId}/events?since_seq=0`, { headers: { authorization: `Bearer ${secret}` } }),
+    { params: Promise.resolve({ id: fixtureId }) },
+  );
+  expect(res.status, "the ledger read").toBe(200);
+  return ((await res.json()) as { data: Awaited<ReturnType<typeof readAs>> }).data;
+}
+/** Would the gate admit this link's void of `eventId`? Asked at a stale seq, so nothing is written either way: the authority gate
+ *  answers 403 first, and an admitted void meets the seq conflict behind it. */
+async function gateAdmits(auth: AuthCtx, fixtureId: string, eventId: string): Promise<boolean> {
+  try {
+    await scoreEvent(auth, fixtureId, { expected_seq: 0, type: "core.void", payload: voidOf(eventId) });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 403) return false;
+    expect((e as { code?: string }).code, "past the gate, the stale seq is what refuses").toBe("SEQ_CONFLICT");
+    return true;
+  }
+  throw new Error("a void at seq 0 on a started match must not be written");
+}
+/** Every live entry of the ledger as `secret` reads it: what its screen would offer (its own entries, and those the read marks) must
+ *  be what the gate admits. Returns the counts, so a sweep that looked at nothing, or at one kind only, fails. */
+async function offerMatchesGate(secret: string, auth: AuthCtx, fixtureId: string, who: string) {
+  const rows = await readAs(secret, fixtureId);
+  const voided = new Set(rows.map((r) => r.voids_event_id));
+  const counts = { checked: 0, offered: 0, refused: 0, marked: 0 };
+  for (const row of rows) {
+    if (row.type === "core.void" || voided.has(row.id)) continue;
+    const offered = row.device_link_id === auth.deviceLinkId || row.screen_entry_voidable === true;
+    expect(await gateAdmits(auth, fixtureId, row.id), `${who}: ${row.type} offered=${offered}`).toBe(offered);
+    counts.checked += 1;
+    counts[offered ? "offered" : "refused"] += 1;
+    if (row.screen_entry_voidable !== undefined) counts.marked += 1;
+  }
+  return counts;
 }
 
 describe.skipIf(!HAS_DB)("1. a quick match's guest undoes what a screen's link recorded on the same match (re-review, Important)", () => {
@@ -206,6 +245,43 @@ describe.skipIf(!HAS_DB)("1. a quick match's guest undoes what a screen's link r
     expect((await attempt(organiserLink, f.id, "core.void", voidOf(tvEvent!.id))).status, "not its event: refused, as before").toBe(403);
     // Positive pair: the organiser's own session voids it (an organiser undoes anything before finalize).
     expect((await attempt(day.auth, f.id, "core.void", voidOf(tvEvent!.id))).status).toBe(201);
+  });
+
+  it("the ledger read tells each link what it may void, and it is what the gate admits: the guest also gets the screen's entries marked", async () => {
+    const s = await quickMatchScene();
+    // Three writers on one ledger: the screen starts it and records a note, the guest records one, a server writer records one.
+    expect((await attempt(s.tv, s.fixtureId, "core.start", {})).status, "premise: the screen starts it").toBe(201);
+    expect((await attempt(s.tv, s.fixtureId, "core.note", { text: "scan" })).status).toBe(201);
+    expect((await attempt(s.guest, s.fixtureId, "core.note", { text: "guest" })).status).toBe(201);
+    expect((await attempt(systemAuth(), s.fixtureId, "core.note", { text: "system" })).status).toBe(201);
+
+    const guest = await offerMatchesGate(s.guestSecret, s.guest, s.fixtureId, "the guest");
+    expect(guest, "the guest: its own note and the screen's two entries (marked), never the server's").toEqual({ checked: 4, offered: 3, refused: 1, marked: 2 });
+    const marked = (await readAs(s.guestSecret, s.fixtureId)).filter((r) => r.screen_entry_voidable === true);
+    expect(marked.map((r) => r.device_link_id), "marked: the screen's, and only them").toEqual([s.tv.deviceLinkId, s.tv.deviceLinkId]);
+
+    const tv = await offerMatchesGate(s.tvSecret, s.tv, s.fixtureId, "the screen's scan");
+    expect(tv, "the scan: its own two entries, nothing marked").toEqual({ checked: 4, offered: 2, refused: 2, marked: 0 });
+  });
+
+  it("an organiser court: neither the organiser's device link nor the scan is marked anything, and the gate agrees", async () => {
+    const day = await seedDay();
+    const [p1, p2] = day.comp.pairs;
+    const f = between(day.comp, p1!, p2!);
+    await place(day, f.id, 0, day.courts.c1);
+    await sql`update divisions set status = 'active' where competition_id = ${day.comp.id}`;
+    await setStatus(f.id, "in_play");
+    // The organiser's link first: making one revokes every link before it, while a screen's scan revokes nothing.
+    const sheet = await createDeviceLink(day.auth, f.id, "Court phone");
+    const screen: TvLink = await createTvLink(day.auth, { kind: "court", competitionId: day.comp.id, courtId: day.courts.c1, scoringQr: true });
+    const scan = tokenOf(await getScoringQrUrl(screen, f.id, at(5)));
+    const tv = await doorFor(scan, f.id);
+    expect((await attempt(tv, f.id, "core.note", { text: "scan" })).status).toBe(201);
+    const organiserLink = await doorFor(sheet.secret, f.id);
+    expect((await attempt(organiserLink, f.id, "core.note", { text: "court phone" })).status).toBe(201);
+
+    expect(await offerMatchesGate(sheet.secret, organiserLink, f.id, "the organiser's link")).toEqual({ checked: 2, offered: 1, refused: 1, marked: 0 });
+    expect(await offerMatchesGate(scan, tv, f.id, "the scan")).toEqual({ checked: 2, offered: 1, refused: 1, marked: 0 });
   });
 });
 

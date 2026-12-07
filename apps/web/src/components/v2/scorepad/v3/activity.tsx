@@ -83,6 +83,9 @@ export interface ActivityEvent {
    * either would be inventing a second provenance vocabulary.
    */
   readonly recordedByLabel?: string | null;
+  /** Task 10b: a court screen's scan recorded it and this link may void it (the ledger read's mark). The provenance line
+   *  says so, so a setter knows whose entry the Void beside it takes back. */
+  readonly fromScreen?: boolean;
 }
 
 export interface ActivityRowState {
@@ -143,10 +146,11 @@ export function isVoidableEventType(type: string): boolean {
  *
  * `deviceLinkId === null` means "not a device link" — the in-app console
  * scorer, who may void anything (subject to `isVoidableEventType` above).
- * A device link may void ONLY events it recorded itself, which is why
- * `ownEventIds` (the pipeline's own set of locally-submitted ids) is the
- * authority here and not `recordedBy`: a device link has no user identity
- * to compare against.
+ * A device link may void ONLY events it recorded itself, and those the
+ * server marks for it, which is why `ownEventIds` (the pipeline's own set of
+ * locally-submitted ids, plus the host's marked ones: `PadHostV3.screenEntryIds`)
+ * is the authority here and not `recordedBy`: a device link has no user
+ * identity to compare against.
  */
 export function activityRowState(
   event: ActivityEvent,
@@ -691,7 +695,7 @@ export function ActivityPanel({
             // R8/#675 — one pure decision, three states; see `partialBadge`.
             const badge = partialBadge(event, events, ownEventIds, deviceLinkId, heldEventId, !!onAmend, isPartial);
             const stripe = TONE_STRIPE[describeEvent(event.type, payload, personNames, t).tone];
-            const provenance = Boolean(event.recordedAt) || Boolean(event.recordedByLabel);
+            const provenance = Boolean(event.recordedAt) || Boolean(event.recordedByLabel) || event.fromScreen === true;
             return (
               <li
                 key={event.id}
@@ -828,10 +832,12 @@ export function ActivityPanel({
                       className="mt-0.5 block text-xs font-normal text-slate-500 no-underline max-md:truncate"
                     >
                       {event.recordedAt ? <ClientTime value={event.recordedAt} mode="time" /> : null}
-                      {event.recordedAt && event.recordedByLabel ? " · " : null}
-                      {event.recordedByLabel
-                        ? t("pad.activity.recordedBy", { name: event.recordedByLabel })
-                        : null}
+                      {event.recordedAt && (event.recordedByLabel || event.fromScreen) ? " · " : null}
+                      {event.fromScreen
+                        ? t("pad.activity.fromScreen")
+                        : event.recordedByLabel
+                          ? t("pad.activity.recordedBy", { name: event.recordedByLabel })
+                          : null}
                     </span>
                   )}
                 </span>

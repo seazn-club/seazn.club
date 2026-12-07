@@ -1,6 +1,11 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { stageDefaultsFor } from "@seazn/engine/sport";
+import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, TAG, withDb } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
+import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 
 /**
  * Hall TV Task 10 (plan docs/superpowers/plans/2026-12-06-hall-tv-court-screens.md; spec
@@ -20,6 +25,15 @@ import { consentedAnonymousState } from "../scorepad-a11y-kit";
 const NAV_MS = 20_000;
 const POLL_MS = 60_000;
 const CODE = /\/tv\/([A-Z2-7]{8})$/;
+/** The server admits 10 events a second for one match and one link. */
+const EVENT_PACE_MS = 150;
+
+const EN = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
+const en = (key: string): string => {
+  const text = EN[key];
+  if (typeof text !== "string") throw new Error(`the en dictionary has no "${key}"`);
+  return text;
+};
 
 /** A guest makes a league of two through the setup form (badminton, as quick-match-private-cache.spec.ts does: a spec cannot import another
  *  spec) and lands on its home. Returns the home token. */
@@ -237,6 +251,107 @@ test.describe("quick match: Show on a TV", () => {
       await expectNamesInsideBoard(tv.page);
     } finally {
       await tv.close();
+      await guest.close();
+    }
+  });
+
+  // Task 10b (owner 2026-12-07): the phone that scanned the screen wins the match with a wrong last point and its link dies with the
+  // result. The person who set the match up takes it back from their own home, the way they would: the match's ⋯, Edit result. The
+  // node suites prove the offer and the gate; only a browser shows the button on the page they land on, and the pad that comes back.
+  test("a wrong winning point from the screen's scan: the setter voids it from Edit result, the match reopens and they record it again", async ({ browser }, info) => {
+    test.setTimeout(240_000 + HOLD_MS * 4);
+    const baseURL = info.project.use.baseURL;
+    const name = `e2e tv undo ${TAG}-${Math.random().toString(36).slice(2, 7)}`;
+    const guest = await browser.newContext({ storageState: await consentedAnonymousState(), baseURL });
+    const phone = await browser.newContext({ storageState: await consentedAnonymousState(), baseURL, viewport: { width: 390, height: 844 } });
+    try {
+      const page = await guest.newPage();
+      const home = await createAsGuest(page, name);
+      await page.getByTestId("qm-tv-toggle").click();
+      await expect(page.getByTestId("qm-tv-url")).toBeVisible();
+      const code = await codeOf(page);
+
+      // What the screen's QR holds, from the screen's own poll.
+      const poll = (await (await phone.request.get(`/api/tv/${code}/view`)).json()) as {
+        data: { scoring: { fixtureId: string; path: string } | null };
+      };
+      expect(poll.data.scoring, "premise: the screen offers a scoring link").not.toBeNull();
+      const { fixtureId, path } = poll.data.scoring!;
+      const secret = path.replace(/^\/score\//, "");
+
+      // Every rally but the last, sent as the scanned link (tapping them all is the pad specs' job). The count is the engine's.
+      const [match] = await withDb(
+        (sql) => sql<{ home: string; away: string; variant: string }[]>`
+          select f.home_entrant_id as home, f.away_entrant_id as away, d.variant_key as variant
+            from fixtures f join divisions d on d.id = f.division_id where f.id = ${fixtureId}`,
+      );
+      const mod = builtinModules.find((m) => m.key === "badminton");
+      expect(mod, "premise: the engine ships badminton").toBeDefined();
+      const rules = mod!.configSchema.parse({ ...mod!.variants[match!.variant], ...stageDefaultsFor(mod!, "league", match!.variant) }) as {
+        bestOf: number;
+        setTo: number;
+        finalSetTo: number;
+      };
+      const games = Math.ceil(rules.bestOf / 2);
+      const points = Array.from({ length: games }, (_, i) => (i === rules.bestOf - 1 ? rules.finalSetTo : rules.setTo)).reduce((n, t) => n + t, 0);
+      expect(points, "premise: a match of many points").toBeGreaterThan(5);
+      let seq = 0;
+      const send = async (type: string, payload: unknown) => {
+        const res = await phone.request.post(`/api/v1/fixtures/${fixtureId}/events`, {
+          headers: { authorization: `Bearer ${secret}` },
+          data: { expected_seq: seq, type, payload },
+        });
+        expect(res.status(), await res.text()).toBe(201);
+        seq = ((await res.json()) as { data: { seq: number } }).data.seq;
+        await page.waitForTimeout(EVENT_PACE_MS);
+      };
+      await send("core.start", {});
+      for (let i = 0; i < points - 1; i++) await send("badminton.rally", { wonBy: match!.home });
+
+      // The wrong winning point, tapped on the scanned phone. Its link is spent: nothing left to undo there.
+      const scanner = await phone.newPage();
+      await scanner.goto(path);
+      await scanner.locator('[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="home"]').click();
+      await expect(scanner.getByTestId("scan-dead-link")).toBeVisible({ timeout: HOLD_MS + 30_000 });
+      await expect(scanner.getByTestId("device-void-mine")).toHaveCount(0);
+
+      // The setter, the natural way: their home, the match's ⋯, Edit result.
+      await page.goto(`/q/${home}`);
+      const row = page.getByTestId("qm-match").filter({ has: page.getByTestId("qm-edit-result") }).first();
+      await expect(async () => {
+        await row.getByTestId("qm-row-menu-toggle").click();
+        await expect(row.getByTestId("qm-edit-result")).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: NAV_MS });
+      await row.getByTestId("qm-edit-result").click();
+      await page.waitForURL(/\/score\/dl_/, { timeout: NAV_MS });
+      await expect(page.getByText(en("device.quickMatch.resultSavedScreen")), "says whose entry to take back").toBeVisible({ timeout: NAV_MS });
+      const undo = page.getByTestId("device-void-mine");
+      await expect(undo).toHaveCount(1);
+      await expect(undo).toContainText(en("device.undoScreen"));
+      await expectNoHorizontalScroll(page);
+      await undo.click();
+
+      // Reopened: the decided line is gone, the pad is back and takes the point the other way.
+      const away = page.locator('[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="away"]');
+      await expect(away).toBeVisible({ timeout: HOLD_MS + 30_000 });
+      await expect(page.getByText(en("device.quickMatch.resultSavedScreen"))).toHaveCount(0);
+      await away.click();
+      await expect
+        .poll(
+          () =>
+            withDb(
+              (sql) => sql<{ won_by: string; own: boolean }[]>`
+                select e.payload->>'wonBy' as won_by, (l.tv_link_id is null) as own
+                  from score_events e join device_links l on l.id = e.device_link_id
+                 where e.fixture_id = ${fixtureId} order by e.seq desc limit 1`,
+            ),
+          { timeout: HOLD_MS + 30_000 },
+        )
+        .toEqual([{ won_by: match!.away, own: true }]);
+      const [after] = await withDb((sql) => sql<{ status: string }[]>`select status from fixtures where id = ${fixtureId}`);
+      expect(after!.status, "reopened and in play").toBe("in_play");
+    } finally {
+      await phone.close();
       await guest.close();
     }
   });

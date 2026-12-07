@@ -2,7 +2,7 @@
 
 // The stripped courtside pad behind /score/{token} (doc 13 §7, PROMPT-21).
 // Reuses the sport pads; capabilities are the device-link subset — append +
-// undo OWN events, nothing else. Every call presents the dl_ token as a
+// undo OWN events (and what the ledger read marks `screen_entry_voidable`), nothing else. Every call presents the dl_ token as a
 // Bearer header; the token stays in this tab (component prop), never storage.
 // Offline-tolerant: sends retry with the SAME idempotency key (doc 08 §4).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -68,6 +68,9 @@ export interface PadEventIn {
   /** Who recorded it — the post-Start seed (`padSeed`) carries it into the
    *  inner pad's envelopes, whose timeline reads `recordedBy`. */
   recorded_by?: string | null;
+  /** The ledger read's word that this link may void the entry though it did not record it: a quick match's guest and what a
+   *  court screen's scan recorded (server link-void.ts). Never derived here. */
+  screen_entry_voidable?: true;
 }
 
 /** `/state`'s body as this pad reads it: the console's `LiveState`, plus the key the server adds on a quick match's Not
@@ -205,6 +208,9 @@ export function DeviceScorePad({
   /** The `started` that `padSeed` was taken for. Starts as the page's own
    *  status, whose ledger IS the bootstrap. */
   const [seededStarted, setSeededStarted] = useState(initialState.status !== "scheduled");
+  /** Task 10b: whether the last render showed a result. Its fall is a reopened match (the deciding point voided, here or on
+   *  another phone): the pad, unmounted while decided, then mounts on the ledger as it is, never on `padSeed`. */
+  const [seenDecided, setSeenDecided] = useState(initialState.outcome !== null);
   /** Quick match plan 4, FR3: whether the last render showed a guest's match marked Not played (`notPlayed`, below). Its
    *  fall to false is a Put back seen by a re-read: the pad then mounts on that read's ledger, never on `padSeed`. */
   const [seenNotPlayed, setSeenNotPlayed] = useState(quickMatch && initialState.status === "cancelled");
@@ -297,7 +303,7 @@ export function DeviceScorePad({
    *  that names its row gets the server's id), so the raw event list this
    *  fires with is still deliberately unused; only a real `resync()` (the
    *  same one `send()` already trusts) is guaranteed to give this component
-   *  the real id `lastOwnVoidable` needs. A failed opportunistic resync is swallowed — with ONE exception:
+   *  the real id `lastVoidable` needs. A failed opportunistic resync is swallowed — with ONE exception:
    *  a dead link (G1 review round 1, owner-approved). The tab-return listener
    *  below is often the first request after the organiser revoked the link or
    *  it expired, and swallowing that left the scorer on live controls that
@@ -569,6 +575,8 @@ export function DeviceScorePad({
   //
   // `token` is the only field, so this is stable for the life of the link.
   const padAuth = useMemo(() => ({ kind: "device_link" as const, token }), [token]);
+  // Task 10b: the entries the ledger read says this link may void besides its own, for the inner pad's ledger and ribbon.
+  const screenEntryIds = useMemo(() => new Set(events.filter((e) => e.screen_entry_voidable).map((e) => e.id)), [events]);
   // S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" and sends the toss first (`runTossThenStart`). A quick match's
   // cricket Start asks the toss too (decision log 2026-11-13; skins/cricket-start-toss.ts says why at Start), and a quick
   // match's carrom Start asks who breaks first (whole review m6; skins/carrom-start-toss.ts).
@@ -610,6 +618,12 @@ export function DeviceScorePad({
       setPadSeed(events.map((e) => eventOutToEnvelope(fixture.id, { ...e, recorded_by: e.recorded_by ?? null })));
     }
   }
+  if (decided !== seenDecided) {
+    setSeenDecided(decided);
+    if (!decided) {
+      setPadSeed(events.map((e) => eventOutToEnvelope(fixture.id, { ...e, recorded_by: e.recorded_by ?? null })));
+    }
+  }
   // FR3: a Put back, seen by a re-read. A cancelled match counts as started, so `seededStarted` never moved across the
   // skip and the inner pad would remount on the seed of its FIRST Start (T3 review m5b): put back live, it mounts on this
   // read's ledger instead (the stored score; its first tap at the right seq). And a page that opened on Not played handed
@@ -636,15 +650,17 @@ export function DeviceScorePad({
   const canAct = shownViewOnly === null;
   const confirming = canAct && live.status === "scheduled" && !!home && !!away;
 
-  // Undo-own (doc 13 §7): only un-voided events THIS link recorded.
-  const lastOwnVoidable = [...events]
+  // Undo (doc 13 §7): the newest un-voided entry this link may void: one it recorded, or one the ledger read marks for it
+  // (task 10b: a quick match's guest and what a court screen's scan recorded). The server's word, never derived here.
+  const lastVoidable = [...events]
     .reverse()
     .find(
       (e) =>
-        e.device_link_id === deviceLinkId &&
+        (e.device_link_id === deviceLinkId || e.screen_entry_voidable === true) &&
         e.type !== "core.void" &&
         !events.some((v) => v.voids_event_id === e.id),
     );
+  const voidsScreenEntry = lastVoidable?.screen_entry_voidable === true;
 
   return (
     <div className="space-y-4">
@@ -894,18 +910,18 @@ export function DeviceScorePad({
       )}
 
       {/* A screen's scan dies with the result (task 10 re-review): once decided its undo could only meet the dead link. */}
-      {canAct && scoring && home && away && lastOwnVoidable && !(tvScan && decided) && (
+      {canAct && scoring && home && away && lastVoidable && !(tvScan && decided) && (
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             data-testid="device-void-mine"
             disabled={busy || padSyncing}
-            onClick={() => send("core.void", { event_id: lastOwnVoidable.id })}
+            onClick={() => send("core.void", { event_id: lastVoidable.id })}
             className="flex h-12 items-center justify-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-6 text-sm font-semibold text-amber-300 transition hover:border-amber-400/60 hover:bg-amber-500/20 active:scale-[0.98] disabled:opacity-50"
-            title={msg("score.voidLastTitle", { type: lastOwnVoidable.type, seq: lastOwnVoidable.seq })}
+            title={msg("score.voidLastTitle", { type: lastVoidable.type, seq: lastVoidable.seq })}
           >
             <span aria-hidden className="text-base leading-none">⟲</span>
-            {msg("device.undoMine")}
+            {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
           </button>
         </div>
       )}
@@ -952,6 +968,7 @@ export function DeviceScorePad({
               quickMatch={quickMatch}
               // Hall TV task 10 re-review: a court screen's scan records no ending and asks no withdrawal preview.
               screenScan={tvScan}
+              screenEntryIds={screenEntryIds}
               onEvents={handlePadEvents}
               onTerminalRefusal={enterCarriedForward}
             />
@@ -961,7 +978,7 @@ export function DeviceScorePad({
 
       {canAct && decided && scoring && (
         <p className="rounded-md border border-emerald-900/50 bg-emerald-950/60 px-3 py-2 text-sm text-emerald-300">
-          {msg(decidedKey(quickMatch, tvScan))}
+          {msg(decidedKey(quickMatch, tvScan, voidsScreenEntry))}
         </p>
       )}
     </div>

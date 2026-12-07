@@ -81,7 +81,13 @@ On a quick match's page, **Show on a TV** sits with the share buttons. The link 
 
 The scoring QR starts **on** for a quick match, so anyone who can see that TV can score. Untick **Score from a phone by scanning the QR** to show the score only.
 
-Your own scoring screen voids only what you entered yourself. What a scan recorded can be voided only from a phone that scanned the TV, while the match is still being played: if a scan enters the deciding point, the result cannot be changed.
+If a scan records something wrong, the person who set the match up can undo it from their own phone, the winning point too:
+
+1. On the quick match's page, open the match. While it is being played, press **Continue scoring**. Once it is finished, open the match's **⋯** menu and press **Edit result**.
+2. Press **Void the last entry from the screen**. Press it again to go back further. Entries a scan made also say **recorded from the screen** in the match's list of entries, each with its own **Void**.
+3. Voiding the winning point reopens the match, so score it again.
+
+A phone that scanned the TV can undo what was entered through the screen only while the match is being played. In a knockout, a result cannot be changed once its winner has moved into the next match.
 
 > **Example**
 > Riverside Badminton runs a Saturday league on two courts. The secretary opens the competition, selects **Open**, then **Screens**, and presses **Show on a TV** on **Court 1**. She types the address into the TV behind that court. Before the first match it reads **Up next**; once the umpire starts it, the score follows point by point. A player sees the TV from the bench, but cannot change the score, because the secretary left the scoring switch off.

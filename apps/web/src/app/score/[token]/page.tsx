@@ -20,6 +20,7 @@ import { HttpError } from "@/lib/errors";
 import { orgBoardChrome } from "@/server/slideshow-data";
 import { publicThemeStyleChain } from "@/lib/public-theme";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { deviceLinkActor } from "@/server/api-v1/auth";
 import {
   DeviceScorePad,
   type PadSideInfo,
@@ -234,7 +235,8 @@ export default async function ScorePadPage({
   // the pad's first paint already knows no Put back can come.
   const [state, events] = await Promise.all([
     getFixtureState(read, fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
-    listEvents(read, fixture.id, 0),
+    // As the link itself, not `read`: the ledger read marks the entries this link may void besides its own (link-void.ts).
+    listEvents(deviceLinkActor(link), fixture.id, 0),
   ]);
 
   const fixtureId = fixture.id; // a closure does not keep `fixture`'s null check
@@ -346,6 +348,7 @@ export default async function ScorePadPage({
           voids_event_id: e.voids_event_id,
           device_link_id: e.device_link_id,
           recorded_by: e.recorded_by,
+          ...(e.screen_entry_voidable ? { screen_entry_voidable: e.screen_entry_voidable } : {}),
         }))}
         scorePadV2={scorePadV2}
         initialViewOnly={screen.screen === "view_only" ? screen.reason : null}

@@ -58,6 +58,7 @@ import {
 } from "./carried-forward";
 import { schedulePlayerStatsRefresh } from "./player-stats-refresh";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { mayVoidScreenEntry } from "./link-void";
 import { touchQuickMatchActivityForFixture } from "./quick-match-activity";
 
 export interface ScoreOutcome {
@@ -155,12 +156,6 @@ export async function humanizeEngineMessage(orgId: string, message: string): Pro
   } catch {
     return message;
   }
-}
-
-/** A quick match guest's own link (`ensureGuestDeviceLink`): a device link in the quick match system org that did NOT come off a
- *  court screen. `=== false`, not falsy: a device-link ctx without the field is no guest (fail closed). */
-function isQuickMatchGuestLink(auth: AuthCtx): boolean {
-  return auth.via === "device_link" && auth.orgId === QUICK_MATCH_SYSTEM_ORG_ID && auth.deviceLinkFromScreen === false;
 }
 
 /** A device link, or a Match Day code's actor (capture S4 design §3; MD-1 batch 1 review m6): neither is a human with a
@@ -831,13 +826,12 @@ async function assertEntitledToScore(
         throw new HttpError(403, "This fixture is finalized — a finalized result can't be changed");
       }
       const target = await voidTargetOf(auth.orgId, fixtureId, input.payload);
-      // Its own events; and (task 10 re-review, owner 2026-12-07) a quick match's guest also undoes what a court screen's scan
-      // recorded on this match: the scan dies with the result, so a wrong deciding point from it would otherwise be permanent
-      // (the quick match has no organiser). Never the other way round, never another org's, never another match's (the target
-      // is read on THIS fixture's ledger).
+      // Its own events; and what `mayVoidScreenEntry` adds (a quick match's guest and a court screen's scan; link-void.ts, the rule
+      // the ledger read tells the pad by). Never the other way round, never another org's, never another match's (the target is
+      // read on THIS fixture's ledger).
       const own = target !== null && target.device_link_id === auth.deviceLinkId;
-      const guestUndoesScreen = target !== null && target.from_screen && isQuickMatchGuestLink(auth);
-      if (!own && !guestUndoesScreen) {
+      const screens = target !== null && mayVoidScreenEntry(auth, target.from_screen);
+      if (!own && !screens) {
         throw new HttpError(403, "A device link can only undo its own events");
       }
     }

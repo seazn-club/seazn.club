@@ -33,6 +33,8 @@ import { hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-to
 import { ensureQuickMatchTv, setQuickMatchTvScoringQr } from "@/server/usecases/quick-match-tv";
 import { getCourtView } from "@/server/tv/court-view";
 import { getScoringQrUrl } from "@/server/tv/scoring-qr";
+import { requireFixtureActor } from "@/server/api-v1/auth";
+import { scoreEvent } from "@/server/usecases/scoring";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { fixturesOf, seedStage } from "@/server/usecases/__tests__/_sheets-rig";
 import { log } from "@/server/logger";
@@ -436,6 +438,35 @@ describe.skipIf(!HAS_DB)("the pad's way back to the quick match (C12)", () => {
 });
 
 // Controller ruling 2026-11-12: a quick match has no organiser, so on every dead screen the page draws (a link the
+// Task 10b (owner 2026-12-07): the guest's pad is TOLD which entries it may void besides its own (what the TV's scan recorded), on its
+// first paint, from the same ledger read the pad refreshes with. The page is read as the link itself, so no other pad is told any.
+describe.skipIf(!HAS_DB)("the pad is told what it may void besides its own entries", () => {
+  const eventsOf = (tree: ReactElement) =>
+    (find(tree, DeviceScorePad)!.props as { initialEvents: { type: string; screen_entry_voidable?: true }[] }).initialEvents;
+
+  it("the guest's pad: the screen's entries are marked and its own are not; the screen's own pad is told nothing", async () => {
+    const { out, fixtureId, secret } = await quickMatchPad();
+    const row = (await findQuickMatchByCompetition(out.competitionId))!;
+    const screen = await ensureQuickMatchTv(row);
+    const scanPath = await getScoringQrUrl(screen, fixtureId);
+    expect(scanPath, "premise: the screen offers the match").toMatch(/^\/score\/dl_/);
+    const scanSecret = scanPath!.slice("/score/".length);
+    const door = (token: string) =>
+      requireFixtureActor(new Request("http://test.local/api/v1", { headers: { authorization: `Bearer ${token}` } }), fixtureId, "score");
+    await scoreEvent(await door(scanSecret), fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
+    await scoreEvent(await door(secret), fixtureId, { expected_seq: 1, type: "core.note", payload: { text: "guest" } });
+
+    expect(eventsOf((await render(secret)).tree).map((e) => [e.type, e.screen_entry_voidable ?? false])).toEqual([
+      ["core.start", true],
+      ["core.note", false],
+    ]);
+    expect(eventsOf((await render(scanSecret)).tree).map((e) => [e.type, "screen_entry_voidable" in e && e.screen_entry_voidable !== undefined])).toEqual([
+      ["core.start", false],
+      ["core.note", false],
+    ]);
+  });
+});
+
 // resolver refuses as revoked or expired, a match the page cannot read) the hint tells the guest what they can do: go
 // back to the quick match and tap Score, which mints them a fresh link. An ordinary org keeps the organiser's hint.
 describe.skipIf(!HAS_DB)("the dead link's hint names no organiser on a quick match (controller ruling 2026-11-12)", () => {

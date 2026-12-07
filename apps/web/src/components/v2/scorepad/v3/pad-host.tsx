@@ -1972,6 +1972,10 @@ export interface PadHostV3Props {
    *  in any org. It records no ending (`screenScanSkin`, the prompt's `canRecord`) and asks no withdrawal preview, all of which
    *  the server refuses that link. Absent: an ordinary pad. */
   screenScan?: boolean;
+  /** Task 10b: rows the ledger read says this link may void though it did not record them (`screen_entry_voidable`: a quick
+   *  match's guest and what a court screen's scan recorded; server link-void.ts). Offered and worded as such by the ledger,
+   *  the ribbon and the ending prompt. Absent or empty: only its own rows, as before. */
+  screenEntryIds?: ReadonlySet<string>;
   /** W2a fix round 1 (I2) — copied into `PadHostView.entrantNames`; see its doc (types.ts). */
   entrantNames: PadHostView["entrantNames"];
   /** Sign-off 2026-11-12 — the name each member-less side is called by where the pad says the side word, built by
@@ -2540,9 +2544,20 @@ export function PadHostV3(props: PadHostV3Props) {
   // Declared ABOVE the ribbon (R3/F, F1): the ribbon needs the same rows the
   // panel does, because it now resolves the same per-event detail for the
   // newest of them.
+  // The rows this pad may void: its own taps, and those the chrome was told about (`screenEntryIds`, task 10b). ONE set for the
+  // ledger, the ribbon, the amend and the ending prompt, so they never answer differently about a row. Not the shared clock's:
+  // `latestClockAnchor` asks which rows carry THIS pad's clock, and reads `ownEventIds` alone.
+  const voidableIds = useMemo<ReadonlySet<string>>(
+    () =>
+      props.screenEntryIds === undefined || props.screenEntryIds.size === 0
+        ? pipeline.ownEventIds
+        : new Set([...pipeline.ownEventIds, ...props.screenEntryIds]),
+    [pipeline.ownEventIds, props.screenEntryIds],
+  );
   const activityEvents = useMemo<ActivityEvent[]>(
     () =>
       pipeline.events.map((e) => ({
+        fromScreen: props.screenEntryIds?.has(e.id) === true,
         id: e.id,
         seq: e.seq,
         type: e.type,
@@ -2555,7 +2570,7 @@ export function PadHostV3(props: PadHostV3Props) {
         // at its own mount.
         recordedAt: e.recordedAt,
       })),
-    [pipeline.events],
+    [pipeline.events, props.screenEntryIds],
   );
 
   // W2e Task 30 (D3, D13) — the ending prompt. `endingModel` is the LEDGER's reading (the engine's one definition of
@@ -2574,7 +2589,7 @@ export function PadHostV3(props: PadHostV3Props) {
         state: pipeline.state,
         canOrganise: props.canOrganise,
         screenScan: props.screenScan === true,
-        ownEventIds: pipeline.ownEventIds,
+        ownEventIds: voidableIds,
         deviceLinkId: props.identity.deviceLinkId,
         lineups: props.lineups,
       }),
@@ -2584,7 +2599,7 @@ export function PadHostV3(props: PadHostV3Props) {
       pipeline.state,
       props.canOrganise,
       props.screenScan,
-      pipeline.ownEventIds,
+      voidableIds,
       props.identity.deviceLinkId,
       props.lineups,
     ],
@@ -2989,7 +3004,7 @@ export function PadHostV3(props: PadHostV3Props) {
     // The SAME two the `<ActivityPanel>` below is handed — pass anything
     // else and the ribbon and the ledger start answering differently
     // about the same row, which is the defect this rule was unified for.
-    pipeline.ownEventIds,
+    voidableIds,
     props.identity.deviceLinkId,
   );
   // W2d T18 fix round 1 (m2): with a required question open, Take back cancels the question, never the event before it.
@@ -3073,7 +3088,7 @@ export function PadHostV3(props: PadHostV3Props) {
     const stillAmendable = canAmendRow(
       row,
       activityEvents,
-      pipeline.ownEventIds,
+      voidableIds,
       props.identity.deviceLinkId,
       held?.id ?? null,
       true,
@@ -3502,7 +3517,7 @@ export function PadHostV3(props: PadHostV3Props) {
       <div data-role="v3-activity-slot" className="max-md:order-4">
         <ActivityPanel
           events={activityEvents}
-          ownEventIds={pipeline.ownEventIds}
+          ownEventIds={voidableIds}
           deviceLinkId={props.identity.deviceLinkId}
           personNames={personNames}
           t={t}
