@@ -33,7 +33,6 @@ interface SalesRow {
   tax: number;
   paid: number;
   refunded: number;
-  stripe_fee: number;
   keep: number;
   count: number;
 }
@@ -83,6 +82,7 @@ export function AdminRevenue() {
   const [error, setError] = useState<string | null>(null);
   const [sales, setSales] = useState<SalesRow[] | null>(null);
   const [salesError, setSalesError] = useState<string | null>(null);
+  const [syncBehind, setSyncBehind] = useState(false);
 
   // Loading/error flips happen in the range handlers (and initial state),
   // not synchronously here — react-hooks/set-state-in-effect.
@@ -107,17 +107,20 @@ export function AdminRevenue() {
     };
   }, [query]);
 
-  // The Sales table is its own request: it reads much more of Stripe, and a
-  // slow or failed read must not take the fee tables down with it.
+  // The Sales table is its own request: it reads the synced Stripe tables, and
+  // a database without the sync must not take the fee tables down with it.
   useEffect(() => {
     let alive = true;
     fetch(`/api/admin/revenue${query ? `${query}&` : "?"}table=sales`)
       .then(async (res) => {
-        const body = (await res.json()) as { ok: boolean; data?: { sales: SalesRow[] }; error?: string };
+        const body = (await res.json()) as { ok: boolean; data?: { sales: SalesRow[]; syncBehind: boolean }; error?: string };
         if (!res.ok || !body.ok || !body.data) {
           throw new Error(body.error ?? `Load failed (${res.status})`);
         }
-        if (alive) setSales(body.data.sales);
+        if (alive) {
+          setSales(body.data.sales);
+          setSyncBehind(body.data.syncBehind);
+        }
       })
       .catch((err: unknown) => {
         if (alive) setSalesError(err instanceof Error ? err.message : "Load failed");
@@ -167,9 +170,13 @@ export function AdminRevenue() {
     setPreset(next);
     setLoading(true);
     setError(null);
-    setSales(null);
-    setSalesError(null);
-    setQuery(presetQuery(next, custom));
+    const nextQuery = presetQuery(next, custom);
+    // Same range again fetches nothing, so there is nothing to wait for.
+    if (nextQuery !== query) {
+      setSales(null);
+      setSalesError(null);
+    }
+    setQuery(nextQuery);
   };
 
   const csvHref = `/api/admin/revenue${query ? `${query}&` : "?"}format=csv`;
@@ -241,10 +248,16 @@ export function AdminRevenue() {
       <section className="rounded-lg bg-slate-800 p-4" data-testid="admin-sales">
           <h2 className="text-sm font-semibold text-white">Sales</h2>
           <p className="mt-1 text-xs text-slate-400">
-            What was really paid, read from Stripe. A sale counts on the day it was made; its refunds count against
-            it, whenever they happened. Tax is not ours to keep. Our own costs are not included.
+            What was really paid, from our synced copy of Stripe. A sale counts on the day it was made; its refunds
+            count against it, whenever they happened. Tax is not ours to keep. What we keep is before Stripe&apos;s
+            own charge and our own costs.
           </p>
           {salesError && <p className="mt-2 text-sm text-red-300">Sales could not be read: {salesError}</p>}
+          {sales && syncBehind && (
+            <p className="mt-2 text-sm text-amber-300">
+              The Stripe sync has not caught up yet. These figures may be low.
+            </p>
+          )}
           {!sales && !salesError && <p className="mt-2 text-sm text-slate-400">Loading…</p>}
           {sales && sales.length === 0 && <p className="mt-2 text-sm text-slate-400">No sales in this range.</p>}
           {sales && sales.length > 0 && (
@@ -260,7 +273,6 @@ export function AdminRevenue() {
                   <th className="py-1.5 pr-3 text-right font-medium">Tax</th>
                   <th className="py-1.5 pr-3 text-right font-medium">Paid</th>
                   <th className="py-1.5 pr-3 text-right font-medium">Refunds</th>
-                  <th className="py-1.5 pr-3 text-right font-medium">Stripe&apos;s charge</th>
                   <th className="py-1.5 text-right font-medium">What we keep</th>
                 </tr>
               </thead>
@@ -270,7 +282,7 @@ export function AdminRevenue() {
                     <td className="py-1.5 pr-3 text-slate-200">{SALES_LABELS[row.product] ?? row.product}</td>
                     <td className="py-1.5 pr-3 text-slate-400">{row.currency.toUpperCase()}</td>
                     <td className="py-1.5 pr-3 text-right tabular-nums text-slate-300">{row.count}</td>
-                    {([row.full, row.discount, row.tax, row.paid, row.refunded, row.stripe_fee] as const).map(
+                    {([row.full, row.discount, row.tax, row.paid, row.refunded] as const).map(
                       (minor, i) => (
                         <td key={i} className="py-1.5 pr-3 text-right tabular-nums text-slate-300">
                           {money(minor, row.currency)}

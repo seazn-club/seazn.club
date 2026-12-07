@@ -17,7 +17,10 @@ vi.mock("@/server/usecases/platform-revenue", () => ({
   platformRevenue: (range: { from: Date; to: Date }) => revenueMock(range),
 }));
 
-vi.mock("@/server/usecases/platform-sales", () => ({ platformSales: async () => [] }));
+const salesMock = vi.fn<(range: unknown, fees: unknown) => Promise<{ sales: unknown[]; syncBehind: boolean }>>();
+vi.mock("@/server/usecases/platform-sales", () => ({
+  platformSales: (range: unknown, fees: unknown) => salesMock(range, fees),
+}));
 
 import { GET } from "../route";
 
@@ -50,6 +53,25 @@ afterEach(() => {
 });
 
 describe("GET /api/admin/revenue", () => {
+  it("answers ?table=sales from the sales usecase, handing it the fee rollup", async () => {
+    const row = {
+      product: "pro", currency: "gbp", full: 1500, discount: 300, tax: 240, paid: 1440, refunded: 0, keep: 1200, count: 2,
+    };
+    salesMock.mockResolvedValue({ sales: [row], syncBehind: false });
+
+    const res = await get("?table=sales");
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { sales: unknown[] } }).data.sales).toEqual([row]);
+    // Our fee on organisers' payments reaches the Sales table only this way.
+    expect(salesMock.mock.calls[0]![1]).toEqual(fixture.byMonth);
+
+    const csv = await (await get("?table=sales&format=csv")).text();
+    expect(csv).toBe(
+      "product,currency,full_minor,discount_minor,tax_minor,paid_minor,refunded_minor,keep_minor,sale_count\n" +
+        "pro,gbp,1500,300,240,1440,0,1200,2\n",
+    );
+  });
+
   it("rejects non-staff callers like every other admin route", async () => {
     requireSuperadminMock.mockRejectedValueOnce(new AuthError("Staff access required"));
     const res = await get();

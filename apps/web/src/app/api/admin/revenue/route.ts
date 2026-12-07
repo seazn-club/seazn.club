@@ -50,11 +50,9 @@ function csvResponse(result: PlatformRevenue, from: Date, to: Date): Response {
 
 function salesCsvResponse(sales: SalesRow[], from: Date, to: Date): Response {
   const header =
-    "product,currency,full_minor,discount_minor,tax_minor,paid_minor,refunded_minor,stripe_fee_minor,keep_minor,sale_count";
+    "product,currency,full_minor,discount_minor,tax_minor,paid_minor,refunded_minor,keep_minor,sale_count";
   const lines = sales.map((r) =>
-    [r.product, r.currency, r.full, r.discount, r.tax, r.paid, r.refunded, r.stripe_fee, r.keep, r.count]
-      .map(esc)
-      .join(","),
+    [r.product, r.currency, r.full, r.discount, r.tax, r.paid, r.refunded, r.keep, r.count].map(esc).join(","),
   );
   const stamp = `${from.toISOString().slice(0, 10)}-${to.toISOString().slice(0, 10)}`;
   return new NextResponse([header, ...lines].join("\n") + "\n", {
@@ -68,8 +66,8 @@ function salesCsvResponse(sales: SalesRow[], from: Date, to: Date): Response {
 /** GET /api/admin/revenue — platform application-fee rollups (superadmin).
  *  ?from=YYYY-MM-DD&to=YYYY-MM-DD (to inclusive), ?format=csv for export.
  *  ?table=sales answers the Sales table instead (JSON or CSV): what was really
- *  paid per product and currency. It is its own request because it reads far
- *  more of Stripe than the fee rollup does.
+ *  paid per product and currency, read from the synced `stripe` schema (503
+ *  where the sync is not installed).
  *  Range >24 months and missing Stripe config reject in the usecase (422/503). */
 export async function GET(req: Request) {
   return handler(async () => {
@@ -78,9 +76,10 @@ export async function GET(req: Request) {
     const q = querySchema.parse(Object.fromEntries(url.searchParams));
     const { from, to } = resolveRange(q);
     if (q.table === "sales") {
-      const sales = await platformSales({ from, to });
+      const fees = await platformRevenue({ from, to });
+      const { sales, syncBehind } = await platformSales({ from, to }, fees.byMonth);
       if (q.format === "csv") return salesCsvResponse(sales, from, to);
-      return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), sales };
+      return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), sales, syncBehind };
     }
     const result = await platformRevenue({ from, to });
     if (q.format === "csv") return csvResponse(result, from, to);
