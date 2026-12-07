@@ -509,6 +509,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // W7a americano and mexicano (app PR A) - an organiser builds a generic Mexicano of nine (Win/Loss refused with guidance), plays three rounds with auto-progress
   // on and a round-2 no-show, draws each round by hand, and Finishes; a football division is offered no usable americano.
   "w7-mexicano-organiser.spec.ts",
+  // W7a americano and mexicano (app PR B) - an organiser runs an Americano Night from the template gallery: Generate, Auto-schedule, Start,
+  // round 1 scored on the sport's pad from the panel, a late joiner redrawn in, a withdrawal, a timed level court called as a draw, and Finish.
+  "w7-americano-organiser.spec.ts",
 
   // Device-link write path W1 — the realtime propagation flows §6b of the
   // design surveyed and found uncovered: a courtside device's goal reaching
