@@ -2926,18 +2926,24 @@ async function pressStageTool(card: Locator, panel: StagePanel, wantOpen: boolea
 
 /** Match Day PB1: a three-entrant generic league with EVERY match played and the stage COMPLETED through the API - the card the page
  *  folds to one line (`stage-collapse-toggle`), whose three rounds are each a finished, folded bar. Three entrants play three rounds of one
- *  match each (and a bye), so the card has three round bars and three real matches. */
+ *  match each (and a bye), so the card has three round bars and three real matches. With no `competitionId` the league gets a competition
+ *  of its own; a caller whose organisation is a Community one (two live competitions at most) passes a competition it already has. */
 export async function seedCompletedLeague(
   request: APIRequestContext,
   label: string,
+  competitionId?: string,
 ): Promise<{ divisionId: string; stageId: string; fixtureIds: string[] }> {
-  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
-    ends_on: "2030-12-31",
-    name: `PB1 ${label} ${TAG}`,
-    visibility: "private",
-  });
-  expect(comp.status, `competition: ${JSON.stringify(comp.error)}`).toBeLessThan(300);
-  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+  let competition = competitionId;
+  if (competition === undefined) {
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+      ends_on: "2030-12-31",
+      name: `PB1 ${label} ${TAG}`,
+      visibility: "private",
+    });
+    expect(comp.status, `competition: ${JSON.stringify(comp.error)}`).toBeLessThan(300);
+    competition = comp.data!.id;
+  }
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competition}/divisions`, "POST", {
     name: "Done",
     sport_key: "generic",
     variant_key: "score",

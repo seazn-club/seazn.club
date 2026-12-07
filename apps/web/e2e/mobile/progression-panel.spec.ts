@@ -51,6 +51,9 @@ test.describe.configure({ mode: "serial" });
 const P6B_EMAIL = () => `delivered+p6b-${TAG}-${projectTag()}@resend.dev`;
 let p6bDivisionId = "";
 let p6bKoStageId = "";
+// The setup's competition. The account is a Community one (two live competitions at most): the round-3 test makes the second, so the PB1
+// test's league goes into this one rather than a third.
+let p6bCompetitionId = "";
 const P6B_COURT = "Center Court E2E";
 const P6B_ENTRANTS = ["Nova Q", "Orion Q", "Piper Q", "Reeve Q"];
 
@@ -65,6 +68,7 @@ test("P6 task B setup: a 4-way-tied league decides, KO panel has a real tie to r
     visibility: "private",
   });
   expect(comp.status).toBeLessThan(300);
+  p6bCompetitionId = comp.data!.id;
 
   const div = await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
     name: "Open",
@@ -323,7 +327,7 @@ test("PB1 item 3: a completed stage is one line and a finished round is one bar 
   test.skip(p6bDivisionId === "", "P6 task B setup did not run/complete");
   test.setTimeout(150_000);
   await loginUi(page, P6B_EMAIL());
-  const { divisionId, stageId } = await seedCompletedLeague(page.request, "phone-fold");
+  const { divisionId, stageId } = await seedCompletedLeague(page.request, "phone-fold", p6bCompetitionId);
   await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
   const card = stageCardOf(page, stageId);
   const toggle = card.getByTestId("stage-collapse-toggle");
