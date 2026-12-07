@@ -435,4 +435,45 @@ test.describe("hall TV court wall", () => {
       await close();
     }
   });
+
+  test("a wall revoked while it is open says the link was replaced in place (no reload, no 404, no cells, no strip), keeps reading, and draws the wall again when its link answers again", async ({
+    browser,
+    request,
+  }) => {
+    test.setTimeout(240_000);
+    const seed = await seedWall(request, "revoked-open", 2, 1);
+    const sponsorName = `Wall Sponsor ${Math.random().toString(36).slice(2, 7)}`;
+    await withDb(
+      (sql) => sql`
+        insert into sponsors (org_id, competition_id, name, tier, status, display_order)
+        values (${seed.orgId}, ${seed.competitionId}, ${sponsorName}, 'title', 'active', 0)`,
+    );
+    const code = await createWallLink(seed);
+    const { page, close } = await anonymous(browser, 1280, 720);
+    const kept = () => page.evaluate(() => (window as unknown as { __tvKept?: number }).__tvKept);
+    try {
+      await page.goto(`/tv/${code}`);
+      await expect(page.getByTestId("tv-cell")).toHaveCount(2);
+      await expect(page.getByTestId("tv-strip"), "premise: the sponsor strip is drawn while the link is live").toContainText(sponsorName);
+      await page.evaluate(() => ((window as unknown as { __tvKept: number }).__tvKept = 1));
+
+      await withDb((sql) => sql`update tv_links set revoked_at = now() where code = ${code}`);
+      // The open tab was a wall and now its link answers nothing: the wall's own unavailable words, on the same page.
+      const message = page.getByTestId("tv-wall-message");
+      await expect(message).toHaveAttribute("data-kind", "unavailable", { timeout: 45_000 });
+      await expect(message).toContainText("Link replaced");
+      await expect(page.getByTestId("tv-cell")).toHaveCount(0);
+      await expect(page.getByTestId("tv-strip"), "the org's sponsor is not for a link that opens nothing").toHaveCount(0);
+      await expect(page.getByTestId("tv-not-found"), "not the static 404 a reload would land on").toHaveCount(0);
+      expect(await kept(), "the page was not reloaded").toBe(1);
+
+      // Still reading (the neutral screen reads on the slow cadence): the link answering again brings the wall back, still no reload.
+      await withDb((sql) => sql`update tv_links set revoked_at = null where code = ${code}`);
+      await expect(page.getByTestId("tv-cell")).toHaveCount(2, { timeout: 90_000 });
+      await expect(page.getByTestId("tv-strip")).toContainText(sponsorName);
+      expect(await kept(), "and still not reloaded").toBe(1);
+    } finally {
+      await close();
+    }
+  });
 });
