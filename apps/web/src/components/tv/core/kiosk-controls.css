@@ -84,6 +84,25 @@
   visibility: hidden;
 }
 
+/* A screen with a header of its own (`placement="inline"`, the slideshow): the chrome is one more item of that row, at the
+   right, so it covers nothing. The note takes room only while it is shown. */
+.tv-kiosk[data-place="inline"] {
+  position: static;
+  min-width: 0;
+  margin-left: auto;
+  align-items: center;
+  padding: 0;
+  font-family: inherit;
+}
+.tv-kiosk[data-place="inline"] .tv-kiosk-note {
+  max-width: 30em;
+  padding: 0.2em 0.9em;
+  font-size: 0.88em;
+}
+.tv-kiosk[data-place="inline"][data-revealed="false"] .tv-kiosk-note {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tv-kiosk {
     transition: none;
