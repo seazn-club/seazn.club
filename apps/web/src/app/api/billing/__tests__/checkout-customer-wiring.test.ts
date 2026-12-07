@@ -178,6 +178,7 @@ describe.skipIf(!HAS_DB)("the five checkouts pass what the customer already has 
       expect(fake.state.opened.length, `${d.name}: no session`).toBe(before);
       checked++;
     }
+    console.info(`checkout wiring: ${checked} checked (doors refused with the try-again answer when the customer cannot be read)`);
     expect(checked, "anti-vacuity: all five doors").toBe(5);
   });
 });
