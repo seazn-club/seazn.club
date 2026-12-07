@@ -3,21 +3,22 @@
 -- docs/superpowers/specs/2026-12-06-plan-limits-and-streaming-credits-design.md; plan
 -- docs/superpowers/plans/2026-12-06-plan-limits-and-streaming-credits.md).
 --
--- EXPAND-ONLY; AMENDED IN-BRANCH. This file UPDATES plan figures in place, INSERTS new plan and override rows, and ADDS two lock
--- columns, one trigger function and its two triggers. It widens no CHECK and re-issues no existing function. It drops and renames
--- nothing, so it is expand-only for every money and quota path: the app version still
--- running in prod keeps working against it while the new one builds (prod.yml's migrate -> build -> deploy window). The one
--- accepted exception is the help pages: a page that renders the NULL per-division entrants token (Pro and Event Pass are now
--- NULL) may error between migrate and deploy (server/help-tokens.ts refuses a token with no integer), until the new app is
--- live. Owner ruling 2026-12-06: that risk is accepted for help pages only. A second accepted effect of the same window: the
--- old app may sell the old pass to a Pro org at the old price between migrate and deploy; the window is minutes and the product
--- change (the one-rung pass now beats Pro) is intended. Later tasks of PR 1 append their sections below;
--- the contract migration that drops what this one replaced is PR 2's. The number is re-checked at build time; whichever
--- branch merges second renumbers.
+-- EXPAND-ONLY; AMENDED IN-BRANCH. This file UPDATES plan figures in place, INSERTS new plan rows (and carries each existing fee
+-- override into basis points), and ADDS two lock columns, one trigger function and its two triggers. It widens no CHECK and
+-- re-issues no existing function. It drops and renames nothing, so it is expand-only for every money and quota path: the app
+-- version still running in prod keeps working against it while the new one builds (prod.yml's migrate -> build -> deploy
+-- window). The one accepted exception is the help pages: a page that renders the NULL per-division entrants token (Pro and
+-- Event Pass are now NULL) may error between migrate and deploy (server/help-tokens.ts refuses a token with no integer), until
+-- the new app is live. Owner ruling 2026-12-06: that risk is accepted for help pages only. A second accepted effect of the same
+-- window: the old app may sell the old pass to a Pro org at the old price between migrate and deploy; the window is minutes and
+-- the product change (the one-rung pass now beats Pro) is intended. This file is PR 1's whole migration, §1 to §3 below; every
+-- later PR of the programme takes its own migration number, and the contract migration that drops what this one replaced is
+-- PR 6's (batch G). The number is re-checked at build time; whichever branch merges second renumbers.
 --
 -- A0 CENSUS (read-only SELECTs on prod, 2026-12-06; counts only, the organisation ids stay in the orchestrator's ledger):
 --   C1  Community orgs holding more than the new active-competition figure ........ 1  (a platform system org, 3 live
---                                                                                         competitions against the new 2)
+--                                                                                         competitions against the new 2; it
+--                                                                                         holds a no-limit override, V506)
 --   C2  Community divisions not started, holding more than the new entrant figure .. 0
 --   C3  Community registration capacities above the new entrant figure ............ 0
 --   C4  Pro competitions above the new division figure ............................ 0
@@ -26,10 +27,12 @@
 --   C7  Staff fee overrides ....................................................... 0
 --   C11 Paid, unfinished online-chess packages .................................... 0
 --   C12 Pro organisations paying by subscription .................................. 2
--- Every organisation in C1-C4 is covered by a STAFF override at its current usage, applied through /admin/orgs/[id]
--- BEFORE deploy (apps/web/src/app/api/admin/orgs/[id]/entitlement-override/route.ts writes the staff_audit_log row). This
--- migration writes NO override: the figures below are the plan's, and an org already above one keeps its events through
--- its override until that override's expires_at. Today's list is one row (C1).
+-- No organisation needs an override written for this migration: C2-C4 are 0, and the one organisation in C1 is a platform
+-- system organisation that already holds a no-limit override (V506), so the new figure never applies to it. This migration
+-- writes NO override for a limit: the figures below are the plan's. The only override rows it writes are the fee overrides
+-- §3 carries into basis points. An organisation a later census finds above a figure is covered by a staff override at its
+-- current usage (apps/web/src/app/api/admin/orgs/[id]/entitlement-override/route.ts writes the staff_audit_log row), and keeps
+-- its events through that override until its expires_at.
 --
 -- Resolver semantics (V393's header): for an int key only `int_value` is read, NULL means unlimited, and a key with NO ROW
 -- resolves to 0. Every write below goes through a pg_temp helper that RAISES unless exactly one row is written, so a row
@@ -122,9 +125,10 @@ $$;
 -- which cannot say the Event Pass's 2.5%).
 --
 -- EXPAND-ONLY, beside the percent key and columns. The running old app keeps reading and writing `registration.fee_percent`,
--- `competitions.fee_percent` and `registration_groups.fee_percent` (all kept; PR 2, G1, drops them). The new app reads ONLY the
--- bps key and columns, and writes BOTH lock columns (the percent rounded down, so a rollback never charges more than the bps
--- rate). A competition that locked a rate keeps it, in bps: 2 reads 200 (Q3; the lock rule is unchanged).
+-- `competitions.fee_percent` and `registration_groups.fee_percent` (all kept; the contract migration, PR 6, G1, drops them).
+-- The new app reads ONLY the bps key and columns, and writes BOTH lock columns (the percent rounded down, so a rollback never
+-- charges more than the bps rate). A competition that locked a rate keeps it, in bps: 2 reads 200 (Q3; the lock rule is
+-- unchanged).
 --
 -- The new app refuses a paid checkout whose bps rate is missing, NULL, 0 or below, or above 10 000 (`fee_rate_unread`): the
 -- admin platform default is no longer a silent fallback (FP16). So every plan that carries a percent row gets a bps row here:
