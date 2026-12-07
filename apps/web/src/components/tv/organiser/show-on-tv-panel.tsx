@@ -68,7 +68,20 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
   const base = `/api/v1/competitions/${competitionId}/tv-links`;
   const fieldId = (key: string) => `${uid}-url-${key}`;
   const helpId = (key: string) => `${uid}-help-${key}`;
+  const labelId = (key: string) => `${uid}-label-${key}`;
   const addressOf = (code: string) => (origin ? new URL(routes.tv(code), origin).href : routes.tv(code));
+  /** The address as a person types it on a TV: no scheme, the code split off so it can be set in bold. Host and path are one string
+   *  (adjacent text nodes would be separated in the server's HTML). */
+  function addressParts(code: string): { lead: string; code: string } {
+    const path = routes.tv(code);
+    if (!path.endsWith(code)) throw new Error(`routes.tv(${code}) does not end in the code`);
+    return { lead: `${origin ? new URL(origin).host : ""}${path.slice(0, path.length - code.length)}`, code };
+  }
+  /** What a court is called in its link's label and Open's name: its name, plus its venue when the same name is in two venues. */
+  const nameCounts = new Map<string, number>();
+  for (const c of screens.courts) nameCounts.set(c.court_name, (nameCounts.get(c.court_name) ?? 0) + 1);
+  const courtName = (c: TvScreens["courts"][number]) =>
+    (nameCounts.get(c.court_name) ?? 0) > 1 ? `${c.court_name} \u00b7 ${c.venue_name}` : c.court_name;
 
   /** Write one card's link (or none) into state. */
   function put(key: string, link: TvLink | null) {
@@ -269,6 +282,17 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
                 onFocus={(e) => e.currentTarget.select()}
                 className="input ph-no-capture min-h-11 w-full min-w-0 truncate font-mono text-xs"
               />
+              {/* The field above holds the full URL for Copy and for a select-all, but it cannot wrap, so at 320 it cuts the address
+                  before the code. This line is the same address as a person reads it off the page and types on a TV's browser. It is
+                  hidden from assistive technology because the field is the same value, named and focusable. */}
+              <p
+                data-testid="tv-link-text"
+                aria-hidden="true"
+                className="ph-no-capture mt-1.5 font-mono text-sm text-slate-700 [overflow-wrap:anywhere]"
+              >
+                {addressParts(link.code).lead}
+                <strong className="font-bold text-slate-900">{link.code}</strong>
+              </p>
               <p className="mt-1 text-xs text-slate-600">{msg("tvScreens.linkHint")}</p>
             </div>
             <div className="flex min-w-0 flex-wrap gap-2">
@@ -315,12 +339,15 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
                   data-testid="tv-scoring-qr"
                   checked={tapped !== null && tapped.key === key ? tapped.on : link.scoring_qr}
                   disabled={busy !== null}
+                  aria-labelledby={labelId(key)}
                   aria-describedby={helpId(key)}
                   onChange={(e) => setScoring(key, link, e.currentTarget.checked)}
                   className="mt-0.5 h-5 w-5 flex-none accent-purple-600"
                 />
                 <span className="min-w-0">
-                  <span className="block text-sm font-medium text-slate-800">{msg("tvScoringQr.label")}</span>
+                  <span id={labelId(key)} className="block text-sm font-medium text-slate-800">
+                    {msg("tvScoringQr.label")}
+                  </span>
                   <span id={helpId(key)} className="mt-0.5 block text-xs text-slate-600">
                     {msg("tvScoringQr.help")}
                   </span>
@@ -381,7 +408,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
         ) : (
           <ul className="grid min-w-0 gap-3 md:grid-cols-2">
             {screens.courts.map((c) =>
-              card(c.court_id, msg("tvScreens.court.title", { court: c.court_name }), c.venue_name, c.court_name, c.link, false),
+              card(c.court_id, msg("tvScreens.court.title", { court: c.court_name }), c.venue_name, courtName(c), c.link, false),
             )}
           </ul>
         )}

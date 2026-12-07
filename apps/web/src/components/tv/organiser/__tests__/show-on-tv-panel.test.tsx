@@ -497,6 +497,100 @@ describe("a failed action", () => {
   });
 });
 
+describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
+  // I3: at 320 the 16px field shows ~24 of ~30 characters and truncates before the code, so an organiser cannot read the code to type
+  // it on a TV's browser. The same address is also printed as wrapping plain text without its scheme, the code in bold.
+  it("prints the address without its scheme as wrapping text with the code in bold: never truncated, never a field; Copy still copies the full URL", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    browser({ clipboard: { writeText } });
+    const i = mount(seedTwoCourtsAndWall);
+    let checked = 0;
+    for (const [key, code] of [[C1, "CODE0001"], [C2, "CODE0002"], ["wall", "CODE0003"]] as const) {
+      const text = in_(card(i, key), "tv-link-text");
+      // The harness joins a tree's strings with a space; the markup has none (host, path and code are adjacent), so compare without.
+      expect(textOf(text).replaceAll(" ", ""), `${key}: host and path, no scheme`).toBe(`play.seazn.example/tv/${code}`);
+      const bold = walk(text).filter((el) => el.type === "strong");
+      expect(bold.map((el) => textOf(el)), `${key}: the code, and only the code, is bold`).toEqual([code]);
+      const cls = classOf(text);
+      expect(cls, `${key}: it wraps rather than truncating`).not.toContain("truncate");
+      expect(cls.join(" ")).toMatch(/\[overflow-wrap:anywhere\]|break-all/);
+      expect(cls, `${key}: replay never records it`).toContain("ph-no-capture");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: two courts and the wall").toBe(3);
+    // Plain text only on a card that HAS a screen.
+    expect(has(card(i, C3), "tv-link-text"), "Court 3 has no screen: no address text").toBe(false);
+    // The field and Copy still carry the full URL.
+    expect(fieldValue(i, C1)).toBe(`${ORIGIN}/tv/CODE0001`);
+    click(in_(card(i, C1), "tv-copy"));
+    await flush();
+    expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001`]]);
+  });
+
+  it("the server's HTML (no origin yet) prints the path with the bold code, and a regenerated screen prints its NEW code", async () => {
+    seedTwoCourtsAndWall(server);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    expect(html).toMatch(/data-testid="tv-link-text"[^>]*>\/tv\/<strong[^>]*>CODE0001<\/strong>/);
+    server.links.length = 0;
+    server.n = 0;
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    click(in_(card(i, C1), "tv-regenerate"));
+    click(in_(card(i, C1), "tv-confirm-yes"));
+    await flush();
+    expect(textOf(in_(card(i, C1), "tv-link-text")).replaceAll(" ", ""), "the text follows the new code").toBe("play.seazn.example/tv/CODE0004");
+  });
+
+  // m4: the switch's accessible name is its label sentence only; the help is its description, never part of the name.
+  it("the switch is named by its label sentence alone (aria-labelledby on that span), described by the help", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    let checked = 0;
+    for (const key of [C1, C2]) {
+      const els = card(i, key);
+      const sw = in_(els, "tv-scoring-qr");
+      const nameId = String(propsOf(sw)["aria-labelledby"]);
+      const helpId = String(propsOf(sw)["aria-describedby"]);
+      expect(nameId, `${key}: a name id is given`).not.toBe("undefined");
+      expect(nameId).not.toBe(helpId);
+      const named = els.filter((el) => propsOf(el).id === nameId);
+      expect(named, `${key}: exactly one element carries the name id`).toHaveLength(1);
+      expect(textOf(named[0]), "the name is the label sentence, not label plus help").toBe(en["tvScoringQr.label"]);
+      expect(textOf(els.find((el) => propsOf(el).id === helpId))).toBe(en["tvScoringQr.help"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  // m6: two courts of one name in two venues must not read the same in the field's label or in Open's name.
+  it("when a court name repeats across venues the label and Open's name carry the venue; a name that is unique stays as it was", () => {
+    browser();
+    const C4 = "c0000004-0000-4000-8000-000000000004";
+    COURTS.push({ court_id: C4, court_name: "Court 1", venue_name: "North Hall" });
+    try {
+      const i = mount((s) => {
+        mint("court", C1, false);
+        mint("court", C2, false);
+        mint("court", C4, false);
+        expect(s.links).toHaveLength(3);
+      });
+      const labelOf = (key: string) => {
+        const els = card(i, key);
+        const id = propsOf(in_(els, "tv-link-url")).id;
+        return textOf(els.filter((el) => propsOf(el).htmlFor === id));
+      };
+      expect(labelOf(C1)).toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1 \u00b7 Harbour Vale SC" }));
+      expect(labelOf(C4)).toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1 \u00b7 North Hall" }));
+      expect(propsOf(in_(card(i, C1), "tv-open"))["aria-label"]).toBe(tRuntime(en, "tvScreens.openAria", { name: "Court 1 \u00b7 Harbour Vale SC" }));
+      expect(propsOf(in_(card(i, C4), "tv-open"))["aria-label"]).toBe(tRuntime(en, "tvScreens.openAria", { name: "Court 1 \u00b7 North Hall" }));
+      expect(labelOf(C2), "Court 2 is the only Court 2: its name alone").toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 2" }));
+    } finally {
+      COURTS.pop();
+    }
+    expect(COURTS, "the shared list is restored").toHaveLength(3);
+  });
+});
+
 describe("Open, Copy and the QR of the screen's address", () => {
   it("Open is the screen's address in a new tab, named for its screen", () => {
     browser();
