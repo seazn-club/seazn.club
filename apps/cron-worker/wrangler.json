@@ -27,7 +27,7 @@
     "prod": {
       "name": "seazn-cron-prod",
       "triggers": { "crons": ["17 * * * *", "* * * * *"] },
-      "vars": { "ENV_NAME": "prod", "BASE_URL": "https://seazn.club", "ACTIVE": "true", "GATE": "false" }
+      "vars": { "ENV_NAME": "prod", "BASE_URL": "https://seazn.club", "ACTIVE": "true", "GATE": "true" }
     }
   }
 }

@@ -691,8 +691,8 @@ export const MAX_OUTPUTS_PER_INPUT = 5;
 export const RELAY_EDGE_BEAT_MIN_GAP_MS = 1_000;
 /** T44 part 2: the FASTEST gap between two runs of the stream tick, in seconds (`STREAM_TICK_PERIOD_SECONDS` above is the slowest). A
  *  firing of a gated env runs the tick twice: once at the firing and once half a minute later (the Worker's `SECOND_PASS_AT_MS`, 30 s),
- *  and the second pass is 30 s from the next firing too, so a minute trigger gives a run every 30 s while the gate is open. (Prod's gate
- *  is off, so it ticks once a minute; stg's, on, ticks twice.) The tick writes one `poll` sample per live session per run, so this is the
+ *  and the second pass is 30 s from the next firing too, so a minute trigger gives a run every 30 s while the gate is open. (Both envs'
+ *  gates are on, so both tick twice.) The tick writes one `poll` sample per live session per run, so this is the
  *  densest the polls come. config.test.ts derives it from the Worker's own declarations (the triggers, each env's GATE var,
  *  `SECOND_PASS_AT_MS`). */
 export const STREAM_TICK_FASTEST_PERIOD_SECONDS = 30;

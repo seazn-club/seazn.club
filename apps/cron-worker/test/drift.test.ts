@@ -175,12 +175,12 @@ describe("wrangler.json ↔ schedule drift guard", () => {
     }
   });
 
-  // The work gate (gate.ts): ON for stg, whose Fly machine sleeps; OFF for prod, which is always up, so prod's firings, cadence
-  // and request volume are exactly as before. The Supabase URL and key are SECRETS, set out of band: a var here would be
+  // The work gate (gate.ts): ON for stg, whose Fly machine sleeps, and for prod (owner 2026-12-07, trial), where it skips idle
+  // calls and runs the every-firing gated rows twice a minute while there is work. The Supabase URL and key are SECRETS, set out of band: a var here would be
   // committed, and none may be declared in this file.
-  it("stg's work gate is on and prod's is off; the Supabase URL and key are never vars in wrangler.json", () => {
+  it("the work gate is on for stg and prod; the Supabase URL and key are never vars in wrangler.json", () => {
     expect(cfg.env.stg.vars.GATE).toBe("true");
-    expect(cfg.env.prod.vars.GATE).toBe("false");
+    expect(cfg.env.prod.vars.GATE).toBe("true");
     for (const env of ["stg", "prod"]) {
       for (const secret of ["SUPABASE_URL", "SUPABASE_SERVICE_KEY"]) expect(Object.keys(cfg.env[env].vars), `${env} ${secret}`).not.toContain(secret);
     }

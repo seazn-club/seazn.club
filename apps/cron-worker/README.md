@@ -25,7 +25,7 @@ Both envs' fast trigger is now `* * * * *` (stg's was `*/5`). The gate is what m
 
 | Name | Kind | Meaning |
 | --- | --- | --- |
-| `GATE` | var in `wrangler.json` | `"true"` turns the gate on. stg `"true"`, prod `"false"`: prod is always up, so its firings are exactly as before. Anything but the exact string `true` is off: no gate call, no second pass. |
+| `GATE` | var in `wrangler.json` | `"true"` turns the gate on. stg and prod are both `"true"` (prod on trial from 2026-12-07). On stg it lets the machine sleep; prod is always up, so there it saves idle calls and runs the every-firing gated rows every 30 s while there is work. Anything but the exact string `true` is off: no gate call, no second pass. |
 | `SUPABASE_URL` | **secret** | The project URL, `https://<ref>.supabase.co`. |
 | `SUPABASE_SERVICE_KEY` | **secret** | The project's `service_role` key: the only role the function is granted to. A legacy JWT key is sent as `apikey` and as the bearer; an `sb_secret_` key as `apikey` only (it is not a JWT). |
 | `GATE_SCHEMA` | optional var | The schema the function lives in (`Content-Profile` / `Accept-Profile`). Default `seazn_club` (the app's `DB_SCHEMA` default). |
