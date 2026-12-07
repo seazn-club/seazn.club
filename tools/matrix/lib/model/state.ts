@@ -928,9 +928,7 @@ export function creditedOf(m: ModelState, am: AmericanoModel, r: { id: string; s
   const all = [...home, ...away];
   if (am.expunged.has(r.id)) return [];
   const led = m.fixtures.get(r.id)?.ledger ?? null;
-  const noShow = r.status === "forfeited";
-  const finalizedAfter = r.status === "finalized"; // a no-show finalized keeps its credit (ABSENCE_READ_STATUSES)
-  if (noShow || finalizedAfter) {
+  if (r.status === "forfeited" || r.status === "finalized") { // a no-show finalized keeps its credit (ABSENCE_READ_STATUSES)
     const ff = led?.find((e) => e.type === "core.forfeit");
     if (ff !== undefined) {
       const by = (ff.payload as { by?: string }).by;

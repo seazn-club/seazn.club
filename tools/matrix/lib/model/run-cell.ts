@@ -42,7 +42,7 @@ import { stagesForRow, type RowKey } from "../catalogue.ts";
 import { RefusedCall, RequestTimedOut, productMessageOf, type OrganiserDriver } from "../driver/types.ts";
 import { STEP_INVARIANTS } from "../invariants.ts";
 import { MATCH_REQUIRED_CHECKS, type RegressionCase } from "../scenario-catalogue.ts";
-import { AMERICANO_BIAS, AMERICANO_KINDS, COMMAND_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, modelCommands, type AmericanoKind } from "./commands.ts";
+import { AMERICANO_BIAS, AMERICANO_FIELDS, AMERICANO_KINDS, COMMAND_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, modelCommands, type AmericanoKind } from "./commands.ts";
 import { AMERICANO_ACTIONS, AMERICANO_CHECKS, B1_ABSTAINED, B1_CHECK, MEXICANO_CHECKS } from "./americano.ts";
 import { GF1_STATES, type Gf1State } from "@seazn/reference";
 import { DOUBLE_ELIM_ACTIONS, DOUBLE_ELIM_BIAS, DOUBLE_ELIM_CHECKS, DOUBLE_ELIM_RARE_STATES, DOUBLE_ELIM_UNREACHABLE_STATES } from "./double-elim.ts";
@@ -66,7 +66,9 @@ export interface RunCellInput {
   row: RowKey;
   sport: string;
   variant: string;
-  newDriverState: (n: number) => Promise<{ model: ModelState; real: OrganiserDriver }>;
+  /** `n` counts executions (shrink attempts too); `field` is the americano cell's GENERATED field code (0 off an americano cell): the shape and clock a case runs on are
+   *  part of the case, so a shrink or a replay keeps them. */
+  newDriverState: (n: number, field: number) => Promise<{ model: ModelState; real: OrganiserDriver }>;
   runs: number;
   maxCommands: number;
   seed: number;
@@ -88,6 +90,8 @@ export interface RunCellInput {
 
 export interface CellFailure {
   check: string;
+  /** An americano cell's field code the case ran on (shape and clock, commands.ts americanoRun), recorded with the case. */
+  field?: number;
   seed: number;
   path: string;
   replayPath: string | null;
@@ -422,7 +426,8 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     if (k.known === null && maskedNew[k.check] === undefined) maskedNew[k.check] = commands;
   };
   const constraints = { maxCommands: input.maxCommands, size: "max" as const, ...(input.replayPath === undefined ? {} : { replayPath: input.replayPath }) };
-  const prop = fc.asyncProperty(fc.commands(modelCommands({ fences: input.fences, ...(bias === null ? {} : { bias }), ...(input.doubleElim === true ? { doubleElim: true } : {}), ...(americano ? { americano: true } : {}) }), constraints), async (cmds) => {
+  const cmdsArb = fc.commands(modelCommands({ fences: input.fences, ...(bias === null ? {} : { bias }), ...(input.doubleElim === true ? { doubleElim: true } : {}), ...(americano ? { americano: true } : {}) }), constraints);
+  const body = async (field: number, cmds: Iterable<fc.AsyncCommand<ModelState, OrganiserDriver, boolean>>): Promise<void> => {
     if (now() >= deadline) {
       seen.timeBoxed = true;
       fc.pre(false);
@@ -430,7 +435,7 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     if (seen.timeout !== null) fc.pre(false);
     let model: ModelState | null = null;
     try {
-      const setup = await input.newDriverState(++seen.executions);
+      const setup = await input.newDriverState(++seen.executions, field);
       model = setup.model;
       seen.stageKind = setup.model.stageKind;
       seen.entrantKind = setup.model.kind;
@@ -459,14 +464,20 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     } finally {
       if (model !== null) absorb(model);
     }
-  });
-  const details = await fc.check(prop, {
+  };
+  // An americano cell draws its field (a code below AMERICANO_FIELDS) as part of the case: noShrink keeps the shape through every shrink attempt, and the case's seed and
+  // path regenerate it on a replay - the execution counter is never read for it.
+  const prop = americano
+    ? fc.asyncProperty(fc.noShrink(fc.integer({ min: 0, max: AMERICANO_FIELDS - 1 })), cmdsArb, body)
+    : fc.asyncProperty(cmdsArb, (cmds) => body(0, cmds));
+  const details = await fc.check(prop as fc.IAsyncProperty<unknown[]>, {
     seed: input.seed, numRuns: input.runs,
     ...(input.path === undefined ? {} : { path: input.path }),
   });
 
   let failure: CellFailure | null = null;
-  const shrunk = details.failed ? (details.counterexample?.[0] as RanCommands | undefined) : undefined;
+  const shrunk = details.failed ? (details.counterexample?.[americano ? 1 : 0] as RanCommands | undefined) : undefined;
+  const failedField = details.failed && americano ? (details.counterexample?.[0] as number | undefined) : undefined;
   // A failed check with no counterexample is fast-check giving up on skips.
   // The time box is the one skip that is not a failure; any other (a future
   // fc.pre in a command) would otherwise read as a clean cell (fix round 1, M-7).
@@ -486,7 +497,7 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     failure = {
       check, seed: details.seed, path: details.counterexamplePath ?? "", replayPath: replayPathOf(shrunk),
       commands,
-      evidence, said, ...naming(check, said, commands),
+      evidence, said, ...naming(check, said, commands), ...(failedField === undefined ? {} : { field: failedField }),
     };
   }
   // Backstop (T14 amendment): an unexpected refusal is a NEW failure, not a

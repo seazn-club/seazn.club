@@ -227,7 +227,12 @@ export function b1Check(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] 
 /** RB7-B6 (X-AM-5) and ruling 334, judged on every DRAW: a round seen for the first time, or whose seats changed (a redraw, O6/O8), that no match of
  *  has started. Its sitters each hold a rotation at most every seated player's (the rotation the draw read: baseline + sit-outs + credits, B9/B10),
  *  and it seats c* = min(courtCount, floor(present / 4)) courts. One B6 item per round that seats someone out, one courts item per round judged.
- *  The seats are remembered (`am.drawn`) so a round is judged once per draw, not once per step. */
+ *  The seats are remembered (`am.drawn`) so a round is judged once per draw, not once per step.
+ *
+ *  NOT judged here (D1, ruling 326): the tie-break among sitters of EQUAL rotation (the lowest placed sits). The model does hold the served table's place order (AmDrawNext
+ *  reads it just before a mexicano draw, for L3), but the tie-break is decided from that table at the instant of the draw, and only the next-round door reads it; a redraw
+ *  (O6/O8) has no table read to compare with. The app can break 326 only through its inputs - the sit-outs (judged here) and the table (L3) - and the engine's X-MX-2 judges
+ *  the order those inputs give. Left to the engine's own check, not for want of the place map. */
 export function drawChecks(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] {
   const b6: CheckOut = { id: B6_CHECK, checked: 0, fails: [] };
   const courts: CheckOut = { id: COURTS_CHECK, checked: 0, fails: [] };
@@ -347,6 +352,5 @@ export function americanoChecks(am: AmericanoModel, rows: readonly AmRow[]): Che
 export function matchStarted(am: AmericanoModel, id: string, status: string, ledgerLength: number | null): boolean {
   if (am.expunged.has(id)) return false;
   if (ledgerLength === null || ledgerLength > 0) return true;
-  if (status === "cancelled") return false; // nobody plays it
-  return status !== "scheduled";
+  return status !== "scheduled" && status !== "cancelled"; // nobody plays a cancelled one
 }

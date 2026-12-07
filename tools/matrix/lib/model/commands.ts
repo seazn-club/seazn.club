@@ -1127,13 +1127,16 @@ export const AMERICANO_SET: readonly AnyCommandKind[] = Object.freeze([...AMERIC
  *  to AMERICANO_MAX, withdrawals shrink it to four. A cell does not run only this: `americanoRun` rotates the shapes. */
 export const AMERICANO_ENTRANTS = 10;
 
-/** The division one run of an americano or mexicano cell is built on (run `i`, from 0): the four field shapes in turn, each hit and COUNTED (americano.ts SHAPE_*, owed by
- *  vacuity), and the session's clock alternating game-out and timed every four runs so each shape meets both. Shape 0: ten players, two courts, two byes. 1: an EXACT
- *  eight, two courts, nobody sits. 2: six players with courtCount 2 POSTED - a SPARE court (ruling 334: c* = min(c, floor(n/4)) = 1). 3: six players, one court posted (the
- *  one-court mexicano). */
-export function americanoRun(i: number): { entrants: number; courts?: number; timed: boolean } {
-  const shape = ((i % 4) + 4) % 4;
-  const timed = Math.floor(i / 4) % 2 === 0;
+/** How many field codes an americano cell draws from (4 shapes x 2 clocks). */
+export const AMERICANO_FIELDS = 8;
+
+/** The division an americano or mexicano case is built on, from its GENERATED field code (a value of the case, drawn by runCell as a no-shrink arbitrary, never the run
+ *  counter): code % 4 is the shape, code >= 4 the timed clock. The shapes are each hit and COUNTED (americano.ts SHAPE_*, owed by vacuity). Shape 0: ten players, two courts,
+ *  two byes. 1: an EXACT eight, two courts, nobody sits. 2: six players with courtCount 2 POSTED - a SPARE court (ruling 334: c* = min(c, floor(n/4)) = 1). 3: six players,
+ *  one court (the one-court mexicano). */
+export function americanoRun(code: number): { entrants: number; courts?: number; timed: boolean } {
+  const shape = ((code % 4) + 4) % 4;
+  const timed = code >= 4;
   if (shape === 0) return { entrants: AMERICANO_ENTRANTS, timed };
   if (shape === 1) return { entrants: 8, timed };
   if (shape === 2) return { entrants: 6, courts: 2, timed };

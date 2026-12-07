@@ -62,7 +62,7 @@ describe("RB7-E12 the model drives americano and mexicano and refuses ladder", (
     const variant = offlineBuilderDefault(sport);
     const report = await runCell({
       cell: `${row}|${sport}`, row, sport, variant, runs: 20, seed: 7, maxCommands: 30, timeLimitMs: 120_000, fences: true, regressions: [],
-      newDriverState: async (i) => ({ real: driver, model: await newModelState({ driver, row, sport, variant, entrants: americanoRun(i).entrants, timed: americanoRun(i).timed, ...(americanoRun(i).courts !== undefined ? { courts: americanoRun(i).courts } : {}), tag: `cell${++tags}-${++n}` }) }),
+      newDriverState: async (_i, field) => ({ real: driver, model: await newModelState({ driver, row, sport, variant, entrants: americanoRun(field).entrants, timed: americanoRun(field).timed, ...(americanoRun(field).courts !== undefined ? { courts: americanoRun(field).courts } : {}), tag: `cell${++tags}-${++n}` }) }),
     });
     expect(report.failure).toBeNull();
     expect(report.vacuous).toEqual([]);
@@ -113,10 +113,11 @@ describe("R25 the cell's own vacuity lines (vacuityOf, americano arm)", () => {
   it("RB7-B1 the abstention bound is reachable on an americano: a round first seen already credited is stood aside from and counted (the double), and the vacuity line fires", () => {
     const am = newAmericanoModel({ mode: "americano", timed: false, courtCount: 1 });
     for (const p of ["a", "b", "c", "d"]) { am.joinedBefore.set(p, 1); am.baseline.set(p, 0); }
-    const credited: AmRow = { id: "r1", round: 1, court: 1, persons: ["a", "b", "c", "d"], status: "forfeited", started: true, credited: ["a", "b"] };
-    const [judged, , abstained] = b1Check(am, [credited]);
-    expect([judged!.checked, abstained!.checked]).toEqual([0, 1]);
-    expect(vacuityOf(covered(false, { [B1_CHECK]: judged!.checked + 3, [B1_ABSTAINED]: 4 }))).toEqual([`${B1_CHECK} stood aside from 4 round(s) and judged only 3: the abstention outweighs the judgement`]);
+    // A constructed run: round 1 is played clean (judged), rounds 2 and 3 are first seen already credited (stood aside from): judged 1, abstained 2.
+    const row = (round: number, status: string, credited: string[]): AmRow => ({ id: `r${round}`, round, court: 1, persons: ["a", "b", "c", "d"], status, started: true, credited });
+    const [judged, , abstained] = b1Check(am, [row(1, "decided", []), row(2, "forfeited", ["a", "b"]), row(3, "forfeited", ["a", "b"])]);
+    expect([judged!.checked, abstained!.checked], "the double's own counts").toEqual([1, 2]);
+    expect(vacuityOf(covered(false, { [B1_CHECK]: judged!.checked, [B1_ABSTAINED]: abstained!.checked }))).toEqual([`${B1_CHECK} stood aside from 2 round(s) and judged only 1: the abstention outweighs the judgement`]);
   });
   it("RB7-B1 I2 the abstention outweighing the judgement is a named vacuity line, equal is not (the bound)", () => {
     expect(vacuityOf(covered(false, { [B1_ABSTAINED]: 4 }))).toEqual([`${B1_CHECK} stood aside from 4 round(s) and judged only 3: the abstention outweighs the judgement`]);
@@ -515,5 +516,65 @@ describe("no 5xx covers every command", () => {
     const steps: readonly Step[] = [["Start", 0, 0], ["Score", 0, 0], ["Walkover", 0, 0], ["AmAbandon", 0, 0], ["AmTime", 0, 0], ["AmLateJoin", 0, 0], ["AmWithdraw", 0, 0], ["Complete", 0, 0]];
     await drive(driver, m, steps);
     expect(checked(m, NO_5XX_CHECK)).toBe(steps.length);
+  });
+});
+
+describe("N-1 the field (shape and clock) is part of the generated case: replays and shrinks keep it", () => {
+  const stateFor = (driver: ModelFakeAmericano, field: number): Promise<ModelState> => newModelState({
+    driver, row: "americano", sport: "badminton", variant: offlineBuilderDefault("badminton"), entrants: americanoRun(field).entrants, timed: americanoRun(field).timed,
+    ...(americanoRun(field).courts !== undefined ? { courts: americanoRun(field).courts } : {}), tag: `n1-${++tags}`,
+  });
+  const cellOf = (fields: number[], built: ModelState[], over: Partial<Parameters<typeof runCell>[0]> = {}) => {
+    const driver = new ModelFakeAmericano();
+    return runCell({
+      cell: "americano|badminton", row: "americano", sport: "badminton", variant: offlineBuilderDefault("badminton"), runs: 20, seed: 7, maxCommands: 30, timeLimitMs: 120_000, fences: true, regressions: [], ...over,
+      newDriverState: async (_n, field) => {
+        fields.push(field);
+        const model = await stateFor(driver, field);
+        built.push(model);
+        return { real: driver, model };
+      },
+    });
+  };
+
+  it("every one of the four shapes and both clocks is drawn at the default 20 runs, and the counted shape checks hold (seed 7)", async () => {
+    const fields: number[] = [];
+    const report = await cellOf(fields, []);
+    expect(report.failure).toBeNull();
+    expect(new Set(fields.map((f) => f % 4)), "shapes drawn").toEqual(new Set([0, 1, 2, 3]));
+    expect(new Set(fields.map((f) => f >= 4)), "clocks drawn").toEqual(new Set([true, false]));
+    for (const id of [SHAPE_SPARE, SHAPE_EXACT_EIGHT]) expect(report.stepChecks[id] ?? 0, id).toBeGreaterThan(0);
+  });
+
+  it("a replay (seed and path of one run, runs 1) rebuilds exactly that run's field: a recorded 6-player, 1-court, untimed case", async () => {
+    const fields: number[] = [];
+    await cellOf(fields, []);
+    const at = fields.indexOf(3); // shape 3 (six players, one court), game-out clock
+    expect(at, "an untimed one-court case was drawn").toBeGreaterThanOrEqual(0);
+    const replayed: number[] = [];
+    const built: ModelState[] = [];
+    await cellOf(replayed, built, { runs: 1, path: String(at) });
+    expect(replayed).toEqual([3]);
+    expect([built[0]!.entrants.length, built[0]!.americano!.courtCount, built[0]!.americano!.timed]).toEqual([6, 1, false]);
+  });
+
+  it("a shrink keeps the shape: every shrink attempt of a failing case runs on the failing run's field", async () => {
+    // Every Start is answered by a crash, so the case fails at its first command and fast-check shrinks the commands around it.
+    class Crashing extends ModelFakeAmericano {
+      override start(): ReturnType<ModelFakeAmericano["start"]> { return Promise.reject(new Error("a failing case")); }
+    }
+    const broken = new Crashing();
+    let fields: number[] = [];
+    for (let seed = 1; seed < 40; seed++) {
+      fields = [];
+      await runCell({
+        cell: "americano|badminton", row: "americano", sport: "badminton", variant: offlineBuilderDefault("badminton"), runs: 20, seed, maxCommands: 30, timeLimitMs: 120_000, fences: true, regressions: [],
+        newDriverState: async (_n, field) => { fields.push(field); return { real: broken, model: await stateFor(broken, field) }; },
+      });
+      if (fields[0] !== 0) break;
+    }
+    expect(fields[0], "a seed whose failing field is not the shrink target's smallest").not.toBe(0);
+    expect(fields.length, "the case was shrunk (re-executed)").toBeGreaterThan(1);
+    expect(new Set(fields).size, "one field across every attempt").toBe(1);
   });
 });

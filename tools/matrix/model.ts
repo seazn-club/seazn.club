@@ -483,7 +483,7 @@ export async function runModel(deps: ModelDeps, argv: string[]): Promise<number>
           ...(deps.now === undefined ? {} : { now: deps.now }),
           ...(job.path === undefined ? {} : { path: job.path }),
           ...(job.replayPath === undefined ? {} : { replayPath: job.replayPath }),
-          newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: americanoRow(job.row) ? americanoRun(n).entrants : MODEL_ENTRANTS, ...(americanoRow(job.row) ? { timed: americanoRun(n).timed, ...(americanoRun(n).courts !== undefined ? { courts: americanoRun(n).courts } : {}) } : {}), tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
+          newDriverState: async (n, field) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: americanoRow(job.row) ? americanoRun(field).entrants : MODEL_ENTRANTS, ...(americanoRow(job.row) ? { timed: americanoRun(field).timed, ...(americanoRun(field).courts !== undefined ? { courts: americanoRun(field).courts } : {}) } : {}), tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
         });
         const cell: ModelCell = redactAll({ ...rep, vacuous: [...rep.vacuous, ...replayReachOwed(job.replay, rep)], replayOf: job.replay?.id ?? null, verdict: verdictOf(rep, job.replay) });
         cells.push(cell);
