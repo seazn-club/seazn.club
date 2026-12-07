@@ -46,6 +46,8 @@ import { CreateQuickMatch } from "@/server/api-v1/schemas";
 import { getCourtView } from "@/server/tv/court-view";
 import { createQuickMatchTvLink, createTvLink, resolveTvCode, type TvLink } from "@/server/tv/links";
 import { getScoringQrUrl } from "@/server/tv/scoring-qr";
+import { resolveDeviceLinkToken } from "@/server/usecases/device-links";
+import { putBackQuickMatchFixture, skipQuickMatchFixture } from "@/server/usecases/quick-match-skip";
 import { HAS_DB, finish, makeQuickMatch, registerCourtViewRig, seedDay } from "@/server/tv/__tests__/_court-view-rig";
 import { place } from "@/server/usecases/__tests__/_match-day-seed";
 import { offerFor } from "@/server/usecases/quick-match-sports";
@@ -195,6 +197,84 @@ describe.skipIf(!HAS_DB)("the screen of a quick match: live, else up next (no co
       checked += 1;
     }
     expect(checked).toBe(sports.length);
+  });
+
+  // Task 10 review m4: the guest's "Not played" (`skipQuickMatchFixture`, the real writer) moves the screen on, its scoring QR with it, and
+  // kills the link a phone scanned for the skipped match; Put back brings the match back to the screen. Expected values come from the rows
+  // and the writers (which match was skipped, which are left), never from the screen's own order. Sport: one (badminton); the skip reads no
+  // sport.
+  it("Not played moves the screen on (up next and in play alike), the old QR's link dies, Put back brings the match back, and played-or-Not-played is the standings", async () => {
+    const qm = await makeQuickMatch();
+    const link = await ensureQuickMatchTv(qm);
+    const fixtures = await fixturesOf(qm.id);
+    expect(fixtures.length, "premise: six matches").toBe(6);
+    const tokenOf = (path: string | null) => {
+      expect(path, "the screen offers a scoring link").toMatch(/^\/score\/dl_/);
+      return path!.slice("/score/".length);
+    };
+    const dead = (token: string, why: string) =>
+      expect(resolveDeviceLinkToken(token), why).rejects.toMatchObject({ status: 401, code: "LINK_EXPIRED" });
+    let steps = 0;
+
+    // Up next, skipped: the screen and its QR move to another match still to play; the phone's link for the skipped one is dead.
+    const first = await getCourtView(link.code);
+    const a = first.match!.fixtureId;
+    expect(first.scoringQr.fixtureId, "premise: the QR offers the match on the screen").toBe(a);
+    const scannedA = tokenOf(await getScoringQrUrl(link, a));
+    expect((await resolveDeviceLinkToken(scannedA)).fixture_id, "premise: the scanned link scores it").toBe(a);
+    expect(await skipQuickMatchFixture(qm, a)).toEqual({ changed: true });
+    const moved = await getCourtView(link.code);
+    expect(moved.state).toBe("upnext");
+    expect(moved.match!.fixtureId, "the skipped match is off the screen").not.toBe(a);
+    expect(fixtures, "for one of the quick match's own").toContain(moved.match!.fixtureId);
+    expect(moved.scoringQr.fixtureId, "the QR follows the screen").toBe(moved.match!.fixtureId);
+    await dead(scannedA, "the skipped match's scanned link is dead");
+    expect(await getScoringQrUrl(link, a), "and no new one is made for it").toBeNull();
+    steps += 1;
+
+    // Put back: the match is to be played again. Every other match Not played: it is the one on the screen.
+    expect((await putBackQuickMatchFixture(qm, a)).changed).toBe(true);
+    const others = fixtures.filter((x) => x !== a);
+    for (const f of others) expect((await skipQuickMatchFixture(qm, f)).changed, f).toBe(true);
+    const back = await getCourtView(link.code);
+    expect(back.state).toBe("upnext");
+    expect(back.match!.fixtureId, "put back, it is on the screen again").toBe(a);
+    expect(back.scoringQr.fixtureId).toBe(a);
+    steps += 1;
+
+    // One of the others is put back and played, so the table has a result. Then the match on the screen is started, scanned and Not
+    // played: nothing is left to play, so the screen is the standings, with no match and nothing to score, and the scan is dead.
+    const b = others[0]!;
+    expect((await putBackQuickMatchFixture(qm, b)).changed, "premise: a is still to play, so b can be put back").toBe(true);
+    await finish(b);
+    await startMatch(a);
+    const live = await getCourtView(link.code);
+    expect(live.state, "premise: live").toBe("live");
+    expect(live.match!.fixtureId).toBe(a);
+    const scannedLive = tokenOf(await getScoringQrUrl(link, a));
+    expect((await resolveDeviceLinkToken(scannedLive)).fixture_id, "premise: the live match's scan scores it").toBe(a);
+    expect(await skipQuickMatchFixture(qm, a)).toEqual({ changed: true });
+    const over = await getCourtView(link.code);
+    expect(over).toMatchObject({ state: "standings", match: null });
+    expect(over.scoringQr.fixtureId, "no match, no scoring QR").toBeNull();
+    await dead(scannedLive, "the live match's scan dies with it");
+    steps += 1;
+    expect(steps, "anti-vacuity: the three moves were all checked").toBe(3);
+  });
+
+  it("every match Not played (the empty case): the screen offers no match and nothing to score", async () => {
+    const qm = await makeQuickMatch();
+    const link = await ensureQuickMatchTv(qm);
+    const fixtures = await fixturesOf(qm.id);
+    expect(fixtures.length, "premise: six matches").toBe(6);
+    for (const f of fixtures) expect((await skipQuickMatchFixture(qm, f)).changed, f).toBe(true);
+    const none = await getCourtView(link.code);
+    expect(none.match, "no match on the screen").toBeNull();
+    // court-view.ts's own rule: a cancelled match is "never shown and never counted", and a court holding no match is "up next" with
+    // nothing (the standings are for a court whose matches are over). Not the table: no match here was ever played.
+    expect(none.state, "a court with no counted match is up next with nothing").toBe("upnext");
+    expect(none.scoringQr.fixtureId, "nothing to score").toBeNull();
+    for (const f of fixtures) expect(await getScoringQrUrl(link, f), `${f}: no scoring link for a Not played match`).toBeNull();
   });
 });
 
