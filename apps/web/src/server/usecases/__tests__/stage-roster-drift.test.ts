@@ -8,8 +8,8 @@
 // (never stores it); rebuildStageFixtures is the one path that can actually
 // fix it, refusing outright the moment any fixture already carries a real
 // result.
-import { afterAll, describe, expect, it } from "vitest";
-import { randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { appendEvent } from "@/server/engine-db";
@@ -26,7 +26,11 @@ import {
 } from "../stages"; // isRosterDriftEligible is re-exported from lib/roster-drift-eligibility
 import { withdrawEntrantCascade } from "../withdrawal";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
-import { ATTACHMENT_OF, STAGE_SETUP_KINDS, attachStageSetup } from "./_stage-setup-rig";
+import { ATTACHMENT_OF, STAGE_SETUP_KINDS, attachStageSetup, attachTvScreenScoringLink } from "./_stage-setup-rig";
+import { setupRowsOnFixtures } from "../stages/roster-drift";
+import { setScoringQr } from "@/server/tv/links";
+
+vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // every mint seals; a throwaway key, never the developer's
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -35,6 +39,9 @@ const HAS_DB = !!process.env.DATABASE_URL;
  *  stays a whole-object toEqual (a partial match would stop noticing a
  *  field appearing that should not be there). */
 const NO_ATTACH = { officials: 0, lineups: 0, deviceLinks: 0, streams: 0, youtubeBroadcasts: 0, availability: 0, calls: 0 };
+
+/** `setupRowsOnFixtures` reads on whatever transaction it is handed; the test client is one (the rows are committed). */
+const txOf = async (): Promise<Parameters<typeof setupRowsOnFixtures>[0]> => sql as unknown as Parameters<typeof setupRowsOnFixtures>[0];
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -239,6 +246,36 @@ describe.skipIf(!HAS_DB)("F3 Task 5 (5a) — getStageRosterDrift", () => {
     const [{ count }] = await sql<{ count: number }[]>`
       select count(*)::int as count from fixture_officials where fixture_id = ${fixtureId}`;
     expect(count).toBe(0);
+  });
+
+  // Hall TV court screens, Task 9 (gap ruling): a screen's scoring QR mints one device link per match on its court
+  // (`device_links.tv_link_id`). The screen retires them by itself, so they are no setup the organiser would lose, and neither
+  // Rebuild's confirm nor a knockout's Generate may name them. A plain link (a phone, a printed sheet) still counts.
+  it("a hall TV screen's scoring link is not a scoring device (live or revoked); a plain device link beside it still counts", async () => {
+    const { auth } = await seedOrg();
+    const { divisionId } = await seedDivision(auth, ["A", "B", "C", "D"]);
+    const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${divisionId}`;
+    const [stage] = await createStages(auth, divisionId, { seq: 1, kind: "league", name: "L", config: {}, progression: null });
+    const { fixtures } = await generateStageFixtures(auth, stage!.id);
+    const [onScreen, onPlain] = fixtures;
+    const ids = [onScreen!.id, onPlain!.id];
+
+    const screen = await attachTvScreenScoringLink(auth, competitionId, onScreen!.id);
+    const [tvRow] = await sql<{ n: number }[]>`select count(*)::int as n from device_links where tv_link_id = ${screen.tvLinkId}`;
+    expect(tvRow!.n, "premise: the real producer wrote the screen's row").toBe(1);
+    expect((await getStageRosterDrift(auth, stage!.id)).attachments, "stage attachments: a live screen link is no device").toEqual(NO_ATTACH);
+    expect(await setupRowsOnFixtures(await txOf(), ids), "setup rows: a live screen link is none").toBe(0);
+
+    // Switch off: the screen stamps its links revoked and the rows stay; still not counted.
+    await setScoringQr(auth, screen.tvLinkId, false);
+    const [revoked] = await sql<{ n: number }[]>`select count(*)::int as n from device_links where tv_link_id = ${screen.tvLinkId} and revoked_at is not null`;
+    expect(revoked!.n, "premise: the revoked screen row is still there").toBe(1);
+    expect((await getStageRosterDrift(auth, stage!.id)).attachments, "a revoked screen link is no device either").toEqual(NO_ATTACH);
+
+    // The positive pair: a plain link on the other match counts, with the screen's row still standing beside it.
+    await attachStageSetup(auth, "device", onPlain!.id);
+    expect((await getStageRosterDrift(auth, stage!.id)).attachments).toEqual({ ...NO_ATTACH, deviceLinks: 1 });
+    expect(await setupRowsOnFixtures(await txOf(), ids), "setup rows: only the plain link").toBe(1);
   });
 
   // W4 B2 fix round 2 (item 5): the setup that can exist on a match BEFORE Start beyond those three — a stream code or

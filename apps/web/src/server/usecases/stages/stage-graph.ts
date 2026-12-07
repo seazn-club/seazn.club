@@ -541,7 +541,8 @@ async function formatChangePreview(tx: Tx, divisionId: string): Promise<FormatCh
   if (fixtures.length > 0) {
     const ids = fixtures.map((f) => f.id);
     // Fix round 1 (controller ruling I1): `device_links` counts the LIVE remote-scoring links only - not revoked, not
-    // expired (device-links.ts `getActiveDeviceLink`). Every link cascades with its board; a dead one stops nothing, so
+    // expired (device-links.ts `getActiveDeviceLink`), and not a hall TV screen's own scoring links (`tv_link_id`: the screen
+    // mints and retires those by itself, so they are no setup the organiser loses). Every link cascades with its board; a dead one stops nothing, so
     // the confirm does not name it. Re-review r1-m1: `voided_scores` counts the recorded entries a void took back (a voided
     // Start or score; never the void rows themselves). It counts every non-void entry: the lock asked above (same tx,
     // `formatResultSql`) refuses any entry no void took back, so past it every one IS voided - a second "and a void names it"
@@ -555,7 +556,7 @@ async function formatChangePreview(tx: Tx, divisionId: string): Promise<FormatCh
         (select count(*) from fixture_officials where fixture_id in ${tx(ids)})::int as officials,
         (select count(*) from lineups where fixture_id in ${tx(ids)})::int as lineups,
         (select count(*) from device_links
-          where fixture_id in ${tx(ids)} and revoked_at is null and (expires_at is null or expires_at > now()))::int as device_links,
+          where fixture_id in ${tx(ids)} and tv_link_id is null and revoked_at is null and (expires_at is null or expires_at > now()))::int as device_links,
         (select count(*) from fixture_calls where fixture_id in ${tx(ids)})::int as calls,
         (select count(*) from score_events se join fixtures f on f.id = se.fixture_id
           where se.fixture_id in ${tx(ids)} and se.type <> 'core.void'

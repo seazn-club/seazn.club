@@ -11,9 +11,11 @@
 // cancelled match, and the player's list is every scheduled match); a Match Day court call (match-day-call.ts refuses
 // only a started match).
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { sql } from "@/lib/db";
+import { sql, withTenant } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { rigApiTarget } from "@/server/relay/__tests__/_session-rig";
+import { createTvLink } from "@/server/tv/links";
+import { provideTvScoringLink } from "../device-links";
 import type { StageRosterDrift } from "../stages";
 
 export const STAGE_SETUP_KINDS = [
@@ -112,4 +114,32 @@ export async function attachStageSetup(auth: AuthCtx, kind: StageSetupKind, fixt
       return;
     }
   }
+}
+
+/**
+ * A hall TV screen's scoring link on `fixtureId`, made by the REAL producer: a court screen link with its scoring QR on
+ * (`createTvLink`), then `provideTvScoringLink` mints the sealed `device_links` row (`tv_link_id` set) the screen shows for the
+ * match on its court. NOT one of `STAGE_SETUP_KINDS`: it is not organiser setup (the screen mints and retires it by itself), so
+ * the sweeps over every kind never include it; tests that need it name it. The caller stubs `DEVICE_LINK_KEK` (every mint seals).
+ * The fixture must be scorable (scheduled or in play, both seats filled); it is put on a court of its own when it has none.
+ */
+export async function attachTvScreenScoringLink(
+  auth: AuthCtx,
+  competitionId: string,
+  fixtureId: string,
+): Promise<{ tvLinkId: string; deviceLinkId: string }> {
+  const [f] = await sql<{ court_id: string | null }[]>`select court_id from fixtures where id = ${fixtureId}`;
+  let courtId = f?.court_id ?? null;
+  if (courtId === null) {
+    const [venue] = await sql<{ id: string }[]>`
+      insert into venues (org_id, name) values (${auth.orgId}, ${"Screen hall " + randomUUID().slice(0, 4)}) returning id`;
+    const [court] = await sql<{ id: string }[]>`
+      insert into courts (venue_id, org_id, name, tags) values (${venue!.id}, ${auth.orgId}, 'Screen court', ${sql.array([])}) returning id`;
+    courtId = court!.id;
+    await sql`update fixtures set court_id = ${courtId} where id = ${fixtureId}`;
+  }
+  const screen = await createTvLink(auth, { kind: "court", competitionId, courtId, scoringQr: true });
+  const minted = await withTenant(auth.orgId, (tx) => provideTvScoringLink(tx, screen.id, fixtureId));
+  if (minted === null || !minted.minted) throw new Error(`rig: the screen did not mint a scoring link on fixture ${fixtureId} (is it scorable, on the court, and DEVICE_LINK_KEK set?)`);
+  return { tvLinkId: screen.id, deviceLinkId: minted.linkId };
 }

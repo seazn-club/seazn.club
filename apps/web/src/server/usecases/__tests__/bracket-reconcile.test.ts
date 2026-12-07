@@ -9,8 +9,8 @@
 // with Task 10 — controller ruling 3); a regenerated bracket's shape is the ENGINE's own bracket of the new field
 // (`engineBracketRows`); the bye award is lib/fixture-bye.ts's (the shape every bye writer shares); the copy is main's
 // own (X-SD-2 quotes stages/) or the plan's (KO_GENERATE_AFTER_START, typed here).
-import { afterAll, describe, expect, it } from "vitest";
-import { randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { randomBytes, randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
 import { entrantKindCap } from "@seazn/engine/sport";
 import { sql, withTenant } from "@/lib/db";
@@ -30,11 +30,12 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { BracketReconcileNoLinesError, reconcileRootBracket } from "../bracket-reconcile";
 import { ByeLineSurgeryError, reopenByeLine, vacateLineToBye } from "../bracket-lines";
 import { seedOrg } from "./_seed";
-import { STAGE_SETUP_KINDS, attachStageSetup, type StageSetupKind } from "./_stage-setup-rig";
+import { STAGE_SETUP_KINDS, attachStageSetup, attachTvScreenScoringLink, type StageSetupKind } from "./_stage-setup-rig";
 import { knockoutUpdateDrawOffered } from "@/lib/bracket-reconcile";
 import { rosterDriftShown } from "@/lib/roster-drift-eligibility";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // every mint seals; a throwaway key, never the developer's
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -530,6 +531,29 @@ describe.skipIf(!HAS_DB)("fix round 1 I1: Generate never redraws over organiser 
     }
     expect(checked).toBe(STAGE_SETUP_KINDS.length);
     expect(checked).toBe(8);
+  });
+
+  // Hall TV court screens, Task 9 (gap ruling): a screen's scoring QR mints a device link per match on its court. The screen
+  // retires it by itself, so it is no setup a redraw would take from the organiser, and Generate must not refuse over it.
+  it("8→9 with only a hall TV screen's scoring link on a line: Generate redraws; with a plain device link beside it, it refuses (the pair)", async () => {
+    const r = await rig({ n: 8 });
+    const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${r.divisionId}`;
+    const before = await rowsOf(r.stageId);
+    const line = before.find((x) => x.round_no === 1)!;
+    const screen = await attachTvScreenScoringLink(r.auth, competitionId, line.id);
+    const [premise] = await sql<{ n: number }[]>`select count(*)::int as n from device_links where tv_link_id = ${screen.tvLinkId} and revoked_at is null`;
+    expect(premise!.n, "premise: the screen's live scoring link sits on the line").toBe(1);
+    await r.add("P9");
+    const out = await generateStageFixtures(r.auth, r.stageId);
+    expect(out.reconcile?.kind, "the redraw went through").toBe("regenerated");
+
+    // The pair: the same redraw over a PLAIN device link on a line is still refused.
+    const q = await rig({ n: 8 });
+    const lines = await rowsOf(q.stageId);
+    await attachSetup(q, "device", lines.find((x) => x.round_no === 1)!.id);
+    await q.add("P9");
+    const err = await refusal(generateStageFixtures(q.auth, q.stageId));
+    expect([err.status, err.code]).toEqual([409, "KO_REDRAW_WOULD_CLEAR_SETUP"]);
   });
 
   // Two kinds live in sealed tables the tenant role cannot read; Generate's privileged prelude reads them. A pass whose

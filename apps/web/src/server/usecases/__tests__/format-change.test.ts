@@ -9,7 +9,7 @@
 // Expected values are read off the rows (what existed before, what is gone after), never typed: a preview count is
 // asserted equal to the number of rows the confirmed change actually deleted. Real Postgres; skipped without one.
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
@@ -35,8 +35,10 @@ import { createCourt, createVenue } from "../venues";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { rigTarget } from "@/server/relay/__tests__/_session-rig";
 import { makeUser } from "./_seed";
+import { attachTvScreenScoringLink } from "./_stage-setup-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // every mint seals; a throwaway key, never the developer's
 
 // The cleared boards leave the public pages after the commit (`afterScheduleWrite`, deleteStage's publish): a passthrough
 // spy on the division fire, so the change still revalidates for real and the test can see that it did, and when.
@@ -413,6 +415,27 @@ describe.skipIf(!HAS_DB)("FMT5 — what refuses the clear even with a token, and
     expect(preview.voided_scores, "nothing was recorded, so nothing voided").toBe(0);
     // The official survives (only the appointment goes), and so does the person.
     expect(await sql`select 1 from officials where id = ${official!.id}`).toHaveLength(1);
+  });
+
+  // Hall TV court screens, Task 9 (gap ruling): the confirm names the live remote-scoring links the clear takes. A screen's own
+  // scoring link (`tv_link_id`) goes with its board too, but the screen mints and retires it by itself: it is no device to name.
+  it("the confirm does not name a hall TV screen's scoring link as a scoring device; a plain live link on another match is still named", async () => {
+    const { rig, before, stageId } = await ready();
+    await schedule(rig, stageId);
+    const [onScreen, onPlain] = before.fixtureIds;
+    const screen = await attachTvScreenScoringLink(rig.auth, rig.competitionId, onScreen!);
+    const [premise] = await sql<{ n: number }[]>`
+      select count(*)::int as n from device_links where tv_link_id = ${screen.tvLinkId} and revoked_at is null and expires_at is null`;
+    expect(premise!.n, "premise: a live, non-expiring screen link stands on a match").toBe(1);
+    expect((await previewReplaceStages(rig.auth, rig.divisionId, [knockout(1)])).device_links, "the screen's link alone: none to name").toBe(0);
+
+    await sql`
+      insert into device_links (org_id, fixture_id, token_hash, issued_by, expires_at)
+      values (${rig.auth.orgId}, ${onPlain!}, ${createHash("sha256").update(randomUUID()).digest("hex")}, ${rig.auth.userId}, now() + interval '1 day')`;
+    const preview = await previewReplaceStages(rig.auth, rig.divisionId, [knockout(1)]);
+    expect(preview.device_links, "the plain link is named, the screen's still is not").toBe(1);
+    await replaceStages(rig.auth, rig.divisionId, [knockout(1)], { clear: preview.token! });
+    expect(await setupRows(before.fixtureIds), "both went with their board").toMatchObject({ device_links: 0 });
   });
 });
 
