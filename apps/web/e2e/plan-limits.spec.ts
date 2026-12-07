@@ -286,6 +286,9 @@ test.describe.serial("the organiser's desk says where the entrant limit stands",
     expect([200, 201], "Start never asks the plan").toContain(started.status);
     await page.goto(entrantsTab);
     await expect(page.locator("#add-entrant").or(page.getByTestId("entrants-roster-locked")).first()).toBeVisible({ timeout: 20_000 });
-    await expect(strip, "a started division carries no plan strip").toHaveCount(0);
+    // The plan no longer judges it: no limit part. The two sign-ups still wait and a league holds 100, so the waiting line is true and stays.
+    await expect(strip, "a started division carries no plan-limit line").toHaveAttribute("data-limit-kind", "none");
+    await expect(page.getByTestId("plan-cap-limit"), "no plan-limit part on a started division").toHaveCount(0);
+    await expect(page.getByTestId("plan-cap-room"), "the two waiting sign-ups are still told about").toBeVisible();
   });
 });
