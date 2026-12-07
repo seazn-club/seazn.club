@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { BASE, appendScoreEvent, call, check, newSession, signIn, smokeDb, tag, v1, v1data } from "../harness.ts";
+import { BASE, appendScoreEvent, call, check, insertEntitlementOverride, newSession, signIn, smokeDb, tag, v1, v1data } from "../harness.ts";
 import { SWISS_REFUSALS } from "../../../apps/web/src/lib/swiss-refusals.ts";
 
 /**
@@ -99,6 +99,10 @@ export async function w3SwissBSuite(): Promise<void> {
 
   const owner = newSession();
   const who = await signIn(owner, `delivered+w3b_${tag}@resend.dev`);
+  // This suite opens three competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
+  // it was 3 when the suite was written, and the suite's comments still said so). What each check asks is its Swiss rule, so no OTHER
+  // plan limit may be what answers: the cap is lifted for this org only, the way publicQuotaDegrade and onlineChessDesk lift it.
+  await insertEntitlementOverride(owner, who.org_id, "competitions.max_active", 50);
 
   type Fx = {
     id: string;
@@ -253,7 +257,7 @@ export async function w3SwissBSuite(): Promise<void> {
   //   "n½", so the cells are "4", "5½", "4", "4".
   //   Differential: with the absent round left off L's card (the pre-task state: no producer for the field) L = B 1 + A 4 = 5 ->
   //   "2½", and B = 11 -> "5½" stays - the check tells the readings apart on L.
-  // The org is on the Community plan (competitions.max_active = 3) and checks 1-3 each open one, so check 4 reuses this public one.
+  // Checks 1-3 each open one competition and check 4 reuses this public one (`competitions.max_active` is lifted for the org at the top).
   let publicComp: { id: string; slug?: string } | undefined;
   {
     const comp = v1data<{ id: string; slug?: string } | undefined>(

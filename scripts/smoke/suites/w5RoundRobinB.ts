@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { BASE, call, check, cookieHeader, newSession, signIn, tag, v1, v1data } from "../harness.ts";
+import { BASE, call, check, cookieHeader, insertEntitlementOverride, newSession, signIn, tag, v1, v1data } from "../harness.ts";
 import { buildTemplateStages } from "../../../apps/web/src/lib/format-templates.ts";
 
 /**
@@ -47,7 +47,11 @@ export async function w5RoundRobinBSuite(): Promise<void> {
   };
 
   const owner = newSession();
-  await signIn(owner, `delivered+w5b_${tag}@resend.dev`);
+  const whoB = await signIn(owner, `delivered+w5b_${tag}@resend.dev`);
+  // The suite opens three competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
+  // it was larger when the suite was written). What each check asks is its own rule, so no OTHER plan limit may be what answers: the cap
+  // is lifted for this org only, the way publicQuotaDegrade and onlineChessDesk lift it.
+  await insertEntitlementOverride(owner, whoB.org_id, "competitions.max_active", 50);
   const cRes = await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W5 RR B ${tag}`, visibility: "private" });
   const comp = v1data<{ id: string } | undefined>(cRes);
 

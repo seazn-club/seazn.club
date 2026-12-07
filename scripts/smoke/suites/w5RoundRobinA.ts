@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { call, check, html, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { call, check, html, insertEntitlementOverride, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 import { detectTemplate } from "../../../apps/web/src/lib/format-templates.ts";
 
 /**
@@ -129,6 +129,10 @@ export async function w5RoundRobinASuite(): Promise<void> {
   const owner = newSession();
   const who = await signIn(owner, `delivered+w5a_${tag}@resend.dev`);
   const orgId = who.org_id;
+  // The suite opens three competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
+  // it was larger when the suite was written). What each check asks is its own rule, so no OTHER plan limit may be what answers: the cap
+  // is lifted for this org only, the way publicQuotaDegrade and onlineChessDesk lift it.
+  await insertEntitlementOverride(owner, orgId, "competitions.max_active", 50);
   const comp = v1data<{ id: string } | undefined>(
     await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W5 RR A ${tag}`, visibility: "private" }),
   );
@@ -672,7 +676,9 @@ export async function w5RoundRobinASuite(): Promise<void> {
   // competitions are at their caps (the module's header). Nothing here reads the first org's data.
   {
     const second = newSession();
-    await signIn(second, `delivered+w5a2_${tag}@resend.dev`);
+    const whoSecondOrg = await signIn(second, `delivered+w5a2_${tag}@resend.dev`);
+    // This org goes on to open two more competitions below (groups only, three legs): see the note on the first org's lift.
+    await insertEntitlementOverride(second, whoSecondOrg.org_id, "competitions.max_active", 50);
     const c2 = v1data<{ id: string } | undefined>(
       await v1(second, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W5 RR A pairs ${tag}`, visibility: "private" }),
     );

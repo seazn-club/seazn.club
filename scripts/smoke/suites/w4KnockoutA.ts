@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { type Session, appendScoreEvent, check, counts, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { type Session, appendScoreEvent, check, counts, insertEntitlementOverride, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 import { buildTemplateStages } from "../../../apps/web/src/lib/format-templates.ts";
 import { swissDrawSeed, swissRoundOneOrder } from "../../../apps/web/src/lib/swiss-draw.ts";
 import { w4KnockoutAB5PagePlayoffWalkover, w4KnockoutAB5StandaloneRefusal } from "./w4KnockoutA-b5.ts";
@@ -117,11 +117,13 @@ export async function w4KnockoutASuite(): Promise<void> {
   const owner = newSession();
   const who = await signIn(owner, `delivered+w4a_${tag}@resend.dev`);
   const orgId = who.org_id;
-  // Pro, as the registration loop's owner is: this suite seats eight divisions on its first competition and runs five
-  // competitions (its two, B5's three), past Community's 4 divisions per competition and 3 active competitions — the
-  // fifth division answered 402 and every check after it read `undefined` (first local run, merge 2, 2026-11-09).
-  // Nothing checked here is plan-gated.
+  // Pro, as the registration loop's owner is: this suite seats more divisions on its first competition than Community allows per
+  // competition and runs five competitions (its two, B5's three) — the fifth division answered 402 and every check after it read
+  // `undefined` (first local run, merge 2, 2026-11-09). Pro's own divisions-per-competition cap was later cut below the count this
+  // first competition now holds (the 16th division answered 402, check 18 of T25), so it is lifted for this org only, the way
+  // publicQuotaDegrade and onlineChessDesk lift theirs. Nothing checked here is plan-gated.
   await setPlan(orgId, "pro", owner);
+  await insertEntitlementOverride(owner, orgId, "divisions.per_competition.max", 100);
   const venueId = v1data<{ id: string } | undefined>(
     await v1(owner, `/api/v1/orgs/${orgId}/venues`, "POST", { name: `W4a Venue ${tag}` }),
   )?.id;

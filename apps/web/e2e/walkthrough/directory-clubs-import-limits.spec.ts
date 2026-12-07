@@ -37,7 +37,7 @@ import {
  * otherwise surface as a baffling 402 three steps downstream instead of a
  * named failure here. The override then pins a small deterministic cap so the
  * CSVs stay tiny. The live community numbers at the time of writing are
- * `clubs.max` 5, `import.bulk` 50 and `teams.max` 8 (queried from
+ * `clubs.max` 5, `import.bulk` 50 and `teams.max` 16 (queried from
  * `plan_entitlements`, not read off a migration — `imports.ts`'s own
  * "Community capped at 20 rows/file" comment is stale by a factor of 2.5). Driving `import.bulk` from its real
  * value would mean uploading fifty rows to make a point about the fifty-first;

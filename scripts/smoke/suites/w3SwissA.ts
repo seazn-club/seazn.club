@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { type Session, appendScoreEvent, call, newSession, check, signIn, smokeDb, tag, v1, v1data } from "../harness.ts";
+import { type Session, appendScoreEvent, call, insertEntitlementOverride, newSession, check, signIn, smokeDb, tag, v1, v1data } from "../harness.ts";
 import { swissDrawSeed, swissRoundOneOrder } from "../../../apps/web/src/lib/swiss-draw.ts";
 
 /**
@@ -70,6 +70,10 @@ export async function w3SwissASuite(): Promise<void> {
   const owner = newSession();
   const who = await signIn(owner, `delivered+w3a_${tag}@resend.dev`);
   const orgId = who.org_id;
+  // This suite opens three competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
+  // it was 3 when the suite was written). What each check asks is its Swiss rule, so no OTHER plan limit may be what answers: the cap is
+  // lifted for this org only, the way publicQuotaDegrade and onlineChessDesk lift it.
+  await insertEntitlementOverride(owner, orgId, "competitions.max_active", 50);
   const venueId = v1data<{ id: string } | undefined>(
     await v1(owner, `/api/v1/orgs/${orgId}/venues`, "POST", { name: `W3a Venue ${tag}` }),
   )?.id;
@@ -304,7 +308,7 @@ export async function w3SwissASuite(): Promise<void> {
     );
   }
 
-  // The third and last competition the community plan allows active (`competitions.max_active`): check 10's, PUBLIC so
+  // The third competition (`competitions.max_active` is lifted for the org at the top): check 10's, PUBLIC so
   // check 14 can register through the public form; checks 11–14 add their divisions to it (four in all, the plan's cap).
   let lastComp: { id: string; slug: string } | undefined;
 

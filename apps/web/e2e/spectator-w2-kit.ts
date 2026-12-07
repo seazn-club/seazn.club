@@ -164,9 +164,10 @@ export async function mintSpectatorOrg(
   const { id, slug } = org.data;
   if (opts.plan === "pro") await setOrgPlanBySql({ orgId: id }, "pro");
   if (opts.locale && opts.locale !== "en") await setOrgLocaleSql(id, opts.locale);
-  // Headroom, not a ledger: Community allows 3 active competitions and 2
-  // published ones, and a create past the published cap silently comes back
-  // PRIVATE (auth.setup.ts records that trap).
+  // Headroom, not a ledger: Community allows only a couple of live competitions
+  // (`competitions.max_active`) and published ones (`dashboard.public.max`), and a
+  // create past the published cap silently comes back PRIVATE (auth.setup.ts
+  // records that trap). Both are lifted for the org so no plan figure answers.
   await setEntitlementOverrideSql(id, "competitions.max_active", 50);
   await setEntitlementOverrideSql(id, "dashboard.public.max", 50);
   await switchActiveOrg(request, id);

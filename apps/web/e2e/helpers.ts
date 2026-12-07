@@ -632,16 +632,17 @@ async function requireGroupId(sql: import("postgres").Sql, orgId: string): Promi
  *
  * For specs whose SETUP depends on where a ceiling currently sits — how many
  * competitions to create before one is over quota, how many entrants fill a
- * division. The packaging has moved repeatedly inside this line of work (most
- * recently V319 took `competitions.max_active` to 10 and
- * `entrants.per_division.max` to 64), and a hardcoded rig silently stops testing
- * the thing it names: an earlier freeze test created "one over the community
- * ceiling", which after a repackaging no longer overshot anything — so nothing
- * froze and its 402 came back 201. Read the number, derive the rig from it.
+ * division. The packaging has moved repeatedly inside this line of work (every
+ * re-cut of `competitions.max_active` and `entrants.per_division.max` since V319
+ * has moved a figure some spec had typed), and a hardcoded rig silently stops
+ * testing the thing it names: an earlier freeze test created "one over the
+ * community ceiling", which after a repackaging no longer overshot anything — so
+ * nothing froze and its 402 came back 201. Read the number, derive the rig from it.
  *
- * Assertions about the VALUE still belong on the value (pricing-v3.spec.ts pins
- * 64 / 128 / 256 literally). Reading the matrix on both sides of one of those
- * would assert nothing at all.
+ * Assertions about what a PAGE prints are the other half: compare the rendered
+ * text to the matrix (pricing-v3.spec.ts does, cell by cell, so the DOM is the
+ * independent side). Reading the matrix on BOTH sides of one assertion would
+ * assert nothing at all.
  */
 export async function communityLimit(featureKey: string): Promise<number> {
   return withDb(async (sql) => {
