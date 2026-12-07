@@ -129,12 +129,16 @@ export interface KioskControlsProps {
   chrome: TvChromeWords;
   /** Whether the chrome is up (`useIdleReveal`); the screen owns it so its pointer rule follows the same clock. */
   revealed: boolean;
+  /** Where the chrome sits (kiosk-controls.css). Absent, the viewport's bottom corners (a court's board). `top` is the court wall,
+   *  whose bottom edge is the cells' names: the chrome sits over its header band. `inline` is a screen with a header of its own (the
+   *  slideshow), which gives the chrome a place in that row, so nothing is covered. */
+  placement?: "top" | "inline";
   /** Test seams: the browser's full screen and wake lock. Absent, the real ones. */
   fullscreenEnv?: FullscreenEnv;
   wakeLockEnv?: () => WakeLockEnv;
 }
 
-export function KioskControls({ chrome, revealed, fullscreenEnv, wakeLockEnv }: KioskControlsProps): ReactElement {
+export function KioskControls({ chrome, revealed, placement, fullscreenEnv, wakeLockEnv }: KioskControlsProps): ReactElement {
   const fullscreen = useFullscreen(fullscreenEnv);
   const awake = useScreenAwake(wakeLockEnv);
   const toggle = (e: MouseEvent<HTMLButtonElement>) => {
@@ -147,7 +151,7 @@ export function KioskControls({ chrome, revealed, fullscreenEnv, wakeLockEnv }: 
     e.currentTarget.blur();
   };
   return (
-    <div className="tv-kiosk" data-testid="tv-kiosk" data-revealed={revealed ? "true" : "false"}>
+    <div className="tv-kiosk" data-testid="tv-kiosk" data-revealed={revealed ? "true" : "false"} data-place={placement}>
       {awake.state === "unsupported" ? (
         <p className="tv-kiosk-note" data-testid="tv-wake-note" role="status">
           {chrome.wakeLockUnsupported}

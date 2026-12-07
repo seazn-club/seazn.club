@@ -142,6 +142,8 @@ describe("WallScreen: the first paint", () => {
     expect(propsOf(s.root())["data-testid"]).toBe("tv-screen");
     const kinds = (propsOf(s.root())["children"] as ReactElement[]).map((c) => (typeof c.type === "string" ? c.type : c.type.name));
     expect(kinds, "stage then chrome").toEqual(["WallStage", "KioskControls"]);
+    // The bottom of a wall is the cells' own names, so its chrome sits over the header band (kiosk-controls.css).
+    expect(propsOf(s.tree().find((e) => e.type === KioskControls)!)["placement"]).toBe("top");
     expect(names(s.markup())).toEqual(["Court 1", "Court 2", "Court 3", "Court 4"]);
     expect(countOf(s.markup(), "tv-cell")).toBe(4);
   });

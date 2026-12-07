@@ -403,6 +403,65 @@ test.describe("hall TV court wall", () => {
     expect(cellsSeen, "anti-vacuity: every cell of every wall was checked").toBe((9 + 9 + 4 + 1) * WALL_SIZES.length);
   });
 
+  // At the bottom of the screen the kiosk chrome sat on the lower cells' names (review of task 10). On a wall it sits over the header
+  // band, and there it covers neither the logo, the title nor the page marker. Only a browser can see any of that (kiosk-controls.css).
+  test("the wall's full-screen button and wake note cover no cell, no logo, no title and no page marker, with a long competition name", async ({
+    browser,
+    request,
+  }) => {
+    test.setTimeout(240_000);
+    const seed = await seedWall(request, "chrome", 12, 0);
+    const code = await createWallLink(seed);
+    await withDb(
+      (sql) => sql`update competitions set name = 'Westside Badminton Club Winter Championships 2026 for Veterans and Juniors' where id = ${seed.competitionId}`,
+    );
+    let checked = 0;
+    for (const held of [true, false]) {
+      for (const [w, h] of WALL_SIZES) {
+        const { page, close } = await anonymous(browser, w, h);
+        try {
+          // Headless Chromium refuses a wake lock, so both answers are played: held (the button alone) and unsupported (the note too).
+          await page.addInitScript((answers) => {
+            const sentinel = { released: false, release: async () => {}, addEventListener() {}, removeEventListener() {} };
+            Object.defineProperty(Navigator.prototype, "wakeLock", { configurable: true, get: () => (answers ? { request: async () => sentinel } : undefined) });
+          }, held);
+          await page.goto(`/tv/${code}`);
+          await expect(page.getByTestId("tv-wall-page")).toBeVisible();
+          await expect(page.getByTestId("tv-fullscreen")).toBeAttached();
+          await page.mouse.move(w / 2, h / 2);
+          await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-revealed", "true");
+          await expect(page.getByTestId("tv-wake-note")).toHaveCount(held ? 0 : 1);
+          const found = await page.evaluate(() => {
+            const painted = (el: Element) => getComputedStyle(el).visibility !== "hidden" && el.getBoundingClientRect().width > 0;
+            const meets = (a: Element, b: Element) => {
+              const x = a.getBoundingClientRect();
+              const y = b.getBoundingClientRect();
+              return x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5;
+            };
+            const chrome = [...document.querySelectorAll('[data-testid="tv-wake-note"], [data-testid="tv-fullscreen"]')].filter(painted);
+            const under = [...document.querySelectorAll(".tv-wall-mark, .tv-wall-title, .tv-wall-page, .tv-wall-grid > *")].filter(painted);
+            return {
+              chrome: chrome.length,
+              under: under.length,
+              covered: chrome.flatMap((c) => under.filter((u) => meets(c, u)).map((u) => `${(c as HTMLElement).dataset.testid} over ${u.className}`)),
+              outside: chrome.filter((c) => c.getBoundingClientRect().left < 0 || c.getBoundingClientRect().right > innerWidth || c.getBoundingClientRect().top < 0).length,
+            };
+          });
+          const where = `${w}x${h}, wake lock ${held ? "held" : "unsupported"}`;
+          // The logo, the page marker, nine cells, and the title - which gives its place to the note.
+          expect(found.chrome, `${where}: premise, the chrome measured`).toBe(held ? 1 : 2);
+          expect(found.under, `${where}: premise, what it could cover`).toBe(held ? 12 : 11);
+          expect(found.covered, where).toEqual([]);
+          expect(found.outside, where).toBe(0);
+          checked++;
+        } finally {
+          await close();
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: two wake answers at two sizes").toBe(4);
+  });
+
   // Task 10b: a flex row shrank both names in proportion to their length, so a short one was cut beside a long one ("J…", seen at
   // 1280x720). Only a browser measures the widths; the node suite holds the sheet's rule (design-contract.test.tsx).
   test("a cell's short name stays whole beside a long one, and two long names take half the row each", async ({ browser, request }) => {

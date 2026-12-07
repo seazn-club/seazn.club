@@ -58,7 +58,7 @@ export function WallScreen({ code, init, realtime, locale, labels, replacedLabel
         locale={locale}
         reducedMotion={reducedMotion}
       />
-      <KioskControls chrome={chrome} revealed={revealed} fullscreenEnv={seams?.fullscreen} wakeLockEnv={seams?.wakeLock} />
+      <KioskControls chrome={chrome} revealed={revealed} placement="top" fullscreenEnv={seams?.fullscreen} wakeLockEnv={seams?.wakeLock} />
     </main>
   );
 }

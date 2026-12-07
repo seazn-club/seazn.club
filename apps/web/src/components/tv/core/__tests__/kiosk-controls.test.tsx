@@ -256,6 +256,20 @@ describe("the screen-awake note", () => {
   });
 });
 
+describe("where the chrome sits", () => {
+  it("is the bottom corners unless the screen asks otherwise, and says where it was asked to sit", () => {
+    const place = (placement?: "top" | "inline") => {
+      const island = renderIsland(KioskControls, { chrome: CHROME, revealed: true, placement, fullscreenEnv: fakeFullscreen().env, wakeLockEnv: fakeAwake().make }, (n) => walk(n), { hydrate: true });
+      const root = byId(island, "tv-kiosk")!;
+      island.unmount();
+      return propsOf(root)["data-place"];
+    };
+    expect(place(), "the court board: no attribute, the corners").toBeUndefined();
+    expect(place("top")).toBe("top");
+    expect(place("inline")).toBe("inline");
+  });
+});
+
 describe("useIdleReveal", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
