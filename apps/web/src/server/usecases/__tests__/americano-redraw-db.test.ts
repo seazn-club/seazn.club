@@ -26,12 +26,13 @@ import { completeStage, generateStageFixtures } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { undoDivision } from "../history";
 import { commitImport, createImport } from "../imports";
-import { confirmRegistration } from "../registrations";
+import { confirmRegistration, withdrawRegistrationPublic } from "../registrations";
 import { ROUND_ROBIN_REFUSALS } from "@/lib/roundrobin-refusals";
 import { seedRegistration } from "./_registration-fixtures";
 import { fixturesOf, playGeneric, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 import { seedOrg } from "./_seed";
 import { readAmericanoLateJoin } from "../americano-roster";
+import { callFixtureToCourt, undoCall } from "../match-day-call";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -553,13 +554,25 @@ describe("W7a-B T8 late arrivals and early leavers redraw the unplayed rounds", 
       (e: unknown) => e as { code?: string; constraint_name?: string },
     );
     expect([err2?.code, err2?.constraint_name]).toEqual(["23514", "americano_presence_leave_after_join"]);
-    // The writer refuses the same row by name before the table is asked (its message is the reader's, americano-standings).
-    const err3 = await withTenant(r.auth.orgId, (tx) => writeLeave(tx, r.stageId, r.persons[2]!, -1, 1)).then(
-      () => null,
-      (e: unknown) => e as Error,
-    );
-    expect(err3?.message).toMatch(/cannot leave stage .* after round -1, before the round before joining \(0\)/);
+    // Defect fix (ruling "candidate defect"): the writer never asks the table for a row below its floor. A leave before the round before
+    // joining is NEVER-IN-FIELD, recorded at the floor (joined - 1); only input no door builds - a round that is no whole number from 0 -
+    // is refused, by name (500 INTERNAL, reason americano_leave_round_invalid: an app defect), before anything is written.
+    let refusedInputs = 0;
+    for (const [left, joined] of [[-1, 1], [1.5, 1], [2, 0]] as const) {
+      const err3 = await withTenant(r.auth.orgId, (tx) => writeLeave(tx, r.stageId, r.persons[2]!, left, joined)).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err3, `leave ${left} / join ${joined}: refused by name`).toBeInstanceOf(HttpError);
+      expect([(err3 as HttpError).status, (err3 as HttpError).code, (err3 as HttpError).extra?.reason]).toEqual([500, "INTERNAL", "americano_leave_round_invalid"]);
+      refusedInputs++;
+    }
+    expect(refusedInputs).toBe(3);
     expect((await presenceOf(r.stageId, r.persons[2]!))[0]?.left_after_round, "nothing written").toBeNull();
+    // A stored join after the leave: recorded at the floor, never refused (person 0's row joins before round 3 - left after 2).
+    await sql`update americano_presence set joined_before_round = 3, left_after_round = null where stage_id = ${r.stageId} and person_id = ${person}`;
+    expect(await withTenant(r.auth.orgId, (tx) => writeLeave(tx, r.stageId, person, 0, 1)), "never in the field: left after the round before joining").toBe(2);
+    expect((await presenceOf(r.stageId, person))[0]).toMatchObject({ joined_before_round: 3, left_after_round: 2 });
   });
 });
 
@@ -985,3 +998,195 @@ describe("W7a-B T10 the late-join notice names what the add redraws", () => {
   });
 });
 
+
+// Defect fix (Task 12's model, ruling "candidate defect", progress.md): a late joiner withdrawn before the round they joined before was
+// played. RB7-O7 puts a mexicano joiner in the field from the NEXT draw (highest drawn + 1); the leave (RB7-O8) is the round before the open
+// one. So a joiner withdrawn while the newest round is still open leaves before the round before joining - and the writer threw a plain
+// Error (an unnamed 500). Ruling: such a leave is NEVER-IN-FIELD - `left_after_round` = joined - 1 (zero rounds in the field: no redraw
+// owed, no bye, no "left after round N" chip), never a 5xx. Expected values: the join round is O7's (next draw) or O6's (first unstarted
+// round); the leave is the ruling's (joined - 1); byes are B7's, counted here from the stored rows and the presence the ruling names.
+describe("W7a-B defect: a joiner withdrawn before entering the field leaves cleanly (ruling: never-in-field)", () => {
+  const redrawsOf = async (stageId: string) =>
+    (await sql<{ n: number }[]>`select count(*)::int as n from division_events where type = 'americano_redraw' and payload->>'stage_id' = ${stageId}`)[0]!.n;
+  const rowOf = async (r: TruthRig, person: string) => (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === person)!;
+  const changeOf = async (r: TruthRig, person: string) => (await americanoView(r.auth, r.stageId)).field_changes.filter((c) => c.person_id === person);
+
+  it.skipIf(!HAS_DB)("RB7-O8 RB7-O7 mexicano: a joiner withdrawn while round 1 is open leaves never-in-field - no 500, nothing redrawn, no chip, no bye", async () => {
+    // differential: today the withdrawal throws a plain Error (leave after round 0, before the round before joining, 1) - an unnamed 500.
+    const r = await truthRig({ mode: "mexicano", players: 5, rounds: 9, stageConfig: { courtCount: 1, byeCredit: "average" } });
+    const before = await rowsOf(r.stageId);
+    expect(before.map((x) => [x.round_no, x.status]), "premise: round 1 drawn on one court, open").toEqual([[1, "scheduled"]]);
+    const late = await addLate(r, "Late Six");
+    expect(late.late, "O7: a mexicano joiner joins at the next draw").toMatchObject({ mode: "mexicano", joined_before_round: 2, redrawn: null });
+    const redraws = await redrawsOf(r.stageId);
+    const out = await withdrawEntrantCascade(r.auth, late.entrantId);
+    expect([out.walkovers, out.voided, out.policy], "nothing to settle: she was on no court").toEqual([0, 0, "none"]);
+    // B9: the baseline is the present field's fewest sit-outs (round 1 drawn: four seated, one sitting - the fewest is 0).
+    const fewest = Math.min(...satOuts(before, r.persons, 1).values());
+    expect(await presenceOf(r.stageId, late.personId), "never in the field: left after the round before joining").toEqual([
+      { joined_before_round: 2, sit_out_baseline: fewest, left_after_round: 1, returned_before_round: null },
+    ]);
+    expect(await rowsOf(r.stageId), "no redraw owed: round 1 never held her").toEqual(before);
+    expect(await redrawsOf(r.stageId), "no redraw barrier").toBe(redraws);
+    expect(await changeOf(r, late.personId), "no field change: no 'left after round N' chip, no 'joined' chip").toEqual([]);
+    // The next draw and the table exclude her: rounds 1 and 2 seat her nowhere and neither is a bye (B7: never in the field).
+    await playRoundGeneric(r, 1);
+    expect((await generateStageFixtures(r.auth, r.stageId)).created, "round 2: five present on one court").toBe(1);
+    expect(seatedIn(await rowsOf(r.stageId), 2).has(late.personId), "the next draw does not seat her").toBe(false);
+    await playRoundGeneric(r, 2);
+    const row = await rowOf(r, late.personId);
+    expect([row.games, row.byes, row.credits, row.creditTenths, row.pointsTenths], "no game, no bye, no credit").toEqual([0, 0, 0, 0, 0]);
+    const sat = satOuts(await rowsOf(r.stageId), r.persons, 2);
+    expect([...sat.values()].reduce((a, b) => a + b, 0), "premise: the five shared two sit-outs").toBe(2);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O8 RB7-O6 americano: a joiner withdrawn after the call that set her join round was undone leaves never-in-field - no 500", async () => {
+    // The started predicate's one arm that can turn back is a Match Day call (Undo call). Round 2's court is called (started), the joiner is
+    // seated from round 3 (O6), the call is undone - round 2 is unstarted again, so the leave reads "after round 1", before joining (3).
+    // differential: today the withdrawal throws a plain Error - an unnamed 500.
+    const r = await truthRig({ players: 8, rounds: 5 });
+    await playRoundGeneric(r, 1);
+    const called = (await fixturesOf(r.stageId)).find((f) => f.round_no === 2)!;
+    const [venue] = await sql<{ id: string }[]>`insert into venues (org_id, name) values (${r.auth.orgId}, 'Club') returning id`;
+    const [court] = await sql<{ id: string }[]>`insert into courts (org_id, venue_id, name) values (${r.auth.orgId}, ${venue!.id}, 'Court 1') returning id`;
+    await sql`update fixtures set court_id = ${court!.id}, venue_id = ${venue!.id} where id = ${called.id}`;
+    await callFixtureToCourt(r.auth, called.id, court!.id);
+    const late = await addLate(r, "Late Nine");
+    expect(late.late, "O6: seated from round 3, round 2 holds a started (called) court").toMatchObject({ joined_before_round: 3, redrawn: { from_round: 3, to_round: 5 } });
+    const seatedAfterAdd = await rowsOf(r.stageId);
+    expect([3, 4, 5].some((n) => seatedIn(seatedAfterAdd, n).has(late.personId)), "premise: the add seated her in rounds 3-5").toBe(true);
+    expect(seatedIn(seatedAfterAdd, 2).has(late.personId), "premise: round 2 (called) does not seat her").toBe(false);
+    await undoCall(r.auth, called.id);
+    expect((await readAmericanoLateJoin(r.auth, r.divisionId))?.firstRound, "premise: round 2 is unstarted again").toBe(2);
+    const out = await withdrawEntrantCascade(r.auth, late.entrantId);
+    expect([out.walkovers, out.voided], "nothing to settle: she was on no court of rounds 1-2").toEqual([0, 0]);
+    expect((await presenceOf(r.stageId, late.personId))[0], "never in the field").toMatchObject({ joined_before_round: 3, left_after_round: 2, returned_before_round: null });
+    const rows = await rowsOf(r.stageId);
+    let checked = 0;
+    for (const n of [1, 2, 3, 4, 5]) {
+      expect(seatedIn(rows, n).has(late.personId), `round ${n} seats her nowhere`).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(noDoubleSeat(rows)).toBe(5);
+    expect(await changeOf(r, late.personId), "no field change").toEqual([]);
+    const row = await rowOf(r, late.personId);
+    expect([row.games, row.byes, row.credits], "no game, no bye, no credit").toEqual([0, 0, 0]);
+  });
+
+  // The sequence (TEST-STRATEGY R27): the same joiner withdrawn once her first round is played (a normal leave), withdrawn and reinstated
+  // (before and after the next draw), and a leaver before round 1 - each read through the doors, the next draw and the table.
+  it.skipIf(!HAS_DB)("RB7-O8 mexicano: a joiner withdrawn after her first round was played leaves after it - chip shown, the next draws exclude her, her bye stands", async () => {
+    const r = await truthRig({ mode: "mexicano", players: 5, rounds: 9, stageConfig: { courtCount: 1, byeCredit: "average" } });
+    const late = await addLate(r, "Late Six");
+    expect(late.late, "premise: joins before round 2").toMatchObject({ joined_before_round: 2 });
+    await playRoundGeneric(r, 1);
+    expect((await generateStageFixtures(r.auth, r.stageId)).created, "round 2 drawn with her in the field").toBe(1);
+    await playRoundGeneric(r, 2);
+    expect((await generateStageFixtures(r.auth, r.stageId)).created, "round 3 drawn, open").toBe(1);
+    const rows2 = await rowsOf(r.stageId);
+    const satRound2 = seatedIn(rows2, 2).has(late.personId) ? 0 : 1;
+    await withdrawEntrantCascade(r.auth, late.entrantId);
+    // O8: round 3 is open, so she leaves after round 2 - the round she played or sat, not before joining.
+    expect((await presenceOf(r.stageId, late.personId))[0]).toMatchObject({ joined_before_round: 2, left_after_round: 2, returned_before_round: null });
+    expect(await changeOf(r, late.personId), "the chips: joined round 2, left after round 2").toEqual([
+      { person_id: late.personId, joined_before_round: 2, left_after_round: 2, returned_before_round: null },
+    ]);
+    expect(seatedIn(await rowsOf(r.stageId), 3).has(late.personId), "round 3 (open) holds her nowhere").toBe(false);
+    await playRoundGeneric(r, 3);
+    expect((await generateStageFixtures(r.auth, r.stageId)).created).toBe(1);
+    expect(seatedIn(await rowsOf(r.stageId), 4).has(late.personId), "the next draw excludes her").toBe(false);
+    const row = await rowOf(r, late.personId);
+    // B7: round 1 missed (before joining); round 2 hers (a bye if she sat it); rounds 3-4 after the leave. B4 I-1: a recorded leave keeps it.
+    expect(row.byes, "byes over round 2 only").toBe(satRound2);
+    expect(row.games, "she played round 2 or sat it").toBe(1 - satRound2);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O5 mexicano: a joiner withdrawn before her first round and reinstated is a joiner again - before the next draw, and after it", async () => {
+    let checked = 0;
+    for (const when of ["round 1 still open", "round 2 drawn"] as const) {
+      const r = await truthRig({ mode: "mexicano", players: 5, rounds: 9, stageConfig: { courtCount: 1, byeCredit: "average" } });
+      const late = await addLate(r, "Late Six");
+      await withdrawEntrantCascade(r.auth, late.entrantId);
+      expect((await presenceOf(r.stageId, late.personId))[0], `${when}: premise - never in the field`).toMatchObject({ joined_before_round: 2, left_after_round: 1 });
+      if (when === "round 2 drawn") {
+        await playRoundGeneric(r, 1);
+        expect((await generateStageFixtures(r.auth, r.stageId)).created).toBe(1);
+        expect(seatedIn(await rowsOf(r.stageId), 2).has(late.personId), "premise: round 2 drawn without her").toBe(false);
+      }
+      const back = (await patchEntrant(r.auth, late.entrantId, { status: "registered" })) as { late_entry?: { joined_before_round?: number } };
+      // O7: a mexicano joiner joins at the next draw - round 2 while round 1 is the newest, round 3 once round 2 is drawn.
+      const join = when === "round 1 still open" ? 2 : 3;
+      expect(back.late_entry?.joined_before_round, `${when}: the Reinstate's join round`).toBe(join);
+      // Never in the field, so nothing to return to: a plain join from that round - no leave, no gap, no "left after round N" chip.
+      expect((await presenceOf(r.stageId, late.personId))[0], `${when}: a join`).toMatchObject({ joined_before_round: join, left_after_round: null, returned_before_round: null });
+      expect(await changeOf(r, late.personId), `${when}: only the joined chip`).toEqual([
+        { person_id: late.personId, joined_before_round: join, left_after_round: null, returned_before_round: null },
+      ]);
+      // In the field from `join`: that draw seats her, or she sits it as a bye (B1/B6, the engine's choice) - either counts as hers.
+      for (let n = when === "round 1 still open" ? 1 : 2; n < join; n++) await playRoundGeneric(r, n);
+      expect((await generateStageFixtures(r.auth, r.stageId)).created, `${when}: round ${join} drawn`).toBe(1);
+      await playRoundGeneric(r, join);
+      const seated = seatedIn(await rowsOf(r.stageId), join).has(late.personId);
+      const row = await rowOf(r, late.personId);
+      expect([row.games, row.byes], `${when}: round ${join} is hers - played, or a bye; no earlier round is`).toEqual(seated ? [1, 0] : [0, 1]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  // Every leave door (re-review 1 of Task 12: "Disqualify doors same 500; the registrant's own withdrawal swallows the throw and leaves P in
+  // the field"). Each reaches `markAmericanoLeave` through the one cascade. The in-match disqualification (withdrawal.ts, a forfeit `by`
+  // a seated side) and a pair's dissolve (entrants.ts, a pair entrant) cannot name a never-in-field individual joiner: she holds no court.
+  const DOORS = ["the organiser's Withdraw", "the organiser's Disqualify", "the registrant's own withdrawal"] as const;
+  for (const door of DOORS) {
+    it.skipIf(!HAS_DB)(`RB7-O8 mexicano: a joiner gone through ${door} while round 1 is open leaves the field - no 500, out of the table's byes and the next draw`, async () => {
+      // differential: today the organiser's doors answer an unnamed 500, and the registrant's swallows the throw (logged): her registration is
+      // withdrawn, her entrant stays in the field, and the next draw seats her.
+      const r = await truthRig({ mode: "mexicano", players: 5, rounds: 9, stageConfig: { courtCount: 1, byeCredit: "average" } });
+      let entrantId: string;
+      let personId: string;
+      let token: string | null = null;
+      let registrationId: string | null = null;
+      if (door === "the registrant's own withdrawal") {
+        const { registration, access_token } = await seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, {
+          displayName: "Reg Six",
+          players: [{ name: "Reg Six" }],
+        });
+        const confirmed = await confirmRegistration(r.auth, registration.id);
+        expect(confirmed.status, "premise: confirmed").toBe("confirmed");
+        [entrantId, personId, token, registrationId] = [confirmed.entrant_id!, await personOfEntrant(confirmed.entrant_id!), access_token, registration.id];
+      } else {
+        const late = await addLate(r, "Late Six");
+        [entrantId, personId] = [late.entrantId, late.personId];
+      }
+      expect((await presenceOf(r.stageId, personId))[0], "premise: O7 - she joins at the next draw").toMatchObject({ joined_before_round: 2, left_after_round: null });
+      const status = door === "the organiser's Disqualify" ? "disqualified" : "withdrawn";
+      if (door === "the organiser's Withdraw") await withdrawEntrantCascade(r.auth, entrantId);
+      else if (door === "the organiser's Disqualify") await patchEntrant(r.auth, entrantId, { status: "disqualified" });
+      else await withdrawRegistrationPublic(registrationId!, token!);
+      const [entrant] = await sql<{ status: string }[]>`select status from entrants where id = ${entrantId}`;
+      expect(entrant?.status, "she is out of the field").toBe(status);
+      expect((await presenceOf(r.stageId, personId))[0], "never in the field").toMatchObject({ joined_before_round: 2, left_after_round: 1, returned_before_round: null });
+      expect(await changeOf(r, personId), "no chip").toEqual([]);
+      await playRoundGeneric(r, 1);
+      expect((await generateStageFixtures(r.auth, r.stageId)).created).toBe(1);
+      expect(seatedIn(await rowsOf(r.stageId), 2).has(personId), "the next draw does not seat her").toBe(false);
+      await playRoundGeneric(r, 2);
+      const row = (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === personId);
+      expect([row?.games ?? 0, row?.byes ?? 0, row?.credits ?? 0], "no game, no bye, no credit").toEqual([0, 0, 0]);
+    });
+  }
+
+  it.skipIf(!HAS_DB)("RB7-O8 a leaver before round 1 was in no round: no 'left after round 0' chip (the same never-in-field rule)", async () => {
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const r = await truthRig({ mode, players: 8, rounds: 5, start: false });
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      expect((await presenceOf(r.stageId, r.persons[0]!))[0], `${mode}: premise - left after round 0`).toMatchObject({ joined_before_round: 1, left_after_round: 0 });
+      expect(await changeOf(r, r.persons[0]!), `${mode}: no field change`).toEqual([]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+});

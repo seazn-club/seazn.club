@@ -613,7 +613,10 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       // started is admitted with nothing to redraw (Task 8 m3) - their presence row keeps `joined_before_round` past the last round so the
       // table credits them no bye, but that is no round they joined, so it is no field change. A mexicano's next round is still to be drawn:
       // its joiner joins it.
+      // Defect fix (ruling "candidate defect"): a person NEVER in the field (left before the round they joined, `writeLeave`'s floor - a
+      // joiner withdrawn before their first round, or a leaver before round 1) changed no round: no "joined" and no "left after round N" chip.
       field_changes: table.persons
+        .filter((p) => !(p.left_after_round != null && p.left_after_round < p.joined_before_round && p.returned_before_round == null))
         .filter((p) => (p.joined_before_round > 1 && (plan.planned_rounds === null || p.joined_before_round <= plan.planned_rounds)) || p.left_after_round != null)
         .map((p) => ({ person_id: p.person_id, joined_before_round: p.joined_before_round, left_after_round: p.left_after_round ?? null,
                        returned_before_round: p.returned_before_round ?? null })) };

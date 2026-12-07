@@ -285,16 +285,18 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
       const open = this.mode === "mexicano" && highest > 0 && !this.#live().some((f) => f.round_no === highest && this.#started(f)) ? highest : null;
       const after = open !== null ? open - 1 : this.lateJoinRound() - 1;
       const p = this.presence.get(person);
-      // writeLeave (americano-presence.ts:140): a leave before the round before the person's own join is a plain Error in the product - a 500, not a refusal.
-      if (p !== undefined && after < p.joinedBefore - 1) throw new RefusedCall("POST", `/api/v1/entrants/${entrantId}/withdraw`, 500, null, `americano presence: person ${person} cannot leave after round ${after}, before the round before joining (${p.joinedBefore - 1})`);
-      if (p !== undefined) p.leftAfter = after;
+      // writeLeave (americano-presence.ts): a leave before the round before the person's own join is NEVER-IN-FIELD - recorded at joined - 1 (zero rounds
+      // in the field, no redraw owed), never a 5xx (defect fix, ruling "candidate defect"; it was a plain Error, a 500).
+      const left = p !== undefined ? Math.max(after, p.joinedBefore - 1) : after;
+      if (p !== undefined) p.leftAfter = left;
       if (this.mode === "americano" && this.opts.staleSeatOnLeave !== true) this.#redraw(after + 1);
-      if (open !== null && this.opts.staleMexicanoOpenRound !== true) {
+      // markAmericanoLeave: the open round is drawn again only when it held her (left before it).
+      if (open !== null && left < open && this.opts.staleMexicanoOpenRound !== true) {
         this.fixtures = this.fixtures.filter((f) => f.round_no !== open);
         if (this.players().filter((q) => this.#presentAt(q, open)).length >= 4) this.#seatRound(this.#mexicanoRound(open));
       }
       // The leaver's unplayed court in a round they were in becomes a no-show that credits the other three (designer's call 314; O1: the writer marks the leaver absent).
-      for (const f of this.#live().filter((x) => (x.round_no ?? 0) <= after && !this.#started(x))) {
+      for (const f of this.#live().filter((x) => (x.round_no ?? 0) <= left && !this.#started(x))) {
         const side = [f.home_entrant_id, f.away_entrant_id].find((s2) => this.#persons(s2).includes(person));
         if (side === undefined) continue;
         this.absent.set(f.id, [person]);
@@ -322,7 +324,8 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
         rounds: rounds.map((round_no) => ({ round_no, matches: this.fixtures.filter((f) => f.round_no === round_no).map((f) => ({ fixture_id: f.id, status: f.status, team1: { entrant_id: f.home_entrant_id ?? "" }, team2: { entrant_id: f.away_entrant_id ?? "" } })) })),
         leaderboard: table.map((r) => ({ person_id: r.person_id, points: r.points, games: r.games, place: r.place, byes: r.byes, credits: r.credits })),
         late_join_round: this.lateJoinRound(), court_count: this.#num("courtCount", 1), field_size: this.players().length,
-        field_changes: [...this.presence].filter(([, x]) => x.joinedBefore > 1 || x.leftAfter !== undefined).map(([person_id, x]) => ({ person_id, joined_before_round: x.joinedBefore, left_after_round: x.leftAfter ?? null })),
+        // americano.ts americanoView: a person never in the field (left before the round joined) changed no round - no chip.
+        field_changes: [...this.presence].filter(([, x]) => !(x.leftAfter !== undefined && x.leftAfter < x.joinedBefore)).filter(([, x]) => x.joinedBefore > 1 || x.leftAfter !== undefined).map(([person_id, x]) => ({ person_id, joined_before_round: x.joinedBefore, left_after_round: x.leftAfter ?? null })),
       };
     });
   }

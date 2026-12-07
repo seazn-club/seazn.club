@@ -406,16 +406,24 @@ describe("RB7-O5 late join and its refusal", () => {
   });
 });
 
-describe("RB7-O8 a leave before the round before the person's own join (candidate PRODUCT defect)", () => {
-  it("a mexicano joiner withdrawn while the newest round is still open answers 500 by the product's own rule (writeLeave, americano-presence.ts:140): the model reds it by name, never skips it", async () => {
-    // Round 1 is drawn and unstarted (open), so a person added now joins before round 2 (RB7-O7) and, leaving while it is open, leaves after round 0 (markAmericanoLeave:
-    // open round - 1) - one round before the round before they joined (1), which writeLeave refuses with a plain Error: an unnamed 500. Read from the code; unconfirmed live.
+describe("RB7-O8 a leave before the round before the person's own join (the defect, fixed: never-in-field)", () => {
+  it("a mexicano joiner withdrawn while the newest round is still open is accepted (no 5xx, counted) and recorded never-in-field: left after the round before joining, the open round not redrawn", async () => {
+    // Round 1 is drawn and unstarted (open), so a person added now joins before round 2 (RB7-O7). Leaving while it is open reads "after round 0" (markAmericanoLeave:
+    // open round - 1), before the round before joining (1). It was a plain Error, a 500 (confirmed live by americano-redraw-db.test.ts, red before the fix); the ruling
+    // records it NEVER-IN-FIELD: left after round 1 = joined - 1, zero rounds in the field, no redraw owed, no chip.
     const driver = new ModelFakeAmericano();
     const m = await stateOf(driver, "mexicano", "badminton");
     await drive(driver, m, [["Start", 0, 0], ["AmLateJoin", 0, 0]]);
     const joiner = m.entrants[m.entrants.length - 1]!;
     expect(m.entrants.indexOf(joiner)).toBe(AMERICANO_ENTRANTS); // the joiner is the newest entrant: AmWithdraw's k picks the active list by index
-    await expect(drive(driver, m, [["AmWithdraw", AMERICANO_ENTRANTS, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: NO_5XX_CHECK });
+    const round1 = driver.rowsOfRound(1).map((f) => f.id);
+    const before = checked(m, NO_5XX_CHECK);
+    await drive(driver, m, [["AmWithdraw", AMERICANO_ENTRANTS, 0]]);
+    expect(checked(m, NO_5XX_CHECK), "the withdrawal's answer reached the no-5xx item").toBe(before + 1);
+    const person = m.americano!.persons.get(joiner)!;
+    const view = await driver.americanoView(m.stageId);
+    expect(view.field_changes?.filter((c) => c.person_id === person), "no chip: never in the field").toEqual([]);
+    expect(driver.rowsOfRound(1).map((f) => f.id), "no redraw owed: round 1 never held her").toEqual(round1);
   });
 });
 

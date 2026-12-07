@@ -12,6 +12,21 @@ import "server-only";
 // Writers: Generate writes round 1's field (`writeRoundOneField`, stages/generators.ts) when it draws round 1 - a Generate over a stage that
 // holds no round (Rebuild refuses an americano, STAGE_NOT_ROOT); Task 8 writes the late join and the early leave.
 import type { Tx } from "@/lib/db";
+import { HttpError } from "@/lib/errors";
+
+/** The reason `writeLeave` refuses input no door builds (`americanoLeaveRefusal`). */
+export const AMERICANO_LEAVE_ROUND_INVALID = "americano_leave_round_invalid";
+
+/** `writeLeave`'s refusal of input only the app's own code can build: 500 INTERNAL with a named reason - the house's answer to an app
+ *  defect (as `americanoEngineRefusal`'s internal reasons), never an organiser's guidance, and never an unnamed plain Error. */
+export function americanoLeaveRefusal(stageId: string, personId: string, leftAfterRound: number, joinedIfNew: number): HttpError {
+  return new HttpError(
+    500,
+    `americano presence: person ${personId} cannot leave stage ${stageId} after round ${leftAfterRound} (joined before round ${joinedIfNew}): not a round`,
+    "INTERNAL",
+    { reason: AMERICANO_LEAVE_ROUND_INVALID, left_after_round: leftAfterRound, joined_before_round: joinedIfNew },
+  );
+}
 
 export interface Presence {
   joined_before_round: number;
@@ -104,11 +119,15 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
   }
   const raised = row.sit_out_baseline + Math.max(0, baseline - ownRotation);
   const noGap = row.left_after_round === null || joinedBeforeRound <= row.left_after_round + 1;
+  // Defect fix (ruling "candidate defect"): a row that was NEVER in the field (`writeLeave`'s floor: left before the round joined) holds
+  // no stint to return to - the re-join is a join, from `joinedBeforeRound`, with no leave and no gap (no "left after round N" chip).
+  const neverIn = row.left_after_round !== null && row.left_after_round < row.joined_before_round;
   await tx`
     update americano_presence
-       set sit_out_baseline = ${raised},
-           left_after_round = ${noGap ? null : row.left_after_round},
-           returned_before_round = ${noGap ? null : joinedBeforeRound},
+       set joined_before_round = ${neverIn ? joinedBeforeRound : row.joined_before_round},
+           sit_out_baseline = ${raised},
+           left_after_round = ${noGap || neverIn ? null : row.left_after_round},
+           returned_before_round = ${noGap || neverIn ? null : joinedBeforeRound},
            updated_at = now()
      where stage_id = ${stageId} and person_id = ${personId}`;
 }
@@ -116,10 +135,19 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
 /**
  * App PR B Task 8 (RB7-O8): an early leave - the last round the person was in the field for. A person with no row (a stage drawn before
  * V577) gets one, in the field from `joinedIfNew` (the table's own reading of them), so the leave is recorded by round. A leave already
- * recorded stands (a cascade resumed after a cut-off run records nothing new) and is answered; a re-join (`writeJoin`) clears it. The range is the
- * table's CHECK (`americano_presence_leave_after_join`: never before the round before joining), refused here by name before the write.
+ * recorded stands (a cascade resumed after a cut-off run records nothing new) and is answered; a re-join (`writeJoin`) clears it.
+ *
+ * NEVER IN THE FIELD (defect fix, ruling "candidate defect", Task 12's model): a leave before the round before joining - a late joiner
+ * withdrawn before the round they joined before (a mexicano's joiner while the newest round is still open, RB7-O7; an americano's joiner
+ * once a Match Day call that set their join round was undone, RB7-O6) - is recorded at the table's floor (`americano_presence_leave_after_join`):
+ * `left_after_round = joined - 1`, zero rounds in the field, so no bye, no redraw owed and no "left after round N" chip (the view's
+ * `field_changes`). It was a plain Error (an unnamed 500). What is left is input no door can build (a round that is not a whole number
+ * from 0, a join that is not one from 1): refused by name, `americanoLeaveRefusal` - the app's own defect, never guidance.
  */
 export async function writeLeave(tx: Tx, stageId: string, personId: string, leftAfterRound: number, joinedIfNew: number): Promise<number> {
+  if (!Number.isInteger(leftAfterRound) || leftAfterRound < 0 || !Number.isInteger(joinedIfNew) || joinedIfNew < 1) {
+    throw americanoLeaveRefusal(stageId, personId, leftAfterRound, joinedIfNew);
+  }
   const [row] = await tx<{ joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[]>`
     select joined_before_round, left_after_round, returned_before_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
   // I5: a returned leaver leaving again. Gone before a round of the return was played: the return is undone, the first leave stands
@@ -137,12 +165,11 @@ export async function writeLeave(tx: Tx, stageId: string, personId: string, left
     return leftAfterRound;
   }
   const joined = row?.joined_before_round ?? joinedIfNew;
-  if (!Number.isInteger(leftAfterRound) || leftAfterRound < joined - 1) {
-    throw new Error(`americano presence: person ${personId} cannot leave stage ${stageId} after round ${leftAfterRound}, before the round before joining (${joined - 1})`);
-  }
+  // Never in the field: left before the round before joining reads as the round before joining (the CHECK's floor).
+  const left = Math.max(leftAfterRound, joined - 1);
   const [stored] = await tx<{ left_after_round: number }[]>`
     insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
-    select s.id, ${personId}, s.org_id, ${joined}, 0, ${leftAfterRound}, now() from stages s where s.id = ${stageId}
+    select s.id, ${personId}, s.org_id, ${joined}, 0, ${left}, now() from stages s where s.id = ${stageId}
     on conflict (stage_id, person_id) do update
       set left_after_round = coalesce(americano_presence.left_after_round, excluded.left_after_round), updated_at = now()
     returning left_after_round`;
