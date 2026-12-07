@@ -19,7 +19,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { sql } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
-import { PaymentRequiredError } from "@/lib/errors";
+import { HttpError, PaymentRequiredError } from "@/lib/errors";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
 import { buildTemplateStages, templatesForSport, type StageDraft } from "@/lib/format-templates";
@@ -34,12 +34,12 @@ import { createStages } from "../stages";
 import { startDivision } from "../schedule";
 import { commitImport, createImport } from "../imports";
 import { publicRegistrationInfo } from "../registrations/settings";
-import { putRegistrationSettings } from "../registrations";
-import { promoteFromWaitlist } from "../registration-approval";
+import { putRegistrationSettings, sweepRegistrations } from "../registrations";
+import { promoteFromWaitlist, rejectRegistration, withdrawRegistration } from "../registration-approval";
 import { submitRegistrationGroup } from "../registration-submit";
 import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
-import { ENTRANT_CAP_KEY, isRunningDivision, planCapIn } from "../entrant-plan-cap";
+import { assertImportEntrantRoom, ENTRANT_CAP_KEY, isRunningDivision, planCapIn } from "../entrant-plan-cap";
 import { seedOwner } from "./_external-play-seed";
 import { SETTINGS_BASE, seedRegistration } from "./_registration-fixtures";
 
@@ -64,10 +64,12 @@ afterAll(async () => {
 
 // ─── The rig ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-type Sport = "football" | "chess";
+type Sport = "football" | "chess" | "badminton";
+/** The sports every case is swept over by default: a team sport and an individual-only one. Badminton (pairs) has its own cases below. */
 const SPORTS: readonly Sport[] = ["football", "chess"];
-/** The entrant kind each sport takes: football plays teams, chess is individual-only (owner ruling 2026-10-26). */
-const KIND: Record<Sport, "team" | "individual"> = { football: "team", chess: "individual" };
+/** The entrant kind each sport takes: football plays teams, chess is individual-only (owner ruling 2026-10-26), badminton doubles are pairs. */
+const KIND: Record<Sport, "team" | "individual" | "pair"> = { football: "team", chess: "individual", badminton: "pair" };
+const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
 
 interface Scene {
   auth: AuthCtx;
@@ -94,16 +96,32 @@ async function scene(sport: Sport, plan: "community" | "pro"): Promise<Scene> {
   const division =
     sport === "football"
       ? await createDivision(auth, competition.id, { name: "Open", slug: "open", sport_key: "football", variant_key: "11-a-side", config: {} } as never)
-      : await createDivision(auth, competition.id, {
-          name: "Open",
-          slug: "open",
-          sport_key: "boardgame",
-          variant_key: "classical",
-          config: { variant: "classical", clock: { base: 600, increment: 5 } },
-        } as never);
+      : sport === "badminton"
+        ? await createDivision(auth, competition.id, await badmintonDivisionBody())
+        : await createDivision(auth, competition.id, {
+            name: "Open",
+            slug: "open",
+            sport_key: "boardgame",
+            variant_key: "classical",
+            config: { variant: "classical", clock: { base: 600, increment: 5 } },
+          } as never);
   expect(await getLimit(auth.orgId, ENTRANT_CAP_KEY, competition.id), `premise: ${plan} reads back its per-division cap`).toBe(plan === "community" ? CAP : null);
   const [org] = await sql<{ slug: string }[]>`select slug from organizations where id = ${auth.orgId}`;
   return { auth, sport, competitionId: competition.id, compSlug: competition.slug, orgSlug: org!.slug, divisionId: division.id };
+}
+
+/** The body of a badminton (doubles, pair-kind) division: the sport and its first variant, as the engine declares them. */
+async function badmintonDivisionBody(): Promise<never> {
+  const variant = Object.keys(BADMINTON.variants)[0]!;
+  await sql`
+    insert into sports (key, name, module_version, position_catalog)
+    values ('badminton', 'Badminton', ${BADMINTON.version}, ${sql.json(BADMINTON.positions as never)})
+    on conflict (key) do nothing`;
+  await sql`
+    insert into sport_variants (sport_key, key, name, config, is_system)
+    values ('badminton', ${variant}, ${variant}, ${sql.json((BADMINTON.variants[variant] ?? {}) as never)}, true)
+    on conflict do nothing`;
+  return { name: "Open", slug: "open", sport_key: "badminton", variant_key: variant, config: BADMINTON.variants[variant] ?? {} } as never;
 }
 
 /** `n` live entrants, inserted directly (the cap's subject is the ONE entrant added on top, not thirty round trips). */
@@ -135,10 +153,13 @@ const statusOf = async (divisionId: string): Promise<string> =>
 
 /** One entrant through the real add door. */
 function addOne(s: Scene, label = "Added " + randomUUID().slice(0, 6)): Promise<unknown> {
+  const person = (name: string) => ({ new_person: { full_name: name }, is_captain: false, roles: [] });
   const entry: CreateEntrant =
     s.sport === "football"
       ? { display_name: label, kind: "team", members: [] }
-      : { display_name: label, kind: "individual", members: [{ new_person: { full_name: label }, is_captain: false, roles: [] }] };
+      : s.sport === "badminton"
+        ? { display_name: label, kind: "pair", members: [person(label + " A"), person(label + " B")] }
+        : { display_name: label, kind: "individual", members: [person(label)] };
   return createEntrants(s.auth, s.divisionId, [entry]);
 }
 
@@ -174,12 +195,22 @@ async function openRegistration(s: Scene, approval: "auto" | "manual"): Promise<
   } as never);
 }
 
-/** One public sign-up through the real door; answers the entry's status. */
-async function signUp(s: Scene, n: number): Promise<string> {
+/** One public sign-up through the real door; answers the registration's id and its status. */
+async function signUpEntry(s: Scene, n: number): Promise<{ id: string; status: string }> {
   const entry =
     s.sport === "football"
       ? { division_id: s.divisionId, entrant_kind: "team", team_name: `Sign-up FC ${n}`, players: [{ full_name: `Captain ${n}` }], answers: {} }
-      : { division_id: s.divisionId, entrant_kind: "individual", registering_self: true, players: [{ full_name: `Solo ${n}` }], answers: {} };
+      : s.sport === "badminton"
+        ? {
+            division_id: s.divisionId,
+            entrant_kind: "pair",
+            partner_name: `Partner ${n}`,
+            registering_self: true,
+            self_player_index: 1,
+            players: [{ full_name: `Partner ${n}` }, { full_name: `Captain ${n}` }],
+            answers: {},
+          }
+        : { division_id: s.divisionId, entrant_kind: "individual", registering_self: true, players: [{ full_name: `Solo ${n}` }], answers: {} };
   const res = await submitRegistrationGroup(
     { orgSlug: s.orgSlug, compSlug: s.compSlug },
     {
@@ -188,8 +219,25 @@ async function signUp(s: Scene, n: number): Promise<string> {
       entries: [entry],
     } as never,
   );
-  return res.entries[0]!.status;
+  return { id: res.entries[0]!.registration_id, status: res.entries[0]!.status };
 }
+/** One public sign-up; answers the entry's status. */
+async function signUp(s: Scene, n: number): Promise<string> {
+  return (await signUpEntry(s, n)).status;
+}
+
+/** A team import of `n` new entrants into the division whose slug is `division` (default "open"); `prefix` keeps two files' names apart. */
+const csvOf = (n: number, prefix = "Import", division = "open"): { filename: string; contentType: string; buffer: Buffer } => ({
+  filename: "teams.csv",
+  contentType: "text/csv",
+  buffer: Buffer.from(
+    [
+      "Club,Team,Player,DOB,Number,Position,Captain,Division",
+      ...Array.from({ length: n }, (_, i) => `${prefix} Club ${i + 1},${prefix} Team ${i + 1},${prefix} Player ${i + 1},2014-01-0${(i % 8) + 1},${i + 1},,y,${division}`),
+    ].join("\r\n"),
+    "utf8",
+  ),
+});
 
 // ─── The two pure functions ──────────────────────────────────────────────────────────────────────────────────
 
@@ -386,17 +434,6 @@ describe.skipIf(!HAS_DB)("Reinstate: judged like an add before Start, never bloc
 
 describe.skipIf(!HAS_DB)("import: a file's new entrants are judged on held places before Start, never once the division runs", () => {
   // single-sport: football - an import creates TEAM entrants, and chess is individual-only (refused by name before any cap).
-  const csvOf = (n: number, prefix = "Import"): { filename: string; contentType: string; buffer: Buffer } => ({
-    filename: "teams.csv",
-    contentType: "text/csv",
-    buffer: Buffer.from(
-      [
-        "Club,Team,Player,DOB,Number,Position,Captain,Division",
-        ...Array.from({ length: n }, (_, i) => `${prefix} Club ${i + 1},${prefix} Team ${i + 1},${prefix} Player ${i + 1},2014-01-0${(i % 8) + 1},${i + 1},,y,open`),
-      ].join("\r\n"),
-      "utf8",
-    ),
-  });
   const teamCount = async (orgId: string): Promise<number> =>
     (await sql<{ n: number }[]>`select count(*)::int as n from teams where org_id = ${orgId}`)[0]!.n;
 
@@ -626,4 +663,334 @@ describe("a plan cap of NULL: the format's maximum is the bound, and the doors t
     }
     expect(checked).toBe(SPORTS.length);
   }, 120_000);
+});
+
+
+// ─── Fix round 1 (I1): an AUTOMATIC promotion judges the plan's cap, for every sport ─────────────────────────────
+//
+// A registration that leaves (withdrawn, rejected, expired, a lapsed promotion window) frees a place only if the division holds fewer
+// places than its cap afterwards; the waitlisted entry behind it is served then and only then. Before Start, a division that already holds
+// its cap leaves the entry waiting (silently for the player); a running division is exempt. Each case drives the site's REAL door.
+
+type Site = "withdraw" | "reject" | "expire" | "lapse";
+const SITES: readonly Site[] = ["withdraw", "reject", "expire", "lapse"];
+/** What the leaving registration reads once it has left, per site (the registration statuses' own words). */
+const LEFT_AS: Record<Site, string> = { withdraw: "withdrawn", reject: "rejected", expire: "expired", lapse: "waitlisted" };
+const regStatus = async (id: string): Promise<string> => (await sql<{ status: string }[]>`select status from registrations where id = ${id}`)[0]!.status;
+
+/** A registration R holding a place that leaves through `site`'s real door, and a waitlisted W behind it. Manual approval, so W is
+ *  served by moving to `pending` (nobody is seated on the organiser's behalf). */
+async function leaverAndWaiter(s: Scene, site: Site): Promise<{ r: string; w: string; leave: () => Promise<unknown> }> {
+  const stripe = { fee_cents: 500, currency: "gbp", payment_method: "stripe" as const };
+  const { registration: r } = await seedRegistration(s.competitionId, s.divisionId, site === "expire" ? stripe : FEES, { status: "pending", displayName: "Leaving" });
+  if (site === "expire") await sql`update registration_groups set expires_at = now() - interval '1 hour' where id = ${r.group_id}`;
+  if (site === "lapse") await sql`update registrations set promoted_at = now() - interval '2 hours', promotion_expires_at = now() - interval '1 hour' where id = ${r.id}`;
+  const { registration: w } = await seedRegistration(s.competitionId, s.divisionId, FEES, { status: "waitlisted", displayName: "Waiting" });
+  const leave: Record<Site, () => Promise<unknown>> = {
+    withdraw: () => withdrawRegistration(s.auth, r.id),
+    reject: () => rejectRegistration(s.auth, r.id),
+    expire: () => sweepRegistrations("https://example.test"),
+    lapse: () => sweepRegistrations("https://example.test"),
+  };
+  return { r: r.id, w: w.id, leave: leave[site] };
+}
+
+/** `shape` is how many places the division holds when R leaves: "full" holds the cap AFTER R leaves (so R's place is not a free one),
+ *  "room" holds one fewer, "running" is a started division holding the cap after R leaves. */
+type Shape = "full" | "room" | "running";
+async function leaveThenCount(sport: Sport, site: Site, shape: Shape) {
+  const s = await scene(sport, "community");
+  await openRegistration(s, "manual");
+  await fill(s, shape === "room" ? CAP - 1 : CAP);
+  if (shape === "running") await startLeague(s);
+  const { r, w, leave } = await leaverAndWaiter(s, site);
+  const before = await held(s.divisionId);
+  await leave();
+  return { s, before, after: await held(s.divisionId), rStatus: await regStatus(r), wStatus: await regStatus(w) };
+}
+
+describe.skipIf(!HAS_DB)("automatic promotion judges the plan's cap for every sport (withdrawal, rejection, expiry, a lapsed window)", () => {
+  it("a division already holding the cap once the registration has left keeps the next in line waiting (football and chess, every site)", async () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      for (const site of SITES) {
+        const o = await leaveThenCount(sport, site, "full");
+        const at = `${sport}/${site}`;
+        expect(o.before, `${at}: premise - the leaving registration's place is one past the cap`).toBe(CAP + 1);
+        expect(o.rStatus, `${at}: premise - the registration left`).toBe(LEFT_AS[site]);
+        expect(o.wStatus, `${at}: the cap is held, nobody is served`).toBe("waitlisted");
+        expect(o.after, `${at}: the division holds exactly the cap`).toBe(CAP);
+        checked += 1;
+      }
+    }
+    expect(checked, "sites driven").toBe(SPORTS.length * SITES.length);
+  }, 600_000);
+
+  it("the same departure with a place really free serves the next in line (football and chess, every site)", async () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      for (const site of SITES) {
+        const o = await leaveThenCount(sport, site, "room");
+        const at = `${sport}/${site}`;
+        expect(o.before, `${at}: premise - holds the cap while the registration is still in`).toBe(CAP);
+        expect(o.rStatus, `${at}: premise - the registration left`).toBe(LEFT_AS[site]);
+        expect(o.wStatus, `${at}: one place was freed and it is served`).toBe("pending");
+        expect(o.after, `${at}: the division is full again, never past`).toBe(CAP);
+        checked += 1;
+      }
+    }
+    expect(checked, "sites driven").toBe(SPORTS.length * SITES.length);
+  }, 600_000);
+
+  it("a started division is never held back by the plan: the next in line is served though it holds the cap (football and chess, every site)", async () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      for (const site of SITES) {
+        const o = await leaveThenCount(sport, site, "running");
+        const at = `${sport}/${site}`;
+        expect(o.before, `${at}: premise - holds the cap plus the leaving registration's place`).toBe(CAP + 1);
+        expect(o.rStatus, `${at}: premise - the registration left`).toBe(LEFT_AS[site]);
+        expect(o.wStatus, `${at}: served`).toBe("pending");
+        expect(o.after, `${at}: it holds one more than the plan's cap`).toBe(CAP + 1);
+        checked += 1;
+      }
+    }
+    expect(checked, "sites driven").toBe(SPORTS.length * SITES.length);
+  }, 600_000);
+
+  it("the organiser takes a sign-up's entrant out and refills its place, then the registrant withdraws: the place is not freed twice (real doors; football and chess)", async () => {
+    const DIRECT = 20;
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const sequence = async (refill: boolean) => {
+        const s = await scene(sport, "community");
+        await openRegistration(s, "auto");
+        await fill(s, DIRECT);
+        const signedUp: { id: string; status: string }[] = [];
+        for (let n = 1; n <= CAP - DIRECT; n++) signedUp.push(await signUpEntry(s, n));
+        const waiting = await signUpEntry(s, CAP - DIRECT + 1);
+        expect(waiting.status, `${sport}: premise - the next sign-up waits`).toBe("waitlisted");
+        expect(await held(s.divisionId), `${sport}: premise - the division holds the cap`).toBe(CAP);
+        const [{ entrant_id }] = await sql<{ entrant_id: string | null }[]>`select entrant_id from registrations where id = ${signedUp[0]!.id}`;
+        expect(entrant_id, `${sport}: premise - the first sign-up is an entrant`).not.toBeNull();
+        await patchEntrant(s.auth, entrant_id!, { status: "withdrawn" });
+        expect(await held(s.divisionId), `${sport}: premise - the organiser freed one place`).toBe(CAP - 1);
+        if (refill) await addOne(s);
+        await withdrawRegistration(s.auth, signedUp[0]!.id);
+        return { s, waitingStatus: await regStatus(waiting.id) };
+      };
+      const refilled = await sequence(true);
+      expect(refilled.waitingStatus, `${sport}: the place was refilled, so withdrawing the registration frees nothing`).toBe("waitlisted");
+      expect(await held(refilled.s.divisionId), `${sport}: never past the cap`).toBe(CAP);
+      const open = await sequence(false);
+      expect(open.waitingStatus, `${sport}: the control - the place was never refilled, so the next in line is served`).not.toBe("waitlisted");
+      expect(await held(open.s.divisionId), `${sport}: and the division is full again`).toBe(CAP);
+      checked += 1;
+    }
+    expect(checked, "sports driven").toBe(SPORTS.length);
+  }, 600_000);
+
+  it("a promotion and an add racing for the one free place: exactly one takes it, never both (football and chess, five rounds each)", async () => {
+    const ROUNDS = 5;
+    let rounds = 0;
+    let promotedRounds = 0;
+    let addedRounds = 0;
+    for (const sport of SPORTS) {
+      for (let i = 0; i < ROUNDS; i++) {
+        const s = await scene(sport, "community");
+        await openRegistration(s, "auto");
+        await fill(s, CAP - 2);
+        const first = await signUpEntry(s, 1);
+        const second = await signUpEntry(s, 2);
+        const waiting = await signUpEntry(s, 3);
+        expect([first.status, second.status, waiting.status], `${sport} round ${i}: premise`).toEqual(["confirmed", "confirmed", "waitlisted"]);
+        const [{ entrant_id }] = await sql<{ entrant_id: string }[]>`select entrant_id from registrations where id = ${first.id}`;
+        await patchEntrant(s.auth, entrant_id, { status: "withdrawn" }); // one place is free now, and the registration is still to withdraw
+        expect(await held(s.divisionId), `${sport} round ${i}: premise - one place free`).toBe(CAP - 1);
+        const [promotion, add] = await Promise.allSettled([withdrawRegistration(s.auth, first.id), addOne(s)]);
+        expect(promotion.status, `${sport} round ${i}: the withdrawal itself never fails`).toBe("fulfilled");
+        if (add.status === "rejected") expect(add.reason, `${sport} round ${i}: an add that lost is the plan's refusal`).toBeInstanceOf(PaymentRequiredError);
+        const added = add.status === "fulfilled" ? 1 : 0;
+        const promoted = (await regStatus(waiting.id)) !== "waitlisted" ? 1 : 0;
+        expect(promoted + added, `${sport} round ${i}: exactly one took the place`).toBe(1);
+        expect(await held(s.divisionId), `${sport} round ${i}: never over the cap`).toBe(CAP);
+        promotedRounds += promoted;
+        addedRounds += added;
+        rounds += 1;
+      }
+    }
+    expect(rounds, "races driven").toBe(SPORTS.length * ROUNDS);
+    console.info(`[plan cap race] promotion vs add: ${promotedRounds} promotions won, ${addedRounds} adds won over ${rounds} rounds`);
+  }, 900_000);
+});
+
+
+// ─── Fix round 1 (I2): the locks and the running exemption have teeth ───────────────────────────────────────────
+//
+// Two doors started together on the last free place: exactly one takes it. Without the `division:` lock both read the same count and
+// both pass, so each race runs several rounds (a missing lock lets both through only some of the time).
+
+describe.skipIf(!HAS_DB)("two doors racing for the last place under the plan's cap: exactly one wins", () => {
+  const ROUNDS = 5;
+  /** The door's outcome: accepted, or refused by the plan (402 / the Promote's own code). Any other failure is the test's. */
+  const outcomeOf = (r: PromiseSettledResult<unknown>): "in" | "refused" => {
+    if (r.status === "fulfilled") return "in";
+    if (r.reason instanceof PaymentRequiredError) return "refused";
+    if (r.reason instanceof HttpError && r.reason.code === PROMOTE_PLAN_LIMIT_CODE) return "refused";
+    throw r.reason;
+  };
+
+  it("an add and a public sign-up at cap - 1: exactly one is let in, the division ends at the cap (football and chess)", async () => {
+    let rounds = 0;
+    for (const sport of SPORTS) {
+      for (let i = 0; i < ROUNDS; i++) {
+        const s = await scene(sport, "community");
+        await openRegistration(s, "auto");
+        await fill(s, CAP - 1);
+        const [add, signup] = await Promise.allSettled([addOne(s), signUpEntry(s, 1)]);
+        expect(signup.status, `${sport} round ${i}: a sign-up is never refused, it waits`).toBe("fulfilled");
+        const signedUp = (signup as PromiseFulfilledResult<{ status: string }>).value.status !== "waitlisted" ? 1 : 0;
+        const added = outcomeOf(add) === "in" ? 1 : 0;
+        expect(added + signedUp, `${sport} round ${i}: exactly one took the place`).toBe(1);
+        expect(await held(s.divisionId), `${sport} round ${i}: never over the cap`).toBe(CAP);
+        rounds += 1;
+      }
+    }
+    expect(rounds, "races driven").toBe(SPORTS.length * ROUNDS);
+  }, 900_000);
+
+  // single-sport: football - an import builds TEAM entrants (chess is individual-only).
+  it("an import and an add at cap - 1: exactly one is let in, nothing of the loser is written, the division ends at the cap (football)", async () => {
+    let rounds = 0;
+    for (let i = 0; i < ROUNDS; i++) {
+      const s = await scene("football", "community");
+      await fill(s, CAP - 1);
+      const planned = await createImport(s.auth, csvOf(1));
+      expect(planned.plan.issues, `round ${i}: premise - the file plans cleanly`).toEqual([]);
+      const [imported, add] = await Promise.allSettled([commitImport(s.auth, planned.importId, "k-" + randomUUID()), addOne(s)]);
+      expect((outcomeOf(imported) === "in" ? 1 : 0) + (outcomeOf(add) === "in" ? 1 : 0), `round ${i}: exactly one took the place`).toBe(1);
+      expect(await held(s.divisionId), `round ${i}: never over the cap`).toBe(CAP);
+      expect(await entrantRows(s.divisionId), `round ${i}: the loser wrote no entrant`).toBe(CAP);
+      rounds += 1;
+    }
+    expect(rounds, "races driven").toBe(ROUNDS);
+  }, 600_000);
+
+  it("an organiser's Promote and an add at cap - 1: exactly one takes the place (football and chess)", async () => {
+    let rounds = 0;
+    for (const sport of SPORTS) {
+      for (let i = 0; i < ROUNDS; i++) {
+        const s = await scene(sport, "community");
+        await openRegistration(s, "manual");
+        await fill(s, CAP - 1);
+        const { registration } = await seedRegistration(s.competitionId, s.divisionId, FEES, { status: "waitlisted", displayName: "Waiting" });
+        const [promote, add] = await Promise.allSettled([promoteFromWaitlist(s.auth, s.divisionId, { registrationId: registration.id }), addOne(s)]);
+        expect((outcomeOf(promote) === "in" ? 1 : 0) + (outcomeOf(add) === "in" ? 1 : 0), `${sport} round ${i}: exactly one took the place`).toBe(1);
+        expect(await held(s.divisionId), `${sport} round ${i}: never over the cap`).toBe(CAP);
+        rounds += 1;
+      }
+    }
+    expect(rounds, "races driven").toBe(SPORTS.length * ROUNDS);
+  }, 900_000);
+});
+
+describe.skipIf(!HAS_DB)("a started division past the plan's cap still takes a sign-up, a Promote, and shows its places", () => {
+  it("sign-up, organiser Promote and the public places-left each ignore the plan once the division is running (football and chess)", async () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const a = await scene(sport, "community");
+      await openRegistration(a, "auto");
+      await fill(a, CAP);
+      await startLeague(a);
+      expect((await signUpEntry(a, 1)).status, `${sport}: a sign-up into the started division holding the cap`).not.toBe("waitlisted");
+      expect(await held(a.divisionId), `${sport}: it holds one past the plan's cap`).toBe(CAP + 1);
+
+      const b = await scene(sport, "community");
+      await openRegistration(b, "manual");
+      await fill(b, CAP);
+      await startLeague(b);
+      const { registration } = await seedRegistration(b.competitionId, b.divisionId, FEES, { status: "waitlisted", displayName: "Waiting" });
+      await expect(promoteFromWaitlist(b.auth, b.divisionId, { registrationId: registration.id }), `${sport}: Promote past the cap`).resolves.toBeTruthy();
+      expect(await regStatus(registration.id), `${sport}: promoted`).toBe("pending");
+
+      const c = await scene(sport, "community");
+      await openRegistration(c, "manual");
+      await fill(c, CAP);
+      await startLeague(c);
+      for (let i = 0; i < 3; i++) await seedRegistration(c.competitionId, c.divisionId, FEES, { status: "pending", displayName: `Pending ${i + 1}` });
+      const info = await publicRegistrationInfo(c.orgSlug, c.compSlug);
+      const d = info.divisions.find((x) => x.division_id === c.divisionId)!;
+      expect(d, `${sport}: the division is listed`).toBeDefined();
+      expect(d.remaining === null || d.remaining > 0, `${sport}: places left is not the plan's (remaining ${d.remaining})`).toBe(true);
+      checked += 1;
+    }
+    expect(checked, "sports driven").toBe(SPORTS.length);
+  }, 600_000);
+});
+
+describe.skipIf(!HAS_DB)("an import planned before the divisions changed, and the guards behind it", () => {
+  // single-sport: football - an import builds TEAM entrants (chess is individual-only).
+  it("a file whose division did not exist when it was planned is refused 409 at commit, and nothing is written", async () => {
+    const s = await scene("football", "community");
+    const planned = await createImport(s.auth, csvOf(1, "Stale", "later"));
+    expect(planned.plan.stats.entrants, "premise: planned against no division, so no entrant was planned").toBe(0);
+    const later = await createDivision(s.auth, s.competitionId, { name: "Later", slug: "later", sport_key: "football", variant_key: "11-a-side", config: {} } as never);
+    await sql`insert into entrants (division_id, kind, display_name, status)
+              select ${later.id}, 'team', 'Seed ' || g, 'confirmed' from generate_series(1, ${CAP}) g`;
+    await expect(commitImport(s.auth, planned.importId, "k-" + randomUUID()), "the division it now fills holds the cap").rejects.toMatchObject({ status: 409 });
+    expect(await entrantRows(later.id), "nothing was written").toBe(CAP);
+    expect(await sql`select 1 from teams where org_id = ${s.auth.orgId}`, "no team either: the whole commit rolled back").toHaveLength(0);
+  }, 180_000);
+
+  it("a division that is gone when the commit counts it is refused 409, never skipped", async () => {
+    const gone = randomUUID();
+    await expect(sql.begin((tx) => assertImportEntrantRoom(tx, new Map([[gone, 1]]), new Map([[randomUUID(), CAP]])))).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe.skipIf(!HAS_DB)("adding nobody never refuses", () => {
+  it("an empty add into a division already past the cap is not refused (football and chess)", async () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const s = await scene(sport, "community");
+      await fill(s, CAP + 3);
+      expect(await held(s.divisionId), `${sport}: premise - past the cap`).toBe(CAP + 3);
+      await expect(createEntrants(s.auth, s.divisionId, []), `${sport}: adding nobody`).resolves.toEqual([]);
+      expect(await verdictOf(() => addOne(s)), `${sport}: the control - adding one is refused`).toBe("plan");
+      checked += 1;
+    }
+    expect(checked, "sports driven").toBe(SPORTS.length);
+  }, 180_000);
+});
+
+// ─── Fix round 1 (M5): a pair is one place ──────────────────────────────────────────────────────────────────────
+
+describe.skipIf(!HAS_DB)("a pair sport (badminton doubles): a pair is one place at the add and sign-up doors", () => {
+  const playersOf = async (divisionId: string): Promise<number> =>
+    (
+      await sql<{ n: number }[]>`
+        select count(*)::int as n from entrant_members m join entrants e on e.id = m.entrant_id where e.division_id = ${divisionId}`
+    )[0]!.n;
+
+  it("add: the cap-th pair (two players) is accepted and the next refused; the count is pairs, not players", async () => {
+    const s = await scene("badminton", "community");
+    await fill(s, CAP - 1);
+    expect(await verdictOf(() => addOne(s)), "the cap-th pair").toBe("ok");
+    expect(await playersOf(s.divisionId), "premise: the pair that was added has two players").toBe(2);
+    expect(await held(s.divisionId), "one place for the pair").toBe(CAP);
+    expect(await verdictOf(() => addOne(s)), "the next pair").toBe("plan");
+    expect(await entrantRows(s.divisionId), "the refused pair was not written").toBe(CAP);
+  }, 180_000);
+
+  it("sign-up: a pair takes one place; the next sign-up waits", async () => {
+    const s = await scene("badminton", "community");
+    await openRegistration(s, "auto");
+    await fill(s, CAP - 1);
+    const first = await signUpEntry(s, 1);
+    expect(first.status, "the cap-th pair is let in").not.toBe("waitlisted");
+    const [{ n: players }] = await sql<{ n: number }[]>`select count(*)::int as n from registration_players where registration_id = ${first.id}`;
+    expect(players, "premise: the sign-up names two players").toBe(2);
+    expect(await held(s.divisionId), "one place for the pair").toBe(CAP);
+    expect((await signUpEntry(s, 2)).status, "the next pair waits").toBe("waitlisted");
+  }, 180_000);
 });
