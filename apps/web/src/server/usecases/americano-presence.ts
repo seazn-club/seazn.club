@@ -1,5 +1,5 @@
 import "server-only";
-// W7a app PR B Task 7 (RB7-B7, B9, O5, A9; X-AM-1..5; V577 `americano_presence`): who is in an americano or mexicano session's field,
+// W7a app PR B Task 7 (RB7-B7, B9, O5, A9; X-AM-1..5; V578 `americano_presence`): who is in an americano or mexicano session's field,
 // by ROUND. A row says the first round the person is in the field for (`joined_before_round`: a round before it was missed, B7 - neither
 // a bye nor a credit), the sit-outs a late joiner starts with (`sit_out_baseline`, B9: rotation only), and the last round they were in the
 // field for when they left (`left_after_round`), and - for a leaver reinstated - the round they are back from (`returned_before_round`,
@@ -35,7 +35,7 @@ export interface Presence {
   joined_before_round: number;
   sit_out_baseline: number;
   left_after_round: number | null;
-  /** I5: a leaver reinstated is in the field again from this round; null otherwise (V577 `americano_presence_return_after_leave`). */
+  /** I5: a leaver reinstated is in the field again from this round; null otherwise (V578 `americano_presence_return_after_leave`). */
   returned_before_round: number | null;
 }
 
@@ -138,7 +138,7 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
 
 /**
  * App PR B Task 8 (RB7-O8): an early leave - the last round the person was in the field for. A person with no row (a stage drawn before
- * V577) gets one, in the field from `joinedIfNew` (the table's own reading of them), so the leave is recorded by round. A leave already
+ * V578) gets one, in the field from `joinedIfNew` (the table's own reading of them), so the leave is recorded by round. A leave already
  * recorded stands (a cascade resumed after a cut-off run records nothing new) and is answered; a re-join (`writeJoin`) clears it.
  *
  * NEVER IN THE FIELD (defect fix, ruling "candidate defect", Task 12's model): a leave before the round before joining - a late joiner
