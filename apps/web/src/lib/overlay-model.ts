@@ -79,10 +79,6 @@ export interface OverlaySide {
   kind?: OverlaySideKind;
   /** R37: the entrant's masking decision, carried from `OverlaySideInput.masked`; absent when the producer carried none. */
   masked?: boolean;
-  /** `_THEMES.md` §1's one size step, longest first — see `nameLadder`. The
-   *  bar renders the first rung that FITS; every other theme reads `name` or
-   *  `short` and ignores this. */
-  ladder: readonly string[];
   big: string;
   sub?: string;
   /** The side in play: batting, or serving, or the winner once decided. */
@@ -304,40 +300,6 @@ export function overlaySideCodes(sides: readonly [OverlaySideInput, OverlaySideI
     return /[\p{L}\p{N}]/u.test(side.name) ? resolved : EM_DASH;
   };
   return [codeOf(sides[0], a), codeOf(sides[1], b)];
-}
-
-/**
- * `_THEMES.md` §1's ladder, longest first: the full name, the producer's
- * short name where it differs from the code, then the side's CODE — the one
- * `overlaySideCodes` resolved for the pair, so the bar's tightest rung reads
- * exactly what the bug, the tiles and the Result card call that side.
- *
- * A LIST rather than a step, because the choice is a MEASUREMENT and only the
- * browser can make it — §1 forbids wrapping, truncation and an ellipsis alike,
- * so the bar rendered the first rung that fit its cell (the bar and its measuring
- * module are gone; the rungs stay the model's list).
- *
- * Deduped by value: a side whose short name is already its name, or whose short
- * name upper-cases to its own code, gets no rung that changes nothing on air —
- * a rung that renders identically is a step the ladder appears to have and does
- * not.
- *
- * `public_entrants_v` carries no `short_name` today (W1 watch-list 6, resolved
- * to the code), and the short both page doors pass IS the pair's code, so in
- * production this is [name, code]. The middle rung is reachable the day a
- * declared short name reaches the payload, and is driven in both directions by
- * `overlay-model.test.ts` rather than left to be discovered then.
- */
-export function nameLadder(side: OverlaySideInput, code: string): readonly string[] {
-  const explicit = side.short?.trim();
-  const rungs = [
-    side.name,
-    ...(explicit === undefined || explicit === "" ? [] : [explicit]),
-    // The rung that must fit when nothing else does: the code as handed. `overlaySideCodes` has already cut it to
-    // `BOX_NAME_MAX_CHARS` code points — one cut, so the bar's bottom rung is the bug's code (#987 confirm pass, M5).
-    code,
-  ];
-  return rungs.filter((rung, i) => rungs.indexOf(rung) === i);
 }
 
 /** Kernel side lines are "<value> <meta>" — "142/6 (20)", "3". The value is
@@ -680,7 +642,6 @@ export function overlayModel(input: OverlayModelInput): OverlayModel {
     return {
       short: codes[row],
       name: input_.name,
-      ladder: nameLadder(input_, codes[row]),
       big: line.big,
       ...(line.sub === undefined ? {} : { sub: line.sub }),
       led: led !== null && led === input_.id,

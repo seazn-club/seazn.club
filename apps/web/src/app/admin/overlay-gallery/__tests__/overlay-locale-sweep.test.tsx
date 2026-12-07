@@ -119,7 +119,7 @@ async function renderOverlays(locale: string): Promise<{ cells: number; overlays
   resolveLocale.mockResolvedValue(locale);
   const { OverlayGallery } = await import("../overlay-gallery");
   const { default: Page } = await import("../page");
-  const tree = (await Page({ searchParams: Promise.resolve({}) })) as ReactElement;
+  const tree = (await Page({ searchParams: Promise.resolve({ sport: "all" }) })) as ReactElement;
   const gallery = findElement(tree, (el) => el.type === OverlayGallery);
   expect(gallery, "the page renders an <OverlayGallery>").toBeDefined();
   const props = gallery!.props as Parameters<typeof OverlayGallery>[0];

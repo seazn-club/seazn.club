@@ -135,7 +135,7 @@ describe("a throwaway design reaches every reader with no other edit", () => {
     const { galleryCells } = await import("../gallery-matrix");
     const { OverlayGallery } = await import("@/app/admin/overlay-gallery/overlay-gallery");
     const { default: Page } = await import("@/app/admin/overlay-gallery/page");
-    const tree = (await Page({ searchParams: Promise.resolve({}) })) as ReactElement;
+    const tree = (await Page({ searchParams: Promise.resolve({ sport: "all" }) })) as ReactElement;
     const gallery = findElement(tree, (el) => el.type === OverlayGallery);
     expect(gallery, "the page renders an <OverlayGallery>").toBeDefined();
     const cells = (gallery!.props as { cells: { designId: string; sportKey: string }[] }).cells;

@@ -200,7 +200,8 @@ test("the staff gallery at each frame: one crop per sport's design (live), and c
   // A fresh staff user has no consent choice yet: the banner would sit over the bottom of every crop.
   await dismissConsent(page);
   for (const frame of ["full", "844", "390"] as const) {
-    await page.goto(`/admin/overlay-gallery${frame === "full" ? "" : `?frame=${frame}`}`);
+    // `sport=all`: the page's default is one sport (badminton), and this shoots every sport's design.
+    await page.goto(`/admin/overlay-gallery?sport=all${frame === "full" ? "" : `&frame=${frame}`}`);
     const root = page.getByTestId("overlay-gallery");
     await expect(root).toHaveCount(1, { timeout: 60_000 });
     const declared = Number(await root.getAttribute("data-cell-count"));

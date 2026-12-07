@@ -19,7 +19,7 @@ import {
 } from "@/server/overlay/gallery-snapshots";
 import { OverlayGallery, type GalleryFrame } from "./overlay-gallery";
 import {
-  parseGallerySports,
+  resolveGallerySports,
   parseGalleryStress,
   parseStressClock,
   parseStressElapsed,
@@ -51,7 +51,7 @@ function galleryData() {
 }
 
 /**
- * The staff overlay gallery (R2007; spec 2026-10-15 §4.8) — every sport's design × scene × state, plus every moment
+ * The staff overlay gallery (R2007; spec 2026-10-15 §4.8) — a sport's (every sport's, with `?sport=all`) design × scene × state, plus every moment
  * sample and every Result-card variant, each drawn through the SAME preview render the organiser's picker uses
  * (`OverlayPreview`). Staff-only — the page asks itself, because a Next layout does not gate its segments — and
  * desktop-only (the `/admin` exemption, owner 2026-09-28).
@@ -76,8 +76,9 @@ export default async function AdminOverlayGalleryPage({
 }) {
   await requireStaff();
   const query = await searchParams;
-  // One sport (a header chip's link) or a comma list (gallery check 4c's sweeps: only the sports they read); unknown keys are no filter.
-  const sports = parseGallerySports(one(query.sport), OVERLAY_SPORT_KEYS);
+  // One sport (a header chip's link), a comma list (gallery check 4c's sweeps: only the sports they read), `all` (every sport), or
+  // none known: the default sport (owner, 2026-12-07 — the whole page is a heavy load, so it is opt-in).
+  const sports = resolveGallerySports(one(query.sport), OVERLAY_SPORT_KEYS);
   const sport = sports !== null && sports.length === 1 ? sports[0]! : null;
   const requestedFrame = one(query.frame);
   const frame: GalleryFrame =
