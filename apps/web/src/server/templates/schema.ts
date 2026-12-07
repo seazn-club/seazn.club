@@ -78,6 +78,11 @@ export const TemplateI18n = z.object({
   descriptionKey: z.string().min(1),
 });
 
+/** A stage's slot defaults. `matchMinutes` and `gapMinutes` are applied: instantiation writes them to the new division's
+ *  `schedule_settings.config` (`usecases/templates.ts`), the one slot length the board, Auto-schedule and the desk read —
+ *  there is no per-stage slot, so every declaring stage of one division must agree (`checkDivision`). `sessionWindows` and
+ *  `suggestedCourtTags` have NO reader: a catalog has no dates for the division's instant windows, and the only court-tag
+ *  reader is the hard `required_court_tags` filter, which a hint must not become (W7a app PR B defect report). */
 export const ScheduleDefaults = z.object({
   matchMinutes: z.number().int().positive(),
   gapMinutes: z.number().int().min(0),
@@ -86,6 +91,13 @@ export const ScheduleDefaults = z.object({
    *  the venue model landing later (D5). */
   suggestedCourtTags: z.array(z.string()).optional(),
 });
+export type ScheduleDefaults = z.infer<typeof ScheduleDefaults>;
+
+/** The slot a division's template stages declare (the first declaring stage's; `checkDivision` makes them agree), or null. */
+export function divisionScheduleDefaults(d: { stages: { scheduleDefaults?: ScheduleDefaults }[] }): { matchMinutes: number; gapMinutes: number } | null {
+  const sd = d.stages.find((s) => s.scheduleDefaults !== undefined)?.scheduleDefaults;
+  return sd === undefined ? null : { matchMinutes: sd.matchMinutes, gapMinutes: sd.gapMinutes };
+}
 
 // F2 full-branch review, Blocker 2 — .strict(): before this, an unknown key
 // (the old .qualification/.seeding shape, or any typo) parsed successfully
@@ -177,6 +189,17 @@ function checkDivision(d: TemplateDivision, ctx: z.RefinementCtx, at: (string | 
       issue("entrantCountOptions must be strictly ascending (and so unique)", ["entrantCountOptions"]);
     }
   }
+  // One slot per division (`schedule_settings` is per division): a stage declaring another would be silently overruled.
+  const slot = divisionScheduleDefaults(d);
+  d.stages.forEach((st, si) => {
+    const sd = st.scheduleDefaults;
+    if (sd !== undefined && slot !== null && (sd.matchMinutes !== slot.matchMinutes || sd.gapMinutes !== slot.gapMinutes)) {
+      issue(
+        `scheduleDefaults ${sd.matchMinutes}+${sd.gapMinutes} min disagrees with ${slot.matchMinutes}+${slot.gapMinutes} min on an earlier stage: a division has one slot length`,
+        ["stages", si, "scheduleDefaults"],
+      );
+    }
+  });
   const counts = options ?? [d.entrantCount];
   d.stages.forEach((st, si) => {
     if (st.poolSize === undefined) return;

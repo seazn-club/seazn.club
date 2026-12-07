@@ -115,7 +115,7 @@ test("W7 an organiser runs an Americano Night of twelve: scores round 1 from the
   await expect(settings.locator('input[value="average"]'), say("americano.settings.byeCredit.average")).toBeChecked();
   await expect(settings.locator('input[value="game_out"]'), say("americano.settings.matchLength.game_out")).toBeChecked();
   const schedule0 = await apiJson<{ config: { matchMinutes?: number } }>(request, `/api/v1/divisions/${divisionId}/schedule-settings`);
-  // PRODUCT FINDING (routed): no code reads a template's `scheduleDefaults`, so this is red until one does (ruling 329).
+  // The template's `scheduleDefaults` become the division's schedule settings at instantiation (usecases/templates.ts).
   expect(schedule0.data?.config.matchMinutes, "25-minute slots (ruling 329), the template's own default").toBe(SLOT_MINUTES);
 
   // ---- 2. Generate, Auto-schedule, Start --------------------------------------------------------------------------------------

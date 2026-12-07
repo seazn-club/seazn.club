@@ -62,7 +62,8 @@ import { refuseConfigWriteIssues } from "./stage-rules-merge";
 import { refuseCascadeForSport, refuseNewStageTable, refuseStrayPointsMapKeys } from "./table-rule-guards";
 import { validateStageProgression } from "./stage-seeding";
 import { getTemplate } from "@/server/templates/catalog";
-import type { CompetitionTemplate, TemplateStage } from "@/server/templates/schema";
+import { divisionScheduleDefaults, type CompetitionTemplate, type TemplateStage } from "@/server/templates/schema";
+import { ScheduleConfig } from "@/server/api-v1/schemas";
 import { isAnyDivision, resolveTemplate } from "@/server/templates/resolve";
 
 export const TEMPLATE_UNKNOWN_KEY_CODE = "TEMPLATE_UNKNOWN_KEY";
@@ -349,6 +350,17 @@ export async function instantiateTemplate(
           },
         );
         const divisionId = division.id;
+        // The slot the template's stages declare (`scheduleDefaults`, one per division: schema.ts `checkDivision`) becomes
+        // the new division's schedule settings, the row GET/PUT /divisions/{id}/schedule-settings reads and writes, parsed
+        // through the same `ScheduleConfig` that PUT stores so every other field opens at its default. A default, never a
+        // lock: the organiser's next save replaces it. A division whose template declares none gets no row, as before.
+        // `sessionWindows` / `suggestedCourtTags` are not applied (no reader; see ScheduleDefaults).
+        const slot = divisionScheduleDefaults(templateDivision);
+        if (slot !== null) {
+          await tx`
+            insert into schedule_settings (division_id, config, tz, updated_at)
+            values (${divisionId}, ${tx.json(ScheduleConfig.parse(slot) as never)}, null, now())`;
+        }
 
         const stageResults: FromTemplateResult["divisions"][number]["stages"] = [];
         for (let si = 0; si < templateDivision.stages.length; si++) {
