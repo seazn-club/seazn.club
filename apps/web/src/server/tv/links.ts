@@ -12,14 +12,19 @@ import "server-only";
 //  - A quick match's link has no session behind it: the caller has resolved the quick match from its home token (the
 //    credential, quick-match spec §7.4), as `ensureGuestDeviceLink` does. It lives in the quick match system org and dies with
 //    the quick match (`on delete cascade`).
-// The table and its guards: db/migration/deltas/V578__tv_links.sql.
+//  - The scoring QR (Task 3, `scoring-qr.ts`): turning it ON records who vouches for the screen's scoring links
+//    (`scoring_qr_by`, V579: the session's user; a quick match's, the quick match system user). Turning it OFF, Revoke and
+//    Regenerate stamp every scoring link the screen minted, in their own transaction (`revokeTvScoringLinks`), after the row
+//    update that takes this link's row lock, so a mint racing them either sees the change or is stamped by it.
+// The table and its guards: db/migration/deltas/V578__tv_links.sql, V579__tv_scoring_links.sql.
 import { randomBytes } from "node:crypto";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { QUICK_MATCH_SYSTEM_ORG_ID, QUICK_MATCH_SYSTEM_USER_ID } from "@/lib/quick-match-constants";
 import { isEditorRole } from "@/lib/types";
 import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
+import { revokeTvScoringLinks } from "@/server/usecases/device-links";
 import type { QuickMatchRow } from "@/server/usecases/quick-match-row";
 
 export type TvLinkKind = "court" | "wall";
@@ -132,6 +137,8 @@ interface NewLink {
   courtId: string | null;
   quickMatchId: string | null;
   scoringQr: boolean;
+  /** Who vouches for the screen's scoring links: set exactly when `scoringQr` is. */
+  scoringQrBy: string | null;
 }
 
 /** Insert a link under a code that is free. A taken code (live OR revoked: the column is unique across every row) is skipped
@@ -141,8 +148,9 @@ async function insertWithFreshCode(tx: Tx, link: NewLink): Promise<TvLink> {
   for (let attempt = 1; attempt <= CODE_ATTEMPTS; attempt += 1) {
     const code = await codeSource();
     const [row] = await tx<TvLinkRow[]>`
-      insert into tv_links (code, kind, org_id, competition_id, court_id, quick_match_id, scoring_qr)
-      values (${code}, ${link.kind}, ${link.orgId}, ${link.competitionId}, ${link.courtId}, ${link.quickMatchId}, ${link.scoringQr})
+      insert into tv_links (code, kind, org_id, competition_id, court_id, quick_match_id, scoring_qr, scoring_qr_by)
+      values (${code}, ${link.kind}, ${link.orgId}, ${link.competitionId}, ${link.courtId}, ${link.quickMatchId}, ${link.scoringQr},
+              ${link.scoringQrBy})
       on conflict (code) do nothing
       returning ${tx(COLS)}`;
     if (row) return toLink(row);
@@ -205,6 +213,7 @@ export async function createTvLink(
       courtId: courtId ?? null,
       quickMatchId: null,
       scoringQr: input.scoringQr ?? false,
+      scoringQrBy: input.scoringQr === true ? auth.userId : null,
     });
   });
   log.info({ orgId: auth.orgId, linkId: link.id, kind }, "tv_link_ready");
@@ -234,20 +243,25 @@ export async function createQuickMatchTvLink(qm: QuickMatchCtx): Promise<TvLink>
       courtId: null,
       quickMatchId: qm.id,
       scoringQr: true,
+      scoringQrBy: QUICK_MATCH_SYSTEM_USER_ID,
     });
   });
   log.info({ linkId: link.id, quickMatchId: qm.id }, "tv_link_ready");
   return link;
 }
 
-/** Turn the scoring QR on or off for a LIVE link (404 for a revoked, unknown or other org's one). The code does not move. */
+/** Turn the scoring QR on or off for a LIVE link (404 for a revoked, unknown or other org's one). The code does not move. ON:
+ *  this session's user vouches for the screen's scoring links from now on (`scoring_qr_by`). OFF: every scoring link the screen
+ *  minted is stamped revoked, in this transaction; the voucher is left as it was (the switch alone says off). */
 export async function setScoringQr(auth: AuthCtx, linkId: string, on: boolean): Promise<TvLink> {
   requireManager(auth);
   assertUuid(linkId, "tv link");
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<TvLinkRow[]>`
-      update tv_links set scoring_qr = ${on} where id = ${linkId} and revoked_at is null returning ${tx(COLS)}`;
+      update tv_links set scoring_qr = ${on} ${on ? tx`, scoring_qr_by = ${auth.userId}` : tx``}
+       where id = ${linkId} and revoked_at is null returning ${tx(COLS)}`;
     if (!row) throw linkNotFound();
+    if (!on) await revokeTvScoringLinks(tx, row.id);
     return toLink(row);
   });
 }
@@ -261,10 +275,12 @@ export async function regenerateTvLink(auth: AuthCtx, linkId: string): Promise<T
   requireManager(auth);
   assertUuid(linkId, "tv link");
   const fresh = await withTenant(auth.orgId, async (tx) => {
-    const [old] = await tx<TvLinkRow[]>`
-      select ${tx(COLS)} from tv_links where id = ${linkId} and revoked_at is null for update`;
+    const [old] = await tx<(TvLinkRow & { scoring_qr_by: string | null })[]>`
+      select ${tx(COLS)}, scoring_qr_by from tv_links where id = ${linkId} and revoked_at is null for update`;
     if (!old) throw linkNotFound();
     await tx`update tv_links set revoked_at = now() where id = ${old.id}`;
+    // The old code's scoring links die with it; the new screen mints its own.
+    await revokeTvScoringLinks(tx, old.id);
     return insertWithFreshCode(tx, {
       kind: old.kind,
       orgId: old.org_id,
@@ -272,14 +288,16 @@ export async function regenerateTvLink(auth: AuthCtx, linkId: string): Promise<T
       courtId: old.court_id,
       quickMatchId: old.quick_match_id,
       scoringQr: old.scoring_qr,
+      scoringQrBy: old.scoring_qr_by,
     });
   });
   log.info({ orgId: auth.orgId, linkId: fresh.id, replaced: linkId }, "tv_link_regenerated");
   return fresh;
 }
 
-/** Retire a link: its code answers null from now on, and the row stays as history. Revoking a link that is already revoked is a
- *  no-op (a double tap); an unknown or other org's link is a 404. */
+/** Retire a link: its code answers null from now on, and the row stays as history; every scoring link it minted is stamped revoked
+ *  in the same transaction. Revoking a link that is already revoked is a no-op (a double tap); an unknown or other org's link is a
+ *  404. */
 export async function revokeTvLink(auth: AuthCtx, linkId: string): Promise<void> {
   requireManager(auth);
   assertUuid(linkId, "tv link");
@@ -288,6 +306,7 @@ export async function revokeTvLink(auth: AuthCtx, linkId: string): Promise<void>
       select id, revoked_at from tv_links where id = ${linkId} for update`;
     if (!row) throw linkNotFound();
     if (row.revoked_at === null) await tx`update tv_links set revoked_at = now() where id = ${row.id}`;
+    await revokeTvScoringLinks(tx, row.id);
   });
   log.info({ orgId: auth.orgId, linkId }, "tv_link_revoked");
 }

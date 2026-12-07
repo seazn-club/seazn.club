@@ -262,6 +262,8 @@ export async function listSheetDays(auth: AuthCtx, competitionId: string): Promi
  * and that link's hash must be the secret the card will print. A fixture the
  * map left out must be one that finished since the sheet chose it (the only
  * reason `ensureDeviceLinks` skips one). Returns the ids that fail.
+ * The sheet's lane only: a hall TV screen's live link on the same match
+ * (`tv_link_id`, V579) is another lane's, never printed, and is no second link.
  */
 async function unprovenLinks(
   auth: AuthCtx,
@@ -272,7 +274,7 @@ async function unprovenLinks(
     tx<{ id: string; status: string; token_hash: string | null }[]>`
       select f.id, f.status, dl.token_hash
       from fixtures f
-      left join device_links dl on dl.fixture_id = f.id and dl.revoked_at is null
+      left join device_links dl on dl.fixture_id = f.id and dl.revoked_at is null and dl.tv_link_id is null
         and (dl.expires_at is null or dl.expires_at > now())
       where f.id in ${tx([...ids])}`,
   );
