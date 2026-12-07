@@ -65,7 +65,6 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
   const drawing = useRef(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const base = `/api/v1/competitions/${competitionId}/tv-links`;
   const fieldId = (key: string) => `${uid}-url-${key}`;
   const helpId = (key: string) => `${uid}-help-${key}`;
   const labelId = (key: string) => `${uid}-label-${key}`;
@@ -93,7 +92,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
 
   async function resync() {
     try {
-      setScreens(await apiV1<TvScreens>(base));
+      setScreens(await apiV1<TvScreens>(`/api/v1/competitions/${competitionId}/tv-links`));
     } catch {
       // The list could not be re-read either: the notice already says it did not work, and the cards stay as they were.
     }
@@ -120,7 +119,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
 
   const create = (key: string) =>
     act(key, async () => {
-      const link = await apiV1<TvLink>(base, {
+      const link = await apiV1<TvLink>(`/api/v1/competitions/${competitionId}/tv-links`, {
         method: "POST",
         json: key === WALL ? { kind: "wall" } : { kind: "court", court_id: key },
       });
@@ -132,19 +131,19 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
     // the link the server returned (a refused or failed request snaps the switch back to what the server holds).
     if (!inFlight.current) setTapped({ key, on });
     return act(key, async () => {
-      put(key, await apiV1<TvLink>(`${base}/${link.id}`, { method: "PATCH", json: { scoring_qr: on } }));
+      put(key, await apiV1<TvLink>(`/api/v1/competitions/${competitionId}/tv-links/${link.id}`, { method: "PATCH", json: { scoring_qr: on } }));
     });
   };
 
   const regenerate = (key: string, link: TvLink) =>
     act(key, async () => {
-      put(key, await apiV1<TvLink>(`${base}/${link.id}/regenerate`, { method: "POST" }));
+      put(key, await apiV1<TvLink>(`/api/v1/competitions/${competitionId}/tv-links/${link.id}/regenerate`, { method: "POST" }));
       setQrKey((k) => (k === key ? null : k));
     });
 
   const revoke = (key: string, link: TvLink) =>
     act(key, async () => {
-      await apiV1(`${base}/${link.id}`, { method: "DELETE" });
+      await apiV1(`/api/v1/competitions/${competitionId}/tv-links/${link.id}`, { method: "DELETE" });
       put(key, null);
       setQrKey((k) => (k === key ? null : k));
     });
