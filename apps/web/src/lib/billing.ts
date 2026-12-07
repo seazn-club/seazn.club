@@ -1,6 +1,7 @@
 import "server-only";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
+import { customerCheckoutParams, type CustomerFacts } from "@/lib/checkout-customer";
 import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import {
@@ -80,34 +81,6 @@ export function assertPriceBillsQuantity(args: {
 }
 
 /**
- * Sent with EVERY checkout that reuses an EXISTING Stripe customer, because
- * both builders turn on `automatic_tax` and `tax_id_collection` and a customer
- * we minted at checkout has neither an address nor a business name on file.
- *
- * Probed against LIVE Stripe test mode 2026-07-21 (see
- * billing-automatic-tax.live.test.ts for the verbatim errors) — three distinct
- * 400s, in this order:
- *  - nothing:            `customer_tax_location_invalid` — "Automatic tax
- *                        calculation in Checkout requires a valid address on
- *                        the Customer."
- *  - `address` only:     "Tax ID collection requires updating business name on
- *                        the customer." So BOTH keys are needed, not just one.
- *  - with no `customer`: "`customer_update` can only be used with `customer`"
- *                        — which is why this is spread into the customerId
- *                        branch ONLY and never sent on a first purchase.
- *
- * Rare before linkStripeCustomer ran on the Event Pass path; the COMMON path
- * afterwards, for every org that buys a pass and later upgrades.
- *
- * Exported so `lib/credit-packs.ts` (v17 Phase 3 Task 1) can reuse it verbatim
- * on the credit-pack checkout — same existing-customer tax requirement, no
- * reason to duplicate the probed shape.
- */
-export const CUSTOMER_UPDATE_FOR_TAX = {
-  customer_update: { address: "auto", name: "auto" },
-} as const satisfies Pick<Stripe.Checkout.SessionCreateParams, "customer_update">;
-
-/**
  * Params for an EMBEDDED subscription checkout (rendered in-page via Stripe's
  * Embedded Checkout, not a redirect). Pure — no Stripe/DB — so it's unit-tested.
  * `trialDays` 14 = the no-card trial (`payment_method_collection:
@@ -126,6 +99,8 @@ export function buildEmbeddedCheckoutParams(args: {
   trialDays: number;
   customerId?: string;
   customerEmail?: string;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   /** ISO currency picking one of the price's currency_options (v3/07 §4);
    *  defaults to usd, and is ALWAYS sent — see the note on the field below. */
   currency?: string;
@@ -179,9 +154,8 @@ export function buildEmbeddedCheckoutParams(args: {
     // stripe-node v22 names the embedded UI mode "embedded_page".
     ui_mode: "embedded_page",
     mode: "subscription",
-    ...(args.customerId
-      ? { customer: args.customerId, ...CUSTOMER_UPDATE_FOR_TAX }
-      : { customer_email: args.customerEmail }),
+    // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
+    ...customerCheckoutParams({ customerId: args.customerId, customerEmail: args.customerEmail, facts: args.customerFacts, mode: "subscription" }),
     // Always sent, usd included, so the session states the currency WE chose
     // via preferredCurrency (subscription → cookie → Accept-Language) instead
     // of leaving it implicit. Safe for every value isSupportedCurrency accepts:
@@ -214,7 +188,6 @@ export function buildEmbeddedCheckoutParams(args: {
     return_url: args.returnUrl,
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
-    tax_id_collection: { enabled: true },
     automatic_tax: { enabled: true },
   };
 }
@@ -305,14 +278,15 @@ export function buildPassCheckoutParams(args: {
   returnUrl: string;
   customerId?: string;
   customerEmail?: string;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   currency?: string;
 }): Stripe.Checkout.SessionCreateParams {
   return {
     ui_mode: "embedded_page",
     mode: "payment",
-    ...(args.customerId
-      ? { customer: args.customerId, ...CUSTOMER_UPDATE_FOR_TAX }
-      : { customer_email: args.customerEmail }),
+    // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
+    ...customerCheckoutParams({ customerId: args.customerId, customerEmail: args.customerEmail, facts: args.customerFacts, mode: "payment" }),
     // mode:"payment" produces a PaymentIntent and a Charge but NO Invoice, so a
     // $29 pass used to leave the buyer with no invoice number, no PDF and no
     // hosted URL — and the billing page lists invoices.list({ customer }), so it
@@ -338,7 +312,6 @@ export function buildPassCheckoutParams(args: {
     return_url: args.returnUrl,
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
-    tax_id_collection: { enabled: true },
     automatic_tax: { enabled: true },
   };
 }

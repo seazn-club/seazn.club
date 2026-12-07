@@ -9,7 +9,8 @@ import { HttpError } from "@/lib/errors";
  *  transaction handle when the caller (an admin route) wants the write and its
  *  staff_audit_log row to commit atomically (extend #272). */
 type Exec = postgres.TransactionSql | typeof sql;
-import { CHECKOUT_BRANDING, CUSTOMER_UPDATE_FOR_TAX } from "@/lib/billing";
+import { CHECKOUT_BRANDING } from "@/lib/billing";
+import { customerCheckoutParams, type CustomerFacts } from "@/lib/checkout-customer";
 import { SEAT_ADDON } from "@/lib/seat-addons";
 import { ORG_ADDON_FEATURE_KEY } from "@/lib/org-addons";
 
@@ -200,6 +201,8 @@ export function buildSizePackCheckoutParams(args: {
   competitionName: string;
   returnUrl: string;
   customerId?: string;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   customerEmail?: string;
   /** The billing entity's LOCKED currency (SPEC-2 §6): Stripe forbids mixing
    *  currencies on one customer, so this must be what `preferredCurrency`
@@ -209,9 +212,8 @@ export function buildSizePackCheckoutParams(args: {
   return {
     ui_mode: "embedded_page",
     mode: "payment",
-    ...(args.customerId
-      ? { customer: args.customerId, ...CUSTOMER_UPDATE_FOR_TAX }
-      : { customer_email: args.customerEmail }),
+    // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
+    ...customerCheckoutParams({ customerId: args.customerId, customerEmail: args.customerEmail, facts: args.customerFacts, mode: "payment" }),
     invoice_creation: {
       enabled: true,
       invoice_data: { description: `Size pack — ${args.competitionName}` },
@@ -232,7 +234,6 @@ export function buildSizePackCheckoutParams(args: {
     return_url: args.returnUrl,
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
-    tax_id_collection: { enabled: true },
     automatic_tax: { enabled: true },
     integration_identifier: INTEGRATION_IDENTIFIER,
   };

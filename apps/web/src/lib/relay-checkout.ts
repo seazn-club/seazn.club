@@ -15,7 +15,8 @@ import { getStripe } from "@/lib/stripe";
 import { withSeaznEnv } from "@/lib/stripe-env";
 import { HttpError } from "@/lib/errors";
 import { canonicalJson } from "@/lib/canonical-json";
-import { CHECKOUT_BRANDING, CUSTOMER_UPDATE_FOR_TAX } from "@/lib/billing";
+import { CHECKOUT_BRANDING } from "@/lib/billing";
+import { customerCheckoutParams, type CustomerFacts } from "@/lib/checkout-customer";
 import { type StreamCreditPack, type StreamPackSize, streamPack, streamPackPriceDrift } from "@/lib/stream-credit-packs";
 import { streamPackPriceDriftAlertEmail } from "@/lib/email";
 import { captureError } from "@/lib/sentry";
@@ -39,14 +40,15 @@ export function buildRelayCheckoutParams(args: {
    *  on one customer, so this is whatever `preferredCurrency` resolved. */
   currency?: string;
   customerId?: string;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   customerEmail?: string;
 }): Stripe.Checkout.SessionCreateParams {
   return {
     ui_mode: "embedded_page",
     mode: "payment",
-    ...(args.customerId
-      ? { customer: args.customerId, ...CUSTOMER_UPDATE_FOR_TAX }
-      : { customer_email: args.customerEmail }),
+    // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
+    ...customerCheckoutParams({ customerId: args.customerId, customerEmail: args.customerEmail, facts: args.customerFacts, mode: "payment" }),
     invoice_creation: { enabled: true, invoice_data: { description: `Seazn credit pack — ${args.pack.credits} credit${args.pack.credits === 1 ? "" : "s"}` } },
     currency: args.currency ?? "gbp",
     // Adaptive Pricing re-quotes at RENDER time from the buyer's IP unless
@@ -68,7 +70,6 @@ export function buildRelayCheckoutParams(args: {
     return_url: args.returnUrl,
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
-    tax_id_collection: { enabled: true },
     automatic_tax: { enabled: true },
     integration_identifier: INTEGRATION_IDENTIFIER,
   };
@@ -180,6 +181,8 @@ export async function createRelayCheckout(args: {
   returnUrl: string;
   currency?: string;
   customerId?: string | null;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   customerEmail?: string;
 }): Promise<Stripe.Checkout.Session> {
   const pack = streamPack(args.size);
@@ -194,6 +197,7 @@ export async function createRelayCheckout(args: {
     returnUrl: args.returnUrl,
     currency: args.currency,
     customerId: args.customerId ?? undefined,
+    customerFacts: args.customerFacts,
     customerEmail: args.customerEmail,
   });
   // Tagged at the call, so the key stays the digest of the purchase itself (the tag is constant per deployment).
