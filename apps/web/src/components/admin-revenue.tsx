@@ -33,7 +33,6 @@ interface SalesRow {
   tax: number;
   paid: number;
   refunded: number;
-  stripe_fee: number;
   keep: number;
   count: number;
 }
@@ -107,8 +106,8 @@ export function AdminRevenue() {
     };
   }, [query]);
 
-  // The Sales table is its own request: it reads much more of Stripe, and a
-  // slow or failed read must not take the fee tables down with it.
+  // The Sales table is its own request: it reads the synced Stripe tables, and
+  // a database without the sync must not take the fee tables down with it.
   useEffect(() => {
     let alive = true;
     fetch(`/api/admin/revenue${query ? `${query}&` : "?"}table=sales`)
@@ -241,8 +240,9 @@ export function AdminRevenue() {
       <section className="rounded-lg bg-slate-800 p-4" data-testid="admin-sales">
           <h2 className="text-sm font-semibold text-white">Sales</h2>
           <p className="mt-1 text-xs text-slate-400">
-            What was really paid, read from Stripe. A sale counts on the day it was made; its refunds count against
-            it, whenever they happened. Tax is not ours to keep. Our own costs are not included.
+            What was really paid, from our synced copy of Stripe. A sale counts on the day it was made; its refunds
+            count against it, whenever they happened. Tax is not ours to keep. What we keep is before Stripe&apos;s
+            own charge and our own costs.
           </p>
           {salesError && <p className="mt-2 text-sm text-red-300">Sales could not be read: {salesError}</p>}
           {!sales && !salesError && <p className="mt-2 text-sm text-slate-400">Loading…</p>}
@@ -260,7 +260,6 @@ export function AdminRevenue() {
                   <th className="py-1.5 pr-3 text-right font-medium">Tax</th>
                   <th className="py-1.5 pr-3 text-right font-medium">Paid</th>
                   <th className="py-1.5 pr-3 text-right font-medium">Refunds</th>
-                  <th className="py-1.5 pr-3 text-right font-medium">Stripe&apos;s charge</th>
                   <th className="py-1.5 text-right font-medium">What we keep</th>
                 </tr>
               </thead>
@@ -270,7 +269,7 @@ export function AdminRevenue() {
                     <td className="py-1.5 pr-3 text-slate-200">{SALES_LABELS[row.product] ?? row.product}</td>
                     <td className="py-1.5 pr-3 text-slate-400">{row.currency.toUpperCase()}</td>
                     <td className="py-1.5 pr-3 text-right tabular-nums text-slate-300">{row.count}</td>
-                    {([row.full, row.discount, row.tax, row.paid, row.refunded, row.stripe_fee] as const).map(
+                    {([row.full, row.discount, row.tax, row.paid, row.refunded] as const).map(
                       (minor, i) => (
                         <td key={i} className="py-1.5 pr-3 text-right tabular-nums text-slate-300">
                           {money(minor, row.currency)}
