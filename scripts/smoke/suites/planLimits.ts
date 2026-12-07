@@ -1,5 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap } from "../harness.ts";
+import { readFileSync } from "node:fs";
+import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, html, setPlan } from "../harness.ts";
 
 /**
  * The plan's entrant cap (`entrants.per_division.max`), over real HTTP against a Community organisation.
@@ -195,4 +196,40 @@ export async function planLimitsSuite(): Promise<void> {
   const compsAfter = v1data<{ items: { id: string }[] }>(await v1(owner, "/api/v1/competitions")).items.length;
   check("plan limits: the refused competition was not written", compsAfter === compsCap);
   console.log(`plan limits: competitions - cap ${compsCap}, before ${compsBefore}, after the refused create ${compsAfter}`);
+
+  // --- 9. the new-division builder states the limit before the wall (B3) -----------------------------------------------------------
+  // The picked card's line, read off the server-rendered page and anchored on `="` (React writes an omitted attribute as `"$undefined"`).
+  // Expected sentences are the en dictionary's own, with the plan's figure read from `plan_entitlements` put in: never typed here.
+  const ui = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/ui.json", import.meta.url), "utf8")) as Record<string, string>;
+  const grouped = (n: number) => new Intl.NumberFormat("en").format(n);
+  const pattern = (key: string, vars: Record<string, string>): RegExp =>
+    new RegExp("^" + ui[key]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{(\w+)\\\}/g, (_m, name: string) => vars[name] ?? `{${name}}`) + "$");
+  const builderLine = async (): Promise<{ status: number; kind: string | null; text: string | null; lines: number }> => {
+    const page = await html(owner, `/o/${orgSlug}/c/${comp.slug}/d/new`);
+    const found = [...page.body.matchAll(/<span[^>]*data-testid="division-builder-max-entrants"[^>]*data-cap-line="([^"]*)"[^>]*>([^<]*)</g)];
+    return {
+      status: page.status,
+      kind: found[0]?.[1] ?? null,
+      text: found[0]?.[2]?.replaceAll("&#x27;", "'").replaceAll("&amp;", "&") ?? null,
+      lines: found.length,
+    };
+  };
+  const community = await builderLine();
+  check("plan limits: the builder page renders for a Community organisation", community.status === 200);
+  check("plan limits: the picked card carries exactly one cap line", community.lines === 1);
+  check('plan limits: a Community viewer is shown the plan line (data-cap-line="plan")', community.kind === "plan");
+  const communityMatch = pattern("divBuilder.card.capCommunity", { cap: grouped(cap), max: "([\\d,]+)" }).exec(community.text ?? "");
+  check("plan limits: the line says Community's figure beside the format's maximum, from the dictionary's sentence", communityMatch !== null);
+  const formatMax = communityMatch === null ? NaN : Number(communityMatch[1]!.replaceAll(",", ""));
+  check("plan limits: the format's maximum on the line is above the plan's figure (else Pro would add nothing)", formatMax > cap);
+  console.log(`plan limits: builder line (Community) - cap ${cap}, format max ${formatMax}, text ${JSON.stringify(community.text)}`);
+
+  // The same competition on Pro: no plan limit, so the line is the format's maximum alone and never names Community.
+  await setPlan(who.org_id, "pro", owner);
+  const pro = await builderLine();
+  check("plan limits: the builder page renders for a Pro organisation", pro.status === 200);
+  check('plan limits: a Pro viewer is shown the format line (data-cap-line="format")', pro.kind === "format");
+  check("plan limits: the Pro line is the dictionary's format-maximum sentence", pattern("divBuilder.card.maxEntrants", { max: "([\\d,]+)" }).test(pro.text ?? ""));
+  check("plan limits: a Pro viewer is never shown Community", !(pro.text ?? "").includes("Community"));
+  console.log(`plan limits: builder line (Pro) - text ${JSON.stringify(pro.text)}`);
 }

@@ -2296,6 +2296,8 @@ export type DictionaryKey =
   | "divBuilder.backToReview"
   | "divBuilder.camera.inherited"
   | "divBuilder.card.about"
+  | "divBuilder.card.capCommunity"
+  | "divBuilder.card.capCommunityNoMax"
   | "divBuilder.card.matches.one"
   | "divBuilder.card.matches.other"
   | "divBuilder.card.maxEntrants"

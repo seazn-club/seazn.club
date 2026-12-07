@@ -8,6 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {
   TAG,
   apiJson,
+  communityLimit,
   activeOrg,
   expectNoHorizontalScroll,
   addEntrantsViaApi,
@@ -19,6 +20,7 @@ import {
   overflowingIn,
 } from "../helpers";
 import { uiEn } from "../match-room-kit";
+import { dismissConsent, freshOrg } from "../directory-kit";
 import { SPONSORS_TABS, dealHref, sponsorHref, sponsorsHref } from "../../src/lib/sponsors-hub";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { FLOOR_MS, ROUTE_CHECK_MS } from "../spectator-w2-kit";
@@ -1804,4 +1806,42 @@ test("sponsors Overview: a row's Showings and Share report are 44 px and tappabl
   }
   expect(checked, "anti-vacuity: both controls were hit-tested").toBe(2);
   await expectNoHorizontalScroll(page);
+});
+
+// Plan limits PR 2 (B3): the builder's Format step states the plan's entrant limit on the picked card. On Community the line is the longest
+// one the card carries ("Community: up to N entrants · Pro: up to M"), so it is the one a narrow phone can break: it must wrap inside the
+// picked card, stay uncut, and leave the page without a sideways scroll. A FRESH org (directory-kit's `freshOrg`) is on Community, in its own
+// context so this file's shared session is left alone; the figure is read from `plan_entitlements`, never typed.
+test("division builder: the plan's entrant limit wraps inside the picked card and never scrolls the page at this width (plan limits PR 2, B3)", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const w = projectViewport()?.width ?? 0;
+  const cap = await communityLimit("entrants.per_division.max");
+  expect(cap, "anti-vacuity: a plan figure the format's maximum can pass").toBeGreaterThan(1);
+  const ctx = await browser.newContext({ viewport: projectViewport() ?? undefined, storageState: { cookies: [], origins: [] } });
+  try {
+    const p = await ctx.newPage();
+    await freshOrg(p, "builder-cap-phone");
+    await dismissConsent(p);
+    const comp = (await apiJson<{ id: string; slug: string }>(p.request, "/api/v1/competitions", "POST", { name: `Builder cap ${TAG}`, ends_on: "2030-12-31", visibility: "public" })).data!;
+    const org = await activeOrg(p);
+    await p.goto(`/o/${org.slug}/c/${comp.slug}/d/new`, { waitUntil: "load" });
+    // The Who plays step refuses to move on without a name; a fresh organisation already has a sport chosen.
+    await p.getByTestId("division-builder-name").fill("Cap check");
+    await p.getByTestId("division-builder-step-format").click();
+    await expect(p.getByTestId("division-builder")).toHaveAttribute("data-step", "format");
+    const line = p.getByTestId("division-builder-max-entrants");
+    await expect(line, `one cap line, on the picked card, at ${w}px`).toHaveCount(1);
+    await expect(line).toBeVisible();
+    await expect(line, "the Community variant, naming Community's figure").toHaveAttribute("data-cap-line", "plan");
+    await expect(line).toContainText(`${uiEn["divBuilder.card.capCommunity"]!.split("{cap}")[0]}${new Intl.NumberFormat("en").format(cap)}`);
+    await expectNoHorizontalScroll(p);
+    const card = p.locator("label[data-template]:has(input:checked)");
+    const lineBox = (await line.boundingBox())!;
+    const cardBox = (await card.boundingBox())!;
+    expect(lineBox.x + lineBox.width, `the line ends inside its card at ${w}px`).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+    expect(lineBox.x, `the line starts inside its card at ${w}px`).toBeGreaterThanOrEqual(cardBox.x - 1);
+    expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth), `the line is not cut by its own box at ${w}px`).toBeLessThanOrEqual(0);
+  } finally {
+    await ctx.close();
+  }
 });

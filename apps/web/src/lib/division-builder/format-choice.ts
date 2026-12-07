@@ -197,6 +197,51 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
   });
 }
 
+/** The plan's entrant limit as the builder is told it: `cap` is `getLimit("entrants.per_division.max")` for this competition (null: no
+ *  plan limit - Pro, or an Event Pass on this competition), `community` whether the viewer's plan is Community (only then may a line
+ *  name the plan). Read by the page; the numbers are never typed here. */
+export interface EntrantCap {
+  cap: number | null;
+  community: boolean;
+}
+
+/** The line on the picked card about how many entrants the division can hold (plan limits PR 2, B3), stated before the wall:
+ *  - `none`: no plan limit and the format has no maximum (a ladder, a partner rotation) - nothing to say;
+ *  - `format`: the most the division can have, no plan named - the format's maximum where the plan's limit is not lower;
+ *  - `plan`: Community's limit beside what the format allows on Pro (`max`; null: the format's own maximum, whatever it is). */
+export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kind: "plan"; cap: number; max: number | null };
+
+/** The one rule of the line. `planCap` is the plan's limit (null: none), `pickedMax` the picked format's maximum
+ *  (`formatMaxEntrants`; null: it has none). The Community-and-Pro line applies only where the format can start MORE than the plan
+ *  allows (`max === null || max > planCap`): below that, Pro adds nothing for this format and the line is the format's maximum alone.
+ *  A viewer who has a finite limit but is not Community (a staff cap, a size pack) is never shown the Community line: the lower
+ *  of the two is what binds. */
+export function capLine(planCap: number | null, pickedMax: number | null, community = true): CapLine {
+  if (planCap === null) return pickedMax === null ? { kind: "none" } : { kind: "format", max: pickedMax };
+  if (!community) return { kind: "format", max: pickedMax === null ? planCap : Math.min(planCap, pickedMax) };
+  return pickedMax === null || pickedMax > planCap ? { kind: "plan", cap: planCap, max: pickedMax } : { kind: "format", max: pickedMax };
+}
+
+/** The sentence a cap line is shown as, in the reader's language, with its figures grouped as that language groups them; null for
+ *  `none`. */
+export function capLineText(
+  line: CapLine,
+  msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
+  locale: string,
+): string | null {
+  const n = (v: number) => new Intl.NumberFormat(locale).format(v);
+  switch (line.kind) {
+    case "none":
+      return null;
+    case "format":
+      return msg("divBuilder.card.maxEntrants", { max: n(line.max) });
+    case "plan":
+      return line.max === null
+        ? msg("divBuilder.card.capCommunityNoMax", { cap: n(line.cap) })
+        : msg("divBuilder.card.capCommunity", { cap: n(line.cap), max: n(line.max) });
+  }
+}
+
 /** What the picker shows for a plan: the cards in order, which are folded, each card's counts, and the picked format's. */
 export interface FormatPickerView {
   /** Every offered card, ranked for the plan at the opening knobs (so the suggested five do not reshuffle while a knob
@@ -227,6 +272,9 @@ export interface FormatPickerView {
    *  plan field the builder takes (2..64) is past any format's max - pinned by division-builder-format-max.test.tsx, which reds
    *  (and asks for a Next gate here) the day the plan box or the budget moves so one is. */
   pickedMax: number | null;
+  /** B3: what the picked card says about the entrants the division can hold, from the plan's limit and `pickedMax` (`capLine`). `none`
+   *  when no format is picked. */
+  capLine: CapLine;
 }
 
 export function formatPickerView(input: {
@@ -240,6 +288,9 @@ export function formatPickerView(input: {
   standingsCarry: StandingsCarry;
   /** W7a Task 11 (owner pick 5 "A"): the offered cards the division cannot play (`pairRotationGate`); never folded away behind Show more (its order is unchanged: Americano and Mexicano stay after every other card). */
   pairGated?: ReadonlySet<string>;
+  /** B3: the plan's entrant limit for this competition, where the screen knows it (the new-division builder). Absent (the Format
+   *  dialog of an existing division): no plan limit is stated, the card says the format's maximum alone, as it always did. */
+  entrantCap?: EntrantCap;
 }): FormatPickerView {
   const ranked = rankTemplates(input.offer, input.plan, openingKnobs(input.plan.entrants));
   const sizeGates = new Map(input.offer.map((key) => [key, stageGraphSizeGate(buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants)]));
@@ -250,6 +301,7 @@ export function formatPickerView(input: {
   // after every other card), so the organiser reads why it is disabled without opening Show more.
   const folded = (key: string) => !input.showAll && !shownKeys.includes(key) && input.pairGated?.has(key) !== true;
   const estimate = estimateStages(input.stages, input.plan.entrants);
+  const pickedMax = input.stages[0] === undefined ? null : formatMaxEntrants(input.stages[0]);
   return {
     ranked,
     pickerOrder,
@@ -262,7 +314,8 @@ export function formatPickerView(input: {
     carryLocked: !input.carryAllowed && input.standingsCarry !== "none",
     sizeGate: (key) => sizeGates.get(key) ?? null,
     planEntrants: input.plan.entrants,
-    pickedMax: input.stages[0] === undefined ? null : formatMaxEntrants(input.stages[0]),
+    pickedMax,
+    capLine: input.stages[0] === undefined ? { kind: "none" } : capLine(input.entrantCap?.cap ?? null, pickedMax, input.entrantCap?.community ?? false),
   };
 }
 

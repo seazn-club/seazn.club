@@ -9,7 +9,10 @@
 //     credits by token and says the club streams MORE than they cover, which stays true whatever the figure becomes.
 //
 // Single-sport reason: neither claim reads a sport (an add door and a credit balance are sport-blind).
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+import enUi from "@/dictionaries/en/ui.json";
+import { sql } from "@/lib/db";
+import { planInt } from "./_plan-catalogue";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
 /** Source with comment lines dropped, so a word in a comment never counts as the code reading it. */
@@ -74,5 +77,46 @@ describe("billing/match-credits.md: the worked example needs the pack, whatever 
     const rest = example.replace(/\{\{[^}]*\}\}/g, "").replace(/\b22 November\b/, "").replace(/\bat 0 of\b/, "");
     expect(rest, "no digit left").not.toMatch(/\d/);
     expect(rest, "no number word left").not.toMatch(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
+  });
+});
+
+// Plan limits PR 2, B3: the builder's Format step states the entrant limit on the picked card. The help page says what the line reads and
+// where it comes from; both quoted sentences are the dictionary's own, and the claim "no plan limit applies" is read from the table.
+//
+// Single-sport reason: the line reads a format's maximum and the plan's figure, never a sport.
+const HAS_DB = !!process.env.DATABASE_URL;
+afterAll(async () => {
+  if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
+});
+
+describe("getting-started/add-a-division.md: the Format step's limit line (B3)", () => {
+  const ui = enUi as Record<string, string>;
+  const para = (() => {
+    const line = helpArticleBySlug("getting-started/add-a-division").split("\n").find((l) => l.startsWith("The picked format's card ends with a line"));
+    if (line === undefined) throw new Error("the paragraph about the Format step's limit line is gone");
+    return line.replace(/\s+/g, " ");
+  })();
+
+  it("quotes the two Community sentences and the Pro sentence as the dictionary words them, with the Community figure as a token", () => {
+    const community = ui["divBuilder.card.capCommunity"]!;
+    const noMax = ui["divBuilder.card.capCommunityNoMax"]!;
+    const format = ui["divBuilder.card.maxEntrants"]!;
+    const [before, afterCap] = community.split("{cap}");
+    // "Community: up to {cap} entrants · Pro: up to {max}": the page quotes everything up to the format's figure.
+    expect(para, "the Community sentence, up to the format's figure").toContain(`"${before}{{plan:entrants.per_division.max:community}}${afterCap!.replace(" {max}", "")}"`);
+    expect(para, "the Pro half of the no-maximum sentence").toContain(`"${noMax.split(" · ")[1]}"`);
+    expect(para, "the format-only sentence's lead").toContain(`"${format.replace(" {max} entrants", "")}"`);
+    let checked = 0;
+    for (const word of ["Community", "Pro", "Event Pass", "no maximum", "start the division"]) {
+      expect(para, `the paragraph names ${word}`).toContain(word);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: five claims read").toBe(5);
+  });
+
+  it.skipIf(!HAS_DB)("says no plan limit applies on Pro and with an Event Pass: both plans' entrant cells are NULL, and Community's is a figure", async () => {
+    expect(await planInt(sql, "pro", "entrants.per_division.max"), "Pro sets no entrants figure").toBeNull();
+    expect(await planInt(sql, "event_pass", "entrants.per_division.max"), "an Event Pass sets none").toBeNull();
+    expect(await planInt(sql, "community", "entrants.per_division.max"), "Community states one").not.toBeNull();
   });
 });

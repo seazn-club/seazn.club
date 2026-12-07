@@ -318,6 +318,7 @@ export function DivisionBuilder({
   templateLocks = {},
   carryAllowed = true,
   recentSports = NO_RECENT_SPORTS,
+  entrantCap,
 }: {
   competitionId: string;
   orgSlug: string;
@@ -357,6 +358,10 @@ export function DivisionBuilder({
   /** The sports this organisation has run divisions in, most recent first (the page's one query): the Sport picker
    *  leads with them (C9 R2). */
   recentSports?: readonly string[];
+  /** The plan's `entrants.per_division.max` for this competition, read by the page (`getLimit`; null: no plan limit - Pro, or an Event
+   *  Pass on this competition). With it the picked card states the limit before the wall (plan limits PR 2, B3); without it (a harness)
+   *  the card says the format's maximum alone. */
+  entrantCap?: number | null;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -605,6 +610,8 @@ export function DivisionBuilder({
     carryAllowed,
     standingsCarry,
     pairGated: new Set(offered.filter((k) => pairGateOf(k) !== null)),
+    // The Community name is only ever shown to a Community viewer (`capLine`); any other viewer with a finite limit sees the lower figure.
+    ...(entrantCap !== undefined ? { entrantCap: { cap: entrantCap, community: viewerPlan === "community" } } : {}),
   });
   const { estimate, estimateMins, templateLock, carryLocked } = formatView;
 

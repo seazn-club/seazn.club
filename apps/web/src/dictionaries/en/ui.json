@@ -9010,6 +9010,8 @@
   "divBuilder.card.noDraw": "No fixed draw",
   "divBuilder.card.needsEntrants": "Needs at least {min} entrants. You have {count}.",
   "divBuilder.card.maxEntrants": "Up to {max} entrants",
+  "divBuilder.card.capCommunity": "Community: up to {cap} entrants · Pro: up to {max}",
+  "divBuilder.card.capCommunityNoMax": "Community: up to {cap} entrants · Pro: up to the format's maximum",
   "divBuilder.card.pro": "Pro",
   "divBuilder.card.pairHelp": "How Americano works",
   "divBuilder.err.timeControl": "Choose a time control. Lichess plays only these eight.",

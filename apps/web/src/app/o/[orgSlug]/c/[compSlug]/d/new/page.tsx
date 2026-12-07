@@ -18,6 +18,7 @@ import { log } from "@/server/logger";
 import { projectedStreamCreditsTotal } from "@/server/usecases/stream-credits-tab";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { archivedSlotsExplainRefusal } from "@/server/usecases/division-slots";
+import { ENTRANT_CAP_KEY } from "@/server/usecases/entrant-plan-cap";
 import { DivisionBuilder } from "@/components/v2/division-builder";
 import { sportOptionsFrom, type VariantRow } from "@/lib/sport-options";
 // P9 scope item 5: org venues+courts feed the Scheduling step's court
@@ -39,7 +40,7 @@ export default async function NewDivisionPage({
   // wizard is built, rather than render a form that can only fail on submit - by the SAME predicate the write uses.
   const competition = await getCompetition(auth, id);
   if (competitionIsEnded(competition.status)) redirect(routes.competition(orgSlug, compSlug));
-  const [constraintsAllowed, explainArchivedSlots, venues, planKey, templateLocks, carryAllowed, onlineChess] = await Promise.all([
+  const [constraintsAllowed, explainArchivedSlots, venues, planKey, templateLocks, carryAllowed, onlineChess, entrantCap] = await Promise.all([
     // A multi-venue schedule seed is Pro (doc 12 §5) — gate the list in the
     // wizard rather than letting the settings PUT 402 after create.
     hasFeature(auth.orgId, "scheduling.constraints"),
@@ -61,6 +62,9 @@ export default async function NewDivisionPage({
     templateLocksForOrg(auth.orgId, id),
     hasFeature(auth.orgId, "standings.carry_over"),
     onlineChessOffered(auth),
+    // The plan's entrant limit for THIS competition (a pass on it lifts it): the picked format's card states it before the wall.
+    // `ENTRANT_CAP_KEY` is the key every entrant door answers to; null is no plan limit, and the card then says the format's maximum.
+    getLimit(auth.orgId, ENTRANT_CAP_KEY, id),
   ]);
   // m6 (C9 fix round 1): the competition's camera policy, named under the builder's camera select - read only where the
   // select is offered (online chess), as the division page reads it only for a chess division.
@@ -140,6 +144,7 @@ export default async function NewDivisionPage({
           templateLocks={templateLocks}
           carryAllowed={carryAllowed}
           recentSports={recentSports}
+          entrantCap={entrantCap}
         />
       </main>
     </>
