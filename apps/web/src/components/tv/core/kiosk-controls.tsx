@@ -8,7 +8,7 @@
 // Every browser fact comes in through an injected env, so node tests drive the sequences a TV meets (a browser with no full screen,
 // a refused request, a lock taken back) and the browser's own objects are read in exactly one place each (`browserFullscreenEnv`,
 // `browserActivity`, and wake-lock.ts's `browserWakeLockEnv`).
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import "./kiosk-controls.css";
 import type { TvChromeWords } from "./tv-labels";
 import { browserWakeLockEnv, holdScreenAwake, type WakeLockEnv, type WakeLockHold, type WakeLockState } from "./wake-lock";
@@ -129,10 +129,14 @@ export interface KioskControlsProps {
 export function KioskControls({ chrome, revealed, fullscreenEnv, wakeLockEnv }: KioskControlsProps): ReactElement {
   const fullscreen = useFullscreen(fullscreenEnv);
   const awake = useScreenAwake(wakeLockEnv);
-  const toggle = () => {
+  const toggle = (e: MouseEvent<HTMLButtonElement>) => {
     fullscreen.toggle();
     // A tap is a person's gesture, which some browsers want before they will hold a screen awake: ask again with it.
     awake.retry();
+    // The chrome stays up while it holds focus (`:focus-within` in kiosk-controls.css, which is what keeps a keyboard user's focused
+    // control from vanishing under them), and a click, a tap or a remote's Enter leaves THIS button focused: so without this a pressed
+    // button pins the chrome on the board for good. Let go of focus once the press has done its work.
+    e.currentTarget.blur();
   };
   return (
     <div className="tv-kiosk" data-testid="tv-kiosk" data-revealed={revealed ? "true" : "false"}>

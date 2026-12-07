@@ -59,8 +59,13 @@ function fakeAwake(opts: { supported?: boolean; visible?: boolean } = {}) {
   return { make: () => env, request, listenerCount: () => listeners.size };
 }
 
-/** A tap: the element's own `onClick`, called the way a browser calls it. */
-const tap = (el: ReactElement): void => (propsOf(el)["onClick"] as () => void)();
+/** A tap: the element's own `onClick`, called the way a browser calls it (with the event, whose `currentTarget` is the button). Returns
+ *  the `blur` the button was handed, so a test can see whether the press let go of its focus. */
+const tap = (el: ReactElement): ReturnType<typeof vi.fn> => {
+  const blur = vi.fn();
+  (propsOf(el)["onClick"] as (e: unknown) => void)({ currentTarget: { blur } });
+  return blur;
+};
 const byId = (island: { tree: () => ReactElement[] }, id: string): ReactElement | undefined => island.tree().find((el) => propsOf(el)["data-testid"] === id);
 const settle = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -139,6 +144,31 @@ describe("the full-screen button", () => {
     tap(byId(island, "tv-fullscreen")!);
     await settle();
     expect(propsOf(byId(island, "tv-fullscreen")!)["aria-pressed"], "the next tap works").toBe(true);
+  });
+
+  it("a press lets go of the button's focus, so the chrome can fade: every press, in both directions, and never before the press", async () => {
+    // The chrome stays up while it holds focus (`:focus-within`), and a click leaves the button focused: without the blur a pressed
+    // button pins the chrome on the board for good (review I1; seen in a browser as chrome that never faded after Full screen).
+    const { island, fullscreen } = mount();
+    const blurs: number[] = [];
+    for (const [i, expectCalls] of [[0, "request"], [1, "exit"], [2, "request"]] as const) {
+      const blur = tap(byId(island, "tv-fullscreen")!);
+      await settle();
+      expect(blur, `press ${i + 1} (${expectCalls})`).toHaveBeenCalledTimes(1);
+      blurs.push(blur.mock.calls.length);
+    }
+    expect(blurs, "anti-vacuity: three presses, each let go").toEqual([1, 1, 1]);
+    expect(fullscreen.env.request, "the presses did their work too").toHaveBeenCalledTimes(2);
+    expect(fullscreen.env.exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("a press that the browser refuses still lets go of focus (a refused request must not pin the chrome either)", async () => {
+    const base = fakeFullscreen();
+    const env = { ...base.env, request: (): Promise<void> => Promise.reject(new Error("not allowed")) };
+    const { island } = mount({ fullscreen: { ...base, env } as unknown as ReturnType<typeof fakeFullscreen> });
+    const blur = tap(byId(island, "tv-fullscreen")!);
+    await settle();
+    expect(blur).toHaveBeenCalledTimes(1);
   });
 
   it("lets go of the browser's full-screen event when the screen is closed", () => {
