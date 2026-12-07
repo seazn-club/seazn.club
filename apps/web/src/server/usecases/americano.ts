@@ -10,6 +10,7 @@ import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-set
 import { ABSENCE_READ_STATUSES, AMERICANO_COURT_UNREADABLE, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoRowsOf, americanoStandings, countsPoints, inFieldByPresence, joinedBeforeRoundByTime, roundIsTerminal, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { americanoCourtUnreadableRefusal } from "@/lib/americano-door";
 import { routes } from "@/lib/routes";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { pairPointsOf } from "@/server/engine-db/americano-points";
@@ -388,6 +389,13 @@ async function readAmericanoTable(
   return { rows: americanoStandings(persons, fixtures, settings, runs), fixtures, settings, presence, persons };
 }
 
+/** T15 F1 (review I1, B4 D-5): the first court the table could not read (`AMERICANO_COURT_UNREADABLE`), refused by name - the panel may
+ *  degrade it alone, but a stored table, a completion and a draw computed without its points would be silently short. */
+function refuseUnreadableCourt(stageId: string, fixtures: readonly StandingsFixture[]): void {
+  const bad = fixtures.find((f) => f.unreadable !== undefined);
+  if (bad !== undefined) throw americanoCourtUnreadableRefusal(stageId, bad.id, bad.round_no);
+}
+
 /** App PR B Task 8 (RB7-O5, O8, O9, B1, B9): the session's field at round `round`, off the ONE table read. */
 export interface AmericanoFieldAt {
   /** The persons in the field at `round`, sorted: active (an entrant in the field), joined by then (`joined_before_round <= round`) and not
@@ -440,7 +448,11 @@ export async function americanoFieldAt(tx: Tx, stageId: string, round: number): 
  * cannot be named by a stored row: left out, logged (`americano_table_unmapped`) - the panel still lists her.
  */
 export async function americanoStoredTable(tx: Tx, stageId: string): Promise<(EngineStandingsRow & { rank: number })[]> {
-  const table = await loadAmericanoStandings(tx, stageId);
+  const read = await readAmericanoTable(tx, stageId);
+  // T15 F1 (review I1): a court the table cannot read is never stored as "counted nothing" - the refold refuses (its best-effort callers
+  // keep the last good snapshot) and so does the completion, so no reader is served a table short of a court's points.
+  refuseUnreadableCourt(stageId, read.fixtures);
+  const table = read.rows;
   const entrants = await tx<{ entrant_id: string; person_id: string }[]>`
     select e.id as entrant_id, em.person_id
       from entrants e join entrant_members em on em.entrant_id = e.id
@@ -501,7 +513,9 @@ export interface MexicanoDraw {
   seeds: ReadonlyMap<string, number>;
 }
 export async function mexicanoDrawInput(tx: Tx, stageId: string, draw: MexicanoDraw): Promise<MexicanoDrawInput> {
-  const { rows: table, settings, presence } = await readAmericanoTable(tx, stageId);
+  const { rows: table, settings, presence, fixtures } = await readAmericanoTable(tx, stageId);
+  // T15 F1 (review I1): the draw never pairs on a table short of a court's points (Draw next round, the open round's redraw).
+  refuseUnreadableCourt(stageId, fixtures);
   const at = new Map(table.map((r) => [r.person_id, r]));
   const present = draw.players.map((p): StandingsRow => {
     const row = at.get(p);

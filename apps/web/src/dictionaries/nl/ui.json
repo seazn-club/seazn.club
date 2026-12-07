@@ -4354,6 +4354,8 @@
   "americano.err.noPlayers": "Er zijn geen spelers meer om te loten. Een americano of mexicano heeft minstens 4 spelers nodig: voeg spelers toe, of rond een begonnen sessie af.",
   "americano.err.noCourts": "Deze sessie heeft geen banen. Stel minstens 1 baan in voor de fase en genereer opnieuw.",
   "americano.err.notDrawn": "Er is nog geen ronde van deze mexicano geloot. Gebruik Wedstrijden genereren om de eerste ronde te loten; Volgende ronde loten loot de rondes daarna.",
+  "americano.err.courtUnreadable": "Een baan in ronde {round} kon niet worden gelezen, dus de stand zou de punten ervan missen. Open de scorer van die baan om de uitslag te controleren en probeer het opnieuw.",
+  "americano.err.courtUnreadableUnnamed": "Een baan van deze sessie kon niet worden gelezen, dus de stand zou de punten ervan missen. Open de scorer van de baan om de uitslag te controleren en probeer het opnieuw.",
   "americano.err.AMERICANO_FIELD_CAP": "Americano en Mexicano hebben maximaal {max} spelers; verdeel het veld over twee sessies.",
   "americano.err.AMERICANO_NEEDS_COURT": "Kies minstens één baan.",
   "americano.err.AMERICANO_ROUNDS_INVALID": "Kies minstens één ronde.",

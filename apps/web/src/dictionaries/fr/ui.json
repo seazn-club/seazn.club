@@ -4407,6 +4407,8 @@
   "americano.err.noPlayers": "Il ne reste aucun joueur à tirer. Un americano ou un mexicano demande au moins 4 joueurs : ajoutez des joueurs, ou terminez une session déjà commencée.",
   "americano.err.noCourts": "Cette session n'a aucun terrain. Définissez au moins 1 terrain pour la phase, puis générez.",
   "americano.err.notDrawn": "Aucune manche de ce mexicano n'est encore tirée. Utilisez Générer les matchs pour tirer la première manche ; Tirer la manche suivante tire les manches d'après.",
+  "americano.err.courtUnreadable": "Un terrain de la manche {round} n'a pas pu être lu : il manquerait ses points au classement. Ouvrez la feuille de score de ce terrain pour vérifier son résultat, puis réessayez.",
+  "americano.err.courtUnreadableUnnamed": "Un terrain de cette session n'a pas pu être lu : il manquerait ses points au classement. Ouvrez la feuille de score du terrain pour vérifier son résultat, puis réessayez.",
   "americano.err.AMERICANO_FIELD_CAP": "L'Americano et le Mexicano acceptent au plus {max} joueurs ; répartissez-les en deux sessions.",
   "americano.err.AMERICANO_NEEDS_COURT": "Choisissez au moins un terrain.",
   "americano.err.AMERICANO_ROUNDS_INVALID": "Choisissez au moins une manche.",

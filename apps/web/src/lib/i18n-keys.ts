@@ -201,6 +201,8 @@ export type DictionaryKey =
   | "americano.err.TIME_CALLED_NOT_OFFERED.not_timed"
   | "americano.err.TIME_CALLED_NOT_OFFERED.time_called"
   | "americano.err.TIME_CALLED_NOT_OFFERED.unnamed"
+  | "americano.err.courtUnreadable"
+  | "americano.err.courtUnreadableUnnamed"
   | "americano.err.noCourts"
   | "americano.err.noPlayers"
   | "americano.err.notDrawn"

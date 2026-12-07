@@ -69,6 +69,9 @@ const SHAPES: readonly Case[] = [
   { code: "STAGE_NOT_READY", extra: { reason: "americano_no_courts" }, key: "americano.err.noCourts" },
   // Fix round 1 (m1): the door pressed before round 1 is drawn.
   { code: "STAGE_NOT_READY", extra: { stage_id: "s", reason: "mexicano_not_drawn" }, key: "americano.err.notDrawn" },
+  // T15 F1 (review I1): an unreadable court refuses the stored table, Finish and the mexicano draw (lib/americano-door.ts sends the round).
+  { code: "STAGE_NOT_READY", extra: { stage_id: "s", reason: "americano_court_unreadable", fixture_id: "f", round: 3 }, key: "americano.err.courtUnreadable", vars: { round: 3 } },
+  { code: "STAGE_NOT_READY", extra: { reason: "americano_court_unreadable" }, key: "americano.err.courtUnreadableUnnamed" },
   // Fix round 1 (m5): an open court with no number - the refusal leaves the courts out.
   { code: "MEXICANO_ROUND_OPEN", extra: { stage_id: "s", round: 2 }, key: "americano.err.MEXICANO_ROUND_OPEN.unnamed" },
   { code: "MEXICANO_ROUND_OPEN", extra: { round: 4, courts: [1, 3] }, key: "americano.err.MEXICANO_ROUND_OPEN.many", vars: { round: 4, courts: "1, 3" } },
@@ -108,9 +111,9 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
     // 21 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED; Task 4
     // PAIR_FORMAT_NO_POINTS_UNIT; Task 9 swaps AMERICANO_TIMED_NOT_YET for AMERICANO_ROUND_MINUTES_REQUIRED; Task 10 the round count's
     // AMERICANO_ROUNDS_DRAWN and MEXICANO_NO_ROUND_COUNT; fix round 1 AMERICANO_COURTS_DRAWN; fix round 2 AMERICANO_COURTS_INVALID and
-    // AMERICANO_LATE_ENTRY_NEEDS_PERSON) = 26 codes + 14 shapes (Task 9 +1), × 4 locales.
+    // AMERICANO_LATE_ENTRY_NEEDS_PERSON) = 26 codes + 16 shapes (Task 9 +1; T15 F1 +2, the unreadable court named and unnamed), × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(160);
+    expect(checked).toBe(168);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {

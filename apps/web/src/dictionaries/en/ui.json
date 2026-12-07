@@ -4407,6 +4407,8 @@
   "americano.err.noPlayers": "There are no players left to draw. An americano or mexicano needs at least 4 players: add players, or complete a session that has started.",
   "americano.err.noCourts": "This session has no courts. Set at least 1 court for the stage, then generate.",
   "americano.err.notDrawn": "No round of this mexicano is drawn yet. Use Generate fixtures to draw the first round; Draw next round draws the rounds after it.",
+  "americano.err.courtUnreadable": "A court in round {round} could not be read, so the table would be missing its points. Open that court's scorer to check its result, then try again.",
+  "americano.err.courtUnreadableUnnamed": "A court of this session could not be read, so the table would be missing its points. Open the court's scorer to check its result, then try again.",
   "americano.err.AMERICANO_FIELD_CAP": "Americano and Mexicano take at most {max} players; split the field into two sessions.",
   "americano.err.AMERICANO_NEEDS_COURT": "Choose at least one court.",
   "americano.err.AMERICANO_ROUNDS_INVALID": "Choose at least one round.",

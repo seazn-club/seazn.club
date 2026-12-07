@@ -4354,6 +4354,8 @@
   "americano.err.noPlayers": "No quedan jugadores para sortear. Un americano o mexicano necesita al menos 4 jugadores: añade jugadores o completa una sesión ya empezada.",
   "americano.err.noCourts": "Esta sesión no tiene pistas. Configura al menos 1 pista para la fase y vuelve a generar.",
   "americano.err.notDrawn": "Todavía no se ha sorteado ninguna ronda de este mexicano. Usa Generar enfrentamientos para sortear la primera ronda; Sortear la siguiente ronda sortea las rondas posteriores.",
+  "americano.err.courtUnreadable": "No se ha podido leer una pista de la ronda {round}, así que a la clasificación le faltarían sus puntos. Abre el marcador de esa pista para revisar su resultado y vuelve a intentarlo.",
+  "americano.err.courtUnreadableUnnamed": "No se ha podido leer una pista de esta sesión, así que a la clasificación le faltarían sus puntos. Abre el marcador de la pista para revisar su resultado y vuelve a intentarlo.",
   "americano.err.AMERICANO_FIELD_CAP": "Americano y Mexicano admiten como máximo {max} jugadores; divide el grupo en dos sesiones.",
   "americano.err.AMERICANO_NEEDS_COURT": "Elige al menos una pista.",
   "americano.err.AMERICANO_ROUNDS_INVALID": "Elige al menos una ronda.",

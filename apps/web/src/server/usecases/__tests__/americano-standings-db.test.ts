@@ -30,7 +30,9 @@ import { recordAmericanoNoShow, standingAbsences } from "../americano-off-script
 import { createEntrants } from "../entrants";
 import { mergePersons } from "../person-merge";
 import { finalizeFixture, scoreEvent } from "../scoring";
-import { americanoDrawSeed, americanoPlacementTables, completeStage, createStages, generateStageFixtures } from "../stages";
+import { americanoDrawSeed, americanoPlacementTables, completeStage, createStages, drawNextMexicanoRound, generateStageFixtures, refoldStageTable } from "../stages";
+import { recomputeStandings } from "@/server/engine-db/competition/standings";
+import { AMERICANO_COURT_UNREADABLE_REASON } from "@/lib/americano-door";
 import { putStageRules } from "../stage-rules";
 import { startDivision } from "../schedule";
 import { withdrawEntrantCascade } from "../withdrawal";
@@ -674,6 +676,35 @@ describe("W7a PR B Task 4: the loader reads each counted court's folded state (X
     const view = await americanoView(r.auth, r.stageId);
     const named = view.rounds.flatMap((x) => x.matches).map((m) => [m.fixture_id, m.unreadable]);
     expect(named.sort(), "named on its court only").toEqual([[c1!.id, "AMERICANO_COURT_UNREADABLE"], [c2!.id, null]].sort());
+  });
+
+  it.skipIf(!HAS_DB)("B4 D-5 an unreadable court refuses the mexicano draw by name and leaves the stored table as last written", async () => {
+    // T15 F1 (review I1): the panel degrades one unreadable court alone (above), but the STORED table (the public Standings tab, GET
+    // /standings), the completion's places and the next mexicano round must never be computed without that court's points. Each refuses
+    // by name, STAGE_NOT_READY `americano_court_unreadable` naming the fixture, and the best-effort refold keeps the last good snapshot.
+    // differential: today the refold stores the short table (c1's four at 0) and Draw next round seats round 2 on it.
+    const r = await truthRig({ mode: "mexicano", rounds: 7 });
+    const [c1, c2] = await courts(r, 1);
+    await playGeneric(r.auth, c1!.id, 24, 18);
+    await playGeneric(r.auth, c2!.id, 21, 15);
+    const stored = async () => {
+      const rows = await sql<{ rows: { entrantId: string; points: number }[] }[]>`select rows from standings_snapshots where stage_id = ${r.stageId}`;
+      return rows.map((x) => x.rows.map((row) => [row.entrantId, row.points] as const).sort());
+    };
+    const before = await stored();
+    // The hand-worked totals: each player banks their pair's score (24, 18, 21, 15 twice each).
+    expect(before.length, "premise: one stored table").toBe(1);
+    expect(before[0]!.map(([, p]) => p).sort((a, b) => a - b), "premise: the refold stored every court").toEqual([15, 15, 18, 18, 21, 21, 24, 24]);
+    await sql`delete from match_states where fixture_id = ${c1!.id}`;
+    const named = { code: "STAGE_NOT_READY", extra: { reason: AMERICANO_COURT_UNREADABLE_REASON, fixture_id: c1!.id, round: 1 } };
+    await expect(recomputeStandings(r.auth.orgId, r.stageId), "the refold refuses by name").rejects.toMatchObject(named);
+    await refoldStageTable(r.auth.orgId, { id: r.stageId, kind: "americano" }, "skip");
+    expect(await stored(), "the stored table is as last written").toEqual(before);
+    await expect(drawNextMexicanoRound(r.auth, r.stageId), "Draw next round refuses by name").rejects.toMatchObject(named);
+    expect(await roundCount(r, 2), "nothing drawn").toBe(0);
+    await expect(completeStage(r.auth, r.stageId), "Finish refuses by name: no places from a short table").rejects.toMatchObject(named);
+    const [{ status }] = await sql<{ status: string }[]>`select status from stages where id = ${r.stageId}`;
+    expect(status, "not completed").not.toBe("complete");
   });
 });
 

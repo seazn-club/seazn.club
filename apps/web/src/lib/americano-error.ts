@@ -15,7 +15,7 @@
 // No `server-only`: the stage card, the settings forms and the merge dialog read it in their catch blocks.
 import type { MessageKey } from "@/lib/messages";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
-import { AMERICANO_NO_COURTS, AMERICANO_TOO_FEW_PLAYERS, MEXICANO_NOT_DRAWN } from "@/lib/americano-door";
+import { AMERICANO_COURT_UNREADABLE_REASON, AMERICANO_NO_COURTS, AMERICANO_TOO_FEW_PLAYERS, MEXICANO_NOT_DRAWN } from "@/lib/americano-door";
 import { ROUND_MINUTES } from "@/lib/americano-settings";
 import { TIME_CALLED_NOT_OFFERED_REASONS } from "@/lib/time-called-policy";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
@@ -23,7 +23,7 @@ import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 /** Every coded americano/mexicano refusal this module says, by its wire code (ALL_CAPS_SNAKE, repo convention). The STAGE_NOT_READY
- *  reasons (`americano_too_few_players`, `americano_no_courts`, `mexicano_not_drawn`) are said too, off `extra.reason` - STAGE_NOT_READY itself has many other
+ *  reasons (`americano_too_few_players`, `americano_no_courts`, `mexicano_not_drawn`, `americano_court_unreadable`) are said too, off `extra.reason` - STAGE_NOT_READY itself has many other
  *  reasons, so it is not in this list. */
 export const AMERICANO_ERROR_CODES = [
   // Task 10: the door and Add match.
@@ -70,7 +70,7 @@ const CODES: ReadonlySet<string> = new Set(AMERICANO_ERROR_CODES);
 export const isAmericanoErrorCode = (code: unknown): code is AmericanoErrorCode => typeof code === "string" && CODES.has(code);
 
 /** The STAGE_NOT_READY reasons this module says. */
-export const AMERICANO_NOT_READY_REASONS = [AMERICANO_TOO_FEW_PLAYERS, AMERICANO_NO_COURTS, MEXICANO_NOT_DRAWN] as const;
+export const AMERICANO_NOT_READY_REASONS = [AMERICANO_TOO_FEW_PLAYERS, AMERICANO_NO_COURTS, MEXICANO_NOT_DRAWN, AMERICANO_COURT_UNREADABLE_REASON] as const;
 
 /** RB7-G2 (Task 9 fix round 1, m2): the sentence a refused own-stage `abandonPolicy: share` carries on its CONFIG_INVALID issue. One
  *  constant: the server writes it (`refusePairRoundShare`) and `LOCALIZED_CONFIG_ISSUES` matches it to `rules.err.pairRoundShare`. */
@@ -126,6 +126,10 @@ export function americanoErrorText(err: unknown, msg: Msg): string | null {
   if (code === "STAGE_NOT_READY") {
     if (extra.reason === AMERICANO_NO_COURTS) return msg("americano.err.noCourts");
     if (extra.reason === MEXICANO_NOT_DRAWN) return msg("americano.err.notDrawn");
+    // T15 F1 (review I1): an unreadable court refuses the stored table, Finish and the mexicano draw - named by its round when sent.
+    if (extra.reason === AMERICANO_COURT_UNREADABLE_REASON) {
+      return isCount(extra.round) && extra.round > 0 ? msg("americano.err.courtUnreadable", { round: extra.round }) : msg("americano.err.courtUnreadableUnnamed");
+    }
     if (extra.reason !== AMERICANO_TOO_FEW_PLAYERS) return null;
     if (!isCount(extra.players)) return msg("americano.err.tooFewPlayersUnnamed");
     return extra.players === 0 ? msg("americano.err.noPlayers") : msg("americano.err.tooFewPlayers", { players: extra.players });
