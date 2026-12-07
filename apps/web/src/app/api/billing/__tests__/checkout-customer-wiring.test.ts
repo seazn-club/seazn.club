@@ -59,7 +59,7 @@ const json = (url: string, body: unknown) =>
 let fake: ReturnType<typeof fakeCheckoutStripe>;
 let orgId = "";
 let customerId = "";
-let compIds: string[] = [];
+const compIds: string[] = [];
 let sizePackKey = "";
 const priorPrices: { key: string; col: "stripe_price_id_monthly" | "stripe_price_id_onetime"; prior: string | null }[] = [];
 
@@ -106,6 +106,11 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!HAS_DB) return;
   for (const p of priorPrices) await sql`update plans set ${sql(p.col)} = ${p.prior} where key = ${p.key}`;
+  if (compIds.length) await sql`delete from competitions where id in ${sql(compIds)}`;
+  await sql`update organizations set subscription_id = null where id = ${orgId}`;
+  await sql`delete from subscriptions where id = ${h.billing.subscriptionId}`;
+  await sql`delete from organizations where id = ${orgId}`;
+  await sql`delete from users where id = ${h.user.id}`;
 });
 
 beforeEach(() => {
