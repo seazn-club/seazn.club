@@ -156,18 +156,23 @@ test.describe("organiser Screens panel at this width", () => {
     await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`, { waitUntil: "load" });
     await dismissCookieBanner(page);
     let entry: Locator;
+    let slideshow: Locator;
     if (width < 768) {
       // A phone: Slideshow, Screens, View Public Page, QR and Settings are folded into More; Open is the desktop row's.
       await expect(page.getByTestId("desk-open-menu-toggle"), "no Open menu on a phone").toBeHidden();
       await page.getByTestId("desk-tools-more-toggle").click();
+      // The fold's rows are links.
       entry = page.getByTestId("desk-tools-more").getByRole("link", { name: "Screens", exact: true });
+      slideshow = page.getByTestId("desk-tools-more").getByRole("link", { name: /Slideshow/ });
     } else {
+      // From 768 the More fold is md:hidden and the Open menu's rows are role="menuitem", not links: address them by test id.
       await page.getByTestId("desk-open-menu-toggle").click();
       entry = page.getByTestId("desk-open-item-screens");
+      slideshow = page.getByTestId("desk-open-item-slideshow");
     }
     await expect(entry).toBeVisible();
     await assertTapFloor(entry, `${tag} the Screens entry`);
-    await expect(page.getByRole("link", { name: /Slideshow/ }).first(), "Slideshow is still there beside it").toBeVisible();
+    await expect(slideshow, "Slideshow is still there beside it").toBeVisible();
     await expectNoHorizontalScroll(page);
     await entry.click();
     await expect(page).toHaveURL(new RegExp(`/o/${rig.orgSlug}/c/${rig.compSlug}/screens$`));
