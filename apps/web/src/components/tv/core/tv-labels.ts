@@ -55,13 +55,6 @@ export const TV_REPLACED_DICT_KEYS = {
   unavailableBody: "tv.replacedBody",
 } as const satisfies Partial<Record<TvLabelKey, DictionaryKey>>;
 
-/** The kiosk controls' own strings (the full-screen button and the screen-awake fallback), which are no frame label: the shell draws them. */
-export const TV_CHROME_DICT_KEYS = {
-  fullscreenEnter: "tv.fullscreen.enter",
-  fullscreenExit: "tv.fullscreen.exit",
-  wakeLockUnsupported: "tv.wakeLock.unsupported",
-} as const satisfies Record<string, DictionaryKey>;
-
 /** The wall's own words (hall TV Task 8): the stage the wall draws around its cells, which no frame label can carry (a cell is a court's
  *  and a design's; the page marker and the empty wall are the wall's and the core's). `page` is a TEMPLATE, "Page {n} of {total}". */
 export const TV_WALL_DICT_KEYS = {
@@ -70,7 +63,6 @@ export const TV_WALL_DICT_KEYS = {
   emptyBody: "tv.wallEmptyBody",
 } as const satisfies Record<string, DictionaryKey>;
 
-export type TvChromeWords = { [K in keyof typeof TV_CHROME_DICT_KEYS]: string };
 export type TvReplacedWords = { [K in keyof typeof TV_REPLACED_DICT_KEYS]: string };
 export type TvWallWords = { [K in keyof typeof TV_WALL_DICT_KEYS]: string };
 
@@ -83,15 +75,6 @@ export function tvLabelsFrom(dict: Dict): TvLabels {
 /** The two words an unavailable screen swaps in once its link was replaced. */
 export function tvReplacedLabelsFrom(dict: Dict): TvReplacedWords {
   return { unavailableTitle: t(dict, TV_REPLACED_DICT_KEYS.unavailableTitle), unavailableBody: t(dict, TV_REPLACED_DICT_KEYS.unavailableBody) };
-}
-
-/** The kiosk controls' strings. */
-export function tvChromeFrom(dict: Dict): TvChromeWords {
-  return {
-    fullscreenEnter: t(dict, TV_CHROME_DICT_KEYS.fullscreenEnter),
-    fullscreenExit: t(dict, TV_CHROME_DICT_KEYS.fullscreenExit),
-    wakeLockUnsupported: t(dict, TV_CHROME_DICT_KEYS.wakeLockUnsupported),
-  };
 }
 
 /** The wall's words, in the dictionary's language. `page` comes back with its `{n}` and `{total}` still in, for the wall to fill. */

@@ -9,7 +9,7 @@ import "server-only";
 // and `msgFor` bundles all four `ui` catalogs, which must never reach the
 // browser. Kept out of slideshow-data.ts so the organiser pages' tests, which
 // mock that module wholesale, keep resolving it.
-import { tvChromeFrom, type TvChromeWords } from "@/components/tv/core/tv-labels";
+import { kioskWordsFrom, type KioskWords } from "@/components/kiosk/kiosk-words";
 import enPublic from "@/dictionaries/en/public.json";
 import esPublic from "@/dictionaries/es/public.json";
 import frPublic from "@/dictionaries/fr/public.json";
@@ -32,7 +32,7 @@ export type SlideshowStatus =
 const PUBLIC: Record<Locale, typeof enPublic> = { en: enPublic, es: esPublic, fr: frPublic, nl: nlPublic };
 
 export interface SlideshowLabels {
-  kiosk: TvChromeWords;
+  kiosk: KioskWords;
   exit: string;
   back: string;
   live: string;
@@ -85,7 +85,7 @@ export function slideshowLabels(locale: string | null | undefined): SlideshowLab
   // for the client to fill per row.
   const m = (key: Parameters<typeof msgFor>[1]) => msgFor(l, key);
   return {
-    kiosk: tvChromeFrom(PUBLIC[l]),
+    kiosk: kioskWordsFrom(PUBLIC[l]),
     exit: m("slideshow.exit"),
     back: m("slideshow.back"),
     live: m("chip.live"),

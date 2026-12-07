@@ -21,7 +21,8 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { HtmlLang } from "@/components/i18n/html-lang";
-import { tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "@/components/tv/core/tv-labels";
+import { kioskWordsFrom } from "@/components/kiosk/kiosk-words";
+import { tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "@/components/tv/core/tv-labels";
 import { TvScreen } from "@/components/tv/core/tv-screen";
 import { WallScreen } from "@/components/tv/core/wall-screen";
 import { baseUrlFromHeaders } from "@/lib/base-url";
@@ -72,7 +73,7 @@ export default async function TvScreenPage({ params, searchParams }: { params: P
           labels={tvLabelsFrom(dict)}
           replacedLabels={tvReplacedLabelsFrom(dict)}
           words={tvWallWordsFrom(dict)}
-          chrome={tvChromeFrom(dict)}
+          chrome={kioskWordsFrom(dict)}
         />
       </>
     );
@@ -92,7 +93,7 @@ export default async function TvScreenPage({ params, searchParams }: { params: P
         locale={page.locale}
         labels={tvLabelsFrom(dict)}
         replacedLabels={tvReplacedLabelsFrom(dict)}
-        chrome={tvChromeFrom(dict)}
+        chrome={kioskWordsFrom(dict)}
       />
     </>
   );

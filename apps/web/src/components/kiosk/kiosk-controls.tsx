@@ -11,14 +11,8 @@
 // `browserActivity`, and wake-lock.ts's `browserWakeLockEnv`).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import "./kiosk-controls.css";
+import type { KioskWords } from "./kiosk-words";
 import { browserWakeLockEnv, holdScreenAwake, type WakeLockEnv, type WakeLockHold, type WakeLockState } from "./wake-lock";
-
-/** The chrome's own words, in the screen's language (`components/tv/core/tv-labels.ts` reads them from the `public` catalog). */
-export interface KioskWords {
-  fullscreenEnter: string;
-  fullscreenExit: string;
-  wakeLockUnsupported: string;
-}
 
 /** How long the chrome stays up after the page loads and after the last input. */
 export const REVEAL_MS = 6_000;

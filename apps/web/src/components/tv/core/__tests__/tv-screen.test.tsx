@@ -28,7 +28,8 @@ import { STANDINGS, countOf, matchOf, partOf, textOf } from "../../designs/__tes
 import type { TvFrame } from "../../designs/types";
 import { TvStage } from "../tv-stage";
 import { healthThresholds } from "../tv-health";
-import { TV_CHROME_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
+import { KIOSK_DICT_KEYS, kioskWordsFrom } from "@/components/kiosk/kiosk-words";
+import { tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
 import { KioskControls, REVEAL_MS, type ActivitySource } from "@/components/kiosk/kiosk-controls";
 import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
@@ -103,7 +104,7 @@ function props(over: Partial<TvScreenProps> & { view?: CourtView; scoring?: TvSc
     locale: "en",
     labels: tvLabelsFrom(EN),
     replacedLabels: tvReplacedLabelsFrom(EN),
-    chrome: tvChromeFrom(EN),
+    chrome: kioskWordsFrom(EN),
     // Every mount has fake deps: the hook's own would read `document`, which this environment does not have.
     seams: { live: deps ?? rig().deps, activity: () => () => {} },
     ...rest,
@@ -434,9 +435,9 @@ describe("the chrome words come from the same dictionaries as the board", () => 
   it("the shell's chrome props are the three control strings, and every locale has its own (counted)", () => {
     let checked = 0;
     for (const locale of LOCALES) {
-      const chrome = tvChromeFrom(FILES[locale]);
-      for (const key of Object.keys(TV_CHROME_DICT_KEYS) as (keyof typeof TV_CHROME_DICT_KEYS)[]) {
-        expect(chrome[key], `${locale}.${key}`).toBe(FILES[locale][TV_CHROME_DICT_KEYS[key]]);
+      const chrome = kioskWordsFrom(FILES[locale]);
+      for (const key of Object.keys(KIOSK_DICT_KEYS) as (keyof typeof KIOSK_DICT_KEYS)[]) {
+        expect(chrome[key], `${locale}.${key}`).toBe(FILES[locale][KIOSK_DICT_KEYS[key]]);
         checked++;
       }
     }

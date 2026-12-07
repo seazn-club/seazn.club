@@ -23,7 +23,7 @@ const GUARDED: readonly [string, string][] = [
   ["shared kiosk chrome", join(SRC, "components/kiosk")],
 ];
 /** Single files of the same surfaces: the slideshow and the kiosk phone card live in shared component folders. */
-const GUARDED_FILES: readonly RegExp[] = [/components\/v2\/slideshow[^/]*\.tsx?$/, /components\/public-site\/kiosk-[^/]*\.tsx?$/];
+const GUARDED_FILES: readonly RegExp[] = [/components\/v2\/slideshow[^/]*\.tsx?$/, /components\/public-site\/kiosk-[^/]*\.tsx?$/, /server\/slideshow-[^/]*\.ts$/];
 
 /** Where a specifier points, as an absolute path without extension, or null for a package. `@/` is `src/`. */
 function resolved(fromFile: string, specifier: string): string | null {
@@ -44,7 +44,7 @@ function reachesScoringQr(fromFile: string, specifier: string): string | null {
 
 function guardedSources(): { path: string; src: string }[] {
   const folders = GUARDED.flatMap(([, dir]) => sourcesUnder(dir));
-  const files = ["components/v2", "components/public-site"].flatMap((d) => sourcesUnder(join(SRC, d)).filter((s) => GUARDED_FILES.some((re) => re.test(s.path))));
+  const files = ["components/v2", "components/public-site", "server"].flatMap((d) => sourcesUnder(join(SRC, d)).filter((s) => GUARDED_FILES.some((re) => re.test(s.path))));
   return [...folders, ...files];
 }
 
@@ -98,6 +98,7 @@ describe("the scoring QR stays on /tv/{code}", () => {
     for (const [label, n] of perSurface) expect(n, `anti-vacuity: ${label} read ${n} files`).toBeGreaterThan(0);
     expect(sources.some((s) => /components\/v2\/slideshow\.tsx$/.test(s.path)), "the slideshow component was read").toBe(true);
     expect(sources.some((s) => /components\/public-site\/kiosk-[^/]*\.tsx?$/.test(s.path)), "a kiosk component was read").toBe(true);
+    expect(sources.some((s) => /server\/slideshow-labels\.ts$/.test(s.path)), "the slideshow's words were read").toBe(true);
     expect(breaches).toEqual([]);
   });
   // THE POSITIVE PAIR (hall TV court screens, Task 7): the sweep above would stay green if the TV tree were imported by nobody, so it

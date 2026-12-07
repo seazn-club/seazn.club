@@ -6,7 +6,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { TV_LABEL_KEYS, type TvLabels } from "../../designs/types";
-import { TV_CHROME_DICT_KEYS, TV_LABEL_DICT_KEYS, TV_REPLACED_DICT_KEYS, TV_WALL_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "../tv-labels";
+import { KIOSK_DICT_KEYS, kioskWordsFrom } from "@/components/kiosk/kiosk-words";
+import { TV_LABEL_DICT_KEYS, TV_REPLACED_DICT_KEYS, TV_WALL_DICT_KEYS, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "../tv-labels";
 
 const DICT_DIR = resolve(__dirname, "../../../../dictionaries");
 const fileOf = (locale: Locale): Record<string, string> => JSON.parse(readFileSync(resolve(DICT_DIR, locale, "public.json"), "utf8"));
@@ -31,7 +32,7 @@ describe("the TV label dictionary keys: one key per label, every key in every lo
   });
 
   it("every label key, replaced-link key and control key is in EVERY locale's own file, as a non-empty string", () => {
-    const keys = [...Object.values(TV_LABEL_DICT_KEYS), ...Object.values(TV_REPLACED_DICT_KEYS), ...Object.values(TV_CHROME_DICT_KEYS)];
+    const keys = [...Object.values(TV_LABEL_DICT_KEYS), ...Object.values(TV_REPLACED_DICT_KEYS), ...Object.values(KIOSK_DICT_KEYS)];
     let checked = 0;
     for (const locale of LOCALES) {
       for (const key of keys) {
@@ -78,7 +79,7 @@ describe("the TV label dictionary keys: one key per label, every key in every lo
       expect(en[key], `en.${key} is not the key itself`).not.toBe(TV_LABEL_DICT_KEYS[key]);
       expect(en[key], `en.${key} says nothing about a "final"`).not.toMatch(/\bfinal/i);
     }
-    for (const word of [...Object.values(tvReplacedLabelsFrom(FILES.en)), ...Object.values(tvChromeFrom(FILES.en))]) expect(word).not.toMatch(/\bfinal/i);
+    for (const word of [...Object.values(tvReplacedLabelsFrom(FILES.en)), ...Object.values(kioskWordsFrom(FILES.en))]) expect(word).not.toMatch(/\bfinal/i);
     // The only sentences are the ones spoken in full (a body or a hint); a one-word chip or heading has no full stop.
     const SENTENCES = new Set<string>(["standingsBody", "unavailableBody", "scoreThisMatchHint"]);
     for (const key of TV_LABEL_KEYS) if (!SENTENCES.has(key)) expect(en[key], `en.${key}`).not.toMatch(/\.$/);
@@ -109,7 +110,7 @@ describe("tvLabelsFrom and its two siblings", () => {
   });
 
   it("the control strings are the three the kiosk controls speak: enter and exit full screen, and the wake-lock fallback", () => {
-    const chrome = tvChromeFrom(FILES.en);
+    const chrome = kioskWordsFrom(FILES.en);
     expect(Object.keys(chrome).sort()).toEqual(["fullscreenEnter", "fullscreenExit", "wakeLockUnsupported"]);
     expect(new Set(Object.values(chrome)).size, "three different strings").toBe(3);
   });

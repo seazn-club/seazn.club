@@ -21,7 +21,8 @@ import { unavailableCourtView, unavailableWallView, type CourtView, type WallVie
 import { countOf, matchOf, partOf, partsOf, textOf } from "../../designs/__tests__/_frame";
 import { KioskControls, REVEAL_MS, type ActivitySource } from "@/components/kiosk/kiosk-controls";
 import { healthThresholds } from "../tv-health";
-import { TV_WALL_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "../tv-labels";
+import { kioskWordsFrom } from "@/components/kiosk/kiosk-words";
+import { TV_WALL_DICT_KEYS, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "../tv-labels";
 import type { TvTarget } from "../tv-transport";
 import { IDLE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
 import { WALL_PAGE_MS } from "../wall-layout";
@@ -114,7 +115,7 @@ function props(over: Partial<WallScreenProps> & { view?: WallView; deps?: Partia
     labels: tvLabelsFrom(EN),
     replacedLabels: tvReplacedLabelsFrom(EN),
     words: tvWallWordsFrom(EN),
-    chrome: tvChromeFrom(EN),
+    chrome: kioskWordsFrom(EN),
     seams: { live: deps ?? rig().deps, activity: () => () => {} },
     ...rest,
   };

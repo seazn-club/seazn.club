@@ -18,7 +18,8 @@ import type { Locale } from "@/lib/i18n-constants";
 import type { WallView } from "@/server/tv/court-view";
 import type { TvLabels } from "../designs/types";
 import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
-import type { TvChromeWords, TvReplacedWords, TvWallWords } from "./tv-labels";
+import type { KioskWords } from "@/components/kiosk/kiosk-words";
+import type { TvReplacedWords, TvWallWords } from "./tv-labels";
 import { labelsFor } from "./tv-screen";
 import { useWallLive } from "./use-wall-live";
 import { useWallPage } from "./use-wall-page";
@@ -37,7 +38,7 @@ export interface WallScreenProps {
   labels: TvLabels;
   replacedLabels: TvReplacedWords;
   words: TvWallWords;
-  chrome: TvChromeWords;
+  chrome: KioskWords;
   /** Test seams. Absent, the real browser's. */
   seams?: { live?: Parameters<typeof useWallLive>[2]; activity?: ActivitySource; fullscreen?: FullscreenEnv; wakeLock?: () => WakeLockEnv };
 }

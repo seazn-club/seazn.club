@@ -27,7 +27,8 @@ import type { TvScoring } from "@/server/tv/view-endpoint";
 import type { TvLabels } from "../designs/types";
 import { buildTvFrame, type TvScoringLink } from "./build-tv-frame";
 import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
-import type { TvChromeWords, TvReplacedWords } from "./tv-labels";
+import type { KioskWords } from "@/components/kiosk/kiosk-words";
+import type { TvReplacedWords } from "./tv-labels";
 import { TvStage } from "./tv-stage";
 import { useCourtLive } from "./use-court-live";
 import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
@@ -58,7 +59,7 @@ export interface TvScreenProps {
   locale: Locale;
   labels: TvLabels;
   replacedLabels: TvReplacedWords;
-  chrome: TvChromeWords;
+  chrome: KioskWords;
   /** Test seams. Absent, the real browser's. */
   seams?: {
     live?: Parameters<typeof useCourtLive>[2];
