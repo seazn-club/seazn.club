@@ -22,6 +22,9 @@ import "server-only";
 //   2. else the NEXT match not yet played, by `scheduled_at` (a match with no time sorts last), then the stage and round order;
 //      on an organiser's court or wall, only a match planned for TODAY (THE DAY GATE, below);
 //   3. else, nothing left to play today: the standings. A court with no match at all is "up next" with nothing, not an error.
+//      A quick match whose every match is Not played is over, not empty: its screen is the standings (hall TV task 10 re-review,
+//      owner 2026-12-07), so its read counts the Not played matches (`notPlayed`); they are never shown, never up next, never
+//      scored. An organiser's court counts none of them (a court whose day was all cancelled holds no match).
 // THE DAY GATE (owner ruling 2026-12-07, hall TV Task 3 review G1). An organiser's screen offers as "up next" (and so for its
 // scoring QR) only a match planned within its own division's local day at `now`: Match Day's "today" (`divisionDays`, the
 // division's venue zone, else the organisation's, else UTC, the zone the competition desk reads the same day in). Tomorrow's
@@ -222,12 +225,18 @@ type Row = {
 };
 
 /** The competition's matches that count: matches (no bye or void line), not cancelled, in a division that is neither archived nor
- *  still in setup (the publish gate in the header). `courtId` narrows to one court;
+ *  still in setup (the publish gate in the header). `notPlayed` keeps the cancelled ones too (a quick match's Not played, step 3 in
+ *  the header): `choose` never shows one, so they only tell a court that its matches are over. `courtId` narrows to one court;
  *  `placed` keeps only matches that sit on some court (the wall). Both only NARROW the read (this door is polled by every TV): the
  *  per-court grouping in `viewsOf` is what decides which match is on which court, so a read that dropped them would still be right. */
-async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: true } | { all: true }): Promise<Row[]> {
+async function matchesOf(
+  scope: Scope,
+  filter: { courtId: string } | { placed: true } | { all: true },
+  notPlayed = false,
+): Promise<Row[]> {
   const where =
     "courtId" in filter ? sql`and f.court_id = ${filter.courtId}` : "placed" in filter ? sql`and f.court_id is not null` : sql``;
+  const counted = notPlayed ? sql`true` : sql`f.status <> 'cancelled'`;
   return sql<Row[]>`
     select f.id, f.division_id, f.court_id, f.status, f.home_entrant_id as home, f.away_entrant_id as away, f.scheduled_at, f.round_no, f.seq_in_round,
            coalesce(s.seq, 0) as stage_seq, d.sport_key, f.stage_id, f.pool_id, s.kind as stage_kind
@@ -235,7 +244,7 @@ async function matchesOf(scope: Scope, filter: { courtId: string } | { placed: t
       join divisions d on d.id = f.division_id and d.competition_id = ${scope.competitionId} and d.archived_at is null
                         and d.status <> 'setup'
       left join stages s on s.id = f.stage_id
-     where f.status <> 'cancelled' and not ${byeLineSql(sql, "f")} and not ${storedVoidLineSql(sql, "f")} ${where}`;
+     where ${counted} and not ${byeLineSql(sql, "f")} and not ${storedVoidLineSql(sql, "f")} ${where}`;
 }
 
 // ── what a court shows ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -286,8 +295,9 @@ const byScheduled = (a: Row, b: Row): number => {
 
 type Chosen = { state: "live" | "upnext" | "standings"; row: Row | null; sportKey: string };
 
-/** One court's pick from its matches (cancelled ones are already out). `kickoffs` covers every in-play match of the batch; `today`
- *  is the day gate (null: none, a quick match). */
+/** One court's pick from its matches (an organiser's read has no cancelled one; a quick match's Not played ones are in, and only
+ *  count: a cancelled match is neither in play nor scheduled). `kickoffs` covers every in-play match of the batch; `today` is the day
+ *  gate (null: none, a quick match). */
 function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>, today: DayRead["today"] | null): Chosen {
   const ordered = [...rows].sort(byPlan);
   const sportKey = ordered[0]?.sport_key ?? "generic";
@@ -544,7 +554,8 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   if (scope === null) return unavailable();
   if (link.quickMatchId !== null) {
     const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-    const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now, null, true);
+    const rows = await matchesOf(scope, { all: true }, true);
+    const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: null, name: "" }], rows, now, null, true);
     return view ?? unavailable();
   }
   if (link.courtId === null) return unavailable();

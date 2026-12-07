@@ -262,17 +262,26 @@ describe.skipIf(!HAS_DB)("the screen of a quick match: live, else up next (no co
     expect(steps, "anti-vacuity: the three moves were all checked").toBe(3);
   });
 
-  it("every match Not played (the empty case): the screen offers no match and nothing to score", async () => {
+  it("every match Not played (the empty case): the screen is the standings, offers no match and nothing to score", async () => {
     const qm = await makeQuickMatch();
     const link = await ensureQuickMatchTv(qm);
     const fixtures = await fixturesOf(qm.id);
     expect(fixtures.length, "premise: six matches").toBe(6);
+    // Before: the first match is up next (the positive pair for the state below).
+    expect((await getCourtView(link.code)).state, "premise: a match to play").toBe("upnext");
     for (const f of fixtures) expect((await skipQuickMatchFixture(qm, f)).changed, f).toBe(true);
     const none = await getCourtView(link.code);
     expect(none.match, "no match on the screen").toBeNull();
-    // court-view.ts's own rule: a cancelled match is "never shown and never counted", and a court holding no match is "up next" with
-    // nothing (the standings are for a court whose matches are over). Not the table: no match here was ever played.
-    expect(none.state, "a court with no counted match is up next with nothing").toBe("upnext");
+    // Task 10 re-review (owner 2026-12-07, "best for the customer"): nothing is left to play, so the screen says the quick match is
+    // over (the standings), never an empty "Up next" for a match that will not come.
+    expect(none.state, "every match Not played: the standings").toBe("standings");
+    // The table names every side the guest entered, none of them having played: the entrants are read from the database, not the view.
+    const [sides] = await sql<{ n: number }[]>`
+      select count(*)::int as n from entrants e join divisions d on d.id = e.division_id join quick_matches q on q.competition_id = d.competition_id
+       where q.id = ${qm.id}`;
+    expect(sides!.n, "premise: four sides").toBe(4);
+    expect(none.standings?.total, "the table of every side").toBe(sides!.n);
+    expect(none.standings!.rows.map((r) => r.played), "none of them played").toEqual(Array(sides!.n).fill("0"));
     expect(none.scoringQr.fixtureId, "nothing to score").toBeNull();
     for (const f of fixtures) expect(await getScoringQrUrl(link, f), `${f}: no scoring link for a Not played match`).toBeNull();
   });
