@@ -22,7 +22,7 @@ const section = (): string => {
 
 const CAP = 50; // any figure whose 80% is a whole number, so both sides of the boundary are plain counts
 const base = (held: number): PlanCapNoticeInput => ({
-  planCap: CAP, capOwner: "plan", formatMax: null, doorCap: CAP, onlineBinder: null, capacity: null, started: false,
+  planCap: CAP, capOwner: "plan", formatMax: null, doorCap: CAP, onlineBinder: null, size: null, promotionOk: true, startField: held, started: false,
   held, waiting: 0, paid: 0, feeMinor: null, takesCard: false, feeLocked: false, fromBps: null, toBps: null, currency: "usd",
 });
 
@@ -56,7 +56,7 @@ describe("registration/waitlist.md: where your plan's limit shows", () => {
     expect(planCapNotice({ ...base(CAP + 5), started: true }).limit.kind).toBe("none");
     expect(section()).toContain("A division that has started shows no plan limit line");
     // "says how many to remove before it can start": a field past the format's maximum is a formatOver line, and its sentence says to remove.
-    const over = planCapNotice({ ...base(60), formatMax: 50, doorCap: null, planCap: null, capOwner: "plan" });
+    const over = planCapNotice({ ...base(60), formatMax: 50, doorCap: null, planCap: null, capOwner: "plan" }); // startField follows held: 60 entrants
     expect(over.limit).toEqual({ kind: "formatOver", held: 60, max: 50 });
     expect(EN["planCap.formatOver.other"]).toMatch(/Remove \{count\} entrants to start it/);
     expect(section()).toContain("says how many to remove before it can start");

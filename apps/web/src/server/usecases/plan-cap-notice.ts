@@ -8,22 +8,29 @@ import "server-only";
 //     in its status (none once it has started);
 //   - an online chess division is judged by `effectiveEntrantCap` and `capBinder` (the plan's, the bought size's, 256);
 //   - the format's maximum is `divisionFormatMaxes` (the first stage's, `lib/format-max-entrants.ts`);
+//   - "there is room now" is Promote's own verdict (`promotionVerdict` on the registrations holding a place, the count `waitlist.ts` uses)
+//     together with the places held under the doors' cap - the two halves Promote itself judges;
+//   - the entrants to remove before Start are the ones Start counts (registered or confirmed: `refuseFormatTooManyAtStart`);
+//   - an online division's bought size is one read for all of them (`division_online_packages`, the live row), never a door's
+//     `sizeForDoor`, which reports a division with no package as a fault: here it is simply a division with no size;
 //   - the card rate this competition pays today is `feeBpsFor` (an Event Pass's lower rate included) and Pro's is `planFeeBps("pro")`.
 //
 // A COURTESY BESIDE THE ROSTER, never a gate: any read that fails is logged and the desk renders without the line. A failed limit read
 // hides the notice; a failed rate read hides only the saving.
 import { overrideRow } from "@/lib/entitlements";
+import { isOnlineSize } from "@/lib/online-chess-package";
 import { withTenant } from "@/lib/db";
 import { entrantCapFor } from "@/lib/division-builder/format-choice";
 import { FEE_BPS_KEY } from "@/lib/fee-rate";
 import { planCapNotice, type CapOwner, type PlanCapNotice, type PlanCapNoticeInput } from "@/lib/plan-cap-notice";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
 import type { ViewerPlan } from "@/lib/viewer-plan";
-import { capBinder, effectiveEntrantCap, isRunningDivision, onlineHeldSql, planCapIn, sizeForDoor } from "@/server/external-play/online-entrant-cap";
+import { capBinder, effectiveEntrantCap, isRunningDivision, onlineHeldSql, planCapIn } from "@/server/external-play/online-entrant-cap";
 import { log } from "@/server/logger";
 import { readBuilderEntrantLimit } from "./builder-entrant-limit";
 import { divisionFormatMaxes } from "./registrations/format-max";
 import { feeBpsFor, planFeeBps } from "./registrations/helpers";
+import { promotionVerdict } from "./registrations/places-left";
 
 /** A division a desk is drawn for: what the judgments need to know about it that the caller already holds. */
 export interface NoticeDivision {
@@ -48,6 +55,10 @@ export interface DivisionCapFacts {
 interface FactRow {
   id: string;
   held: number;
+  /** Registrations holding a place, a solo sign-up never one: the count Promote judges the format's maximum and the capacity on. */
+  active: number;
+  /** Entrants Start counts against the format's maximum. */
+  start_field: number;
   waiting: number;
   paid: number;
   capacity: number | null;
@@ -77,6 +88,9 @@ export async function planCapNoticesFor(args: {
       const rows = await tx<FactRow[]>`
         select d.id,
                ${onlineHeldSql(tx, tx`d.id`)} as held,
+               (select count(*)::int from registrations r
+                 where r.division_id = d.id and r.status in ${tx([...SPOT_HOLDERS])} and r.free_agent = false) as active,
+               (select count(*)::int from entrants e where e.division_id = d.id and e.status in ('registered', 'confirmed')) as start_field,
                (select count(*)::int from registrations r where r.division_id = d.id and r.status = 'waitlisted') as waiting,
                (select count(*)::int from registrations r
                  where r.division_id = d.id and r.status in ${tx([...SPOT_HOLDERS])} and r.charged_at is not null) as paid,
@@ -85,8 +99,15 @@ export async function planCapNoticesFor(args: {
           left join registration_settings rs on rs.division_id = d.id
          where d.id in ${tx(ids)}`;
       const formatMaxes = await divisionFormatMaxes(tx, ids);
+      // One read for every online division's live package (V560: at most one live row a division). A division without one has no size
+      // term, and that is not a fault here - the desk is a courtesy - so nothing is logged or reported for it.
       const sizes = new Map<string, number | null>();
-      for (const d of divisions) if (d.online) sizes.set(d.id, await sizeForDoor(tx, d.id));
+      const onlineIds = divisions.filter((d) => d.online).map((d) => d.id);
+      if (onlineIds.length > 0) {
+        const packages = await tx<{ division_id: string; size: number }[]>`
+          select division_id, size from division_online_packages where division_id in ${tx(onlineIds)} and refunded_at is null`;
+        for (const pkg of packages) sizes.set(pkg.division_id, isOnlineSize(pkg.size) ? pkg.size : null);
+      }
       const [competition] = await tx<{ fee_bps: number | null }[]>`select fee_bps from competitions where id = ${competitionId}`;
       const [org] = await tx<{ currency: string | null }[]>`select currency from organizations where id = ${orgId}`;
       return { rows: new Map(rows.map((r) => [r.id, r])), formatMaxes, sizes, feeLocked: (competition?.fee_bps ?? 0) > 0, currency: org?.currency ?? "usd" };
@@ -98,13 +119,16 @@ export async function planCapNoticesFor(args: {
       if (!row) continue; // not this organisation's division: nothing is said about it
       const planCap = planCapIn(d.status, limit.cap);
       const size = d.online ? (facts.sizes.get(d.id) ?? null) : null;
+      const formatMax = facts.formatMaxes.get(d.id) ?? null;
       inputs.set(d.id, {
         planCap,
         capOwner,
-        formatMax: facts.formatMaxes.get(d.id) ?? null,
+        formatMax,
         doorCap: effectiveEntrantCap(d.online, planCap, size),
         onlineBinder: capBinder(d.online, planCap, size),
-        capacity: row.capacity,
+        size,
+        promotionOk: promotionVerdict({ capacity: row.capacity, planLimit: null, formatMax, active: row.active }).kind === "ok",
+        startField: row.start_field,
         started: isRunningDivision(d.status),
         held: row.held,
         waiting: row.waiting,

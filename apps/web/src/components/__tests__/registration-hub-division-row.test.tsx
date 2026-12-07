@@ -653,7 +653,7 @@ describe("RegistrationHubDivisionRow - the entrant limit's capacity and strip", 
   it("the meter and the strip say the same thing about the same division: one count, one limit", () => {
     // The strip's own judgment of 32 held against a limit of 32, from the pure model; the meter of the row carrying the same facts.
     const notice = planCapNotice({
-      planCap: 32, capOwner: "plan", formatMax: null, doorCap: 32, onlineBinder: null, capacity: null, started: false,
+      planCap: 32, capOwner: "plan", formatMax: null, doorCap: 32, onlineBinder: null, size: null, promotionOk: true, startField: 32, started: false,
       held: 32, waiting: 0, paid: 0, feeMinor: null, takesCard: false, feeLocked: false, fromBps: null, toBps: null, currency: "usd",
     });
     expect(notice.limit, "premise: the strip says at the limit of 32").toMatchObject({ kind: "at", cap: 32 });

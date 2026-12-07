@@ -23,7 +23,7 @@ const TO = 300;
 /** A Community division with room, a format far above the limit, an offline-free fee, nobody waiting. Each case overrides what it is about. */
 function input(over: Partial<PlanCapNoticeInput> = {}): PlanCapNoticeInput {
   const base: PlanCapNoticeInput = {
-    planCap: CAP, capOwner: "plan", formatMax: BIG_FORMAT, doorCap: CAP, onlineBinder: null, capacity: null, started: false,
+    planCap: CAP, capOwner: "plan", formatMax: BIG_FORMAT, doorCap: CAP, onlineBinder: null, size: null, promotionOk: true, startField: 0, started: false,
     held: 0, waiting: 0, paid: 0, feeMinor: null, takesCard: false, feeLocked: false, fromBps: null, toBps: null, currency: "usd",
   };
   return { ...base, ...over };
@@ -95,7 +95,16 @@ describe("a format that starts no more than the limit: Pro raises nothing, so no
     expect(planCapNotice(input({ formatMax: 20, held: 15 })).limit).toEqual({ kind: "none" });
     expect(planCapNotice(input({ formatMax: 20, held: 16 })).limit).toEqual({ kind: "formatNear", held: 16, max: 20 });
     expect(planCapNotice(input({ formatMax: 20, held: 20 })).limit).toEqual({ kind: "formatAt", max: 20, waiting: 0 });
-    expect(planCapNotice(input({ formatMax: 20, held: 21 })).limit).toEqual({ kind: "formatOver", held: 21, max: 20 });
+    expect(planCapNotice(input({ formatMax: 20, held: 21, startField: 21 })).limit).toEqual({ kind: "formatOver", held: 21, max: 20 });
+  });
+
+  it("Start counts entrants, not places held: sign-ups let in take the places to the maximum, but only the entrants over it are to be removed", () => {
+    // 24 places held under a 20-entrant format, 18 of them entrants (6 are sign-ups let in, not entrants yet): at the maximum, nothing to remove.
+    expect(planCapNotice(input({ formatMax: 20, held: 24, startField: 18 })).limit).toEqual({ kind: "formatAt", max: 20, waiting: 0 });
+    // 23 entrants against 20: three to remove, whatever else is held. The count in the line is Start's, so 23 and not the 26 held.
+    expect(planCapNotice(input({ formatMax: 20, held: 26, startField: 23 })).limit).toEqual({ kind: "formatOver", held: 23, max: 20 });
+    // Exactly at the maximum on both counts: at, not over.
+    expect(planCapNotice(input({ formatMax: 20, held: 20, startField: 20 })).limit.kind).toBe("formatAt");
   });
 
   it("a format maximum equal to the limit: the tie goes to the format (Pro adds nothing)", () => {
@@ -207,7 +216,8 @@ describe("a limit that is not the plan's own is the division's limit: said so, a
 
 describe("no plan limit (Pro, an Event Pass): the format's maximum, with no upgrade", () => {
   const FORMAT = 100; // stand-in: a league whose draw fits 100 entrants
-  const pro = (over: Partial<PlanCapNoticeInput>) => input({ planCap: null, doorCap: null, formatMax: FORMAT, ...over });
+  // Every held place is an entrant here (`startField` follows `held`); the sign-up case is its own test above.
+  const pro = (over: Partial<PlanCapNoticeInput>) => input({ planCap: null, doorCap: null, formatMax: FORMAT, startField: over.held ?? 0, ...over });
   const rows: [number, string][] = [
     [0, "none"], [79, "none"], [80, "formatNear"], [99, "formatNear"], [100, "formatAt"], [101, "formatOver"], [250, "formatOver"],
   ];
@@ -240,6 +250,25 @@ describe("online chess: judged by the doors' three lines, the size prompt stays 
   it("the plan binds (a limit below the online maximum): the plan's line, and Pro reaches the online maximum, not the format's", () => {
     expect(planCapNotice(online({ held: 26 })).limit).toEqual({ kind: "near", held: 26, cap: CAP, max: ONLINE_MAX, saving: null });
     expect(planCapNotice(online({ held: 32 })).limit.kind).toBe("at");
+  });
+
+  it("the size TIES the limit (a ladder size equal to it): Pro raises nothing, so the near line promises nothing and says nothing", () => {
+    // limit 32, bought size 32 (tie: the plan is named the binder). After an upgrade the doors still stop at min(size, 256) = 32.
+    expect(planCapNotice(online({ size: CAP, held: 26 })).limit).toEqual({ kind: "none" });
+    expect(planCapNotice(online({ size: CAP, held: 31 })).limit).toEqual({ kind: "none" });
+    // At the limit the offer stays: it is the first move the organiser has, and the size prompt is the second.
+    expect(planCapNotice(online({ size: CAP, held: 32 })).limit).toEqual({ kind: "at", cap: CAP, waiting: 0, offer: "upgrade" });
+  });
+
+  it("a size above the limit is what Pro reaches (not the online maximum), and the format's maximum when that is lower", () => {
+    expect(planCapNotice(online({ size: 64, held: 26 })).limit).toEqual({ kind: "near", held: 26, cap: CAP, max: 64, saving: null });
+    expect(planCapNotice(online({ size: 128, formatMax: 100, held: 26 })).limit).toEqual({ kind: "near", held: 26, cap: CAP, max: 100, saving: null });
+    // A size of 256 and a format with no maximum: the online maximum.
+    expect(planCapNotice(online({ size: ONLINE_MAX, formatMax: null, held: 26 })).limit).toEqual({ kind: "near", held: 26, cap: CAP, max: ONLINE_MAX, saving: null });
+  });
+
+  it("no live package (no size): the plan and 256 are the lines left, so Pro reaches the online maximum", () => {
+    expect(planCapNotice(online({ size: null, formatMax: null, held: 26 })).limit).toEqual({ kind: "near", held: 26, cap: CAP, max: ONLINE_MAX, saving: null });
   });
 
   it("the bought size binds: no plan line at all (the size prompt already exists)", () => {
@@ -291,15 +320,19 @@ describe("the waiting list: an upgrade promotes nobody, so the desk says who is 
     expect(planCapNotice(input({ held: 32, waiting: 0 })).limit).toEqual({ kind: "at", cap: CAP, waiting: 0, offer: "upgrade" });
   });
 
-  it("no room, so no room line: at the limit, at the division's own capacity, at the format's maximum, at the bought size", () => {
-    expect(planCapNotice(input({ held: 32, waiting: 4 })).waiting.kind).toBe("none");
-    expect(planCapNotice(input({ planCap: null, doorCap: null, capacity: 16, held: 16, waiting: 4 })).waiting.kind).toBe("none");
-    expect(planCapNotice(input({ planCap: null, doorCap: null, formatMax: 20, held: 20, waiting: 4 })).waiting.kind).toBe("none");
-    expect(planCapNotice(input({ onlineBinder: "size", doorCap: 24, held: 24, waiting: 4 })).waiting.kind).toBe("none");
+  it("no room, so no room line: at the doors' cap (the plan's, the bought size's), or when Promote's verdict is not ok", () => {
+    expect(planCapNotice(input({ held: 32, waiting: 4 })).waiting.kind, "at the plan's limit").toBe("none");
+    expect(planCapNotice(input({ onlineBinder: "size", doorCap: 24, held: 24, waiting: 4 })).waiting.kind, "at the bought size").toBe("none");
+    // The format's maximum and the division's capacity are judged by Promote's own verdict, on the registrations holding a place: whatever
+    // it says is what the line says, even with places held to spare.
+    expect(planCapNotice(input({ planCap: null, doorCap: null, held: 3, waiting: 4, promotionOk: false })).waiting.kind, "Promote would refuse or ask").toBe("none");
   });
 
-  it("room under every line and a capacity above the held count: the room line", () => {
-    expect(planCapNotice(input({ planCap: null, doorCap: null, capacity: 64, formatMax: 100, held: 30, waiting: 2 })).waiting).toEqual({ kind: "room", waiting: 2 });
+  it("room under the doors' cap and Promote saying ok: the room line; either half alone is not enough", () => {
+    const base = { planCap: null, doorCap: 100, held: 30, waiting: 2 };
+    expect(planCapNotice(input({ ...base, promotionOk: true })).waiting).toEqual({ kind: "room", waiting: 2 });
+    expect(planCapNotice(input({ ...base, promotionOk: false })).waiting).toEqual({ kind: "none" });
+    expect(planCapNotice(input({ ...base, held: 100, promotionOk: true })).waiting).toEqual({ kind: "none" });
   });
 
   it("the waiting count rides on every 'at' line (plan, a staff limit, the format, the online maximum)", () => {

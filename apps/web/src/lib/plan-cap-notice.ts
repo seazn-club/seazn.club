@@ -39,8 +39,16 @@ export interface PlanCapNoticeInput {
   doorCap: number | null;
   /** For an online chess division, which line is lowest; null for any other division. */
   onlineBinder: OnlineBinder | null;
-  /** The division's own registration capacity; null = none. Read only to say whether there is room for those waiting. */
-  capacity: number | null;
+  /** The bought size of an online chess division's live package (`sizeForDoor`); null for any other division and for one with no live
+   *  package. Read only to say what Pro would raise the limit to: the size is a line of its own that no plan moves. */
+  size: number | null;
+  /** Promoting the next waiting entry would go through unasked: `promotionVerdict` says ok, the format's maximum and the division's own
+   *  registration capacity judged on the registrations that hold a place (`registrations/waitlist.ts`), the very verdict Promote answers
+   *  with. The plan's, the size's and the online lines are judged on `held` below, as Promote judges them. */
+  promotionOk: boolean;
+  /** The entrants Start counts against the format's maximum (`refuseFormatTooManyAtStart`: registered or confirmed). Not `held`: a
+   *  sign-up let in holds a place but is not an entrant yet, so only this count says how many to remove before Start. */
+  startField: number;
   /** The division has started: the plan and the format's start gate are behind it. */
   started: boolean;
   /** The places the division holds (`countOnlineHeld`: live entrants plus sign-ups let in). */
@@ -101,15 +109,16 @@ export function isNear(held: number, limit: number): boolean {
   return held * 5 >= limit * 4 && held < limit;
 }
 
-/** The card fee's drop on the places still to be paid, or null when there is no figure to give. EMPTY first: a division that takes no
- *  card, a fee of nothing, a rate already locked, no place left to pay for, or a rate that does not drop each say nothing. */
+/** The card fee's drop on the places still to be paid, or null when there is no figure to give. Two gates change the answer whatever the
+ *  figures are (a division that takes no card, a rate already locked) and so are checked first; every other way to have nothing to say -
+ *  a fee of nothing, no place left to pay for, a rate that does not drop - is a saving of nothing, and one guard says it. */
 export function cardFeeSaving(i: PlanCapNoticeInput, cap: number): CardFeeSaving | null {
-  const remainingUnpaid = Math.max(0, cap - i.paid);
-  if (!i.takesCard || i.feeMinor === null || i.feeMinor <= 0 || i.feeLocked || remainingUnpaid <= 0) return null;
-  if (i.fromBps === null || i.toBps === null || i.fromBps <= i.toBps) return null;
-  const savingMinor = Math.round((i.feeMinor * remainingUnpaid * (i.fromBps - i.toBps)) / 10_000);
-  if (savingMinor <= 0) return null;
-  return { fromBps: i.fromBps, toBps: i.toBps, savingMinor, currency: i.currency };
+  const rates = i.fromBps !== null && i.toBps !== null ? { fromBps: i.fromBps, toBps: i.toBps } : null;
+  if (!i.takesCard || i.feeLocked || rates === null) return null;
+  // More paid than the limit (a lowered plan) makes this negative, and so a saving that is not above nothing: the one guard below says so.
+  const remainingUnpaid = cap - i.paid;
+  const savingMinor = Math.round(((i.feeMinor ?? 0) * remainingUnpaid * (rates.fromBps - rates.toBps)) / 10_000);
+  return savingMinor > 0 ? { ...rates, savingMinor, currency: i.currency } : null;
 }
 
 /** What the desk says: the limit line, and the waiting-list line. */
@@ -124,8 +133,10 @@ function limitLine(i: PlanCapNoticeInput): LimitLine {
   // The format's maximum binds when no cap judges a join, or it is no higher than the cap (a tie goes to the format, as at the doors).
   if (i.formatMax !== null && (i.doorCap === null || i.formatMax <= i.doorCap)) {
     const max = i.formatMax;
-    if (held > max) return { kind: "formatOver", held, max };
-    if (held === max) return { kind: "formatAt", max, waiting };
+    // Start refuses the entrants it counts past the maximum, so the "remove" sentence speaks of exactly those; the places held (sign-ups
+    // let in included) say how full the format is.
+    if (i.startField > max) return { kind: "formatOver", held: i.startField, max };
+    if (held >= max) return { kind: "formatAt", max, waiting };
     return isNear(held, max) ? { kind: "formatNear", held, max } : { kind: "none" };
   }
   if (i.doorCap === null) return { kind: "none" };
@@ -145,17 +156,21 @@ function limitLine(i: PlanCapNoticeInput): LimitLine {
   }
   if (held >= cap) return { kind: "at", cap, waiting, offer: "upgrade" };
   if (!isNear(held, cap)) return { kind: "none" };
-  // What Pro raises it to: the format's maximum - and for an online division never more than the online maximum, whatever the format.
-  const reach = i.onlineBinder === null ? i.formatMax : Math.min(i.formatMax ?? ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
+  // What Pro raises it to: the format's maximum - and for an online division the doors' other two lines still hold: never more than the
+  // bought size or the online maximum. A plan that would reach no higher than today's limit (a size equal to it, a smaller one cannot be
+  // here) is raised by nothing, so no line promises it: the size prompt is what moves that limit.
+  const reach = i.onlineBinder === null ? i.formatMax : Math.min(i.formatMax ?? Infinity, i.size ?? Infinity, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
+  if (reach !== null && reach <= cap) return { kind: "none" };
   return { kind: "near", held, cap, max: reach, saving: cardFeeSaving(i, cap) };
 }
 
-/** Room under every line that judges a promotion, and people still waiting: the desk points at Promote. */
+/** People still waiting, and Promote would seat the next one without refusing or asking: the desk points at it. The two halves are
+ *  Promote's own - the verdict on the registrations that hold a place (the format's maximum, the division's capacity), and the cap the
+ *  doors judge on the places held (the plan's, the bought size's, 256). */
 function waitingLine(i: PlanCapNoticeInput): WaitingLine {
   if (i.waiting <= 0) return { kind: "none" };
-  const lines = [i.doorCap, i.formatMax, i.capacity].filter((n): n is number => n !== null);
-  const roomLeft = lines.length === 0 || i.held < Math.min(...lines);
-  return roomLeft ? { kind: "room", waiting: i.waiting } : { kind: "none" };
+  const roomUnderDoors = i.doorCap === null || i.held < i.doorCap;
+  return i.promotionOk && roomUnderDoors ? { kind: "room", waiting: i.waiting } : { kind: "none" };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

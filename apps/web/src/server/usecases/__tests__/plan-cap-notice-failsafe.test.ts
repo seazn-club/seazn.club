@@ -34,7 +34,6 @@ vi.mock("../registrations/format-max", () => ({ divisionFormatMaxes: async (_db:
 vi.mock("@/server/external-play/online-entrant-cap", async (orig) => ({
   ...(await orig<typeof import("@/server/external-play/online-entrant-cap")>()),
   onlineHeldSql: () => "held-sql",
-  sizeForDoor: async () => null,
 }));
 /** A transaction whose tagged queries answer by what they read: the fact rows, the competition's rate lock, the organisation's currency. A
  *  fragment (`tx\`d.id\``) and a list helper (`tx([...])`) are only embedded in a query, so they answer a marker. */
@@ -45,7 +44,7 @@ vi.mock("@/lib/db", () => ({
     const tx = (first: unknown) => {
       if (!(Array.isArray(first) && "raw" in first)) return "list";
       const text = (first as unknown as string[]).join("?");
-      if (text.includes("from divisions d")) return [{ id: "d1", held: 26, waiting: 0, paid: 0, capacity: null, fee_cents: 1250, payment_method: "stripe", enabled: true }];
+      if (text.includes("from divisions d")) return [{ id: "d1", held: 26, active: 26, start_field: 26, waiting: 0, paid: 0, capacity: null, fee_cents: 1250, payment_method: "stripe", enabled: true }];
       if (text.includes("from competitions")) return [{ fee_bps: null }];
       if (text.includes("from organizations")) return [{ currency: "gbp" }];
       return "fragment";
