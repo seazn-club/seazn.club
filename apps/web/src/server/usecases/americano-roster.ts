@@ -243,6 +243,15 @@ export interface AmericanoLeave {
  * entrant of the division still holds her person (she is still in the field).
  */
 export async function markAmericanoLeave(tx: Tx, actorId: string | null, divisionId: string, entrantId: string): Promise<AmericanoLeave[]> {
+  return recordAmericanoLeave(tx, divisionId, entrantId, (redraw) => redraw(actorId));
+}
+
+/** A recorded leave's redraw: the rounds it owes, drawn again without the leaver. */
+type LeaveRedraw = (actorId: string | null) => Promise<void>;
+
+/** `markAmericanoLeave`'s record, with each session's redraw handed to `owe`: run at once (a leave), or kept until the player who takes the
+ *  place is written (`changeAmericanoPlayer`: one redraw for the two). */
+async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: string, owe: (redraw: LeaveRedraw) => Promise<void> | void): Promise<AmericanoLeave[]> {
   const sessions = await lockedSessions(tx, divisionId);
   if (sessions.length === 0) return [];
   const person = await fieldPersonOf(tx, entrantId);
@@ -264,8 +273,10 @@ export async function markAmericanoLeave(tx: Tx, actorId: string | null, divisio
     const field = await americanoFieldAt(tx, stage.id, Math.max(1, after));
     // A person with no presence row is read as the table reads them, never later than the round after the leave (a row's own floor).
     const leftAfterRound = await writeLeave(tx, stage.id, person, after, Math.min(field.joined.get(person) ?? 1, after + 1));
-    if (stage.mode === "americano") await redrawAmericanoRemaining(tx, stage.id, actorId);
-    else if (openRoundRedrawOwed(openRound, leftAfterRound)) await redrawMexicanoOpenRound(tx, stage.id, openRound!, actorId);
+    await owe(async (actorId) => {
+      if (stage.mode === "americano") await redrawAmericanoRemaining(tx, stage.id, actorId);
+      else if (openRoundRedrawOwed(openRound, leftAfterRound)) await redrawMexicanoOpenRound(tx, stage.id, openRound!, actorId);
+    });
     out.push({ stageId: stage.id, personId: person, leftAfterRound });
   }
   return out;
@@ -318,9 +329,14 @@ export async function changeAmericanoPlayer<T>(
   }
   const [entry] = await tx<{ status: string }[]>`select status from entrants where id = ${entrantId}`;
   const active = entry !== undefined && (entry.status === "registered" || entry.status === "confirmed");
-  if (active && before !== null) await markAmericanoLeave(tx, actorId, divisionId, entrantId);
+  // Fix round 3 (N-2): the leave and the arrival are both written before anything is drawn, so the rounds are drawn again once, for the field as
+  // it ends up. Drawn for the leave first, eight on two courts is seven on one: the second court goes, with its time, its place and its officials.
+  const owed: LeaveRedraw[] = [];
+  if (active && before !== null) await recordAmericanoLeave(tx, divisionId, entrantId, (redraw) => void owed.push(redraw));
   const value = await write();
   const late = !active ? null : await admitAmericanoLateEntrant(tx, actorId, divisionId, entrantId);
+  // An arrival drew every session again. With none (the entry is no longer one person) the leave's own redraw is still owed.
+  if (late === null) for (const redraw of owed) await redraw(actorId);
   return { value, stageIds: sessions.map((s) => s.id), late };
 }
 
