@@ -370,9 +370,11 @@ async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: strin
     // A mexicano's drawn round with no started match is one she does not stay for: she leaves after the round before it (the presence rules).
     const { openRound, after } = americanoLeaveRound(stage.mode, rows);
     const field = await americanoFieldAt(tx, stage.id, Math.max(1, after));
+    // Fix round 5: one who left before and waits again, or is to come back from the round after, is not in the open round: their leave redraws nothing.
+    const inOpenRound = openRound !== null && (await americanoFieldAt(tx, stage.id, openRound)).present.includes(person);
     // A person with no presence row is read as the table reads them, never later than the round after the leave (a row's own floor).
     const leftAfterRound = await writeLeave(tx, stage.id, person, after, Math.min(field.joined.get(person) ?? 1, after + 1));
-    const redrawsOpen = openRoundRedrawOwed(openRound, leftAfterRound);
+    const redrawsOpen = inOpenRound && openRoundRedrawOwed(openRound, leftAfterRound);
     // RB7-O7 ("included at the next draw"): a mexicano's open round is drawn again for this leave, and that IS a draw, so whoever takes the place joins
     // it. An ordinary late joiner redraws nothing and waits for the round after (`lateJoinRound`). Every other leave: the first round after it.
     const joins = openRound !== null && !redrawsOpen ? openRound + 1 : after + 1;

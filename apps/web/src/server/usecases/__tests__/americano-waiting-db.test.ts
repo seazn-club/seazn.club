@@ -195,6 +195,27 @@ describe("who is not given a place after Start", () => {
     return { entrantId: made!.id, person };
   };
 
+  for (const waits of [true, false]) {
+    it.skipIf(!HAS_DB)(`RB7-O8 a player who played, left and ${waits ? "waits again" : "is to join the next round"} leaves: the open round, which they are not in, stands`, async () => {
+      // differential: their row says they left before round 2, so it was drawn again for a player it never held.
+      const r = await truthRig({ mode: "mexicano", players: waits ? 31 : 8, rounds: 4, kind: "team", generate: false, start: false, stageConfig: { courtCount: waits ? 8 : 2 } });
+      await settings(r);
+      const first = await paidSignUp(r, "Ann", "1990-01-02");
+      await generateStageFixtures(r.auth, r.stageId);
+      await startDivision(r.auth, r.divisionId);
+      await playRoundGeneric(r, 1);
+      await withdrawEntrantCascade(r.auth, first.entrantId);
+      if (waits) await paidSignUp(r, "Cal");
+      await drawNextMexicanoRound(r.auth, r.stageId);
+      const again = await paidSignUp(r, "Ann", "1990-01-02");
+      expect([again.person === first.person, (await presentAt(r, 2)).includes(first.person), (await presentAt(r, 3)).includes(first.person)], "premise: the same person, not in round 2").toEqual([true, false, !waits]);
+      const [drawn, courts] = [await redraws(r), await fixturesOf(r.stageId)];
+      await withdrawEntrantCascade(r.auth, again.entrantId);
+      expect([await statusOf(again.entrantId), await redraws(r), await fixturesOf(r.stageId)], "round 2 stands").toEqual(["withdrawn", drawn, courts]);
+      expect((await presentAt(r, 3)).includes(first.person)).toBe(false);
+    }, 120_000);
+  }
+
   it.skipIf(!HAS_DB)("RB7-E14 a waiting player who leaves frees no place, so nobody else is taken in", async () => {
     // A mexicano between rounds: nothing is drawn again, so only the count keeps a 33rd out.
     const { r } = await full("mexicano");
