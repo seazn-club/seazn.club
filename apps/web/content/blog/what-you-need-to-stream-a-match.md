@@ -55,7 +55,7 @@ A long match drains the battery. Plug the phone in, or fix a power bank to the t
 What matters is **upload** speed, at the place where the tripod stands, while people are there.
 
 - The app sends 720p video at 30 frames a second. The video starts at 1.5 Mbps and rises as your connection allows, **up to 3 Mbps**. On a weak connection the rate drops.
-- Sound and other data go with the video, so at full quality the app expects to upload more than that: about 3.6 Mbps. By our calculation from that figure, not a measurement, full quality uses **about 1.6 GB of data an hour**, or about 5 GB for a three-hour match.
+- Sound and other data go with the video, so at full quality the app expects to upload more than that: about 3.6 Mbps. By our calculation from that figure, not a measurement, full quality uses **about 1.6 GB of data an hour**, so multiply that by how long the match runs.
 - Run a speed test on the phone at the tripod spot. To leave room above 3.6 Mbps, we suggest an upload of **at least 5 Mbps** that stays there.
 - Venue Wi-Fi is shared with everyone connected to it, so we suggest testing it again once people have arrived. If you are not sure of it, use mobile data.
 - On mobile data, check your plan's allowance. If the camera phone uses another phone's hotspot, check that plan too: some plans limit hotspot data separately.
