@@ -105,8 +105,11 @@ export function useIdleReveal(given: ActivitySource = browserActivity, ms: numbe
 // ── screen awake ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** `null` until the screen has said anything (a tab that started hidden asks nothing yet), then `on` or `unsupported`. */
-export function useScreenAwake(makeEnv: () => WakeLockEnv = browserWakeLockEnv): { state: WakeLockState | null; retry: () => void } {
+export function useScreenAwake(given: () => WakeLockEnv = browserWakeLockEnv): { state: WakeLockState | null; retry: () => void } {
   const [state, setState] = useState<WakeLockState | null>(null);
+  // The factory the screen STARTED with, kept for its whole life: the production bundle inlines the default into this parameter list (a
+  // fresh function every render, as with `useIdleReveal`), and an effect keyed on it would release and re-request the lock on every render.
+  const [makeEnv] = useState(() => given);
   const hold = useRef<WakeLockHold | null>(null);
   useEffect(() => {
     const h = holdScreenAwake(makeEnv(), setState);

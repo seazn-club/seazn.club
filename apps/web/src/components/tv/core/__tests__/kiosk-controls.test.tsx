@@ -219,6 +219,28 @@ describe("the screen-awake note", () => {
     expect(byId(island, "tv-wake-note"), "and the second ask held").toBeUndefined();
   });
 
+  it("a re-render does NOT release and re-take the lock, even when it hands the chrome a NEW factory each time (same inlined-default trap as the idle clock)", async () => {
+    // The production bundle inlines the default factory into the hook's parameter list, so every render builds a fresh function; an effect
+    // keyed on it stopped the hold and started another on every render (a poll tick on the screen), each one a release and a new request.
+    const awake = fakeAwake();
+    const fresh = () => () => awake.make();
+    const island = renderIsland(KioskControls, { chrome: CHROME, revealed: true, fullscreenEnv: fakeFullscreen().env, wakeLockEnv: fresh() }, (n) => walk(n), { hydrate: true });
+    await settle();
+    expect(awake.request, "premise: held once at load").toHaveBeenCalledTimes(1);
+    expect(awake.listenerCount(), "premise: one visibility listener").toBe(1);
+    let renders = 0;
+    for (const revealed of [false, true, false, true, false]) {
+      island.rerender({ chrome: CHROME, revealed, fullscreenEnv: fakeFullscreen().env, wakeLockEnv: fresh() });
+      await settle();
+      renders++;
+    }
+    expect(renders, "anti-vacuity: five more renders, five more factories").toBe(5);
+    expect(awake.request, "never asked again by a render").toHaveBeenCalledTimes(1);
+    expect(awake.listenerCount(), "never a second listener (nor a lost one)").toBe(1);
+    island.unmount();
+    expect(awake.listenerCount(), "closed: nothing listens").toBe(0);
+  });
+
   it("a tab that STARTS hidden has said nothing yet, so there is no note (silence is not 'unsupported')", async () => {
     const { island, awake } = mount({ awake: fakeAwake({ visible: false }) });
     await settle();
