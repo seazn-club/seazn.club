@@ -26,7 +26,7 @@ import { americanoLeaveRound, halfPlayedSitOuts, lateJoinRound as productLateJoi
 import { RefusedCall, type AmericanoViewOut, type CompleteOut, type EntrantInput, type EntrantMember, type EntrantRow, type FixtureRow, type GenerateOut, type PostedEvent, type StageRef, type StartOut, type WithdrawOut } from "../lib/driver/types.ts";
 import { foldStream } from "../lib/fold.ts";
 import { isTerminal } from "../lib/observed.ts";
-import { sportModule, stageCfg } from "../lib/sport-cfg.ts";
+import { sportModule } from "../lib/sport-cfg.ts";
 import type { StreamEvent } from "../lib/streams/types.ts";
 import { FakeLeagueDriver, type FakeFixture } from "./fake-driver.ts";
 
@@ -34,7 +34,7 @@ const SEED = 1;
 /** The engine fold (core/events.js) refuses any event after an active Time except the ones that do not change the result; the app answers its refusal
  *  422 TIME_CALLED_NOT_OFFERED `time_called` (timeCalledRefusal). The engine's rule, not the app's (Task 12 re-review D7: pin it to the fold, deferred). */
 const AFTER_TIME_ALLOWED: readonly string[] = ["core.note", "core.finalize", "core.void"];
-const settle = <T>(fn: () => T): Promise<T> => new Promise((res, rej) => { try { res(fn()); } catch (e) { rej(e); } });
+const settle = <T>(fn: () => T): Promise<T> => new Promise((res, rej) => { try { res(fn()); } catch (e) { rej(e instanceof Error ? e : new Error(String(e))); } });
 
 export interface ModelFakeAmericanoOptions {
   readonly skewedRotation?: boolean;
@@ -84,7 +84,7 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
       const added: EntrantRow[] = es.map((e) => ({ id: `e${++this.#entrantSeq}`, display_name: e.displayName, seed: e.seed, status: "registered", kind: e.kind }));
       added.forEach((row, i) => {
         this.entrants.push(row);
-        const ms = es[i]!.members;
+        const ms = es[i].members;
         if (ms !== undefined) this.members.set(row.id, this.rosterOf(row.id, ms));
       });
       if (active) for (const row of added) this.#join(row.id);
@@ -99,7 +99,7 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
   override listEntrants(): Promise<EntrantRow[]> {
     return settle(() => [...this.entrants.map((e) => ({ ...e })), ...this.#pairs.map((p) => ({ id: p.id, display_name: p.members.join(" / "), seed: null, status: "registered", kind: "pair" }))]);
   }
-  #personOf(entrantId: string): string | null { const ms = this.members.get(entrantId) ?? []; return ms.length === 1 ? ms[0]!.person_id : null; }
+  #personOf(entrantId: string): string | null { const ms = this.members.get(entrantId) ?? []; return ms.length === 1 ? ms[0].person_id : null; }
   /** The session's players: an active entrant of one person. */
   players(): string[] {
     return this.entrants.filter((e) => e.status === "registered" && this.#personOf(e.id) !== null).sort((a, b) => (a.seed ?? 1e9) - (b.seed ?? 1e9)).map((e) => this.#personOf(e.id)!);
@@ -195,7 +195,7 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
     const sitting = players.slice(courts * 4);
     return Array.from({ length: rounds }, (_, i) => ({
       roundNo: i + 1, byes: [...sitting], warnings: [],
-      matches: Array.from({ length: courts }, (_, c) => { const q = players.slice(c * 4, c * 4 + 4); return { id: `am-r${i + 1}-c${c + 1}`, roundNo: i + 1, court: c + 1, team1: [q[0]!, q[1]!] as [string, string], team2: [q[2]!, q[3]!] as [string, string] }; }),
+      matches: Array.from({ length: courts }, (_, c) => { const q = players.slice(c * 4, c * 4 + 4); return { id: `am-r${i + 1}-c${c + 1}`, roundNo: i + 1, court: c + 1, team1: [q[0], q[1]] as [string, string], team2: [q[2], q[3]] as [string, string] }; }),
     }));
   }
   #history(before: number) {

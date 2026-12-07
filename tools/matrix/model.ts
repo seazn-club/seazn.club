@@ -63,7 +63,7 @@ import { parseArgs } from "node:util";
 import { ROW_KEYS, SPORT_KEYS, builderDefaultVariant, cellId, stagesForRow, type RowKey } from "./lib/catalogue.ts";
 import { isMainModule } from "../../scripts/lib/main-module.ts";
 import { productMessageOf, type OrganiserDriver } from "./lib/driver/types.ts";
-import { AMERICANO_ENTRANTS, MODEL_ENTRANTS, newModelState } from "./lib/model/commands.ts";
+import { MODEL_ENTRANTS, americanoRun, newModelState } from "./lib/model/commands.ts";
 import { runCell, type CellReport } from "./lib/model/run-cell.ts";
 import { modelRowRefusal } from "./lib/model/state.ts";
 import { BaseNotUrl, baseScrubber, findSecrets, mapStrings, redact } from "./lib/redact.ts";
@@ -113,7 +113,7 @@ async function competitionSlots(d: OrganiserDriver, cap: number | null, input: (
   };
 }
 
-/** An americano or mexicano row (W7a app PR B Task 12): ten players (two courts with byes), and the session alternates game-out and timed run by run, so a cell judges both. */
+/** An americano or mexicano row (W7a app PR B Task 12): the four field shapes in turn (americanoRun), the session alternating game-out and timed, so a cell judges every shape under both clocks. */
 const americanoRow = (row: RowKey): boolean => stagesForRow(row)[0]?.kind === "americano";
 /** The cells a run takes with no --cell: W1a's slice, in registry order. */
 const SLICE_CELLS: ReadonlyMap<string, { row: RowKey; sport: string }> = new Map(
@@ -483,7 +483,7 @@ export async function runModel(deps: ModelDeps, argv: string[]): Promise<number>
           ...(deps.now === undefined ? {} : { now: deps.now }),
           ...(job.path === undefined ? {} : { path: job.path }),
           ...(job.replayPath === undefined ? {} : { replayPath: job.replayPath }),
-          newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: americanoRow(job.row) ? AMERICANO_ENTRANTS : MODEL_ENTRANTS, ...(americanoRow(job.row) ? { timed: n % 2 === 0 } : {}), tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
+          newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: americanoRow(job.row) ? americanoRun(n).entrants : MODEL_ENTRANTS, ...(americanoRow(job.row) ? { timed: americanoRun(n).timed, ...(americanoRun(n).courts !== undefined ? { courts: americanoRun(n).courts } : {}) } : {}), tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
         });
         const cell: ModelCell = redactAll({ ...rep, vacuous: [...rep.vacuous, ...replayReachOwed(job.replay, rep)], replayOf: job.replay?.id ?? null, verdict: verdictOf(rep, job.replay) });
         cells.push(cell);

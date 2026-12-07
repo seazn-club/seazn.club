@@ -511,7 +511,7 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
   // after a run or two. Only a NEW failure (already failing) and a timeout
   // (no verdict at all) go unjudged.
   const vacuous = (failure === null || failure.known !== null) && seen.timeout === null
-    ? vacuityOf({ counts, stepChecks, foldParity: seen.foldParity, informative: seen.informative, stageKind: seen.stageKind, entrantKind: seen.entrantKind, ...(input.doubleElim === true ? { doubleElim: { optIn: optInCounts, reach } } : {}), ...(americano ? { americano: { optIn: optInCounts as Partial<Record<AmericanoKind, CommandCounts>>, mexicano: input.row === "mexicano" } } : {}) })
+    ? vacuityOf({ counts, stepChecks, foldParity: seen.foldParity, informative: seen.informative, stageKind: seen.stageKind, entrantKind: seen.entrantKind, ...(input.doubleElim === true ? { doubleElim: { optIn: optInCounts, reach } } : {}), ...(americano ? { americano: { optIn: optInCounts, mexicano: input.row === "mexicano" } } : {}) })
     : [];
   return {
     cell: input.cell, variant: input.variant, seed: input.seed, runs: input.runs, maxCommands: input.maxCommands, fences: input.fences, bias,

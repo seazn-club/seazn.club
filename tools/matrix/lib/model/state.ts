@@ -542,7 +542,7 @@ export const QUICK_START_ROUND_MINUTES = 60;
 /** A fresh division (not started) with `entrants` entrants on the row's single
  *  stage, built from the builder's own bodies (stagesForRow). A row the model
  *  does not drive is refused by family before any driver call (D6). */
-export async function newModelState(input: { driver: OrganiserDriver; row: RowKey; sport: string; variant: string; entrants: number; tag: string; competitionId?: string; knobs?: Knobs; doubleElim?: boolean; timed?: boolean }): Promise<ModelState> {
+export async function newModelState(input: { driver: OrganiserDriver; row: RowKey; sport: string; variant: string; entrants: number; tag: string; competitionId?: string; knobs?: Knobs; doubleElim?: boolean; timed?: boolean; courts?: number }): Promise<ModelState> {
   // R-T12-3: the model's Settle drives the HOLD path (a level result where the sport builds one, else an abandon), so its
   // bracket stage is posted with every decider off (X-SR-6's held arm); a table stage posts none. `stageRules` keeps
   // what was posted, which `stageCfg` layers over the preset as the product does.
@@ -555,7 +555,14 @@ export async function newModelState(input: { driver: OrganiserDriver; row: RowKe
   // (`bestOf: 1`) where the sport has the key. The session is TIMED (matchLength + its minutes: Task 9, the one source of `timed`) when the cell asks.
   const stageRules = rowBodies[0] === undefined ? undefined : isAmericano ? americanoStageRules(cfg) : decidersOffRulesFor(input.sport, input.variant, rowBodies[0].kind as StageKind);
   const timed = isAmericano && input.timed === true;
-  const bodies = rowBodies.map((b, i) => (i === 0 && (stageRules !== undefined || timed) ? { ...b, config: { ...b.config, ...(stageRules !== undefined ? { rules: stageRules } : {}), ...(isAmericano && typeof b.config.courtCount === "number" ? { courtCount: Math.max(1, Math.min(b.config.courtCount, Math.floor(input.entrants / 4))) } : {}), ...(timed ? { matchLength: "timed", roundMinutes: AMERICANO_ROUND_MINUTES } : {}) } } : b));
+  // Ruling 334 / Task 10: an americano's courts are posted within 1..floor(n/4) UNCONDITIONALLY (whether or not the cell sets rules or a clock); `courts` posts a
+  // chosen count instead - above floor(n/4) it is the SPARE-COURT shape (c* = min(c, floor(n/4))), which the cells reach on purpose and count (americanoRun).
+  const bodies = rowBodies.map((b, i) => {
+    if (i !== 0) return b;
+    const courts = isAmericano && typeof b.config.courtCount === "number" ? { courtCount: input.courts ?? Math.max(1, Math.min(b.config.courtCount, Math.floor(input.entrants / 4))) } : {};
+    if (stageRules === undefined && !timed && !isAmericano) return b;
+    return { ...b, config: { ...b.config, ...(stageRules !== undefined ? { rules: stageRules } : {}), ...courts, ...(timed ? { matchLength: "timed", roundMinutes: AMERICANO_ROUND_MINUTES } : {}) } };
+  });
   const kind = entrantKindFor(input.sport, cfg);
   if (isAmericano && kind !== "individual") throw new Error(`model: ${input.row} on ${input.sport} fields ${kind} entrants - an americano plays one person per entrant, and the model posts no pair members`);
   const who = { sport: input.sport, cfg, kind, ...(isAmericano ? { americano: true } : {}) };
@@ -609,7 +616,7 @@ export function americanoStageRules(cfg: unknown): Record<string, unknown> | und
 export async function recordPlayer(am: AmericanoModel, d: OrganiserDriver, entrantId: string, joinedBefore: number, baseline: number): Promise<string> {
   const stored = await d.entrantMembers(entrantId);
   if (stored.length !== 1) throw new Error(`model: entrant ${entrantId} reads back ${stored.length} linked person(s), 1 posted - an americano plays the person behind each entrant`);
-  const person = stored[0]!.person_id;
+  const person = stored[0].person_id;
   am.persons.set(entrantId, person);
   am.joinedBefore.set(person, joinedBefore);
   am.baseline.set(person, baseline);
@@ -921,7 +928,9 @@ export function creditedOf(m: ModelState, am: AmericanoModel, r: { id: string; s
   const all = [...home, ...away];
   if (am.expunged.has(r.id)) return [];
   const led = m.fixtures.get(r.id)?.ledger ?? null;
-  if (r.status === "forfeited" || r.status === "finalized") {
+  const noShow = r.status === "forfeited";
+  const finalizedAfter = r.status === "finalized"; // a no-show finalized keeps its credit (ABSENCE_READ_STATUSES)
+  if (noShow || finalizedAfter) {
     const ff = led?.find((e) => e.type === "core.forfeit");
     if (ff !== undefined) {
       const by = (ff.payload as { by?: string }).by;

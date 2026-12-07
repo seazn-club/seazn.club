@@ -43,6 +43,15 @@ export const O4_CHECK = "model-am-o4-terminal-offers-door";
 export const TIME_CHECK = "model-am-time-offered-or-named";
 /** RB7-B6 (X-AM-5): in every round drawn or redrawn, each sitter's rotation (B9 baseline + sit-outs + credits, B10) is at most each seated player's. */
 export const B6_CHECK = "model-am-b6-sitters-have-fewest";
+/** B6 on a draw made AFTER Start (a redraw, O6/O8, or a mexicano round 2 on): the one a skewed redraw or mexicano sit-out choice shows on - Start's draw alone cannot owe it. */
+export const B6_AFTER_START = `${B6_CHECK}:after-start`;
+/** The field shapes a cell reaches ON PURPOSE and counts (ruling 334, design §6.7): each counts the drawn rounds judged in that shape; 0 is a failure. A SPARE court:
+ *  courtCount posted above floor(present/4), so c* = min(c, floor(present/4)). A ONE-COURT mexicano round. An EXACT 8-player field (two courts, nobody sits). */
+export const SHAPE_SPARE = "model-am-shape:spare-court";
+export const SHAPE_ONE_COURT_MEXICANO = "model-am-shape:one-court-mexicano";
+export const SHAPE_EXACT_EIGHT = "model-am-shape:exact-eight";
+/** A joiner withdrawn before the round they joined before was drawn (zero rounds in the field): counted where it is reached, not owed. */
+export const NEVER_IN_FIELD = "model-am-shape:never-in-field";
 /** Ruling 334: a drawn round seats c* = min(courtCount, floor(present / 4)) courts, and the served courtCount is the one posted. */
 export const COURTS_CHECK = "model-am-courts-in-use";
 /** "No 5xx" over every command: one item per command, judged on the status the product answered it with (Cmd.run). */
@@ -59,8 +68,8 @@ export const B1_WITHHELD = `${B1_CHECK}:withheld`;
 export const B1_ABSTAINED = `${B1_CHECK}:abstained`;
 
 /** Every check an americano cell owes (zero items is vacuous), and the ones only a mexicano cell owes. */
-export const AMERICANO_CHECKS: readonly string[] = Object.freeze([B1_CHECK, B1_WITHHELD, B6_CHECK, COURTS_CHECK, O9_CHECK, TIME_CHECK, NO_5XX_CHECK, JOIN_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK]);
-export const MEXICANO_CHECKS: readonly string[] = Object.freeze([L3_CHECK, O4_CHECK]);
+export const AMERICANO_CHECKS: readonly string[] = Object.freeze([B1_CHECK, B1_WITHHELD, B6_CHECK, B6_AFTER_START, COURTS_CHECK, SHAPE_SPARE, SHAPE_EXACT_EIGHT, O9_CHECK, TIME_CHECK, NO_5XX_CHECK, JOIN_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK]);
+export const MEXICANO_CHECKS: readonly string[] = Object.freeze([L3_CHECK, O4_CHECK, SHAPE_ONE_COURT_MEXICANO]);
 
 /** What an americano cell keeps beyond the generic model. */
 export interface AmericanoModel {
@@ -222,6 +231,9 @@ export function b1Check(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] 
 export function drawChecks(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] {
   const b6: CheckOut = { id: B6_CHECK, checked: 0, fails: [] };
   const courts: CheckOut = { id: COURTS_CHECK, checked: 0, fails: [] };
+  const afterStart: CheckOut = { id: B6_AFTER_START, checked: 0, fails: [] };
+  const shapes = [SHAPE_SPARE, SHAPE_ONE_COURT_MEXICANO, SHAPE_EXACT_EIGHT].map((id): CheckOut => ({ id, checked: 0, fails: [] }));
+  const hadDraws = am.drawn.size > 0; // a draw seen before this step: this one is after Start
   const live = liveRows(rows);
   const fresh = new Set(rows.filter((x) => x.credited.length > 0 && !am.creditSeen.has(x.id)).map((x) => x.id));
   for (const x of fresh) am.creditSeen.add(x);
@@ -235,6 +247,9 @@ export function drawChecks(am: AmericanoModel, rows: readonly AmRow[]): CheckOut
     if (present.length < 4) continue; // E13: nothing is drawn below four
     const want = Math.min(am.courtCount, Math.floor(present.length / 4));
     courts.checked++;
+    if (am.courtCount > Math.floor(present.length / 4)) shapes[0].checked++;
+    if (am.mode === "mexicano" && want === 1) shapes[1].checked++;
+    if (present.length === 8 && want === 2) shapes[2].checked++;
     if (mine.length !== want) courts.fails.push(`round ${r} seats ${mine.length} court(s) for ${present.length} present and courtCount ${am.courtCount}: c* is ${want} (ruling 334)`);
     const seated = seatedIn(rows, r);
     const sitters = present.filter((p) => !seated.has(p));
@@ -243,13 +258,14 @@ export function drawChecks(am: AmericanoModel, rows: readonly AmRow[]): CheckOut
     const worstSitter = Math.max(...sitters.map((p) => rot.get(p) ?? 0));
     const playersMin = Math.min(...present.filter((p) => seated.has(p)).map((p) => rot.get(p) ?? 0));
     b6.checked++;
+    if (hadDraws) afterStart.checked++;
     if (worstSitter > playersMin) {
       const sat = sitters.find((p) => (rot.get(p) ?? 0) === worstSitter);
       const plays = present.find((p) => seated.has(p) && (rot.get(p) ?? 0) === playersMin);
       b6.fails.push(`round ${r}: ${sat} sits at rotation ${worstSitter} while ${plays} plays at rotation ${playersMin} (RB7-B6: the lowest rotation sits)`);
     }
   }
-  return [b6, courts];
+  return [b6, courts, afterStart, ...shapes];
 }
 
 /** RB7-O9: no unplayed row names a player who has left (a row after their last round), and nobody plays twice in a round. One item per
@@ -288,7 +304,7 @@ export function l3Check(round: readonly AmRow[], place: ReadonlyMap<string, numb
   });
   for (let i = 0; i + 1 < range.length; i++) {
     out.checked++;
-    if (range[i]!.hi > range[i + 1]!.lo) out.fails.push(`${range[i]!.id} holds place ${range[i]!.hi}, below place ${range[i + 1]!.lo} on ${range[i + 1]!.id}: the draw is not in the table's order (M2)`);
+    if (range[i].hi > range[i + 1].lo) out.fails.push(`${range[i].id} holds place ${range[i].hi}, below place ${range[i + 1].lo} on ${range[i + 1].id}: the draw is not in the table's order (M2)`);
   }
   return out;
 }
@@ -331,5 +347,6 @@ export function americanoChecks(am: AmericanoModel, rows: readonly AmRow[]): Che
 export function matchStarted(am: AmericanoModel, id: string, status: string, ledgerLength: number | null): boolean {
   if (am.expunged.has(id)) return false;
   if (ledgerLength === null || ledgerLength > 0) return true;
-  return status !== "scheduled" && status !== "cancelled";
+  if (status === "cancelled") return false; // nobody plays it
+  return status !== "scheduled";
 }

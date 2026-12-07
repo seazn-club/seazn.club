@@ -32,7 +32,7 @@ import { postedTeamSides } from "../scenarios/lineup-plan.ts";
 import { BRACKET_OF } from "../scenarios/terminal-finals.ts";
 import { DOUBLE_ELIM_KINDS, GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, RESET_LOCK, declaredDivergences, grandFinalSettled, unexplainedDivergences, type DoubleElimKind } from "./double-elim.ts";
 import { fenceBlocking } from "./fences.ts";
-import { AMERICANO_GENERIC_KINDS, AMERICANO_KINDS, JOIN_CHECK, L3_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, NO_5XX_CHECK, O4_CHECK, TIME_CHECK, americanoRows, baselineOf, joinRoundOf, l3Check, matchStarted, roundIsOver, rotationThrough, type AmericanoKind } from "./americano.ts";
+import { AMERICANO_GENERIC_KINDS, AMERICANO_KINDS, JOIN_CHECK, L3_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, NEVER_IN_FIELD, NO_5XX_CHECK, O4_CHECK, TIME_CHECK, americanoRows, baselineOf, joinRoundOf, l3Check, matchStarted, roundIsOver, rotationThrough, type AmericanoKind } from "./americano.ts";
 import { ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
 import {
   COMMAND_KINDS, FORFEIT_REFUSAL_CHECK, OPT_IN_KINDS, SETTLE_REFUSAL_CHECK, ModelViolation, NEXT_MATCH_CHECK, NEXT_MATCH_LOCK, REFUSAL_NAMED, ROSTER_LOCK, ROSTER_LOCK_CHECK, ROSTER_LOCK_FINDING, UNEXPECTED_REFUSAL,
@@ -850,7 +850,6 @@ const amOf = (m: ModelState) => {
   return m.americano;
 };
 /** A fixture as the product's started predicate reads it, through the model's own ledger. */
-const startedFx = (m: ModelState, f: FixtureModel): boolean => matchStarted(amOf(m), f.id, f.status, f.ledger === null ? null : f.ledger.length);
 const activeEntrants = (m: ModelState): string[] => m.entrants.filter((e) => !m.withdrawn.has(e));
 const drawnRows = (m: ModelState) => [...m.fixtures.values()].filter((f) => f.round !== null).map((f) => ({ id: f.id, round: f.round!, status: f.status }));
 const timeCalledOn = (f: FixtureModel): boolean => f.ledger !== null && liveEntries(f.ledger).some((e) => e.type === "core.time_called");
@@ -1082,6 +1081,8 @@ class AmWithdraw extends Cmd {
     await d.withdraw(id);
     m.withdrawn.add(id);
     am.leftAfter.set(person, lastRound);
+    // A joiner gone before the round they joined before was drawn (never in the field): counted - the sequence a plain Error once made a 500 (americano-presence.ts writeLeave).
+    if ((am.joinedBefore.get(person) ?? 1) > lastRound + 1) m.stepChecks.set(NEVER_IN_FIELD, (m.stepChecks.get(NEVER_IN_FIELD) ?? 0) + 1);
     const rowsAfter = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId);
     for (const r of rowsAfter) if (unplayed.includes(r.id) && r.status === "abandoned") am.expunged.add(r.id);
     absorbFixtures(m, rowsAfter);
@@ -1122,8 +1123,22 @@ export const SWISS_BIAS: Readonly<Partial<Record<CommandKind, number>>> = Object
 
 /** The americano cell's command set: the generic Start, Score, Walkover and Complete, then its own five (americano.ts). */
 export const AMERICANO_SET: readonly AnyCommandKind[] = Object.freeze([...AMERICANO_GENERIC_KINDS, ...AMERICANO_KINDS]);
-/** An americano or mexicano cell starts with six players (courts 2 give c* = 1, two byes a round), so a rotation is judged from the first round; late joins grow it to eight. */
+/** The default field of an americano or mexicano division: ten players on two courts (c* = 2, two byes a round), so a rotation is judged from the first round. Late joins grow it
+ *  to AMERICANO_MAX, withdrawals shrink it to four. A cell does not run only this: `americanoRun` rotates the shapes. */
 export const AMERICANO_ENTRANTS = 10;
+
+/** The division one run of an americano or mexicano cell is built on (run `i`, from 0): the four field shapes in turn, each hit and COUNTED (americano.ts SHAPE_*, owed by
+ *  vacuity), and the session's clock alternating game-out and timed every four runs so each shape meets both. Shape 0: ten players, two courts, two byes. 1: an EXACT
+ *  eight, two courts, nobody sits. 2: six players with courtCount 2 POSTED - a SPARE court (ruling 334: c* = min(c, floor(n/4)) = 1). 3: six players, one court posted (the
+ *  one-court mexicano). */
+export function americanoRun(i: number): { entrants: number; courts?: number; timed: boolean } {
+  const shape = ((i % 4) + 4) % 4;
+  const timed = Math.floor(i / 4) % 2 === 0;
+  if (shape === 0) return { entrants: AMERICANO_ENTRANTS, timed };
+  if (shape === 1) return { entrants: 8, timed };
+  if (shape === 2) return { entrants: 6, courts: 2, timed };
+  return { entrants: 6, timed };
+}
 /** The most players a cell seats (a late join stops here): room for two courts with byes, and a withdrawal still leaves a full court. */
 export const AMERICANO_MAX = 14;
 /** Generator weights for an americano cell: the round-moving commands drawn a little more often so a run reaches a draw, a Time and a leave. */
