@@ -346,7 +346,8 @@ const upgradeUrl = (rig: Rig, query = "") => `/o/${rig.orgSlug}/c/${rig.compSlug
  * quiet green) — this only skips a *functional* probe that reports Stripe
  * unusable.
  *
- * The idempotency key is `pass-checkout-{org}-{comp}-{user}-{pass_key}` — the
+ * The idempotency key is `pass-checkout-{org}-{comp}-{user}-{pass_key}-{digest}`,
+ * the digest covering every parameter the session is created with — the
  * rung suffix arrived with the L rung (v17 #294; pinned by
  * billing-pass-duplicate.test.ts). So the session this mints is the same one
  * `[data-pass-buy]` later reuses ONLY when both name the same rung, which is
@@ -437,7 +438,7 @@ async function scrollSheetToEnd(page: Page): Promise<void> {
  * `/v1/payment_methods` is never called — verified in the traces of two failed
  * runs — so NOTHING reaches Stripe: no PaymentMethod, no PaymentIntent, no
  * charge. Re-opening from a fresh page load therefore cannot double-charge, and
- * the route's idempotency key (`pass-checkout-{org}-{comp}-{user}-{pass_key}`,
+ * the route's idempotency key (`pass-checkout-{org}-{comp}-{user}-{pass_key}-{digest}`,
  * rung-suffixed since v17 #294) hands back the SAME checkout session rather
  * than minting a second one — the picker's selection is unchanged across the
  * reload, so the rung in that key is too. U1 additionally
