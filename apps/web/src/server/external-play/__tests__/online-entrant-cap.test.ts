@@ -664,8 +664,8 @@ describe("I3: every caller of a cap judgement passes the size, or is a named exe
   ];
   /** What the scan must find, typed here from the doors (spec 7.6), so a deleted caller or a new one fails until named. */
   const EXPECTED_CALLS: Record<Fn, number> = {
-    effectiveEntrantCap: 4, // the automatic-promotion guard, the sign-up, the capacity pre-check (exempt), places-left
-    capBinder: 4, // inside the module: onlineCapBinds, assertOnlineHeldRoom, assertEntrantRoom; and the organiser promote room check
+    effectiveEntrantCap: 5, // the automatic-promotion guard, the sign-up, the capacity pre-check (exempt), places-left, the desk's plan-limit notice
+    capBinder: 5, // inside the module: onlineCapBinds, assertOnlineHeldRoom, assertEntrantRoom; the organiser promote room check; the desk's plan-limit notice
     onlineCapBinds: 2, // both exempt
     assertOnlineHeldRoom: 1, // Reinstate
     assertEntrantRoom: 1, // inside assertEntrantRoomIn
@@ -763,7 +763,7 @@ describe("I3: every caller of a cap judgement passes the size, or is a named exe
     }
     expect(defects.join("\n"), "every caller passes a size or is a named exemption").toBe("");
     expect(counts, "the callers found, per function").toEqual(EXPECTED_CALLS);
-    expect(calls, "anti-vacuity: call sites checked").toBe(13);
+    expect(calls, "anti-vacuity: call sites checked").toBe(15);
     for (const e of EXEMPT) expect(exempted[`${e.file} ${e.fn}`], `exemption still used: ${e.file} ${e.fn}`).toBe(e.sites);
     expect(Object.values(exempted).reduce((a, b) => a + b, 0), "exempt sites").toBe(3);
   });
