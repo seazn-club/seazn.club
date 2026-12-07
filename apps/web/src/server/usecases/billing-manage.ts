@@ -8,6 +8,7 @@ import { getActiveOrgId, requireUser } from "@/lib/auth";
 import { ORG_SCOPE_HEADER } from "@/lib/org-scope";
 import { orgBySlug } from "@/server/slug-resolve";
 import { log } from "@/server/logger";
+import { chargedFrom, healSubscriptionDefault, makeCardDefault, removeCard, removeCardAsStaff, stampSavedCard } from "./billing-cards";
 import {
   syncPaymentMethodFlag,
   syncPaymentMethodFlagFromCards,
@@ -276,7 +277,7 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     const customerId = sub.stripe_customer_id;
     const [customer, pms, invoices, stripeSub, taxIds, segments] = await Promise.all([
       stripe.customers.retrieve(customerId),
-      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 10 }),
+      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }),
       stripe.invoices.list({ customer: customerId, limit: 24 }),
       sub.stripe_subscription_id
         ? stripe.subscriptions.retrieve(sub.stripe_subscription_id, {
@@ -291,6 +292,21 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     if (customer.deleted) return null;
     const rawDefault = customer.invoice_settings?.default_payment_method;
     const defaultId = typeof rawDefault === "string" ? rawDefault : (rawDefault?.id ?? null);
+
+    // The card Stripe really charges: the subscription's own default (Checkout leaves its card there) wins over the customer's. The
+    // page badges THAT card, and Remove guards it, until the subscription's default has been moved to the customer (just below).
+    const { chargedId, ownDefaultId } = await chargedFrom(stripe, {
+      customerId,
+      customerDefaultId: defaultId,
+      sub: stripeSub,
+      listedIds: pms.data.map((p) => p.id),
+    });
+    if (ownDefaultId && sub.stripe_subscription_id) {
+      // Best-effort, and it changes nothing about which card is charged: it only makes the customer default the one authority.
+      await healSubscriptionDefault(stripe, { customerId, subscriptionId: sub.stripe_subscription_id }).catch((err) =>
+        log.warn({ err, orgId }, "getBillingOverview: could not move the subscription's own default card to the customer"),
+      );
+    }
 
     // Self-heal the has_payment_method mirror from the card list we ALREADY
     // hold — no extra Stripe call. Orgs that added a card before V304 shipped
@@ -320,7 +336,7 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     const rows = invoiceRows(filterInvoicesForViewer(invoices.data, segments, sub.owner_user_id));
 
     return {
-      paymentMethods: paymentMethodRows(pms.data, defaultId),
+      paymentMethods: paymentMethodRows(pms.data, chargedId),
       invoices: rows,
       creditMinor: Math.max(-(customer.balance ?? 0), 0),
       currency: sub.currency ?? "usd",
@@ -523,7 +539,7 @@ export async function setDefaultPaymentMethod(
   orgId: string,
   args: { setupIntentId?: string; paymentMethodId?: string },
 ): Promise<{ payment_method: string }> {
-  const { customerId } = await requireCustomer(orgId);
+  const { sub, customerId } = await requireCustomer(orgId);
   const stripe = getStripe();
 
   let pmId: string;
@@ -542,9 +558,19 @@ export async function setDefaultPaymentMethod(
   }
   if (!pmId) throw new HttpError(400, "No payment method on the setup.");
 
-  await stripe.customers.update(customerId, {
-    invoice_settings: { default_payment_method: pmId },
-  });
+  if (args.setupIntentId) {
+    // A card added through the form: saved for later purchases (the line beside the form says so), with what Checkout needs to offer it
+    // again. Best-effort: the card is already attached and usable; failing to stamp it must not undo the person's choice.
+    try {
+      const user = await requireUser();
+      await stampSavedCard(stripe, customerId, pmId, { name: user.display_name, email: user.email });
+    } catch (err) {
+      log.warn({ err, orgId }, "setDefaultPaymentMethod: could not mark the new card as saved for later purchases");
+    }
+  }
+  // The customer default is the one authority, and the subscription's own default (Checkout leaves its card there, and Stripe charges
+  // it before the customer's) is cleared so this is the card charged.
+  await makeCardDefault(stripe, { customerId, subscriptionId: sub.stripe_subscription_id, paymentMethodId: pmId });
   // The in-app add-card path the user actually hits during a trial. Stripe now
   // knows; mirror it locally or the trial banner keeps asking for a card the
   // org has just given (report 2026-07-20).
@@ -560,21 +586,9 @@ export async function setDefaultPaymentMethod(
 }
 
 export async function removePaymentMethod(orgId: string, paymentMethodId: string): Promise<void> {
-  const { customerId } = await requireCustomer(orgId);
-  const stripe = getStripe();
-  const [pm, customer] = await Promise.all([
-    stripe.paymentMethods.retrieve(paymentMethodId),
-    stripe.customers.retrieve(customerId),
-  ]);
-  if (pm.customer !== customerId)
-    throw new HttpError(400, "That card does not belong to this account.");
-  if (!customer.deleted) {
-    const rawDefault = customer.invoice_settings?.default_payment_method;
-    const defaultId = typeof rawDefault === "string" ? rawDefault : rawDefault?.id;
-    if (defaultId === paymentMethodId)
-      throw new HttpError(400, "Make another card the default before removing this one.");
-  }
-  await stripe.paymentMethods.detach(paymentMethodId);
+  const { sub, customerId } = await requireCustomer(orgId);
+  // Every copy of the physical card goes (the page shows it once), and the card that is really charged, or the customer default, stays.
+  await removeCard(getStripe(), { customerId, subscriptionId: sub.stripe_subscription_id, paymentMethodId });
   // Re-reads Stripe rather than assuming: other cards may remain, in which case
   // the flag stays true.
   await syncPaymentMethodFlag(orgId);
@@ -598,11 +612,8 @@ export async function staffRemovePaymentMethod(
 ): Promise<void> {
   if (!reason.trim()) throw new HttpError(400, "A reason is required.");
   const { customerId } = await requireCustomer(orgId);
-  const stripe = getStripe();
-  const pm = await stripe.paymentMethods.retrieve(paymentMethodId);
-  if (pm.customer !== customerId)
-    throw new HttpError(400, "That card does not belong to this account.");
-  await stripe.paymentMethods.detach(paymentMethodId);
+  // Every copy of the physical card, the one the page shows once.
+  const card = await removeCardAsStaff(getStripe(), { customerId, paymentMethodId });
   // The fifth writer of the has_payment_method mirror (Task 4C's enumerated
   // set in lib/__tests__/billing-payment-method.test.ts) — re-reads Stripe
   // rather than assuming, so this clears the flag exactly when the removed
@@ -610,7 +621,7 @@ export async function staffRemovePaymentMethod(
   await syncPaymentMethodFlag(orgId);
   await logStaffAction(actorId, "remove_payment_method", "org", orgId, {
     reason,
-    card: { brand: pm.card?.brand ?? "card", last4: pm.card?.last4 ?? "····" },
+    card: { brand: card.brand, last4: card.last4 },
   });
 }
 

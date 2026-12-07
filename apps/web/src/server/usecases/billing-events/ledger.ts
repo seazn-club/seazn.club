@@ -8,6 +8,7 @@ import { processStripeEvent } from "./dispatch";
 import { invoiceSubId } from "./invoices";
 import { checkoutGroupId, resolveGroupForStripeSub } from "./group-resolution";
 import { alertStuckEventParked } from "./staff-alerts";
+import { BillingGroupNotLinkedError } from "./lifecycle-mail";
 
 // ---------------------------------------------------------------------------
 // Ledger
@@ -96,7 +97,18 @@ export async function runEvent(event: Stripe.Event): Promise<boolean> {
              or billing_events.processing_started_at < now() - interval '10 minutes')
     returning id`;
   if (claimed.length === 0) return false;
-  await processStripeEvent(event);
+  try {
+    await processStripeEvent(event);
+  } catch (err) {
+    // A paid invoice that outran customer.subscription.created is refused and answered 500 so Stripe retries it. The retry must RUN:
+    // left with its lease, every delivery inside the next 10 minutes was answered 200 without running (prod, 2026-12), and only the
+    // hourly sweep was left. Only this refusal gives the lease back: it wrote nothing, so a run now is the one it is waiting for. Any
+    // other failure keeps its lease, which is what stops a duplicate delivery running a handler that may have half done its work.
+    if (err instanceof BillingGroupNotLinkedError) {
+      await sql`update billing_events set processing_started_at = null where id = ${event.id} and processed_at is null`;
+    }
+    throw err;
+  }
   await sql`
     update billing_events set processed_at = now() where id = ${event.id}`;
   return true;

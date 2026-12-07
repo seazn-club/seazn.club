@@ -1,5 +1,7 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type Stripe from "stripe";
+import { canonicalJson } from "@/lib/canonical-json";
 import type postgres from "postgres";
 import { getStripe } from "@/lib/stripe";
 import { sql } from "@/lib/db";
@@ -9,7 +11,8 @@ import { HttpError } from "@/lib/errors";
  *  transaction handle when the caller (an admin route) wants the write and its
  *  staff_audit_log row to commit atomically (extend #272). */
 type Exec = postgres.TransactionSql | typeof sql;
-import { CHECKOUT_BRANDING, CUSTOMER_UPDATE_FOR_TAX } from "@/lib/billing";
+import { CHECKOUT_BRANDING } from "@/lib/billing";
+import { customerCheckoutParams, type CustomerFacts } from "@/lib/checkout-customer";
 import { SEAT_ADDON } from "@/lib/seat-addons";
 import { ORG_ADDON_FEATURE_KEY } from "@/lib/org-addons";
 
@@ -183,6 +186,21 @@ export async function resolveSizePackPriceId(lookupKey: string): Promise<string>
 }
 
 /**
+ * The idempotency key for ONE size-pack checkout request: the purchase (org, competition, pack), a digest of every parameter the session
+ * is created with, and a 30-second bucket. The bucket dedupes a double tap of the SAME purchase while a genuine second pack moments
+ * later is never blocked; the digest makes the key vary with the parameters, which now follow what the customer has on file, so a payer
+ * whose name or address changed between two taps is not refused by Stripe (`StripeIdempotencyError`) with a raw 500.
+ */
+export function sizePackCheckoutIdempotencyKey(
+  params: Stripe.Checkout.SessionCreateParams,
+  scope: { orgId: string; competitionId: string; packKey: string },
+  bucket: number,
+): string {
+  const digest = createHash("sha256").update(canonicalJson(params)).digest("hex").slice(0, 32);
+  return `size-pack-checkout-${scope.orgId}-${scope.competitionId}-${scope.packKey}-${digest}-${bucket}`;
+}
+
+/**
  * Params for a one-time size-pack Checkout Session. Pure (no Stripe/DB calls),
  * mirroring `buildCreditPackCheckoutParams`. `metadata` SNAPSHOTS `feature_key`
  * + `delta_each` at checkout creation (T1 lesson): the webhook grants exactly
@@ -200,6 +218,8 @@ export function buildSizePackCheckoutParams(args: {
   competitionName: string;
   returnUrl: string;
   customerId?: string;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   customerEmail?: string;
   /** The billing entity's LOCKED currency (SPEC-2 §6): Stripe forbids mixing
    *  currencies on one customer, so this must be what `preferredCurrency`
@@ -209,9 +229,8 @@ export function buildSizePackCheckoutParams(args: {
   return {
     ui_mode: "embedded_page",
     mode: "payment",
-    ...(args.customerId
-      ? { customer: args.customerId, ...CUSTOMER_UPDATE_FOR_TAX }
-      : { customer_email: args.customerEmail }),
+    // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
+    ...customerCheckoutParams({ customerId: args.customerId, customerEmail: args.customerEmail, facts: args.customerFacts, mode: "payment" }),
     invoice_creation: {
       enabled: true,
       invoice_data: { description: `Size pack — ${args.competitionName}` },
@@ -232,7 +251,6 @@ export function buildSizePackCheckoutParams(args: {
     return_url: args.returnUrl,
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
-    tax_id_collection: { enabled: true },
     automatic_tax: { enabled: true },
     integration_identifier: INTEGRATION_IDENTIFIER,
   };

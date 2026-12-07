@@ -78,7 +78,7 @@ export function BuyCredits({
       {open && clientSecret && (
         // Embedded Stripe Checkout — same chrome as the Pass sheet. Stripe's
         // iframe self-sizes, so no fixed height here; Modal caps it at 85vh.
-        <Modal title={t(dict, "billing.credits.buyModal.checkoutTitle")} size="lg" onClose={close}>
+        <Modal title={t(dict, "billing.credits.buyModal.checkoutTitle")} size="lg" bleed onClose={close}>
           <EmbeddedCheckoutProvider stripe={stripePromise} options={{ clientSecret }}>
             <EmbeddedCheckout />
           </EmbeddedCheckoutProvider>

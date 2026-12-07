@@ -5,7 +5,8 @@ import { getStripe } from "@/lib/stripe";
 import { withSeaznEnv } from "@/lib/stripe-env";
 import { HttpError } from "@/lib/errors";
 import { canonicalJson } from "@/lib/canonical-json";
-import { CHECKOUT_BRANDING, CUSTOMER_UPDATE_FOR_TAX } from "@/lib/billing";
+import { CHECKOUT_BRANDING } from "@/lib/billing";
+import { customerCheckoutParams, type CustomerFacts } from "@/lib/checkout-customer";
 import stripePlans from "@/config/stripe-plans.json";
 
 // AI credit packs — one-time Checkout Sessions that top up an org/group's
@@ -69,6 +70,8 @@ export function buildCreditPackCheckoutParams(args: {
   credits: number;
   returnUrl: string;
   customerId?: string;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   customerEmail?: string;
   /** ISO currency — the billing entity's LOCKED currency (SPEC-2 §6): Stripe
    *  forbids mixing currencies on one customer, so this must be whatever
@@ -78,9 +81,8 @@ export function buildCreditPackCheckoutParams(args: {
   return {
     ui_mode: "embedded_page",
     mode: "payment",
-    ...(args.customerId
-      ? { customer: args.customerId, ...CUSTOMER_UPDATE_FOR_TAX }
-      : { customer_email: args.customerEmail }),
+    // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
+    ...customerCheckoutParams({ customerId: args.customerId, customerEmail: args.customerEmail, facts: args.customerFacts, mode: "payment" }),
     invoice_creation: {
       enabled: true,
       invoice_data: { description: `AI Credit Pack — ${args.credits} credits` },
@@ -116,7 +118,6 @@ export function buildCreditPackCheckoutParams(args: {
     return_url: args.returnUrl,
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
-    tax_id_collection: { enabled: true },
     // Digital good — Stripe Tax needs an active registration covering this
     // SKU or it silently collects nothing (stripe skill, tax reference); this
     // inherits the same automatic_tax setup already live for plans/passes.
@@ -181,6 +182,8 @@ export async function createCreditPackCheckout(args: {
   returnUrl: string;
   currency?: string;
   customerId?: string | null;
+  /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
+  customerFacts?: CustomerFacts;
   customerEmail?: string;
 }): Promise<Stripe.Checkout.Session> {
   const pack = CREDIT_PACKS[args.packKey];
@@ -195,6 +198,7 @@ export async function createCreditPackCheckout(args: {
     returnUrl: args.returnUrl,
     currency: args.currency,
     customerId: args.customerId ?? undefined,
+    customerFacts: args.customerFacts,
     customerEmail: args.customerEmail,
   });
   return getStripe().checkout.sessions.create(withSeaznEnv(params), {

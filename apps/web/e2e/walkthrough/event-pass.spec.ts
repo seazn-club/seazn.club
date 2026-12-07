@@ -346,7 +346,8 @@ const upgradeUrl = (rig: Rig, query = "") => `/o/${rig.orgSlug}/c/${rig.compSlug
  * quiet green) — this only skips a *functional* probe that reports Stripe
  * unusable.
  *
- * The idempotency key is `pass-checkout-{org}-{comp}-{user}-{pass_key}` — the
+ * The idempotency key is `pass-checkout-{org}-{comp}-{user}-{pass_key}-{digest}`,
+ * the digest covering every parameter the session is created with — the
  * rung suffix arrived with the L rung (v17 #294; pinned by
  * billing-pass-duplicate.test.ts). So the session this mints is the same one
  * `[data-pass-buy]` later reuses ONLY when both name the same rung, which is
@@ -437,7 +438,7 @@ async function scrollSheetToEnd(page: Page): Promise<void> {
  * `/v1/payment_methods` is never called — verified in the traces of two failed
  * runs — so NOTHING reaches Stripe: no PaymentMethod, no PaymentIntent, no
  * charge. Re-opening from a fresh page load therefore cannot double-charge, and
- * the route's idempotency key (`pass-checkout-{org}-{comp}-{user}-{pass_key}`,
+ * the route's idempotency key (`pass-checkout-{org}-{comp}-{user}-{pass_key}-{digest}`,
  * rung-suffixed since v17 #294) hands back the SAME checkout session rather
  * than minting a second one — the picker's selection is unchanged across the
  * reload, so the rung in that key is too. U1 additionally
@@ -924,6 +925,10 @@ for (const vp of VIEWPORTS) {
       const sessions = await stripe.checkout.sessions.list({ customer: customerId!, limit: 1 });
       expect(sessions.data[0]!.mode).toBe("subscription");
       expect(sessions.data[0]!.payment_method_collection).toBe("always");
+      // The checkout this REAL route opened for a customer who already paid once: it offers the cards saved with consent (or before
+      // consent was recorded) and lets the payer save the card they pay with. Read back from Stripe's own session, not from the builder.
+      expect(sessions.data[0]!.saved_payment_method_options?.allow_redisplay_filters).toEqual(["always", "unspecified"]);
+      expect(sessions.data[0]!.saved_payment_method_options?.payment_method_save).toBe("enabled");
 
       // Dormant, not consumed: the row survives the upgrade (U14 / U15).
       const rows = await passRows(rig.orgId);

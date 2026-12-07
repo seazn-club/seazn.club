@@ -205,10 +205,10 @@ describe("AdminPlanPanel — Comp/Extend/Downgrade gate on LIVENESS, not presenc
 
 describe("AdminPlanPanel — Payment methods (Task 6C staff-only card removal)", () => {
   const cardVisa: PaymentMethodRow = {
-    id: "pm_1", brand: "visa", last4: "4242", expMonth: 12, expYear: 2030, isDefault: true,
+    id: "pm_1", brand: "visa", last4: "4242", expMonth: 12, expYear: 2030, isDefault: true, copyIds: ["pm_1"],
   };
   const cardMastercard: PaymentMethodRow = {
-    id: "pm_2", brand: "mastercard", last4: "1111", expMonth: 3, expYear: 2028, isDefault: false,
+    id: "pm_2", brand: "mastercard", last4: "1111", expMonth: 3, expYear: 2028, isDefault: false, copyIds: ["pm_2"],
   };
 
   it("renders nothing when the org has no cards on file", () => {

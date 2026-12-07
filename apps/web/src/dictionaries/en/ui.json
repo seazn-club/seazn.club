@@ -1679,6 +1679,7 @@
   "billing.intervalChange.keep": "Keep current billing",
   "billing.change.checking": "Checking the numbers…",
   "billing.change.applying": "Applying…",
+  "billing.cards.saveConsent": "Saving a card keeps it for your future purchases and shows it at checkout. You can manage your cards here at any time.",
   "billing.proration.newPeriod": "New billing period",
   "billing.proration.unusedCredit": "Credit for unused time",
   "billing.proration.subtotal": "Subtotal",

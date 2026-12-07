@@ -475,6 +475,7 @@ export type DictionaryKey =
   | "billing.billingDetails"
   | "billing.cardDeclined"
   | "billing.cardOnFile"
+  | "billing.cards.saveConsent"
   | "billing.change.applying"
   | "billing.change.checking"
   | "billing.checkoutComplete"

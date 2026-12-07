@@ -314,8 +314,13 @@ describe.skipIf(!HAS_DB)("pass-checkout idempotency key is scoped per user (P0-3
     // the same key and would be 400'd, stuck on whichever rung they clicked
     // first. The rung-routing cases live in pass-checkout-plan-gate.
     expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(1);
-    expect(stripeMock.checkoutCreate.mock.calls[0][1]).toEqual({
-      idempotencyKey: `pass-checkout-${orgId}-${compId}-${authState.user.id}-event_pass`,
-    });
+    //
+    // And a digest of the request's parameters follows (I2 of the review of b7eaca0a1e): they vary with what the customer has on file, and
+    // Stripe refuses a reused key whose parameters differ. The scope is the readable prefix; the digest is 32 hex characters.
+    const sent = stripeMock.checkoutCreate.mock.calls[0][1] as { idempotencyKey: string };
+    expect(Object.keys(sent)).toEqual(["idempotencyKey"]);
+    expect(sent.idempotencyKey).toMatch(
+      new RegExp(`^pass-checkout-${orgId}-${compId}-${authState.user.id}-event_pass-[0-9a-f]{32}$`),
+    );
   });
 });

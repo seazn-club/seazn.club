@@ -1679,6 +1679,7 @@
   "billing.intervalChange.keep": "Conserver la facturation actuelle",
   "billing.change.checking": "Calcul des montants…",
   "billing.change.applying": "Application…",
+  "billing.cards.saveConsent": "Enregistrer une carte la conserve pour vos prochains achats et la propose au paiement. Vous pouvez gérer vos cartes ici à tout moment.",
   "billing.proration.newPeriod": "Nouvelle période de facturation",
   "billing.proration.unusedCredit": "Crédit pour le temps non utilisé",
   "billing.proration.subtotal": "Sous-total",

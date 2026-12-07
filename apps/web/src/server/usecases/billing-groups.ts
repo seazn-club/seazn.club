@@ -69,6 +69,7 @@ import {
   groupOrgLeftEmail,
 } from "@/lib/email";
 import { dispatchNow, enqueueEmail, expiryWithin, recipientLocale } from "@/server/email-outbox";
+import { makeCardDefault } from "@/server/usecases/billing-cards";
 
 interface GroupRow {
   id: string;
@@ -2486,9 +2487,10 @@ export async function listGroupTransferOffers(
  * Failing here is what stops the loser going on to detach the winner's card in
  * finishHandover.
  *
- * Setting the incoming card as the customer default happens INSIDE the lock too,
- * before the swap, so the subscription is funded by the new payer before they
- * own it and the loser of a race never touches Stripe at all.
+ * Making the incoming card the card that is charged (the customer default, and the
+ * subscription's own default cleared) happens INSIDE the lock too, before the swap,
+ * so the subscription is funded by the new payer before they own it and the loser
+ * of a race never touches Stripe at all.
  */
 async function handOverGroup(
   target: GroupRow | { id: string; expectOwner: string; expectCustomer?: string },
@@ -2512,8 +2514,13 @@ async function handOverGroup(
       throw new HttpError(409, "This offer no longer matches the group's billing account.");
 
     if (row.stripe_customer_id && newPaymentMethodId) {
-      await getStripe().customers.update(row.stripe_customer_id, {
-        invoice_settings: { default_payment_method: newPaymentMethodId },
+      // The customer default AND the subscription's own: Checkout leaves its card as the subscription's own default, which Stripe
+      // charges before the customer's, so writing only the customer's left the departing payer's card charged until the tidy-up
+      // (`finishHandover`) detached it, and for good if that threw. `makeCardDefault` clears it in the same step.
+      await makeCardDefault(getStripe(), {
+        customerId: row.stripe_customer_id,
+        subscriptionId: row.stripe_subscription_id,
+        paymentMethodId: newPaymentMethodId,
       });
     }
 

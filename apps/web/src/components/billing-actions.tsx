@@ -49,7 +49,7 @@ export function UpgradeButton({
 
   if (clientSecret) {
     return (
-      <Modal title="Complete your upgrade" size="lg" onClose={() => setClientSecret(null)}>
+      <Modal title="Complete your upgrade" size="lg" bleed onClose={() => setClientSecret(null)}>
         {/* Stripe's iframe measures and resizes itself, so this container must
             not impose a height — Modal already caps the sheet at 85vh and
             scrolls. The provider is mounted only once we hold a secret;

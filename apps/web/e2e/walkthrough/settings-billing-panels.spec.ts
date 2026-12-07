@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import Stripe from "stripe";
 import { seedSettingsOrg, releaseSettingsOrg, type SeededOrg } from "../settings-support";
 import {
   aiCreditBalance,
@@ -9,6 +10,7 @@ import {
   joinOrgToGroupSql,
   orgGroupIdSql,
   setOrgSubscriptionSql,
+  withDb,
 } from "../helpers";
 import { CREDIT_PACK_KEYS, creditPackLabel } from "../price-kit";
 import { routes } from "../../src/lib/routes";
@@ -535,6 +537,90 @@ test("the cancel dialog opens on no reason and offers exactly the reasons the co
   await expect(dialog).toHaveCount(0);
   expect(cancelPosts, `dismissing the dialog must not touch ${CANCEL_SUBSCRIPTION}`).toEqual([]);
   await expect(cancelButton).toBeVisible();
+});
+
+/**
+ * The payment-methods panel against a REAL Stripe sandbox customer (prod, 2026-12: the same card listed twice, a "default" that was not
+ * the card charged, and a saved card Checkout never offered). The rest of this file stays Stripe-free; this one test is the exception
+ * because what it proves is what Stripe holds after the panel's buttons act, which a fixture cannot say.
+ *
+ * Run it with the sandbox key in the spec's own environment, as event-pass.spec.ts does (`set -a; . ./.env.local; set +a`). It FAILS, never
+ * skips, without one: a green walkthrough that quietly stopped touching Stripe is the failure this file is built against.
+ */
+function sandboxStripe(): Stripe {
+  const key = process.env.STRIPE_SECRET_KEY ?? "";
+  if (!/^sk_test_/.test(key) || key === "sk_test_ci_e2e_dummy") {
+    throw new Error(
+      "the saved-cards test needs a Stripe TEST key in STRIPE_SECRET_KEY (`set -a; . ./.env.local; set +a`); it adds real test-mode cards to a throwaway customer.",
+    );
+  }
+  return new Stripe(key);
+}
+
+test("the cards panel lists a physical card once, badges the card that is charged, and Make default / Remove / Add card act on what Stripe holds", async ({
+  page,
+  request,
+}: {
+  page: Page;
+  request: APIRequestContext;
+}) => {
+  test.setTimeout(budget(3, 16));
+  const stripe = sandboxStripe();
+  const seeded = await seedStray(request, { plan: "pro", label: "W-saved-cards" });
+  const details = { name: "Cards Walkthrough", email: `delivered+cards-${randomUUID().slice(0, 8)}@resend.dev`, address: { country: "GB" } };
+  const customer = await stripe.customers.create({ name: details.name, email: details.email, metadata: { e2e: "settings-billing-panels" } });
+  const groupId = await orgGroupIdSql(seeded.orgId);
+  try {
+    // One physical card (a Visa) saved TWICE, the way Checkout used to leave it next to the billing page's copy, and a second card.
+    const newCard = async (token: string, allow_redisplay: "always" | "limited") => {
+      const pm = await stripe.paymentMethods.create({ type: "card", card: { token }, allow_redisplay, billing_details: details });
+      await stripe.paymentMethods.attach(pm.id, { customer: customer.id });
+      return pm;
+    };
+    const visaPage = await newCard("tok_visa", "always");
+    const visaCheckout = await newCard("tok_visa", "limited");
+    const mastercard = await newCard("tok_mastercard", "always");
+    expect(visaPage.card?.fingerprint, "premise: the two Visa copies are one physical card").toBe(visaCheckout.card?.fingerprint);
+    expect(mastercard.card?.fingerprint, "premise: the Mastercard is a different card").not.toBe(visaPage.card?.fingerprint);
+    // The card Stripe charges is the older copy, the one the page would not have shown first.
+    await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: visaPage.id } });
+    await withDb(async (sql) => {
+      await sql`update subscriptions set stripe_customer_id = ${customer.id}, stripe_subscription_id = null where id = ${groupId}`;
+    });
+    const stripeCards = async () => (await stripe.customers.listPaymentMethods(customer.id, { type: "card", limit: 100 })).data.map((p) => p.id).sort();
+    expect(await stripeCards(), "premise: Stripe holds THREE payment methods").toHaveLength(3);
+
+    await page.goto(routes.billing(seeded.slug));
+    const rows = page.getByTestId("card-row");
+    const visaRow = rows.filter({ hasText: "Visa" });
+    const mastercardRow = rows.filter({ hasText: "Mastercard" });
+    // Two rows for three payment methods: the Visa is shown once, and it is the card that is charged.
+    await expect(rows).toHaveCount(2, { timeout: READ_MS });
+    await expect(visaRow).toHaveAttribute("data-default", "true");
+    await expect(mastercardRow).toHaveAttribute("data-default", "false");
+    await expect(visaRow.getByRole("button", { name: "Remove" }), "the charged card has no Remove").toHaveCount(0);
+
+    // Make default: the CUSTOMER default moves, and the row badges follow.
+    await mastercardRow.getByRole("button", { name: "Make default" }).click();
+    await expect(mastercardRow).toHaveAttribute("data-default", "true", { timeout: READ_MS });
+    await expect(visaRow).toHaveAttribute("data-default", "false");
+    const afterDefault = (await stripe.customers.retrieve(customer.id)) as Stripe.Customer;
+    expect(afterDefault.invoice_settings.default_payment_method).toBe(mastercard.id);
+
+    // Remove takes EVERY copy of the physical card, and only that card.
+    await visaRow.getByRole("button", { name: "Remove" }).click();
+    await expect(rows).toHaveCount(1, { timeout: READ_MS });
+    expect(await stripeCards(), "both Visa copies are gone, the Mastercard stays").toEqual([mastercard.id]);
+
+    // The add-card form says what saving does, beside the form.
+    await page.getByRole("button", { name: "Add another card" }).click();
+    await expect(page.getByTestId("add-card-consent")).toHaveText(ui("billing.cards.saveConsent"), { timeout: READ_MS });
+  } finally {
+    await withDb(async (sql) => {
+      await sql`update subscriptions set stripe_customer_id = null where id = ${groupId}`;
+    }).catch(() => undefined);
+    await stripe.customers.del(customer.id).catch(() => undefined);
+  }
 });
 
 test("the promo route refuses three distinct ways before it can reach Stripe, and the box is absent while the Stripe read is", async ({

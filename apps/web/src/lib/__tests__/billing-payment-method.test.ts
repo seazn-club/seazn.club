@@ -274,12 +274,11 @@ const WRITERS: WriterCase[] = [
     cardsAfter: 0,
     expected: false,
     async run(orgId) {
-      stripeMock.retrievePaymentMethod.mockResolvedValue({
-        id: "pm_old",
-        customer: await customerOf(orgId),
-      });
+      // Removal first lists the customer's cards to find every copy of this one (the next listing, after the detach, is the state set above).
+      stripeMock.listPaymentMethods.mockResolvedValueOnce({ data: [{ id: "pm_old", type: "card", card: { fingerprint: "fp_old" } }] });
       stripeMock.detachPaymentMethod.mockResolvedValue({ id: "pm_old" });
       await removePaymentMethod(orgId, "pm_old");
+      expect(stripeMock.detachPaymentMethod).toHaveBeenCalledWith("pm_old");
     },
   },
   {
@@ -290,10 +289,8 @@ const WRITERS: WriterCase[] = [
     cardsAfter: 0,
     expected: false,
     async run(orgId) {
-      stripeMock.retrievePaymentMethod.mockResolvedValue({
-        id: "pm_staff",
-        customer: await customerOf(orgId),
-        card: { brand: "visa", last4: "4242" },
+      stripeMock.listPaymentMethods.mockResolvedValueOnce({
+        data: [{ id: "pm_staff", type: "card", card: { brand: "visa", last4: "4242", fingerprint: "fp_staff" } }],
       });
       stripeMock.detachPaymentMethod.mockResolvedValue({ id: "pm_staff" });
       const [{ id: actorId }] = await sql<{ id: string }[]>`
@@ -371,6 +368,9 @@ describe.skipIf(!HAS_DB)("has_payment_method — the writer set", () => {
     const orgId = await seedOrg({ trialDays: 4, hasFlag: !w.expected });
     expect(await flagOf(orgId)).toBe(!w.expected);
     stripeHasCards(await customerOf(orgId), w.cardsAfter);
+    // Choosing and removing a card now read the subscription too (its own default card is charged before the customer's): this group's
+    // has none of its own.
+    stripeMock.retrieveSubscription.mockResolvedValue({ id: "sub_writer", status: "trialing", default_payment_method: null });
     await w.run(orgId);
     expect(await flagOf(orgId)).toBe(w.expected);
   });

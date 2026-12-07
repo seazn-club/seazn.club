@@ -12,6 +12,7 @@ const stripeMock = vi.hoisted(() => ({
   listPaymentMethods: vi.fn(),
   retrievePaymentMethod: vi.fn(),
   detachPaymentMethod: vi.fn(),
+  retrieveSubscription: vi.fn(),
 }));
 vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
@@ -23,6 +24,7 @@ vi.mock("@/lib/stripe", () => ({
       retrieve: stripeMock.retrievePaymentMethod,
       detach: stripeMock.detachPaymentMethod,
     },
+    subscriptions: { retrieve: stripeMock.retrieveSubscription },
   }),
 }));
 vi.mock("@/lib/auth", () => ({
@@ -73,18 +75,43 @@ async function flagOf(orgId: string): Promise<boolean | null> {
   return row ? row.has_payment_method : null;
 }
 
-/** Point the mocked Stripe customer at N cards on file (post-detach state). */
-function stripeHasCards(customerId: string, count: number) {
-  stripeMock.retrieveCustomer.mockResolvedValue({
+/**
+ * The mocked Stripe customer's cards on file, as STATE: listing shows what is attached right now, detaching removes it, and a card that
+ * is not on file reads as belonging to nobody. Removal lists the customer's cards first (to find every copy of the physical card), so a
+ * listing that only ever described the state AFTER the detach no longer fits.
+ */
+function stripeOnFile(
+  customerId: string,
+  cards: { id: string; brand?: string; last4?: string; fingerprint?: string }[],
+  opts: { customerDefault?: string | null; subscriptionDefault?: string | null } = {},
+) {
+  const onFile = new Map(cards.map((c) => [c.id, c]));
+  const pm = (c: { id: string; brand?: string; last4?: string; fingerprint?: string }) => ({
+    id: c.id,
+    type: "card",
+    customer: onFile.has(c.id) ? customerId : null,
+    card: { brand: c.brand ?? "visa", last4: c.last4 ?? "4242", fingerprint: c.fingerprint ?? `fp_${c.id}` },
+  });
+  let customerDefault = opts.customerDefault ?? null;
+  stripeMock.retrieveCustomer.mockImplementation(async () => ({
     id: customerId,
     deleted: false,
-    invoice_settings: {
-      default_payment_method: count > 0 ? "pm_default" : null,
-    },
+    invoice_settings: { default_payment_method: customerDefault },
+  }));
+  stripeMock.retrieveSubscription.mockResolvedValue({
+    id: "sub_x",
+    status: "active",
+    default_payment_method: opts.subscriptionDefault ?? null,
   });
-  stripeMock.listPaymentMethods.mockResolvedValue({
-    data: Array.from({ length: count }, (_, i) => ({ id: `pm_${i}` })),
+  stripeMock.listPaymentMethods.mockImplementation(async () => ({ data: [...onFile.values()].map(pm) }));
+  stripeMock.retrievePaymentMethod.mockImplementation(async (id: string) => pm(onFile.get(id) ?? { id }));
+  stripeMock.detachPaymentMethod.mockImplementation(async (id: string) => {
+    onFile.delete(id);
+    // Stripe clears the customer default when the card it names is detached.
+    if (customerDefault === id) customerDefault = null;
+    return { id };
   });
+  return onFile;
 }
 
 beforeEach(() => {
@@ -110,13 +137,7 @@ describe.skipIf(!HAS_DB)("staffRemovePaymentMethod", () => {
 
   it("leaves has_payment_method TRUE when another card remains after removal", async () => {
     const { orgId, actorId, customerId } = await seedOrg({ hasFlag: true });
-    stripeMock.retrievePaymentMethod.mockResolvedValue({
-      id: "pm_old",
-      customer: customerId,
-      card: { brand: "visa", last4: "4242" },
-    });
-    stripeMock.detachPaymentMethod.mockResolvedValue({ id: "pm_old" });
-    stripeHasCards(customerId, 1); // one card still on file after the detach
+    stripeOnFile(customerId, [{ id: "pm_old" }, { id: "pm_other" }], { customerDefault: "pm_other" });
 
     await staffRemovePaymentMethod(actorId, orgId, "pm_old", "fraud cleanup");
 
@@ -125,13 +146,7 @@ describe.skipIf(!HAS_DB)("staffRemovePaymentMethod", () => {
 
   it("clears has_payment_method when it removes the LAST card — the fifth writer of Task 4C's mirror", async () => {
     const { orgId, actorId, customerId } = await seedOrg({ hasFlag: true });
-    stripeMock.retrievePaymentMethod.mockResolvedValue({
-      id: "pm_last",
-      customer: customerId,
-      card: { brand: "mastercard", last4: "1111" },
-    });
-    stripeMock.detachPaymentMethod.mockResolvedValue({ id: "pm_last" });
-    stripeHasCards(customerId, 0); // no cards left after the detach
+    stripeOnFile(customerId, [{ id: "pm_last", brand: "mastercard", last4: "1111" }], { customerDefault: "pm_last" });
 
     await staffRemovePaymentMethod(actorId, orgId, "pm_last", "erasure request");
 
@@ -140,13 +155,7 @@ describe.skipIf(!HAS_DB)("staffRemovePaymentMethod", () => {
 
   it("audits the reason AND the card identity (brand/last4), so the log says WHICH card", async () => {
     const { orgId, actorId, customerId } = await seedOrg();
-    stripeMock.retrievePaymentMethod.mockResolvedValue({
-      id: "pm_audit",
-      customer: customerId,
-      card: { brand: "amex", last4: "9999" },
-    });
-    stripeMock.detachPaymentMethod.mockResolvedValue({ id: "pm_audit" });
-    stripeHasCards(customerId, 0);
+    stripeOnFile(customerId, [{ id: "pm_audit", brand: "amex", last4: "9999" }]);
 
     await staffRemovePaymentMethod(actorId, orgId, "pm_audit", "chargeback dispute cleanup");
 
@@ -160,12 +169,23 @@ describe.skipIf(!HAS_DB)("staffRemovePaymentMethod", () => {
     expect(audit.detail.card).toEqual({ brand: "amex", last4: "9999" });
   });
 
+  it("removes EVERY copy of the physical card the page shows once (same fingerprint), and nothing else", async () => {
+    const { orgId, actorId, customerId } = await seedOrg();
+    const onFile = stripeOnFile(customerId, [
+      { id: "pm_page", fingerprint: "fp_same" },
+      { id: "pm_checkout", fingerprint: "fp_same" },
+      { id: "pm_other", fingerprint: "fp_other" },
+    ]);
+
+    await staffRemovePaymentMethod(actorId, orgId, "pm_page", "erasure request");
+
+    expect([...onFile.keys()]).toEqual(["pm_other"]);
+    expect(stripeMock.detachPaymentMethod).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses a card that does not belong to this org's Stripe customer", async () => {
-    const { orgId, actorId } = await seedOrg();
-    stripeMock.retrievePaymentMethod.mockResolvedValue({
-      id: "pm_other",
-      customer: "cus_someone_else",
-    });
+    const { orgId, actorId, customerId } = await seedOrg();
+    stripeOnFile(customerId, [{ id: "pm_mine" }]);
     await expect(staffRemovePaymentMethod(actorId, orgId, "pm_other", "test")).rejects.toThrow(
       /does not belong/i,
     );
@@ -182,15 +202,7 @@ describe.skipIf(!HAS_DB)(
   () => {
     it("still 400s when asked to remove the customer's default card", async () => {
       const { orgId, customerId } = await seedOrg();
-      stripeMock.retrievePaymentMethod.mockResolvedValue({
-        id: "pm_default",
-        customer: customerId,
-      });
-      stripeMock.retrieveCustomer.mockResolvedValue({
-        id: customerId,
-        deleted: false,
-        invoice_settings: { default_payment_method: "pm_default" },
-      });
+      stripeOnFile(customerId, [{ id: "pm_default" }, { id: "pm_secondary" }], { customerDefault: "pm_default" });
       await expect(removePaymentMethod(orgId, "pm_default")).rejects.toThrow(
         "Make another card the default before removing this one.",
       );
@@ -202,19 +214,39 @@ describe.skipIf(!HAS_DB)(
     // (always throw, or always allow) could still pass the case above alone.
     it("still allows removing a NON-default card", async () => {
       const { orgId, customerId } = await seedOrg();
-      stripeMock.retrievePaymentMethod.mockResolvedValue({
-        id: "pm_secondary",
-        customer: customerId,
-      });
-      stripeMock.retrieveCustomer.mockResolvedValue({
-        id: customerId,
-        deleted: false,
-        invoice_settings: { default_payment_method: "pm_default" },
-      });
-      stripeMock.detachPaymentMethod.mockResolvedValue({ id: "pm_secondary" });
-      stripeHasCards(customerId, 1);
+      stripeOnFile(customerId, [{ id: "pm_default" }, { id: "pm_secondary" }], { customerDefault: "pm_default" });
       await expect(removePaymentMethod(orgId, "pm_secondary")).resolves.toBeUndefined();
       expect(stripeMock.detachPaymentMethod).toHaveBeenCalledWith("pm_secondary");
+    });
+
+    // Prod, 2026-12: Checkout leaves its card on the SUBSCRIPTION, Stripe charges it before the customer's default, and the guard read
+    // only the customer's, so the card really being charged could be removed.
+    it("refuses the card the SUBSCRIPTION charges, though the customer default is another card", async () => {
+      const { orgId, customerId } = await seedOrg();
+      stripeOnFile(customerId, [{ id: "pm_checkout" }, { id: "pm_other" }], { customerDefault: "pm_other", subscriptionDefault: "pm_checkout" });
+      await expect(removePaymentMethod(orgId, "pm_checkout")).rejects.toThrow(
+        "Make another card the default before removing this one.",
+      );
+      expect(stripeMock.detachPaymentMethod).not.toHaveBeenCalled();
+    });
+
+    it("removes every copy of a card that is not charged, and refuses when the CHARGED card is another copy of the same card", async () => {
+      const { orgId, customerId } = await seedOrg();
+      const onFile = stripeOnFile(
+        customerId,
+        [{ id: "pm_page", fingerprint: "fp_same" }, { id: "pm_checkout", fingerprint: "fp_same" }, { id: "pm_default", fingerprint: "fp_default" }],
+        { customerDefault: "pm_default" },
+      );
+      await removePaymentMethod(orgId, "pm_page");
+      expect([...onFile.keys()]).toEqual(["pm_default"]);
+
+      const again = stripeOnFile(
+        customerId,
+        [{ id: "pm_page", fingerprint: "fp_same" }, { id: "pm_checkout", fingerprint: "fp_same" }],
+        { customerDefault: "pm_checkout" },
+      );
+      await expect(removePaymentMethod(orgId, "pm_page")).rejects.toThrow("Make another card the default");
+      expect([...again.keys()].sort()).toEqual(["pm_checkout", "pm_page"]);
     });
   },
 );

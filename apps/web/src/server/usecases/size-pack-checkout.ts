@@ -8,7 +8,8 @@ import { sql } from "@/lib/db";
 import { baseUrl } from "@/lib/oauth";
 import { routes } from "@/lib/routes";
 import { preferredCurrency } from "@/lib/currency-server";
-import { buildSizePackCheckoutParams, getSizePack, resolveSizePackPriceId } from "@/lib/size-packs";
+import { buildSizePackCheckoutParams, getSizePack, resolveSizePackPriceId, sizePackCheckoutIdempotencyKey } from "@/lib/size-packs";
+import { customerForCheckout } from "@/server/usecases/billing-cards";
 
 /**
  * Open a one-time size-pack Checkout Session for ONE competition (v17 Phase 3
@@ -63,24 +64,26 @@ export async function createSizePackCheckout(args: {
     `${baseUrl(args.req)}${routes.competitionUpgrade(org!.slug, comp.slug)}` +
     `?checkout=success&session_id={CHECKOUT_SESSION_ID}`;
 
-  // 30-second idempotency bucket per (org, comp, pack): dedupes a double-click
-  // of the SAME purchase, but a genuine second size pack for the same comp
-  // moments later (buy +32 twice → +64) is never blocked (mirrors credit packs).
+  // 30-second idempotency bucket per purchase: dedupes a double-click of the SAME purchase, but a genuine second size pack for the same
+  // comp moments later (buy +32 twice → +64) is never blocked (mirrors credit packs). The key also digests the parameters, which vary with
+  // what the customer has on file (`sizePackCheckoutIdempotencyKey`), so a changed name or address between two taps is not a Stripe refusal.
   const bucket = Math.floor(Date.now() / 30_000);
-  return getStripe().checkout.sessions.create(
-    withSeaznEnv(buildSizePackCheckoutParams({
-      priceId,
-      sizePackKey: pack.key,
-      targetOrgId,
-      targetCompetitionId: args.competitionId,
-      featureKey: pack.feature_key,
-      deltaEach: pack.delta_each,
-      competitionName: comp.name,
-      returnUrl,
-      currency: await preferredCurrency(orgId, args.req),
-      customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
-      customerEmail: user.email,
-    })),
-    { idempotencyKey: `size-pack-checkout-${orgId}-${args.competitionId}-${pack.key}-${bucket}` },
-  );
+  const params = buildSizePackCheckoutParams({
+    priceId,
+    sizePackKey: pack.key,
+    targetOrgId,
+    targetCompetitionId: args.competitionId,
+    featureKey: pack.feature_key,
+    deltaEach: pack.delta_each,
+    competitionName: comp.name,
+    returnUrl,
+    currency: await preferredCurrency(orgId, args.req),
+    // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+    customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
+    customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
+    customerEmail: user.email,
+  });
+  return getStripe().checkout.sessions.create(withSeaznEnv(params), {
+    idempotencyKey: sizePackCheckoutIdempotencyKey(params, { orgId, competitionId: args.competitionId, packKey: pack.key }, bucket),
+  });
 }
