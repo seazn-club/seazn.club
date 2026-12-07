@@ -29,7 +29,7 @@ export function resultLadderTexts(full: string, short: string | undefined): [str
  * The first rung whose ONE line fits `available`, else `3` — the highlights give way.
  *
  * @param widths  each measured rung's natural (unwrapped) width: [full, short, compact], in layout px
- * @param available  the headline's one-line room: the card's content width, capped by the headline's max-width
+ * @param available  the headline's one-line room: the card's content width
  */
 export function pickResultRung(widths: readonly [number, number, number], available: number): ResultRung {
   // Guards, not comments: an unmeasured box reads 0 (or NaN), and "nothing fits" would then hide the highlights on a
@@ -46,16 +46,15 @@ export function pickResultRung(widths: readonly [number, number, number], availa
   return 3;
 }
 
-/** The headline's one-line room, in layout px: the card's content box (its padding off), capped by the headline's own
- *  `max-width`. Layout px (`clientWidth`), never `getBoundingClientRect` — the gallery's previews are scaled. Returns 0
+/** The headline's one-line room, in layout px: the card's content box (its padding off). The live headline (cricket's
+ *  `.cx-sn-head`) caps itself at `max-width: 100%`, which IS the content box, so there is no narrower cap to read: the
+ *  slate headline this once queried for a px `max-width` (`ovl-slate-headline`) went with the legacy slate, and the lookup
+ *  was always `null`. Layout px (`clientWidth`), never `getBoundingClientRect` — the gallery's previews are scaled. Returns 0
  *  for a card that is not laid out. Browser only. */
 export function availableHeadlineWidth(card: HTMLElement): number {
   if (card.clientWidth === 0) return 0;
   const cs = getComputedStyle(card);
-  const content = card.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-  const headline = card.querySelector<HTMLElement>('[data-testid="ovl-slate-headline"]');
-  const max = headline === null ? Number.NaN : parseFloat(getComputedStyle(headline).maxWidth);
-  return Number.isFinite(max) ? Math.min(content, max) : content;
+  return card.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
 }
 
 /** The uniform scale a computed `transform` carries: 1 for `none`, `hypot(a, b)` of a `matrix(a, b, ...)` or

@@ -42,7 +42,6 @@ import {
   disciplineTone,
   overlayModel,
   overlaySideKindOf,
-  nameLadder,
   overlaySideCodes,
   overlayStartLabel,
   splitLine,
@@ -160,88 +159,6 @@ describe("overlaySideCodes / splitLine", () => {
   });
 });
 
-describe("nameLadder — `_THEMES.md` §1's one size step (W2-F45)", () => {
-  it("is TWO rungs on air: the name, then the side's code", () => {
-    // The production shape. Both page doors pass the match centre's / relay read's resolved code as `short`
-    // (page-facts.ts), so the short name and the code are one value and the ladder is [name, code].
-    expect(nameLadder({ id: "H", name: "Milton Keynes Rovers", short: "MIL" }, "MIL")).toEqual(["Milton Keynes Rovers", "MIL"]);
-    expect(nameLadder({ id: "H", name: "Milton Keynes Rovers" }, "MIL")).toEqual(["Milton Keynes Rovers", "MIL"]);
-  });
-
-  it("is THREE rungs once a short name differs from the code, and the MIDDLE one is it", () => {
-    // The rung the bar steps to before the code, and the case that tells a
-    // real ladder from a full-name-or-code toggle: the short name is neither
-    // of the other two.
-    expect(nameLadder({ id: "H", name: "Milton Keynes Rovers", short: "Rovers" }, "MKR")).toEqual([
-      "Milton Keynes Rovers",
-      "Rovers",
-      "MKR",
-    ]);
-  });
-
-  it("drops a rung that would render IDENTICALLY to the one above it", () => {
-    // A ladder whose steps are invisible is a ladder that appears to have
-    // more room to give than it has. Both directions: a short name equal to
-    // the full name, and one that already IS the code.
-    expect(nameLadder({ id: "H", name: "RIV", short: "RIV" }, "RIV")).toEqual(["RIV"]);
-    expect(nameLadder({ id: "H", name: "Riverside", short: "RIV" }, "RIV")).toEqual(["Riverside", "RIV"]);
-  });
-
-  it("keeps a short name that differs only in CASE from the code", () => {
-    // The code is upper-cased; the ladder's short-name rung is NOT — "Riv" and
-    // "RIV" are two different things on air, and folding them would silently
-    // upper-case the middle rung.
-    expect(nameLadder({ id: "H", name: "Riverside Athletic", short: "Riv" }, "RIV")).toEqual([
-      "Riverside Athletic",
-      "Riv",
-      "RIV",
-    ]);
-  });
-
-  it("the last rung is the side's CODE — the one the bug, the tiles and the Result card show — never a code of its own", () => {
-    // It used to be three letters off the side's own name (`threeLetterCode`), whatever the other side was called:
-    // Harlow and Harrow both stepped down to HAR, and two players both to PLA while the bug read ONE / TWO. The
-    // bottom rung is now whatever code the pair resolved (owner ruling 2026-10-19: one disambiguated pair for
-    // every consumer).
-    expect(nameLadder({ id: "H", name: "Harlow" }, "HARL").at(-1)).toBe("HARL");
-    expect(nameLadder({ id: "H", name: "Player One", short: "ONE" }, "ONE").at(-1)).toBe("ONE");
-  });
-
-  // #987 review M5, confirm-pass residue — the code is cut to BADGE_MAX_CHARS ONCE, where it is resolved
-  // (`overlaySideCodes`; the sweep in "side codes are the public site's pair" below), so every template reads that one
-  // code. The rung repeats the code it is handed; a long producer short keeps its own middle rung.
-  it("the last rung is the code as handed — never cut a second time — beside a long short name's own middle rung", () => {
-    expect(nameLadder({ id: "H", name: "Milton Keynes Rovers", short: "Rovers" }, "ROVE")).toEqual(["Milton Keynes Rovers", "Rovers", "ROVE"]);
-  });
-
-  it("an unnameable side still has a rung — the em dash, not an empty string", () => {
-    expect(nameLadder({ id: "H", name: "  " }, "—")).toEqual(["  ", "—"]);
-  });
-
-  it("reaches the MODEL, so the bar reads it rather than deriving it again", () => {
-    // The wiring half. Without this the ladder is a pure function nothing
-    // calls — and the two sides carry DIFFERENT ladder lengths here, so a
-    // model that built one ladder and used it twice fails.
-    const model = overlayModel({
-      sportKey: "football",
-      data: { lastSeq: null, venueTz: "UTC", status: "in_play" } as OverlayLiveData,
-      sides: [
-        { id: "H", name: "Milton Keynes Rovers", short: "mkr" },
-        { id: "A", name: "Riverside" },
-      ],
-      startLabel: null,
-      clockLabel: null,
-      msg: keyMsg,
-      decidedTemplates: TEMPLATES,
-    });
-    // A producer's short is the side's code (upper-cased), so the code is also the bottom rung.
-    expect(model.sides.map((s) => s.ladder)).toEqual([
-      ["Milton Keynes Rovers", "mkr", "MKR"],
-      ["Riverside", teamShortOf("Riverside")],
-    ]);
-  });
-});
-
 // Owner ruling 2026-10-19 (fix/overlay-team-code-disambiguation): the overlay's side codes come from the PUBLIC SITE's
 // one rule (`disambiguatedShorts`), resolved for the two sides together — never a three-letter code per side, which aired
 // "HAR won 4–3 on penalties" between Harlow and Harrow. Every expected value below is that function run on the same
@@ -261,7 +178,7 @@ const CODE_CASES: readonly (readonly [string, string, string])[] = [
 ];
 
 describe("overlayModel — side codes are the public site's pair (owner ruling 2026-10-19)", () => {
-  it("every sport × every name shape × both winners: the bug's codes, the bar's last rung and the short Result rung are disambiguatedShorts' pair", () => {
+  it("every sport × every name shape × both winners: the bug's codes and the short Result rung are disambiguatedShorts' pair", () => {
     let checked = 0;
     let collidedUnderOldRule = 0;
     for (const mod of builtinModules) {
@@ -280,7 +197,6 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
           });
           expect(model.sides.map((s) => s.short), at).toEqual(expected);
           expect(model.sides[0].short, `${at}: the two codes differ`).not.toBe(model.sides[1].short);
-          expect(model.sides.map((s) => s.ladder.at(-1)), `${at}: the bar's tightest rung is the same code`).toEqual(expected);
           const code = expected[winner === "H" ? 0 : 1];
           expect(model.resultShort, `${at}: the short Result rung names the winner by its own code`).toBe(`WIN ${code} REG`);
           expect(model.header.period, `${at}: the context line carries the same short sentence`).toBe(model.resultShort);
@@ -299,7 +215,7 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
   // tiles and the Result line while the bar's bottom rung cut it — ROVERS on the bug, ROVE in the bar: one side, two
   // codes. The cut is now `overlaySideCodes`' own, so every template reads the one code. The bound is the public site's
   // declaration (`BADGE_MAX_CHARS`), counted in code points (an astral glyph is one character, never half of one).
-  it("a producer short longer than BOX_NAME_MAX_CHARS is cut ONCE (P25: R51's label is whole up to it), so the bug, the tiles, the bar's last rung and the short Result rung read one label", () => {
+  it("a producer short longer than BOX_NAME_MAX_CHARS is cut ONCE (P25: R51's label is whole up to it), so the bug, the tiles and the short Result rung read one label", () => {
     // Lengths built from the constant: one under, AT, and one over the bound — the boundary is inclusive.
     const under = "r".repeat(BOX_NAME_MAX_CHARS - 1);
     const at = "r".repeat(BOX_NAME_MAX_CHARS);
@@ -322,7 +238,6 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
         });
         expect(model.sides[0].short, `${at}: the bug's and the tiles' code`).toBe(want);
         aired.set(short, model.sides[0].short);
-        expect(model.sides[0].ladder.at(-1), `${at}: the bar's last rung is that code`).toBe(want);
         expect(model.resultShort, `${at}: the short Result rung names the winner by that code`).toBe(`WIN ${winner === "H" ? want : "RIV"} REG`);
         checked++;
       }
@@ -338,7 +253,7 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
     expect(BOX_NAME_MAX_CHARS, "premise: the ceiling the cut reads is the label's, not the ladder's").toBeGreaterThan(BADGE_MAX_CHARS);
   });
 
-  it("a producer's codes (both page doors pass the match centre's pair, persons included) are honoured as given, and the bar steps down to THEM", () => {
+  it("a producer's codes (both page doors pass the match centre's pair, persons included) are honoured as given", () => {
     // Two players: the match centre resolves them by surname (ONE / TWO). Before this fix the bar's bottom rung was
     // three letters off each name — PLA and PLA — while the bug read ONE / TWO.
     const [one, two] = disambiguatedShorts({ name: "Player One", isPerson: true, seated: true, masked: false, pair: false }, { name: "Player Two", isPerson: true, seated: true, masked: false, pair: false });
@@ -352,7 +267,6 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
       decidedTemplates: TEMPLATES,
     });
     expect(model.sides.map((s) => s.short)).toEqual([one, two]);
-    expect(model.sides.map((s) => s.ladder.at(-1))).toEqual([one, two]);
     expect(one).not.toBe(two);
   });
 });

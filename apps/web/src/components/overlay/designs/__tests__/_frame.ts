@@ -1,6 +1,6 @@
 // Shared inputs for the design tests: one OverlayFrame and one on-air item per kind. INPUTS only — every expected value
 // in the tests that use these comes from the design's own declarations or the components it draws, never from here.
-import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
+import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
 import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { GALLERY_SPONSOR_CARDS } from "../../gallery-matrix";
@@ -15,8 +15,8 @@ export const BASE_MODEL: OverlayModel = {
   voided: false,
   header: { context: "overlay.header.live", clock: "12:41" },
   sides: [
-    { short: "MIL", name: "Milton Keynes Rovers", ladder: nameLadder({ id: "x", name: "Milton Keynes Rovers" }, "MIL"), big: "2", led: false, serving: false },
-    { short: "NOR", name: "Northbridge Athletic", ladder: nameLadder({ id: "y", name: "Northbridge Athletic" }, "NOR"), big: "1", led: true, serving: false },
+    { short: "MIL", name: "Milton Keynes Rovers", big: "2", led: false, serving: false },
+    { short: "NOR", name: "Northbridge Athletic", big: "1", led: true, serving: false },
   ],
   cellsKind: "none",
   cells: [],
