@@ -258,6 +258,58 @@ describe("what the sheet does with the width", () => {
     expect(Number(m![1]), "the bar and its padding are not the words' room").toBeCloseTo(bar + pad, 5);
   });
 
+  // Review, 2026-12-07: a very long opponent pinned the size at its floor while the columns stayed in proportion to the NEEDS, so a
+  // short name's column was narrower than the name and Chrome broke it mid-word ("Le/e"). The numbers here are the sheet's own.
+  it("a short name is never given less room than it needs, however long the opponent, in either seat, with and without the QR (counted)", () => {
+    const num = (v: string | undefined) => Number(/^([\d.]+)cqw$/.exec(v ?? "")![1]);
+    const [, floor, today] = /^clamp\(\s*([\d.]+)cqw\s*,.*,\s*([\d.]+)cqw\s*\)$/.exec(decls(".tv-board .tv-vs-side b")["font-size"]!)!.map(Number);
+    const rooms = { off: num(decls(".tv-board .tv-vs")["--tv-vs-room"]), on: num(decls('.tv-board[data-qr="on"] .tv-vs')["--tv-vs-room"]) };
+    const SHORTS = ["Bo", "Kim", "Lee", "Li / Wu", "Moro / Rossi"];
+    const LONGS = [
+      "Aleksandra Wisniewska-Kowalczyk / Bartholomew Vandenberghe-Featherstonehaugh",
+      "Maximiliana Oberlechner Huber Papadimitriou Vanderschoot Wunderlich Hollander",
+      "W".repeat(74),
+    ];
+    let checked = 0;
+    for (const long of LONGS) expect(long.length, "premise: 70 characters and more").toBeGreaterThanOrEqual(70);
+    for (const qr of ["off", "on"] as const) {
+      for (const short of SHORTS) {
+        for (const long of LONGS) {
+          for (const seat of [0, 1] as const) {
+            const [a, b] = seat === 0 ? [short, long] : [long, short];
+            const fit = versusFit(a, b, qr === "on");
+            const size = Math.min(today!, Math.max(floor!, (rooms[qr] * 1.15) / fit.em));
+            const share = seat === 0 ? fit.share! : 1 - fit.share!;
+            const roomForShort = share * 2 * rooms[qr];
+            expect(roomForShort, `${short} v ${long.slice(0, 12)}… seat ${seat} qr ${qr}`).toBeGreaterThanOrEqual((nameEm(short) * size) / 1.15 - 0.05);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(checked).toBe(2 * SHORTS.length * LONGS.length * 2);
+  });
+
+  it("two long names beside the QR still split the row evenly, and neither is sized past the floor's row", () => {
+    const long = "W".repeat(74);
+    for (const qr of [false, true]) expect(versusFit(long, long, qr).share).toBe(0.5);
+    expect(versusFit(long, long, true).em, "beside the QR the row holds less").toBeLessThan(versusFit(long, long, false).em);
+  });
+
+  it("the board beside a QR is fitted for the narrower row (every design, counted)", () => {
+    const long = "Aleksandra Wisniewska-Kowalczyk / Bartholomew Vandenberghe-Featherstonehaugh";
+    let checked = 0;
+    for (const d of DESIGNS) {
+      const withQr = board(d, frameOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null, sides: sidesOf("Lee", long) }), qr: { scoring: "https://seazn.club/score/x" } }));
+      expect(countOf(withQr, "tv-qr"), "premise: the QR is drawn").toBe(1);
+      expect(emsOf(withQr)[0]).toBe(versusFit("Lee", long, true).em);
+      expect(emsOf(board(d, upNext("Lee", long)))[0]).toBe(versusFit("Lee", long, false).em);
+      expect(versusFit("Lee", long, true).em, "premise: the two differ").not.toBe(versusFit("Lee", long, false).em);
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(2);
+  });
+
   it("the wall's two names use the row's free width first: side by side when both fit, else a row each at its own side", () => {
     const row = decls(".tv-cell .tv-cell-names");
     expect([row.display, row["flex-wrap"], row["justify-content"]]).toEqual(["flex", "wrap", "space-between"]);

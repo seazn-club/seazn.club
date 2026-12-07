@@ -28,7 +28,7 @@ export function BoardRoot({ frame, drawn, qr, children }: { frame: TvFrame; draw
 export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame; qr: string | null; Court?: CourtDrawing }): ReactElement {
   const match = frame.match;
   const tones = sideTonesOf(frame.sportKey);
-  const fit = versusFit(match?.sides[0].name ?? "", match?.sides[1].name ?? "");
+  const fit = versusFit(match?.sides[0].name ?? "", match?.sides[1].name ?? "", qr !== null);
   return (
     <BoardRoot frame={frame} drawn="upnext" qr={qr}>
       <Court className="tv-ghost" />

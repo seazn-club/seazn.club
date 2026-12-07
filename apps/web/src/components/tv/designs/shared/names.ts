@@ -46,14 +46,23 @@ export function twoLineEm(name: string): number {
  *  the condensed face taking about 1.15 times the estimate's room. */
 export const HALF_ROW_EM = 7.35;
 
+/** What the whole up-next row holds, in em, at the sheet's smallest size: two half-rows of words (36cqw each, 28cqw beside the QR)
+ *  over 3.36cqw, the condensed face as above. */
+const ROW_EM_AT_FLOOR = { open: 24.6, qr: 19.1 } as const;
+
 /** The up-next row: two names side by side at one size. While each fits its half, the halves stay even (`share` null) and the size is
  *  the screen's own. When one needs more, it takes what the other leaves: each side needs its whole name if that fits a half, else its
  *  longest line; `share` is the left side's part of the row and `em` half of what the two need together, which is what the sheet divides
- *  a half-row by. */
-export function versusFit(a: string, b: string): { em: number; share: number | null } {
+ *  a half-row by. The two together never ask for more than the row holds at the smallest size, and it is the LONGER that gives way: the
+ *  columns are in proportion to the needs, so a size pinned at the floor would leave the shorter's column too narrow and break its name
+ *  mid-word because of its opponent. `qr`: the scoring QR is beside the row. */
+export function versusFit(a: string, b: string, qr = false): { em: number; share: number | null } {
   const need = (name: string): number => (nameEm(name) <= HALF_ROW_EM ? nameEm(name) : twoLineEm(name));
-  const left = need(a);
-  const right = need(b);
-  if (Math.max(left, right) <= HALF_ROW_EM) return { em: Math.max(left, right), share: null };
-  return { em: Math.round((left + right) * 50) / 100, share: Math.round((left / (left + right)) * 1000) / 1000 };
+  const wanted = [need(a), need(b)] as const;
+  if (Math.max(...wanted) <= HALF_ROW_EM) return { em: Math.max(...wanted), share: null };
+  const row = qr ? ROW_EM_AT_FLOOR.qr : ROW_EM_AT_FLOOR.open;
+  const shorter = Math.min(...wanted, row / 2);
+  const longer = Math.min(Math.max(...wanted), row - shorter);
+  const [left, right] = wanted[0] <= wanted[1] ? [shorter, longer] : [longer, shorter];
+  return { em: Math.round((left + right) * 50) / 100, share: Math.round((left / (left + right)) * 10000) / 10000 };
 }
