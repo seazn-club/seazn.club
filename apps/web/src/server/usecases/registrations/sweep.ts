@@ -1,6 +1,5 @@
 import "server-only";
 // The hourly pay-window sweep: reminders, expiries, promotions (see ./index.ts).
-import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import { sql } from "@/lib/db";
 import { SPOT_HOLDERS, ownPaymentRefundedCents } from "@/lib/registration-status";
 import { enqueueEmailOnce } from "@/server/email-outbox";
@@ -16,7 +15,7 @@ import { paymentReminderMessage } from "./mail";
 import { issuePayLink, recordPayToken } from "./pay-token";
 import { refundEntryUnderLock } from "./refunds";
 import { queueRegistrationExpiredMails, queueRegistrationPromotionLapsedMails } from "./lifecycle-mail";
-import { dissolvePairsAfterRelease, releaseSoloSignUpPlacement } from "./withdraw";
+import { dissolvePairsAfterRelease, releaseSoloSignUpPlacement, type ReleasedSession } from "./withdraw";
 import { effectivePoolDeadline } from "./list";
 
 // ---------------------------------------------------------------------------
@@ -295,7 +294,7 @@ export async function sweepRegistrations(
       // entry that created it.
       // W5 T10 fix round 1 (R12): a pair of a started division (any format, ruling 292) that loses its placed solo withdraws, after the commit.
       const pairLosses: string[] = [];
-      const arrivals: AmericanoLateEntryResult[] = [];
+      const arrivals: ReleasedSession[] = [];
       await releaseSoloSignUpPlacement(tx, id, pairLosses, arrivals);
       // RS002 W5 whole-branch review MAJOR: expiring the cart's LAST
       // `pending` entry used to leave `expires_at` stale forever — same gap
@@ -333,7 +332,7 @@ export async function sweepRegistrations(
       competitionId: string;
       orgId: string;
       pairLosses: string[];
-      arrivals: AmericanoLateEntryResult[];
+      arrivals: ReleasedSession[];
     } | null;
     if (!outcome) continue;
     expired++;

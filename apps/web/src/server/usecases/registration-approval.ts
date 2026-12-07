@@ -9,7 +9,6 @@ import "server-only";
 // from `registrations/` only. Never add an edge back — that is the cycle
 // the three-way split (`registration-eligibility.ts` / `registration-
 // submit.ts` / this file) exists to avoid.
-import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -42,6 +41,7 @@ import {
   openRegistrationSeatGateFor,
   releaseSoloSignUpPlacement,
   dissolvePairsAfterRelease,
+  type ReleasedSession,
   retryOwedPairDissolves,
   withdrawRegistrationOrganiser,
   clearExpiresIfNoLongerNeeded,
@@ -236,7 +236,7 @@ export async function rejectRegistration(
   // entitlement read, so out here too. The division is read plainly (the tenant read below is what answers a stranger's id).
   const [preReg] = await sql<{ division_id: string }[]>`select division_id from registrations where id = ${regId}`;
   const capGuard = preReg ? await openPromotionCapGuard(preReg.division_id) : undefined;
-  const arrivals: AmericanoLateEntryResult[] = [];
+  const arrivals: ReleasedSession[] = [];
   const result = await withTenant(auth.orgId, async (tx) => {
     const reg = await orgReg(tx, regId);
     if (reg.status === "rejected") {
