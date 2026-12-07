@@ -52,7 +52,7 @@ On the public **Standings** tab the table is headed **Player**. It has a **Byes*
 
 When the players do not fill the courts, some sit out a round. The **Byes** column counts the rounds a player sat out.
 
-On a Mexicano, whoever has sat out the fewest rounds sits out next, so the sit-outs stay even. A round the player was credited for without playing counts as sitting out here: as a partner or opponent of a no-show, or on an abandoned court. So a player credited that way sits out later than the **Byes** column alone suggests. Among players with the same count, the lowest placed sits. Only the courts the field can fill are used. A player who joins late starts level with whoever in the field has sat out the fewest rounds, so they are neither first in line to sit nor owed any catch-up.
+On a Mexicano, whoever has sat out the fewest rounds sits out next, so the sit-outs stay even. A round the player was credited for without playing counts as sitting out here: as a partner or opponent of a no-show, or on an abandoned court. So a player credited that way sits out later than the **Byes** column alone suggests. Among players with the same count, the lowest placed sits. Only the courts the field can fill are used. A player who joins late starts level with whoever in the field has sat out the fewest rounds, so they tie with the players who have sat out the fewest. Among ties the lowest placed sits, so a new player with no points can be the one to sit next.
 
 So that sitting out does not cost anyone their place, **Players sitting out a round** on the **Session settings** card chooses what a sat-out round is worth:
 

@@ -74,7 +74,7 @@ export const AMERICANO_NOT_READY_REASONS = [AMERICANO_TOO_FEW_PLAYERS, AMERICANO
 
 /** RB7-G2 (Task 9 fix round 1, m2): the sentence a refused own-stage `abandonPolicy: share` carries on its CONFIG_INVALID issue. One
  *  constant: the server writes it (`refusePairRoundShare`) and `LOCALIZED_CONFIG_ISSUES` matches it to `rules.err.pairRoundShare`. */
-export const PAIR_ROUND_SHARE_REFUSED = "An americano or mexicano abandon credits each of the four players, so it cannot be shared.";
+export const PAIR_ROUND_SHARE_REFUSED = "An americano or mexicano abandon cannot be shared: the court credits its four players, or in a timed session after Start keeps its score.";
 
 /** Codes whose sentence is one key, no fact to fill. */
 const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
