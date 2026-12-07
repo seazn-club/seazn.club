@@ -27,6 +27,8 @@ The organisation page and the sitemap list only competitions that are **Public**
 
 The choice applies alike to the competition page, its division pages, the **Present** board and an embed. The slideshow you open from your console needs a sign-in whatever the setting, so a visitor cannot open it.
 
+A [court screen](/help/sharing/court-screens) is the exception: its link works whatever the setting, a **Private** competition's too, for anyone who has it. **Revoke** turns it off.
+
 ## Changing it later
 
 You can go public later, and back. Switch a competition to **Private** and its public pages return a not-found page at once. An embed on another website can keep showing for up to a minute. Switch **Private** back to **Link only** and the pages open again.

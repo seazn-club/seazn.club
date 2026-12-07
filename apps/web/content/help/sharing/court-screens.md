@@ -1,0 +1,87 @@
+---
+title: Put a court on a TV
+description: Show one court's live score, or every court at once, on a TV at the venue with no sign-in, and let people score from a phone by scanning the screen.
+order: 3.5
+related: scoring/device-links, sharing/slideshow, sharing/visibility
+---
+
+A **court screen** is a link you open in a TV's browser. A **court board** follows one court: the match in play, then the next one, then the table once the day's matches are done. A **court wall** puts every court on one screen. Nobody signs in to watch. For a noticeboard that cycles standings and results, use [the TV slideshow](/help/sharing/slideshow) or [presentation mode](/help/sharing/presentation-mode).
+
+![A court board for Court 1 marked Live: two players on name plates, the points 14 and 11 drawn large on a badminton court, a dot marking the server, and a strip reading Game 1 21–17, Game 2 in play.](/help/sharing/court-board.webp "A court board during a badminton match.")
+
+## Make a screen
+
+Owners and admins can do this.
+
+1. Open the competition, then its **Open** menu, then **Screens**. On a phone, **Screens** is under **More**.
+2. Each court that has a match gets a card, and **Court wall** has its own. Press **Show on a TV** on the one you want.
+3. Open the link in the TV's browser.
+
+Anyone who has the link can watch, whatever the competition's visibility, a **Private** one too. See [who can see what](/help/sharing/visibility).
+
+If no court has a match yet, the panel says so and offers **Open the schedule board**. Put matches on courts there first.
+
+## Put the address on the TV
+
+The address is short: `seazn.club/tv/` and an eight-character code. Type it into the TV's browser with a remote or a keyboard; small letters work too. **Copy link** copies it, and **Show QR** shows it as a QR code, to open on a phone or tablet you cast from.
+
+- **Full screen.** Move the mouse, tap the screen or press a key, and a **Full screen** button shows for a few seconds.
+- **Staying awake.** The screen asks the browser not to sleep. If the browser cannot, the screen says so: turn off the screen timeout in the TV or browser settings.
+- **Size.** Court screens are made for screens 1280 pixels wide and larger.
+- **Language.** The screen is written in your organisation's **Public language**. Add `?lang=es`, `?lang=fr`, `?lang=nl` or `?lang=en` to the address to choose one for that TV. See [languages](/help/sharing/languages).
+
+## What a court board shows
+
+- **A match in play:** both sides and the score, with who is serving in sports that have a server. Names follow the same rules as your public pages.
+- **Nothing in play:** **Up next**, with the time the match is scheduled for.
+- **Nothing left to play today:** **Matches finished for today**, with the table when the stage has one (a league, a group or Swiss). A court whose matches are all on another day reads this too.
+- **No match on the court at all:** **Nothing scheduled today**.
+- A Title sponsor shows in a **Presented by** strip. See [sponsors](/help/sharing/sponsors).
+
+## Why a court can look idle
+
+A court shows only **today's** matches, by the venue's clock, from a **published** schedule:
+
+- A division still in **Draft** is not shown. Press **Publish schedule** on the schedule board, or **Start tournament**.
+- A match with no time is never **Up next**.
+- A match in play is shown whatever day it was planned for.
+
+## The court wall
+
+The wall shows up to nine courts in a grid. With more courts it turns the page every 15 seconds, and says which page it is on. A court with nothing in play or up next reads **Nothing scheduled today**, also once its matches are finished. The wall shows scores only: it never has a scoring QR.
+
+## How quickly the score changes
+
+With the realtime scoreboard, a point appears on the screen as it is entered. Without it, the screen checks for a new score every 10 seconds. A **Private** competition's screen checks every 10 seconds too.
+
+## Score from a phone by scanning the QR
+
+Each court board has a switch, **Score from a phone by scanning the QR**. It starts **off** for your courts. While it is on, the card reads **Private: anyone with this screen can score**.
+
+With it on, the board shows a QR code, **Score this match**, while a match is in play, or is up next with both sides known.
+
+- **Anyone who can see the screen can scan it** and score that match, with no sign-in. Turn it on only where you are happy with that.
+- Everyone who scans shares one link, so any of them can undo a point another entered, with **Void my last entry**.
+- A scan scores the match as it is played. It cannot end it another way: no walkover, retirement, disqualification, abandonment or settled result, and no card that would end the match. Record those from your console.
+- The code is for that match only. It stops working as soon as the match is decided, so a mistake on the last point is fixed from your console. If you reopen that match before the screen has moved on to another one, a phone that scanned it can score it again.
+- You can correct anything a scan recorded from your console.
+
+Untick the switch to show the score only. Codes the screen has already handed out stop working.
+
+## Regenerate or revoke
+
+- **Regenerate** makes a new link. The old link stops working at once, and a TV still showing it reads **Link replaced**.
+- **Revoke** turns the screen off. You can show that court on a TV again later, with a new link.
+
+To score from a phone without a TV, use a [device link](/help/scoring/device-links).
+
+## Quick matches
+
+On a quick match's page, **Show on a TV** sits with the share buttons. The link is made when you press it. The screen shows the live match, then the next one to play, then the table.
+
+The scoring QR starts **on** for a quick match, so anyone who can see that TV can score. Untick **Score from a phone by scanning the QR** to show the score only.
+
+Your own scoring screen voids only what you entered yourself. What a scan recorded can be voided only from a phone that scanned the TV, while the match is still being played: if a scan enters the deciding point, the result cannot be changed.
+
+> **Example**
+> Riverside Badminton runs a Saturday league on two courts. The secretary opens the competition, selects **Open**, then **Screens**, and presses **Show on a TV** on **Court 1**. She types the address into the TV behind that court. Before the first match it reads **Up next**; once the umpire starts it, the score follows point by point. A player sees the TV from the bench, but cannot change the score, because the secretary left the scoring switch off.

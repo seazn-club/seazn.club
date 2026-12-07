@@ -44,6 +44,8 @@ A link works until the match is finalized or cancelled, or its result moves the 
 
 **Device link or official?** An [official](/help/scoring/scorer-role) has an account and can score every match they accept. A device link is one match and no setup, for the volunteer at Court 3.
 
+**Is the QR on a court screen a device link?** It scores one match on the same pad, with rules of its own: it stops working as soon as the match is decided, and it cannot record an ending such as a walkover. See [put a court on a TV](/help/sharing/court-screens).
+
 **Two phones scanned the same QR.** Two phones that scanned the same QR share one link, so either can void the other's entries, and both can score. If they tap at the same moment both taps land. See [score conflicts](/help/scoring/conflicts). Keep to one phone for each match.
 
 **What if the court has no signal?** The pad queues entries. See [scoring without signal](/help/scoring/offline-scoring).

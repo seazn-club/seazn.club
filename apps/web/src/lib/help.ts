@@ -94,6 +94,7 @@ export const HELP_ARTICLE_SLUGS = [
   "sharing/visibility",
   "sharing/dashboard",
   "sharing/slideshow",
+  "sharing/court-screens",
   "sharing/embeds",
   "sharing/languages",
   "sharing/sponsors",
