@@ -93,6 +93,21 @@ export async function readAmericanoLateJoin(auth: AuthCtx, divisionId: string): 
   });
 }
 
+/** T15 F11 (review I13): what `admitAmericanoLateEntrant` would refuse of arrivals not written yet, for the import's preview and its commit's
+ *  named refusal. `started`: an entrant that is not exactly one person is refused. `present`: each drawn session's field at the round a
+ *  late joiner joins before, which holds at most `AMERICANO_MAX_PLAYERS`. Null: no drawn session is open. Unlocked: the write asks again. */
+export async function readAmericanoArrivalLimits(tx: Tx, divisionId: string): Promise<{ started: boolean; present: ReadonlySet<string>[] } | null> {
+  const sessions = await drawnSessions(tx, divisionId);
+  if (sessions.length === 0) return null;
+  const started = await divisionHasStarted(tx, divisionId);
+  const present: ReadonlySet<string>[] = [];
+  for (const stage of sessions) {
+    const joinsBefore = lateJoinRound(stage.mode, await roundsOf(tx, stage.id), started);
+    present.push(new Set((await americanoFieldAt(tx, stage.id, joinsBefore)).present));
+  }
+  return { started, present };
+}
+
 /**
  * A late arrival into the division's drawn americano/mexicano session: `entrantId` has just entered the field, in the caller's transaction.
  * Every door calls it (fix round 1, I4; O5 is door-agnostic): an organiser's add, a Reinstate, a registration confirm and an import commit.

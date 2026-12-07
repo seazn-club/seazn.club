@@ -278,3 +278,56 @@ async function paidRegistration(r: TruthRig, name: string): Promise<string> {
   const { registration } = await seedRegistration(r.competitionId, r.divisionId, settings, { displayName: name, players: [{ name }] });
   return registration.id;
 }
+
+// T15 F11 (W7a review I13; RB7-R4): an import whose rows a drawn session cannot take says so at the PREVIEW, by row, and its commit is refused
+// whole with the same code and rows. Expected rows are the file's own (1-based, the header is row 1, as every preview issue numbers them).
+describe("T15 F11 an import into a running session names the rows it refuses, at the preview and at the commit", () => {
+  const fileOf = async (r: TruthRig, lines: readonly (readonly [team: string, player: string])[]) => {
+    const [{ slug }] = await sql<{ slug: string }[]>`select slug from divisions where id = ${r.divisionId}`;
+    return {
+      filename: "late.csv",
+      contentType: "text/csv",
+      buffer: Buffer.from(["Club,Team,Player,DOB,Number,Position,Captain,Division", ...lines.map(([team, player], i) => `Late SC,${team},${player},1990-01-01,${i + 1},,,${slug}`)].join("\r\n"), "utf8"),
+    } as never;
+  };
+  const named = (issues: readonly { rowNo: number; code: string; severity: string; messageArgs?: Record<string, string> }[]) => issues.map((i) => [i.rowNo, i.code, i.severity]);
+  const refusedCommit = async (r: TruthRig, importId: string) =>
+    (await commitImport(r.auth, importId, null).then(() => null, (e: unknown) => e)) as { status?: number; code?: string; extra?: Record<string, unknown> } | null;
+  const entrantCount = async (r: TruthRig) => (await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId}`)[0]!.n;
+
+  it.skipIf(!HAS_DB)("RB7-O5 R4 a team of two after Start: its rows are named, the single player's is not; the commit is refused with those rows; alone he joins", async () => {
+    // differential: today the preview is clean, and the commit answers the refusal with no rows.
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const r = await truthRig({ mode, players: 8, rounds: 3 });
+      const before = await entrantCount(r);
+      const preview = await createImport(r.auth, await fileOf(r, [["Solo", "Solo Late"], ["Duo", "Duo One"], ["Duo", "Duo Two"]]));
+      expect(named(preview.plan.issues), mode).toEqual([[3, "AMERICANO_LATE_ENTRY_NEEDS_PERSON", "error"], [4, "AMERICANO_LATE_ENTRY_NEEDS_PERSON", "error"]]);
+      expect(preview.plan.issues[0]!.messageArgs?.division, "the division is named").toBeTruthy();
+      expect(await refusedCommit(r, preview.importId)).toMatchObject({ status: 422, code: "AMERICANO_LATE_ENTRY_NEEDS_PERSON", extra: { rows: [3, 4] } });
+      expect(await entrantCount(r), "nothing written").toBe(before);
+      const alone = await createImport(r.auth, await fileOf(r, [["Solo", "Solo Late"]]));
+      expect(alone.plan.issues).toEqual([]);
+      expect(await refusedCommit(r, alone.importId), "he is taken").toBeNull();
+      expect(await entrantCount(r)).toBe(before + 1);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-E14 R4 thirty-one in the field: the first imported player fits, the rows past 32 are named with the cap, and the commit names them too", async () => {
+    const r = await truthRig({ players: 31, rounds: 2, stageConfig: { courtCount: 1 } });
+    const before = await entrantCount(r);
+    const preview = await createImport(r.auth, await fileOf(r, [["T1", "Late One"], ["T2", "Late Two"], ["T3", "Late Three"]]));
+    expect(named(preview.plan.issues)).toEqual([[3, "AMERICANO_FIELD_CAP", "error"], [4, "AMERICANO_FIELD_CAP", "error"]]);
+    expect(preview.plan.issues[0]!.messageArgs?.max).toBe("32");
+    expect(await refusedCommit(r, preview.importId)).toMatchObject({ status: 422, code: "AMERICANO_FIELD_CAP", extra: { max: 32, rows: [3, 4] } });
+    expect(await entrantCount(r), "nothing written").toBe(before);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-O5 before Start a team of two is not refused (it is Generate's to name), drawn or not", async () => {
+    const r = await truthRig({ players: 8, rounds: 3, start: false });
+    const preview = await createImport(r.auth, await fileOf(r, [["Duo", "Duo One"], ["Duo", "Duo Two"]]));
+    expect(preview.plan.issues).toEqual([]);
+  });
+});

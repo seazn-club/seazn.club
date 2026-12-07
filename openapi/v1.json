@@ -139544,7 +139544,7 @@
     },
     "/api/v1/imports/{id}/commit": {
       "post": {
-        "summary": "Execute the plan in one transaction (Idempotency-Key header). A plan that enters a team into a chess division is refused 422 CHESS_INDIVIDUAL_ONLY, with `rows` naming the file rows, and nothing is written. Into a started americano or mexicano division, an entrant the session cannot seat (not exactly one person) is refused 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON and nothing is written",
+        "summary": "Execute the plan in one transaction (Idempotency-Key header). A plan that enters a team into a chess division is refused 422 CHESS_INDIVIDUAL_ONLY, with `rows` naming the file rows, and nothing is written. Into a started americano or mexicano division, an entrant the session cannot seat (not exactly one person) is refused 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON, and into a drawn session an entrant past its 32 players 422 AMERICANO_FIELD_CAP `{max}`: each with `rows` naming the file rows, which the preview already lists as `error` issues by the same code, and nothing is written",
         "tags": [
           "clubs"
         ],
