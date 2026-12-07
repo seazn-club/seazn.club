@@ -663,14 +663,14 @@ describe("americanoStandings — assumptions are guards", () => {
     { name: "a negative counted score", fixtures: () => [court(1, ["a", "b"], ["c", "d"], [-1, 15])], message: /recorded points -1 are not a whole non-negative number/ },
     // App PR B Task 9 (RB7-O2): a timed session's abandon is counted or credited by whether play began - a fact the loader must hand over.
     {
-      name: "an abandon in a timed session with no played fact",
+      name: "an abandon in a timed session with no began fact",
       fixtures: () => [court(1, ["a", "b"], ["c", "d"], [3, 1], "abandoned")],
       settings: TIMED,
-      message: /abandon in a timed session carries no played fact/,
+      message: /abandon in a timed session carries no began fact/,
     },
     {
       name: "a counted timed abandon that names a winner (an americano abandon is never settled)",
-      fixtures: () => [court(1, ["a", "b"], ["c", "d"], [3, 1], "abandoned", { played: true, winner: "home" })],
+      fixtures: () => [court(1, ["a", "b"], ["c", "d"], [3, 1], "abandoned", { began: true, winner: "home" })],
       settings: TIMED,
       message: /abandoned fixture names a winner/,
     },
@@ -734,32 +734,38 @@ describe("americanoStandings — assumptions are guards", () => {
       const r = byName(rows).get(n)!;
       return [n, r.points, r.diff, r.won, r.drawn, r.games, r.credits];
     });
-    const ahead = court(1, ["a", "b"], ["c", "d"], [9, 4], "abandoned", { played: true, winner: null });
+    const ahead = court(1, ["a", "b"], ["c", "d"], [9, 4], "abandoned", { began: true, winner: null });
     expect(tally(americanoStandings(four(), [ahead], TIMED)), "timed, played, home ahead 9-4").toEqual([
       ["Ann", 9, 5, 1, 0, 1, 0],
       ["Bob", 9, 5, 1, 0, 1, 0],
       ["Cat", 4, -5, 0, 0, 1, 0],
       ["Dan", 4, -5, 0, 0, 1, 0],
     ]);
-    const behind = court(1, ["a", "b"], ["c", "d"], [2, 6], "abandoned", { played: true, winner: null });
+    const behind = court(1, ["a", "b"], ["c", "d"], [2, 6], "abandoned", { began: true, winner: null });
     expect(tally(americanoStandings(four(), [behind], TIMED)).map((r) => r[3]), "the AWAY side ahead wins").toEqual([0, 0, 1, 1]);
-    const level = court(1, ["a", "b"], ["c", "d"], [5, 5], "abandoned", { played: true, winner: null });
+    const level = court(1, ["a", "b"], ["c", "d"], [5, 5], "abandoned", { began: true, winner: null });
     expect(tally(americanoStandings(four(), [level], TIMED)), "timed, played, level 5-5: counted, no win").toEqual([
       ["Ann", 5, 0, 0, 1, 1, 0],
       ["Bob", 5, 0, 0, 1, 1, 0],
       ["Cat", 5, 0, 0, 1, 1, 0],
       ["Dan", 5, 0, 0, 1, 1, 0],
     ]);
-    const unplayed = court(1, ["a", "b"], ["c", "d"], [null, null], "abandoned", { played: false, winner: null });
-    expect(tally(americanoStandings(four(), [unplayed], TIMED)), "timed, abandoned before play: a credit each, no game").toEqual(
+    // Fix round 1, I2 (controller ruling): play began at an active Start, so an abandon after a bare Start keeps its 0-0 - a counted
+    // level game for all four, exactly what Start -> Time banks (RB7-T4) - never four credits.
+    const bareStart = court(1, ["a", "b"], ["c", "d"], [0, 0], "abandoned", { began: true, winner: null });
+    expect(tally(americanoStandings(four(), [bareStart], TIMED)), "timed, abandoned after a bare Start: 0-0 counted, no win, no credit").toEqual(
+      ["Ann", "Bob", "Cat", "Dan"].map((n) => [n, 0, 0, 0, 1, 1, 0]),
+    );
+    const unplayed = court(1, ["a", "b"], ["c", "d"], [null, null], "abandoned", { began: false, winner: null });
+    expect(tally(americanoStandings(four(), [unplayed], TIMED)), "timed, abandoned before its Start: a credit each, no game").toEqual(
       ["Ann", "Bob", "Cat", "Dan"].map((n) => [n, 0, 0, 0, 0, 0, 1]),
     );
-    // Game out: the played fact is not read - all four credited whatever was recorded (O3).
+    // Game out: the began fact is not read - all four credited whatever was recorded (O3).
     expect(tally(americanoStandings(four(), [{ ...ahead }], AVERAGE)), "game out, played: a credit each").toEqual(
       ["Ann", "Bob", "Cat", "Dan"].map((n) => [n, 0, 0, 0, 0, 0, 1]),
     );
     // The one predicate the loader asks before it reads points (`countsPoints`) agrees with the table, case by case.
-    expect([ahead, level, unplayed].map((f) => countsPoints(f, TIMED))).toEqual([true, true, false]);
+    expect([ahead, level, bareStart, unplayed].map((f) => countsPoints(f, TIMED))).toEqual([true, true, true, false]);
     expect(countsPoints(ahead, AVERAGE)).toBe(false);
     expect(countsPoints({ ...ahead, expunged: true }, TIMED), "an expunge is nobody's, timed or not").toBe(false);
   });
@@ -927,7 +933,7 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
             const side = by === "both" ? [...home, ...away] : by === "home" ? [...home] : [...away];
             const absent = r() < 0.5 ? [] : side.filter(() => r() < 0.6);
             fixtures.push(walkover(rd, home, away, by, absent, kind === 6 ? "finalized" : "forfeited"));
-          } else if (kind <= 8) fixtures.push(court(rd, home, away, score, "abandoned", { expunged: kind === 8, winner: null, played: r() < 0.5 }));
+          } else if (kind <= 8) fixtures.push(court(rd, home, away, score, "abandoned", { expunged: kind === 8, winner: null, began: r() < 0.5 }));
           else fixtures.push(court(rd, home, away, [null, null], "cancelled"));
         }
       }
@@ -966,7 +972,7 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
         for (const f of fixtures) {
           if (f.expunged) continue;
           if (f.forfeit_by !== null) credits += 4 - (f.absent.length > 0 ? f.absent.length : f.forfeit_by === "both" ? 4 : 2);
-          else if (f.status === "abandoned" && settings.matchLength === "timed" && f.played === true) {
+          else if (f.status === "abandoned" && settings.matchLength === "timed" && f.began === true) {
             // O2: counted at its recorded points; the side ahead wins, level is no win.
             counted++;
             if (f.home.score !== f.away.score) withWinner++;

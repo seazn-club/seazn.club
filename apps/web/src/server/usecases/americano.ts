@@ -13,8 +13,6 @@ import { HttpError } from "@/lib/errors";
 import { routes } from "@/lib/routes";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { pairPointsOf } from "@/server/engine-db/americano-points";
-import { resolveModule } from "@/server/engine-db/registry";
-import { playRecorded } from "@seazn/engine/core";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { log } from "@/server/logger";
 import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competition";
@@ -124,9 +122,9 @@ interface FxJson {
   absent: string[];
   home_persons: string[];
   away_persons: string[];
-  /** App PR B Task 9 (RB7-O2): an abandoned fixture's ledger (id, type, the event it voids), for the engine's `playRecorded`; null on
-   *  every other status. */
-  ledger: { id: string; type: string; voids: string | null }[] | null;
+  /** App PR B Task 9 (RB7-O2; fix round 1, I2): on an abandoned fixture, whether its ledger holds an ACTIVE `core.start` (one no
+   *  `core.void` targets; a void is not voidable); null on every other status. */
+  began: boolean | null;
 }
 interface FieldJson {
   person_id: string;
@@ -221,9 +219,10 @@ async function readAmericanoTable(
              array(select em.person_id from entrant_members em where em.entrant_id = f.home_entrant_id order by em.person_id) as home_persons,
              array(select em.person_id from entrant_members em where em.entrant_id = f.away_entrant_id order by em.person_id) as away_persons,
              case when f.status = 'abandoned' then
-               coalesce((select json_agg(json_build_object('id', e.id, 'type', e.type, 'voids', e.voids_event_id) order by e.seq)
-                           from score_events e where e.fixture_id = f.id), '[]'::json)
-             end as ledger
+               exists (select 1 from score_events e
+                        where e.fixture_id = f.id and e.type = 'core.start'
+                          and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id))
+             end as began
         from fixtures f left join match_states m on m.fixture_id = f.id
        where f.stage_id = ${stageId}
     ),
@@ -254,7 +253,6 @@ async function readAmericanoTable(
   if (read.stage.kind !== "americano") throw new Error(`loadAmericanoStandings: stage ${stageId} is ${read.stage.kind}, not americano`);
   const settings = americanoSettingsOf(read.stage.config);
   const { sport_key: sportKey, module_version: moduleVersion } = read.stage;
-  const sportModule = resolveModule(sportKey, moduleVersion);
 
   const fixtures: StandingsFixture[] = read.fixtures.map((f) => {
     if (f.round_no === null) throw new Error(`loadAmericanoStandings: fixture ${f.id} has no round`);
@@ -280,8 +278,8 @@ async function readAmericanoTable(
         forfeit_by: forfeitBy,
         absent: f.absent,
         winner: winnerOf(f),
-        // App PR B Task 9 (RB7-O2): did play begin before the abandon - the engine's one reader (`playRecorded`, the division's module).
-        ...(f.ledger === null ? {} : { played: playRecorded(f.ledger, sportModule) }),
+        // App PR B Task 9 (RB7-O2; fix round 1, I2): did play begin before the abandon - an active Start, read in the query above.
+        ...(f.began === null ? {} : { began: f.began }),
       };
       // RB7-L3, O2: THE counted predicate (`countsPoints`, the table's own reading), so the points read here and the fixtures the table
       // counts cannot disagree. Every other fixture's pairs bank nothing, and its state is never read for points (an awarded walkover's

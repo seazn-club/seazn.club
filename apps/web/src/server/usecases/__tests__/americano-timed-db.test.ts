@@ -177,6 +177,15 @@ function delta(before: Map<string, Tally>, after: Map<string, Tally>, c: Court):
     return [a.points - b.points, a.diff - b.diff, a.won - b.won, a.drawn - b.drawn, a.games - b.games];
   });
 }
+/** Each player's bye credits on the table the panel reads. */
+async function creditsOf(r: TruthRig): Promise<Map<string, number>> {
+  return new Map((await americanoView(r.auth, r.stageId)).leaderboard.map((x) => [x.person_id, x.credits]));
+}
+/** The bye credits the court added for its four players, home pair first (review m1: `delta` reads no credit). */
+async function creditDelta(r: TruthRig, before: Map<string, number>, c: Court): Promise<number[]> {
+  const after = await creditsOf(r);
+  return [...c.homeP, ...c.awayP].map((p) => after.get(p)! - before.get(p)!);
+}
 /** The rulebook's tally of one counted court `h`-`a` for its four players (RB7-L1: the side ahead wins; level, a draw each). */
 const counted = (h: number, a: number): number[][] => {
   const [hw, aw, d] = [h > a ? 1 : 0, a > h ? 1 : 0, h === a ? 1 : 0];
@@ -189,10 +198,14 @@ async function courtScore(r: TruthRig, c: Court): Promise<[number | null, number
 }
 
 describe("RB7-T1 the timed flag (pure)", () => {
-  it("RB7-T1 the resolved cfg carries timed only for a timed americano or mexicano", () => {
+  it("RB7-T1 the resolved cfg carries timed only for a timed americano or mexicano, whatever the division stores", () => {
     // The pre-task cfg is the stage composition `liveStageCfg` (lib/stage-decider-off.ts, untouched by this task) with the schema's
     // defaults filled: a game-out session, a league and a knockout resolve to exactly it; a timed americano or mexicano to it plus
     // `timed: true`. Whether the engine then admits a Time is the engine's own answer (`timeCallAdmitted`), read here, not typed.
+    // Fix round 1, I1 (controller ruling: the SESSION setting is the one source of `timed`): the division doors store what the sport's
+    // schema admits, so a division may carry a stray `timed: true` - it is stripped from every cfg but a timed session's, so "pre" is
+    // composed over the division WITHOUT it. m7: a JSON-null division config composes to null, and a timed session over it still gets
+    // the flag (`{ timed: true }`, the schema's defaults filling the rest).
     const STAGES: { name: string; kind: string; config: Record<string, unknown>; timed: boolean }[] = [
       { name: "game-out americano", kind: "americano", config: { mode: "americano", courtCount: 2, rounds: 3, matchLength: "game_out" }, timed: false },
       { name: "league", kind: "league", config: { matchLength: "timed", roundMinutes: 12 }, timed: false },
@@ -202,21 +215,40 @@ describe("RB7-T1 the timed flag (pure)", () => {
     ];
     expect(OFFERED, "anti-vacuity: five offered sports").toHaveLength(5);
     let checked = 0;
+    const unsupported: string[] = [];
     for (const sport of OFFERED) {
       const m = builtinModules.find((x) => x.key === sport)!;
-      const divisionCfg = (m.variants as Record<string, Record<string, unknown>>)[STANDARD[sport]!]!;
-      for (const st of STAGES) {
-        const at = `${sport} ${st.name}`;
-        const stage = { kind: st.kind, config: st.config };
-        const pre = withSchemaDefaults(m as never, liveStageCfg(divisionCfg, stage, m as never)) as Record<string, unknown>;
-        expect(pre.timed, `${at}: premise, the pre-task cfg holds no flag`).toBeUndefined();
-        const cfg = resolveFixtureCfg({ config_snapshot: null, rules_override: null }, divisionCfg, stage, m as never) as Record<string, unknown>;
-        expect(cfg, at).toEqual(st.timed ? { ...pre, timed: true } : pre);
-        expect(timeCallAdmitted(m as never, cfg), `${at}: the engine admits a Time`).toBe(st.timed);
-        checked++;
+      const variantCfg = (m.variants as Record<string, Record<string, unknown>>)[STANDARD[sport]!]!;
+      expect(variantCfg.timed, `${sport}: premise, the variant holds no flag`).toBeUndefined();
+      // [the division as stored, the division "pre" is composed over]
+      const DIVISIONS: [string, Record<string, unknown> | null, Record<string, unknown> | null][] = [
+        ["variant division", variantCfg, variantCfg],
+        ["division with a stray timed", { ...variantCfg, timed: true }, variantCfg],
+        ["JSON-null division", null, null],
+      ];
+      for (const [divName, divisionCfg, clean] of DIVISIONS) {
+        for (const st of STAGES) {
+          const at = `${sport} ${divName} ${st.name}`;
+          const stage = { kind: st.kind, config: st.config };
+          const raw = liveStageCfg(clean, stage, m as never);
+          const pre = withSchemaDefaults(m as never, raw) as Record<string, unknown> | null;
+          expect(pre?.timed, `${at}: premise, the pre-task cfg holds no flag`).toBeUndefined();
+          const want = !st.timed ? pre : raw === null ? withSchemaDefaults(m as never, { timed: true }) : { ...pre, timed: true };
+          const cfg = resolveFixtureCfg({ config_snapshot: null, rules_override: null }, divisionCfg, stage, m as never);
+          expect(cfg, at).toEqual(want);
+          // The engine's own declaration of which cfgs its points entry reads (`americano.admits`): generic's composes to `win_loss`
+          // over a null division, which RB7-S5 never lets host an americano - the flag is set, the sport still offers no Time.
+          const admits = m.americano!.admits?.((cfg ?? {}) as never) !== false;
+          if (!admits) unsupported.push(at);
+          expect(timeCallAdmitted(m as never, cfg as never), `${at}: the engine admits a Time`).toBe(st.timed && admits);
+          checked++;
+        }
       }
     }
-    expect(checked, "five stage shapes x five sports").toBe(25);
+    expect(checked, "five stage shapes x three division forms x five sports").toBe(75);
+    expect(unsupported, "only generic over a JSON-null division composes to a cfg its points entry does not read").toEqual(
+      STAGES.map((st) => `generic JSON-null division ${st.name}`),
+    );
   });
 });
 
@@ -433,8 +465,8 @@ describe("RB7-O2 RB7-O3 an abandoned court", () => {
     // differential: on the base, the table refused a timed abandon outright ("an abandon in timed mode is RB7-O2's") - the panel threw.
     let checked = 0;
     for (const sport of OFFERED) {
-      const r = await rigOf(sport);
-      const [ahead, level, , unplayed] = await courtsOf(r);
+      const r = await rigOf(sport, { rounds: 3 });
+      const [ahead, level, bare, timeZero, voided] = await courtsOf(r);
       const [h, a] = LEAD[sport]!;
       const n = LEVEL[sport]!;
       const before = await tableOf(r);
@@ -445,10 +477,25 @@ describe("RB7-O2 RB7-O3 an abandoned court", () => {
       expect(delta(before, after, ahead!), `${sport}: ahead`).toEqual(counted(h, a));
       expect(delta(before, after, level!), `${sport}: level`).toEqual(counted(n, n));
       expect(await courtScore(r, ahead!), `${sport}: the court prints its score`).toEqual([h, a]);
-      // R27, the empty input: an abandon with nothing played (a bare start is not play, ruling 112) counts no game - a credit each (O3's).
-      const pre = await tableOf(r);
-      await post(r.auth, unplayed!.id, [START, { type: "core.abandon", payload: { reason: "rain" } }]);
-      expect(delta(pre, await tableOf(r), unplayed!), `${sport}: abandoned before play`).toEqual([[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
+      // Fix round 1, I2 (controller ruling: "play began" = an active core.start): Start -> Abandon keeps its recorded 0-0 - a counted
+      // level game for all four, no credit - exactly what Start -> Time banks (RB7-T4).
+      const [pre, preC] = [await tableOf(r), await creditsOf(r)];
+      await post(r.auth, bare!.id, [START, { type: "core.abandon", payload: { reason: "rain" } }]);
+      await post(r.auth, timeZero!.id, [START, TIME_EV]);
+      const post2 = await tableOf(r);
+      expect(delta(pre, post2, bare!), `${sport}: Start -> Abandon`).toEqual(counted(0, 0));
+      expect(delta(pre, post2, timeZero!), `${sport}: Start -> Time`).toEqual(counted(0, 0));
+      expect(await creditDelta(r, preC, bare!), `${sport}: Start -> Abandon credits no one`).toEqual([0, 0, 0, 0]);
+      expect(await creditDelta(r, preC, timeZero!), `${sport}: Start -> Time credits no one`).toEqual([0, 0, 0, 0]);
+      expect(await courtScore(r, bare!), `${sport}: the bare-Start court prints 0-0`).toEqual([0, 0]);
+      // R27, the empty input: a Start voided before the abandon - play never began - counts no game, and the four get a credit each
+      // (O3's; review m1: the credit itself asserted).
+      const [pre3, pre3C] = [await tableOf(r), await creditsOf(r)];
+      const [startId] = await post(r.auth, voided!.id, [START]);
+      await post(r.auth, voided!.id, [{ type: "core.void", payload: { event_id: startId } }, { type: "core.abandon", payload: { reason: "rain" } }]);
+      expect((await rowOf(voided!.id)).status, `${sport}: premise, abandoned`).toBe("abandoned");
+      expect(delta(pre3, await tableOf(r), voided!), `${sport}: abandoned before play`).toEqual([[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
+      expect(await creditDelta(r, pre3C, voided!), `${sport}: a credit each`).toEqual([1, 1, 1, 1]);
       checked++;
     }
     expect(checked).toBe(5);
@@ -472,30 +519,32 @@ describe("RB7-O2 RB7-O3 an abandoned court", () => {
 
   it.skipIf(!HAS_DB)("RB7-O2 a player who leaves mid-round in a timed session: her court in play is abandoned and counts, never refused", async () => {
     // Coordinator carry (B4 review): the withdrawal cascade abandons her court in play (`core.abandon`, withdrawal.ts). In a timed session
-    // that abandon is O2's: counted at the recorded points - the write is never refused and the table never locks.
+    // that abandon is O2's: counted at the recorded points - the write is never refused and the table never locks. Her own row keeps her
+    // played points (ruling 314; review m10). Fix round 1, I2: after a bare Start play began, so the same holds at 0-0 - all four, her
+    // row included, bank a counted level game and nobody is credited.
     let checked = 0;
     for (const sport of OFFERED) {
-      const r = await rigOf(sport);
-      const [c] = await courtsOf(r);
       const [h, a] = LEAD[sport]!;
-      const before = await tableOf(r);
-      await post(r.auth, c!.id, [START, ...scoreOf(sport, c!, h, a)]);
-      const leaver = c!.awayP[0]!;
-      await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(leaver)]!);
-      const ledger = await ledgerOf(c!.id);
-      expect([(await rowOf(c!.id)).status, ledger.at(-1)!.type], `${sport}: her court was abandoned`).toEqual(["abandoned", "core.abandon"]);
-      const after = await tableOf(r);
-      const stay = [...c!.homeP, ...c!.awayP].filter((p) => p !== leaver);
-      const want = new Map([...c!.homeP.map((p) => [p, counted(h, a)[0]!] as const), ...c!.awayP.map((p) => [p, counted(h, a)[2]!] as const)]);
-      for (const p of stay) {
-        const [b, x] = [before.get(p)!, after.get(p)!];
-        expect([x.points - b.points, x.diff - b.diff, x.won - b.won, x.drawn - b.drawn, x.games - b.games], `${sport}: ${p}`).toEqual(want.get(p));
+      for (const [what, scored] of [["played", [h, a]], ["bare Start", [0, 0]]] as const) {
+        const at = `${sport} ${what}`;
+        const r = await rigOf(sport);
+        const [c] = await courtsOf(r);
+        const [before, beforeC] = [await tableOf(r), await creditsOf(r)];
+        await post(r.auth, c!.id, [START, ...(what === "played" ? scoreOf(sport, c!, h, a) : [])]);
+        const leaver = c!.awayP[0]!;
+        await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(leaver)]!);
+        const ledger = await ledgerOf(c!.id);
+        expect([(await rowOf(c!.id)).status, ledger.at(-1)!.type], `${at}: her court was abandoned`).toEqual(["abandoned", "core.abandon"]);
+        const after = await tableOf(r);
+        expect(after.has(leaver), `${at}: her row is still on the table`).toBe(true);
+        expect(delta(before, after, c!), `${at}: all four, her row included`).toEqual(counted(scored[0], scored[1]));
+        expect(await creditDelta(r, beforeC, c!), `${at}: nobody credited`).toEqual([0, 0, 0, 0]);
+        expect(await courtScore(r, c!), `${at}: the court prints its score`).toEqual([...scored]);
+        checked++;
       }
-      expect(await courtScore(r, c!), `${sport}: the court prints its score`).toEqual([h, a]);
-      checked++;
     }
-    expect(checked).toBe(5);
-  }, 300_000);
+    expect(checked, "two legs x five sports").toBe(10);
+  }, 600_000);
 });
 
 describe("RB7-T8 RB7-T6 the scorer's device", () => {

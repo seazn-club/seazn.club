@@ -10,9 +10,11 @@
 //  - off-script, per seated person (O1, O3, B10, E15): a walkover — the persons its absence rows name, or with none the forfeiting pair
 //    (all four for "both"), get nothing, the rest one credit; an ordinary abandon (game-out) — all four one credit; cancelled — nobody;
 //    expunged — nobody, not counted.
-//  - abandoned in a TIMED session (O2, app PR B Task 9): the score as recorded stands - a court abandoned after play began (`played`) is
-//    COUNTED at its recorded points, the side ahead wins and a level score is no win (T3); one abandoned before any play has no score to
-//    stand and credits all four, as a game-out abandon does. A leaver's in-play court the withdrawal cascade abandons is such an abandon.
+//  - abandoned in a TIMED session (O2, app PR B Task 9): the score as recorded stands - a court abandoned after play began (`began`) is
+//    COUNTED at its recorded points (0-0 included, as at a Time: T4), the side ahead wins and a level score is no win (T3); one abandoned
+//    before its Start has no score to stand and credits all four, as a game-out abandon does. "Play began" is an ACTIVE `core.start`
+//    (Task 9 fix round 1, I2; controller ruling): the fact the engine admits a Time on, so Start -> Abandon and Start -> Time agree. A
+//    leaver's in-play court the withdrawal cascade abandons is such an abandon.
 //  - bye (B7, F13): a terminal round the person was in the field for and not seated in. In the field = from `joined_before_round` on
 //    (app PR B Task 7: by round, off V577 `americano_presence`), not after a recorded `left_after_round` (until a recorded return), and -
 //    ONLY when no leave is recorded (B4 batch-fix I-1) - not yet left by PR A's derived bound (`left_at`, `left_before_round`); a withdrawn
@@ -51,9 +53,10 @@ export interface StandingsFixture {
    *  no settle (SETTLE_NOT_APPLICABLE), so an abandoned fixture carries none: a counted timed abandon's winner is its recorded lead (O2).
    *  Null for a level result (T3: at Time). Read only on a counted fixture. */
   winner: "home" | "away" | null;
-  /** App PR B Task 9 (RB7-O2): whether play began before the abandon - the engine's `playRecorded` over the fixture's ledger (a bare
-   *  Start is not play, ruling 112). Read only for an abandoned fixture of a TIMED session, where it is required; absent elsewhere. */
-  played?: boolean;
+  /** App PR B Task 9 (RB7-O2; fix round 1, I2): whether play began before the abandon - an ACTIVE (non-voided) `core.start` on the
+   *  fixture's ledger, the fact the engine admits a Time on (a bare Start counts: Start -> Abandon keeps its 0-0 as Start -> Time does,
+   *  T4). Read only for an abandoned fixture of a TIMED session, where it is required; absent elsewhere. */
+  began?: boolean;
   /** B4 batch-fix (B4 I-2): the loader could not read this court (a counted court with no folded state, or a result the table refuses) -
    *  `AMERICANO_COURT_UNREADABLE`. The row degrades alone: its four are seated (no bye), and it gives no points, no game and no credit;
    *  the panel names it on that court and every other court and the table stay usable. Absent on a court read whole. */
@@ -211,10 +214,11 @@ function readingOf(f: StandingsFixture, settings: AmericanoSettings): Reading {
       if (f.status === "cancelled") return { kind: "nothing" };
       // O3: an ordinary abandon in game-out mode credits all four.
       if (settings.matchLength === "game_out") return { kind: "credit", to: new Set(seated) };
-      // O2 (app PR B Task 9): in a timed session the score as recorded stands - counted once play began; with nothing played there is
-      // no score to stand, and the four are credited as O3 credits them. The loader reads `played` for every abandon it hands over.
-      if (f.played === undefined) refuse(f, "an abandon in a timed session carries no played fact (RB7-O2 reads whether play began)");
-      return f.played ? { kind: "counted" } : { kind: "credit", to: new Set(seated) };
+      // O2 (app PR B Task 9; fix round 1, I2): in a timed session the score as recorded stands - counted once play began (an active
+      // Start, 0-0 included); before the Start there is no score to stand, and the four are credited as O3 credits them. The loader
+      // reads `began` for every abandon it hands over.
+      if (f.began === undefined) refuse(f, "an abandon in a timed session carries no began fact (RB7-O2 reads whether play began)");
+      return f.began ? { kind: "counted" } : { kind: "credit", to: new Set(seated) };
     default:
       // scheduled, in_play, the held needs_decision: not played yet.
       return { kind: "nothing" };

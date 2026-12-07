@@ -827,7 +827,10 @@ async function runWithdrawEntrantCascade(
         // above (`markAmericanoLeave`); in the rounds she stayed for, her court not started is a NO-SHOW (walkover: partner and opponents
         // credited, O1), her court in play is ABANDONED (game out: a credit for each of the four, O3; timed rounds, app PR B Task 9: the
         // score as recorded stands, O2 - the side ahead wins, level is no win; never refused), a settled one stands (a Time's result
-        // included); a mexicano's open round was drawn again without her (fix round 1, I2). Her played results stand.
+        // included); a mexicano's open round was drawn again without her (fix round 1, I2). Her played results stand. The split is the
+        // table's own "play began" (Task 9 fix round 1, I2): `in_play` IS an active `core.start` (`fixtureStatusFromFold`), so a court
+        // after a bare Start is abandoned and, timed, counts its 0-0 for all four, her row included; a Start voided reads `scheduled` again
+        // and is a no-show.
         const leave = americanoLeaves.find((l) => l.stageId === stage.id);
         if (leave !== undefined) for (const f of mine) {
           if (f.round_no === null || f.round_no > leave.leftAfterRound) continue;

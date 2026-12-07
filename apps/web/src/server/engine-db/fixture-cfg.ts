@@ -235,15 +235,21 @@ export function liveCfg(divisionCfg: unknown, stage: FixtureStageSource | null |
  * W7a app PR B Task 9 (X-AM-11; RB7-T1, T2, T5; designer's call I7): the stage layer's `timed` flag - `timed: true` on the cfg of a fixture
  * whose stage is an americano or mexicano (`PAIR_ROUND_KIND`) playing timed rounds (`matchLength: "timed"`, the session setting), so the
  * engine admits a Time on it (`timeCallAdmitted`: the sport declares a points entry and the cfg is timed) and the app's guard and the pad
- * ask the same cfg. Every other cfg comes back AS IT WAS, the same object: a game-out session, a league, a knockout, a stage whose config
- * holds a stray `matchLength`, a cfg that is not an object (the JSON-null division). The flag rides the freeze like every key of the live
- * resolution (`config_snapshot`, the first event), and the session's settings lock at that same first event (`patchAmericanoStage`), so no
- * frozen match disagrees with its session. `timed` is not a rule key (no stage rule or match override can set or clear it).
+ * ask the same cfg. The SESSION setting is the one source of the flag (Task 9 fix round 1, I1; controller ruling): a division config may
+ * hold a stray `timed` (its doors store what the sport's schema admits), and it is STRIPPED from every other cfg - a game-out session, a
+ * league, a knockout - so no division key can open a Time the session does not offer. A cfg holding no `timed` comes back AS IT WAS, the
+ * same object. A timed session over a JSON-null division cfg still gets the flag (`{ timed: true }`, the schema's defaults fill the rest;
+ * review m7). The flag rides the freeze like every key of the live resolution (`config_snapshot`, the first event), and the session's
+ * settings lock at that same first event (`patchAmericanoStage`), so no frozen match disagrees with its session. `timed` is not a rule
+ * key (no stage rule or match override can set or clear it).
  */
 function withTimedFlag(cfg: unknown, stage: FixtureStageSource | null | undefined): unknown {
-  if (stage?.kind !== PAIR_ROUND_KIND || americanoSettingsOf(stage.config ?? null).matchLength !== "timed") return cfg;
-  if (!isCfgObject(cfg)) return cfg;
-  return { ...cfg, timed: true };
+  const timedSession = stage?.kind === PAIR_ROUND_KIND && americanoSettingsOf(stage.config ?? null).matchLength === "timed";
+  if (timedSession) return isCfgObject(cfg) ? { ...cfg, timed: true } : { timed: true };
+  if (!isCfgObject(cfg) || !Object.hasOwn(cfg, "timed")) return cfg;
+  const stripped = { ...cfg };
+  delete stripped.timed;
+  return stripped;
 }
 
 /**

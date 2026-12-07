@@ -32,10 +32,12 @@ import { scoringErrorText } from "@/lib/scoring-vocab";
 import { randomUUID } from "node:crypto";
 import { log } from "@/server/logger";
 import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { withSchemaDefaults } from "@/server/engine-db/fixture-cfg";
 import { TIME_CALLED_EVENT, TIME_CALLED_NOT_OFFERED, timeCallRefusalReason } from "@/lib/time-called-policy";
 import { scoreEvent } from "../scoring";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+const START = { type: "core.start", payload: {} };
 
 afterEach(() => {
   guard.bypass = false;
@@ -118,31 +120,99 @@ describe("RB7-T5 the app's Time guard", () => {
       const league = await seedBracket({ sport, variant, stageKind: "league", entrants: 4 });
       const gameOut = await seedBracket({ sport, variant, stageKind: "americano", ...AMERICANO(false) });
       const timed = await seedBracket({ sport, variant, stageKind: "americano", ...AMERICANO(true) });
-      // [what, its auth, fixture, the events before the Time, the reason]
-      const cases = [
-        ["league", league.auth, league.fixtureIds[0]!, ["core.start"], "not_americano"],
-        ["game-out americano", gameOut.auth, gameOut.fixtureIds[0]!, ["core.start"], "game_out"],
+      expect(timed.fixtureIds.length, `${sport}: premise, four courts to write on`).toBeGreaterThanOrEqual(4);
+      const homeOf = async (fixtureId: string) =>
+        (await sql<{ home: string }[]>`select home_entrant_id as home from fixtures where id = ${fixtureId}`)[0]!.home;
+      // [what, its auth, fixture, the events before the Time, the reason]. Review m5: the two legs deviation 1 hands to the engine - an
+      // abandoned court (WRONG_PHASE {abandoned}) and a forfeited one (ALREADY_DECIDED) - each answered by the fold, translated.
+      const cases: [string, typeof league.auth, string, { type: string; payload: unknown }[], string][] = [
+        ["league", league.auth, league.fixtureIds[0]!, [START], "not_americano"],
+        ["game-out americano", gameOut.auth, gameOut.fixtureIds[0]!, [START], "game_out"],
         ["scheduled timed americano", timed.auth, timed.fixtureIds[0]!, [], "not_in_play"],
-        ["a second Time", timed.auth, timed.fixtureIds[1]!, ["core.start", TIME_CALLED_EVENT], "time_called"],
-      ] as const;
+        ["a second Time", timed.auth, timed.fixtureIds[1]!, [START, { type: TIME_CALLED_EVENT, payload: {} }], "time_called"],
+        ["an abandoned timed americano", timed.auth, timed.fixtureIds[2]!, [START, { type: "core.abandon", payload: { reason: "rain" } }], "not_in_play"],
+        [
+          "a forfeited timed americano",
+          timed.auth,
+          timed.fixtureIds[3]!,
+          [START, { type: "core.forfeit", payload: { by: await homeOf(timed.fixtureIds[3]!), reason: "disqualified" } }],
+          "already_decided",
+        ],
+      ];
+      const FOLD = new Set(["a second Time", "an abandoned timed americano", "a forfeited timed americano"]);
       for (const [what, auth, fixtureId, before, reason] of cases) {
         const at = `${sport} ${what}`;
         let seq = 0;
-        for (const type of before) seq = (await scoreEvent(auth, fixtureId, { expected_seq: seq, type, payload: {} })).seq;
+        for (const ev of before) seq = (await scoreEvent(auth, fixtureId, { expected_seq: seq, type: ev.type, payload: ev.payload } as never)).seq;
         const status = await statusOf(fixtureId);
+        if (what.startsWith("an abandoned")) expect(status, `${at}: premise`).toBe("abandoned");
+        if (what.startsWith("a forfeited")) expect(status, `${at}: premise`).toBe("forfeited");
+        const byFoldWanted = FOLD.has(what);
         const warn = vi.spyOn(log, "warn");
         const err = await refusalOf(scoreEvent(auth, fixtureId, { expected_seq: seq, type: TIME_CALLED_EVENT, payload: {} }));
         expect([err.status, err.code, err.extra], at).toEqual([422, TIME_CALLED_NOT_OFFERED, { fixtureId, reason }]);
-        // Who refused: the app guard (before the fold, nothing folded) for its three reasons; the engine's fold for a second Time.
+        // Who refused: the app guard (before the fold, nothing folded) for its three reasons; the engine's fold for a second Time, an
+        // abandoned court and a forfeited one.
         const byFold = warn.mock.calls.some(([, msg]) => msg === "scoring event refused");
         warn.mockRestore();
-        expect(byFold, `${at}: refused by the ${reason === "time_called" ? "fold" : "app guard, before the fold"}`).toBe(reason === "time_called");
-        expect(await rowsOf(fixtureId), `${at}: score_events unchanged`).toEqual([...before]);
+        expect(byFold, `${at}: refused by the ${byFoldWanted ? "fold" : "app guard, before the fold"}`).toBe(byFoldWanted);
+        expect(await rowsOf(fixtureId), `${at}: score_events unchanged`).toEqual(before.map((ev) => ev.type));
         expect(await statusOf(fixtureId), `${at}: status unchanged`).toBe(status);
         checked++;
       }
     }
-    expect(checked, "four cases x five sports").toBe(20);
+    expect(checked, "six cases x five sports").toBe(30);
+  }, 600_000);
+
+  it.skipIf(!HAS_DB)("RB7-T5 the session is the one source of timed: a division's stray timed opens no Time, a timed session over a JSON-null division holds one", async () => {
+    // Task 9 fix round 1, I1 (controller ruling): the division doors store what the sport's schema admits, `timed: true` included; the
+    // stage layer strips it from every cfg but a timed session's. m7: a timed session whose division config is JSON-null still gets it.
+    let checked = 0;
+    const unsupported: string[] = [];
+    for (const sport of OFFERED) {
+      const variant = variantOf(sport);
+      const m = builtinModules.find((x) => x.key === sport)!;
+      const variantCfg = (m.variants as Record<string, Record<string, unknown>>)[variant]!;
+      // A game-out session in a division that stores `timed: true`: refused `game_out` by the app guard, nothing written.
+      const gameOut = await seedBracket({ sport, variant, stageKind: "americano", ...AMERICANO(false), divisionConfig: { ...variantCfg, timed: true } });
+      const [div] = await sql<{ timed: unknown }[]>`select config->'timed' as timed from divisions where id = ${gameOut.divisionId}`;
+      expect(div!.timed, `${sport}: premise, the division stores timed: true`).toBe(true);
+      const g = gameOut.fixtureIds[0]!;
+      await scoreEvent(gameOut.auth, g, { expected_seq: 0, type: "core.start", payload: {} });
+      const [snap] = await sql<{ timed: unknown }[]>`select config_snapshot->'timed' as timed from fixtures where id = ${g}`;
+      expect(snap!.timed, `${sport}: the frozen cfg holds no flag`).toBeNull();
+      const warn = vi.spyOn(log, "warn");
+      const err = await refusalOf(scoreEvent(gameOut.auth, g, { expected_seq: 1, type: TIME_CALLED_EVENT, payload: {} }));
+      expect([err.status, err.code, err.extra], `${sport} game out over a timed division`).toEqual([422, TIME_CALLED_NOT_OFFERED, { fixtureId: g, reason: "game_out" }]);
+      expect(warn.mock.calls.some(([, msg]) => msg === "scoring event refused"), `${sport}: refused by the app guard, before the fold`).toBe(false);
+      warn.mockRestore();
+      expect(await rowsOf(g), `${sport}: nothing written`).toEqual(["core.start"]);
+      checked++;
+
+      // A timed session whose division config is JSON-null and whose stage sets no rules: the cfg composes to null, and the flag is set.
+      const timed = await seedBracket({ sport, variant, stageKind: "americano", ...AMERICANO(true) });
+      const nulled = await sql`update divisions set config = 'null'::jsonb where id = ${timed.divisionId}`;
+      const bare = await sql`update stages set config = config - 'rules' where id = ${timed.stageId}`;
+      expect([nulled.count, bare.count], `${sport}: premise, rigged`).toEqual([1, 1]);
+      const t = timed.fixtureIds[0]!;
+      await scoreEvent(timed.auth, t, { expected_seq: 0, type: "core.start", payload: {} });
+      const [frozen] = await sql<{ cfg: unknown }[]>`select config_snapshot as cfg from fixtures where id = ${t}`;
+      expect(frozen!.cfg, `${sport}: the frozen cfg is the flag alone`).toEqual({ timed: true });
+      // The engine's own declaration of the cfgs its points entry reads: generic's schema defaults are `win_loss`, which RB7-S5 never
+      // lets host an americano (its doors refuse it), so generic over a null division offers no Time whatever the flag says.
+      if (m.americano!.admits?.(withSchemaDefaults(m as never, frozen!.cfg) as never) === false) {
+        await refusalOf(scoreEvent(timed.auth, t, { expected_seq: 1, type: TIME_CALLED_EVENT, payload: {} }));
+        expect(await rowsOf(t), `${sport}: nothing written`).toEqual(["core.start"]);
+        unsupported.push(sport);
+      } else {
+        await scoreEvent(timed.auth, t, { expected_seq: 1, type: TIME_CALLED_EVENT, payload: {} });
+        expect(await rowsOf(t), `${sport} timed over a null division: the Time is admitted`).toEqual(["core.start", TIME_CALLED_EVENT]);
+        expect(await statusOf(t), `${sport}: decided at Time`).toBe("decided");
+      }
+      checked++;
+    }
+    expect(checked, "two legs x five sports").toBe(10);
+    expect(unsupported, "only generic's null cfg is one its points entry does not read").toEqual(["generic"]);
   }, 600_000);
 
   it.skipIf(!HAS_DB)("RB7-T5 RB7-R4 with the app guard bypassed, the engine's refusal on an unflagged match still reaches the organiser translated", async () => {
@@ -176,10 +246,12 @@ describe("RB7-T5 the app's Time guard", () => {
 
 describe("RB7-T5 the app's Time translation", () => {
   it.skipIf(!HAS_DB)("RB7-T5 on a cfg the engine reads as timed, the app guard still refuses the Time, and a write after a stored Time answers TIME_CALLED_NOT_OFFERED time_called", async () => {
-    const s = await seedBracket({ sport: "badminton", variant: variantOf("badminton"), stageKind: "league", entrants: 2, divisionConfig: { timed: true } });
+    const s = await seedBracket({ sport: "badminton", variant: variantOf("badminton"), stageKind: "league", entrants: 2 });
     const fixtureId = s.fixtureIds[0]!;
     const [fx] = await sql<{ home: string; away: string }[]>`select home_entrant_id as home, away_entrant_id as away from fixtures where id = ${fixtureId}`;
     await scoreEvent(s.auth, fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
+    // Rigged by SQL (Task 9 fix round 1, I1): no door or division can flag a league's cfg timed any more - the stage layer strips it.
+    await sql`update fixtures set config_snapshot = config_snapshot || ${sql.json({ timed: true })} where id = ${fixtureId}`;
     const [snap] = await sql<{ timed: unknown }[]>`select config_snapshot->'timed' as timed from fixtures where id = ${fixtureId}`;
     expect(snap!.timed, "premise: the frozen cfg is the timed one the engine admits a Time on").toBe(true);
     let seq = 1;
