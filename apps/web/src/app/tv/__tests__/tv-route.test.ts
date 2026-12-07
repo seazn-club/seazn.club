@@ -227,6 +227,8 @@ describe.skipIf(!HAS_DB)("/tv/{code}: what the shell is handed", () => {
     const over = await shellProps(r.link.code);
     expect(over["realtime"], "over the budget").toBe(false);
     expect((over["init"] as { view: { state: string } }).view.state).toBe("unavailable");
+    // `null`, not "absent": the shell reads `scoring === null` as "no QR", and `undefined` would reach `scoring.path` (mutation R12).
+    expect((over["init"] as { scoring: unknown }).scoring, "a throttled screen has no scoring link").toBeNull();
   });
 });
 

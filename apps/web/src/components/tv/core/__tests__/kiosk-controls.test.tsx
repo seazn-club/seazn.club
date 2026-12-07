@@ -110,15 +110,30 @@ describe("the full-screen button", () => {
   });
 
   it("a request the browser refuses changes nothing and throws nothing; the button is still there for the next tap", async () => {
-    const fullscreen = fakeFullscreen();
-    fullscreen.env.request.mockRejectedValueOnce(Object.assign(new Error("not allowed"), { name: "NotAllowedError" }));
+    const base = fakeFullscreen();
+    // A plain function, NOT `vi.fn().mockRejectedValueOnce`: a spy attaches its own handler to the promise it returns (to record the
+    // settled result), which marks a rejection handled and makes an unhandled-rejection check vacuous (mutation K7 survived on it).
+    let refused = false;
+    const fullscreen = {
+      ...base,
+      env: {
+        ...base.env,
+        request: (): Promise<void> => {
+          if (refused) return base.env.request();
+          refused = true;
+          return Promise.reject(Object.assign(new Error("not allowed"), { name: "NotAllowedError" }));
+        },
+      },
+    };
     const unhandled: unknown[] = [];
     const onUnhandled = (e: unknown) => void unhandled.push(e);
     process.on("unhandledRejection", onUnhandled);
-    const { island } = mount({ fullscreen });
+    // The cast is the point of the plain function above: `mount` types the env as the spy's, and the spy is what must not be used here.
+    const { island } = mount({ fullscreen: fullscreen as unknown as ReturnType<typeof fakeFullscreen> });
     tap(byId(island, "tv-fullscreen")!);
     await settle();
     process.off("unhandledRejection", onUnhandled);
+    expect(refused, "premise: the refusal was actually delivered").toBe(true);
     expect(unhandled, "no unhandled rejection").toEqual([]);
     expect(propsOf(byId(island, "tv-fullscreen")!)["aria-pressed"], "still not full screen").toBe(false);
     tap(byId(island, "tv-fullscreen")!);
