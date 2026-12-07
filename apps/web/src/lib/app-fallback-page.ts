@@ -1,9 +1,9 @@
 // The "Open in app" fallback pages, `/app/stream`, `/app/score` and `/app/day` (spec 2026-11-25 §5.3), and the answer to
 // every other path under /app. Seen only when the Android app did not take the link. THE URL FRAGMENT IS A LIVE CREDENTIAL, so this is bare HTML from a route handler —
 // no layout, so no analytics and no app bundle — and it must stay that way:
-//   * nothing is requested but the document: no external script, style, font or image — the logo and the condensed face
-//     are inline `data:` URIs (app-fallback-assets.ts), the Android robot is inline SVG — and an empty `data:` icon so the
-//     browser does not ask for /favicon.ico;
+//   * nothing is requested but the document: no external script, style, font or image — the logo, the condensed face and
+//     Google's Play badge in the page's language are inline `data:` URIs (app-fallback-assets.ts) — and an empty `data:`
+//     icon so the browser does not ask for /favicon.ico;
 //   * one inline script under the proxy's nonce, which drops the fragment. On /app/stream, /app/day and the stray 404 it
 //     is that and nothing else: they NEVER READ IT. On /app/score alone it first keeps a device-link token in its closure
 //     — never in storage, history state, the DOM or a global — and wires Score in browser instead to the remote pad for
@@ -13,11 +13,12 @@
 //   * no cookie (proxy.ts skips its session hint under /app).
 // `Referrer-Policy: no-referrer` is next.config.js's `/app/:path*` rule, which replaces the site-wide value; it is not
 // set here too, so the header has one authority.
-import { DISPLAY_500_DATA_URI, DISPLAY_700_DATA_URI, LOGO_DATA_URI } from "@/lib/app-fallback-assets";
+import { DISPLAY_500_DATA_URI, DISPLAY_700_DATA_URI, LOGO_DATA_URI, PLAY_BADGE_DATA_URIS } from "@/lib/app-fallback-assets";
 import { isAndroidUa } from "@/lib/android-ua";
 import { PLAY_STORE_URL } from "@/lib/app-store";
 import { getDictionary, t, toLocale } from "@/lib/i18n";
 import { openInAppEnabled } from "@/lib/open-in-app";
+import { BADGE_HEIGHT, boxAt, canvasAt } from "@/lib/play-badge-size";
 
 /** The app's three links, and "stray": any other path under /app. */
 export type AppFallbackKind = "stream" | "score" | "day" | "stray";
@@ -28,14 +29,6 @@ const APP_BUTTON_ID = "app";
 /** The app as Play knows it (the listing above). The staging build is `com.seazn.capture.dev` (lib/assetlinks.ts), which
  *  this intent does not name: Open in app on a staging page opens the production app, or Play. */
 const APP_PACKAGE = "com.seazn.capture";
-
-/** The Android robot head, Google's own flat artwork (CC BY 3.0, credited at the foot of the page). Inline, so nothing is
- *  fetched; no `xmlns` (inline SVG needs none) and no clip path (`url(#…)`). */
-const DROID =
-  `<svg class="droid" viewBox="0 0 152 89" width="68" height="40" role="img" aria-label="Android">` +
-  `<path fill="#34A853" d="M151.025 85.224q-.071-.464-.147-.92a75.665 75.665 0 0 0-7.546-22.597 76.5 76.5 0 0 0-5.511-8.995 76 76 0 0 0-8.322-9.808 76.034 76.034 0 0 0-13.398-10.626q.042-.074.085-.148 2.286-3.948 4.572-7.897l4.47-7.712a3946 3946 0 0 0 3.208-5.54q.38-.658.604-1.355a6.97 6.97 0 0 0-.652-5.702 6.9 6.9 0 0 0-2.406-2.398 7 7 0 0 0-2.954-.95 7 7 0 0 0-2.376.206 6.93 6.93 0 0 0-4.22 3.227q-1.606 2.77-3.208 5.54l-4.47 7.712c-1.523 2.634-3.05 5.263-4.573 7.897q-.25.43-.5.865c-.232-.092-.46-.184-.692-.272-8.398-3.205-17.511-4.958-27.036-4.958q-.39-.001-.78.004A75.7 75.7 0 0 0 50.977 25q-1.317.46-2.608.968-.234-.404-.467-.806-2.286-3.95-4.573-7.897l-4.47-7.713a4385 4385 0 0 1-3.208-5.54A6.93 6.93 0 0 0 29.055.58a6.9 6.9 0 0 0-2.954.95 6.92 6.92 0 0 0-3.157 4.185 6.96 6.96 0 0 0 .703 5.27l3.208 5.54 4.47 7.713c1.523 2.634 3.05 5.263 4.573 7.897.01.022.025.044.036.066a76.3 76.3 0 0 0-13.527 10.711 76.5 76.5 0 0 0-8.322 9.808 75.4 75.4 0 0 0-5.51 8.995 75.7 75.7 0 0 0-7.546 22.597 76.038 76.038 0 0 0-.581 4.247h151a77 77 0 0 0-.434-3.327z"/>` +
-  `<path fill="#202124" d="M115.225 67.663c3.022-2.012 3.461-6.668.981-10.4-2.48-3.73-6.939-5.123-9.96-3.11-3.021 2.012-3.46 6.668-.98 10.4 2.479 3.73 6.938 5.123 9.959 3.11M46.762 64.564c2.48-3.73 2.04-8.387-.98-10.4-3.022-2.012-7.481-.619-9.96 3.112s-2.041 8.387.98 10.4 7.48.62 9.96-3.112"/>` +
-  `</svg>`;
 
 // Both scripts are constants: nothing from a request is written into either. The query goes with the fragment, because
 // replaceState is given the bare path.
@@ -63,6 +56,9 @@ const SCORE_SCRIPT =
   `if(m&&o){o.addEventListener("click",function(){location.assign("intent://"+location.host+"/app/score#"+m[1]+"#Intent;scheme=https;package=${APP_PACKAGE};end")});o.hidden=false}` +
   `})()`;
 
+/** The Play link's box: one size whatever the language (lib/play-badge-size.ts). */
+const PLAY_BOX = boxAt(BADGE_HEIGHT.md);
+
 const face = (weight: number, uri: string) =>
   `@font-face{font-family:"sz-display";font-weight:${weight};font-display:swap;src:url(${uri}) format("woff2")}`;
 
@@ -78,15 +74,13 @@ const STYLE =
   `main{max-width:24rem;margin:0 auto;padding:28px 24px}` +
   `.brand{display:block;height:30px;width:auto;margin:0 auto 20px}` +
   `.box{padding:20px 16px;border:1.5px dashed #a3e635;border-radius:12px}` +
-  `.droid{display:block;margin:0 auto 12px}` +
-  `h1,.play,.open{font-family:"sz-display","Arial Narrow",sans-serif;text-transform:uppercase}` +
+  `h1,.open{font-family:"sz-display","Arial Narrow",sans-serif;text-transform:uppercase}` +
   `h1{margin:0 0 16px;font-size:25px;font-weight:500;line-height:1.1;letter-spacing:.02em}` +
-  `.play{display:block;min-height:44px;padding:12px;border-radius:8px;background:#a3e635;color:#150b36;font-size:16px;font-weight:700;line-height:20px;letter-spacing:.04em;text-decoration:none}` +
-  // Open in app is the primary way once it is shown, and Play then steps back to an outline (same 44px).
   `.open{display:block;width:100%;min-height:44px;margin:0 0 8px;padding:12px;border:0;border-radius:8px;background:#a3e635;color:#150b36;font-size:16px;font-weight:700;line-height:20px;letter-spacing:.04em;cursor:pointer}` +
-  `.open:not([hidden])~.play{padding:10.5px;border:1.5px solid #4a378c;background:none;color:#f5f0e8}` +
+  // Google's badge as shipped, in its clear space: Open in app, when it is shown, stays the one lime button above it.
+  `.play{display:flex;align-items:center;justify-content:center;width:${PLAY_BOX.width}px;max-width:100%;height:${PLAY_BOX.height}px;margin:0 auto;border-radius:8px}` +
+  `.play img{display:block;flex:none}` +
   `.retry{margin:12px 0 0;color:#c9bfee;font-size:13px}` +
-  `.credit{margin:24px 0 0;color:#9d93c7;font-size:10.5px;line-height:1.4}` +
   `.pad{display:block;width:100%;min-height:44px;margin:8px 0 0;padding:8px;border:0;background:none;color:#f5f0e8;font:inherit;font-size:13.5px;font-weight:600;text-decoration:underline;cursor:pointer}` +
   `a:focus-visible,button:focus-visible{outline:3px solid #f5f0e8;outline-offset:2px}`;
 
@@ -100,6 +94,9 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
   const locale = toLocale(request.headers.get("x-seazn-locale"));
   const nonce = request.headers.get("x-nonce");
   const dict = await getDictionary(locale, "ui");
+  // The badge is named as the footer's is: the words in Google's art.
+  const badgeName = escape(t(await getDictionary(locale, "marketing"), "app.playBadge.alt"));
+  const badge = canvasAt(locale, BADGE_HEIGHT.md);
   const copy = (key: string) => escape(t(dict, `openApp.fallback.${key}`));
   const title = copy("title");
   const score = kind === "score";
@@ -125,13 +122,11 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
 <main>
 <img class="brand" src="${LOGO_DATA_URI}" alt="Seazn Club" width="130" height="30">
 <div class="box">
-${DROID}
 <h1>${title}</h1>
-${appButton}<a class="play" data-testid="app-fallback-play" href="${PLAY_STORE_URL}" rel="noreferrer">${copy("play")}</a>
+${appButton}<a class="play" data-testid="app-fallback-play" href="${PLAY_STORE_URL}" rel="noreferrer"><img src="${PLAY_BADGE_DATA_URIS[locale]}" alt="${badgeName}" width="${badge.width}" height="${badge.height}"></a>
 <p class="retry">${copy("retry")}</p>
 </div>
-${padButton}<p class="credit">${copy("androidCredit")}</p>
-</main>
+${padButton}</main>
 <script${nonce ? ` nonce="${escape(nonce)}"` : ""}>${score ? SCORE_SCRIPT : STRIP_SCRIPT}</script>
 </body>
 </html>

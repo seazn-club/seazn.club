@@ -5322,8 +5322,6 @@ export type DictionaryKey =
   | "onlineChess.switchOff.title"
   | "onlineChess.turnOnTooMany"
   | "openApp.button"
-  | "openApp.fallback.androidCredit"
-  | "openApp.fallback.play"
   | "openApp.fallback.retry"
   | "openApp.fallback.scoreInBrowser"
   | "openApp.fallback.title"

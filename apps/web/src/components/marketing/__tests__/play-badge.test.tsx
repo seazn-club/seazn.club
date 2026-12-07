@@ -2,12 +2,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import sharp from "sharp";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { MarketingFooter } from "@/components/marketing-footer";
 import { PlayBadge, playBadgeSrc } from "@/components/marketing/play-badge";
 import { PLAY_STORE_URL } from "@/lib/app-store";
+import { visibleArt } from "@/lib/__tests__/_badge-art";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/marketing.json";
 import es from "@/dictionaries/es/marketing.json";
@@ -37,22 +37,6 @@ const GOOGLE_SHA256: Record<Locale, string> = {
   fr: "57d0e69e021d5d08f1fcacfc44e6dd3c79f5d74627bfbc0f696a88f03fb06c4a",
   nl: "eee155542a2ce35619a7941837d72844beaa8ece34dbf90e958b057004c7e4de",
 };
-
-/** The badge a person sees inside Google's file: the box around its opaque pixels, read from the file. */
-async function visibleArt(file: string) {
-  const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  let left = info.width, top = info.height, right = -1, bottom = -1;
-  for (let y = 0; y < info.height; y++) {
-    for (let x = 0; x < info.width; x++) {
-      if (data[(y * info.width + x) * 4 + 3]! > 127) {
-        left = Math.min(left, x); right = Math.max(right, x);
-        top = Math.min(top, y); bottom = Math.max(bottom, y);
-      }
-    }
-  }
-  expect(right, `${file} has no opaque pixel`).toBeGreaterThanOrEqual(0);
-  return { canvasW: info.width, canvasH: info.height, w: right - left + 1, h: bottom - top + 1, left, top, right: info.width - 1 - right, bottom: info.height - 1 - bottom };
-}
 
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 

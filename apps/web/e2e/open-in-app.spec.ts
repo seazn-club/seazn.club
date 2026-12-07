@@ -342,9 +342,9 @@ test("the nonce'd script and the inline style run under the served CSP with no v
     const headers = await res!.allHeaders();
     const csp = headers["content-security-policy"] ?? headers["content-security-policy-report-only"];
     expect(csp, kind).toMatch(/'nonce-[^']+'/);
-    // The script ran (it dropped the fragment) and the style applied (the Play control is a block button).
+    // The script ran (it dropped the fragment) and the style applied (the Play badge has its centred box).
     await expect(page, kind).toHaveURL(new RegExp(`/app/${kind}$`));
-    await expect(page.getByTestId("app-fallback-play"), kind).toHaveCSS("display", "block");
+    await expect(page.getByTestId("app-fallback-play"), kind).toHaveCSS("display", "flex");
     expect(await violations(), kind).toEqual([]);
     await page.goto("about:blank");
     checked += 1;
@@ -361,7 +361,7 @@ test("the nonce'd script and the inline style run under the served CSP with no v
   await expect.poll(violations).not.toEqual([]);
 });
 
-test("each page at 320, 768 and 1280: no horizontal scroll, a thumb-sized Play button — counted", async ({ page }) => {
+test("each page at 320, 768 and 1280: no horizontal scroll, a thumb-sized Play badge — counted", async ({ page }) => {
   let checked = 0;
   for (const kind of KINDS) {
     for (const width of [320, 768, 1280]) {
@@ -476,7 +476,7 @@ async function drawnWith(page: Page, selector: string): Promise<{ isCustomFont: 
   return fonts;
 }
 
-test("the inlined logo and condensed face render under the served CSP, every locale's accents included — counted", async ({
+test("the inlined logo, face and Play badge render under the served CSP, every locale's accents included — counted", async ({
   page,
   context,
   baseURL,
@@ -497,7 +497,13 @@ test("the inlined logo and condensed face render under the served CSP, every loc
         await image.evaluate((e: HTMLImageElement) => [e.complete, e.naturalWidth, e.naturalHeight, e.height]),
         at,
       ).toEqual([true, logo.readUInt32BE(16), logo.readUInt32BE(20), 30]);
-      for (const selector of ["h1", '[data-testid="app-fallback-play"]']) {
+      // Google's art for this language, decoded by the browser under the served CSP (a data: image).
+      const badge = readFileSync(`public/badges/google-play-${locale}.png`);
+      expect(
+        await page.getByTestId("app-fallback-play").locator("img").evaluate((e: HTMLImageElement) => [e.complete, e.naturalWidth, e.naturalHeight]),
+        at,
+      ).toEqual([true, badge.readUInt32BE(16), badge.readUInt32BE(20)]);
+      for (const selector of ["h1"]) {
         const text = await page.locator(selector).innerText();
         const fonts = await drawnWith(page, selector);
         expect(fonts.length, `${at} ${selector}`).toBeGreaterThan(0);
@@ -546,13 +552,8 @@ test.describe("the approved look", () => {
         "padding-left": "16px",
       }],
       ["heading", heading, { color: cream, "text-transform": "uppercase", "font-size": "25px", "line-height": "27.5px" }],
-      ["play", play, {
-        "background-color": lime,
-        color: night,
-        "font-size": "16px",
-        "font-weight": "700",
-        "text-transform": "uppercase",
-      }],
+      // Google's art as shipped: nothing painted behind it.
+      ["play", play, { "background-color": "rgba(0, 0, 0, 0)" }],
       ["retry", retry, { color: "rgb(201, 191, 238)", "font-size": "13px" }],
       ["browser way", browserWay, { color: cream, "font-size": "13.5px", "text-decoration-line": "underline" }],
     ];
@@ -563,7 +564,7 @@ test.describe("the approved look", () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(20);
+    expect(checked).toBe(16);
     // As DECLARED: the computed width is snapped to the screen's pixels (headless Chromium answers 1px).
     expect(
       await page.evaluate(() =>
@@ -578,7 +579,8 @@ test.describe("the approved look", () => {
     const [b, h, p, r, w, l] = await Promise.all([box, heading, play, retry, browserWay, logo].map(rect));
     expect(l!.height).toBe(30);
     expect(l!.y + l!.height).toBeLessThanOrEqual(b!.y);
-    expect(p!.height).toBe(44);
+    // A 48px badge and Google's clear space, a quarter of it, above and below.
+    expect(p!.height).toBe(72);
     for (const inside of [h!, p!, r!]) {
       expect(inside.y).toBeGreaterThan(b!.y);
       expect(inside.y + inside.height).toBeLessThan(b!.y + b!.height);
@@ -613,7 +615,7 @@ test.describe("Open in app, on an Android browser", () => {
     await page.goto(`/app/score#${SECRET}`, { waitUntil: "networkidle" });
     const open = page.getByTestId("score-open-in-app");
     await expect(page.getByTestId("app-fallback-play")).toBeVisible();
-    await expect(page.getByRole("img", { name: "Android" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Get it on Google Play" })).toBeVisible();
     if (!ENABLED) {
       await expect(open).toHaveCount(0);
       await phone.close();
@@ -625,8 +627,6 @@ test.describe("Open in app, on an Android browser", () => {
     expect(o.height).toBeGreaterThanOrEqual(44);
     expect(p.height).toBeGreaterThanOrEqual(44);
     expect(o.y + o.height, "above Play").toBeLessThanOrEqual(p.y);
-    // Play steps back to an outline: one lime button on the page.
-    await expect(page.getByTestId("app-fallback-play")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await shoot(page, "score-fallback-android");
 
     expect(await heldBy(page, SECRET)).toEqual({ dom: false, stored: [0, 0], cookie: "", state: null, referrer: "", address: false, globals: [] });
@@ -646,11 +646,11 @@ test.describe("Open in app, on an Android browser", () => {
     for (const r of requests.all) expect(JSON.stringify(r)).not.toContain(SECRET);
     expect(errors).toEqual([]);
 
-    // A reload has no code left: no dead button, and Play is the lime one again.
+    // A reload has no code left: no dead button, and the Play badge is still there.
     await page.reload({ waitUntil: "networkidle" });
     await expect(open).toBeAttached();
     await expect(open).toBeHidden();
-    await expect(page.getByTestId("app-fallback-play")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(page.getByTestId("app-fallback-play")).toBeVisible();
     await phone.close();
   });
 });

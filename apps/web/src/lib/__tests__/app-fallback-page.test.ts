@@ -15,6 +15,7 @@ import { buildCustomRoute } from "next/dist/server/lib/router-utils/filesystem";
 import { nextConfig } from "../../../next.config.js";
 import { appFallbackResponse } from "@/lib/app-fallback-page";
 import { PLAY_STORE_URL } from "@/lib/app-store";
+import { visibleArt } from "@/lib/__tests__/_badge-art";
 import { captureQrV2Text } from "@/lib/capture-qr";
 import { dayAppLink, scoreAppLink, streamAppLink } from "@/lib/open-in-app";
 import { mintDeviceLinkSecret } from "@/server/usecases/device-links";
@@ -27,29 +28,29 @@ import en from "@/dictionaries/en/ui.json";
 import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
+import marketingEn from "@/dictionaries/en/marketing.json";
+import marketingEs from "@/dictionaries/es/marketing.json";
+import marketingFr from "@/dictionaries/fr/marketing.json";
+import marketingNl from "@/dictionaries/nl/marketing.json";
 
 const KINDS = ["stream", "score", "day"] as const;
 /** "stray": any other path under /app, answered by the catch-all route. */
 type Kind = (typeof KINDS)[number] | "stray";
 const DICTS: Record<string, Record<string, string>> = { en, es, fr, nl };
 const LOCALES = Object.keys(DICTS);
+/** The badge's name is the footer badge's own (components/marketing/play-badge.tsx): the words in Google's art. */
+const MARKETING: Record<string, Record<string, string>> = { en: marketingEn, es: marketingEs, fr: marketingFr, nl: marketingNl };
 const KEYS = [
   "openApp.fallback.title",
-  "openApp.fallback.play",
   "openApp.fallback.retry",
   "openApp.fallback.scoreInBrowser",
-  "openApp.fallback.androidCredit",
 ];
 // Typed here from the task brief, never read from lib/app-store.
 const PLAY = "https://play.google.com/store/apps/details?id=com.seazn.capture";
 const ENGLISH = [
   "Seazn Club Mobile App isn't on this phone yet",
-  "Get it on Google Play",
   "Then come back and tap Open in app again",
   "Score in browser instead",
-  // Google's required line for the robot (developer.android.com brand guidelines), with the licence's address written out
-  // rather than linked: this page links to nothing but Play.
-  "The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License (creativecommons.org/licenses/by/3.0). Android is a trademark of Google LLC.",
 ];
 const NONCE = "bm9uY2UtMTIz";
 /** What no fallback page's script may name, the scoring page's included: every other way a held credential could leave
@@ -87,7 +88,7 @@ const scriptsOf = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*
 describe("copy", () => {
   it("the Play listing is the capture app's", () => expect(PLAY_STORE_URL).toBe(PLAY));
 
-  it("English is the brief's, and fr/es/nl each carry their own five strings — counted", () => {
+  it("English is the brief's, and fr/es/nl each carry their own three strings — counted", () => {
     expect(KEYS.map((k) => DICTS.en![k])).toEqual(ENGLISH);
     let checked = 0;
     for (const locale of LOCALES.filter((l) => l !== "en")) {
@@ -97,7 +98,7 @@ describe("copy", () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(15);
+    expect(checked).toBe(9);
   });
 });
 
@@ -134,7 +135,7 @@ describe("the outside-reference scan itself", () => {
 /** Width and height from a PNG's IHDR chunk. */
 const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
 
-describe("the approved look's two inlined assets", () => {
+describe("the approved look's inlined assets", () => {
   it("the logo is the brand file's own bytes as a data: URI, 30px high at its own aspect — counted", async () => {
     const file = readFileSync("public/brand/seazn-logo-night-tight.png");
     const { width, height } = pngSize(file);
@@ -144,7 +145,8 @@ describe("the approved look's two inlined assets", () => {
         const at = `${kind}/${locale}`;
         const { html } = await render(kind, { "x-seazn-locale": locale });
         const images = html.match(/<img\b[^>]*>/g) ?? [];
-        expect(images, at).toHaveLength(1);
+        // The logo, then the Play badge (below).
+        expect(images, at).toHaveLength(2);
         // Exactly one: the browser keeps the FIRST of a repeated attribute, so a second one could pass the check below
         // while the first is what gets fetched.
         expect(images[0]!.match(/[\s/"']src\s*=/gi), at).toHaveLength(1);
@@ -159,7 +161,59 @@ describe("the approved look's two inlined assets", () => {
     expect(checked).toBe(12);
   });
 
-  it("the condensed face is inlined woff2, one face per weight the heading and Play button ask for — counted", async () => {
+  // Owner, 2026-12-07: Google's own "Get it on Google Play" badge, which carries the Play symbol. The page may fetch
+  // nothing, so the art is inlined; "unaltered" is Google's condition, so it is the file's own bytes.
+  it("the Play badge is Google's file for the page's language, byte for byte, and no other language's — counted", async () => {
+    const files = new Map(LOCALES.map((l) => [l, readFileSync(`public/badges/google-play-${l}.png`).toString("base64")]));
+    expect(new Set(files.values()).size, "premise: four different files").toBe(4);
+    let checked = 0;
+    for (const kind of [...KINDS, "stray"] as const) {
+      for (const locale of LOCALES) {
+        const at = `${kind}/${locale}`;
+        const { html } = await render(kind, { "x-seazn-locale": locale });
+        const links = [...html.matchAll(/<a\b([^>]*\bdata-testid="app-fallback-play"[^>]*)>([\s\S]*?)<\/a>/g)];
+        expect(links, at).toHaveLength(1);
+        expect(links[0]![1], at).toContain(`href="${PLAY}"`);
+        // The badge and nothing else: no typed label beside Google's art.
+        const img = links[0]![2]!.match(/^<img\b[^>]*>$/)?.[0];
+        expect(img, at).toBeTruthy();
+        expect(img!.match(/[\s/"']src\s*=/gi), at).toHaveLength(1);
+        expect(img!.includes(` src="data:image/png;base64,${files.get(locale)}"`), `${at}: its own file's bytes`).toBe(true);
+        expect(img, at).toContain(` alt="${MARKETING[locale]!["app.playBadge.alt"]}"`);
+        for (const [other, data] of files) if (other !== locale) expect(html.includes(data), `${at}: ${other}'s art is sent too`).toBe(false);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(16);
+  });
+
+  // The footer badge's own rule (play-badge.test.tsx): Google's four canvases do not hold the badge at one scale.
+  it("the badge a person sees is 48px tall in every language, with Google's clear space inside one link box — counted", async () => {
+    const boxes = new Set<string>();
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const { html } = await render("score", { "x-seazn-locale": locale });
+      const img = html.match(/data-testid="app-fallback-play"[^>]*>(<img\b[^>]*>)/)![1]!;
+      const [width, height] = ["width", "height"].map((side) => Number(img.match(new RegExp(`\\s${side}="(\\d+)"`))![1]));
+      const rule = html.match(/(?<=\}|<style>)\.play\{([^}]*)\}/)![1]!;
+      const box = { width: Number(rule.match(/(?:^|;)width:(\d+)px/)![1]), height: Number(rule.match(/(?:^|;)height:(\d+)px/)![1]) };
+      const art = await visibleArt(`public/badges/google-play-${locale}.png`);
+      const scale = width! / art.canvasW;
+      expect(Math.abs(art.h * scale - 48), `${locale} visible height ${art.h * scale}`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(art.canvasH * scale - height!), `${locale} is not stretched`).toBeLessThan(1);
+      expect((box.width - width!) / 2 + Math.min(art.left, art.right) * scale, `${locale} clear space across`).toBeGreaterThanOrEqual(11.5);
+      expect((box.height - height!) / 2 + Math.min(art.top, art.bottom) * scale, `${locale} clear space above and below`).toBeGreaterThanOrEqual(11.5);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      // The room inside the dashed box on a 320 screen: 320 less the page's 24, the box's 16 and its 1.5 border, twice.
+      expect(box.width).toBeLessThanOrEqual(237);
+      boxes.add(`${box.width}x${box.height}`);
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+    expect([...boxes]).toHaveLength(1);
+  });
+
+  it("the condensed face is inlined woff2, one face per weight the heading and buttons ask for — counted", async () => {
     const { html } = await render("score");
     const faces = [...html.matchAll(/@font-face\{([^}]*)\}/g)].map((m) => m[1]!);
     const weights: string[] = [];
@@ -178,7 +232,7 @@ describe("the approved look's two inlined assets", () => {
     expect(faces).toHaveLength(2);
     expect(payloads.size).toBe(2);
     let checked = 0;
-    for (const selector of ["h1", ".play", ".open"]) {
+    for (const selector of ["h1", ".open"]) {
       // The rules that style `selector` alone or in a list, joined.
       const rules = [...html.matchAll(/(?<=\}|<style>)([^{}@]+)\{([^}]*)\}/g)]
         .filter((m) => m[1]!.split(",").includes(selector))
@@ -188,7 +242,7 @@ describe("the approved look's two inlined assets", () => {
       expect(weights, selector).toContain(rules.match(/font-weight:(\d+)/)?.[1]);
       checked += 1;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
   });
 });
 
@@ -210,7 +264,6 @@ describe("the page, every kind in every locale", () => {
         expect(html.startsWith("<!DOCTYPE html>"), at).toBe(true);
         expect(html, at).toContain(`<html lang="${locale}">`);
         expect(html, at).toContain(`>${DICTS[locale]!["openApp.fallback.title"]}</h1>`);
-        expect(html, at).toContain(DICTS[locale]!["openApp.fallback.play"]);
         expect(html, at).toContain(DICTS[locale]!["openApp.fallback.retry"]);
         expect(html, at).toContain(`href="${PLAY}"`);
 
@@ -236,9 +289,7 @@ describe("the page, every kind in every locale", () => {
         // No inline handler: CSP's nonce does not cover one.
         expect(html, at).not.toMatch(/\son[a-z]+=/i);
 
-        // The Android robot, inline, with its licence line; the request carries no browser name, so no Open in app.
-        expect(html.match(/<svg class="droid"[^>]*aria-label="Android"/g), at).toHaveLength(1);
-        expect(html, at).toContain(`>${DICTS[locale]!["openApp.fallback.androidCredit"]}</p>`);
+        // The request carries no browser name, so no Open in app.
         expect(openButton(html), at).toBeNull();
         expect(html.includes('data-testid="score-in-browser"'), at).toBe(kind === "score");
         expect(html.includes(DICTS[locale]!["openApp.fallback.scoreInBrowser"]!), at).toBe(kind === "score");
