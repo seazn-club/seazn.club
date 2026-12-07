@@ -48,6 +48,6 @@ Your plan sets how many clubs and teams your directory can hold and how large on
 
 Clubs, teams and squads belong to the organisation, not to one competition, so an [Event Pass](/help/billing/event-pass) does not change them.
 
-How many sides a division can hold is a separate limit, **entrants per division**: {{plan:entrants.per_division.max:community}} on Community and {{plan:entrants.per_division.max:pro}} on Pro. It counts the entrants in that division, whether or not each came from a directory team, and an Event Pass raises it for one competition. Enrolling a team adds an entrant to the division and no new team to the directory. A team you keep in the directory and never enrol still counts against the team limit.
+How many sides a division can hold is a separate limit, **entrants per division**: {{plan:entrants.per_division.max:community}} on Community and {{plan:entrants.per_division.max:pro}} on Pro. It counts the places the division holds, the entrants in it and the sign-ups that hold a place, whether or not each came from a directory team, and an Event Pass raises it for one competition. Enrolling a team adds an entrant to the division and no new team to the directory. A team you keep in the directory and never enrol still counts against the team limit.
 
 At a limit the page says "You've reached your plan's club limit." or "You've reached your plan's team limit." with a link to plans. A squad over its size is refused with "This squad has reached your plan's size limit." See [plans at a glance](/help/billing/plans).

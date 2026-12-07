@@ -24,8 +24,9 @@ import { queueRegistrationPromotionSkippedMail } from "./lifecycle-mail";
 import { promotionVerdict } from "./places-left";
 import { divisionFormatMaxes } from "./format-max";
 import { formatMaxPromotionRefusal } from "../roundrobin-refusal";
-import { divisionPlaysOnline, supportsOnlinePlay } from "@/server/external-play/online-play";
-import { assertOnlineRoom, assertSizeRoom, capBinder, countOnlineHeld, lockDivisionForCap, sizeForDoor } from "@/server/external-play/online-entrant-cap";
+import { divisionPlaysOnline } from "@/server/external-play/online-play";
+import { assertOnlineRoom, assertSizeRoom, capBinder, lockDivisionForCap, sizeForDoor } from "@/server/external-play/online-entrant-cap";
+import { heldPlaces, planCapIn, takesCapLock } from "../entrant-plan-cap";
 
 /** The waitlist's queue order, the ONE statement of it: oldest first by `coalesce(waitlisted_at, created_at)`, then `id` (V378/RS007 -
  *  see `promoteOldestWaitlisted`'s doc comment for why a lapsed promotion sorts by `waitlisted_at`). A comma list of `alias`'s keys,
@@ -99,11 +100,12 @@ export function freesTeamSlot(row: { status: string; free_agent: boolean }): boo
  *    raise. It is judged by the places the division HOLDS (`countOnlineHeld`: live entrants plus sign-ups let in), the count every
  *    online-cap door shares, not by the plan's count below, and it comes before the plan's refusal (at a plan of exactly 256 no
  *    upgrade changes anything);
- *  - past the PLAN's per-division limit (`planLimit`, the limit submit honours: `getLimit` with its add-on bonus; null = unlimited):
- *    always refused, 422 `PROMOTE_PLAN_LIMIT`. In an online division a plan limit LOWER than the cap also judges the online held
- *    count (re-review N2), with this same refusal;
+ *  - past the PLAN's per-division limit (`planLimit`, the limit submit honours: `getLimit` with its add-on bonus; null = unlimited) on a
+ *    division that has not started: always refused, 422 `PROMOTE_PLAN_LIMIT`. It is judged by the places the division HOLDS
+ *    (`heldPlaces`, live entrants plus sign-ups let in), the count every entrant door shares, so entrants added directly and
+ *    sign-ups share the one allowance. A division that is running is never refused by the plan (`planCapIn`);
  *  - at or past the division's OWN capacity: refused 409 `PROMOTE_OVER_CAPACITY` unless `confirmOverCapacity`.
- *  The format's, the plan's and the capacity's count is submit's own (team entries holding a place, a solo sign-up never one), taken under the same
+ *  The format's and the capacity's count is submit's own (team entries holding a place, a solo sign-up never one), taken under the same
  *  `division:` advisory lock and `registration_settings` row lock submit takes (in that order), so two promotions - or a promotion and
  *  a sign-up, an add, a Reinstate - cannot both pass on the last place. */
 export async function assertOrganiserPromotionHasRoom(
@@ -113,20 +115,23 @@ export async function assertOrganiserPromotionHasRoom(
 ): Promise<void> {
   // The `division:` lock first, then the settings row (the global order advisory -> row; the order is argued at the top of
   // online-entrant-cap.ts): a sign-up, an add or a Reinstate counts under the same lock, so none of them can pass on the place this
-  // one takes. The caller has locked its registration row already, the edge materialise's late entry makes anyway. Only a division of a
-  // sport that can play online takes it (`sport_key` is fixed at creation, so it is read before the lock): any other promotion has no
-  // online count to protect and never queues behind a fixture writer.
-  const [sportOf] = await tx<{ sport_key: string }[]>`select sport_key from divisions where id = ${divisionId}`;
-  if (sportOf && supportsOnlinePlay(sportOf.sport_key)) await lockDivisionForCap(tx, divisionId);
+  // one takes. The caller has locked its registration row already, the edge materialise's late entry makes anyway. A division takes it
+  // when something is counted under it (`takesCapLock`: a sport that can play online, or a plan cap that applies before Start;
+  // `sport_key` is fixed at creation, so it is read before the lock): any other promotion has no count to protect and never queues
+  // behind a fixture writer.
+  const [sportOf] = await tx<{ sport_key: string; status: string }[]>`select sport_key, status from divisions where id = ${divisionId}`;
+  if (sportOf && takesCapLock(sportOf, opts.planLimit)) await lockDivisionForCap(tx, divisionId);
   const [settings] = await tx<{ capacity: number | null }[]>`
     select capacity from registration_settings where division_id = ${divisionId} for update`;
   const [{ n: active }] = await tx<{ n: number }[]>`
     select count(*)::int as n from registrations
     where division_id = ${divisionId} and status in ${tx([...SPOT_HOLDERS])} and free_agent = false`;
   // Read under the same tenant transaction: whether the division plays online decides whether the online cap judges the promotion.
-  const [division] = await tx<{ sport_key: string; config: unknown }[]>`
-    select sport_key, config from divisions where id = ${divisionId}`;
+  const [division] = await tx<{ sport_key: string; config: unknown; status: string }[]>`
+    select sport_key, config, status from divisions where id = ${divisionId}`;
   const online = division ? divisionPlaysOnline(division) : false;
+  // The plan's limit that judges this division NOW: none once it has started (the format's max and the capacity still answer).
+  const planCap = planCapIn(division?.status ?? "", opts.planLimit);
   const planLimitRefusal = (limit: number, taken: number): HttpError =>
     new HttpError(
       422,
@@ -135,28 +140,26 @@ export async function assertOrganiserPromotionHasRoom(
       { limit, taken },
     );
   const formatMax = (await divisionFormatMaxes(tx, [divisionId])).get(divisionId) ?? null;
-  const verdict = promotionVerdict({ capacity: settings?.capacity ?? null, planLimit: opts.planLimit, formatMax, active });
+  // The plan's limit is judged below on the places HELD, so this verdict carries the format's max and the capacity only.
+  const verdict = promotionVerdict({ capacity: settings?.capacity ?? null, planLimit: null, formatMax, active });
   // W5 B4 (F8): the format's max entrants - no plan and no confirmation lifts it, so it is refused by the name the draw doors use.
   // B4 review m-8: in the promotion's own sentence ("already has {entrants}"), never the draw's "has 100" beside "up to 100".
   // It answers BEFORE the online cap (2026-11-22, owner "apply rec"): where both are past, the format's max is the tighter, real limit
   // (a 100-entrant league cannot be drawn with more however the cap moves) and its sentence says what to change.
   if (verdict.kind === "format_max") throw formatMaxPromotionRefusal(verdict.max, verdict.active);
   // Owner ruling 2026-11-21 (256 since 2026-11-23): past min(plan limit, 256) places an online chess division is full, and no confirmation lifts it. Judged by
-  // the one online count (live entrants + sign-ups let in), the promoted entry being the +1. Where the online cap binds (the plan's
-  // limit is absent or no lower) it is the online refusal, and it comes before the plan's (the tie at a plan of exactly 256: no upgrade
-  // changes anything) - after the format's max above; where a LOWER plan limit binds (re-review N2: a size pack's 96) the same count
-  // answers with the plan's own refusal.
-  const held = online ? await countOnlineHeld(tx, divisionId) : 0;
+  // the one count every door shares (`heldPlaces`: live entrants + sign-ups let in), the promoted entry being the +1. Where the online
+  // cap binds (the plan's limit is absent or no lower) it is the online refusal, and it comes before the plan's (the tie at a plan of
+  // exactly 256: no upgrade changes anything) - after the format's max above; where a LOWER plan limit binds (re-review N2: a size
+  // pack's 96) the same count answers with the plan's own refusal. A division that is not online is judged by the plan's limit alone.
+  const held = await heldPlaces(tx, divisionId);
   // The size the organiser bought is a third line (spec §7.6), read under the lock taken above: where it is the lowest, ONLINE_SIZE_FULL
   // answers, ahead of the plan's refusal just as the online cap does (the lowest line is the one that says what to change).
   const size = online ? await sizeForDoor(tx, divisionId) : null;
-  const binder = capBinder(online, opts.planLimit, size);
+  const binder = capBinder(online, planCap, size);
   if (binder === "online") assertOnlineRoom(held + 1);
   else if (binder === "size") assertSizeRoom(size!, held + 1);
-  if (verdict.kind === "plan_limit") throw planLimitRefusal(verdict.limit, verdict.active);
-  if (online && promotionVerdict({ capacity: null, planLimit: opts.planLimit, formatMax: null, active: held }).kind === "plan_limit") {
-    throw planLimitRefusal(opts.planLimit!, held);
-  }
+  if (planCap !== null && held >= planCap) throw planLimitRefusal(planCap, held);
   if (verdict.kind === "over_capacity" && !opts.confirmOverCapacity) {
     throw new HttpError(
       409,

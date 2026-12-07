@@ -53,6 +53,9 @@ describe("entrants/team-badges-and-bulk-enrolment.md: the format's maximum is ch
     expect(text, "names the Community limit by token").toContain("{{plan:entrants.per_division.max:community}} on Community");
     expect(text, "says where the format's limit bites").toContain("Before the division starts, that limit is checked when you start the division, not when you add entrants");
     expect(text, "says what a running stage does").toContain("Once a league or group stage is running, a bulk request that would take it past that limit is refused as a whole");
+    expect(text, "says the plan's figure counts places held and stops applying once the division runs").toContain(
+      "once it is running, a late entry goes ahead past the plan's figure",
+    );
     // The old sentence put Pro inside "refused as a whole": the Pro token may only appear after the Start sentence's lead.
     const refusal = text.slice(text.indexOf("A request that would go over it"), text.indexOf("On Pro"));
     expect(refusal, "the whole-request refusal is the Community one").not.toContain("{{plan:entrants.per_division.max:pro}}");

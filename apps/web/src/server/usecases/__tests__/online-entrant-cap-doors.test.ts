@@ -1143,7 +1143,7 @@ describe.skipIf(!HAS_DB)("a plan below 256 holds the mixed count too (re-review 
     expect(await heldOf(r.division.id), "never past the plan").toBe(96);
   });
 
-  it("plan 96, online: the organiser's promote is the plan's 422 once the mixed count is full; over the board the same plan counts rows only", async () => {
+  it("plan 96, online: the organiser's promote is the plan's 422 once the mixed count is full; over the board the same plan counts the same places", async () => {
     const r = await regRig("size-pack-96", "online", "manual");
     const w = await r.waiting();
     expect((await promoteFromWaitlist(r.auth, r.division.id, { registrationId: w }))!.status, "empty division: promoted").toBe("pending");
@@ -1152,11 +1152,15 @@ describe.skipIf(!HAS_DB)("a plan below 256 holds the mixed count too (re-review 
     expect(await heldOf(r.division.id), "premise: full at the plan's 96").toBe(96);
     const w2 = await r.waiting();
     await expect(promoteFromWaitlist(r.auth, r.division.id, { registrationId: w2 })).rejects.toMatchObject({ status: 422, code: PROMOTE_PLAN_LIMIT_CODE });
-    // Over the board the sign-ups and the added entrants are different counts, as they always were.
+    // Over the board the plan judges the same places: the added entrants and the sign-ups let in are one count.
     const otb = await regRig("size-pack-96", "otb", "manual");
     await otb.pendingSignUps(50);
     await fillEntrants(otb.division.id, 60);
-    expect(await verdictOf(() => addOne(otb.auth, "otb", otb.division.id)), "110 held over the board on a plan of 96: rows (60) decide").toBe("ok");
+    expect(await verdictOf(() => addOne(otb.auth, "otb", otb.division.id)), "110 held over the board on a plan of 96: the places held decide").toBe("plan");
+    const otbRoom = await regRig("size-pack-96", "otb", "manual");
+    await otbRoom.pendingSignUps(30);
+    await fillEntrants(otbRoom.division.id, 60);
+    expect(await verdictOf(() => addOne(otbRoom.auth, "otb", otbRoom.division.id)), "91 held over the board on a plan of 96: room").toBe("ok");
   });
 });
 
@@ -1269,8 +1273,8 @@ describe.skipIf(!HAS_DB)("auto-promotion never takes an online division past its
   });
 });
 
-describe.skipIf(!HAS_DB)("a division of a sport that cannot play online never queues on the division lock (re-review minor)", () => {
-  it("the public sign-up and an organiser's promote on a badminton division finish while the lock is held; on a chess division both wait (the control)", async () => {
+describe.skipIf(!HAS_DB)("a division that nothing counts never queues on the division lock (re-review minor)", () => {
+  it("with no plan cap, the public sign-up and an organiser's promote on a badminton division finish while the lock is held; on a chess division both wait (the control)", async () => {
     const chess = await regRig("pro", "otb", "auto");
     const chessSignUp = await holdingDivisionLock(chess.division.id, () => signUp(chess, "otb"));
     expect(chessSignUp.waited, "control: a chess division's sign-up queues").toBe(true);
@@ -1279,15 +1283,31 @@ describe.skipIf(!HAS_DB)("a division of a sport that cannot play online never qu
     const chessPromote = await holdingDivisionLock(chessManual.division.id, () => promoteFromWaitlist(chessManual.auth, chessManual.division.id, { registrationId: chessW }));
     expect(chessPromote.waited, "control: a chess division's promote queues").toBe(true);
 
-    const bad = await regRig("pro", "badminton", "auto");
+    // A plan with no per-division cap: a division of a sport that cannot play online has nothing to count, so nothing to lock for.
+    const bad = await regRig("unlimited", "badminton", "auto");
     const sign = await holdingDivisionLock(bad.division.id, () => signUp(bad, "badminton"));
     expect(sign.waited, "a badminton sign-up never waited on the division lock").toBe(false);
     expect(sign.outcome, "and it was served").toMatchObject({ status: "fulfilled", value: "confirmed" });
-    const badManual = await regRig("pro", "badminton", "manual");
+    const badManual = await regRig("unlimited", "badminton", "manual");
     const badW = await badManual.waiting();
     const promote = await holdingDivisionLock(badManual.division.id, () => promoteFromWaitlist(badManual.auth, badManual.division.id, { registrationId: badW }));
     expect(promote.waited, "a badminton promote never waited on the division lock").toBe(false);
     expect(promote.outcome.status).toBe("fulfilled");
+  });
+
+  it("with a plan cap, the same badminton sign-up and promote DO queue (they count the places held under it) - and a started division of that plan does not", async () => {
+    const capped = await regRig("pro", "badminton", "auto"); // a finite per-division cap (the rig's staff cap)
+    const sign = await holdingDivisionLock(capped.division.id, () => signUp(capped, "badminton"));
+    expect(sign.waited, "control: a capped badminton division's sign-up queues").toBe(true);
+    const cappedManual = await regRig("pro", "badminton", "manual");
+    const w = await cappedManual.waiting();
+    const promote = await holdingDivisionLock(cappedManual.division.id, () => promoteFromWaitlist(cappedManual.auth, cappedManual.division.id, { registrationId: w }));
+    expect(promote.waited, "control: a capped badminton division's promote queues").toBe(true);
+    // Once it has started the plan no longer judges it, so nothing is counted and nothing is waited for.
+    const running = await regRig("pro", "badminton", "auto");
+    await sql`update divisions set status = 'active' where id = ${running.division.id}`;
+    const late = await holdingDivisionLock(running.division.id, () => signUp(running, "badminton"));
+    expect(late.waited, "a started division's sign-up never waited on the division lock").toBe(false);
   });
 });
 
@@ -1617,13 +1637,25 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
     expect(checked, "plans walked").toBe(table.length);
   });
 
-  it("over the board a Reinstate is never capped online, on the same lower plan (the control: the plan's ROW count is not the door's)", async () => {
+  it("over the board a Reinstate is judged by the plan on the places held (sign-ups let in count), and is never capped by the online 256", async () => {
     const r = await regRig("event-pass-sized", "otb", "manual");
     await fillEntrants(r.division.id, 128);
     const [gone] = await idsOf(r.division.id);
     await sql`update entrants set status = 'withdrawn' where id = ${gone!}`;
-    await r.pendingSignUps(5); // over the board the sign-ups are a separate count
-    await expect(reinstate(r.auth, gone!)).resolves.toBeTruthy();
+    await r.pendingSignUps(5); // 127 entrants + 5 sign-ups let in = 132 held on a plan of 128
+    expect(await verdictOf(() => reinstate(r.auth, gone!)), "132 held on a plan of 128: the plan's refusal").toBe("plan");
+    const room = await regRig("event-pass-sized", "otb", "manual");
+    await fillEntrants(room.division.id, 128);
+    const [away] = await idsOf(room.division.id);
+    await sql`update entrants set status = 'withdrawn' where id = ${away!}`;
+    expect(await verdictOf(() => reinstate(room.auth, away!)), "127 held: the 128th place").toBe("ok");
+    // Not online: the 256 is no cap here. A plan with none takes a Reinstate past 256 held.
+    const open = await regRig("unlimited", "otb", "manual");
+    await fillEntrants(open.division.id, MAX);
+    const [left] = await idsOf(open.division.id);
+    await sql`update entrants set status = 'withdrawn' where id = ${left!}`;
+    await open.pendingSignUps(5);
+    expect(await verdictOf(() => reinstate(open.auth, left!)), "over the board, past 256 held, on a plan with no cap").toBe("ok");
   });
 
   it("every plan size: the online switch takes a division holding its line and refuses one more - the plan's 402 below 256, the switch's own 422 at and above", async () => {

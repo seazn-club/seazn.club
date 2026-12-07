@@ -41,11 +41,11 @@ const ONLINE = { sport_key: "boardgame", config: { onlinePlay: "lichess" } };
 const OVER_THE_BOARD = { sport_key: "boardgame", config: { variant: "classical" } };
 
 type Verdict = "ok" | "plan" | "online";
-/** What `assertEntrantRoom` answers for `adding` entrants to a division holding `rows` rows (the plan's count) and `held` places (the online count). */
+/** What `assertEntrantRoom` answers for `adding` entrants to a division holding `held` places (the one count every cap reads). */
 const verdictForCounts = (
   division: { sport_key: string; config: unknown },
   planCap: number | null,
-  counts: { rows: number; held: number },
+  counts: { held: number },
   adding: number,
 ): Verdict => {
   try {
@@ -59,7 +59,7 @@ const verdictForCounts = (
 };
 /** One entrant added to a division whose two counts agree (`wouldBe - 1` of each): the cap's own table, before the counts diverge. */
 const verdictOf = (division: { sport_key: string; config: unknown }, planCap: number | null, wouldBe: number): Verdict =>
-  verdictForCounts(division, planCap, { rows: wouldBe - 1, held: wouldBe - 1 }, 1);
+  verdictForCounts(division, planCap, { held: wouldBe - 1 }, 1);
 
 describe("the constant", () => {
   it("is the owner's 256 (2026-11-23: lifted from 128 after the 256-board real-lila load run), and is the one number the predicate's module re-exports", () => {
@@ -150,32 +150,40 @@ describe("assertEntrantRoom: which refusal answers, and where the line falls", (
     expect(checked).toBe(table.length);
   });
 
-  it("the two counts are separate (review C1): the online cap reads `held`, the plan's cap reads `rows` - each refuses on its own count only", () => {
-    // [plan cap, rows (every entrants row), held (places held), adding, verdict]
-    const table: [number | null, number, number, number, Verdict][] = [
-      [512, 600, 200, 1, "plan"], // 600 rows, 400 of them withdrawn: the plan's count refuses; the online count (200) would not
-      [null, 600, 200, 1, "ok"], // unlimited: no plan cap, and 200 held is under the online cap - withdrawn rows are not places
-      [512, 300, 255, 1, "ok"], // the 256th place, whatever the rows say
-      [512, 300, 256, 1, "online"], // the 257th place: held says full though only 300 rows exist
-      [512, 10, 256, 1, "online"], // sign-ups let in fill places that are not rows at all: 10 rows, 256 held
-      [512, 10, 255, 2, "online"], // a batch of two on 255 held
-      [256, 256, 256, 1, "online"], // the tie (Pro): both full, the online cap answers (no upgrade changes anything)
-      [128, 40, 128, 1, "plan"], // an Event Pass's 128, below the online cap: the PLAN's refusal, on the places held
-      [64, 64, 10, 1, "plan"], // Community: its own 64 rows bind, online or not
-      [64, 10, 64, 1, "plan"], // ...a plan BELOW the online cap judges the places held too (re-review N2): 64 held on a plan of 64, rows (10) or not
-      [96, 40, 95, 1, "ok"], // a size pack's 96: the 96th place
-      [96, 40, 96, 1, "plan"], // ...the 97th is the PLAN's refusal, on the places held (96 added and 96 signed up is 192)
-      [96, 96, 10, 1, "plan"], // ...and its own rows still refuse on their own
+  it("one count (review C1, re-review N2): the plan's cap and the online cap both read the places HELD - withdrawn rows are not places, sign-ups let in are", () => {
+    // [plan cap, held (places held), adding, verdict]
+    const table: [number | null, number, number, Verdict][] = [
+      [512, 200, 1, "ok"], // 600 rows of which 400 withdrawn is 200 held: a withdrawn row is not a place, so the plan does not refuse
+      [null, 200, 1, "ok"], // unlimited: no plan cap, and 200 held is under the online cap
+      [512, 255, 1, "ok"], // the 256th place
+      [512, 256, 1, "online"], // the 257th place: held says full though fewer rows exist (sign-ups let in fill places that are not rows)
+      [512, 255, 2, "online"], // a batch of two on 255 held
+      [256, 256, 1, "online"], // the tie (Pro): both full, the online cap answers (no upgrade changes anything)
+      [128, 128, 1, "plan"], // an Event Pass's 128, below the online cap: the PLAN's refusal, on the places held
+      [64, 64, 1, "plan"], // Community: its own 64, on the places held
+      [64, 10, 1, "ok"], // 64 rows of which 54 are withdrawn hold 10 places: room, where the row count used to refuse
+      [96, 95, 1, "ok"], // a size pack's 96: the 96th place
+      [96, 96, 1, "plan"], // ...the 97th is the PLAN's refusal, on the places held (96 added and 96 signed up is 192)
     ];
     let checked = 0;
-    for (const [plan, rows, held, adding, want] of table) {
-      expect(verdictForCounts(ONLINE, plan, { rows, held }, adding), `online, plan ${plan}, rows ${rows}, held ${held}, adding ${adding}`).toBe(want);
+    for (const [plan, held, adding, want] of table) {
+      expect(verdictForCounts(ONLINE, plan, { held }, adding), `online, plan ${plan}, held ${held}, adding ${adding}`).toBe(want);
       checked += 1;
     }
     expect(checked).toBe(table.length);
-    // Over the board `held` is not looked at at all.
-    expect(verdictForCounts(OVER_THE_BOARD, 512, { rows: 10, held: 5_000 }, 1), "over the board: held is ignored").toBe("ok");
-    expect(verdictForCounts(OVER_THE_BOARD, 512, { rows: 512, held: 0 }, 1), "over the board: the plan's rows still refuse").toBe("plan");
+    // Over the board the plan's cap reads the same count; the online cap is not in play.
+    const OVER_BOARD: [number | null, number, number, Verdict][] = [
+      [512, 10, 1, "ok"],
+      [512, 511, 1, "ok"],
+      [512, 512, 1, "plan"], // the 513th place
+      [512, 5_000, 1, "plan"],
+      [null, 5_000, 1, "ok"], // no plan cap: nothing here refuses (the format's maximum bounds it at Start)
+    ];
+    for (const [plan, held, adding, want] of OVER_BOARD) {
+      expect(verdictForCounts(OVER_THE_BOARD, plan, { held }, adding), `over the board, plan ${plan}, held ${held}`).toBe(want);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: rows judged").toBe(table.length + OVER_BOARD.length);
   });
 
   it("onlineRoomLeft and assertOnlineRoom: 256 minus what is held, never below 0, and the line falls between 256 and 257", () => {
@@ -390,7 +398,7 @@ describe("Task 7: effectiveEntrantCap and capBinder with the size", () => {
   });
 
   it("a size never read (undefined) on an online division fails closed with ONLINE_SIZE_NOT_READ at every judgement, and is not asked of one that is not online", () => {
-    const COUNTS = { rows: 1, held: 1 };
+    const COUNTS = { held: 1 };
     const unread = (n: string, run: () => unknown) => expect(run, n).toThrow(ONLINE_SIZE_NOT_READ);
     let checked = 0;
     // Every plan shape: a lower plan, the tie, above it, unlimited - the omission is a defect whichever line would have bound.
@@ -456,7 +464,7 @@ describe("Task 7: ONLINE_SIZE_FULL", () => {
 
 describe("Task 7: assertEntrantRoom (add) with the size", () => {
   type V = Verdict | "size";
-  const verdict = (planCap: number | null, size: OnlineSize | null, counts: { rows: number; held: number }, adding: number): V => {
+  const verdict = (planCap: number | null, size: OnlineSize | null, counts: { held: number }, adding: number): V => {
     try {
       assertEntrantRoom(ONLINE, planCap, counts, adding, size);
       return "ok";
@@ -470,30 +478,30 @@ describe("Task 7: assertEntrantRoom (add) with the size", () => {
   };
 
   it("which refusal answers: the lowest of plan, size and 256 (every row typed from the ruling)", () => {
-    // [plan cap, size, rows, held, adding, verdict]
-    const t: [number | null, OnlineSize | null, number, number, number, V][] = [
-      [256, 16, 0, 0, 1, "ok"], // the empty case first
-      [256, 16, 15, 15, 1, "ok"], // the 16th
-      [256, 16, 16, 16, 1, "size"], // the 17th: the size
-      [256, 32, 31, 31, 1, "ok"],
-      [256, 32, 32, 32, 1, "size"],
-      [256, 32, 31, 31, 2, "size"], // a batch is judged whole
-      [32, 64, 32, 32, 1, "plan"], // plan 32 size 64: the plan's 402
-      [96, 128, 96, 96, 1, "plan"], // plan 96 size 128: the 97th gets the plan's refusal
-      [96, 128, 95, 95, 1, "ok"],
-      [64, 64, 64, 64, 1, "plan"], // the tie goes to the plan
-      [512, 256, 256, 256, 1, "online"], // size 256: ONLINE_DIVISION_FULL
-      [null, 256, 256, 256, 1, "online"],
-      [null, 16, 16, 16, 1, "size"],
-      [512, null, 256, 256, 1, "online"], // no live row: today's cap
-      [512, null, 100, 100, 1, "ok"],
-      [64, null, 64, 64, 1, "plan"],
-      [512, 16, 600, 3, 1, "plan"], // the plan's own ROW count (withdrawn rows included) still answers for itself
-      [512, 32, 40, 32, 1, "size"], // rows 40 are fine for a 512 plan; held 32 is the size
+    // [plan cap, size, held, adding, verdict]
+    const t: [number | null, OnlineSize | null, number, number, V][] = [
+      [256, 16, 0, 1, "ok"], // the empty case first
+      [256, 16, 15, 1, "ok"], // the 16th
+      [256, 16, 16, 1, "size"], // the 17th: the size
+      [256, 32, 31, 1, "ok"],
+      [256, 32, 32, 1, "size"],
+      [256, 32, 31, 2, "size"], // a batch is judged whole
+      [32, 64, 32, 1, "plan"], // plan 32 size 64: the plan's 402
+      [96, 128, 96, 1, "plan"], // plan 96 size 128: the 97th gets the plan's refusal
+      [96, 128, 95, 1, "ok"],
+      [64, 64, 64, 1, "plan"], // the tie goes to the plan
+      [512, 256, 256, 1, "online"], // size 256: ONLINE_DIVISION_FULL
+      [null, 256, 256, 1, "online"],
+      [null, 16, 16, 1, "size"],
+      [512, null, 256, 1, "online"], // no live row: today's cap
+      [512, null, 100, 1, "ok"],
+      [64, null, 64, 1, "plan"],
+      [512, 16, 3, 1, "ok"], // withdrawn rows are not places: 3 held is room for a 16 size on a 512 plan
+      [512, 32, 32, 1, "size"], // held 32 is the size
     ];
     let checked = 0;
-    for (const [plan, size, rows, held, adding, want] of t) {
-      expect(verdict(plan, size, { rows, held }, adding), `plan ${plan}, size ${size}, rows ${rows}, held ${held}, +${adding}`).toBe(want);
+    for (const [plan, size, held, adding, want] of t) {
+      expect(verdict(plan, size, { held }, adding), `plan ${plan}, size ${size}, held ${held}, +${adding}`).toBe(want);
       checked += 1;
     }
     expect(checked).toBe(t.length);
@@ -503,7 +511,7 @@ describe("Task 7: assertEntrantRoom (add) with the size", () => {
   it("over the board the size is ignored, even if one is passed (another sport / another mode never reads a package)", () => {
     let checked = 0;
     for (const size of [null, 16, 256] as (OnlineSize | null)[]) {
-      expect(() => assertEntrantRoom(OVER_THE_BOARD, 512, { rows: 100, held: 100 }, 1, size), `size ${size}`).not.toThrow();
+      expect(() => assertEntrantRoom(OVER_THE_BOARD, 512, { held: 100 }, 1, size), `size ${size}`).not.toThrow();
       checked += 1;
     }
     expect(checked).toBe(3);
@@ -560,17 +568,19 @@ describe("Task 7: the door list is data in the leaf, and it names every place th
    *  spec §5.2 / §7.6 list of doors, not derived: the scan below asserts the source agrees. `online_switch` has no `sizeForDoor` call
    *  - its size is the request's (the save writes the row), judged by `assertSizeFits` (online-package/size.ts). */
   const SITES: Record<string, string[]> = {
-    "usecases/entrants.ts": ["add_entrants", "reinstate"],
+    "usecases/entrants.ts": ["add_entrants"],
+    "usecases/entrant-plan-cap.ts": ["reinstate"],
     "usecases/registration-submit/submit-group.ts": ["sign_up"],
     "usecases/registrations/waitlist.ts": ["promote", "confirm", "waive"],
     "usecases/registrations/settings.ts": ["capacity_save", "places_left"],
     "external-play/online-entrant-cap.ts": ["auto_promotion"],
   };
-  /** How many `sizeForDoor(` calls each file holds: one per site, two where a file holds two (entrants: add and Reinstate; settings:
+  /** How many `sizeForDoor(` calls each file holds: one per site, two where a file holds two (settings:
    *  the capacity save and the places-left read). Promote / Confirm / Waive share the ONE room check; the automatic promotions
    *  share the ONE guard (`onlineCapHoldsPromotion`, in the cap module itself). */
   const CALLS: Record<string, number> = {
-    "usecases/entrants.ts": 2,
+    "usecases/entrants.ts": 1,
+    "usecases/entrant-plan-cap.ts": 1,
     "usecases/registration-submit/submit-group.ts": 1,
     "usecases/registrations/waitlist.ts": 1,
     "usecases/registrations/settings.ts": 2,
