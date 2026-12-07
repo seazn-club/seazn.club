@@ -218,9 +218,13 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // RE-APPROVED 2026-12-07 (plan-limits F4), four surfaces, each read against lib/on-sale.ts and server/help-switches.ts: the price sentence
 // (now an {{#onsale event_pass}} block that prints {{price:event_pass}}), the 'pass raises its competition' sentence (entrants per division up to
 // the NULL-cap phrase), and the two ends of the 'Where you see it' offer list (the {{#onsale}} block around the buy surfaces).
+// RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1), five surfaces, each read against lib/pass-vs-plan.ts, lib/upgrade-page-state.ts and lib/on-sale.ts:
+// the description (explains the pass, no longer invites a payment), the one-time-credits bullet (the pricing-page pointer sits in an {{#onsale}} block),
+// a held-pass sentence for Pro (the higher number wins on each limit), the Pro offer paragraph (offered where the pass raises a limit Pro caps, Enterprise not,
+// every figure a plan token, all inside {{#onsale event_pass}}), and the example (the pass is added, not bought).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "7af62a47607d7223",
-  "df693590fa631354",
+  "7638bb8eff573bea",
   "a9ea405a3ad2513e",
   "0a3180517e9fd935",
   "f7b07ebbc2cb7f07",
@@ -243,7 +247,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "7bc08add4baa8871",
   "47575ba7b53d0edb",
   "a43842a611fc3a7a",
-  "b8b991b8ac52403c",
+  "1197ad4b3796fad7",
   "b90d6ce033e2aacc",
   "363febc178ed3a6d",
   "013e3950b602f09c",
@@ -254,10 +258,11 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "2c71ecc7e7b6fd93",
   "a0aa3d50e6ac79e4",
   "cd15295be8476d4f",
-  "79fe07dbdd2047af",
+  "0f47d78e0a57fb52",
+  "dda6f4f3bc8dddd7",
   "5ca9255bef66b31f",
   "2cbb33072d1f7a5b",
-  "5c8fc0ddc9ef6839",
+  "955c47ed838649b9",
 ];
 
 /**
@@ -276,6 +281,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
  * notes so it is not mistaken for a broken test.
  */
 // RE-APPROVED 2026-12-07 (plan-limits F4): the Event Pass and Pro paragraphs say 'entrants per division up to <token>' (V577 made the cap NULL: the format's maximum).
+// RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1): the Event Pass section, the pass row of the fee table, the sentence that explains that row and the Riverside example each sit
+// in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
   "bc2337dbe88e419f",
   "ae32da130f61f2ff",
@@ -302,10 +309,12 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "b3d6a35eb89bf4aa",
   "8d492ed84863d364",
   "f5efc5625de91596",
+  "2a074af93f4c9265",
   "a07947b88760f99c",
   "5d2c921683c93232",
   "a82fdfa5d03bab21",
   "5763f3e946991ded",
+  "e5d08ca88472b094",
   "631d2073630b49af",
   "a61de7c0f309fb94",
   "3051b1364a98c37a",
@@ -324,12 +333,12 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "3346f44e2631b5f2",
   "63402ce5db94d1d1",
   "d2190ce79f9684a3",
-  "27c6b59daf2c3d91",
-  "1611cc8363d1e55f",
+  "f7674113571934df",
+  "a2273408e56ca0ec",
   "9f02f03d3e03b9a1",
   "fa82fffd8931ee91",
-  "e099a23869b52e2c",
-  "bf4cd5d95fc08c3d",
+  "efce02dd02f3bce1",
+  "705264d41b5d9818",
 ];
 
 /**
@@ -700,9 +709,11 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
  *  one: it is money copy. */
 // RE-APPROVED 2026-12-07 (plan-limits F4): the buying sections sit in one {{#onsale event_pass}} block (with the closing marker and the example's own block),
 // and the opening paragraph now points a holder of a pass at the pages that explain it. Read against lib/on-sale.ts: the switch gates new sales only.
+// RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1), two surfaces: the description (explains how a pass reaches a competition, no longer invites a payment) and the
+// 'Your plan already covers it' bullet (the upgrade-page quote is Enterprise's; Pro is offered a pass where it raises a limit Pro caps). Read against lib/pass-vs-plan.ts.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "c73139ddc9789671",
-  "7a01d2f2cc74de5e",
+  "076fc1607323d8dc",
   "dea2ec39ded036dd",
   "80347750ee3b785c",
   "da2c0e6e1cdb899a",
@@ -716,7 +727,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "99472764b41be9b0",
   "ddb02a507c342d14",
   "141f98762fb2f282",
-  "9b6c68dd4b483249",
+  "cd204f5233ee7db6",
   "a75386d8147ad724",
   "83a8e47b6c695587",
   "95247b4cc6e5b740",

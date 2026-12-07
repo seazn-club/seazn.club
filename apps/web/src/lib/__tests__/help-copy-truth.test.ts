@@ -73,6 +73,8 @@ import {
 import { HELP_ARTICLE_SLUGS, helpUrl } from "@/lib/help";
 import { allHelpArticles } from "@/server/help-content";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
+import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
+import { resolveHelpSwitches } from "@/server/help-switches";
 import { resolveHelpTokens } from "@/server/help-tokens";
 import { TIPS } from "@/config/tips";
 import { attachConfirmKey } from "@/lib/billing-group-view";
@@ -175,6 +177,12 @@ const PASS_PAGES: ReadonlyArray<readonly [label: string, text: string]> = [
  *  says Community is "free forever" two headings up; a permanence scan over the
  *  whole file would red on a true sentence. */
 const plansPassSection = markdownSection(plans, /Event Pass/);
+/** A page as a reader sees it while EVERY sellable is on sale: the `{{#onsale}}` tags are gone and their bodies stay, so a reader of tables
+ *  and sections below sees contiguous Markdown (a slice of the raw page cuts a block in half, and a closer with no opener throws).
+ *  What the page reads like with the pass OFF sale is help-pass-off-sale.test.ts's. */
+const withSalesOn = (markdown: string): string =>
+  resolveHelpSwitches(markdown, undefined, { registry: Object.fromEntries(SELLABLE_IDS.map((id) => [id, true])) as Record<SellableId, boolean> });
+const plansPassSectionOn = markdownSection(withSalesOn(plans), /Event Pass/);
 const feeLadderSection = markdownSection(plans, /platform fee/i);
 const groupsSection = markdownSection(plans, /several organisations/i);
 
@@ -942,7 +950,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     for (const article of allHelpArticles().values()) {
       // RAW markdown, frontmatter included — `allHelpArticles` has stripped it,
       // and a fee table could as easily sit in a `description`.
-      for (const table of feeLadderTables(helpArticleBySlug(article.slug))) {
+      for (const table of feeLadderTables(withSalesOn(helpArticleBySlug(article.slug)))) {
         found.push({ slug: article.slug, rows: table.rows.length });
         const spec = LADDER_REQUIREMENTS[article.slug];
         for (const fault of feeLadderFaults(table.rows, live, spec?.require)) {
@@ -1060,7 +1068,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
   // their own plans'.
   it("the pass comparison table pairs every cell with its own plan's live value", async () => {
     const before = nullCapCells;
-    const { faults, compared } = await tokenTableCells("event-pass.md", eventPass);
+    const { faults, compared } = await tokenTableCells("event-pass.md", withSalesOn(eventPass));
     expect(faults).toEqual([]);
     // Pro's and the pass's entrants cells are NULL: both are read as the format's maximum, not skipped.
     expect(nullCapCells - before, "the NULL entrants cells of the comparison table were not read").toBe(2);
@@ -1081,7 +1089,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
 
   it("plans.md's limits table pairs every cell with its own plan's live value", async () => {
     const before = nullCapCells;
-    const { faults, compared } = await tokenTableCells("plans.md", plans);
+    const { faults, compared } = await tokenTableCells("plans.md", withSalesOn(plans));
     expect(faults).toEqual([]);
     expect(nullCapCells - before, "Pro's NULL entrants cell was not read").toBe(1);
     // Eight rows by three plans, plus the fee ladder's four plan rows.
@@ -1130,12 +1138,12 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     });
     for (const cap of [77, null]) {
       expect(resolveHelpTokens(eventPass, withCap(cap)), `event-pass.md says ${cap ?? "NULL"}`).toContain(entrantsClaim(cap));
-      expect(resolveHelpTokens(plansPassSection!, withCap(cap)), `plans.md says ${cap ?? "NULL"}`).toContain(entrantsClaim(cap));
+      expect(resolveHelpTokens(plansPassSectionOn!, withCap(cap)), `plans.md says ${cap ?? "NULL"}`).toContain(entrantsClaim(cap));
     }
 
     for (const [label, text] of [
       ["event-pass.md", resolveHelpTokens(eventPass, matrix)],
-      ["plans.md#event-pass", resolveHelpTokens(plansPassSection!, matrix)],
+      ["plans.md#event-pass", resolveHelpTokens(plansPassSectionOn!, matrix)],
     ] as const) {
       expect(text, `${label}: M's entrant cap`).toContain(entrantsClaim(m.entrants));
       expect(text, `${label}: M's division cap`).toContain(`${m.divisions} divisions`);

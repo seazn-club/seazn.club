@@ -38,6 +38,7 @@ When you reach a limit, adding one more is refused. Public dashboards are the ex
 
 Community is free, with no card. It runs up to {{plan:competitions.max_active:community}} active competitions, each with up to {{plan:divisions.per_competition.max:community}} divisions and {{plan:entrants.per_division.max:community}} entrants per division, and up to {{plan:members.max:community}} team members. You can run real competitions on it, take entry fees by card or offline, put your logo on your public pages and export plain PDF and spreadsheet files.
 
+{{#onsale event_pass}}
 ## Event Pass, for one competition
 
 An Event Pass is a one-time payment that lifts **one competition** while it runs. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}, and adds most of Pro's features to it. There is no subscription.
@@ -46,6 +47,7 @@ Buying a pass also adds a one-time top-up of AI credits to your organisation, an
 
 The pass stops once the competition is completed or archived, or a week after its end date. A new competition needs its own pass. See [when an Event Pass ends](/help/billing/event-pass-ends).
 
+{{/onsale}}
 ## Pro, for every competition
 
 Pro lifts every competition in your organisation to {{plan:divisions.per_competition.max:pro}} divisions, with entrants per division up to {{plan:entrants.per_division.max:pro}}. It has no limit on active competitions and allows up to {{plan:members.max:pro}} team members. It adds:
@@ -75,11 +77,18 @@ Taking entry fees is free on every plan. What your plan changes is the fee we ke
 | Plan | Platform fee |
 | --- | --- |
 | Community | {{plan:registration.fee_bps:community}}% |
+{{#onsale event_pass}}
 | Event Pass | {{plan:registration.fee_bps:event_pass}}% |
+{{/onsale}}
 | Pro | {{plan:registration.fee_bps:pro}}% |
 | Enterprise | {{plan:registration.fee_bps:enterprise}}% |
 
-The Event Pass row is for the competition a pass covers. Stripe's own card processing fee is separate. Once a competition takes its first paid entry, its rate is locked for that competition. See [the entry-fee rate locks when sales start](/help/billing/groups#the-entry-fee-rate-locks-when-sales-start) and [how card entry fees flow](/help/registration/card-payments).
+{{#onsale event_pass}}
+The Event Pass row is for the competition a pass covers.
+{{/onsale}}
+Stripe's own card processing fee is separate. Once a competition takes its first paid entry, its rate is locked for that competition. See [the entry-fee rate locks when sales start](/help/billing/groups#the-entry-fee-rate-locks-when-sales-start) and [how card entry fees flow](/help/registration/card-payments).
 
+{{#onsale event_pass}}
 > **Example**
 > Riverside Racquets is on Community and runs Autumn Open and Club Championship. **Usage** shows **Active competitions 2 / {{plan:competitions.max_active:community}}**. They buy an Event Pass for Autumn Open, and the count drops to 1, because a competition with a pass does not count. They can now create more competitions until **Usage** is back at the limit. Creating one more after that is refused until they finish or archive one.
+{{/onsale}}

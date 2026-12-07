@@ -1,6 +1,6 @@
 ---
 title: Buy an Event Pass
-description: Who can buy a pass, how to buy one, what you get afterwards, and when a competition can no longer take one.
+description: How an Event Pass reaches a competition: who it is for, what you get afterwards, and when a competition stops taking one.
 order: 9
 related: billing/event-pass, billing/event-pass-ends, billing/change-plan
 ---
@@ -29,7 +29,7 @@ When the payment goes through, the competition's overview shows **Event Pass act
 ## When there is no Buy button
 
 - **The competition already has a pass.** The upgrade page shows **Event Pass active** instead. A competition holds one pass.
-- **Your plan already covers it.** On Pro and Enterprise, the upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
+- **Your plan already covers it.** On Enterprise, the upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.** On Pro, the page offers a pass only while the pass raises something Pro caps: see [where you see the pass](/help/billing/event-pass#where-you-see-it).
 - **The competition is closed to passes.** See below.
 
 If something changed after the page loaded, for example someone else bought the pass a moment ago, choosing **Buy the pass** shows **This purchase can’t go ahead — the page may be out of date. Reload and try again.**

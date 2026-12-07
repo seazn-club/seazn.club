@@ -31,7 +31,7 @@ Open **Settings** and choose **Credits**. The page has two sides, switched at th
 
 Free credits that are not used by the end of the month expire. The history shows them as **Unused free credits expired**.
 
-An Event Pass adds a one-time batch of Seazn credits when it is bought. They show in the history as **Event Pass credits**. The number is on the [pricing page](/pricing).
+The one-time batch of Seazn credits that an Event Pass adds shows in the history as **Event Pass credits**.{{#onsale event_pass}} The number is on the [pricing page](/pricing).{{/onsale}}
 
 ## Buy a pack
 

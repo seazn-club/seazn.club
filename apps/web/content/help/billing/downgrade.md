@@ -48,7 +48,9 @@ Card entry fees keep working on Community. Your Stripe connection stays linked a
 ## Make room
 
 - **Archive** a competition, or mark one **completed**. The read-only competition you used most recently becomes editable again, one for each place you free.
+{{#onsale event_pass}}
 - **Buy an Event Pass** for a competition. It leaves the count, and if it was read-only it is editable again. See [buy an Event Pass](/help/billing/buy-an-event-pass).
+{{/onsale}}
 - **Remove a team member** to make room for a frozen one.
 - **Go back to Pro**, and everything is editable again.
 

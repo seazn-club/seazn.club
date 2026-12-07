@@ -14,6 +14,7 @@ import { BLOG_GOLDENS } from "@/blog/examples/goldens";
 import { blogLeakText, findBlogLeaks } from "@/blog/leaks";
 import { BlogArtFigure } from "@/components/blog/blog-art";
 import { BlogFrontmatterError, PLAN_WORD, TYPED_FIGURE, allBlogPosts, parseBlogFrontmatter } from "@/server/blog-content";
+import enMarketing from "@/dictionaries/en/marketing.json";
 import { renderBlogPost } from "@/server/blog-render";
 import { resolveHelpSwitches } from "@/server/help-switches";
 import { MAX_DURATION_MINUTES } from "@/server/relay/config";
@@ -136,6 +137,13 @@ describe("the streaming guide's credit sentence", () => {
     expect(line, "the post links the credits page").toBeDefined();
     expect(line, "and the pricing page, where the length and the packs are").toContain("](/pricing)");
     expect(line, "and types no match length of its own").not.toMatch(/\b\d+(?:\.\d+)?\s*(?:hours?|minutes?)\b/i);
+    // What the line says /pricing holds must be on /pricing: the comparison table's note carries the length (a {length} placeholder
+    // the page fills) and says more are "sold in packs", and carries no pack price. So the line may promise the first, never the cost.
+    const note = enMarketing["pricing.matrix.streaming.credits.monthly.note"];
+    expect(note, "/pricing says how long one stream covers").toContain("{length}");
+    expect(note, "/pricing mentions the packs").toMatch(/sold in packs/);
+    expect(note, "/pricing's note quotes no pack price").not.toMatch(/[$€£₹]|\bcosts?\b|\bprices?\b/i);
+    expect(line, "the post does not send the reader to /pricing for a pack cost").not.toMatch(/\b(?:costs?|prices?|how much)\b/i);
   });
 });
 

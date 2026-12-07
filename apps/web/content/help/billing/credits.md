@@ -36,7 +36,7 @@ The grant does not roll over. A new grant arrives at the start of each calendar 
 
 If you move to Pro partway through a month, the Pro grant starts at the next calendar month. The one exception is your organisation's first Pro subscription, which brings a one-time trial grant straight away.
 
-An Event Pass adds a one-time top-up of AI credits when it is bought. Those credits go with your packs and never expire. The size of the top-up is on the [pricing page](/pricing).
+The one-time top-up of AI credits that an Event Pass adds goes with your packs and never expires.{{#onsale event_pass}} The size of the top-up is on the [pricing page](/pricing).{{/onsale}}
 
 If your plan stops being paid for, for example after a failed renewal runs out its grace period, the grant drops to the Community amount until the plan is back in good standing.
 
