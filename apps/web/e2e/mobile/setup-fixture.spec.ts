@@ -1833,7 +1833,7 @@ test("division builder: the plan's entrant limit wraps inside the picked card an
     await expect(line, `one cap line, on the picked card, at ${w}px`).toHaveCount(1);
     await expect(line).toBeVisible();
     await expect(line, "the Community variant, naming Community's figure").toHaveAttribute("data-cap-line", "plan");
-    await expect(line).toContainText(`${uiEn["divBuilder.card.capCommunity"]!.split("{cap}")[0]}${new Intl.NumberFormat("en").format(cap)}`);
+    await expect(line).toContainText(`${uiEn["divBuilder.card.capCommunity"]!.split("{cap}")[0]!.replaceAll("\u00a0", " ")}${new Intl.NumberFormat("en").format(cap)}`);
     await expectNoHorizontalScroll(p);
     const card = p.locator("label[data-template]:has(input:checked)");
     const lineBox = (await line.boundingBox())!;

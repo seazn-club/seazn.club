@@ -98,9 +98,11 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
   })();
 
   it("quotes the two Community sentences and the Pro sentence as the dictionary words them, with the Community figure as a token", () => {
-    const community = ui["divBuilder.card.capCommunity"]!;
-    const noMax = ui["divBuilder.card.capCommunityNoMax"]!;
-    const format = ui["divBuilder.card.maxEntrants"]!;
+    // The dictionary holds its non-breaking spaces (the line breaks only before "Pro"); the page's prose quotes the words with plain ones.
+    const plain = (text: string) => text.replaceAll("\u00a0", " ");
+    const community = plain(ui["divBuilder.card.capCommunity"]!);
+    const noMax = plain(ui["divBuilder.card.capCommunityNoMax"]!);
+    const format = plain(ui["divBuilder.card.maxEntrants"]!);
     const [before, afterCap] = community.split("{cap}");
     // "Community: up to {cap} entrants · Pro: up to {max}": the page quotes everything up to the format's figure.
     expect(para, "the Community sentence, up to the format's figure").toContain(`"${before}{{plan:entrants.per_division.max:community}}${afterCap!.replace(" {max}", "")}"`);

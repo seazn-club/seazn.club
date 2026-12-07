@@ -113,7 +113,7 @@ const next = (page: Page) => page.getByTestId("division-builder-next").click();
 const reviewRow = (page: Page, id: string) => page.locator(`[data-review-row="${id}"]`);
 /** A dictionary sentence as a pattern: the placeholders given are put in, any other matches a grouped number. */
 const sentencePattern = (sentence: string, vars: Record<string, string> = {}) =>
-  new RegExp("^" + sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{(\w+)\\\}/g, (_m, k: string) => vars[k] ?? "[\\d,.\\u202f\\u00a0]+") + "$");
+  new RegExp("^" + sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("\u00a0", "[ \\u00a0]").replace(/\\\{(\w+)\\\}/g, (_m, k: string) => vars[k] ?? "[\\d,.\\u202f\\u00a0]+") + "$");
 
 /** The owner's popular sports, in his order (C9 R2 brief, 2026-11-03). */
 const POPULAR = ["football", "cricket", "badminton", "tennis", "tabletennis"];
