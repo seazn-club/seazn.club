@@ -234,8 +234,11 @@ test("W7 an organiser runs an Americano Night of twelve: scores round 1 from the
     expect((await apiJson(request, `/api/v1/fixtures/${c.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} })).status).toBeLessThan(300);
     expect((await apiJson(request, `/api/v1/fixtures/${c.fixture_id}/events`, "POST", { expected_seq: 1, type: "tennis.set_summary", payload: { home: SET, away: 0 } })).status).toBeLessThan(300);
   }
-  // The leaver played round 3 (the first player on its first court), so her round-3 points are the ones that must be kept.
-  const leaverPerson = (await seats()).rounds.find((r) => r.round_no === 3)!.matches[0]!.team1.players[0]!.person_id;
+  // The leaver played round 3 (the first of the TWELVE seated in it, court by court), so her round-3 points are the ones that must be kept.
+  // Never simply the first seat: the draw is seeded per stage, and the 13th joiner may hold it.
+  const leaverPerson = (await seats()).rounds.find((r) => r.round_no === 3)!.matches
+    .flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id))
+    .find((id) => people.some((p) => p.person === id));
   const leaver = people.find((p) => p.person === leaverPerson)!;
   expect(leaver, "premise: the round-3 player is one of the twelve").toBeDefined();
   const pointsBefore = (await view()).leaderboard.find((l) => l.person_id === leaver.person)!.total;
