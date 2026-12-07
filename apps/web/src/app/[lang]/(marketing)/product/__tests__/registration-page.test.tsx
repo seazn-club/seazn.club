@@ -26,6 +26,10 @@ const matrix = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix: async () => matrix.value }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "gbp" }));
+// The on-sale registry (config/on-sale.json), mutable so a test can switch the pass off. The REAL `onSale` reads it, so the switch is
+// exercised through the reader the page calls, not a stand-in for it.
+const registry = vi.hoisted(() => ({ event_pass: true, stream_pack_1: true, stream_pack_5: true, stream_pack_20: true, credits_10: true, credits_25: true, credits_50: true, credits_100: true, seazn_hosted: true }));
+vi.mock("@/config/on-sale.json", () => ({ default: registry }));
 
 const DICTS: Record<string, Record<string, string>> = { en, fr, es, nl };
 const { default: Page, generateMetadata } = await import("../registration/page");
@@ -88,6 +92,32 @@ describe("/product/registration", () => {
     } finally {
       matrix.value = saved;
     }
+  });
+
+  // PLAN-LIMITS F4: "With an Event Pass  X%" is an offer, and the pass can be off sale. The row goes with the switch; the other two
+  // rows stay. Both states are driven, and the pass label is asserted present in one and absent in the other (the negative alone would
+  // pass on a page that never had the row).
+  it("the pass fee row is shown while the pass is on sale and gone while it is off; the other rows are untouched", async () => {
+    const label = en["product.registration.ticket.row.pass"]!;
+    const passFee = `${matrix.value["registration.fee_bps"]!.event_pass!.int_value! / 100}%`;
+    const on = textOf(ticketOf(await renderPage(Page, { lang: "en" })));
+    expect(on, "on sale: the pass row").toContain(label);
+    expect(on).toContain(passFee);
+    registry.event_pass = false;
+    try {
+      for (const lang of LOCALES) {
+        const html = ticketOf(await renderPage(Page, { lang }));
+        const text = textOf(html);
+        expect(text, `${lang}: no pass label while off sale`).not.toContain(DICTS[lang]!["product.registration.ticket.row.pass"]!);
+        expect(text, `${lang}: no pass fee while off sale`).not.toMatch(/11[.,]25/);
+        expect(html.split("<li").length - 1, `${lang}: community and pro rows remain`).toBe(2);
+        expect(text).toContain(DICTS[lang]!["product.registration.ticket.row.community"]!);
+        expect(text).toContain(DICTS[lang]!["product.registration.ticket.row.pro"]!);
+      }
+    } finally {
+      registry.event_pass = true;
+    }
+    expect(textOf(ticketOf(await renderPage(Page, { lang: "en" }))), "back on sale: the pass row returns").toContain(label);
   });
 
   it("the pay window the copy quotes is the model's, in every locale", async () => {

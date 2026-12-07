@@ -160,7 +160,26 @@ vi.mock("@/lib/db", () => {
         },
       ]);
     }
-    if (text.includes("plan_entitlements")) return Promise.resolve(h.matrix);
+    // MODEL the `where plan_key in (..) [and feature_key in (..)]` filters; do not hand back the whole fixture. A double that ignores
+    // the lists cannot tell a page that asks for every feature it renders from one that dropped a key from `MATRIX_FEATURES`: the row
+    // is "found" anyway, and the page's own list is exactly what that constant exists to keep honest. Three shapes reach this table:
+    // the page's own read (`sql(planKeys)` and `sql(MATRIX_FEATURES)`: two fragments, filtered by both), the ladder read in
+    // `rungsExceedingPlan` (one fragment of plans, every feature) and `passExceedsPlan` (two plans inlined as values, every
+    // feature). Any other shape is a query this double has not been taught, so it throws rather than answering with the fixture.
+    if (text.includes("plan_entitlements")) {
+      const fragments = vals
+        .filter((v): v is { __fragment: string[] } => typeof v === "object" && v !== null && "__fragment" in v)
+        .map((v) => v.__fragment);
+      const inlined = vals.filter((v): v is string => typeof v === "string");
+      if (/feature_key\s+in/i.test(text)) {
+        if (fragments.length !== 2) throw new Error(`plan_entitlements read with ${fragments.length} key lists; this double models exactly two (plans, features)`);
+        const [planKeys, featureKeys] = fragments as [string[], string[]];
+        return Promise.resolve(h.matrix.filter((r) => planKeys.includes(r.plan_key) && featureKeys.includes(r.feature_key)));
+      }
+      const planKeys = fragments.length === 1 ? fragments[0]! : inlined;
+      if (planKeys.length === 0) throw new Error("plan_entitlements read with no plan keys; this double does not model an unfiltered read");
+      return Promise.resolve(h.matrix.filter((r) => planKeys.includes(r.plan_key)));
+    }
     // groupAlreadyRedeemed's own query (pass-credit.ts) — checked before the
     // org→group join below since both mention "organizations"-adjacent tables.
     if (text.includes("pass_credit_redemptions"))

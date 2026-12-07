@@ -8,6 +8,7 @@ import { preferredCurrency } from "@/lib/currency-server";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
+import { onSale } from "@/lib/on-sale";
 import { REG_DEMO } from "@/lib/marketing/registration-demo";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { marketingMeta } from "@/lib/seo-meta";
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 
 /**
  * /product/registration (owner 2026-11-18, demo option A). The demo walks lib/marketing/registration-demo.ts. Every
- * fee is read from the pricing table, never typed: a plan the table has no fee for gets no row. Money is formatted
+ * fee is read from the pricing table, never typed: a plan the table has no fee for gets no row, and the pass row hides while the pass is off sale. Money is formatted
  * here, in the visitor's currency, so the demo island ships no formatter. Pictures are the real screens
  * in the local Seazn Demo Club (Southend Badminton Open), with the public address shown in place of the capture host.
  */
@@ -47,6 +48,9 @@ export default async function RegistrationProductPage({ params }: { params: Prom
   const money = (minor: number) =>
     new Intl.NumberFormat(lang, { style: "currency", currency: currency.toUpperCase(), maximumFractionDigits: 0 }).format(minor / 100);
   const feeRows = FEE_PLANS.flatMap(([key, plan]) => {
+    // "With an Event Pass: X%" is an offer, so it goes while the pass is off sale (plan-limits F4). This page sells nothing and holds
+    // no pass, so the switch is the only thing it needs to know; a pass already bought is unaffected.
+    if (plan === "event_pass" && !onSale("event_pass")) return [];
     const bps = matrix[FEE_BPS_KEY]?.[plan]?.int_value;
     return isFeeBps(bps) ? [{ label: s(`ticket.row.${key}`), value: s("ticket.fee", { fee: feeNumber(bps, lang) }) }] : [];
   });

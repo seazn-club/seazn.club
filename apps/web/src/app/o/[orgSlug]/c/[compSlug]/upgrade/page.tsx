@@ -401,8 +401,9 @@ export default async function CompetitionUpgradePage({
     // here rather than in `passLadderOptions` keeps the ladder itself a pure
     // function of price and caps — and it is not cosmetic: `rungCaps` reads the
     // matrix, which for a paid org carries only the exceeding rungs, so an
-    // unfiltered ladder would quote the missing rung's caps as `null` and
-    // advertise "unlimited" for a rung it never loaded.
+    // unfiltered ladder would read the missing rung's caps as `undefined` (no
+    // row at all, which the ladder prints as a dash: a data fault, F2-2) for a
+    // rung it never loaded, and offer a rung this org cannot buy.
     .filter((o) => !beyondPlan || exceedingRungs.includes(o.key));
 
 
