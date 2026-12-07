@@ -12,11 +12,13 @@ type Ctx = { params: Promise<{ id: string }> };
  *  ending reads it before its Confirm. Any actor who may score this fixture (an organiser, an official, its device link); the
  *  entrant must sit on it (404 otherwise). The match itself counts as played. Read-only. The reads run under the org's
  *  server authority once the door has admitted the actor, as the cascade they preview does (a device link may read only its
- *  own fixture, and the preview names her other lines). */
+ *  own fixture, and the preview names her other lines). Never a link scanned off a court screen (task 10 re-review (c)): it records
+ *  no disqualification (scoring.ts withholds D13 from it), so it has no read-back to show, and whoever can see the screen holds it. */
 export async function GET(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
     const auth = await requireFixtureActor(req, id, "score");
+    if (auth.deviceLinkFromScreen === true) throw new HttpError(403, "A screen's scoring link cannot preview a withdrawal");
     const entrant = new URL(req.url).searchParams.get("entrant");
     if (entrant === null || entrant === "") throw new HttpError(422, "entrant is required");
     if (!UUID_RE.test(entrant)) throw new HttpError(404, "entrant is not on this fixture");

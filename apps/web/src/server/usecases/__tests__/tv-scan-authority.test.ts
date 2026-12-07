@@ -17,6 +17,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { systemAuth } from "@/lib/quick-match-auth";
+import { GET as withdrawalPreview } from "@/app/api/v1/fixtures/[id]/withdrawal-preview/route";
 import { requireFixtureActor, type AuthCtx } from "@/server/api-v1/auth";
 import { getCourtView } from "@/server/tv/court-view";
 import { createTvLink, type TvLink } from "@/server/tv/links";
@@ -249,5 +250,29 @@ describe.skipIf(!HAS_DB)("2. a screen's link never ends a match by disqualificat
     }
     expect(checked, "anti-vacuity").toBe(kinds.length);
     expect(await entrantStatus(seats!.home)).not.toBe("disqualified");
+  });
+});
+
+// 3. The withdrawal preview (`GET /api/v1/fixtures/{id}/withdrawal-preview`) names the entrant's other lines, for the sanction
+//    ending's read-back. A screen's link records no ending, so it is refused the preview (re-review (c)); the guest is not.
+describe.skipIf(!HAS_DB)("3. a screen's link is refused the withdrawal preview (re-review (c))", () => {
+  const preview = (secret: string, fixtureId: string, entrant: string) =>
+    withdrawalPreview(
+      new Request(`http://test.local/api/v1/fixtures/${fixtureId}/withdrawal-preview?entrant=${entrant}`, {
+        headers: { authorization: `Bearer ${secret}` },
+      }),
+      { params: Promise.resolve({ id: fixtureId }) },
+    );
+
+  it("403 for the scan, 200 for the guest's link on the same match and entrant", async () => {
+    const s = await quickMatchScene();
+    const [seats] = await sql<{ home: string }[]>`select home_entrant_id as home from fixtures where id = ${s.fixtureId}`;
+    const refused = await preview(s.tvSecret, s.fixtureId, seats!.home);
+    expect(refused.status, "the scan").toBe(403);
+    const body = (await refused.json()) as { ok: boolean; data?: unknown };
+    expect(body.ok).toBe(false);
+    expect(body.data, "nothing of the preview in a refusal").toBeUndefined();
+    const allowed = await preview(s.guestSecret, s.fixtureId, seats!.home);
+    expect(allowed.status, "the guest").toBe(200);
   });
 });
