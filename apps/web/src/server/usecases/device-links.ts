@@ -581,11 +581,14 @@ export async function placeDeviceLinks(tx: Tx, links: readonly LiftedDeviceLink[
   }
 }
 
-/** Fix round 4 (M-3): the named match is gone, and a redraw of the division the link (`device_links`) is in now is what took it away. */
+/** Fix round 4 (M-3): the named match is gone, and what took it away is a redraw that put the link (`device_links`) on the match it is on now: the same
+ *  stage, round and court. A redraw moves a link nowhere else (`placeDeviceLinks`). */
 const redrawnAway = (tx: Tx, fixtureId: string) => tx`(
   not exists (select 1 from fixtures gone where gone.id = ${fixtureId})
-  and exists (select 1 from fixtures held join division_events ev on ev.division_id = held.division_id
-               where held.id = device_links.fixture_id and ev.type = 'fixtures_cleared' and ev.payload->'fixture_ids' @> to_jsonb(${fixtureId}::text)))`;
+  and exists (select 1 from fixtures held join division_events ev on ev.division_id = held.division_id and ev.type = 'fixtures_cleared'
+               where held.id = device_links.fixture_id
+                 and ev.payload->'fixtures' @> jsonb_build_array(jsonb_build_object(
+                       'id', ${fixtureId}::text, 'stage_id', held.stage_id, 'round_no', held.round_no, 'seq_in_round', held.seq_in_round))))`;
 
 /**
  * Whose link a Revoke names, so the route can judge the caller: the match's org, as ever, for a match that stands. A match a redraw deleted has no row to

@@ -110,7 +110,7 @@ describe("M-3 Revoke from a screen that still shows the match the redraw deleted
     expect((await resolveDeviceLinkToken(secret)).id, "and the link lives").toBe(linkId);
   }, 60_000);
 
-  it.skipIf(!HAS_DB)("is still not found when the match named never held the link: one that stands, one nobody has, and another club's", async () => {
+  it.skipIf(!HAS_DB)("is still not found when the match named never held the link: one that stands, one nobody has, another club's and another court's", async () => {
     const { r, court, other, linkId, secret } = await shown();
     const elsewhere = await shown();
     const stands = (await revoke(r.auth.userId!, other.id, linkId)).status;
@@ -118,13 +118,13 @@ describe("M-3 Revoke from a screen that still shows the match the redraw deleted
     await redrawn(elsewhere.r, elsewhere.court.id);
     const now = (await openRound(r))[1]!;
     const answers = [stands];
-    for (const id of [now.id, randomUUID(), elsewhere.court.id]) answers.push((await revoke(r.auth.userId!, id, linkId)).status);
+    for (const id of [now.id, randomUUID(), elsewhere.court.id, other.id]) answers.push((await revoke(r.auth.userId!, id, linkId)).status);
     // A redraw that was undone: its cleared row stays in the history, and the match it names stands again.
     await sql`
       insert into division_events (division_id, seq, type, payload)
-      select ${r.divisionId}, max(seq) + 1, 'fixtures_cleared', ${sql.json({ stage_id: r.stageId, fixture_ids: [now.id], fixtures: [] })} from division_events where division_id = ${r.divisionId}`;
+      select ${r.divisionId}, max(seq) + 1, 'fixtures_cleared', ${sql.json({ stage_id: r.stageId, fixture_ids: [now.id], fixtures: [{ id: now.id, stage_id: r.stageId, round_no: 2, seq_in_round: 1 }] })} from division_events where division_id = ${r.divisionId}`;
     answers.push((await revoke(r.auth.userId!, now.id, linkId)).status);
-    expect(answers).toEqual([404, 404, 404, 404, 404]);
+    expect(answers).toEqual([404, 404, 404, 404, 404, 404]);
     expect((await resolveDeviceLinkToken(secret)).id).toBe(linkId);
   }, 60_000);
 });
