@@ -924,6 +924,10 @@ for (const vp of VIEWPORTS) {
       const sessions = await stripe.checkout.sessions.list({ customer: customerId!, limit: 1 });
       expect(sessions.data[0]!.mode).toBe("subscription");
       expect(sessions.data[0]!.payment_method_collection).toBe("always");
+      // The checkout this REAL route opened for a customer who already paid once: it offers the cards saved with consent (or before
+      // consent was recorded) and lets the payer save the card they pay with. Read back from Stripe's own session, not from the builder.
+      expect(sessions.data[0]!.saved_payment_method_options?.allow_redisplay_filters).toEqual(["always", "unspecified"]);
+      expect(sessions.data[0]!.saved_payment_method_options?.payment_method_save).toBe("enabled");
 
       // Dormant, not consumed: the row survives the upgrade (U14 / U15).
       const rows = await passRows(rig.orgId);

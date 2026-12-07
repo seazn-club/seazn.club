@@ -100,6 +100,8 @@ export function PaymentMethodsManager({
         {methods.map((pm) => (
           <li
             key={pm.id}
+            data-testid="card-row"
+            data-default={pm.isDefault ? "true" : "false"}
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-4 py-3"
           >
             <div className="text-sm">
@@ -183,6 +185,7 @@ function AddCardForm({ onClose }: { onClose: () => void }) {
 }
 
 function AddCardInner({ onClose }: { onClose: () => void }) {
+  const msg = useMsg();
   const stripe = useStripe();
   const elements = useElements();
   const router = useRouter();
@@ -228,7 +231,11 @@ function AddCardInner({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
-      <p className="mt-2 text-xs text-slate-500">
+      {/* The consent: the server marks the card saved for later purchases (allow_redisplay: always) only on this form. */}
+      <p className="mt-2 text-xs text-slate-500" data-testid="add-card-consent">
+        {msg("billing.cards.saveConsent")}
+      </p>
+      <p className="mt-1 text-xs text-slate-500">
         Card details go directly to Stripe — they never touch our servers.
       </p>
     </div>
