@@ -16,6 +16,7 @@
 import { acquireDivisionRealtime, type DivisionRealtimeSession } from "@/lib/division-realtime-auth";
 import { KEEPALIVE_MS } from "@/lib/realtime-events";
 import type { ChannelEvents, OverlayChannel, OverlaySocket } from "@/components/overlay/live/overlay-live-transport";
+import type { TvConnect } from "./tv-transport";
 
 /** The slice of the session the connector uses: its client carries `division:{id}` channels and the socket's heartbeat. */
 export type TvDivisionSession = Pick<DivisionRealtimeSession, "covers" | "channelStatus" | "onRenewed" | "release"> & {
@@ -103,6 +104,12 @@ export function createTvDivisionConnector(deps: TvDivisionDeps) {
       session.release();
     };
   };
+}
+
+/** The division connector as a `TvConnect`, for the targets of kind `divisions` (a wall's, and the divisions half of a court's). */
+export function asTvConnect(connect: ReturnType<typeof createTvDivisionConnector>): TvConnect {
+  return (target, on, signal) =>
+    target.kind === "divisions" ? connect(target, on, signal) : Promise.reject(new Error("tv: not a divisions target"));
 }
 
 export const connectTvDivisions = createTvDivisionConnector({

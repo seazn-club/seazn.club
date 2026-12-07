@@ -11,9 +11,8 @@
 //   (g) close lets everything go once.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KEEPALIVE_MS } from "@/lib/realtime-events";
-import type { OverlayChannel } from "@/components/overlay/live/overlay-live-transport";
-import { createTvDivisionConnector, type TvDivisionSession } from "../tv-division-channel";
-import { intervalLedger } from "./_live-rig";
+import { createTvDivisionConnector } from "../tv-division-channel";
+import { divisionRig, intervalLedger } from "./_live-rig";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-12-07T10:00:00.000Z") });
@@ -23,58 +22,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type Chan = { topic: string; opts: { config: { private: true } }; handlers: Map<string, () => void>; status: ((s: string) => void) | null; unsubscribed: number };
-
 function rig(opts: { covered?: readonly string[] } = {}) {
-  const chans: Chan[] = [];
-  let heartbeatCb: ((status: string) => void) | null = null;
-  const sendHeartbeat = vi.fn(async () => {
-    heartbeatCb?.("ok");
-  });
-  const client = {
-    realtime: {
-      setAuth: vi.fn(async () => {}),
-      onHeartbeat: (cb: (status: string) => void) => {
-        heartbeatCb = cb;
-      },
-      sendHeartbeat,
-    },
-    channel: (topic: string, o: { config: { private: true } }): OverlayChannel => {
-      const c: Chan = { topic, opts: o, handlers: new Map(), status: null, unsubscribed: 0 };
-      chans.push(c);
-      const channel: OverlayChannel = {
-        on: (_type, filter, cb) => {
-          c.handlers.set(filter.event, cb);
-          return channel;
-        },
-        subscribe: (cb) => {
-          c.status = cb;
-          return channel;
-        },
-        unsubscribe: async () => {
-          c.unsubscribed += 1;
-        },
-      };
-      return channel;
-    },
-  };
-  const renewed = new Set<() => void>();
-  const statuses: string[] = [];
-  const session: TvDivisionSession & { released: number } = {
-    client,
-    covers: (id) => (opts.covered ?? ["dv-a", "dv-b"]).includes(id),
-    channelStatus: (s) => void statuses.push(s),
-    onRenewed: (l) => {
-      renewed.add(l);
-      return () => renewed.delete(l);
-    },
-    release: () => void (session.released += 1),
-    released: 0,
-  };
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the typed parameters are what `mock.calls` reports
-  const acquire = vi.fn(async (_id: string, _o: { signal?: AbortSignal }): Promise<TvDivisionSession | null> => session);
+  const r = divisionRig(opts);
   const on = { changed: vi.fn(), heard: vi.fn(), joined: vi.fn(), left: vi.fn() };
-  return { chans, client, session, acquire, on, renewed, statuses, sendHeartbeat, connect: createTvDivisionConnector({ acquire }), byTopic: (t: string) => chans.filter((c) => c.topic === t).at(-1)! };
+  return { ...r, on, connect: createTvDivisionConnector({ acquire: r.acquire }) };
 }
 const TARGET = { competitionId: "comp-1", divisionIds: ["dv-a", "dv-b"] };
 

@@ -17,14 +17,17 @@ import {
 } from "@/components/overlay/live/overlay-live-transport";
 import type { CourtView, WallView } from "@/server/tv/court-view";
 import type { TvScoring, TvUnavailableView, TvViewAnswer } from "@/server/tv/view-endpoint";
-import { connectTvDivisions } from "./tv-division-channel";
+import { createTvCourtConnector } from "./tv-court-channel";
+import { asTvConnect, connectTvDivisions } from "./tv-division-channel";
 
 export type { ChannelEvents as TvChannelEvents };
 
-/** What a screen listens to: one fixture (a court's current match) or the divisions a wall's courts touch. */
+/** What a screen listens to: a court's current fixture and the divisions it plays (`court`: both, or either alone as `fixture` /
+ *  `divisions`), or the divisions a wall's courts touch. */
 export type TvTarget =
   | { kind: "fixture"; fixtureId: string }
-  | { kind: "divisions"; competitionId: string; divisionIds: readonly string[] };
+  | { kind: "divisions"; competitionId: string; divisionIds: readonly string[] }
+  | { kind: "court"; fixtureId: string; competitionId: string; divisionIds: readonly string[] };
 
 /** Opens the channel for `target`; resolves to its closer. Rejects when no channel can be had. `signal` ends a connect that is still
  *  waiting (a door being retried) for a screen that has gone. */
@@ -32,7 +35,8 @@ export type TvConnect = (target: TvTarget, on: ChannelEvents, signal?: AbortSign
 
 /** One answer of the view endpoint, with the view as the screen's own type. */
 export type TvAnswer<V> = { view: V; scoring: TvScoring | null; serverTime: string };
-export type TvRead<V> = (code: string) => Promise<TvAnswer<V>>;
+/** `signal` is the hook's deadline: it aborts a read that has taken too long, so one hung request never holds the screen's reads. */
+export type TvRead<V> = (code: string, signal?: AbortSignal) => Promise<TvAnswer<V>>;
 
 /** The endpoint's path for a screen code (`app/api/tv/[code]/view/route.ts`). */
 export function tvViewPath(code: string): string {
@@ -44,8 +48,8 @@ const SCORING_PATH = /^\/score\/[A-Za-z0-9_-]+$/;
 
 /** One read of the view endpoint. Any non-200, a body that is not the endpoint's, or a scoring path that is not the pad's is a FAILED
  *  read (the screen keeps what it has and the hook's ladder tries again), never a half-applied one. */
-export async function readTvView(code: string): Promise<TvViewAnswer> {
-  const res = await fetch(tvViewPath(code), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } });
+export async function readTvView(code: string, signal?: AbortSignal): Promise<TvViewAnswer> {
+  const res = await fetch(tvViewPath(code), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" }, signal });
   if (!res.ok) throw new Error(`tv view ${res.status}`);
   const body = (await res.json()) as { ok?: unknown; data?: { view?: { state?: unknown }; scoring?: unknown; serverTime?: unknown } } | null;
   const data = body?.data;
@@ -86,6 +90,9 @@ const connectTvFixture = createTvFixtureConnector({
   now: () => Date.now(),
 });
 
+const connectTvDivisionsOnly = asTvConnect(connectTvDivisions);
+const connectTvCourt = createTvCourtConnector({ fixture: connectTvFixture, divisions: connectTvDivisionsOnly });
+
 /** The browser's connector: by target kind. */
 export const connectTv: TvConnect = (target, on, signal) =>
-  target.kind === "fixture" ? connectTvFixture(target, on, signal) : connectTvDivisions(target, on, signal);
+  target.kind === "fixture" ? connectTvFixture(target, on, signal) : target.kind === "court" ? connectTvCourt(target, on, signal) : connectTvDivisionsOnly(target, on, signal);

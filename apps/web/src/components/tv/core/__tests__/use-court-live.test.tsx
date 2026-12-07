@@ -22,11 +22,14 @@ import { MIDNIGHT_SLACK_MS, MIN_MIDNIGHT_GAP_MS } from "../tv-midnight";
 import {
   IDLE_POLL_MS,
   POLL_MS,
+  READ_DEADLINE_MS,
   READ_RETRY_MS,
+  RECONNECT_JITTER,
   RECONNECT_MS,
   type TvLiveDeps,
 } from "../use-tv-live";
 import { OFFLINE_AFTER_MS } from "../tv-health";
+import { courtTargetOf } from "../use-court-live";
 import type { TvTarget } from "../tv-transport";
 import { intervalLedger } from "./_live-rig";
 
@@ -49,7 +52,9 @@ const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
   realtime: true,
   palette: { sportKey: "badminton" },
   scoringQr: { enabled: false, fixtureId: null },
-  divisionIds: ["dv-1"],
+  // A court of ONE channel unless a test says otherwise: no competition, no divisions (`REAL_COURT` below is the realistic one).
+  competitionId: "",
+  divisionIds: [],
   nextRefreshAt: null,
   ...over,
 });
@@ -65,10 +70,13 @@ function fakes(opts: { skewMs?: number } = {}) {
     fail: false,
     skewMs: opts.skewMs ?? 0,
     gate: null as Promise<void> | null,
+    /** The request never answers (a hung connection): the hook's deadline is the only thing that ends it. */
+    hang: false,
   };
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the typed parameters are what `mock.calls` reports
-  const read = vi.fn(async (_code: string) => {
+  const read = vi.fn(async (_code: string, _signal?: AbortSignal) => {
     if (server.gate) await server.gate;
+    if (server.hang) await new Promise<never>(() => {});
     if (server.fail) throw new Error("offline");
     return { view: server.view, scoring: server.scoring, serverTime: new Date(Date.now() + server.skewMs).toISOString() };
   });
@@ -96,7 +104,7 @@ function fakes(opts: { skewMs?: number } = {}) {
     vis.hidden = hidden;
     for (const cb of [...vis.listeners]) cb();
   };
-  const deps: Partial<TvLiveDeps<CourtView>> = { read, connect, visibility, now: () => Date.now() };
+  const deps: Partial<TvLiveDeps<CourtView>> = { read, connect, visibility, now: () => Date.now(), random: () => 0.5 };
   return { server, read, connect, connectBehaviour, channels, deps, setHidden, vis, current: () => channels.at(-1)! };
 }
 
@@ -141,7 +149,7 @@ describe("useCourtLive: push on (the org has `realtime`)", () => {
     f.current().on.joined();
     await settle();
     expect(f.read, "the join closes the gap since the page was rendered: ONE read").toHaveBeenCalledTimes(1);
-    expect(f.read).toHaveBeenCalledWith("ABCDEFGH");
+    expect(f.read).toHaveBeenCalledWith("ABCDEFGH", expect.any(AbortSignal));
 
     // A quiet ten minutes with the socket's keepalive heard every 10 s (the connector's): no read, no interval, still live.
     for (let i = 0; i < 60; i++) {
@@ -198,7 +206,7 @@ describe("useCourtLive: push on (the org has `realtime`)", () => {
     screen.unmount();
   });
 
-  it("a court with no match has no channel to hear: the open one is let go and a slow safety poll reads until a match is placed on it", async () => {
+  it("a court with no match AND no division has nothing to hear: the open one is let go and the slow idle poll reads until a match is placed on it", async () => {
     const f = fakes();
     const ledger = intervalLedger();
     const screen = mount(f);
@@ -940,5 +948,342 @@ describe("useCourtLive: a hidden tab, and the end of the screen's life", () => {
     resolve(close);
     await settle();
     expect(close, "the late channel is closed, not leaked").toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── controller ruling R1: a court also listens to the divisions it plays (a reschedule is heard on a push org) ─────────────────────
+
+/** A court as the server really builds it: the competition and the divisions it plays (unsorted, as the server gives them). */
+const REAL_COURT = { competitionId: "cp-1", divisionIds: ["dv-b", "dv-a"] };
+
+describe("courtTargetOf (what a court view listens to)", () => {
+  it("is the fixture AND the divisions (sorted, each once) when the court has both, and either alone when it has only that", () => {
+    const fx = matchOf().fixtureId;
+    const rows: [string, CourtView, TvTarget | null][] = [
+      ["match and divisions", viewOf({ ...REAL_COURT }), { kind: "court", fixtureId: fx, competitionId: "cp-1", divisionIds: ["dv-a", "dv-b"] }],
+      ["duplicate division ids are one", viewOf({ competitionId: "cp-1", divisionIds: ["dv-a", "dv-a"] }), { kind: "court", fixtureId: fx, competitionId: "cp-1", divisionIds: ["dv-a"] }],
+      ["a match and no division", viewOf(), { kind: "fixture", fixtureId: fx }],
+      ["divisions and no match (the day is over, or nothing is placed yet)", viewOf({ ...REAL_COURT, state: "standings", match: null }), { kind: "divisions", competitionId: "cp-1", divisionIds: ["dv-a", "dv-b"] }],
+      ["divisions with no competition to ask the door about are not a target", viewOf({ competitionId: "", divisionIds: ["dv-a"], state: "upnext", match: null }), null],
+      ["a match whose competition is unnamed is the fixture alone", viewOf({ competitionId: "", divisionIds: ["dv-a"] }), { kind: "fixture", fixtureId: fx }],
+      ["nothing at all", viewOf({ state: "upnext", match: null }), null],
+      ["an unavailable view hears nothing, whatever it carries", viewOf({ ...REAL_COURT, state: "unavailable" }), null],
+    ];
+    for (const [name, view, want] of rows) expect(courtTargetOf(view), name).toEqual(want);
+    expect(rows.length, "anti-vacuity: every row was checked").toBe(8);
+  });
+});
+
+describe("useCourtLive: a reschedule is heard (R1)", () => {
+  it("listens to the fixture and the divisions as ONE target, reads once on its join and once per nudge, and holds NO interval while it is up", async () => {
+    const f = fakes();
+    f.server.view = viewOf({ ...REAL_COURT });
+    const ledger = intervalLedger();
+    const screen = mount(f);
+    await settle();
+    expect(f.connect).toHaveBeenCalledTimes(1);
+    expect(f.current().target).toEqual({ kind: "court", fixtureId: matchOf().fixtureId, competitionId: "cp-1", divisionIds: ["dv-a", "dv-b"] });
+    f.current().on.joined();
+    await settle();
+    expect(f.read, "the join's read").toHaveBeenCalledTimes(1);
+
+    // An organiser moves the up-next match to another time: a `schedule_changed` on the division, heard as a change.
+    f.server.view = withMatch("fx-moved", { ...REAL_COURT, state: "upnext" });
+    f.current().on.changed();
+    await settle();
+    expect(f.read, "the nudge made exactly one read").toHaveBeenCalledTimes(2);
+    expect(screen.fixture(), "and the court now shows the match that was moved onto it").toBe("fx-moved");
+    expect(f.current().target, "its fixture changed: resubscribed to the new one, divisions kept").toEqual({ kind: "court", fixtureId: "fx-moved", competitionId: "cp-1", divisionIds: ["dv-a", "dv-b"] });
+    f.current().on.joined();
+    await settle();
+
+    await advance(10 * 60_000);
+    expect(f.read.mock.calls.length, "ten quiet minutes: no read by itself").toBe(3);
+    expect(ledger.made, "zero intervals while joined: not the 10 s poll, not the idle one").toEqual([]);
+    screen.unmount();
+  });
+
+  it("a court with divisions but no match yet still hears them: a match placed on it is read at once, with no idle poll behind it", async () => {
+    const f = fakes();
+    f.server.view = viewOf({ ...REAL_COURT, state: "upnext", match: null });
+    const ledger = intervalLedger();
+    const screen = mount(f);
+    await settle();
+    expect(f.current().target, "no fixture to hear, the divisions only").toEqual({ kind: "divisions", competitionId: "cp-1", divisionIds: ["dv-a", "dv-b"] });
+    f.current().on.joined();
+    await settle();
+    expect(ledger.made, "joined: not the 60 s idle poll either").toEqual([]);
+
+    f.server.view = withMatch("fx-new", { ...REAL_COURT, state: "upnext" });
+    f.current().on.changed();
+    await settle();
+    expect(screen.fixture(), "the match placed on the court was heard on the division").toBe("fx-new");
+    expect(f.current().target, "and now it listens to that fixture as well").toMatchObject({ kind: "court", fixtureId: "fx-new" });
+    expect(ledger.made).toEqual([]);
+    screen.unmount();
+  });
+
+  it("the divisions a court plays change: the old subscription is let go and the new set subscribed (a sequence), and the same set never resubscribes", async () => {
+    const f = fakes();
+    f.server.view = viewOf({ ...REAL_COURT });
+    const screen = mount(f);
+    await settle();
+    f.current().on.joined();
+    await settle();
+    const first = f.current();
+
+    f.server.view = viewOf({ competitionId: "cp-1", divisionIds: ["dv-a", "dv-b", "dv-c"] });
+    first.on.changed();
+    await settle();
+    expect(first.close, "the old set is let go").toHaveBeenCalledTimes(1);
+    expect(f.connect).toHaveBeenCalledTimes(2);
+    expect(f.current().target).toMatchObject({ divisionIds: ["dv-a", "dv-b", "dv-c"] });
+    f.current().on.joined();
+    await settle();
+
+    f.server.view = viewOf({ competitionId: "cp-1", divisionIds: ["dv-c", "dv-b", "dv-a"] }); // the same set, another order
+    f.current().on.changed();
+    await settle();
+    expect(f.connect, "the same divisions in another order are not a change").toHaveBeenCalledTimes(2);
+
+    f.server.view = viewOf({ competitionId: "cp-1", divisionIds: ["dv-a"] });
+    f.current().on.changed();
+    await settle();
+    expect(f.connect).toHaveBeenCalledTimes(3);
+    expect(f.current().target).toMatchObject({ divisionIds: ["dv-a"] });
+    expect(f.channels.slice(0, 2).every((c) => c.close.mock.calls.length === 1)).toBe(true);
+    screen.unmount();
+  });
+
+  it("the 60 s idle poll is for a screen with NOTHING to subscribe to, and for no other: a table of views and the one interval each makes", async () => {
+    const rows: [string, CourtView, number[]][] = [
+      ["a link that opens nothing", UNAVAILABLE(), [IDLE_POLL_MS]],
+      ["no match and no division", viewOf({ state: "upnext", match: null }), [IDLE_POLL_MS]],
+      ["a match and divisions, channel not up yet (a poll's grace has not passed)", viewOf({ ...REAL_COURT }), []],
+      ["divisions and no match, channel not up yet", viewOf({ ...REAL_COURT, state: "standings", match: null }), []],
+    ];
+    let checked = 0;
+    for (const [name, view, want] of rows) {
+      const f = fakes();
+      f.server.view = view;
+      const ledger = intervalLedger();
+      const screen = mount(f);
+      await settle();
+      expect(ledger.made, name).toEqual(want);
+      screen.unmount();
+      vi.restoreAllMocks();
+      checked++;
+    }
+    expect(checked).toBe(4);
+
+    // And past the grace with the channel still not up, a screen that HAS something to hear polls at the 10 s cadence, not the idle one.
+    const f = fakes();
+    f.server.view = viewOf({ ...REAL_COURT, state: "standings", match: null });
+    const ledger = intervalLedger();
+    const screen = mount(f);
+    await settle();
+    await advance(POLL_MS);
+    expect(ledger.made, "a channel that did not join in a poll's wait: the 10 s poll").toEqual([POLL_MS]);
+    screen.unmount();
+  });
+});
+
+// ── fix round I1: health is judged against the cadence the screen is read at ───────────────────────────────────────────────────────
+
+describe("useCourtLive: health on a screen that is read once a minute (I1)", () => {
+  it("a healthy idle court (nothing to hear, the 60 s poll) stays LIVE over four quiet minutes, sampled every 5 s", async () => {
+    const f = fakes();
+    f.server.view = NO_MATCH();
+    const ledger = intervalLedger();
+    const screen = mount(f);
+    await settle();
+    expect(ledger.made, "premise: the idle cadence").toEqual([IDLE_POLL_MS]);
+    let samples = 0;
+    for (let t = 5_000; t <= 4 * 60_000; t += 5_000) {
+      await advance(5_000);
+      expect(screen.health(), `${t / 1000} s into a healthy idle minute`).toBe("live");
+      samples++;
+    }
+    expect(samples, "anti-vacuity: every sample was taken").toBe(48);
+    expect(f.read.mock.calls.length, "premise: one read a minute really landed").toBe(4);
+    screen.unmount();
+  });
+
+  it("an idle court whose reads FAIL goes stale after two missed reads and offline after three, at the instant (not before)", async () => {
+    const f = fakes();
+    f.server.view = NO_MATCH();
+    const screen = mount(f);
+    await settle();
+    f.server.fail = true;
+    await advance(2 * IDLE_POLL_MS - 1);
+    expect(screen.health(), "one ms before two reads' worth of silence").toBe("live");
+    await advance(1);
+    expect(screen.health()).toBe("stale");
+    await advance(IDLE_POLL_MS - 1);
+    expect(screen.health(), "one ms before three").toBe("stale");
+    await advance(1);
+    expect(screen.health()).toBe("offline");
+    expect(f.read.mock.calls.length, "premise: it kept reading (the poll), and every read failed").toBe(3);
+
+    f.server.fail = false;
+    await advance(IDLE_POLL_MS);
+    expect(screen.health(), "the next read landed: live again").toBe("live");
+    screen.unmount();
+  });
+
+  it("a push court that goes IDLE judges itself by the new cadence from then on, not the 20 s it had a moment ago", async () => {
+    const f = fakes();
+    f.server.view = viewOf({ ...REAL_COURT });
+    const screen = mount(f);
+    await settle();
+    f.current().on.joined();
+    await settle();
+    f.server.view = NO_MATCH(); // the day ended: nothing to hear any more
+    f.current().on.changed();
+    await settle();
+    expect(screen.state()).toBe("standings");
+    f.server.fail = true;
+    await advance(STALE_AFTER_MS + 1);
+    expect(screen.health(), "20 s after its last read is nothing for a screen read once a minute").toBe("live");
+    await advance(2 * IDLE_POLL_MS - STALE_AFTER_MS - 2);
+    expect(screen.health()).toBe("live");
+    await advance(1);
+    expect(screen.health()).toBe("stale");
+    screen.unmount();
+  });
+
+  it("a 10 s poll and a joined push court keep the 20 s / 60 s rules (the positive pair: widening is the cadence's doing alone)", async () => {
+    const polled = fakes();
+    const a = mount(polled, { realtime: false });
+    await settle();
+    polled.server.fail = true;
+    await advance(STALE_AFTER_MS - 1);
+    expect(a.health()).toBe("live");
+    await advance(1);
+    expect(a.health(), "stale at 20 s on the 10 s poll").toBe("stale");
+    await advance(OFFLINE_AFTER_MS - STALE_AFTER_MS);
+    expect(a.health(), "offline at 60 s").toBe("offline");
+    a.unmount();
+  });
+});
+
+// ── fix round I2: a hung read is bounded ──────────────────────────────────────────────────────────────────────────────────────────
+
+describe("useCourtLive: a read that never answers (I2)", () => {
+  it("is aborted at the deadline and counts as a failed read: the next one STARTS, and health degrades on the ordinary clock meanwhile", async () => {
+    const f = fakes();
+    f.server.view = viewOf({ ...REAL_COURT });
+    const screen = mount(f);
+    await settle();
+    f.server.hang = true;
+    f.current().on.joined();
+    await settle();
+    expect(f.read, "the join's read, which hangs").toHaveBeenCalledTimes(1);
+    const signal = f.read.mock.calls[0]![1]!;
+    for (let i = 0; i < 3; i++) f.current().on.changed(); // nudges that arrive while it hangs fold into it: never a second at once
+    await settle();
+    expect(f.read, "no second read while one is in flight").toHaveBeenCalledTimes(1);
+
+    await advance(READ_DEADLINE_MS - 1);
+    expect(signal.aborted, "one ms before the deadline").toBe(false);
+    await advance(1);
+    expect(signal.aborted, "the deadline aborts the request itself").toBe(true);
+
+    // The reads that follow are made on the retry ladder and hang too: starts at 0, then each failure's deadline plus the next rung.
+    const starts = [0];
+    for (let i = 0; starts.at(-1)! < OFFLINE_AFTER_MS; i++) starts.push(starts.at(-1)! + READ_DEADLINE_MS + READ_RETRY_MS[Math.min(i, READ_RETRY_MS.length - 1)]!);
+    const expected = starts.filter((t) => t <= OFFLINE_AFTER_MS).length;
+    await advance(STALE_AFTER_MS - READ_DEADLINE_MS);
+    expect(screen.health(), "twenty seconds without proof of life, whatever the reads are doing").toBe("stale");
+    await advance(OFFLINE_AFTER_MS - STALE_AFTER_MS);
+    expect(screen.health()).toBe("offline");
+    expect(f.read.mock.calls.length, "a later read STARTED after each failure (never stuck behind the first)").toBe(expected);
+    expect(expected, "premise: the ladder made several attempts in the minute").toBeGreaterThan(2);
+
+    // And the moment one is answered, the screen is whole again.
+    f.server.hang = false;
+    f.server.view = withMatch("fx-after", { ...REAL_COURT, state: "upnext" });
+    f.current().on.changed();
+    await advance(READ_RETRY_MS.at(-1)! + READ_DEADLINE_MS);
+    expect(screen.fixture()).toBe("fx-after");
+    expect(screen.health()).toBe("live");
+    screen.unmount();
+  });
+
+  it("on the 10 s poll a hung request costs one poll, not the screen: over five minutes of hanging, a read is STARTED at every poll", async () => {
+    const f = fakes();
+    f.server.hang = true;
+    const screen = mount(f, { realtime: false });
+    await settle();
+    await advance(5 * 60_000);
+    expect(f.read.mock.calls.length, "30 polls in five minutes, each one started (without a deadline: ONE read, ever)").toBe(30);
+    expect(screen.health(), "and nothing ever proved life").toBe("offline");
+    screen.unmount();
+  });
+
+  it("unmounting aborts the request in flight and leaves no timer at all", async () => {
+    const f = fakes();
+    f.server.hang = true;
+    f.server.view = viewOf({ ...REAL_COURT });
+    const screen = mount(f);
+    await settle();
+    f.current().on.joined();
+    await settle();
+    const signal = f.read.mock.calls[0]![1]!;
+    expect(signal.aborted).toBe(false);
+    expect(vi.getTimerCount(), "premise: a deadline (and the watchdog) are armed").toBeGreaterThanOrEqual(2);
+    screen.unmount();
+    expect(signal.aborted, "the request is aborted with the screen").toBe(true);
+    expect(vi.getTimerCount(), "no deadline, no watchdog, nothing left").toBe(0);
+  });
+
+  it("an answered read leaves no deadline behind (the deadline is not a timer a healthy screen carries)", async () => {
+    const f = fakes();
+    const screen = mount(f);
+    await settle();
+    f.current().on.joined();
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount(), "only the health watchdog").toBe(1);
+    screen.unmount();
+  });
+});
+
+// ── fix round M2: the reconnect ladder is spread ───────────────────────────────────────────────────────────────────────────────
+
+describe("useCourtLive: the reconnect ladder is jittered (M2)", () => {
+  const walk = async (random: number, rungs: number) => {
+    const f = fakes();
+    f.deps.random = () => random;
+    f.connectBehaviour.reject = true;
+    const screen = mount(f);
+    await settle();
+    const asked: number[] = [f.connect.mock.calls.length];
+    const waits: number[] = [];
+    for (let i = 0; i < rungs; i++) {
+      const rung = RECONNECT_MS[Math.min(i, RECONNECT_MS.length - 1)]!;
+      const wait = Math.round(rung * (1 - RECONNECT_JITTER + 2 * RECONNECT_JITTER * random));
+      waits.push(wait);
+      await advance(wait - 1);
+      expect(f.connect.mock.calls.length, `not before ${wait} ms (rung ${i})`).toBe(asked.at(-1));
+      await advance(1);
+      asked.push(f.connect.mock.calls.length);
+      expect(asked.at(-1), `asked at ${wait} ms (rung ${i})`).toBe(asked[asked.length - 2]! + 1);
+    }
+    screen.unmount();
+    return waits;
+  };
+
+  it("the earliest draw waits 75% of each rung, the latest 125%, the middle exactly the rung", async () => {
+    expect(await walk(0, 3), "random 0").toEqual([3_750, 11_250, 45_000]);
+    expect(await walk(0.5, 3), "random 0.5").toEqual([5_000, 15_000, 60_000]);
+    expect(await walk(0.999999, 3), "random just under 1").toEqual([6_250, 18_750, 75_000]);
+  });
+
+  it("two screens that lose the network together do not ask the door together: different draws, different instants", async () => {
+    const a = await walk(0.1, 1);
+    const b = await walk(0.9, 1);
+    expect(a[0]).not.toBe(b[0]);
+    expect(RECONNECT_JITTER).toBe(0.25);
   });
 });

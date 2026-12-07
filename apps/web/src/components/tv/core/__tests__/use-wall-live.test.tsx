@@ -39,7 +39,7 @@ const UNAVAILABLE_WALL = (): WallView => wallOf({ state: "unavailable", competit
 function fakes() {
   const server = { view: wallOf() };
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the typed parameters are what `mock.calls` reports
-  const read = vi.fn(async (_code: string) => ({ view: server.view, scoring: null, serverTime: new Date(Date.now()).toISOString() }));
+  const read = vi.fn(async (_code: string, _signal?: AbortSignal) => ({ view: server.view, scoring: null, serverTime: new Date(Date.now()).toISOString() }));
   const channels: { target: TvTarget; on: ChannelEvents; close: ReturnType<typeof vi.fn> }[] = [];
   const connect = vi.fn(async (target: TvTarget, on: ChannelEvents) => {
     const close = vi.fn();
@@ -47,7 +47,7 @@ function fakes() {
     return close;
   });
   const visibility = { hidden: () => false, subscribe: () => () => {} };
-  const deps: Partial<TvLiveDeps<WallView>> = { read, connect, visibility, now: () => Date.now() };
+  const deps: Partial<TvLiveDeps<WallView>> = { read, connect, visibility, now: () => Date.now(), random: () => 0.5 };
   return { server, read, connect, channels, deps, current: () => channels.at(-1)! };
 }
 
@@ -75,7 +75,7 @@ describe("useWallLive", () => {
     f.current().on.joined();
     await settle();
     expect(f.read, "the join's read").toHaveBeenCalledTimes(1);
-    expect(f.read).toHaveBeenCalledWith("WALLCODE");
+    expect(f.read).toHaveBeenCalledWith("WALLCODE", expect.any(AbortSignal));
 
     f.current().on.changed();
     await settle();

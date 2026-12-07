@@ -10,25 +10,31 @@
 //                        timeout), the venue's midnight, and the retry/reconnect backoffs below, each a timeout, none an interval.
 //   push off          -> a `POLL_MS` (10 s) interval and no subscription (spec §6c ruling 1).
 //   push asked for    -> and not up (refused by the door, never joined, dropped for a whole poll's wait): the same poll, until the
-//                        channel joins, and a reconnect is tried on a backoff ladder. A drop that heals inside a poll's wait never
-//                        polls. A court with no match (or a wall with no divisions) has nothing to hear: a slow `IDLE_POLL_MS` read
-//                        picks up a match placed on it later. A link that stopped opening reads at that cadence too.
-//   health            -> `live` while something proved life within `STALE_AFTER_MS` (the overlay's threshold), `stale` after it,
-//                        `offline` after `OFFLINE_AFTER_MS`. Proof is a read that landed, or a heartbeat reply while the data is
-//                        current (a heartbeat on a screen whose last read FAILED is not proof: the data behind it is old).
+//                        channel joins, and a reconnect is tried on a backoff ladder (each wait spread by `RECONNECT_JITTER`, so a hall
+//                        of screens does not ask the door together). A drop that heals inside a poll's wait never polls.
+//                        THE ONE TIMED POLL OF A PUSH SCREEN: a view with nothing to subscribe to (a court with no match AND no
+//                        division, a wall with no divisions, a link that stopped opening) reads every `IDLE_POLL_MS`, so a match
+//                        placed on it later is picked up. A court that has divisions (even without a match) listens to them.
+//   health            -> `live` while something proved life within the stale threshold, `stale` after it, `offline` after the
+//                        offline one (`tv-health.ts`: the overlay's 20 s and its triple, or two and three READS where the screen
+//                        is on a slower poll than that: an idle screen read once a minute is healthy, not "reconnecting"). Proof is
+//                        a read that landed, or a heartbeat reply while the data is current (a heartbeat on a screen whose last
+//                        read FAILED is not proof: the data behind it is old).
+//   a read            -> bounded by `READ_DEADLINE_MS`: one that has not answered is aborted and FAILS (never holds the next).
 //   a failed read     -> retried on `READ_RETRY_MS`, a ladder of timeouts, unless a poll is running (it reads again anyway).
 //   midnight          -> the view's `nextRefreshAt` is the end of the day its answer was for; nothing pushes a day rolling over, so
 //                        one timeout re-reads at it. Its delay is the SERVER's remaining time (`nextRefreshAt` minus the answer's
 //                        `serverTime`) less the time since the answer arrived, a duration on the device's own clock: a TV whose
 //                        date is wrong still reads on time.
-//   hidden tab        -> every timer is let go and nothing reads; coming back makes ONE read and re-arms.
+//   hidden tab        -> every timer is let go (but the deadline of a read already in flight, at most `READ_DEADLINE_MS`) and nothing
+//                        reads; coming back makes ONE read and re-arms.
 //   replaced          -> the screen WAS showing a view and now gets `unavailable`.
 //
 // One read at a time; a change that lands while one is in flight asks for exactly one more after it.
 import { useEffect, useRef, useState } from "react";
 import type { TvScoring } from "@/server/tv/view-endpoint";
 import type { TvHealth } from "../designs/types";
-import { OFFLINE_AFTER_MS, STALE_AFTER_MS } from "./tv-health";
+import { healthThresholds } from "./tv-health";
 import { midnightDelayMs, type MidnightBasis } from "./tv-midnight";
 import { connectTv, readTvView, type TvAnswer, type TvChannelEvents, type TvConnect, type TvRead, type TvTarget } from "./tv-transport";
 
@@ -38,8 +44,14 @@ export const POLL_MS = 10_000;
 export const IDLE_POLL_MS = 60_000;
 /** The waits between attempts of a failed read, by failures in a row. The last rung repeats. A read that lands starts the ladder over. */
 export const READ_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000] as const;
-/** The waits between attempts to open a channel the door refused (or that failed), by refusals in a row. The last rung repeats. */
+/** The waits between attempts to open a channel the door refused (or that failed), by refusals in a row. The last rung repeats. Each wait
+ *  is spread by `RECONNECT_JITTER` (below), so a hall of screens that lost the network together does not ask the door together. */
 export const RECONNECT_MS = [5_000, 15_000, 60_000, 300_000] as const;
+/** A reconnect wait is its rung times a factor in [1 - this, 1 + this]: 25% either way. */
+export const RECONNECT_JITTER = 0.25;
+/** A read that has not answered by now has failed (the view is a small JSON on a hall's network): the next poll, nudge or retry may
+ *  start. Under `POLL_MS`, so a hung request costs at most one poll. */
+export const READ_DEADLINE_MS = 8_000;
 
 /** The tab's visibility: the one browser fact the hook reads. */
 export type TvVisibility = { hidden: () => boolean; subscribe: (onChange: () => void) => () => void };
@@ -49,6 +61,8 @@ export type TvLiveDeps<V> = {
   connect: TvConnect;
   visibility: TvVisibility;
   now: () => number;
+  /** In [0, 1): the reconnect ladder's jitter. */
+  random: () => number;
 };
 
 const BROWSER_VISIBILITY: TvVisibility = {
@@ -128,7 +142,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
   const targetKey = target === null ? "" : JSON.stringify(target);
 
   useEffect(() => {
-    const deps: TvLiveDeps<V> = { read: readTvView as unknown as TvRead<V>, connect: connectTv, visibility: BROWSER_VISIBILITY, now: () => Date.now(), ...overridesRef.current };
+    const deps: TvLiveDeps<V> = { read: readTvView as unknown as TvRead<V>, connect: connectTv, visibility: BROWSER_VISIBILITY, now: () => Date.now(), random: Math.random, ...overridesRef.current };
     const channelTarget = targetKey === "" ? null : (JSON.parse(targetKey) as TvTarget);
     if (lastProof.current === null) lastProof.current = deps.now();
     if (latest.current === null) {
@@ -158,22 +172,28 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     const midnight = slot();
     const retry = slot();
     const reconnect = slot();
+    const deadline = slot();
+    let inflight: AbortController | null = null;
 
     // ── health: one rearming timeout, evaluated against the last proof of life ─────────────────────────────────────────────
     const arm = () => {
       watchdog.clear();
       if (paused || cancelled) return;
+      // The proof a screen can expect is as frequent as its poll (a push screen has a heartbeat, no poll: the plain thresholds). Read
+      // afresh at every fire, so a cadence that changed since the timer was set (a view change always follows a read, which is proof) is judged
+      // by the cadence in force.
+      const { staleMs, offlineMs } = healthThresholds(poll === null ? null : poll.ms);
       const silent = deps.now() - lastProof.current!;
-      if (silent >= OFFLINE_AFTER_MS) {
+      if (silent >= offlineMs) {
         setHealth("offline");
         return;
       }
-      if (silent >= STALE_AFTER_MS) {
+      if (silent >= staleMs) {
         setHealth("stale");
-        watchdog.set(arm, OFFLINE_AFTER_MS - silent);
+        watchdog.set(arm, offlineMs - silent);
         return;
       }
-      watchdog.set(arm, STALE_AFTER_MS - silent);
+      watchdog.set(arm, staleMs - silent);
     };
     const proof = () => {
       lastProof.current = deps.now();
@@ -222,6 +242,18 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       retry.set(() => void read(), READ_RETRY_MS[Math.min(retryStep, READ_RETRY_MS.length - 1)]!);
       retryStep += 1;
     };
+    /** One read, bounded: a request that has not answered in `READ_DEADLINE_MS` is aborted and FAILS, so a hung one never holds
+     *  `reading` (every later poll, nudge and midnight would fold into it, and the screen would freeze on its last view). */
+    const readWithDeadline = () =>
+      new Promise<TvAnswer<V>>((resolve, reject) => {
+        const ctl = new AbortController();
+        inflight = ctl;
+        deadline.set(() => {
+          ctl.abort();
+          reject(new Error("tv: the read took too long"));
+        }, READ_DEADLINE_MS);
+        deps.read(code, ctl.signal).then(resolve, reject);
+      });
     async function read(): Promise<void> {
       if (cancelled) return;
       if (paused) return; // the tab's return makes the one read
@@ -233,7 +265,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       retry.clear();
       let ok = false;
       try {
-        const answer = await deps.read(code);
+        const answer = await readWithDeadline();
         if (cancelled) return;
         apply(answer);
         ok = true;
@@ -241,6 +273,8 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
         // The ladder (or the poll) reads again.
       } finally {
         reading = false;
+        deadline.clear();
+        inflight = null;
       }
       if (cancelled) return;
       if (ok) {
@@ -297,7 +331,8 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     };
     const scheduleReconnect = () => {
       if (paused || cancelled) return;
-      reconnect.set(connectNow, RECONNECT_MS[Math.min(reconnectStep, RECONNECT_MS.length - 1)]!);
+      const rung = RECONNECT_MS[Math.min(reconnectStep, RECONNECT_MS.length - 1)]!;
+      reconnect.set(connectNow, Math.round(rung * (1 - RECONNECT_JITTER + 2 * RECONNECT_JITTER * deps.random())));
       reconnectStep += 1;
     };
     function connectNow(): void {
@@ -358,9 +393,10 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     return () => {
       cancelled = true;
       abort.abort();
+      inflight?.abort();
       if (poll !== null) clearInterval(poll.id);
       poll = null;
-      for (const s of [grace, watchdog, midnight, retry, reconnect]) s.clear();
+      for (const s of [grace, watchdog, midnight, retry, reconnect, deadline]) s.clear();
       unsubscribeVisibility();
       closer?.();
     };
