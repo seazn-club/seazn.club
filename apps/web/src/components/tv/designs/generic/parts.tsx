@@ -5,6 +5,7 @@ import type { CSSProperties, ReactElement } from "react";
 import { sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
 import { figureSize, figuresOf, formatClock, levelsPill } from "../shared/figures";
 import { hexOrNull } from "../shared/colour";
+import { qrSymbolOf } from "../shared/scoring-qr";
 import type { CourtMatch, Side, TvFrame, TvState } from "../types";
 
 /** The screen a frame draws. A live screen needs a match IN PLAY: with none, or with one that is not in play, the data is wrong, and
@@ -14,10 +15,12 @@ export function drawnState(frame: TvFrame): TvState {
   return frame.state;
 }
 
-/** A screen that has a match to score: the scoring QR draws only on one (the live board, or the up-next of a seated match). */
+/** A screen that has a match to score: the scoring QR draws only on one (the live board, or the up-next of a seated match), and only
+ *  when the link can be drawn as a symbol at all: the board's layout (`data-qr`) must not make room for a QR that will not appear. */
 export function qrOf(frame: TvFrame): string | null {
   const drawn = drawnState(frame);
-  return (drawn === "live" || drawn === "upnext") && frame.match !== null ? frame.qr.scoring : null;
+  const url = frame.qr.scoring;
+  return (drawn === "live" || drawn === "upnext") && frame.match !== null && qrSymbolOf(url) !== null ? url : null;
 }
 
 /** The attributes every design root carries. `data-qr` / `data-motion` / `data-health` are what the sheet keys on. */

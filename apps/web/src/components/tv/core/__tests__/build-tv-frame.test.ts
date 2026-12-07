@@ -83,4 +83,14 @@ describe("buildTvFrame", () => {
     expect(frame.sponsor, "an unavailable screen holds none of the org's data").toBeUndefined();
     expect(JSON.stringify(frame)).not.toContain(SIDES[0].name);
   });
+
+  it("an empty, blank or non-string scoring URL is no URL: the frame carries null, never the junk (positive pair: a real URL is carried)", () => {
+    const junk: unknown[] = ["", "   ", undefined, 42];
+    for (const url of junk) {
+      const frame = buildTvFrame(viewOf(), { health: "live" }, { scoringQr: url as string }, extras);
+      expect(frame.qr.scoring, JSON.stringify(url) ?? "undefined").toBeNull();
+    }
+    expect(junk.length).toBe(4);
+    expect(buildTvFrame(viewOf(), { health: "live" }, { scoringQr: SCORING_URL }, extras).qr.scoring).toBe(SCORING_URL);
+  });
 });

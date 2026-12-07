@@ -65,7 +65,8 @@ export interface TvFrame {
   courtName: string;
   /** What is on the court (live), or next (up next); null for the screens that have none. Names are already masked. */
   match: CourtMatch | null;
-  /** From the viewer's `prefers-reduced-motion`, resolved by the core: a design animates only while this is false. */
+  /** From the viewer's `prefers-reduced-motion`, resolved by the CALLER (the route's client shell reads the media query and passes it
+   *  to `buildTvFrame`; the core never reads it itself): a design animates only while this is false. */
   reducedMotion: boolean;
   /** The scoring QR (the ONLY QR on any TV screen): the URL to encode, or null while the screen shows none. */
   qr: { scoring: string | null };

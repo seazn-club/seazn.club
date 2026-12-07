@@ -14,7 +14,21 @@ import type { TvLabels } from "../types";
 /** The replay-blocking class every QR painting a live secret carries (`components/v2/seazn-qr-image.tsx` QR_NO_CAPTURE). */
 const NO_CAPTURE = "ph-no-capture";
 
-export function ScoringQr({ url, labels }: { url: string; labels: Pick<TvLabels, "scoreThisMatch" | "scoreThisMatchHint" | "qrAlt"> }): ReactElement {
+/** The symbol for `url`, or null when none can be drawn: the URL is empty or blank, is not a string at all (a frame is data and
+ *  can be wrong at run time whatever its type says), or is more than a symbol holds. FAILS CLOSED: a design is hookless and has no
+ *  error boundary of its own, so the encoder's throw must never leave here, or one bad link would blank a hall's screen. */
+export function qrSymbolOf(url: unknown): string | null {
+  if (typeof url !== "string" || url.trim() === "") return null;
+  try {
+    return seaznQrSvg(url, { logoHref: SEAZN_QR_LOGO_PATH });
+  } catch {
+    return null;
+  }
+}
+
+export function ScoringQr({ url, labels }: { url: string; labels: Pick<TvLabels, "scoreThisMatch" | "scoreThisMatchHint" | "qrAlt"> }): ReactElement | null {
+  const symbol = qrSymbolOf(url);
+  if (symbol === null) return null;
   return (
     <div data-testid="tv-qr" className={`tv-qr ${NO_CAPTURE}`}>
       <b className="tv-qr-title">{labels.scoreThisMatch}</b>
@@ -24,7 +38,7 @@ export function ScoringQr({ url, labels }: { url: string; labels: Pick<TvLabels,
         role="img"
         aria-label={labels.qrAlt}
         // The markup is `qrcode`'s module path plus a constant icon href: nothing of the link, nothing of the caller, is in it.
-        dangerouslySetInnerHTML={{ __html: seaznQrSvg(url, { logoHref: SEAZN_QR_LOGO_PATH }) }}
+        dangerouslySetInnerHTML={{ __html: symbol }}
       />
       <span className="tv-qr-hint">{labels.scoreThisMatchHint}</span>
     </div>

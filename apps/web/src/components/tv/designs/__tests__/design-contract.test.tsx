@@ -8,7 +8,7 @@ import { forEachSport } from "@seazn/engine/testkit";
 import { SPORT_PALETTES } from "@/components/v2/scorepad/v3/sport-theme";
 import { DESIGN_BY_SPORT, GENERIC_DESIGN, designFor } from "../index";
 import { TV_STATES, type TvDesign, type TvFrame, type TvState } from "../types";
-import { SCORING_URL, SIDES, countOf, frameOf, keyLabels, matchOf, partOf, wordsOf } from "./_frame";
+import { LONG_URL, SCORING_URL, SIDES, countOf, frameOf, keyLabels, matchOf, partOf, wordsOf } from "./_frame";
 
 const DESIGNS: readonly TvDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), GENERIC_DESIGN])];
 
@@ -130,6 +130,31 @@ describe("the TV design contract", () => {
     expect(absent, "negative pair: and was refused somewhere").toBeGreaterThan(0);
   });
 
+  // A URL the encoder cannot draw (empty, blank, longer than any symbol holds) must never take a screen down: a design is hookless
+  // and a throw in it is a blank TV in a hall. The core already turns an empty URL into null; a design refuses what is left.
+  it("an empty, blank or unencodable scoring URL draws no QR and throws nowhere, on any state, board or wall (positive pair: a real URL draws)", () => {
+    const bad = ["", "   ", LONG_URL];
+    let checked = 0;
+    for (const d of DESIGNS) {
+      for (const state of TV_STATES) {
+        for (const hasMatch of [true, false]) {
+          for (const url of bad) {
+            const frame = frameOf({ state, match: hasMatch ? matchOf({ status: state === "live" ? "in_play" : "scheduled" }) : null, qr: { scoring: url } });
+            const label = `${state} match=${hasMatch} url=${JSON.stringify(url).slice(0, 24)}`;
+            let b = "";
+            expect(() => (b = board(d, frame)), `Board × ${label}`).not.toThrow();
+            expect(() => cell(d, frame), `WallCell × ${label}`).not.toThrow();
+            expect(countOf(b, "tv-qr"), label).toBe(0);
+            expect(partOf(b, "tv-board"), label).toContain('data-qr="off"');
+            checked++;
+          }
+        }
+      }
+      expect(countOf(board(d, frameOf({ qr: { scoring: SCORING_URL } })), "tv-qr"), "positive pair").toBe(1);
+    }
+    expect(checked, "designs × states × match × bad urls").toBe(DESIGNS.length * TV_STATES.length * 2 * bad.length);
+  });
+
   it("the wall never shows a QR, even when its frame carries a URL (positive pair: the same frame draws one on a board)", () => {
     let checked = 0;
     for (const d of DESIGNS) {
@@ -144,19 +169,40 @@ describe("the TV design contract", () => {
     expect(checked).toBe(DESIGNS.length * TV_STATES.length);
   });
 
-  it("there is no follow QR and no other-court chip: the board names the match's two sides and its court, nothing else", () => {
+  it("there is no follow QR: a QR board draws exactly one QR, the scoring one, and never says follow", () => {
     const frame = frameOf({ qr: { scoring: SCORING_URL }, sponsor: { name: "Northfield Sports", logoUrl: null, colour: null } });
     let checked = 0;
     for (const d of DESIGNS) {
       const b = board(d, frame);
       expect(b.toLowerCase(), "no follow wording").not.toContain("follow");
       expect(countOf(b, "tv-qr"), "exactly one QR: the scoring one").toBe(1);
-      // The sides' names, drawn once each as a plate (and once more for a screen reader on the half): never a third entrant.
-      for (const s of SIDES) expect(b.split(s.name).length - 1, s.name).toBeGreaterThanOrEqual(1);
-      expect(countOf(b, "tv-plate-0") + countOf(b, "tv-plate-1")).toBe(2);
       checked++;
     }
     expect(checked).toBe(DESIGNS.length);
+  });
+
+  // The owner ruling is "no other-court chips". A chip is an element, so the witness is the INVENTORY of parts a board may draw:
+  // every data-testid across every frame shape must be on this list (a chip of other courts would be a part that is not). The list
+  // is the design's declared anatomy (the owner's look rulings), not read back from the markup.
+  it("a board draws only the parts of the court-as-stage anatomy: no other-court chip, no extra rail (positive pair: every listed part is seen somewhere)", () => {
+    const ANATOMY = [
+      "tv-board", "tv-mark", "tv-ctx", "tv-clock", "tv-live", "tv-plate-0", "tv-plate-1", "tv-half-0", "tv-half-1", "tv-figure-0", "tv-figure-1",
+      "tv-dot", "tv-levels", "tv-qr", "tv-qr-symbol", "tv-strip", "tv-upnext", "tv-standings", "tv-unavailable",
+    ];
+    const seen = new Set<string>();
+    let boards = 0;
+    for (const d of DESIGNS) {
+      for (const { name, frame } of frames()) {
+        const b = board(d, { ...frame, qr: { scoring: frame.qr.scoring ?? null } });
+        for (const m of b.matchAll(/data-testid="([^"]+)"/g)) {
+          expect(ANATOMY, `${name}: "${m[1]}" is not a part of the court-as-stage anatomy`).toContain(m[1]);
+          seen.add(m[1]!);
+        }
+        boards++;
+      }
+    }
+    expect(boards, "0 boards checked is a failure").toBe(DESIGNS.length * frames().length);
+    expect(seen.size, "anti-vacuity: parts were seen").toBeGreaterThan(10);
   });
 
   it("the bottom strip is the sponsor lockup only, and absent when there is no sponsor (positive pair)", () => {

@@ -40,12 +40,14 @@ describe("figureSize", () => {
       ["0", "xl"],
       ["21", "xl"],
       ["142", "l"],
+      ["99/4", "m"],
+      ["1234", "m"],
       ["142/4", "m"],
       ["142/10", "s"],
       ["–", "xl"],
     ];
     for (const [text, size] of cases) expect(figureSize(text), text).toBe(size);
-    expect(cases.length).toBe(6);
+    expect(cases.length).toBe(8);
   });
 });
 

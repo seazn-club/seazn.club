@@ -20,9 +20,11 @@ export function GenericWallCell({ frame }: { frame: TvFrame }): ReactElement {
     <div className="tv-cell" data-testid="tv-cell" data-idle={live ? "false" : "true"} {...rootAttrs(frame, drawn)} style={paletteStyle(frame.sportKey)}>
       <div className="tv-cell-in">
         <div className="tv-cell-head">
-          <span className="tv-cell-name" data-testid="tv-cell-name">
-            {frame.courtName}
-          </span>
+          {drawn === "unavailable" ? null : (
+            <span className="tv-cell-name" data-testid="tv-cell-name">
+              {frame.courtName}
+            </span>
+          )}
           {live ? <LiveChip frame={frame} className="tv-cell-live" /> : null}
         </div>
         <div className="tv-cell-stage">

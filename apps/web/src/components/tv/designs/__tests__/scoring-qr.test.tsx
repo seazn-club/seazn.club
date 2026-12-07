@@ -9,9 +9,10 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SEAZN_QR_LOGO_PATH, seaznQrModules } from "@/lib/seazn-qr";
+import { SEAZN_QR_LOGO_PATH, seaznQrModules, seaznQrSvg } from "@/lib/seazn-qr";
 import { GENERIC_DESIGN } from "../index";
-import { SCORING_URL, countOf, frameOf, partOf } from "./_frame";
+import { ScoringQr } from "../shared/scoring-qr";
+import { LONG_URL, SCORING_URL, countOf, frameOf, keyLabels, partOf } from "./_frame";
 
 /** The public file at a site path: what the browser fetches for that path. */
 const publicFile = (path: string) => readFileSync(resolve(import.meta.dirname, "../../../../../public", `.${path}`));
@@ -76,5 +77,36 @@ describe("the scoring QR on a board", () => {
   it("the symbol is drawn at the slot's size, not at its own pixel count (it scales with the screen)", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../generic/generic.css"), "utf8");
     expect(css).toMatch(/\.tv-qr-symbol\s+svg\s*\{[^}]*width:\s*100%/);
+  });
+});
+
+describe("the scoring QR fails closed", () => {
+  // PREMISE, from the encoder itself (never a typed expectation): these inputs are ones `seaznQrSvg` cannot draw. Without this the
+  // tests below could pass on a URL the encoder happily draws.
+  it("PREMISE: the encoder throws on an empty URL and on one too long for a symbol", () => {
+    expect(() => seaznQrSvg("", { logoHref: SEAZN_QR_LOGO_PATH })).toThrow();
+    expect(() => seaznQrSvg(LONG_URL, { logoHref: SEAZN_QR_LOGO_PATH })).toThrow();
+    expect(() => seaznQrSvg(SCORING_URL, { logoHref: SEAZN_QR_LOGO_PATH })).not.toThrow();
+  });
+
+  it("ScoringQr draws nothing, and does not throw, for a URL that is empty, blank, not a string or unencodable (positive pair: a real URL draws)", () => {
+    const bad: unknown[] = ["", "   ", LONG_URL, undefined, null, 42];
+    let checked = 0;
+    for (const url of bad) {
+      const html = renderToStaticMarkup(createElement(ScoringQr, { url: url as string, labels: keyLabels }));
+      expect(html, JSON.stringify(url)?.slice(0, 40)).toBe("");
+      checked++;
+    }
+    expect(checked, "0 checked is a failure").toBe(bad.length);
+    expect(renderToStaticMarkup(createElement(ScoringQr, { url: SCORING_URL, labels: keyLabels }))).toContain('data-testid="tv-qr"');
+  });
+
+  it("a board whose frame carries such a URL draws no QR and keeps the court at full size (data-qr off)", () => {
+    for (const url of ["", "   ", LONG_URL]) {
+      const html = renderToStaticMarkup(createElement(GENERIC_DESIGN.Board, { frame: frameOf({ qr: { scoring: url } }) }));
+      expect(countOf(html, "tv-qr"), JSON.stringify(url).slice(0, 40)).toBe(0);
+      expect(partOf(html, "tv-board"), JSON.stringify(url).slice(0, 40)).toContain('data-qr="off"');
+    }
+    expect(partOf(board(SCORING_URL), "tv-board"), "positive pair").toContain('data-qr="on"');
   });
 });

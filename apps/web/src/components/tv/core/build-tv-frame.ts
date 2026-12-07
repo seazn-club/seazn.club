@@ -18,6 +18,10 @@ export interface TvFrameExtras {
   sponsor?: TvSponsor;
 }
 
+/** A link a QR can be drawn for at all: a non-blank string. (Whether the encoder can hold it is the design's own check; the frame never
+ *  carries an empty string or a non-string, which a caller bug or a bad cast could otherwise hand a hookless design.) */
+const usable = (url: unknown): url is string => typeof url === "string" && url.trim() !== "";
+
 export function buildTvFrame(view: CourtView, live: CourtLive, urls: { scoringQr: string | null }, extras: TvFrameExtras): TvFrame {
   const match = view.state === "unavailable" ? null : view.match;
   const scorable = (view.state === "live" || view.state === "upnext") && match !== null && view.scoringQr.fixtureId === match.fixtureId;
@@ -27,7 +31,7 @@ export function buildTvFrame(view: CourtView, live: CourtLive, urls: { scoringQr
     courtName: view.courtName,
     match,
     reducedMotion: extras.reducedMotion ?? false,
-    qr: { scoring: scorable ? urls.scoringQr : null },
+    qr: { scoring: scorable && usable(urls.scoringQr) ? urls.scoringQr : null },
     health: live.health,
     labels: extras.labels,
   };

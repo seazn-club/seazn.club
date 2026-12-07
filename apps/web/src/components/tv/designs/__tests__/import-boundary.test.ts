@@ -99,6 +99,26 @@ describe("hall TV designs import nothing the frame does not carry", () => {
     expect(breaches).toEqual([]);
   });
 
+  // A design is hookless (the contract test calls every component as a plain function and React throws on a hook outside a render).
+  // That proves the TOP components hold none; this scan is the second witness over every source under designs/: no identifier of the
+  // `use[A-Z]…` shape is named in code (comments and strings stripped first), so a hook moved into a helper is caught too.
+  it("no source under designs/ names a hook (use + capital): hookless by scan as well as by call (counted)", () => {
+    const HOOK = /\buse[A-Z]\w*/;
+    const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1").replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, '""');
+    // PREMISE: the scanner sees a hook and ignores a comment, a string and a plain word.
+    expect(HOOK.test(strip("const [a] = useState(0);"))).toBe(true);
+    expect(HOOK.test(strip("import { useRef } from 'react';")), "an imported hook is code").toBe(true);
+    expect(HOOK.test(strip("// useState lives in the core\n/* useRef */ const s = 'useEffect'; const user = 1;")), "comment, string, plain word").toBe(false);
+    const sources = sourcesUnder(DESIGNS_DIR);
+    const hits: string[] = [];
+    for (const { path, src } of sources) {
+      const m = HOOK.exec(strip(src));
+      if (m !== null) hits.push(`${path.slice(DESIGNS_DIR.length + 1)}: ${m[0]}`);
+    }
+    expect(sources.length, "anti-vacuity: no design source read").toBeGreaterThan(0);
+    expect(hits).toEqual([]);
+  });
+
   // The frame's type is the one TYPE-ONLY door to the read model: `types.ts` names `CourtMatch` / `CourtState` from the server
   // module (erased at build, so no server code reaches a bundle). No design COMPONENT reaches for it; a design takes the type
   // from `../types`. Counted, so a sweep that matched no component fails.

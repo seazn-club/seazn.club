@@ -104,3 +104,11 @@ export const countOf = (markup: string, testId: string): number => markup.split(
 
 /** The text a part draws: its text nodes, tags stripped, whitespace collapsed. */
 export const textOf = (part: string): string => part.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+
+/** A URL no QR symbol can hold (a version-40 symbol at error correction H takes ~1270 bytes): the encoder throws on it, and the
+ *  scoring-qr test's PREMISE proves that from the encoder, not from this length. */
+export const LONG_URL = `https://seazn.club/score/dl_${"aB3-_x9Zq".repeat(240)}`;
+
+/** A team colour that clears the board's contrast (4.5:1 against the default palette's board, the line the read model holds a team
+ *  colour to); `generic-design.test.tsx` guards that from the repo's own contrast function, so a fixture cannot drift off it. */
+export const TEAM_COLOUR = "#e0603f";

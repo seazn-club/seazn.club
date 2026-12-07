@@ -9,10 +9,12 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { scoreLevels } from "@/lib/score/levels";
+import { contrastRatio } from "@/lib/contrast";
+import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { GENERIC_DESIGN } from "../index";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame } from "../types";
-import { BADMINTON_SUMMARY, SIDES, TENNIS_SUMMARY, countOf, footballFrame, frameOf, keyLabels, matchOf, partOf, textOf } from "./_frame";
+import { BADMINTON_SUMMARY, SIDES, TEAM_COLOUR, TENNIS_SUMMARY, countOf, footballFrame, frameOf, keyLabels, matchOf, partOf, textOf } from "./_frame";
 
 const board = (frame: TvFrame): string => renderToStaticMarkup(createElement(GENERIC_DESIGN.Board, { frame }));
 const cell = (frame: TvFrame): string => renderToStaticMarkup(createElement(GENERIC_DESIGN.WallCell, { frame }));
@@ -27,16 +29,20 @@ describe("generic board, live", () => {
     expect(partOf(b, "tv-plate-1")).toContain(`--tv-side:${t1}`);
   });
 
+  it("PREMISE: the team-colour fixture clears the board's contrast, the line the read model holds a team colour to (4.5:1, WCAG AA)", () => {
+    expect(contrastRatio(TEAM_COLOUR, resolveSportPalette("badminton").board)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("a team's own colour paints its plate and the other side keeps its tone (colour is per side, not per match)", () => {
-    const frame = frameOf({ match: matchOf({ sides: [{ name: "Hawks", colour: "#d9482b" }, { name: "Forest FC", colour: null }] }) });
+    const frame = frameOf({ match: matchOf({ sides: [{ name: "Hawks", colour: TEAM_COLOUR }, { name: "Forest FC", colour: null }] }) });
     const b = board(frame);
-    expect(partOf(b, "tv-plate-0")).toContain("--tv-side:#d9482b");
+    expect(partOf(b, "tv-plate-0")).toContain(`--tv-side:${TEAM_COLOUR}`);
     expect(partOf(b, "tv-plate-1")).toContain(`--tv-side:${sideTonesOf("badminton")[1]}`);
-    expect(partOf(b, "tv-plate-1")).not.toContain("#d9482b");
+    expect(partOf(b, "tv-plate-1")).not.toContain(TEAM_COLOUR);
   });
 
   it("a colour that is not a hex never reaches the markup: the plate falls back to its tone and the sponsor swatch is not drawn (positive pair: a hex does)", () => {
-    const evil = "#d9482b;background:url(//evil.example/x)";
+    const evil = `${TEAM_COLOUR};background:url(//evil.example/x)`;
     const frame = frameOf({
       match: matchOf({ sides: [{ name: "Hawks", colour: evil }, { name: "Forest FC", colour: "#2b82d9" }] }),
       sponsor: { name: "Northfield Sports", logoUrl: null, colour: evil },
@@ -206,6 +212,37 @@ describe("generic board, the other states", () => {
   });
 });
 
+describe("a live frame whose match is not in play", () => {
+  // The read model can hand state "live" with a match that has not started (a stale view across a start/finish). The honest picture
+  // is the between-matches screen, never a scoreboard of nothing: no clock, no Live chip, no figures, no serving dot.
+  const scheduled = (over: Partial<TvFrame> = {}): TvFrame => frameOf({ state: "live", match: matchOf({ status: "scheduled", elapsed: null, serving: 0 }), ...over });
+
+  it("the board draws the up-next screen: the two sides, no clock, no Live chip, no figure, no dot (positive pair: in play draws them)", () => {
+    const b = board(scheduled());
+    expect(partOf(b, "tv-board")).toContain('data-state="upnext"');
+    expect(countOf(b, "tv-upnext")).toBe(1);
+    for (const id of ["tv-clock", "tv-live", "tv-figure-0", "tv-figure-1", "tv-dot", "tv-levels"]) expect(countOf(b, id), id).toBe(0);
+    for (const s of SIDES) expect(b).toContain(s.name);
+    const live = board(frameOf({ match: matchOf({ serving: 0 }) }));
+    expect(partOf(live, "tv-board")).toContain('data-state="live"');
+    for (const id of ["tv-clock", "tv-live", "tv-figure-0", "tv-dot"]) expect(countOf(live, id), `in play: ${id}`).toBe(1);
+  });
+
+  it("the wall cell is the idle variant: it names what is next, with no figure, no Live chip and no dot (positive pair: in play is not idle)", () => {
+    const c = cell(scheduled());
+    expect(partOf(c, "tv-cell")).toContain('data-idle="true"');
+    expect(countOf(c, "tv-cell-next")).toBe(1);
+    for (const id of ["tv-figure-0", "tv-figure-1", "tv-live", "tv-dot"]) expect(countOf(c, id), id).toBe(0);
+    expect(partOf(cell(frameOf()), "tv-cell")).toContain('data-idle="false"');
+  });
+
+  it("a live frame with NO match is the same between-matches screen", () => {
+    const b = board(frameOf({ state: "live", match: null }));
+    expect(partOf(b, "tv-board")).toContain('data-state="upnext"');
+    expect(countOf(b, "tv-figure-0")).toBe(0);
+  });
+});
+
 describe("generic wall cell", () => {
   it("a live cell: the court's name, the live chip, a figure in each half and both names; no QR slot, no strip, no clock slot", () => {
     const c = cell(frameOf());
@@ -249,10 +286,20 @@ describe("generic wall cell", () => {
     expect(partOf(a, "tv-cell")).not.toBe(partOf(b, "tv-cell"));
   });
 
-  it("an unavailable cell is neutral: no names", () => {
-    const c = cell(frameOf({ state: "unavailable", match: null, courtName: "" }));
+  it("an unavailable cell is neutral: the caller's title and nothing of the court, the match or the sponsor, whatever a stale frame carries (positive pair: an up-next cell shows the same data)", () => {
+    const stale = frameOf({
+      state: "unavailable",
+      courtName: "Court 3",
+      match: matchOf({ status: "scheduled" }),
+      sponsor: { name: "Northfield Sports", logoUrl: null, colour: null },
+    });
+    const c = cell(stale);
     expect(partOf(c, "tv-cell")).toContain('data-idle="true"');
     expect(partOf(c, "tv-cell")).toContain(keyLabels.unavailableTitle);
+    expect(countOf(c, "tv-cell-name"), "no court name element").toBe(0);
+    for (const leak of ["Court 3", "Northfield Sports", ...SIDES.map((x) => x.name)]) expect(c, `no ${leak}`).not.toContain(leak);
+    const next = cell({ ...stale, state: "upnext" });
+    expect(textOf(partOf(next, "tv-cell-name")!), "positive pair: the court's name is drawn on any other state").toBe("Court 3");
   });
 });
 
@@ -265,7 +312,7 @@ describe("generic stylesheet", () => {
     expect(CSS).toMatch(/\.tv-cell\s*\{[^}]*container-type:\s*size/);
   });
 
-  it("no hard-coded colour: every colour is a sport-palette token, the board's own tones or a keyword (counted)", () => {
+  it("no hex literal in the design sheet, and the sheet reads the palette tokens (counted; colour authority is sport-theme.ts)", () => {
     const hexes = CSS.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [];
     expect(hexes, "no hex literal in the design sheet (colour authority is sport-theme.ts)").toEqual([]);
     expect(CSS.match(/var\(--sport-[a-z0-9-]+\)/g)?.length ?? 0, "anti-vacuity: the sheet reads the palette").toBeGreaterThan(5);
@@ -273,8 +320,18 @@ describe("generic stylesheet", () => {
 
   it("motion is opt-in: every animation sits behind data-motion=on, so a reduced-motion frame never animates (counted)", () => {
     const rules = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
-    const animated = rules.filter((r) => /(^|[^-])animation\s*:/.test(r.body) && !r.selector.startsWith("@keyframes"));
+    const animated = rules.filter((r) => /(^|[^-])animation\s*:\s*(?!none)/.test(r.body) && !r.selector.startsWith("@keyframes"));
     expect(animated.length, "anti-vacuity: the serving dot pulses").toBeGreaterThan(0);
     for (const r of animated) expect(r.selector, r.selector).toContain('[data-motion="on"]');
+  });
+
+  it("the OS's own reduced-motion setting stops every animation too, in case the caller did not resolve it into the frame (positive pair: the animated selectors are the stopped ones)", () => {
+    const media = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?\})\s*\}/.exec(CSS);
+    expect(media, "a prefers-reduced-motion block exists").not.toBeNull();
+    const stopped = [...media![1]!.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /animation\s*:\s*none/.test(m[2]!)).flatMap((m) => m[1]!.split(",").map((x) => x.trim()));
+    const rules = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
+    const animated = rules.filter((r) => /(^|[^-])animation\s*:\s*(?!none)/.test(r.body) && !r.selector.startsWith("@keyframes")).flatMap((r) => r.selector.split(",").map((x) => x.trim()));
+    expect(animated.length, "anti-vacuity: something animates").toBeGreaterThan(0);
+    for (const sel of animated) expect(stopped, `${sel} is stopped under reduced motion`).toContain(sel);
   });
 });

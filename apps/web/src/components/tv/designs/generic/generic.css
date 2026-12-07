@@ -216,6 +216,14 @@
 .tv-cell[data-motion="on"] .tv-dot {
   animation: tv-serve 2.2s ease-in-out infinite;
 }
+/* The OS setting stops it as well, whatever the caller put in the frame (belt and braces: `data-motion` is the frame's word, this is
+   the viewer's own). Same selectors as the animation, later in the sheet, so it wins on equal specificity. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-board[data-motion="on"] .tv-dot,
+  .tv-cell[data-motion="on"] .tv-dot {
+    animation: none;
+  }
+}
 @keyframes tv-serve {
   50% {
     box-shadow: 0 0 0 1.3cqmin transparent;
