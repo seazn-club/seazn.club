@@ -196,6 +196,38 @@ test.describe("hall TV court screen", () => {
     }
   });
 
+  test("the board fits the screen with no scroll on either axis, at a TV's size and at a laptop's, and stays inside the viewport", async ({ browser, request }) => {
+    test.setTimeout(90_000);
+    const seed = await seedBadmintonCourt(request, "fit");
+    await rally(request, seed.fixtureId, seed.home.id);
+    const code = await createLink(seed);
+    let checked = 0;
+    for (const [w, h] of [[1920, 1080], [1280, 720]] as const) {
+      const { page, close } = await anonymous(browser, w, h);
+      try {
+        await page.goto(`/tv/${code}`);
+        const board = page.getByTestId("tv-board");
+        await expect(board).toHaveAttribute("data-state", "live");
+        const fit = await page.evaluate(() => {
+          const root = document.documentElement;
+          const r = document.querySelector('[data-testid="tv-board"]')!.getBoundingClientRect();
+          return { sw: root.scrollWidth, sh: root.scrollHeight, iw: innerWidth, ih: innerHeight, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        });
+        expect(fit.sw, `${w}x${h}: no horizontal scroll`).toBeLessThanOrEqual(fit.iw);
+        expect(fit.sh, `${w}x${h}: no vertical scroll`).toBeLessThanOrEqual(fit.ih);
+        expect(fit.left, `${w}x${h}`).toBeGreaterThanOrEqual(0);
+        expect(fit.top, `${w}x${h}`).toBeGreaterThanOrEqual(0);
+        expect(fit.right, `${w}x${h}`).toBeLessThanOrEqual(fit.iw + 1);
+        expect(fit.bottom, `${w}x${h}`).toBeLessThanOrEqual(fit.ih + 1);
+        await expectNoHorizontalScroll(page);
+        checked++;
+      } finally {
+        await close();
+      }
+    }
+    expect(checked, "anti-vacuity: both sizes looked at").toBe(2);
+  });
+
   test("an unknown and a malformed code are the same neutral screen, and a lowercase code redirects to its capitals", async ({ browser, request }) => {
     const seed = await seedBadmintonCourt(request, "neutral");
     const code = await createLink(seed);
@@ -237,6 +269,17 @@ test.describe("hall TV court screen", () => {
       await expect(screen).toHaveAttribute("data-revealed", "false", { timeout: 20_000 });
       await page.keyboard.press("ArrowRight");
       await expect(screen).toHaveAttribute("data-revealed", "true");
+
+      // PRESSING the button must not pin the chrome on the board (review I1): a click leaves the button focused, and the chrome stays
+      // up while it holds focus, so the press lets go. After the press and an idle window, the pointer rule AND the chrome are hidden,
+      // nothing is focused, and the chrome is painted invisible (not merely flagged).
+      await page.getByTestId("tv-fullscreen").click();
+      await expect(page.getByTestId("tv-fullscreen"), "premise: the press did its work").toHaveAttribute("aria-pressed", "true");
+      await expect(screen).toHaveAttribute("data-revealed", "false", { timeout: 20_000 });
+      await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-revealed", "false");
+      expect(await page.evaluate(() => document.activeElement?.tagName), "the press let go of focus").toBe("BODY");
+      await expect(page.getByTestId("tv-kiosk")).toHaveCSS("opacity", "0");
+      expect(await screen.evaluate((el) => getComputedStyle(el).cursor), "and the pointer is hidden with it").toBe("none");
     } finally {
       await close();
     }
