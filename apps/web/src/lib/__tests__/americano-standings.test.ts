@@ -10,10 +10,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { AmericanoSettings } from "@/lib/americano-settings";
+import { mergePresenceFields, neverInField } from "@/lib/americano-presence-rules";
 import {
   TIE_LINE_KEY,
   americanoStandings,
   countsPoints,
+  inFieldByPresence,
   joinedBeforeRoundByTime,
   roundIsTerminal,
   type StandingsFixture,
@@ -1055,3 +1057,74 @@ describe("americanoStandings — a departed person never in the field has no row
     expect(names(withFay({ active: true })), "control: still in the field - a row").toEqual(["Ann", "Bob", "Cat", "Dan", "Eve", "Fay"]);
   });
 });
+
+// T15 F4 (review I5, I7; V578 `earlier_gaps`): a person's field is every stint she played, not only the last one, and a departed person's
+// open stint is never read past her departure.
+describe("presence stints - every stint counts, a departure ends the open one (I5, I7)", () => {
+  it("I7 RB7-B7 the field is [joined, ...) less every gap: an earlier gap stays missed after a second leave", () => {
+    // Joined round 1, out after 1 and back before 3 (round 2 missed), out again after 4: in the field for 1, 3 and 4 only.
+    const p = { joined_before_round: 1, earlier_gaps: [[1, 3]] as [number, number][], left_after_round: 4, returned_before_round: null };
+    expect([1, 2, 3, 4, 5, 6].map((r) => inFieldByPresence(p, r))).toEqual([true, false, true, true, false, false]);
+    // And back again before 6: round 5 missed too, 6 on in the field.
+    const back = { ...p, returned_before_round: 6 };
+    expect([1, 2, 3, 4, 5, 6, 7].map((r) => inFieldByPresence(back, r))).toEqual([true, false, true, true, false, true, true]);
+  });
+
+  it("I7 RB7-B7 a second leave keeps stint 1's bye: Fay sat round 1, missed round 2, sat round 3, left after 3", () => {
+    // Five on one court a round (Ann, Bob, Cat, Dan, Eve) and Fay. Fay is in the field for rounds 1 and 3 (out after 1, back before 3, out
+    // again after 3); she sits both (no court seats her), so 2 byes; round 2 is missed, round 4 she has left. differential: a reader blind
+    // to the earlier gap pays round 2 too (3 byes); the writer's old answer (join rewritten to round 3) paid round 3 only (1 bye).
+    const persons: StandingsPerson[] = [
+      ...roster("a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eve"),
+      { person_id: "f", name: "Fay", active: false, joined_before_round: 1, left_at: null, left_after_round: 3, returned_before_round: null, earlier_gaps: [[1, 3]] } as StandingsPerson,
+    ];
+    const fixtures = [court(1, ["a", "b"], ["c", "d"], [21, 10]), court(2, ["a", "e"], ["c", "b"], [21, 10]), court(3, ["d", "e"], ["a", "b"], [21, 10]), court(4, ["c", "e"], ["d", "a"], [21, 10])];
+    const fay = americanoStandings(persons, fixtures, AVERAGE).find((r) => r.person_id === "f")!;
+    expect(fay.byes, "rounds 1 and 3 sat; round 2 missed; round 4 gone").toBe(2);
+  });
+
+  it("I5 a departed player in an open returned stint earns no bye past her departure; the byes of her first stint stand", () => {
+    // Fay: in the field for round 1 (sat it), out after 1, back before 3, then withdrawn with no leave recorded (a status flip). Round 3
+    // seats the five; she is on no court. differential: today the recorded leave is read as authoritative and round 3 pays her a bye.
+    const persons: StandingsPerson[] = [
+      ...roster("a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eve"),
+      { person_id: "f", name: "Fay", active: false, joined_before_round: 1, left_at: null, left_after_round: 1, returned_before_round: 3 },
+    ];
+    const fixtures = [court(1, ["a", "b"], ["c", "d"], [21, 10]), court(2, ["a", "e"], ["c", "b"], [21, 10]), court(3, ["d", "e"], ["a", "b"], [21, 10])];
+    const fay = americanoStandings(persons, fixtures, AVERAGE).find((r) => r.person_id === "f")!;
+    expect(fay.byes, "round 1 only").toBe(1);
+    // The other direction: back in the field (active), round 3 is a bye she sat.
+    const active = americanoStandings(persons.map((p) => (p.person_id === "f" ? { ...p, active: true } : p)), fixtures, AVERAGE).find((r) => r.person_id === "f")!;
+    expect(active.byes, "active: rounds 1 and 3").toBe(2);
+  });
+
+  it("I5 a presence row alone (no `active`, as writeJoin and the matrix twin read it) with no leave is in the field, never 'never in the field'", () => {
+    expect(neverInField({ joined_before_round: 3 })).toBe(false);
+    expect(neverInField({ joined_before_round: 3, left_after_round: null, returned_before_round: null })).toBe(false);
+    // The control: the table's reading of a departed person with no leave time, before any draw.
+    expect(neverInField({ joined_before_round: 1, active: false, left_at: null })).toBe(true);
+  });
+
+  it("I7 a person merge reads the UNION of the two fields: a gap only one record missed is no gap", () => {
+    const encode = (a: Parameters<typeof mergePresenceFields>[0], b: Parameters<typeof mergePresenceFields>[0]) => mergePresenceFields(a, b);
+    const S = { joined_before_round: 1, sit_out_baseline: 0, left_after_round: 1, returned_before_round: 3, earlier_gaps: [] };
+    // differential: today a merge with a row that never left drops the survivor's gap (round 2 read as in the field: a bye).
+    expect(encode(S, { joined_before_round: 5, sit_out_baseline: 2, left_after_round: null, returned_before_round: null, earlier_gaps: [] }), "joined after the night: the gap stays").toEqual({
+      joined_before_round: 1, sit_out_baseline: 0, left_after_round: 1, returned_before_round: 3, earlier_gaps: [],
+    });
+    expect(encode(S, { joined_before_round: 2, sit_out_baseline: 1, left_after_round: null, returned_before_round: null, earlier_gaps: [] }), "the other record covers round 2: no gap").toEqual({
+      joined_before_round: 1, sit_out_baseline: 0, left_after_round: null, returned_before_round: null, earlier_gaps: [],
+    });
+    expect(encode({ ...S, returned_before_round: null }, { joined_before_round: 1, sit_out_baseline: 0, left_after_round: 4, returned_before_round: null, earlier_gaps: [] }), "both left: the later leave").toEqual({
+      joined_before_round: 1, sit_out_baseline: 0, left_after_round: 4, returned_before_round: null, earlier_gaps: [],
+    });
+    // Two gaps survive: the earlier one is kept beside the latest.
+    expect(encode({ ...S, left_after_round: 5, returned_before_round: null, earlier_gaps: [[1, 3]] }, { joined_before_round: 9, sit_out_baseline: 0, left_after_round: 8, returned_before_round: null, earlier_gaps: [] }), "never in the field + two stints").toEqual({
+      joined_before_round: 1, sit_out_baseline: 0, left_after_round: 5, returned_before_round: null, earlier_gaps: [[1, 3]],
+    });
+    expect(encode({ joined_before_round: 3, sit_out_baseline: 0, left_after_round: 2, returned_before_round: null, earlier_gaps: [] }, { joined_before_round: 2, sit_out_baseline: 0, left_after_round: 1, returned_before_round: null, earlier_gaps: [] }), "both never in the field: the floor").toEqual({
+      joined_before_round: 2, sit_out_baseline: 0, left_after_round: 1, returned_before_round: null, earlier_gaps: [],
+    });
+  });
+});
+

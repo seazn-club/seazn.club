@@ -28,7 +28,7 @@ import { rankAmericano, type AmericanoRow } from "@seazn/engine/scheduling";
 import type { AmericanoSettings } from "./americano-settings-of.ts"; // .ts on every import here, and the import-free -of leaf: tools/matrix (its americano twin) reaches this under node module resolution
 import { engineFixtureStatus } from "./fixture-engine-status.ts";
 import { PAIR_ROUND_TERMINAL_STATUSES, type FixtureStatusValue } from "./fixture-status.ts";
-import { neverInField } from "./americano-presence-rules.ts";
+import { inEarlierGap, neverInField } from "./americano-presence-rules.ts";
 
 export interface StandingsSide {
   entrant_id: string;
@@ -87,12 +87,19 @@ export interface StandingsPerson {
   left_after_round?: number | null;
   /** Task 8 fix round 1 (I5, V578): a leaver reinstated is in the field again from this round; absent or null otherwise. */
   returned_before_round?: number | null;
+  /** T15 F4 (I7, V578 `earlier_gaps`): the closed gaps of earlier stints, `[left, returned]` each (rounds strictly between missed); absent
+   *  or empty while she has left at most once. */
+  earlier_gaps?: readonly (readonly [number, number])[];
 }
 
-/** I5: whether a person is in the field for `round` by their presence - [joined, left] u [returned, ...). THE clause: the table's bye
- *  (`americanoStandings`), the redraw's field (`americanoFieldAt`) and the panel read it. */
-export function inFieldByPresence(p: { joined_before_round: number; left_after_round?: number | null; returned_before_round?: number | null }, round: number): boolean {
+/** I5: whether a person is in the field for `round` by their presence - [joined, left] u [returned, ...), less every earlier stint's gap (T15
+ *  F4, I7). THE clause: the table's bye (`americanoStandings`), the redraw's field (`americanoFieldAt`) and the panel read it. */
+export function inFieldByPresence(
+  p: { joined_before_round: number; left_after_round?: number | null; returned_before_round?: number | null; earlier_gaps?: readonly (readonly [number, number])[] },
+  round: number,
+): boolean {
   if (round < p.joined_before_round) return false;
+  if (inEarlierGap(p.earlier_gaps, round)) return false;
   const left = p.left_after_round ?? null;
   if (left === null || round <= left) return true;
   const back = p.returned_before_round ?? null;
@@ -404,6 +411,19 @@ export function americanoStandings(
     if (back !== null && (!Number.isInteger(back) || l === null || back <= l)) {
       throw new Error(`americanoStandings: person ${p.person_id}'s returned_before_round ${back} is not after a recorded leave (left after round ${l})`);
     }
+    // T15 F4 (I7): the earlier gaps, oldest first, each a leave and a later return, from the round before joining, all before the current
+    // stint (its leave, when recorded, is at or after the last return: she played that round).
+    let floor = j - 1;
+    for (const g of p.earlier_gaps ?? []) {
+      const [gl, gb] = g;
+      if (!Number.isInteger(gl) || !Number.isInteger(gb) || gl < floor || gb <= gl) {
+        throw new Error(`americanoStandings: person ${p.person_id}'s earlier gap ${JSON.stringify(g)} is not a leave and a later return after round ${floor}`);
+      }
+      floor = gb;
+    }
+    if ((p.earlier_gaps?.length ?? 0) > 0 && l !== null && l < floor) {
+      throw new Error(`americanoStandings: person ${p.person_id}'s left_after_round ${l} is before their last return (round ${floor})`);
+    }
     const r = p.left_before_round ?? null;
     // I1: a leave by round is a positive whole round, and only a person who has left (a leave time, not active) carries one.
     if (r !== null && (!Number.isInteger(r) || r < 1)) throw new Error(`americanoStandings: person ${p.person_id}'s left_before_round ${r} is not a round`);
@@ -423,7 +443,10 @@ export function americanoStandings(
       if (!inFieldByPresence(t.person, roundNo)) continue;
       // B4 batch-fix (B4 I-1; RB7-B7, F13): a RECORDED leave is authoritative - presence alone says she was in the field for this round, so
       // the bye she sat while present stands. PR A's derived bound (time and round below) is only for a person with no recorded leave.
-      if ((t.person.left_after_round ?? null) !== null) {
+      // T15 F4 (I5): authoritative for a round of a CLOSED stint (at or before the recorded leave), or of an open return while she is still
+      // in the field; a departed player in an open return (gone by a door that recorded no leave) is read by the derived bound below.
+      const recorded = t.person.left_after_round ?? null;
+      if (recorded !== null && (roundNo <= recorded || t.person.active)) {
         t.byes += 1;
         continue;
       }

@@ -14,6 +14,7 @@ import { validateAssignments, type Conflict } from "@seazn/engine/scheduling";
 import { withLegacyDetail } from "@/server/api-v1/conflict-detail-legacy";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { mergePresenceFields, type PresenceField } from "@/lib/americano-presence-rules";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cache-keys";
@@ -980,23 +981,28 @@ async function repointFixtureAbsences(tx: Tx, survivorId: string, absorbedId: st
 }
 
 /** W7a app PR B T7 (V578): one human is in a session's field once. Where both records hold a row in one stage, the survivor's row takes
- *  the wider field - the earlier join, the smaller baseline, and no leave unless both left (then the later) - and the absorbed row goes;
- *  the absorbed one lives on in the snapshot. Both seated in one round of that stage is refused first (MERGE_SEATED_TOGETHER), so this is
- *  the case of two records in one field never seated together. The rest move to the survivor in place. */
+ *  the UNION of the two fields (T15 F4, review I7: `mergePresenceFields` - a round either record was in the field for is hers, a gap only
+ *  where both missed it, every stint kept; the smaller baseline) and the absorbed row goes; the absorbed one lives on in the snapshot. Both
+ *  seated in one round of that stage is refused first (MERGE_SEATED_TOGETHER), so this is the case of two records in one field never
+ *  seated together. The rest move to the survivor in place. */
 async function repointAmericanoPresence(tx: Tx, survivorId: string, absorbedId: string): Promise<void> {
-  await tx`
-    update americano_presence s
-       set joined_before_round = least(s.joined_before_round, a.joined_before_round),
-           sit_out_baseline = least(s.sit_out_baseline, a.sit_out_baseline),
-           -- Task 8 fix round 1 (I5): a row back in the field (returned_before_round set) is present, as one that never left: either
-           -- present, the wider field never left (no leave, no return); both gone, the later leave and no return.
-           left_after_round = case when s.left_after_round is null or s.returned_before_round is not null
-                                     or a.left_after_round is null or a.returned_before_round is not null then null
-                                   else greatest(s.left_after_round, a.left_after_round) end,
-           returned_before_round = null,
-           updated_at = now()
-      from americano_presence a
-     where s.person_id = ${survivorId} and a.person_id = ${absorbedId} and a.stage_id = s.stage_id`;
+  const pairs = await tx<{ stage_id: string; s: PresenceField; a: PresenceField }[]>`
+    select s.stage_id,
+           json_build_object('joined_before_round', s.joined_before_round, 'sit_out_baseline', s.sit_out_baseline, 'left_after_round', s.left_after_round,
+                             'returned_before_round', s.returned_before_round, 'earlier_gaps', s.earlier_gaps) as s,
+           json_build_object('joined_before_round', a.joined_before_round, 'sit_out_baseline', a.sit_out_baseline, 'left_after_round', a.left_after_round,
+                             'returned_before_round', a.returned_before_round, 'earlier_gaps', a.earlier_gaps) as a
+      from americano_presence s join americano_presence a on a.stage_id = s.stage_id
+     where s.person_id = ${survivorId} and a.person_id = ${absorbedId}`;
+  for (const pair of pairs) {
+    const m = mergePresenceFields(pair.s, pair.a);
+    await tx`
+      update americano_presence
+         set joined_before_round = ${m.joined_before_round}, sit_out_baseline = ${m.sit_out_baseline}, left_after_round = ${m.left_after_round},
+             returned_before_round = ${m.returned_before_round}, earlier_gaps = ${tx.json(m.earlier_gaps as never)}, baseline_before_return = null,
+             updated_at = now()
+       where stage_id = ${pair.stage_id} and person_id = ${survivorId}`;
+  }
   await tx`
     delete from americano_presence a
      using americano_presence s

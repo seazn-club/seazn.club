@@ -90,6 +90,8 @@ Because an abandoned court is never shared, **Share the points** is not availabl
 
 **A leaver.** A player who leaves keeps the points they played and the byes they earned, and the table shows "left after round N" beside the name. Their matches are dealt with by state. A round that has not started is drawn again without them. In the rounds they stayed for, a court that has not started is recorded as a no-show for them, with the other three credited, a court in play is abandoned (see above), and a court that is finished stands. A person who is withdrawn before they ever entered the field, such as a late joiner withdrawn before the first round they would have played, is not on the table at all.
 
+**A leaver who comes back.** Choose **Reinstate** on their row and they are back in the field from the next round that can still be drawn. The rounds they were away for are missed: neither a bye nor a credit. The byes they sat before leaving stand. If they leave again, the byes of every stretch they played still stand and every gap stays missed. If they leave again before a round of their return has started, it is as if they never came back. Merging two records of the same player keeps every round either record was in the field for.
+
 ## What the app refuses
 
 - **Add match.** Rounds are drawn, not added, so [Add match](/help/divisions/add-a-match) is refused. On a Mexicano the message is "Mexicano rounds are drawn with Draw next round, once every court of the round has finished." On an Americano it is "Every round of an americano is drawn when you generate it, so a single match can't be added."

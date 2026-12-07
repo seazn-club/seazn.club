@@ -13,6 +13,12 @@
 --                        original join stays, so the field reads [joined_before_round, left_after_round] u [returned_before_round, ...):
 --                        a bye sat before leaving stays a bye (B7: only rounds before JOINING are missed), the gap is missed. Only after
 --                        a recorded leave, and after its round (`americano_presence_return_after_leave`).
+--   earlier_gaps         T15 fix wave F4 (review I7): the CLOSED gaps of earlier stints, each `[left_after_round, returned_before_round]`
+--                        (rounds strictly between them missed), oldest first. A second leave after a return that was played pushes the
+--                        open gap here and records the new leave, so the first stint's byes stand. The field reads
+--                        [joined_before_round, ...) less every earlier gap, less the current one. '[]' while she has left at most once.
+--   baseline_before_return  T15 F4 (review N3): the sit_out_baseline the latest return raised FROM; a leave before any round of that
+--                        return is played undoes the return and restores it. Null with no return (`americano_presence_baseline_with_return`).
 -- THE reader is `readPresence` / the table's one read (apps/web/src/server/usecases/americano-presence.ts, americano.ts): a person
 -- with no row reads joined_before_round 1, baseline 0, never left - so a stage with no rows reads {1, 0, null} for everyone.
 --
@@ -26,7 +32,7 @@
 -- under its own org-scoped policy (`current_org_id()`, V560's and V576's idiom). The insert and update checks also ask that the stage and
 -- the person are visible to the caller (both tables are org-scoped under RLS), so a row can never name another org's stage or person
 -- under the caller's own org id. Unlike fixture_absences, a row is edited in place (a leave sets left_after_round; a return sets
--- returned_before_round and may raise the baseline), hence the update grant and its policy.
+-- returned_before_round and may raise the baseline; a second leave moves the gap into earlier_gaps), hence the update grant and its policy.
 --
 -- Data changes: V578, a new, empty table; no backfill.
 
@@ -38,6 +44,8 @@ create table americano_presence (
   sit_out_baseline    int  not null default 0 check (sit_out_baseline >= 0),
   left_after_round    int  null check (left_after_round >= 0),
   returned_before_round int null,
+  earlier_gaps        jsonb not null default '[]'::jsonb check (jsonb_typeof(earlier_gaps) = 'array'),
+  baseline_before_return int null check (baseline_before_return >= 0),
   updated_at          timestamptz not null default now(),
   primary key (stage_id, person_id),
   -- Task 8 (Task 7 review m-2): a leave is never before the round before joining - a joiner who leaves before playing a round left
@@ -47,7 +55,9 @@ create table americano_presence (
   -- Fix round 1 (I5): a return is only after a recorded leave, and after the round she left after (the gap may be empty: back before the
   -- very next round). The reader refuses the same range by name.
   constraint americano_presence_return_after_leave check (
-    returned_before_round is null or (left_after_round is not null and returned_before_round > left_after_round))
+    returned_before_round is null or (left_after_round is not null and returned_before_round > left_after_round)),
+  -- T15 F4: the baseline a return raised from exists only beside that return.
+  constraint americano_presence_baseline_with_return check (baseline_before_return is null or returned_before_round is not null)
 );
 -- The foreign keys' own lookups: a person delete and an org delete cascade by these columns (the key's prefix serves the stage).
 create index americano_presence_person_idx on americano_presence (person_id);

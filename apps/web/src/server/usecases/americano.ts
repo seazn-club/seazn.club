@@ -260,7 +260,7 @@ async function readAmericanoTable(
              order by e.seq desc limit 1) as split,
            coalesce((select json_agg(json_build_object('person_id', ap.person_id, 'joined_before_round', ap.joined_before_round,
                                                        'sit_out_baseline', ap.sit_out_baseline, 'left_after_round', ap.left_after_round,
-                                                       'returned_before_round', ap.returned_before_round))
+                                                       'returned_before_round', ap.returned_before_round, 'earlier_gaps', ap.earlier_gaps))
                        from americano_presence ap where ap.stage_id = ${stageId}), '[]'::json) as presence`;
   if (!read?.stage) throw new Error(`loadAmericanoStandings: stage ${stageId} not found`);
   if (read.stage.kind !== "americano") throw new Error(`loadAmericanoStandings: stage ${stageId} is ${read.stage.kind}, not americano`);
@@ -364,8 +364,10 @@ async function readAmericanoTable(
     const row = presence.get(person_id);
     // B4 batch-fix (B4 I-1): a recorded leave (`left_after_round`) is the leave - no derived time or round bound rides beside it. The derived
     // bound is PR A's, only for a person whose leave nobody recorded (a stage drawn before V578, or a bare status PATCH).
-    const recordedLeave = (row?.left_after_round ?? null) !== null;
-    const left_at = s.active || recordedLeave ? null : derivedLeave(person_id);
+    // T15 F4 (I5): a recorded leave CLOSES the stint only with no open return; a departed player back in the field when she went (a door
+    // that recorded no leave) is bounded by the derived leave, as one with none.
+    const closedLeave = (row?.left_after_round ?? null) !== null && (row?.returned_before_round ?? null) === null;
+    const left_at = s.active || closedLeave ? null : derivedLeave(person_id);
     return {
       person_id,
       name,
@@ -373,6 +375,7 @@ async function readAmericanoTable(
       joined_before_round: row?.joined_before_round ?? joinedBeforeRoundByTime(s.joined, fixtures),
       left_after_round: row?.left_after_round ?? null,
       returned_before_round: row?.returned_before_round ?? null,
+      earlier_gaps: row?.earlier_gaps ?? [],
       left_at,
       left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1,
     };

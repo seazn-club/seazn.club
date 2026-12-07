@@ -48,7 +48,7 @@ import type { LateEntryResult } from "@/server/api-v1/schemas";
 import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from "./swiss-late-entry";
 // W4 T9: and while its root knockout is drawn (X-LE-1).
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
-import { admitAmericanoLateEntrant, afterAmericanoLateEntry } from "./americano-roster"; // W7a app PR B T8
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry, markAmericanoLeave } from "./americano-roster"; // W7a app PR B T8
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
@@ -1053,7 +1053,8 @@ async function pairRosterVerdict(auth: AuthCtx, id: string, patch: PatchEntrant)
  * `disqualified`, or a withdrawn entrant later disqualified — and takes the plain write (controller ruling C6: the cascade
  * writes through `writeEntrantPatch`, which never routes back). Any other field of the same patch is written BEFORE the
  * cascade (T15 review m4), so a refused field leaves the status, the boards and the ledger untouched. A
- * `status: "withdrawn"` patch stays the bare flip it has always been; the Withdraw button is
+ * `status: "withdrawn"` patch stays the bare flip it has always been - but on a division with a drawn americano or mexicano it records
+ * the leave first (T15 F4, review I5: `markAmericanoLeave`, as the cascade does - her unplayed rounds are redrawn without her); the Withdraw button is
  * `POST /entrants/{id}/withdraw`, and a registrant's own withdrawal after Start runs the same cascade (W5 T8b, ruling 288:
  * `registrations/withdraw.ts`).
  */
@@ -1107,6 +1108,18 @@ export async function patchEntrant(
   // (`withCascadeLock`), the one a live withdrawal holds. Any other write (a rename, a seed, the Withdrawn card's Save) asks
   // nothing: asked of every write, the reverse ran beside a live cascade and undid its expunges, after which the cascade wrote
   // her departed over restored lines. A Reinstate sent during a cascade waits for it, then reads her as it left her.
+  // T15 F4 (review I5): a bare `withdrawn` of a player still in the field of a drawn americano/mexicano records her leave by round - the
+  // cascade's own first step (`markAmericanoLeave`: the leave, an americano's unplayed rounds redrawn without her, a mexicano's open round)
+  // - before the flip, so she is never left seated in a round she will not play. A division with no drawn session records nothing.
+  if (patch.status === "withdrawn") {
+    const [current] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string; status: string }[]>`select division_id, status from entrants where id = ${id}`);
+    if (current !== undefined && !DEPARTED_STATUSES.has(current.status)) {
+      const leaves = await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, current.division_id, id));
+      const out = await writeEntrantPatch(auth, id, patch);
+      for (const stageId of new Set(leaves.map((l) => l.stageId))) await refoldStageTable(auth.orgId, { id: stageId, kind: "americano" }, "skip");
+      return out;
+    }
+  }
   if (patch.status === undefined || !inTheField({ status: patch.status })) return writeEntrantPatch(auth, id, patch);
   const [home] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string }[]>`select division_id from entrants where id = ${id}`);
   if (home === undefined) return writeEntrantPatch(auth, id, patch); // its own 404

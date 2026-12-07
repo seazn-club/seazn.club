@@ -10,6 +10,8 @@
 //  - `neverInField` (rulings "defect I-1", "defect I-2"): `writeJoin`, `americanoStandings`, the view's `field_changes`;
 //  - `halfPlayedSitOuts` (B9): server/usecases/americano.ts `americanoFieldAt`'s unfinished-round sit-outs;
 //  - `timeCallGuardReason` (RB7-T1, T2, T5): lib/time-called-policy.ts `timeCallRefusalReason`.
+// T15 fix wave F4 (review I7) adds, new here rather than moved: `inEarlierGap` (the stints a second leave keeps, V578 `earlier_gaps`) and
+// `mergePresenceFields` (a person merge's union of two fields, server/usecases/person-merge.ts).
 
 /** The rows these rules read: a drawn fixture's round and THE started predicate (`fixtureStartedSql`: a result, recorded evidence, a live call). */
 export interface RoundStarted {
@@ -70,6 +72,8 @@ export interface FieldStint {
   joined_before_round: number;
   left_after_round?: number | null;
   returned_before_round?: number | null;
+  /** T15 F4 (I7, V578): the closed gaps of earlier stints, `[left_after_round, returned_before_round]` each. Absent reads []. */
+  earlier_gaps?: readonly (readonly [number, number])[];
   left_before_round?: number | null;
   /** The table's reading of a person with no leave by round (`StandingsPerson`): still in the field (`active`), and the withdrawal time PR A
    *  derives from the draws (`left_at`; null while no round has been drawn). Absent for a reader with neither (a presence row alone). */
@@ -87,6 +91,8 @@ export interface FieldStint {
  */
 export function neverInField(p: FieldStint): boolean {
   if ((p.returned_before_round ?? null) !== null) return false;
+  // T15 F4 (I7): an earlier gap closes a stint she played - she was in the field.
+  if ((p.earlier_gaps?.length ?? 0) > 0) return false;
   const left = p.left_after_round ?? null;
   if (left !== null) return left < p.joined_before_round;
   const out = p.left_before_round ?? null;
@@ -126,3 +132,67 @@ export function timeCallGuardReason(ctx: { stageKind: string | null; admitted: (
   if (ctx.fixtureStatus === "scheduled") return "not_in_play";
   return null;
 }
+
+/** T15 F4 (I7): whether `round` falls in one of the closed gaps of an earlier stint (strictly between its leave and its return): missed. */
+export function inEarlierGap(gaps: readonly (readonly [number, number])[] | undefined, round: number): boolean {
+  return (gaps ?? []).some(([left, back]) => round > left && round < back);
+}
+
+/** A presence row's field as `mergePresenceFields` reads and writes it (V578's columns; `earlier_gaps` oldest first). */
+export interface PresenceField {
+  joined_before_round: number;
+  sit_out_baseline: number;
+  left_after_round: number | null;
+  returned_before_round: number | null;
+  earlier_gaps: readonly (readonly [number, number])[];
+}
+
+/** The stints of a field as closed round intervals ([from, to]; `to` Infinity while open). A stint with no round (never in the field) is none. */
+function stintsOf(p: PresenceField): [number, number][] {
+  const out: [number, number][] = [];
+  let from = p.joined_before_round;
+  for (const [left, back] of p.earlier_gaps) {
+    out.push([from, left]);
+    from = back;
+  }
+  if (p.left_after_round === null) out.push([from, Infinity]);
+  else {
+    out.push([from, p.left_after_round]);
+    if (p.returned_before_round !== null) out.push([p.returned_before_round, Infinity]);
+  }
+  return out.filter(([a, b]) => b >= a);
+}
+
+/**
+ * T15 F4 (review I7; RB7-E11): one human is in a session's field once, so a person merge of two records holding a row in one stage keeps the
+ * UNION of their two fields - a round either record was in the field for is hers, a gap is only a gap when both missed it - re-encoded as one
+ * row: the join, every closed gap but the latest in `earlier_gaps`, the latest as the leave (and the return, while back in the field). Neither
+ * ever in the field: the earlier join's floor (left after the round before it). The baseline is the smaller (the merge's T7 rule).
+ */
+export function mergePresenceFields(a: PresenceField, b: PresenceField): PresenceField {
+  const baseline = Math.min(a.sit_out_baseline, b.sit_out_baseline);
+  const all = [...stintsOf(a), ...stintsOf(b)].sort((x, y) => x[0] - y[0]);
+  if (all.length === 0) {
+    const joined = Math.min(a.joined_before_round, b.joined_before_round);
+    return { joined_before_round: joined, sit_out_baseline: baseline, left_after_round: joined - 1, returned_before_round: null, earlier_gaps: [] };
+  }
+  const union: [number, number][] = [];
+  for (const [from, to] of all) {
+    const last = union[union.length - 1];
+    if (last !== undefined && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else union.push([from, to]);
+  }
+  const gaps: [number, number][] = [];
+  for (let i = 1; i < union.length; i++) gaps.push([union[i - 1]![1], union[i]![0]]);
+  const end = union[union.length - 1]![1];
+  const open = end === Infinity;
+  const latest = open ? gaps.pop() : undefined;
+  return {
+    joined_before_round: union[0]![0],
+    sit_out_baseline: baseline,
+    left_after_round: open ? (latest?.[0] ?? null) : end,
+    returned_before_round: open ? (latest?.[1] ?? null) : null,
+    earlier_gaps: gaps,
+  };
+}
+

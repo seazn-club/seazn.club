@@ -34,6 +34,7 @@ import { seedOrg } from "./_seed";
 import { readAmericanoLateJoin } from "../americano-roster";
 import { callFixtureToCourt, undoCall } from "../match-day-call";
 import { moveFixture, startDivision } from "../schedule";
+import { mergePersons } from "../person-merge";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -1305,3 +1306,111 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
     expect(checked).toBe(2);
   });
 });
+
+/** The stored presence row, every column (T15 F4: the earlier gaps and the baseline a return raised from). */
+async function stintsOf(stageId: string, personId: string) {
+  const [row] = await sql<{ joined_before_round: number; sit_out_baseline: number; left_after_round: number | null; returned_before_round: number | null;
+                            earlier_gaps: [number, number][]; baseline_before_return: number | null }[]>`
+    select joined_before_round, sit_out_baseline, left_after_round, returned_before_round, earlier_gaps, baseline_before_return
+      from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
+  return row;
+}
+const byesOf = async (r: TruthRig, person: string) => (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === person)!.byes;
+
+describe("T15 F4 presence stints and departures (review I5, I7)", () => {
+  it.skipIf(!HAS_DB)("I5 RB7-O8 a bare PATCH withdrawn after Start records her leave and redraws the unplayed rounds without her", async () => {
+    // differential: today the bare flip records no leave and she stays seated in rounds 2-6.
+    const r = await truthRig({ players: 8, rounds: 6 });
+    await playRoundGeneric(r, 1);
+    const her = r.persons[0]!;
+    expect(seatedIn(await rowsOf(r.stageId), 2).has(her) || seatedIn(await rowsOf(r.stageId), 3).has(her), "premise: she is seated in an unplayed round").toBe(true);
+    await patchEntrant(r.auth, r.ids[0]!, { status: "withdrawn" });
+    expect(await stintsOf(r.stageId, her), "O8: out after round 1").toMatchObject({ left_after_round: 1, returned_before_round: null });
+    const rows = await rowsOf(r.stageId);
+    let checked = 0;
+    for (const n of [2, 3, 4, 5, 6]) {
+      expect(seatedIn(rows, n).has(her), `round ${n}`).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${r.ids[0]!}`;
+    expect(e?.status).toBe("withdrawn");
+    // Before Start the PATCH stays the plain flip of a division with no drawn session (another door, the empty case): nothing to record.
+    const before = await truthRig({ players: 8, rounds: 3, generate: false, start: false });
+    await patchEntrant(before.auth, before.ids[0]!, { status: "withdrawn" });
+    expect(await stintsOf(before.stageId, before.persons[0]!), "no session drawn: no presence row").toBeUndefined();
+  });
+
+  it.skipIf(!HAS_DB)("I7 RB7-B7 leave, return, play, leave again: stint 1's bye stands, the gap stays missed", async () => {
+    // Five on one court: one sits each round. She sits round 1, leaves after round 2, misses round 3, is back from round 4, plays round 4,
+    // leaves after it. Her byes are the rounds of her two stints (1-2 and 4) she sat. differential: today the second leave rewrites her
+    // join to round 4, so round 1's bye becomes a missed round.
+    const r = await truthRig({ players: 5, rounds: 8, stageConfig: { courtCount: 1 } });
+    await playRoundGeneric(r, 1);
+    const rows1 = await rowsOf(r.stageId);
+    const at = r.persons.findIndex((p) => !seatedIn(rows1, 1).has(p));
+    expect(at, "premise: one of the five sat round 1").toBeGreaterThanOrEqual(0);
+    const her = r.persons[at]!;
+    await playRoundGeneric(r, 2);
+    await withdrawEntrantCascade(r.auth, r.ids[at]!);
+    await playRoundGeneric(r, 3);
+    await patchEntrant(r.auth, r.ids[at]!, { status: "registered" });
+    expect(await stintsOf(r.stageId, her), "premise: back from round 4").toMatchObject({ left_after_round: 2, returned_before_round: 4 });
+    await playRoundGeneric(r, 4);
+    await withdrawEntrantCascade(r.auth, r.ids[at]!);
+    expect(await stintsOf(r.stageId, her), "both gaps kept: out 2-4, out after 4").toMatchObject({
+      joined_before_round: 1, left_after_round: 4, returned_before_round: null, earlier_gaps: [[2, 4]],
+    });
+    await playRoundGeneric(r, 5);
+    const rows = await rowsOf(r.stageId);
+    const want = [1, 2, 4].filter((n) => !seatedIn(rows, n).has(her)).length;
+    expect(want, "premise: round 1's bye is one of them").toBeGreaterThanOrEqual(1);
+    expect(await byesOf(r, her), "byes over rounds 1, 2 and 4 - never 3 or 5").toBe(want);
+  });
+
+  it.skipIf(!HAS_DB)("I7 N3 RB7-B9 a return undone before a round of it is played restores the baseline it raised", async () => {
+    // Five on one court, rounds 1-4: four different players sit once each; she is the one who has not sat. She leaves after round 4; round 5
+    // seats the four left. Back before round 6 her rotation (0) is topped up to the field's fewest (1): baseline 1. Gone again before round 6
+    // starts: the return is undone, and so is the baseline it raised. differential: today the raised baseline stays.
+    const r = await truthRig({ players: 5, rounds: 8, stageConfig: { courtCount: 1 } });
+    for (let n = 1; n <= 4; n++) await playRoundGeneric(r, n);
+    const sat4 = satOuts(await rowsOf(r.stageId), r.persons, 4);
+    const at = r.persons.findIndex((p) => sat4.get(p) === 0);
+    expect(at, "premise: one of the five has not sat in rounds 1-4").toBeGreaterThanOrEqual(0);
+    const her = r.persons[at]!;
+    await withdrawEntrantCascade(r.auth, r.ids[at]!);
+    await playRoundGeneric(r, 5);
+    await patchEntrant(r.auth, r.ids[at]!, { status: "registered" });
+    expect(await stintsOf(r.stageId, her), "premise: the return raised her baseline").toMatchObject({ sit_out_baseline: 1, left_after_round: 4, returned_before_round: 6 });
+    await withdrawEntrantCascade(r.auth, r.ids[at]!);
+    expect(await stintsOf(r.stageId, her), "the first leave exactly, baseline back").toEqual({
+      joined_before_round: 1, sit_out_baseline: 0, left_after_round: 4, returned_before_round: null, earlier_gaps: [], baseline_before_return: null,
+    });
+  });
+
+  it.skipIf(!HAS_DB)("I7 RB7-E11 a person merge of a returned row keeps the gap: the rounds she missed are never byes", async () => {
+    // She leaves after round 1 and is back from round 3 (round 2 missed). A record of the same human added after every round started
+    // (in the field from round 5, never seated) is merged into her. differential: today the merge clears her gap, so round 2 - on no
+    // court of which she sat - is paid as a bye.
+    const r = await truthRig({ players: 8, rounds: 4 });
+    const her = r.persons[0]!;
+    await playRoundGeneric(r, 1);
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    await playRoundGeneric(r, 2);
+    await patchEntrant(r.auth, r.ids[0]!, { status: "registered" });
+    await playRoundGeneric(r, 3);
+    await playRoundGeneric(r, 4);
+    const before = await byesOf(r, her);
+    expect(await stintsOf(r.stageId, her), "premise: the gap").toMatchObject({ left_after_round: 1, returned_before_round: 3 });
+    const late = await addLate(r, "Her Again");
+    expect(await stintsOf(r.stageId, late.personId), "premise: in the field after the night").toMatchObject({ joined_before_round: 5 });
+    await mergePersons(r.auth, her, late.personId, { confirmedBy: r.auth.userId! });
+    expect(await stintsOf(r.stageId, her), "the union of the two fields: the gap stays").toMatchObject({
+      joined_before_round: 1, left_after_round: 1, returned_before_round: 3, earlier_gaps: [],
+    });
+    expect(await stintsOf(r.stageId, late.personId), "the absorbed row is gone").toBeUndefined();
+    expect(await byesOf(r, her), "the merge pays no bye for the gap").toBe(before);
+    expect(seatedIn(await rowsOf(r.stageId), 2).has(her), "premise: round 2 seated her nowhere").toBe(false);
+  });
+});
+
