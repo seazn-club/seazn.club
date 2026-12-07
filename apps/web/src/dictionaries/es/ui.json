@@ -9512,6 +9512,8 @@
   "openApp.fallback.title": "Seazn Club Mobile App aún no está en este teléfono",
   "openApp.fallback.retry": "Después, vuelve y toca Abrir en la app otra vez",
   "openApp.fallback.scoreInBrowser": "Anotar en el navegador",
+  "openApp.fallback.titleApp": "Abre este partido en Seazn Club Mobile App",
+  "openApp.fallback.getIt": "¿No la tienes? Descárgala y vuelve aquí",
   "openApp.button": "Abrir en la app",
   "openApp.scoreInBrowser": "Anotar en el navegador",
   "openApp.orScan": "o escanea con otro móvil",

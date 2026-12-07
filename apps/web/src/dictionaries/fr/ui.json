@@ -9512,6 +9512,8 @@
   "openApp.fallback.title": "Seazn Club Mobile App n'est pas encore sur ce téléphone",
   "openApp.fallback.retry": "Revenez ensuite et touchez à nouveau Ouvrir dans l'application",
   "openApp.fallback.scoreInBrowser": "Saisir le score dans le navigateur",
+  "openApp.fallback.titleApp": "Ouvrez ce match dans Seazn Club Mobile App",
+  "openApp.fallback.getIt": "Vous ne l'avez pas ? Installez-la, puis revenez ici",
   "openApp.button": "Ouvrir dans l'application",
   "openApp.scoreInBrowser": "Saisir le score dans le navigateur",
   "openApp.orScan": "ou scannez avec un autre téléphone",

@@ -3,7 +3,7 @@
 // fingerprint and package names are typed here from the spec, never read from the module under test. No sport is read.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { assetLinksFor } from "@/lib/assetlinks";
+import { appPackageFor, assetLinksFor } from "@/lib/assetlinks";
 import { GET, dynamic } from "@/app/.well-known/assetlinks.json/route";
 import { proxy } from "@/proxy";
 
@@ -88,6 +88,19 @@ describe("assetLinksFor", () => {
       checked++;
     }
     expect(checked).toBe(10);
+  });
+});
+
+describe("appPackageFor", () => {
+  it("is the dev twin on staging and the Play app everywhere else, look-alikes included — counted", () => {
+    expect(appPackageFor("https://stg.seazn.club")).toBe("com.seazn.capture.dev");
+    const others = ["https://seazn.club", "http://localhost:3000", "https://xstg.seazn.club", "https://stg.seazn.club.evil.test", "not a url", ""];
+    let checked = 0;
+    for (const origin of others) {
+      expect(appPackageFor(origin), origin).toBe("com.seazn.capture");
+      checked++;
+    }
+    expect(checked).toBe(6);
   });
 });
 

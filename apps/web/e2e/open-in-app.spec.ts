@@ -368,6 +368,7 @@ test("each page at 320, 768 and 1280: no horizontal scroll, a thumb-sized Play b
       await page.setViewportSize({ width, height: 700 });
       await page.goto(`/app/${kind}`);
       await expectNoHorizontalScroll(page);
+      await expect(page.getByText("Google Play and the Google Play logo are trademarks of Google LLC."), `${kind} ${width}`).toBeVisible();
       const box = await page.getByTestId("app-fallback-play").boundingBox();
       expect(box!.height, `${kind} ${width}`).toBeGreaterThanOrEqual(44);
       expect(box!.x + box!.width, `${kind} ${width}`).toBeLessThanOrEqual(width);
@@ -623,6 +624,9 @@ test.describe("Open in app, on an Android browser", () => {
     }
     await expect(open).toBeVisible();
     await expect(open).toHaveText("Open in app");
+    // With the button there, nothing on the page says the app is missing.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Open this match in the Seazn Club Mobile App");
+    await expect(page.getByText("Don't have it? Get it, then come back")).toBeVisible();
     const [o, p] = [(await open.boundingBox())!, (await page.getByTestId("app-fallback-play").boundingBox())!];
     expect(o.height).toBeGreaterThanOrEqual(44);
     expect(p.height).toBeGreaterThanOrEqual(44);
@@ -647,10 +651,11 @@ test.describe("Open in app, on an Android browser", () => {
     for (const r of requests.all) expect(JSON.stringify(r)).not.toContain(SECRET);
     expect(errors).toEqual([]);
 
-    // A reload has no code left: no dead button, and the Play badge is still there.
+    // A reload has no code left: no dead button, today's heading, and the Play badge is still there.
     await page.reload({ waitUntil: "networkidle" });
     await expect(open).toBeAttached();
     await expect(open).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLE);
     await expect(page.getByTestId("app-fallback-play")).toBeVisible();
     await phone.close();
   });

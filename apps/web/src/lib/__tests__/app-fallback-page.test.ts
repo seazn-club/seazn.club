@@ -44,6 +44,8 @@ const KEYS = [
   "openApp.fallback.title",
   "openApp.fallback.retry",
   "openApp.fallback.scoreInBrowser",
+  "openApp.fallback.titleApp",
+  "openApp.fallback.getIt",
 ];
 // Typed here from the task brief, never read from lib/app-store.
 const PLAY = "https://play.google.com/store/apps/details?id=com.seazn.capture";
@@ -51,6 +53,9 @@ const ENGLISH = [
   "Seazn Club Mobile App isn't on this phone yet",
   "Then come back and tap Open in app again",
   "Score in browser instead",
+  // The scoring page once it offers Open in app (final review, 2026-12-07): it cannot say the app is not installed.
+  "Open this match in the Seazn Club Mobile App",
+  "Don't have it? Get it, then come back",
 ];
 const NONCE = "bm9uY2UtMTIz";
 /** What no fallback page's script may name, the scoring page's included: every other way a held credential could leave
@@ -88,7 +93,7 @@ const scriptsOf = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*
 describe("copy", () => {
   it("the Play listing is the capture app's", () => expect(PLAY_STORE_URL).toBe(PLAY));
 
-  it("English is the brief's, and fr/es/nl each carry their own three strings — counted", () => {
+  it("English is the brief's, and fr/es/nl each carry their own five strings — counted", () => {
     expect(KEYS.map((k) => DICTS.en![k])).toEqual(ENGLISH);
     let checked = 0;
     for (const locale of LOCALES.filter((l) => l !== "en")) {
@@ -98,7 +103,7 @@ describe("copy", () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(9);
+    expect(checked).toBe(15);
   });
 });
 
@@ -299,6 +304,24 @@ describe("the page, every kind in every locale", () => {
     expect(checked).toBe(12);
   });
 
+  // Google's guideline wherever its badge is shown. The sentence is the marketing footer's second one, in all four.
+  it("Google's trademark line closes every page, in the reader's language — counted", async () => {
+    expect(MARKETING.en!["app.playBadge.legal"]).toBe("Google Play and the Google Play logo are trademarks of Google LLC.");
+    let checked = 0;
+    for (const kind of [...KINDS, "stray"] as const) {
+      for (const locale of LOCALES) {
+        const at = `${kind}/${locale}`;
+        const line = MARKETING[locale]!["app.playBadge.legal"]!;
+        expect(MARKETING[locale]!["app.playBadge.trademark"]!.endsWith(` ${line}`), `${at}: the footer says the same`).toBe(true);
+        const { html } = await render(kind, { "x-seazn-locale": locale });
+        expect(html.split(`<p class="legal">${line}</p>\n</main>`), at).toHaveLength(2);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(16);
+    expect(new Set(LOCALES.map((l) => MARKETING[l]!["app.playBadge.legal"])).size).toBe(4);
+  });
+
   it("no locale header, an unknown one and the pseudolocale all read English — counted", async () => {
     let checked = 0;
     for (const headers of [{}, { "x-seazn-locale": "de" }, { "x-seazn-locale": "en-XA" }, { "x-seazn-locale": "" }]) {
@@ -346,9 +369,13 @@ function only(name: string, members: Record<string, () => unknown>, writable: Re
  *  reads empty once `replaceState` has been given the bare path. Only the scoring page may read it, and only it may
  *  navigate: to the pad by `location.replace`, and to the app by `location.assign`. `android`: the page as an Android
  *  browser is served it. `globals` is what the script left behind in the realm. */
-async function run(kind: Kind, hash = "", opts: { android?: boolean } = {}) {
+async function run(kind: Kind, hash = "", opts: { android?: boolean; locale?: string } = {}) {
   vi.stubEnv("NEXT_PUBLIC_OPEN_IN_APP", "1");
-  const { html } = await render(kind, { "x-nonce": NONCE, ...(opts.android ? { "user-agent": ANDROID } : {}) });
+  const { html } = await render(kind, {
+    "x-nonce": NONCE,
+    ...(opts.android ? { "user-agent": ANDROID } : {}),
+    ...(opts.locale ? { "x-seazn-locale": opts.locale } : {}),
+  });
   vi.unstubAllEnvs();
   const calls: unknown[][] = [];
   let live = hash;
@@ -391,8 +418,14 @@ async function run(kind: Kind, hash = "", opts: { android?: boolean } = {}) {
   };
   const pad = buttonFor("score-in-browser");
   const app = buttonFor("score-open-in-app");
+  // The heading and the line by the badge, as served: each may only be hidden or shown.
+  const lines = [...html.matchAll(/<(h1|p)\b([^>]*\sid="([^"]+)"[^>]*)>([^<]*)<\/\1>/g)].map((m) => {
+    const state = { hidden: /\shidden(?:\s|$)/.test(m[2]!) };
+    const element = only(m[3]!, { hidden: () => state.hidden }, { hidden: (value) => void (state.hidden = value as boolean) });
+    return { id: m[3]!, text: m[4]!, state, element };
+  });
   const document = only("document", {
-    getElementById: () => (wanted: string) => [pad, app].find((b) => b.id === wanted)?.element ?? null,
+    getElementById: () => (wanted: string) => [pad, app, ...lines].find((b) => b.id === wanted)?.element ?? null,
   });
   const realm: Record<string, unknown> = { history, location, document };
   runInNewContext(scriptsOf(html)[0]![2]!, realm);
@@ -404,6 +437,8 @@ async function run(kind: Kind, hash = "", opts: { android?: boolean } = {}) {
     listeners: pad.clicks.length,
     app: { has: app.element !== null, state: app.state, tap: app.tap, listeners: app.clicks.length },
     globals: Object.keys(realm),
+    /** What the reader sees of the heading and the lines around the badge, in page order. */
+    reads: () => lines.filter((l) => !l.state.hidden).map((l) => l.text),
   };
 }
 
@@ -602,6 +637,61 @@ describe("Open in app on the scoring page (Android, owner 2026-12-07)", () => {
       checked += 1;
     }
     expect(checked).toBe(100);
+  });
+
+  /** What the page says in `locale`: before Open in app is shown, and with it (HTML-escaped as served). */
+  const asServed = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const notInstalled = (locale: string) => ["openApp.fallback.title", "openApp.fallback.retry"].map((k) => asServed(DICTS[locale]![k]!));
+  const withButton = (locale: string) => ["openApp.fallback.titleApp", "openApp.fallback.getIt"].map((k) => asServed(DICTS[locale]![k]!));
+
+  it("once the button shows, no line says the app is missing; without a code the page reads as before — counted", async () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const held = await run("score", hashOf(scoreAppLink(ORIGIN, minted())), { android: true, locale });
+      expect(held.app.state.hidden, locale).toBe(false);
+      expect(held.reads(), locale).toEqual(withButton(locale));
+      // A reload, junk, or no code at all: no button, and today's words.
+      for (const hash of ["", "#dl_short"]) {
+        const none = await run("score", hash, { android: true, locale });
+        expect(none.app.state.hidden, `${locale} ${hash}`).toBe(true);
+        expect(none.reads(), `${locale} ${hash}`).toEqual(notInstalled(locale));
+      }
+      // No button on a desktop or iPhone browser, so today's words with a code too.
+      const desktop = await run("score", hashOf(scoreAppLink(ORIGIN, minted())), { locale });
+      expect(desktop.reads(), locale).toEqual(notInstalled(locale));
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("the line about getting the app sits between Open in app and the badge", async () => {
+    vi.stubEnv("NEXT_PUBLIC_OPEN_IN_APP", "1");
+    const { html } = await render("score", { "user-agent": ANDROID });
+    const at = [openButton(html)!, "Get it, then come back", 'data-testid="app-fallback-play"'].map((s) => html.indexOf(s));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  // The server's own origin decides, as for assetlinks.json (lib/assetlinks.ts): staging's build is the dev twin.
+  it("the intent names the app of the server's origin, never of the request's Host — counted", async () => {
+    const token = minted();
+    const table = [
+      ["https://stg.seazn.club", "com.seazn.capture.dev"],
+      ["https://seazn.club", "com.seazn.capture"],
+      ["http://localhost:3000", "com.seazn.capture"],
+    ] as const;
+    let checked = 0;
+    for (const [origin, pkg] of table) {
+      vi.stubEnv("OAUTH_BASE_URL", origin);
+      const { calls, app } = await run("score", hashOf(scoreAppLink(ORIGIN, token)), { android: true });
+      app.tap();
+      expect(calls.at(-1), origin).toEqual(["assign", `intent://seazn.club/app/score#${token}#Intent;scheme=https;package=${pkg};end`]);
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+    vi.stubEnv("OAUTH_BASE_URL", "https://seazn.club");
+    const { html } = await render("score", { host: "stg.seazn.club", "x-forwarded-host": "stg.seazn.club" });
+    expect(scriptsOf(html)[0]![2]).toContain("package=com.seazn.capture;end");
   });
 
   it("the intent is for the app on the Play listing", () => {

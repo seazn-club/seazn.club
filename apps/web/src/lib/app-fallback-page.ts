@@ -9,28 +9,32 @@
 //     — never in storage, history state, the DOM or a global — and wires Score in browser instead to the remote pad for
 //     that code, `/score/<token>` (owner, 2026-11-26). On an Android browser with the release switch on, it also wires
 //     Open in app (owner, 2026-12-07: after installing from Play the page had no way back into the app) to an intent URL
-//     for that code that only the app's package may take. Nothing carries the token until the person taps;
+//     for that code that only the app's package may take, and swaps the "isn't on this phone yet" words for ones that fit
+//     the button. Nothing carries the token until the person taps;
 //   * no cookie (proxy.ts skips its session hint under /app).
 // `Referrer-Policy: no-referrer` is next.config.js's `/app/:path*` rule, which replaces the site-wide value; it is not
 // set here too, so the header has one authority.
 import { DISPLAY_500_DATA_URI, DISPLAY_700_DATA_URI, LOGO_DATA_URI, PLAY_BADGE_DATA_URIS } from "@/lib/app-fallback-assets";
 import { isAndroidUa } from "@/lib/android-ua";
 import { PLAY_STORE_URL } from "@/lib/app-store";
+import { appPackageFor, type AppPackage } from "@/lib/assetlinks";
 import { getDictionary, t, toLocale } from "@/lib/i18n";
 import { openInAppEnabled } from "@/lib/open-in-app";
 import { BADGE_HEIGHT, boxAt, canvasAt } from "@/lib/play-badge-size";
+import { siteOrigin } from "@/lib/site-origin";
 
 /** The app's three links, and "stray": any other path under /app. */
 export type AppFallbackKind = "stream" | "score" | "day" | "stray";
 
 const PAD_BUTTON_ID = "pad";
 const APP_BUTTON_ID = "app";
+/** The words the scoring page swaps when it shows Open in app: heading and retry line out, their two stand-ins in. */
+const TITLE_ID = "title";
+const RETRY_ID = "retry";
+const APP_TITLE_ID = "app-title";
+const GET_ID = "get";
 
-/** The app as Play knows it (the listing above). The staging build is `com.seazn.capture.dev` (lib/assetlinks.ts), which
- *  this intent does not name: Open in app on a staging page opens the production app, or Play. */
-const APP_PACKAGE = "com.seazn.capture";
-
-// Both scripts are constants: nothing from a request is written into either. The query goes with the fragment, because
+// Every script is a constant: nothing from a request is written into one. The query goes with the fragment, because
 // replaceState is given the bare path.
 const STRIP_SCRIPT = `history.replaceState(null,"",location.pathname)`;
 
@@ -46,15 +50,24 @@ const STRIP_SCRIPT = `history.replaceState(null,"",location.pathname)`;
 // `Intent.parseUri` splits at the LAST "#", so the app receives `https://<host>/app/score#<token>`, the link it already
 // handles; `package=` stops any other app taking it. A same-origin https navigation would not leave the browser. With the
 // app missing, Chrome decides what happens (UNVERIFIED on a real phone), and Play sits below it.
-const SCORE_SCRIPT =
+const scoreScript = (appPackage: AppPackage) =>
   `(function(){` +
   `var f=location.hash;` +
   STRIP_SCRIPT +
   `;` +
   `var m=/^#(dl_[A-Za-z0-9_-]{43})$/.exec(f),b=document.getElementById("${PAD_BUTTON_ID}"),o=document.getElementById("${APP_BUTTON_ID}");` +
   `if(m&&b){b.addEventListener("click",function(){location.replace("/score/"+m[1])});b.hidden=false}` +
-  `if(m&&o){o.addEventListener("click",function(){location.assign("intent://"+location.host+"/app/score#"+m[1]+"#Intent;scheme=https;package=${APP_PACKAGE};end")});o.hidden=false}` +
+  `if(m&&o){o.addEventListener("click",function(){location.assign("intent://"+location.host+"/app/score#"+m[1]+"#Intent;scheme=https;package=${appPackage};end")});o.hidden=false;` +
+  `document.getElementById("${TITLE_ID}").hidden=document.getElementById("${RETRY_ID}").hidden=true;` +
+  `document.getElementById("${APP_TITLE_ID}").hidden=document.getElementById("${GET_ID}").hidden=false}` +
   `})()`;
+
+// One per app, built here and never from a request. Which one is served is the SERVER's own origin's, as for
+// assetlinks.json: staging's build is the dev twin, and a Host header chooses nothing.
+const SCORE_SCRIPTS: Record<AppPackage, string> = {
+  "com.seazn.capture": scoreScript("com.seazn.capture"),
+  "com.seazn.capture.dev": scoreScript("com.seazn.capture.dev"),
+};
 
 /** The Play link's box: one size whatever the language (lib/play-badge-size.ts). */
 const PLAY_BOX = boxAt(BADGE_HEIGHT.md);
@@ -80,8 +93,9 @@ const STYLE =
   // Google's badge as shipped, in its clear space: Open in app, when it is shown, stays the one lime button above it.
   `.play{display:flex;align-items:center;justify-content:center;width:${PLAY_BOX.width}px;max-width:100%;height:${PLAY_BOX.height}px;margin:0 auto;border-radius:8px}` +
   `.play img{display:block;flex:none}` +
-  `.retry{margin:12px 0 0;color:#c9bfee;font-size:13px}` +
+  `.retry,.get{margin:12px 0 0;color:#c9bfee;font-size:13px}` +
   `.pad{display:block;width:100%;min-height:44px;margin:8px 0 0;padding:8px;border:0;background:none;color:#f5f0e8;font:inherit;font-size:13.5px;font-weight:600;text-decoration:underline;cursor:pointer}` +
+  `.legal{margin:24px 0 0;color:#9d93c7;font-size:10.5px;line-height:1.4}` +
   `a:focus-visible,button:focus-visible{outline:3px solid #f5f0e8;outline-offset:2px}`;
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -94,17 +108,22 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
   const locale = toLocale(request.headers.get("x-seazn-locale"));
   const nonce = request.headers.get("x-nonce");
   const dict = await getDictionary(locale, "ui");
-  // The badge is named as the footer's is: the words in Google's art.
-  const badgeName = escape(t(await getDictionary(locale, "marketing"), "app.playBadge.alt"));
+  // The badge is named as the footer's is (the words in Google's art), and carries Google's trademark line.
+  const marketing = await getDictionary(locale, "marketing");
+  const badgeName = escape(t(marketing, "app.playBadge.alt"));
+  const trademark = escape(t(marketing, "app.playBadge.legal"));
   const badge = canvasAt(locale, BADGE_HEIGHT.md);
   const copy = (key: string) => escape(t(dict, `openApp.fallback.${key}`));
   const title = copy("title");
   const score = kind === "score";
   // The browser's name is read here, not by the script: the script names nothing it does not have to.
-  const appButton =
-    score && openInAppEnabled() && isAndroidUa(request.headers.get("user-agent") ?? "")
-      ? `<button type="button" class="open" id="${APP_BUTTON_ID}" data-testid="score-open-in-app" hidden>${escape(t(dict, "openApp.button"))}</button>\n`
-      : "";
+  const offersApp = score && openInAppEnabled() && isAndroidUa(request.headers.get("user-agent") ?? "");
+  const appButton = offersApp
+    ? `<button type="button" class="open" id="${APP_BUTTON_ID}" data-testid="score-open-in-app" hidden>${escape(t(dict, "openApp.button"))}</button>\n`
+    : "";
+  // Served hidden: the script shows them only with the button, which it shows only for a code it holds.
+  const appTitle = offersApp ? `<h1 id="${APP_TITLE_ID}" hidden>${copy("titleApp")}</h1>\n` : "";
+  const getLine = offersApp ? `<p class="get" id="${GET_ID}" hidden>${copy("getIt")}</p>\n` : "";
   const padButton = score
     ? `<button type="button" class="pad" id="${PAD_BUTTON_ID}" data-testid="score-in-browser" hidden>${copy("scoreInBrowser")}</button>\n`
     : "";
@@ -122,12 +141,13 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
 <main>
 <img class="brand" src="${LOGO_DATA_URI}" alt="Seazn Club" width="130" height="30">
 <div class="box">
-<h1>${title}</h1>
-${appButton}<a class="play" data-testid="app-fallback-play" href="${PLAY_STORE_URL}" rel="noreferrer"><img src="${PLAY_BADGE_DATA_URIS[locale]}" alt="${badgeName}" width="${badge.width}" height="${badge.height}"></a>
-<p class="retry">${copy("retry")}</p>
+<h1 id="${TITLE_ID}">${title}</h1>
+${appTitle}${appButton}${getLine}<a class="play" data-testid="app-fallback-play" href="${PLAY_STORE_URL}" rel="noreferrer"><img src="${PLAY_BADGE_DATA_URIS[locale]}" alt="${badgeName}" width="${badge.width}" height="${badge.height}"></a>
+<p class="retry" id="${RETRY_ID}">${copy("retry")}</p>
 </div>
-${padButton}</main>
-<script${nonce ? ` nonce="${escape(nonce)}"` : ""}>${score ? SCORE_SCRIPT : STRIP_SCRIPT}</script>
+${padButton}<p class="legal">${trademark}</p>
+</main>
+<script${nonce ? ` nonce="${escape(nonce)}"` : ""}>${score ? SCORE_SCRIPTS[appPackageFor(siteOrigin())] : STRIP_SCRIPT}</script>
 </body>
 </html>
 `;

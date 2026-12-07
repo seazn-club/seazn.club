@@ -9512,6 +9512,8 @@
   "openApp.fallback.title": "Seazn Club Mobile App staat nog niet op deze telefoon",
   "openApp.fallback.retry": "Kom daarna terug en tik opnieuw op Openen in de app",
   "openApp.fallback.scoreInBrowser": "In de browser scoren",
+  "openApp.fallback.titleApp": "Open deze wedstrijd in Seazn Club Mobile App",
+  "openApp.fallback.getIt": "Heb je de app nog niet? Installeer hem en kom terug",
   "openApp.button": "Openen in de app",
   "openApp.scoreInBrowser": "In de browser scoren",
   "openApp.orScan": "of scan met een andere telefoon",
